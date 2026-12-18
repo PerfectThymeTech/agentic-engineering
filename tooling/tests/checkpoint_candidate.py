@@ -203,6 +203,9 @@ def execution_evidence(repo, pr, directory, runs, comments, trusted, now, histor
     progress = policy.progress(steps, history["issue"], approval, start, consumed)
     if progress == "unknown":
         raise ValueError("invalid published evidence")
+    # A rerun's own starting checkpoint is not recorded; the run's head_sha predates earlier attempts' work.
+    if active[-1].get("run_attempt", 1) > 1:
+        progress = "unknown"
     completed = []
     for step in steps:
         completed = [t for t in completed if t in step.checked]

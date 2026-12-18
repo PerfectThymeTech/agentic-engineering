@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 2
 converge_gap_passes: 1
-review_rounds: 1
+review_rounds: 2
 updated: 2026-12-18
 ---
 
@@ -138,3 +138,4 @@ on the human's behalf.
 - 2026-12-18 — implementation complete
 - 2026-12-18 — converged after 2 passes; tests green. Pass 2 at 6b2bb3a closed T020 and T021 with no further gaps. All 1,189 local tests passed, as did ShellCheck, action pins and actionlint. PSScriptAnalyzer had one existing warning, no errors. CI run 50262644680 verified the workflow locks. Checkpoints remain offline only.
 - 2026-12-18 — review round 1: 5 applied, 0 rejected, 0 escalated
+- 2026-12-18 — review round 2: 2 applied, 0 rejected, 0 escalated

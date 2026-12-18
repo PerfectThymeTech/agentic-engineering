@@ -507,15 +507,17 @@ def decide(state: Execution, *, handoff: Handoff | None = None) -> Decision:
     may_publish = state.may_publish() and not superseded
     publish = state.publish if may_publish else "none"
 
-    def stop(reason: str) -> Decision:
-        return Decision(publish, "human", reason, "human")
+    def stop(reason: str, save: bool = True) -> Decision:
+        # Open questions and failed validation permit inspection and reconciliation only.
+        kept = publish if save or publish == "reconcile" else "none"
+        return Decision(kept, "human", reason, "human")
 
     if state.hold is not False:
         return stop("human hold")
     if not state.approved():
         return stop("approval missing or scope changed")
     if state.questions_open is not False:
-        return stop("open questions")
+        return stop("open questions", save=False)
     if type(state.gap_passes) is not int or state.gap_passes < 0:
         return stop("convergence count unknown")
     if state.gap_passes >= MAX_GAP_PASSES:
@@ -531,7 +533,7 @@ def decide(state: Execution, *, handoff: Handoff | None = None) -> Decision:
     if publish not in ("none", "due"):
         return Decision("none", "human", "publication state unknown", "human")
     if state.validated is not True:
-        return stop("validation failed")
+        return stop("validation failed", save=False)
     if state.dependencies_ready is not True:
         return stop("dependency blocked")
     if state.work_remaining is False and state.converged is True:

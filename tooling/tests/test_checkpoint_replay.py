@@ -735,14 +735,24 @@ class TimerTest(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertNotEqual(data["publish"], "due", "no empty push")
 
-    def test_pending_work_is_due_when_the_next_action_requires_a_human(self):
+    def test_pending_work_is_due_when_capacity_requires_a_human(self):
         state = self.execution()
         self.preflight(state, 0, "--event", "before")
         self.preflight(state, 1, "--event", "commit", "--pending", "a" * 40)
-        code, data = self.preflight(replace(state, questions_open=True), 2, "--event", "before",
+        code, data = self.preflight(replace(state, capacity=None), 2, "--event", "before",
                                     "--duration-seconds", "1")
         self.assertEqual((code, data["publish"], data["next"]), (1, "due", "human"))
         self.assertIn("publish=due next=human", self.hook(0, environ={"SDD_SESSION_ID": "run-1"}))
+
+    def test_open_questions_or_failed_validation_suppress_publication(self):
+        for change in (dict(questions_open=True), dict(validated=False)):
+            with self.subTest(change=change):
+                state = self.execution()
+                self.preflight(state, 0, "--event", "before")
+                self.preflight(state, 1, "--event", "commit", "--pending", "a" * 40)
+                code, data = self.preflight(replace(state, **change), 2, "--event", "before",
+                                            "--duration-seconds", "1")
+                self.assertEqual((code, data["publish"], data["next"]), (1, "none", "human"))
 
     def test_third_commit_and_phase_flush_resume_only_after_confirmation(self):
         state = self.execution()
@@ -857,6 +867,11 @@ class EvidenceTest(unittest.TestCase):
         evidence = self.snapshot()
         self.assertEqual(evidence["state"].capacity.usage.consumed(), (1, 2))
         self.assertEqual(evidence["progress"], "stall")
+
+    def test_rerun_attempt_cannot_claim_progress_published_by_an_earlier_attempt(self):
+        self.assertEqual(self.snapshot()["progress"], "verified")
+        self.runs[-1] = dict(self.runs[-1], run_attempt=2)
+        self.assertEqual(self.snapshot()["progress"], "unknown")
 
     def test_drift_missing_history_or_untrusted_approval_cannot_supply_evidence(self):
         original = self.files[self.head]
