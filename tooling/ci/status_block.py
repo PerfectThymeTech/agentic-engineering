@@ -172,65 +172,6 @@ def review_action(pr_url: str) -> str:
     return "Reviewers: review this revision"
 
 
-def execution_details(checkpoint=None, capacity=None, usage=None, *, unfinished=None, writer=None) -> dict:
-    """Display confirmed work and remaining allowance, never a forecast from checkbox counts."""
-    consumed = usage.consumed() if usage else None
-    amounts = []
-    if consumed and capacity and capacity.usage == usage:
-        for name in ("time", "context", "cost"):
-            resource = getattr(capacity, name)
-            value = None
-            if resource and isinstance(resource.unit, str) and re.fullmatch(r"[A-Za-z][\w.-]{0,31}", resource.unit):
-                unit, bound = resource.unit, resource.bound
-                session = writer.session if writer else None
-                if resource.live is not None:
-                    if capacity._fresh(resource.live, unit, session):
-                        value = resource.live.value
-                elif (bound and bound.scope == usage.scope and bound.unit == unit
-                      and type(bound.per_session) is int and bound.per_session > 0
-                      and type(bound.total) is int and bound.total >= 0):
-                    if writer is None:
-                        value = max(0, bound.total - consumed.sessions * bound.per_session)
-                    elif capacity._fresh(resource.spent, unit, session):
-                        value = max(0, bound.per_session - resource.spent.value)
-            amounts.append(f"{name}: {value} {unit}" if value is not None else f"{name}: unknown")
-    published = "unknown"
-    if checkpoint is not None:
-        published = checkpoint.completed[-1] if checkpoint.completed else "none"
-        if not re.fullmatch(r"T[0-9]+|none", published):
-            published = "unknown"
-    return {"published": published, "remaining": str(len(checkpoint.open)) if checkpoint else "unknown",
-            "unfinished": {True: "yes", False: "no", None: "unknown"}[unfinished],
-            "restarts": str(consumed.restarts) if consumed else "unknown",
-            "capacity": ", ".join(amounts) or "unknown"}
-
-
-def execution_rows(status: str, details: dict) -> str:
-    rows = (f"| Checkpoint | 📌 | Last published: {details['published']}; remaining tasks: {details['remaining']}; "
-            f"replay: at most {auto_continue.policy.MAX_PENDING} completed tasks; unfinished: {details['unfinished']} |\n"
-            f"| Budget | ⏱️ | Automatic restarts: {details['restarts']}/{auto_continue.CAP}; "
-            f"remaining capacity: {details['capacity']} |")
-    return re.sub(r"^\| Converge loop \|.*$", lambda m: m[0] + "\n" + rows, status, count=1, flags=re.M)
-
-
-def add_execution(snapshot: dict, decision: dict, evidence: dict | None) -> dict:
-    if evidence:
-        snapshot["execution"] = execution_details(evidence["checkpoint"], evidence["state"].capacity,
-                                                   evidence["usage"])
-    if decision.get("running") and snapshot.get("paused"):
-        decision = decision["candidate"]
-    if decision["action"] == "stop":
-        snapshot["execution_next"] = "Maintainer: " + decision["reason"]
-    elif decision["action"] == "skip" and not decision.get("running"):
-        if decision.get("expected"):
-            snapshot["execution_next"] = "Copilot: continuation requested; waiting for startup"
-        elif decision["reason"] == "a maintainer already requested continuation":
-            snapshot["execution_next"] = "Maintainer: manual takeover"
-        else:
-            snapshot["execution_next"] = "Maintainer: session history unavailable"
-    return decision
-
-
 def feature_summary(ledger_dir: Path, snapshot: dict, paths: list[str] | None, note: str, pr_url: str,
                     *, metadata: dict[str, str] | None = None, question_count: int = 0) -> str:
     phase = snapshot["phase"]
@@ -252,28 +193,21 @@ def feature_summary(ledger_dir: Path, snapshot: dict, paths: list[str] | None, n
             and not metadata.get("presentation_id"):
         action = "Ask agent to republish the decision list"
     elif question_count:
-        actor = "Maintainer: " if snapshot.get("approval") == "approved" else ""
-        action = actor + f"Answer {question_count} open question" + ("s" if question_count != 1 else "")
+        action = f"Answer {question_count} open question" + ("s" if question_count != 1 else "")
     elif phase == "approval" and not (metadata and metadata.get("blocked")):
         action = "Maintainer: approve or request changes"
     elif snapshot.get("awaiting") == "human":
-        action = ("Maintainer: human hold" if phase in ("implement", "converge")
-                  else "Maintainer: see the open decision")
+        action = "Maintainer: see the open decision"
     elif phase == "review":
         action = review_action(pr_url)
-    elif snapshot.get("execution_next"):
-        action = snapshot["execution_next"]
     elif note.startswith(auto_continue.CONTINUES_MARK):
         action = "Agent continues automatically"
-    elif snapshot.get("paused") and snapshot["paused"].endswith(": session time budget"):
-        action = "Maintainer: session time budget; comment `@copilot continue`"
     elif snapshot.get("paused") or note.startswith("⏹️"):
-        action = "Maintainer: automatic continuation unavailable; comment `@copilot continue`"
+        action = "Comment `@copilot continue`"
     else:
         action = "Agent continues the current stage"
 
-    rows = [("Stage", stage), ("Tasks", snapshot.get("published_progress", progress)), ("Next", action),
-            ("Changes", change_scope(ledger_dir, paths))]
+    rows = [("Stage", stage), ("Tasks", progress), ("Next", action), ("Changes", change_scope(ledger_dir, paths))]
     lines = ["| Field | Status |", "| --- | --- |"]
     for label, value in rows:
         # Keep literal separators in the cell without escaping links or inline commands.
@@ -355,8 +289,6 @@ def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict |
                 status_md = status_md.replace(notice[0], "")
         lines.append(feature_summary(ledger_dir, snapshot, paths, note, pr_url,
                                      metadata=metadata, question_count=count))
-        if snapshot["phase"] == "implement" and snapshot.get("approval") == "approved":
-            status_md = execution_rows(status_md, snapshot.get("execution") or execution_details())
         lines += ["", "<details open>", "<summary>Gate details</summary>", "", status_md.strip(), "", "</details>"]
         if evidence:
             lines += ["", evidence]
@@ -381,7 +313,7 @@ def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict |
     return with_handoff(block, handoff) if feature and handoff else block
 
 
-def continuation_note(repo: str, number: str, ledger_dir: Path, head_sha: str, *, snapshot=None) -> str:
+def continuation_note(repo: str, number: str, ledger_dir: Path, head_sha: str) -> str:
     """The status line about automatic continuation (SDD_AUTO_CONTINUE), or ''. It uses the triage
     sweep's own decision (auto_continue.decide) and trust rule, so it shows when continuation stopped."""
     mode = os.environ.get("SDD_AUTO_CONTINUE")
@@ -394,24 +326,16 @@ def continuation_note(repo: str, number: str, ledger_dir: Path, head_sha: str, *
         return ""
     pr = json.loads(gh("api", f"repos/{repo}/pulls/{number}"))
     if auto_continue.pr_skip_reason(repo, pr) or pr["head"].get("sha") != head_sha:
-        if snapshot is not None:
-            snapshot["execution_next"] = ("Review triage: review has priority" if auto_continue.triage_busy_reason(pr)
-                                           else "Maintainer: continuation on hold")
         return ""
     if auto_continue.ledger_dir(repo, int(number)) != ledger_dir.as_posix():
-        if snapshot is not None:
-            snapshot["execution_next"] = "Maintainer: feature ledger unverified"
         return ""
     comments = json.loads(gh("api", "--paginate", "--slurp", f"repos/{repo}/issues/{number}/comments?per_page=100") or "[]")
-    trusted = auto_continue.comment_trust(auto_continue.write_checker(repo, os.environ["BLOCKED_USERS"], strict=True))
-    comments = [c for page in comments for c in page]
+    trusted = auto_continue.comment_trust(auto_continue.write_checker(repo, os.environ["BLOCKED_USERS"]))
+    earlier = auto_continue.relays([c for page in comments for c in page], trusted)
     # Copilot's runs for the branch: needs `actions: read` (sdd-gates.yml).
     runs = auto_continue.branch_runs(repo, pr["head"]["ref"])
-    decision, evidence = auto_continue.evaluate(repo, pr, ledger_dir.as_posix(), ledger, runs, comments, trusted,
-                                                datetime.now(timezone.utc))
-    if snapshot is not None:
-        decision = add_execution(snapshot, decision, evidence)
-    return auto_continue.status_note(mode, ledger, auto_continue.relays(comments, trusted), decision)
+    decision = auto_continue.decide(ledger, runs, earlier, datetime.now(timezone.utc))
+    return auto_continue.status_note(mode, ledger, earlier, decision)
 
 
 def status_region(body: str) -> re.Match | None:
@@ -438,7 +362,7 @@ def gh(*args: str, input_text: str | None = None) -> str:
 def gate_status(ledger_dir: Path, *args: str) -> str:
     return subprocess.run([sys.executable, str(GATES), "status", "--feature-dir", str(ledger_dir), *args],
                           check=True, capture_output=True, text=True, encoding="utf-8",
-                          env={**os.environ, "PYTHONIOENCODING": "utf-8", "SDD_STATUS_DETAILS_ONLY": "1"}).stdout
+                          env={**os.environ, "PYTHONIOENCODING": "utf-8"}).stdout
 
 
 def matches_issue(body: str, snapshot: dict) -> bool:
@@ -628,12 +552,7 @@ def build_block(ledger_dir: Path, snapshot: dict, repo: str, head_sha: str, base
                 number: str = "", legacy: bool = False, offline: bool = False,
                 handoff: notify.Handoff | None = None) -> str:
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
-    try:
-        note = continuation_note(repo, number, ledger_dir, head_sha, snapshot=snapshot) if number else ""
-    except (OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError):
-        note = ""
-        if snapshot["phase"] == "implement":
-            snapshot["execution_next"] = "Maintainer: execution evidence unavailable"
+    note = continuation_note(repo, number, ledger_dir, head_sha) if number else ""
     status_md = auto_continue.apply_note(gate_status(ledger_dir), note)
     paths, evidence = None, ""
     if snapshot["kind"] == "sdd":

@@ -11,7 +11,7 @@ analyze_passes: 6
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -113,3 +113,6 @@ on the human's behalf.
 - 2026-12-18 — Analyze passed after 6 passes; waiting for separate human approval in round 6, Q6. The da21287 pin does not establish host binding. Implementation and convergence remain pending.
 - 2026-12-18 — Approved for implementation by @marvinbuss: [pass 6 Q6 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7826162405) on b49ab2f3da25d50c9a66850e1bebadfa446e2519, unchanged design 4e3557757bfb6f5f5aa6e2a3f9eb701dd497be8a, T014–T019. Checkpoints offline and test-only.
 - 2026-12-18 — Fresh local ordinary host da212878636310652b7ab2d8a4748d9dae540526 matches fetched main from startup. Verified 11 manifest entries, hook breadcrumbs from first skill (local untimed, no Actions run), helper/template and empty pass 6 inventory. Prior writers stopped with no outstanding work. Ordinary check, progress and budget: Phase 7 T014–T016 only, immediate pushes.
+- 2026-12-18 — implement session: T014–T016 (Phase 7: US3 — Restore ordinary delivery and isolate the experiment)
+- 2026-12-18 — Pass 6 relay accounting: approved for implementation by @marvinbuss in 5cf1f0e (Q6, PR #221 comment 7826162405). This lowercase marker identifies that same transition for the ordinary case-sensitive counter, not a new approval.
+- 2026-12-18 — T014: reproduced phase and restart failures before restoring production. Disposable Specify 1.4.7 sync matched all 11 manifest entries; production parity with da21287. python3 -m unittest discover -s tooling/tests -v: 1,157 passed in Linux, one skipped PowerShell fixture passed separately on Windows with PSScriptAnalyzer 1.24.0 (Linux pwsh 7.3 lacks .NET 8).

@@ -234,7 +234,9 @@ def shutdown(first, last, used, *, stop=None, event="workflow_run", last_event="
     case = handoff_tests.HandoffTest()
     case.setUp()
     try:
-        case.prior_requests(used)
+        case.comments = [
+            dict(case.comment(f"<!-- sdd-auto-continue:relay after={i} approval=1 session={i} tasks=0 passes=0 -->"),
+                 created_at="2026-12-15T10:50:00Z") for i in range(1, used + 1)]
         case.seconds = first
         os.environ["GITHUB_EVENT_NAME"] = event
         case.assertEqual(triage_sweep.main(), 0)

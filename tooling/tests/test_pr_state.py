@@ -1424,54 +1424,6 @@ and record lower-severity findings as risks.
                 self.assertIn("| **Changes** | No changed paths |\n\n<details open>", body)
                 self.assertIn("</details>\n\nRevision:", body)
 
-    def test_unverified_first_session_cannot_promise_automatic_continuation(self):
-        from tooling.tests.test_auto_continue import ledger, run, NOW
-        relay = status_block.auto_continue
-        decision = relay.decide(ledger(), [run(7)], [], NOW)
-        note = relay.status_note("on", ledger(), [], decision)
-        self.assertNotIn(relay.CONTINUES_MARK, note)
-        self.assertIn("evidence unavailable", note)
-
-    def test_verified_stop_and_checkpoint_share_the_existing_status_tables(self):
-        from tooling.tests.test_auto_continue import verified, ledger, run, NOW
-        relay = status_block.auto_continue
-        evidence = verified(used=9, progress="stall")
-        decision = relay.decide(ledger(), [run(7)], [], NOW, evidence=evidence)
-        snapshot = {"phase": "implement", "kind": "sdd", "approval": "approved",
-                    "implement": "in-progress", "tasks_done": 1, "tasks_total": 2}
-        with tempfile.TemporaryDirectory() as tmp:
-            d = self.ledger(tmp, questions="")
-            status_block.add_execution(snapshot, decision, evidence)
-            block = status_block.render(status_block.gate_status(d), d, "https://h", snapshot=snapshot)
-            self.assertIn("| **Next** | Maintainer: no progress |", block)
-            self.assertLess(block.index("| Field | Status |"), block.index("| Gate | State | Notes |"))
-            self.assertIn("| Clarify loop | ⏳ pending | 0 round(s) |", block)
-            self.assertIn("Last published: T001; remaining tasks: 1", block)
-            self.assertIn("replay: at most 3 completed tasks; unfinished: unknown", block)
-            self.assertIn("Automatic restarts: 9/16", block)
-            self.assertIn("time: 36000 seconds", block)
-            self.assertIn("cost: 100 units", block)
-            self.assertIn("context: 1000 tokens", block)
-            self.assertLess(block.index("Last published:"), block.index("</details>"))
-            snapshot["awaiting"] = "human"
-            held = status_block.feature_summary(d, snapshot, [], relay.CONTINUES_MARK, "")
-            self.assertIn("| **Next** | Maintainer: human hold |", held)
-            self.assertNotIn("no progress", held)
-
-    def test_checkpoint_distinguishes_none_from_unknown_and_does_not_render_untrusted_units(self):
-        from tooling.tests.test_auto_continue import verified
-        from dataclasses import replace
-        evidence = verified()
-        cap = evidence["state"].capacity
-        cap = replace(cap, cost=replace(cap.cost, unit="| @mention\n<!-- sdd-status:end -->"))
-        empty = replace(evidence["checkpoint"], completed=())
-        details = status_block.execution_details(empty, cap, evidence["usage"])
-        self.assertEqual(details["published"], "none")
-        self.assertNotIn("@mention", str(details))
-        unknown = status_block.execution_details()
-        for key in ("published", "remaining", "restarts", "capacity", "unfinished"):
-            self.assertEqual(unknown[key], "unknown")
-
     def test_refresh_migrates_bullets_once_and_updates_continuation_in_place(self):
         prefix = "Closes #3\n\nKeep these notes.\n\n" + status_block.START + "\n"
         bullets = ("### SDD status\n\n- **Stage:** Implement\n- **Tasks:** 1/2\n"
@@ -1489,7 +1441,7 @@ and record lower-severity findings as risks.
             preview = self.refresh(d, first=old, preview=True)
             paused, = self.refresh(d, first=old)
             self.assertEqual(paused, preview["body"])
-            self.assertIn("| **Next** | Maintainer: session time budget; comment `@copilot continue` |", paused)
+            self.assertIn("| **Next** | Comment `@copilot continue` |", paused)
             self.assertIn(status_block.auto_continue.MANUAL_HINT, paused)
             self.assertEqual(self.refresh(d, first={"body": paused}), [])
 
@@ -1615,7 +1567,7 @@ and record lower-severity findings as risks.
                         "tasks_done": 3, "tasks_total": 8}
             paths = ["specs/003-x/plan.md", "src/api.py", "tests/test_api.py", "README.md"]
             for changes, note, stage, action in (
-                    ({}, "", "Implement", "Maintainer: automatic continuation unavailable"),
+                    ({}, "", "Implement", "Comment `@copilot continue`"),
                     ({}, status_block.auto_continue.CONTINUES_MARK, "Implement", "automatic"),
                     ({"phase": "analyze", "analyze_passes": "2", "paused": ""}, "", "Analyze · pass 2", "Agent"),
                     ({"implement": "done", "converge_passes": "1", "paused": ""},

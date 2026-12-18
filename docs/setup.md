@@ -992,17 +992,13 @@ A cloud agent session that runs on GitHub Actions (issue assignment, an
 cancelled when it runs out: anything it hasn't pushed is lost. So the agent
 works in small, pushed steps and stops early:
 
-- **Bounded checkpoints.** Keep one tested commit per task. Publish at
-  three tasks or ten minutes from the first unpublished task commit, with
-  [earlier safety triggers](process.md#7-implement-and-converge). Publish
-  immediately when tracking is unreliable. Use `report_progress` in cloud
-  and fast-forward `git push` locally, only from a clean, owned checkout.
-  Confirm inclusion before clearing the batch. On rejection or missing
-  acknowledgement stop batching and reread the branch. Retry identical
-  commits only on an unchanged, owned branch; yield to a competing writer.
-- **Ordered work.** `gates.py progress` lists candidates across phases,
-  including convergence tasks. Recheck before each action. Neither the
-  tenth task nor a phase boundary forces a pause.
+- **One pushed commit per task.** Each task is a Conventional Commit with the
+  task ticked `[X]` in `tasks.md`, pushed right away (`report_progress` in a
+  cloud session; the agent can't run `git push` there).
+- **One phase per session.** `gates.py progress` names the session's scope:
+  the open tasks of the `tasks.md` phase that holds the next open task, at
+  most 10. Long runs also lose quality near context compaction, which is why
+  Spec Kit recommends bounded runs.
 - **A time budget.** The first setup step writes `SDD_SESSION_START` to
   `GITHUB_ENV`, and Copilot sets the session limit in
   `COPILOT_AGENT_TIMEOUT_MIN`. After the checkout, a second step copies the
@@ -1010,23 +1006,23 @@ works in small, pushed steps and stops early:
   and `/tmp/sdd-session-start`, which `gates.py budget` reads when its
   environment lacks the variable, as a hook's may. `gates.py budget`
   reports the minutes left and exits non-zero under a 12-minute reserve,
-  to leave time for validation, publication and a status refresh.
+  enough to merge `main`, run the tests, push, and refresh the status block.
   The agent checks it before each task and before each clarify, analyze, or
   converge round. Without a recorded start (a local or live session)
-  there's no Actions limit; execution still needs verified capacity.
+  there's no time limit; the phase bound still applies.
 - **A check that doesn't depend on the agent.** The model can skip a step:
   on throwaway #128, a first session posted its clarify round without
   running `gates.py budget`. So the `agentic` extension also declares a
   `post_tool_use` runtime event, which Spec Kit writes into
   `.github/hooks/speckit.json` as a Copilot `postToolUse` hook. After every
   tool call, the runtime runs `gates.py budget --format hook`
-  (`speckit.agentic.budget`), with no model involved. It can flag a due
-  checkpoint between actions and adds minutes left to each push's result (a tool whose name ends
+  (`speckit.agentic.budget`), with no model involved. While time remains, it
+  adds only the minutes left to each push's result (a tool whose name ends
   in `report_progress`; the cloud agent may namespace its tools). Under the
   reserve, it adds a ⏱️ stop notice to the tool's result, once per minute
   left for each identified agent. Calls without an agent ID use the root
-  throttle. The agent then pauses cleanly. The hook never publishes,
-  never fails the tool call, and costs a Python start per
+  throttle. The agent then pauses cleanly. It prints nothing without a
+  recorded start, never fails the tool call, and costs a Python start per
   tool call. It runs after tool calls that succeed (`postToolUse`); a
   failing command still counts as a successful tool call, so only
   tool-level errors (`postToolUseFailure`) and payloads over Spec Kit's
@@ -1049,31 +1045,11 @@ works in small, pushed steps and stops early:
   keeps the last 200 lines, even when hook runs overlap. To inspect it, run
   `cat .specify/extensions/agentic/.runtime/budget-hook.log`; no file means
   the hook didn't run in the checkout.
-- **A clean pause.** Check base freshness on resume and before handoff.
-  Integrate only for conflicts, affected dependencies, required freshness
-  or final policy; rerun affected checks. Stop for inspection if impact is
-  unknown. Session end alone never requires a merge. When still authorized,
-  publish pending work, log `paused after T0xx: <reason>` using the last
-  confirmed task and refresh status. Report unfinished work separately.
-
-Execution preflight uses `gates.py budget --feature-dir DIR --format json`
-with `--event resume`, then `--event before --duration-seconds N` between
-actions. Omit an unknown duration to flush first. Pass each unpublished
-`--pending SHA` in order at `--event commit`; use `--event confirmed`
-without pending SHAs only after verifying the remote. Honor `publish` and
-`next` separately. The trusted caller supplies `local_evidence` and passes
-its state to `main(..., execution=...)`; a bare command, editable ledger or
-timer cannot grant permission to work.
-
-Prefer fresh trusted readings for time, context and cost. For missing
-readings a maintainer may specify one `SDD capacity:` line in the approved
-plan or original `@copilot approve <full SHA>` comment, not both. Use JSON
-mapping each missing resource to `[unit, maximum per session, total per
-approval]`, for example `SDD capacity: {"time":["seconds",3600,7200]}` if
-only time is missing. These are illustrative bounds, not defaults or
-changes to billing settings. Allow for the reserve and all sessions and
-outstanding requests. Unknown or insufficient allowance stops execution;
-don't edit an old comment or infer capacity from the restart count.
+- **A clean pause.** When the scope or the budget is used up, the agent
+  merges `main`, logs `paused after T0xx: <reason>` in the ledger, keeps
+  `awaiting=agent`, pushes, and refreshes the status block, which shows
+  ⏸️ **Paused** and the task count. Comment `@copilot continue` to start the
+  next session; it resumes from the ticked tasks.
 
 If you add slow setup steps (installing a toolchain, warming caches), their
 time comes out of the agent's 59 minutes.
@@ -1113,21 +1089,15 @@ session without a person:
   A visible trusted manual `@copilot continue` takes precedence even before
   the new session appears. No project CI name, green result or Copilot
   completion event is required.
-- **Guards.** At most 16 automatic restarts per approval. Even the first
-  needs verified capacity and progress since both session start and the
-  previous request: a tested task, net gap closure or the first reproducible
-  failure for a distinct in-scope gap with a new follow-up task. Compare
-  expected behavior and observed failure, not test names. Ledger changes,
-  pass counts, repeated gaps, stalls and oscillations earn no restart.
-  A manual takeover supersedes pending work without resetting usage.
-  A relay that
+- **Guards.** At most 8 automatic sessions per approval. The ticked tasks
+  (or, in converge, the passes) must rise between relays. A relay that
   Copilot doesn't pick up within 20 minutes stops. It never relays while a
   human gate or questions are open, including when an escalated review sets
   `sdd:needs-input`. The sweep gives queued and active review triage priority
   over a continuation. When continuation stops, it posts one 🔔 to the
-  requester and the maintainers; resolve the blocker before continuing.
+  requester and the maintainers; comment `@copilot continue` to go on.
 - **What you see.** The status block shows 🔁 **Continues automatically**
-  (how many of the 16 automatic restarts are used), with the manual
+  (how many of the 8 automatic sessions are used), with the manual
   `@copilot continue` fallback if no session starts within about 20 minutes, and the pull request timeline shows each relay comment. After a
   stop, it shows ⏹️ **Automatic continuation stopped** with the reason and
   the manual hint. `SDD gates` renders this from the sweep's own decision
@@ -1136,7 +1106,7 @@ session without a person:
   branch with `actions: read`. When the sweep stops continuation while the
   block still shows 🔁, it reruns `SDD gates` to refresh it.
 - **Cost.** The wait uses Actions minutes, not AI credits or one of the
-  16 restarts. Allow for five minutes of polling plus job setup and the
+  eight sessions. Allow for five minutes of polling plus job setup and the
   return sweep in a private repository. Runner queue time can delay either
   job. Each Copilot session costs its own AI credits on the task's model:
   about 60–70 AIC for a near-idle GPT-6.3 Astra session (twice what Claude
@@ -1382,7 +1352,7 @@ GitHub Mobile like any mention.
 | Missing information in a new issue (`sdd:needs-info`, `assess:needs-info`) | The issue | The intake's `notify` job |
 | A pull request that's ready for review | The pull request | `SDD gates` requests reviews from maintainers other than the author. For Copilot PRs outside the automatic handoff it also mentions the requester and maintainers it couldn't request. |
 | A completed cloud SDD feature | PR status and one updated bot comment, or the check summary if posting is unsafe | [Cloud draft readiness](#cloud-draft-readiness): the sweep reports the revision, reason and next action. When automation is off, `SDD gates` retains the manual **Ready for review** reminder for an unheld draft. |
-| A pull request that conflicts with its base branch. GitHub runs no pull request checks (CI, SDD gates) on it until the conflict is resolved, so nothing else would say why | The pull request | [SDD conflicts](#conflict-scans-and-recovery), once per pull request and head commit. For Copilot's pull requests it gives the comment that asks Copilot to merge the actual base branch. Copilot's drafts check base freshness on resume and before handoff. |
+| A pull request that conflicts with its base branch. GitHub runs no pull request checks (CI, SDD gates) on it until the conflict is resolved, so nothing else would say why | The pull request | [SDD conflicts](#conflict-scans-and-recovery), once per pull request and head commit. For Copilot's pull requests it gives the comment that asks Copilot to merge the actual base branch |
 | A pull request that still runs an older copy of the review automation. Pull request events run review triage, the spec-conformance review, and the triage sweep's review waiter from the pull request's merge commit. GitHub rebuilds it when the pull request's head changes, but not reliably when `main` moves: on #63 it stayed five hours old through two merges to `main`, while on #88 it once followed `main` within seconds | The pull request | `SDD conflicts`, on default-branch pushes and manual runs (`notify.py harness`): for open, mergeable, non-draft pull requests from this repository into its default branch. It checks commit ancestry rather than timestamps and asks once per missing change for **Update branch**, or, while a Copilot session works on the pull request, for `@copilot merge main into this branch` |
 | A shell command or URL that review triage was denied, so it couldn't verify a fix ([details](#let-review-triage-run-your-checks-and-read-sources)) | The pull request | Review triage's `denied` job (`notify.py denied`), after the round's threat detection passed: one comment that names the fix for each new command or host, once per pull request |
 

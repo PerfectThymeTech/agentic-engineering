@@ -10,9 +10,9 @@ them, so Spec Kit upgrades keep flowing through.
 | `speckit.specify` | prepend | The issue number becomes the feature number (`specs/042-slug/`). One feature per issue. Cloud agent sessions reuse their `copilot/*` branch. |
 | `speckit.clarify` | wrap | Repeat until a fresh scan finds nothing to ask. Show all ready IDs in groups of five, live or in `questions.md`. For diagrams, UI or other visual output, require a human answer about structure, layout and intended reading. |
 | `speckit.plan` | append | Update the gate ledger. A plan change invalidates analysis and approval and supersedes open analyze questions. |
-| `speckit.tasks` | wrap | Plan one independently verifiable commit per task. Use applicable project checks to group required edits and describe the expected result. Regeneration still invalidates stale analysis and approval and supersedes open analyze questions. |
-| `speckit.analyze` | wrap | Check each planned commit against project rules without running validators. Distinguish broken dependencies from required failing steps and passing rejection tests. Capture all finding IDs before grouping. Show ready IDs in groups of ten, repeat until clean, then request approval separately. |
-| `speckit.implement` | wrap | Requires clean analysis and approval. Verify each task commit, publish by three tasks or ten minutes (earlier for safety), and continue across phases and convergence follow-ups while eligible. |
+| `speckit.tasks` | wrap | Plan one independently verifiable push per task. Use applicable project checks to group required edits and describe the expected result. Regeneration still invalidates stale analysis and approval and supersedes open analyze questions. |
+| `speckit.analyze` | wrap | Check each planned push against project rules without running validators. Distinguish broken dependencies from required failing steps and passing rejection tests. Capture all finding IDs before grouping. Show ready IDs in groups of ten, repeat until clean, then request approval separately. |
+| `speckit.implement` | wrap | Refuses to run without a clean analyze loop and approval. Each session implements one `tasks.md` phase (at most 10 tasks), pushes one commit per task, checks the session time budget before each task, and pauses cleanly (logged as `paused ...` in the ledger) when the scope or the budget is used up. The clarify, analyze, and converge loops check the budget before each round or pass too. |
 | `speckit.converge` | wrap | Converge and implement repeat until `Converged`, with a five-pass safety valve. A scope change in a converge answer reopens clarify, plan, tasks, analyze, approval, implement, and converge. |
 | `speckit.git.feature` | replace-section (`execution`) | Issue-linked or timestamp numbering. Never sequential, which collides in parallel work. |
 
@@ -49,6 +49,4 @@ After sync, compare the SHA-256 of each changed skill with its entry in
 `.specify/integrations/copilot.manifest.json`. Use the committed bytes, for
 example `git show HEAD:.github/skills/speckit-implement/SKILL.md | sha256sum`
 in Bash. Spec Kit 1.4.7 can record the previous composition's digest before
-the preset update, making the new skill look locally modified. Sync runs
-`specify integration upgrade copilot --force` again after preset composition
-to refresh the manifest before verification.
+the preset update, making the new skill look locally modified.

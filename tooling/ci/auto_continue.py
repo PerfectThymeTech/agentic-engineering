@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Automatic continuation of paused SDD work (repository variable SDD_AUTO_CONTINUE=on).
 
-A Copilot cloud agent session on GitHub Actions ends at 59 minutes. When a session ends with agent
+A Copilot cloud agent session on GitHub Actions ends at 59 minutes, and one implement session takes
+at most one tasks.md phase (the agentic-sdd preset's implement wrap). When a session ends with agent
 work left, the triage sweep (triage_sweep.py, trusted code from the default branch) posts one
 `@copilot continue` comment with GH_AW_AGENT_TOKEN, so it comes from the maintainer and Copilot starts
 the next session. That session keeps the task's model and effort, not its custom agent; the
@@ -14,8 +15,8 @@ once Copilot's own Actions run for the branch (AGENT_PATH) has completed. A run 
 the time limit counts like a clean pause. Each relay carries a marker naming the run it follows, so a
 session end gets one relay.
 
-Guards: at most CAP relays per verified approval transition; each needs verified published
-progress and capacity for another session. A relay that Copilot doesn't pick up within
+Guards: at most CAP relays per approval (approvals are counted in the ledger history); the ticked
+tasks or the converge passes must rise between relays; a relay that Copilot doesn't pick up within
 NO_START_MINUTES stops. A stop posts one 🔔 (notify.py continue-stopped) and relays nothing more
 until a person acts.
 
@@ -38,14 +39,7 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import quote
 
-# Isolated review-triage bundles import the comment helpers without the execution modules.
-try:
-    import execution_policy as policy
-    import sdd_gates
-except ModuleNotFoundError:
-    policy = None
-
-CAP = policy.MAX_RESTARTS if policy else 0
+CAP = 8
 NO_START = timedelta(minutes=20)
 AGENT_PATH = "dynamic/copilot-swe-agent/copilot"
 ENABLED_VALUES = frozenset({"on", "true", "1", "yes"})
@@ -182,6 +176,10 @@ def _int(value: str | None) -> int:
     return int(value) if (value or "").isdigit() else -1
 
 
+def this_approval(ledger: dict, earlier: list[dict]) -> list[dict]:
+    return [r for r in earlier if _int(r.get("approval")) == ledger["approval_round"]]
+
+
 def agent_sessions(runs: list[dict]) -> list[dict]:
     return sorted((r for r in runs if r.get("path") == AGENT_PATH), key=lambda r: (r["created_at"], r["id"]))
 
@@ -215,7 +213,7 @@ def manual_resume(comments: list[dict], trusted: Callable[[dict], bool], session
                and c["created_at"] > session["created_at"] and trusted(c) for c in comments)
 
 
-def decide(ledger: dict, runs: list[dict], earlier: list[dict], now: datetime, *, evidence=None) -> dict:
+def decide(ledger: dict, runs: list[dict], earlier: list[dict], now: datetime, cap: int = CAP) -> dict:
     """What the sweep does for one pull request: `skip`, `relay` (with `session`), or `stop` (with a `key`
     that the 🔔 is posted once for). `runs` are the branch's Actions runs; only Copilot's own count."""
     reason = waiting_reason(ledger)
@@ -224,15 +222,13 @@ def decide(ledger: dict, runs: list[dict], earlier: list[dict], now: datetime, *
     agent = agent_sessions(runs)
     if not agent:
         return {"action": "skip", "reason": "no Copilot session has run on this branch"}
-    candidate = after_session(agent[-1], earlier, now, evidence)
-    # An older session can still be working. Only a verified candidate may arrange a wait.
+    # Any unfinished session, not only the newest: an older one can still be working on the branch.
     if any(r.get("status") != "completed" for r in agent):
-        return {"action": "skip", "reason": "a Copilot session is running", "running": True,
-                "expected": candidate["action"] == "relay", "candidate": candidate}
-    return candidate
+        return {"action": "skip", "reason": "a Copilot session is running", "expected": True, "running": True}
+    return after_session(ledger, agent[-1], earlier, now, cap)
 
 
-def after_session(latest: dict, earlier: list[dict], now: datetime, evidence) -> dict:
+def after_session(ledger: dict, latest: dict, earlier: list[dict], now: datetime, cap: int = CAP) -> dict:
     """Apply the same progress and stop rules before scheduling a wait and after completion."""
     after = str(latest.get("id"))
     followed = [r for r in earlier if r.get("after") == after]
@@ -243,35 +239,19 @@ def after_session(latest: dict, earlier: list[dict], now: datetime, evidence) ->
                               f"{followed[-1]['created_at']}"}
         return {"action": "skip", "reason": "already continued after this session; waiting for Copilot to start",
                 "expected": True}
-    if not evidence or evidence["state"].writer.session != after:
-        return {"action": "stop", "key": f"evidence-{after}", "reason": "execution evidence unavailable"}
-    state = evidence["state"]
-    handoff = policy.Handoff(True, True, False, state.session.manual_takeover, state.session.duplicate,
-                             evidence["progress"])
-    result = policy.decide(state, handoff=handoff)
-    if not result.can_relay:
-        key = "stall" if result.reason == "no progress" else "blocked"
-        return {"action": "stop", "key": f"{key}-{after}", "reason": result.reason}
-    session = state.capacity.usage.consumed().restarts + 1
-    return {"action": "relay", "after": after, "session": session, "expected": True,
-            "approved": state.approval.revision, "head": state.session.expected_head,
-            "reason": f"verified progress; starting automatic session {session} of up to {CAP}"}
-
-
-def evaluate(repo, pr, directory, ledger, runs, comments, trusted, now):
-    """Shared read-only assessment for wait, sweep, pre-post recheck and status."""
-    sessions = agent_sessions(runs)
-    if sessions and manual_resume(comments, trusted, sessions[-1]):
-        return {"action": "skip", "reason": "a maintainer already requested continuation"}, None
-    earlier = relays(comments, trusted)
-    evidence = None
-    if sessions:
-        try:
-            evidence = remote_evidence(repo, pr, directory, sessions, comments, trusted, now)
-        except (OSError, subprocess.SubprocessError, KeyError, ValueError, IndexError, TypeError, AttributeError):
-            # Never expose raw API or PR content in the stop notification.
-            pass
-    return decide(ledger, sessions, earlier, now, evidence=evidence), evidence
+    approved = this_approval(ledger, earlier)
+    if len(approved) >= cap:
+        return {"action": "stop", "key": f"cap-{ledger['approval_round']}",
+                "reason": f"it reached its cap of {cap} automatic sessions since the approval"}
+    if approved:
+        previous = approved[-1]
+        if ledger["tasks_done"] <= _int(previous.get("tasks")) and \
+                ledger["converge_passes"] <= _int(previous.get("passes")):
+            return {"action": "stop", "key": f"stall-{after}",
+                    "reason": "the last automatic session ticked no task and ran no converge pass"}
+    return {"action": "relay", "after": after, "session": len(approved) + 1, "expected": True,
+            "reason": f"Copilot's session ended with agent work left; starting automatic session "
+                      f"{len(approved) + 1} of up to {cap}"}
 
 
 def relay_body(ledger: dict, decision: dict, cap: int = CAP) -> str:
@@ -279,11 +259,10 @@ def relay_body(ledger: dict, decision: dict, cap: int = CAP) -> str:
     target = f" {issue}" if issue.isdigit() else ""
     done, total = ledger["tasks_done"], ledger["tasks_total"]
     marker = (f"<!-- sdd-auto-continue:relay after={decision['after']} approval={ledger['approval_round']} "
-              f"session={decision['session']} tasks={done} passes={ledger['converge_passes']} "
-              f"approved={decision['approved']} head={decision['head']} -->")
+              f"session={decision['session']} tasks={done} passes={ledger['converge_passes']} -->")
     return "\n".join([
         f"@copilot continue: run `/speckit-agentic-start{target}` and resume from the gate ledger and the "
-        "last confirmed checkpoint. Continue approved work with bounded checkpoints as the "
+        "ticked tasks. Take the next session scope, push after every task, and pause cleanly as the "
         "implement and converge commands describe. Follow the *Implementing an SDD feature* rules in "
         "`.github/copilot-instructions.md`: this session runs without the custom agent.",
         "",
@@ -302,10 +281,7 @@ def status_note(enabled_value: str | None, ledger: dict, earlier: list[dict], de
                 "Comment `@copilot continue` to go on.")
     if not decision.get("expected"):
         return ""
-    candidate = decision.get("candidate", decision)
-    if "session" not in candidate:
-        return "Continuation requested; waiting for Copilot to start."
-    used = candidate["session"] - 1
+    used = len(this_approval(ledger, earlier))
     # The renderer can't check the relay token's owner (the sweep does, with the token), so the manual
     # fallback always stays visible.
     return (f"{CONTINUES_MARK}: when the current session ends, the sweep starts the next one "
@@ -365,228 +341,9 @@ def read_ledger(repo: str, directory: str, ref: str) -> dict:
                         read_file(repo, f"{directory}/questions.md", ref))
 
 
-SHA = re.compile("[0-9a-f]{40}")
-TASK_ID = re.compile(r"^\s*- \[([ xX])\] (T[0-9]+)\b", re.M)
-EVIDENCE_FILES = ("gates.md", "tasks.md", "spec.md", "plan.md", "research.md")
-
-
-def _checks(before, after, spec, tasks):
-    """Only newly appended, bounded results. A check field is data, never a command."""
-    if not after.startswith(before):
-        raise ValueError("check history rewritten")
-    for line in after[len(before):].splitlines():
-        if not re.match(r"^\| T[0-9]+ ", line):
-            continue
-        fields = [cell.strip().strip("`") for cell in line.strip("|").split("|")]
-        if len(fields) not in (5, 6) or len(line) > 4096:
-            raise ValueError("invalid check record")
-        result = policy.Check(*fields)
-        if result.source:
-            if (not re.fullmatch(r"(FR|SC)-[0-9]+", result.source)
-                    or not re.search(rf"\b{result.source}\b", spec)
-                    or not re.search(rf"^- \[.?\] {result.task}\b.*\b{result.source}\b", tasks, re.M)):
-                raise ValueError("gap outside approved scope")
-        yield result
-
-
-def published_history(directory, head, commit, read):
-    """Identical first-parent comparison for local Git and revision-pinned GitHub data."""
-    if policy is None:
-        raise ValueError("execution policy unavailable")
-    if not SHA.fullmatch(head) or not re.fullmatch(r"specs/[0-9]+-[\w.-]+", directory):
-        raise ValueError("invalid feature revision")
-    files = {name: read(head, name) for name in EVIDENCE_FILES}
-    current = parse_ledger(files["gates.md"], files["tasks.md"])
-    steps = []
-    sha = head
-    for _ in range(256):
-        parent, subject, changed, date = commit(sha)
-        if not SHA.fullmatch(parent) or parent == sha:
-            raise ValueError("missing first parent")
-        ledger = parse_ledger(files["gates.md"])
-        data = ledger["data"]
-        if (data.get("approval") != "approved" or not data.get("approved_by")
-                or str(int(directory.split("/")[1].split("-")[0])) != data.get("issue")
-                or data.get("feature") != directory.split("/")[1]
-                or any(data.get(k) != v for k, v in (("analyze", "passed"), ("tasks", "done"),
-                                                     ("plan", "done"), ("clarify", "passed")))):
-            raise ValueError("invalid approval")
-        prior = files.copy()
-        for name in EVIDENCE_FILES:
-            if f"{directory}/{name}" in changed:
-                prior[name] = read(parent, name)
-        for name in ("spec.md", "plan.md"):
-            if not files[name] or sdd_gates._lines(prior[name]) != sdd_gates._lines(files[name]):
-                raise ValueError("approved scope changed")
-        before, lines = sdd_gates._task_blocks(prior["tasks.md"])
-        after, others = sdd_gates._task_blocks(files["tasks.md"])
-        if any(after.get(k) != v for k, v in before.items()) or not set(lines) <= set(others):
-            raise ValueError("approved task changed")
-        marks = TASK_ID.findall(files["tasks.md"])
-        tasks = tuple(task for _, task in marks)
-        done = tuple(task for mark, task in marks if mark != " ")
-        checks = tuple(_checks(prior["research.md"], files["research.md"], files["spec.md"], files["tasks.md"]))
-        work = any(not path.startswith(directory + "/") for path in changed)
-        steps.append(policy.Revision(sha, parent, tasks, done, checks, subject, work))
-        old = parse_ledger(prior["gates.md"])["data"]
-        if old.get("approval") != "approved":
-            if old.get("approval") != "pending" or old.get("feature") != data["feature"]:
-                raise ValueError("unverified approval transition")
-            if old.get("issue") != data["issue"] or before != after:
-                raise ValueError("approval baseline mismatch")
-            return dict(approval=sha, parent=parent, date=date, human=data["approved_by"].lstrip("@"), ledger=current,
-                        issue=data["issue"], plan=files["plan.md"], steps=tuple(reversed(steps)))
-        if old.get("approved_by") != data["approved_by"] or old.get("issue") != data["issue"]:
-            raise ValueError("approval identity changed")
-        sha, files = parent, prior
-    raise ValueError("incomplete history")
-
-
-def remote_history(repo, directory, head, deadline):
-    def commit(sha):
-        raw = gh_text(["api", f"repos/{repo}/commits/{sha}?per_page=100"], deadline=deadline)
-        item = json.loads(raw)
-        if (item["sha"] != sha or not item["parents"] or len(item["files"]) >= 100
-                or any(not f.get("filename") for f in item["files"])):
-            raise ValueError("truncated or mismatched commit")
-        changed = {f[k] for f in item["files"] for k in ("filename", "previous_filename") if k in f}
-        if len(item["parents"]) > 1:
-            # GitHub's merge file list can omit changes relative to the first parent.
-            changed.update(f"{directory}/{name}" for name in EVIDENCE_FILES)
-        meta = item["commit"]
-        return item["parents"][0]["sha"], meta["message"].split("\n")[0], changed, meta["committer"]["date"]
-
-    def read(sha, name):
-        path = f"repos/{repo}/contents/{quote(directory)}/{name}?ref={sha}"
-        try:
-            text = gh_text(["api", path, "-H", "Accept: application/vnd.github.raw"], deadline=deadline)
-        except subprocess.CalledProcessError as err:
-            if name == "research.md" and "HTTP 404" in (err.stderr or ""):
-                return ""
-            raise
-        if len(text) > 512_000:
-            raise ValueError("oversized evidence")
-        return text
-
-    return published_history(directory, head, commit, read)
-
-
-def _capacity(scope, usage, plan, approval_body, now, *, runtime=None):
-    """Fallback amounts come only from the approved version, never the current PR description."""
-    rows = re.findall(r"^SDD capacity: (.+)$", plan + "\n" + approval_body, re.M)
-    if len(rows) > 1 or (rows and len(rows[0]) > 1024):
-        raise ValueError("ambiguous resource limits")
-    bounds = json.loads(rows[0]) if rows else {}
-    resources = {}
-    if not isinstance(bounds, dict) or set(bounds) - {"time", "context", "cost"}:
-        raise ValueError("invalid resource limits")
-    for name in ("time", "context", "cost"):
-        resource = (runtime or {}).get(name)
-        if name in bounds:
-            if not isinstance(bounds[name], list) or len(bounds[name]) != 3:
-                raise ValueError("invalid resource bound")
-            unit, maximum, total = bounds[name]
-            bound = policy.Bound(scope, unit, maximum, total)
-            if resource is None:
-                resource = policy.Resource(unit, 1, bound=bound)
-            else:
-                resource = policy.Resource(resource.unit, resource.needed, resource.live, bound,
-                                           resource.spent, resource.reserved)
-        if resource is None:
-            return None
-        resources[name] = resource
-    return policy.Capacity(usage, int(now.timestamp()), 60, 12 * 60, **resources)
-
-
-def execution_evidence(repo, pr, directory, runs, comments, trusted, now, history, *, runtime=None):
-    """Bind sessions, capacity and existing relay reservations to one approved first-parent chain."""
-    steps, approval, parent = history["steps"], history["approval"], history["parent"]
-    head, human = pr["head"], history["human"]
-    if (steps[-1].sha != head["sha"] or not human or not history["issue"].isdigit()
-            or head["repo"]["full_name"] != repo or pr["state"] != "open"):
-        raise ValueError("head or approval mismatch")
-    approvals = [c for c in comments if re.match(r"^@copilot\s+approve\b", c.get("body", ""), re.I)
-                 and trusted(c) and c["user"]["login"].lower() == human.lower()
-                 and c["created_at"] <= history["date"] and c.get("updated_at", c["created_at"]) == c["created_at"]]
-    if not approvals or not re.search(rf"\b{parent}\b", approvals[-1]["body"]):
-        raise ValueError("unverified human approval")
-    scope = policy.ApprovalScope(repo, int(pr["number"]), directory.split("/")[1], human, parent, approval)
-    revisions = [s.sha for s in steps]
-    sessions = agent_sessions(runs)
-    # The run that integrated approval may have started at the pre-approval revision.
-    active = [run for run in sessions if run["created_at"] >= history["date"] or run["head_sha"] in revisions]
-    initial = [run for run in sessions if run["head_sha"] == parent and run["created_at"] <= history["date"]]
-    if initial and initial[-1] not in active:
-        active.insert(0, initial[-1])
-    if (not active or active[-1] != sessions[-1] or not initial or active[0] != initial[-1]
-            or len({r["id"] for r in active}) != len(active)
-            or any(r.get("head_branch") != head["ref"] or r["head_sha"] not in [parent, *revisions]
-                   or type(r["id"]) is not int or r["id"] <= 0 for r in active)):
-        raise ValueError("session history incomplete")
-    starts = {str(r["id"]): r["head_sha"] for r in active}
-    latest = str(active[-1]["id"])
-    start = starts[latest]
-    if start == parent:
-        if len(active) != 1:
-            raise ValueError("unverified takeover")
-        start = approval
-    requests, matched = {}, {}
-    consumed = approval
-    for marker in relays(comments, trusted):
-        if marker["created_at"] < history["date"]:
-            continue
-        after = marker["after"]
-        if after not in starts or marker.get("approved", approval) != approval:
-            raise ValueError("unattributed continuation")
-        index = list(starts).index(after)
-        following = active[index + 1] if index + 1 < len(active) else None
-        compared = marker.get("head") or (following and following["head_sha"])
-        if (compared not in revisions or requests.get(after, compared) != compared
-                or marker["created_at"] < active[index]["created_at"]
-                or (following and (marker["created_at"] > following["created_at"]
-                                    or revisions.index(compared) > revisions.index(following["head_sha"])))):
-            raise ValueError("unknown consumed checkpoint")
-        requests[after] = compared
-        if following and marker["created_at"] <= following["created_at"] and not any(
-                marker["created_at"] <= c["created_at"] <= following["created_at"] and trusted(c)
-                and manual_command(c["body"]) and not RELAY_RE.search(c["body"]) for c in comments):
-            matched[str(following["id"])] = after
-        if revisions.index(compared) > revisions.index(consumed):
-            consumed = compared
-    usage = policy.Usage(scope, tuple(requests), tuple((run, matched.get(run)) for run in starts), True)
-    capacity = _capacity(scope, usage, history["plan"], approvals[-1]["body"], now, runtime=runtime)
-    writer = policy.Writer(head["ref"], latest, "agent")
-    progress = policy.progress(steps, history["issue"], approval, start, consumed)
-    if progress == "unknown":
-        raise ValueError("invalid published evidence")
-    completed = []
-    for step in steps:
-        completed = [t for t in completed if t in step.checked]
-        completed.extend(t for t in step.checked if t not in completed)
-    checkpoint = policy.Checkpoint(head["sha"], tuple(completed), tuple(t for t in steps[-1].tasks if t not in completed))
-    session = policy.Session(start, head["sha"], latest in requests, manual_resume(comments, trusted, active[-1]))
-    data = history["ledger"]["data"]
-    hold = data.get("awaiting") != "agent" or any(
-        label.get("name") == NEEDS_INPUT_LABEL for label in pr.get("labels") or [])
-    state = policy.Execution(scope, scope, writer, writer, hold, history["ledger"]["questions_open"],
-                             _int(data.get("converge_gap_passes", "0")), bool(triage_busy_reason(pr)),
-                             True, True, not waiting_reason(history["ledger"]), data.get("converge") == "converged",
-                             capacity, session=session)
-    return dict(state=state, progress=progress, checkpoint=checkpoint, usage=usage, baseline=consumed)
-
-
-def remote_evidence(repo, pr, directory, runs, comments, trusted, now, *, deadline=None):
-    deadline = deadline if deadline is not None else time.monotonic() + 90
-    history = remote_history(repo, directory, pr["head"]["sha"], deadline)
-    return execution_evidence(repo, pr, directory, runs, comments, trusted, now, history)
-
-
 def branch_runs(repo: str, branch: str, *, deadline: float | None = None) -> list[dict]:
     path = f"repos/{repo}/actions/runs?branch={quote(branch, safe='')}&event=dynamic&per_page=100"
-    pages = gh_pages(path, deadline=deadline)
-    runs = [run for page in pages for run in page["workflow_runs"]]
-    if any(page.get("total_count", len(runs)) != len(runs) for page in pages):
-        raise ValueError("incomplete branch run history")
+    runs = [run for page in gh_pages(path, deadline=deadline) for run in page["workflow_runs"]]
     if any(run.get("path") == AGENT_PATH and run.get("head_branch", branch) != branch for run in runs):
         raise ValueError("Copilot session branch mismatch")
     return runs
@@ -637,12 +394,15 @@ def check_pr(repo: str, pr: dict, has_write: Callable[[str], bool], relay_token:
     if handoff and (not sessions or handoff_key(pr, sessions[-1]) != handoff or not paused_work(ledger)):
         return "skip", "the paused handoff changed or could not be verified"
     comments = comments_for_pr()
+    earlier = relays(comments, trusted)
     now = now or datetime.now(timezone.utc)
-    decision, _ = evaluate(repo, pr, directory, ledger, sessions, comments, trusted, now)
+    decision = decide(ledger, sessions, earlier, now)
+    if sessions and manual_resume(comments, trusted, sessions[-1]):
+        return "skip", "a maintainer already requested continuation"
     if (decision.get("running") and start_wait and not handoff and relay_token and paused_work(ledger)
             and sessions[-1]["status"] in ("in_progress", "completed")
             and any(s.get("status") == "in_progress" for s in sessions)
-            and decision["expected"]):
+            and after_session(ledger, sessions[-1], earlier, now)["action"] == "relay"):
         return start_wait(pr, sessions[-1])
     if decision["action"] == "relay":
         if not relay_token:
@@ -671,16 +431,9 @@ def check_pr(repo: str, pr: dict, has_write: Callable[[str], bool], relay_token:
             # A manual request can be visible before GitHub lists the replacement session.
             current = branch_runs(repo, head["ref"])
             comments = comments_for_pr()
-            checked, _ = evaluate(repo, live, directory, ledger, current, comments, trusted, now)
-            if checked != decision:
+            if (manual_resume(comments, trusted, sessions[-1])
+                    or decide(ledger, current, relays(comments, trusted), now) != decision):
                 return "skip", "sessions or continuation requests changed before posting"
-            # History reads may take longer than shutdown. Check the mutable inputs last.
-            final = json.loads(gh_text(["api", f"repos/{repo}/pulls/{number}"]))
-            if (pr_skip_reason(repo, final) or final["head"]["sha"] != head["sha"]
-                    or final["head"]["ref"] != head["ref"]
-                    or agent_sessions(branch_runs(repo, head["ref"])) != agent_sessions(current)
-                    or comments_for_pr() != comments):
-                return "skip", "handoff changed before posting"
             gh_text(args, token=relay_token)
     elif decision["action"] == "stop":
         args = [sys.executable, str(Path(__file__).with_name("notify.py")), "continue-stopped", "--number", str(number),

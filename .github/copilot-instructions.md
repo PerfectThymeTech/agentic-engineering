@@ -168,7 +168,8 @@ approve, merge or enqueue the PR as part of a repair.
   `tasks.md`, `questions.md`, `checklists/`, and `gates.md` without asking.
   They're the feature's deliverables, not notes. Only the human gates wait
   for a person: clarify questions, analyze findings, approval to implement,
-  and an open converge question (a budget pause isn't a gate). Never add a gate of your own or ask permission for
+  and an open converge question (a budget or phase pause isn't a gate; the
+  next session goes on). Never add a gate of your own or ask permission for
   the next step.
 - The clarify loop repeats until a fresh scan finds nothing left to ask. The
   analyze loop repeats until a pass finds no unresolved findings. Each loop
@@ -203,39 +204,30 @@ approve, merge or enqueue the PR as part of a repair.
   to refresh owned content only. Preserve custom titles and author edits;
   older status-only PRs get a preview, not a rename or a new footer.
   Find the PR by branch or closing issue, not title.
-- Publish integrated answer rounds and review fixes separately. During
-  approved implementation and convergence make one tested Conventional Commit per task
-  locally with its `[X]`, task ID and check result in `research.md`.
-  Publish at three completed tasks or ten minutes from the first unpublished task commit,
-  whichever comes first. Check between actions and flush before a possible
-  overrun, phase end, required evidence, human decision, risk transition,
-  shared-state change, handoff, reserve or completion. Use immediate
-  publication when batching is unreliable. A flush is not a pause.
-- Resume from the last confirmed remote checkpoint. Check ownership before
-  writes. Yield on duplicate wake-up, takeover, competing writer or triage.
-  Require a clean tree; never publish unfinished work. In cloud, push with
-  `report_progress` (you can't run `git push`); elsewhere, `git push`.
-  Confirm remote inclusion. Freeze on rejection or ambiguity and reconcile
-  before retrying; never replay an included commit.
+- Push after every logical step: one Conventional Commit per task, with the
+  task ticked `[X]` in `tasks.md` in the same commit, and one per round of
+  integrated answers or per review fix. In a cloud agent session, push with
+  `report_progress` (you can't run `git push`); elsewhere, `git push`. A
+  session on GitHub Actions ends at its time limit (59 minutes, setup
+  included), and work you haven't pushed is lost. Refresh the pull request
+  status block with `/speckit-agentic-pr` after each phase.
 - Respect the session budget: run `gates.py budget --feature-dir <dir>`
-  before each task and before each clarify, analyze, or converge round.
-  A hook also checks the budget after every tool call. In implementation
-  and convergence use the `/speckit-agentic-budget` execution preflight.
-  Continue across phases and ten-task boundaries, including follow-ups,
-  while approved, validated, dependency-ready and within verified time,
-  context and cost. Stop on a human hold, changed scope or unknown capacity.
-  Respect the five-pass human stop and 16 automatic restarts per approval:
-  require verified progress, never bookkeeping, stalls or oscillation.
-  At reserve, publish safely, log the pause and refresh `/speckit-agentic-pr`.
-- Check base freshness on resume and before handoff: `git fetch origin main`.
-  For approved execution integrate only for conflicts, affected dependencies,
-  required freshness or final policy, not because the session ends. When
-  needed use `git merge --no-edit origin/main`. A cloud agent's clone is shallow, so
+  before each task and before each clarify, analyze, or converge round. When
+  it exits non-zero, pause cleanly: merge the default branch,
+  `gates.py log --feature-dir <dir> "paused after <step>: session time budget"`,
+  push, refresh the status block, and end with **How to continue**
+  (`@copilot continue`). A hook also checks the budget after every tool
+  call and adds a ⏱️ stop notice to the tool's result under the reserve:
+  pause the same way as soon as you see it. One implement session takes at
+  most one `tasks.md` phase, and at most 10 of its tasks (`gates.py progress`
+  names them); then pause the same way.
+- Keep the branch mergeable. When you resume a branch, and before you end a
+  session that pushed, merge the default branch: `git fetch origin main` and
+  `git merge --no-edit origin/main`. A cloud agent's clone is shallow, so
   run `git fetch --unshallow origin` first when
   `git rev-parse --is-shallow-repository` prints `true`; never merge with
   `--allow-unrelated-histories`. Never rebase or force-push. Resolve
-  conflicts, then rerun affected checks as after any dependency change.
-  GitHub runs no pull request checks while
+  conflicts, then re-run the tests. GitHub runs no pull request checks while
   a pull request conflicts with its base.
 - Never end a session with uncommitted changes or a stale pull request
   status block: commit and push the ledger too, and refresh the status block

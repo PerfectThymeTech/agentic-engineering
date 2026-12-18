@@ -41,9 +41,8 @@ Adding a note to an approved task reopens approval.
    `gates.py set converge=in-progress awaiting=agent`.
 2. **Pass.** Run `gates.py converge-limit` first. On exit 1 (five or more
    nonconverging passes), go to step 5, not the pause. On any other error,
-   stop and report it. On exit 0, check `gates.py budget` and use the
-   implementation checkpoint preflight before the pass and between actions.
-   Flush due work and reassess. If blocked, pause (step 6) before the pass;
+   stop and report it. On exit 0, check the time budget:
+   `gates.py budget`. When it exits non-zero, pause (step 6) before the pass;
    a skipped pass counts toward neither counter. Run the core procedure once.
    Read `gates.py get converge_passes` and use the next total as `<n>` in
    step 3 or 4.
@@ -59,17 +58,12 @@ Adding a note to an approved task reopens approval.
    `gates.py set converge=in-progress implement=in-progress converge_passes=<n> converge_gap_passes=<g>`
    and check `gates.py converge-limit` again as in step 2. On exit 1, go
    directly to step 5 before starting implementation or pausing. On exit 0,
-   publish the appended tasks, ledger and required evidence together. For a
-   reproducible in-scope gap, cite its FR or SC in the new task and append
-   `| T018 | check | expected behavior | observed failure | fail | FR-003 |`
-   to `research.md` using actual IDs. Only the first distinct pair of
-   expected behavior and observed failure earns credit per approval. On
-   closure repeat the same descriptors and source with `pass` in the fixing
-   commit. Verify a net reduction. Renames, repeated failures, oscillation,
-   task additions and pass counts alone never earn a restart.
-   Recheck capacity, approval and dependencies. If eligible, run
-   `__SPECKIT_COMMAND_IMPLEMENT__` in the same session for the new tasks,
-   then repeat step 2. A checkpoint alone never requires a new session.
+   commit and push the appended tasks with the updated ledger. If this
+   session already implemented tasks (a phase, or an earlier Convergence
+   section), pause (step 6) so the new tasks start in a fresh session.
+   Otherwise run `__SPECKIT_COMMAND_IMPLEMENT__` for the new tasks under the
+   Convergence section; its session scope and budget apply. The implement gate
+   accepts this because approval already exists. Then run the next pass (step 2).
 5. **Safety valve.** After five nonconverging passes **across sessions**
    without a new human decision, stop. Write `<FEATURE_DIR>/questions.md`
    using the questions template, with `gate: converge`, `round:` set to the
@@ -82,12 +76,13 @@ Adding a note to an approved task reopens approval.
    mode, ask the question and return to step 0 when the human answers. In
    async mode, end the session with **How to answer**. Never declare the
    remaining gaps acceptable on your own.
-6. **Pause cleanly** on a blocker: keep both pass counters unchanged.
-   Follow the implementation handoff rules: check ownership and base
-   freshness, integrate only when required, rerun affected checks and
-   confirm the remote checkpoint. If still the sole writer, keep
+6. **Pause cleanly** (the budget said stop, or appended tasks wait for a fresh
+   session): keep both pass counters unchanged. Commit and push everything,
+   merge the default branch (`git fetch origin <default>` and
+   `git merge --no-edit origin/<default>`;
+   run the tests again when the merge changed anything), keep
    `converge=in-progress awaiting=agent`, and run
-   `gates.py log "paused in converge after pass <n>: <reason>"`. Publish the ledger, run
+   `gates.py log "paused in converge after pass <n>: <reason>"`. Push again, run
    `__SPECKIT_COMMAND_AGENTIC_PR__`, and end the session. Under **How to
    continue**, say: comment `@copilot continue` on the pull request, or run
    `__SPECKIT_COMMAND_AGENTIC_START__` in a live session.

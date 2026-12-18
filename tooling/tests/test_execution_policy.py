@@ -1,7 +1,7 @@
 import unittest
 from dataclasses import replace
 
-from tooling.ci import execution_policy as policy
+from tooling.tests import execution_policy as policy
 
 
 SCOPE = policy.ApprovalScope("owner/repo", 7, "007-example", "maintainer", "baseline", "approval-1")

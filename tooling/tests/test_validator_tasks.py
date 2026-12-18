@@ -38,7 +38,7 @@ class TaskGenerationTest(unittest.TestCase):
     def test_generation_rules_precede_core_and_ledger_resets_follow_it(self):
         before, after = wrapper("tasks")
         rules = " ".join(before.split())
-        for rule in ("Project checks", "Do not run discovered commands", "one independently verifiable commit per task",
+        for rule in ("Project checks", "Do not run discovered commands", "one pushed commit per task",
                      "diagram and its index entry", "citation and its registration", "setting and its revalidation row",
                      "tests first within the same task", "expected failure", "restores green",
                      "expected outcome", "concrete manual check"):
@@ -60,8 +60,7 @@ class TaskGenerationTest(unittest.TestCase):
             path = Path(tmp) / "tasks.md"
             path.write_text(legacy + example + later, encoding="utf-8")
             progress = gates.task_progress(path.parent)
-            self.assertEqual((progress["total"], progress["done"], progress["scope"]), (3, 1, ["T012", "T013"]))
-            self.assertEqual(progress["phase_open"], 1)
+            self.assertEqual((progress["total"], progress["done"], progress["scope"]), (3, 1, ["T012"]))
 
         def approved_lines(text):
             return sdd_gates._task_blocks(text)[0]["T012"]
@@ -72,25 +71,6 @@ class TaskGenerationTest(unittest.TestCase):
 
 
 class TaskImplementationTest(unittest.TestCase):
-    def test_checkpoints_do_not_impose_session_boundaries(self):
-        implement, converge = (" ".join(wrapper(name)[0].split()) for name in ("implement", "converge"))
-        for rule in ("One tested commit per task", "three completed tasks or ten minutes",
-                     "first unpublished task commit", "--duration-seconds", "immediate publication",
-                     "shared state", "last confirmed remote checkpoint", "clean working tree",
-                     "revalidate affected checks", "time, context and cost", "16 automatic restarts"):
-            self.assertIn(rule, implement)
-        self.assertIn("same session", converge)
-        self.assertIn("five nonconverging passes", converge)
-        self.assertIn("expected behavior and observed failure", converge)
-        extension = PRESET.parents[1] / "extensions/agentic/commands"
-        for name in ("start", "budget"):
-            text = " ".join((extension / f"speckit.agentic.{name}.md").read_text(encoding="utf-8").split())
-            self.assertIn("--event resume", text)
-            self.assertIn("first unpublished task commit", text)
-        for obsolete in ("one pushed commit per task", "at most one `tasks.md` phase",
-                         "at most 10", "start in a fresh session", "push the commit right away"):
-            self.assertNotIn(obsolete, (implement + converge).lower())
-
     def test_implementation_redirects_evidence_before_core_execution(self):
         before, _ = wrapper("implement")
         rules = " ".join(before.split())
@@ -118,7 +98,7 @@ class PushAnalysisTest(unittest.TestCase):
                          r"Record the starting result and allocations beside this task\. \|")
 
     def test_each_pass_checks_evidence_before_reporting_and_asking(self):
-        for rule in ("Project checks", "Do not run discovered commands", "each planned commit",
+        for rule in ("Project checks", "Do not run discovered commands", "each planned push",
                      "shared files", "unsupported command", "manual check", "older tasks",
                      "task IDs", "source location", "specific fix"):
             with self.subTest(rule=rule):
@@ -128,7 +108,7 @@ class PushAnalysisTest(unittest.TestCase):
         # The pairs are part of the model-facing contract, not a second analyzer.
         cases = {
             "Diagram": ("index entry already exists", "index entry deferred"),
-            "Test-first": ("required bug reproducer", "optional red commit"),
+            "Test-first": ("required bug reproducer", "optional red push"),
             "Negative test": ("asserts rejection and passes", "unrelated failure"),
         }
         for case, (valid, invalid) in cases.items():

@@ -1,15 +1,17 @@
 """Offline replay of the original wrappers and the checkpoint policy."""
 
+import argparse
 import json
 import os
 import subprocess
 import tempfile
 import unittest
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from unittest.mock import patch
 
-from tooling.ci import execution_policy as policy
+from tooling.tests import checkpoint_candidate as candidate, execution_policy as policy
+from tooling.tests.test_auto_continue import NOW, ledger_text, run as agent_run, tasks_text
 from tooling.tests.test_execution_policy import READY
 from tooling.tests.test_gates import PASSED, gates, run as gate
 
@@ -304,7 +306,7 @@ class RecoveryTest(unittest.TestCase):
     def inspect(self, batch, **changes):
         changes.setdefault("session", self.session)
         state = replace(self.state, **changes)
-        return gates.inspect_checkpoint(self.run_git.work, state, batch)
+        return candidate.inspect_checkpoint(self.run_git.work, state, batch)
 
     def test_rejected_push_and_interruption_replay_only_lost_tasks(self):
         run = self.run_git
@@ -415,8 +417,8 @@ class RecoveryTest(unittest.TestCase):
         env = {"SDD_SESSION_ID": "run-1", **environment}
         with patch.object(gates, "RUNTIME_DIR", run.work.parent / ".runtime"), \
                 patch.dict(os.environ, env, clear=True):
-            _, out = gate("budget", "--feature-dir", str(run.work), "--format", "json",
-                          "--event", *args, execution=state)
+            _, out = budget("--feature-dir", str(run.work), "--format", "json",
+                            "--event", *args, execution=state)
         return json.loads(out)
 
     def add_ledger(self):
@@ -551,7 +553,7 @@ class RecoveryTest(unittest.TestCase):
         with patch.object(gates, "RUNTIME_DIR", self.run_git.work.parent / ".runtime"), \
                 patch.object(gates.tempfile, "gettempdir", return_value=str(self.run_git.work.parent)), \
                 patch.dict(os.environ, env, clear=True), patch.object(gates.sys, "stdin", None):
-            code, output = gate("budget", "--format", "hook")
+            code, output = budget("--format", "hook")
         self.assertEqual(code, 0)
         notice = json.loads(output)["additionalContext"]
         self.assertIn("check base freshness", notice)
@@ -585,3 +587,373 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual((data["stop"], data["publish"], data["pending"]), (False, "none", 1))
         data = self.preflight(*before, "--event", "shared-state")
         self.assertEqual((data["stop"], data["publish"], data["pending"]), (True, "due", 1))
+
+
+def budget(*argv, execution=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--feature-dir")
+    parser.add_argument("--event", action="append", default=[])
+    parser.add_argument("--pending", action="append", default=[])
+    parser.add_argument("--duration-seconds", type=int)
+    parser.add_argument("--outcome", default="pending")
+    parser.add_argument("--format")
+    args = parser.parse_args(argv)
+    session = os.environ["SDD_SESSION_ID"]
+    timer = gates.session_budget(os.environ, gates.time.time())
+    if args.format == "hook":
+        reminder = candidate.hook_notice(gates.RUNTIME_DIR, session, timer)
+        return 0, json.dumps({"additionalContext": reminder})
+    try:
+        result = candidate.preflight(args, session, timer, execution, gates.RUNTIME_DIR)
+    except ValueError as error:
+        result = {"stop": True, "reason": str(error)}
+    out = json.dumps(result) if args.format == "json" else " ".join(f"{k}={v}" for k, v in result.items())
+    return int(result["stop"]), out
+
+
+class TimerTest(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.dir = root / "042-photo-albums"
+        self.dir.mkdir()
+        self.enterContext(patch.object(gates, "RUNTIME_DIR", root / ".runtime"))
+        gate("init", "--feature-dir", str(self.dir))
+        (self.dir / "spec.md").touch()
+
+    def hook(self, minutes, tool="bash", environ=None):
+        with patch.dict(os.environ, environ, clear=True), patch.object(gates.time, "time", return_value=1000000 + minutes * 60):
+            return json.loads(budget("--format", "hook")[1])["additionalContext"]
+
+    def test_cross_phase_candidates_include_followups(self):
+        (self.dir / "tasks.md").write_text("## First\n- [X] T001 a\n- [ ] T003 b\n"
+                                           "## Convergence\n- [ ] T009 gap\n- [X] T010 fixed\n- [ ] T008 follow-up\n")
+        progress = candidate.task_progress(self.dir)
+        self.assertEqual(progress["scope"], ["T003", "T009", "T008"])
+        self.assertEqual((progress["phase_open"], progress["done"]), (1, 2))
+
+    def execution(self):
+        (self.dir / 'tasks.md').write_text('## First\n- [ ] T001 task\n')
+        gate("set", "--feature-dir", str(self.dir), *PASSED[:6], "implement=in-progress")
+        scope = replace(READY.scope, feature=self.dir.name, human="octocat")
+        capacity = READY.capacity
+        resources = {}
+        for name in ("time", "cost", "context"):
+            resource = getattr(capacity, name)
+            resources[name] = replace(resource, bound=replace(resource.bound, scope=scope),
+                                      spent=replace(resource.spent, scope=scope))
+        capacity = replace(capacity, usage=replace(capacity.usage, scope=scope), **resources)
+        return replace(READY, scope=scope, approval=scope, capacity=capacity)
+
+    def preflight(self, execution, now, *args, fmt="json"):
+        with patch.object(gates.time, "monotonic", return_value=now), \
+                patch.dict(os.environ, {"SDD_SESSION_ID": "run-1"}, clear=True):
+            code, out = budget("--feature-dir", str(self.dir), "--format", fmt, *args, execution=execution)
+        return code, json.loads(out) if fmt == "json" else out
+
+    def test_execution_timer_preflight_and_hook_share_a_deadline(self):
+        state = self.execution()
+        first = ("--pending", "a" * 40)
+        both = (*first, "--pending", "b" * 40)
+        self.assertEqual(self.preflight(state, 0, "--event", "before")[0], 0)
+        code, data = self.preflight(state, 720, "--event", "commit", *first)
+        self.assertEqual((code, data["publish"], data["next"], data["pending"]), (0, "none", "work", 1))
+        code, data = self.preflight(state, 1260, "--event", "commit", *both)
+        self.assertEqual((code, data["seconds_left"]), (0, 60))
+        env = {"SDD_SESSION_ID": "run-1"}
+        with patch.object(gates.time, "monotonic", return_value=1319):
+            self.assertEqual(self.hook(0, environ=env), "")
+        with patch.object(gates.time, "monotonic", return_value=1320):
+            notice = self.hook(0, environ=env)
+            self.assertIn("publish=due", notice)
+            self.assertIn("actor=agent", notice)
+            self.assertEqual(self.hook(0, environ={"SDD_SESSION_ID": "other"}), "")
+        code, data = self.preflight(state, 1320, "--event", "before", *both, "--duration-seconds", "0")
+        self.assertEqual((code, data["publish"], data["next"], data["actor"]), (1, "due", "work", "agent"))
+        code, text = self.preflight(state, 1320, "--event", "before", *both, fmt="text")
+        self.assertEqual(code, 1)
+        for key in ("publish", "next", "actor", "reason"):
+            self.assertIn(f"{key}={data[key]}", text)
+
+    def test_preflight_blocks_before_long_actions_and_on_unverified_evidence(self):
+        state = self.execution()
+        pending = ("--pending", "a" * 40)
+        self.preflight(state, 0, "--event", "before")
+        self.preflight(state, 1, "--event", "commit", *pending)
+        self.assertEqual(self.preflight(state, 541, "--event", "test", *pending, "--duration-seconds", "59")[0], 0)
+        for extra in (("--duration-seconds", "60"), (), ("--event", "shared-state", "--duration-seconds", "1")):
+            code, data = self.preflight(state, 541, "--event", "before", *pending, *extra)
+            self.assertEqual((code, data["publish"]), (1, "due"))
+        code, data = self.preflight(None, 542, "--event", "before")
+        self.assertEqual((code, data["next"]), (1, "human"))
+        gate("set", "--feature-dir", str(self.dir), "awaiting=human")
+        code, data = self.preflight(state, 543, "--event", "before")
+        self.assertEqual((code, data["reason"]), (1, "human hold"))
+
+    def test_unavailable_timer_never_gives_a_pending_commit_a_fresh_window(self):
+        state = self.execution()
+        args = ("--event", "before", "--pending", "a" * 40, "--duration-seconds", "1")
+        code, data = self.preflight(state, 100, *args)
+        self.assertEqual((code, data["publish"]), (1, "due"))
+        timer, = gates.RUNTIME_DIR.glob("checkpoint-*.json")
+        timer.write_text("not json", encoding="utf-8")
+        self.assertIn("checkpoint", self.hook(0, environ={"SDD_SESSION_ID": "run-1"}))
+        code, data = self.preflight(state, 101, *args)
+        self.assertEqual((code, data["publish"]), (1, "due"))
+        timer.unlink()
+        self.assertEqual(self.preflight(state, 102, *args)[1]["publish"], "due")
+        self.assertEqual(self.preflight(state, 103, "--event", "phase")[1]["publish"], "due")
+
+    def test_failed_checkpoint_stays_frozen_through_a_push_notice(self):
+        state = self.execution()
+        self.preflight(state, 0, "--event", "before")
+        self.preflight(state, 1, "--event", "commit", "--pending", "a" * 40)
+        code, data = self.preflight(state, 2, "--event", "before", "--outcome", "unknown")
+        self.assertEqual((code, data["publish"], data["pending"]), (1, "reconcile", 1))
+        self.assertIn("publish=reconcile", self.hook(0, "report_progress", {"SDD_SESSION_ID": "run-1"}))
+        self.assertEqual(self.preflight(replace(state, hold=True), 3, "--event", "confirmed")[0], 1)
+        self.assertEqual(self.preflight(state, 3, "--event", "before")[1]["publish"], "reconcile")
+        self.assertEqual(self.preflight(state, 4, "--event", "confirmed")[1]["pending"], 0)
+        self.assertEqual(self.hook(0, environ={"SDD_SESSION_ID": "run-1"}), "")
+
+    def test_preflight_cannot_clear_blockers_from_the_snapshot(self):
+        state = self.execution()
+        for count in (-1, None, False, 5):
+            with self.subTest(count=count):
+                code, data = self.preflight(replace(state, gap_passes=count), 0, "--event", "before")
+                self.assertEqual((code, data["next"]), (1, "human"))
+        for publication in ("due", "reconcile", "invalid"):
+            with self.subTest(publication=publication):
+                code, data = self.preflight(replace(state, publish=publication), 0, "--event", "confirmed")
+                self.assertEqual(code, 1)
+                self.assertNotEqual(data["publish"], "due", "no empty push")
+
+    def test_pending_work_is_due_when_the_next_action_requires_a_human(self):
+        state = self.execution()
+        self.preflight(state, 0, "--event", "before")
+        self.preflight(state, 1, "--event", "commit", "--pending", "a" * 40)
+        code, data = self.preflight(replace(state, questions_open=True), 2, "--event", "before",
+                                    "--duration-seconds", "1")
+        self.assertEqual((code, data["publish"], data["next"]), (1, "due", "human"))
+        self.assertIn("publish=due next=human", self.hook(0, environ={"SDD_SESSION_ID": "run-1"}))
+
+    def test_third_commit_and_phase_flush_resume_only_after_confirmation(self):
+        state = self.execution()
+        self.preflight(state, 0, "--event", "before")
+        pending = []
+        for i in range(1, 4):
+            pending.extend(("--pending", str(i) * 40))
+            code, data = self.preflight(state, i, "--event", "commit", *pending)
+            self.assertEqual((code, data["pending"]), (int(i == 3), i))
+        self.assertEqual(self.preflight(state, 4, "--event", "confirmed")[0], 0)
+        code, data = self.preflight(state, 5, "--event", "commit", "--event", "phase", "--pending", "d" * 40)
+        self.assertEqual((code, data["publish"]), (1, "due"))
+        self.assertEqual(self.preflight(state, 6, "--event", "before", "--duration-seconds", "1")[0], 1)
+        self.assertEqual(self.preflight(state, 7, "--event", "confirmed")[0], 0)
+        self.assertEqual(self.preflight(state, 8, "--event", "before", "--duration-seconds", "1")[0], 0)
+
+    def test_unwritable_timer_and_invalid_durations_do_not_allow_work(self):
+        state = self.execution()
+        self.preflight(state, 0, "--event", "before")
+        with patch.object(gates.os, "replace", side_effect=OSError):
+            code, data = self.preflight(state, 1, "--event", "commit", "--pending", "a" * 40)
+        self.assertEqual((code, data["publish"]), (1, "due"))
+        self.assertEqual(len(list(gates.RUNTIME_DIR.iterdir())), 1)
+        self.assertEqual(self.preflight(state, 2, "--event", "before", "--duration-seconds", "-1")[0], 1)
+        self.assertEqual(self.preflight(state, 3, "--event", "before", "--duration-seconds", "81")[0], 1)
+
+    def test_execution_preserves_reserve_notices_and_stops_before_crossing_reserve(self):
+        state = self.execution()
+        env = {"SDD_SESSION_ID": "run-1", "SDD_SESSION_START": "1000000"}
+        self.preflight(state, 0, "--event", "before")
+        self.preflight(state, 1, "--event", "commit", "--pending", "a" * 40)
+        with patch.dict(os.environ, env, clear=True), patch.object(gates.time, "time", return_value=1_000_000 + 46 * 60), \
+                patch.object(gates.time, "monotonic", return_value=2):
+            code, out = budget("--feature-dir", str(self.dir), "--event", "before",
+                            "--duration-seconds", "61", "--format", "json", execution=state)
+        data = json.loads(out)
+        self.assertEqual((code, data["publish"], data["next"], data["reason"]),
+                         (1, "due", "handoff", "shutdown reserve"))
+        notice = self.hook(50, environ=env)
+        self.assertIn("under the 12-minute reserve", notice)
+        self.assertIn("publish=due", notice)
+
+    def test_execution_blocks_open_questions_and_wrong_writer_without_replacing_timer(self):
+        state = self.execution()
+        self.preflight(state, 0, "--event", "before")
+        self.preflight(state, 1, "--event", "commit", "--pending", "a" * 40)
+        other = replace(state, writer=replace(state.writer, session="other"))
+        code, data = self.preflight(other, 2, "--event", "confirmed")
+        self.assertEqual((code, data["reason"]), (1, "writer not verified"))
+        (self.dir / "questions.md").write_text("---\nstatus: open\n---\n", encoding="utf-8")
+        code, data = self.preflight(state, 3, "--event", "before", "--duration-seconds", "1")
+        self.assertEqual((code, data["reason"], data["pending"]), (1, "open questions", 1))
+
+
+SESSION_BOUNDS = ('SDD capacity: {"time":["seconds",3600,72000],"context":["tokens",100,2000],'
+                  '"cost":["units",10,200]}')
+
+
+class EvidenceTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = "specs/042-x"
+        self.pending, self.approved, self.completed, self.head = (s * 40 for s in "abcd")
+        self.pr = {"number": 14, "state": "open", "head": {"ref": "copilot/x", "sha": self.head,
+                                                           "repo": {"full_name": "o/r"}}}
+        self.runs = [dict(agent_run(7), head_sha=self.pending, head_branch="copilot/x")]
+        self.comments = [{"user": {"login": "owner", "type": "User"}, "id": 12,
+                          "created_at": "2026-12-10T11:01:00Z", "body": "@copilot approve " + self.pending}]
+        self.gates = ledger_text().replace("approval: approved", "approval: approved\napproved_by: owner\n"
+                                          "analyze: passed\nclarify: passed\nplan: done\ntasks: done")
+        self.plan = 'SDD capacity: {"time":["seconds",3600,7200],"cost":["units",10,20],"context":["tokens",100,200]}'
+        self.check = "| T001 | verify | ordered output | in order | pass |\n"
+        self.files = {
+            self.pending: {"gates.md": ledger_text(approval="pending"), "tasks.md": tasks_text(0, 2),
+                           "plan.md": self.plan, "spec.md": "FR-001: Order results", "research.md": "## Checks\n"},
+            self.approved: {"gates.md": self.gates},
+            self.completed: {"tasks.md": tasks_text(1, 2), "research.md": "## Checks\n" + self.check},
+            self.head: {"gates.md": self.gates + "- 2026-12-10 — approved for implementation again\n"},
+        }
+
+
+    def snapshot(self):
+        def commit(sha):
+            index = list(self.files).index(sha)
+            names = {f"{self.directory}/{name}" for name in self.files[sha]}
+            if "tasks.md" in self.files[sha] and index:
+                names.add("lib.py")
+            task = self.files[sha].get("tasks.md", "").count("[X]")
+            return list(self.files)[index-1], f"feat(x): order output (T{task:03d}) Refs #42", names, "2026-12-10T11:02:00Z"
+
+        def read(sha, name):
+            for ref in reversed(list(self.files)[:list(self.files).index(sha) + 1]):
+                if name in self.files[ref]:
+                    return self.files[ref][name]
+            raise ValueError("missing history")
+
+        history = candidate.published_history(self.directory, self.pr["head"]["sha"], commit, read)
+        return candidate.execution_evidence("o/r", self.pr, self.directory, self.runs, self.comments,
+                                            lambda c: c["user"]["login"] == "owner", NOW, history)
+
+    def test_pins_history_to_real_transition_and_counts_legacy_requests_after_takeover(self):
+        evidence = self.snapshot()
+        self.assertEqual(evidence["progress"], "verified")
+        state = evidence["state"]
+        self.assertEqual(state.approval.revision, self.approved)
+        self.assertEqual(state.capacity.usage.consumed(), (0, 1))
+        self.assertEqual(state.capacity.blocker(state.scope, state.writer, restart=True), "")
+        self.assertEqual(asdict(evidence["checkpoint"])["completed"], ("T001",))
+        self.runs.append(dict(agent_run(8, at="2026-12-10T11:35:00Z"), head_sha=self.completed, head_branch="copilot/x"))
+        self.assertEqual(self.snapshot()["progress"], "stall")
+        self.comments.append(dict(self.comments[0], id=13, created_at="2026-12-10T11:30:00Z",
+                                  body="<!-- sdd-auto-continue:relay after=7 approval=1 session=1 tasks=1 passes=0 -->"))
+        evidence = self.snapshot()
+        self.assertEqual(evidence["state"].capacity.usage.consumed(), (1, 2))
+        self.assertEqual(evidence["progress"], "stall")
+
+    def test_drift_missing_history_or_untrusted_approval_cannot_supply_evidence(self):
+        original = self.files[self.head]
+        for change in ({"plan.md": "SDD capacity: {}"}, {"spec.md": "changed"},
+                       {"tasks.md": tasks_text(1, 2).replace("task", "edit")}, {"research.md": "changed"}):
+            self.files[self.head] = change
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.snapshot()
+        self.files[self.head] = original
+        self.runs[0]["head_sha"] = "e" * 40
+        with self.assertRaises(ValueError):
+            self.snapshot()
+        self.runs[0]["head_sha"] = self.pending
+        self.comments[0]["user"]["login"] = "stranger"
+        with self.assertRaises(ValueError):
+            self.snapshot()
+
+    def test_missing_capacity_and_unverified_research_are_not_progress_authority(self):
+        self.files[self.pending]["plan.md"] = "No capacity bounds"
+        self.files[self.completed]["research.md"] = "## Checks\n"
+        evidence = self.snapshot()
+        self.assertEqual(evidence["progress"], "stall")
+        self.assertIsNone(evidence["state"].capacity)
+        self.files[self.head] = {"tasks.md": tasks_text(1, 2) + "- [ ] T003 fix per FR-099\n",
+                                 "research.md": "## Checks\n| T003 | run | expected | missing | fail | FR-099 |\n"}
+        with self.assertRaises(ValueError):
+            self.snapshot()
+
+
+    def test_edited_approval_cannot_supply_evidence(self):
+        self.comments[0]["updated_at"] = "2026-12-10T11:02:00Z"
+        with self.assertRaises(ValueError):
+            self.snapshot()
+
+    def test_history_matches_pinned_local_reader(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        feature = root / self.directory
+        feature.mkdir(parents=True)
+
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+
+        git("init", "-q", "-b", "copilot/x")
+        git("config", "user.name", "Test")
+        git("config", "user.email", "test@example.com")
+        revisions = {}
+        for ref, files in self.files.items():
+            for name, content in files.items():
+                (feature / name).write_text(content, encoding="utf-8")
+            if ref == self.completed:
+                (root / "lib.py").write_text("result = 1\n")
+            git("add", "-A")
+            with patch.dict(os.environ, {"GIT_COMMITTER_DATE": "2026-12-10T11:02:00Z"}):
+                git("commit", "-qm", "feat(x): order output (T001) Refs #42")
+            revisions[git("rev-parse", "HEAD")] = files
+        self.files = revisions
+        self.pending, self.approved, self.completed, self.head = revisions
+        self.pr["head"]["sha"] = self.head
+        self.runs[0]["head_sha"] = self.pending
+        self.comments[0]["body"] = "@copilot approve " + self.pending
+        remote = self.snapshot()
+        (feature / "tasks.md").write_text("unpublished local edits")
+        local = candidate.local_history(feature, self.head)
+        self.assertEqual(local["approval"], remote["state"].scope.revision)
+        self.assertEqual(local["steps"][-1].checked, remote["checkpoint"].completed)
+        self.assertEqual(policy.progress(local["steps"], "42", local["approval"],
+                                         local["approval"], local["approval"]), remote["progress"])
+        with self.assertRaises(ValueError):
+            candidate.local_history(feature, "--all")
+
+    def test_checkpoint_distinguishes_none_from_unknown_and_escapes_units(self):
+        evidence = self.snapshot()
+        cap = evidence["state"].capacity
+        cap = replace(cap, cost=replace(cap.cost, unit="| @mention\n<!-- sdd-status:end -->"))
+        empty = replace(evidence["checkpoint"], completed=())
+        details = candidate.execution_details(empty, cap, evidence["usage"])
+        self.assertEqual(details["published"], "none")
+        self.assertNotIn("@mention", str(details))
+        unknown = candidate.execution_details()
+        for key in ("published", "remaining", "restarts", "capacity", "unfinished"):
+            self.assertEqual(unknown[key], "unknown")
+        rows = candidate.execution_rows("| Converge loop | pending | |", details)
+        self.assertIn("Automatic restarts: 0/16", rows)
+        self.assertIn("replay: at most 3 completed tasks; unfinished: unknown", rows)
+
+    def test_reconstructs_sixteen_productive_handoffs_from_published_records(self):
+        self.files.pop(self.head)
+        self.files.pop(self.completed)
+        self.files[self.pending].update({"tasks.md": tasks_text(0, 18), "plan.md": SESSION_BOUNDS})
+        research = "## Checks\n"
+        for n in range(1, 18):
+            head = f"{n:040x}"
+            self.pr["head"]["sha"] = head
+            research += self.check.replace("T001", f"T{n:03d}")
+            self.files[head] = {"tasks.md": tasks_text(n, 18), "research.md": research}
+            evidence = self.snapshot()
+            self.assertEqual(evidence["usage"].consumed(), (n - 1, n))
+            self.assertEqual(evidence["progress"], "verified")
+            state = evidence["state"]
+            reason = state.capacity.blocker(state.scope, state.writer, restart=True)
+            self.assertEqual(reason, "automatic restart limit reached" if n == 17 else "")
+            if n < 17:
+                body = (f"<!-- sdd-auto-continue:relay after={6+n} approval=1 session={n} "
+                        f"tasks={n} passes=0 approved={self.approved} head={head} -->")
+                self.comments.append(dict(self.comments[0], body=body, id=12 + n,
+                                          created_at=f"2026-12-10T11:{2*n+1:02d}:00Z"))
+                self.runs.append(dict(agent_run(7 + n, at=f"2026-12-10T11:{2*n+2:02d}:00Z"),
+                                      head_sha=head, head_branch="copilot/x"))

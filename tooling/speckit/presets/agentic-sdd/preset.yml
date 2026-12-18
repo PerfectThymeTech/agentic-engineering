@@ -39,19 +39,19 @@ provides:
       name: "speckit.tasks"
       file: "commands/speckit.tasks.wrap.md"
       strategy: "wrap"
-      description: "Plan independently verifiable commits using project checks, record task generation and invalidate stale approvals"
+      description: "Plan independently verifiable pushes using project checks, record task generation and invalidate stale approvals"
 
     - type: "command"
       name: "speckit.analyze"
       file: "commands/speckit.analyze.wrap.md"
       strategy: "wrap"
-      description: "Check each planned commit against project validators; resolve findings in the human loop before approval"
+      description: "Check each planned push against project validators; resolve findings in the human loop before approval"
 
     - type: "command"
       name: "speckit.implement"
       file: "commands/speckit.implement.wrap.md"
       strategy: "wrap"
-      description: "Require clean analysis and human approval; verify each task commit, publish bounded checkpoints and continue across phases while eligible"
+      description: "Refuse to implement without a clean analyze loop and human approval; one phase (at most 10 tasks) per session, one pushed commit per task, and a clean pause at the session time budget"
 
     - type: "command"
       name: "speckit.converge"

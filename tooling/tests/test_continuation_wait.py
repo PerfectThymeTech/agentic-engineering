@@ -18,7 +18,6 @@ sys.path.insert(0, str(ROOT / "tooling/ci"))
 import auto_continue  # noqa: E402
 import continuation_wait  # noqa: E402
 import triage_sweep  # noqa: E402
-from tooling.tests.test_auto_continue import verified  # noqa: E402
 
 
 class HandoffTest(unittest.TestCase):
@@ -39,8 +38,6 @@ class HandoffTest(unittest.TestCase):
         self.rechecks = []
         self.posts = []
         self.seconds = -146
-        self.evidence = self.enterContext(patch.object(auto_continue, "remote_evidence",
-                                                       return_value=verified(88, head=self.pr["head"]["sha"])))
         self.enterContext(patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "PR": "14", "DEFAULT_BRANCH": "main",
                                                  "SDD_AUTO_CONTINUE": "on", "RELAY_TOKEN": "fake",
                                                  "START_WAITER": "true", "GITHUB_EVENT_NAME": "workflow_run"}, clear=True))
@@ -110,19 +107,15 @@ class HandoffTest(unittest.TestCase):
             self.fail(f"Unexpected command: {cmd}")
         return subprocess.CompletedProcess(cmd, 0, data if isinstance(data, str) else json.dumps(data), "")
 
-    def prior_requests(self, used):
-        self.evidence.return_value = verified(self.run_info["id"], used, head=self.pr["head"]["sha"])
-        self.comments = [
-            dict(self.comment(f"<!-- sdd-auto-continue:relay after={i} approval=1 session={i} tasks=0 passes=0 -->"),
-                 created_at="2026-12-15T10:50:00Z") for i in range(1, used + 1)]
-
     def test_last_sweeps_arrange_one_follow_up_without_project_ci_or_cron(self):
         for first, last, used, ci_at, later_ci in ((-146, -117, 2, 788, "failure"), (-36, -20, 7, 2476, "success")):
             with self.subTest(later_ci=later_ci):
                 self.waits.clear()
                 self.posts.clear()
                 self.rechecks.clear()
-                self.prior_requests(used)
+                self.comments = [{"user": {"type": "User", "login": "owner"}, "created_at": "2026-12-15T10:50:00Z",
+                                  "body": f"<!-- sdd-auto-continue:relay after={i} approval=1 session={i} tasks=0 passes=0 -->"}
+                                 for i in range(1, used + 1)]
                 for self.seconds in (first, last):
                     self.assertEqual(triage_sweep.main(), 0)
                 self.assertEqual(self.posts, [])
@@ -231,11 +224,9 @@ class HandoffTest(unittest.TestCase):
         def marker(i, tasks=0):
             return self.comment(f"<!-- sdd-auto-continue:relay after={i} approval=1 session=1 tasks={tasks} passes=0 -->")
 
-        for comments, progress in (([marker(i) for i in range(16)], "verified"), ([marker(87, 1)], "stall"),
-                                   ([marker(88)], "verified"), ([self.comment("@copilot continue")], "verified"),
-                                   ([], "stall")):
+        for comments in ([marker(i) for i in range(8)], [marker(87, 1)], [marker(88)],
+                         [self.comment("@copilot continue")]):
             self.comments = comments
-            self.evidence.return_value = verified(88, len(comments), progress, self.pr["head"]["sha"])
             triage_sweep.main()
         self.assertEqual((self.waits, self.posts), ([], []))
 

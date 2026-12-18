@@ -103,8 +103,6 @@ jobs:
           else
             specify preset add --dev tooling/speckit/presets/agentic-sdd --priority 5
           fi
-          # Refresh the integration manifest against the newly composed wrappers.
-          specify integration upgrade copilot --force
           cp tooling/speckit/config/git-config.yml .specify/extensions/git/git-config.yml
           # `extension add --dev` links extension skills back into .specify/.
           # Commit real files instead so every client (Windows checkouts,
@@ -125,16 +123,14 @@ jobs:
         run: |
           set -euo pipefail
           skills=.github/skills
-          jq -r '.files | to_entries[] | select(.key | startswith(".github/skills/")) | "\(.value)  \(.key)"' \
-            .specify/integrations/copilot.manifest.json | sha256sum --check
           expect() { grep -q "$2" "$skills/$1/SKILL.md" || { echo "::error::$1 is missing '$2'"; exit 1; }; }
           expect speckit-specify "issue-linked feature identity"
           expect speckit-clarify "repeat-until-clean clarify loop"
           expect speckit-clarify "structure and intended reading"
           expect speckit-analyze "interactive, repeat-until-clean analyze loop"
           expect speckit-implement "implementation gate"
-          expect speckit-implement "Bounded checkpoints"
-          expect speckit-implement "One tested commit per task"
+          expect speckit-implement "Bounded session"
+          expect speckit-implement "One pushed commit per task"
           expect speckit-clarify "paused before clarify round"
           expect speckit-analyze "paused before analyze pass"
           expect speckit-converge "paused in converge after pass"
