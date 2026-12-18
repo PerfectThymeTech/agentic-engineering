@@ -33,6 +33,15 @@ for `a0941cb`:
 - Q6 (I2, FR-003/005/006): Can a partial retry count as final? → A: No. A project retry runs the full project suite, but final success requires **Re-run all jobs**.
 - Q7 (U1, FR-004–006): Which ready result does each queue build verify? → A: Its named entry's. Every build must pass full validation on its own group revision.
 
+[@marvinbuss's review decisions](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7837625268)
+on `0140820` refine these obligations, not the prior implementation approval:
+
+- [E4974826919](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4974826919) (FR-004/005): When does Q7's extra ready-proof check apply? → Option 2: stage installation and upgrades under existing protections, then enforce only from a trusted base.
+- [E4974827019](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4974827019) (FR-007/008): What survives a failed run? → Option 1: independently verified suite outcomes, never a partial pass for the whole check.
+- [E4974914217](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4974914217) (FR-004): When may native readiness claim required work? → Option 1: only after successful explicit native selection, for both naming and execution.
+- [E4975040217](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4975040217) (FR-005/006): Who confirms the project result? → Option 1: a fresh trusted job isolated from the tests.
+- [E4975131729](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4975131729) (FR-003/006): Which event defines freshness? → Option 1: the latest unique lifecycle event, including a same-second reopen.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Get targeted draft feedback (Priority: P1)
@@ -47,7 +56,7 @@ file and again without a mapping. Compare actual work with the full run.
 
 **Acceptance Scenarios**:
 
-1. **Given** an isolated mapped draft change, **When** checks run, **Then**
+1. **Given** an isolated mapped draft change after activation, **When** checks run, **Then**
    Project checks run the mapped tests of shipped template behavior. The
    other required checks run unchanged. Failures are visible, and even
    success leaves deferred project tests listed as required at readiness.
@@ -80,8 +89,9 @@ previously deferred check, then rerun and test a distinct queue candidate.
    checks runs the full project suite but leaves a full rerun outstanding.
 3. **Given** the same head, **When** the base or candidate merge changes or
    a queue run starts, **Then** prior results cannot satisfy validation for
-   the new target. Each queue build verifies its named PR's fresh full
-   ready result and tests its actual queued revision. Every build must pass.
+   the new target. Each queue build tests its actual queued revision and,
+   once enforcement is active, verifies its named PR's fresh full ready
+   result. Every build must pass.
 4. **Given** a tracked cloud PR marked ready manually or automatically,
    **When** its reserved request has no verifiable receipt, **Then** even a
    passing run on the same head cannot confirm the start. Report the need
@@ -89,6 +99,21 @@ previously deferred check, then rerun and test a distinct queue candidate.
 5. **Given** a cloud PR that changes the CI workflow, **When** a person
    marks it ready and it is demonstrably untracked, unreserved and
    ineligible for dispatch, **Then** ordinary full validation runs once.
+6. **Given** a first installation or upgrade, **When** the proposed checks
+   are not yet trusted on the base, **Then** all existing protections and
+   full validation remain mandatory. The change cannot certify itself.
+   After activation, missing or changed proof blocks rather than reverting
+   to installation mode.
+7. **Given** a failed or empty ownership decision, **When** readiness is
+   processed, **Then** no native work runs or bears a required name, even
+   as a skipped check. The routing problem remains visible.
+8. **Given** tests that modify their own environment, **When** they finish,
+   **Then** they cannot change the independent decision or make missing,
+   failed or mismatched work pass `Project checks`.
+9. **Given** a ready PR reopened at the same head in the same second,
+   **When** only the previous run is visible, **Then** status and the queue
+   reject it. Fresh full work bound to the reopen can qualify even at that
+   timestamp.
 
 ---
 
@@ -109,6 +134,9 @@ head, candidate merge and queue results for the same change.
    it, and the check details show both origins and their distinct outcomes.
 2. **Given** incomplete evidence, **When** status is refreshed, **Then** it
    identifies the gap rather than inferring success or exposing private data.
+3. **Given** either suite passes and the other fails, **When** the result
+   is displayed, **Then** both views identify the verified success and the
+   outstanding failure. Neither the project result nor final validation passes.
 
 ### Edge Cases
 
@@ -136,8 +164,9 @@ head, candidate merge and queue results for the same change.
   every transition to ready, each subsequent ready head change, required
   reruns, recovery dispatches, default-branch pushes and every merge group.
   A full draft fallback does not waive validation at readiness. A partial
-  retry is diagnostic, not a required full rerun. If Project checks retry,
-  run the full project suite. After a partial retry, require **Re-run all
+  retry is diagnostic, not a required full rerun. Retrying project execution
+  runs the full project suite. Retrying confirmation alone cannot replace
+  execution. After a partial retry, require **Re-run all
   jobs** before final success; never borrow results from earlier attempts.
 - **FR-004**: Preserve `Harness checks`, `Dependency review`, `Project checks`
   and `SDD gates`, their required purposes, branch protections, independent
@@ -150,16 +179,28 @@ head, candidate merge and queue results for the same change.
   only after verifying the receipt's exact run, current attempt and actual
   jobs against FR-006. Never repeat an uncertain request or substitute
   another run. A verified start is not a pass. Report the queue's dependency review
-  exemption without claiming a fresh scan.
+  exemption without claiming a fresh scan. Only successful, explicit native
+  ownership permits native ready-event jobs to run or carry required names.
+  Escalate ambiguity for manual reconciliation.
+  Stage installation under full checks, independent review and existing
+  queue protections. Defer focusing and the additional named-entry proof
+  requirement until a separate reviewed activation after trusted workflows
+  exist on the base. During upgrades keep the current protections active
+  until trusted successors are available. Never bypass rules or accept
+  the proposed change as its own source of trust.
 - **FR-005**: Require successful execution of all applicable work for the
   current target before final checks can pass. Never count a placeholder,
   partial run, draft success or a status description as proof of completion.
   Before customization, `Project checks` must test existing template
   behavior: a mapped subset for focused drafts and the broader suite,
-  including those tests, for full validation.
+  including those tests, for full validation. Only fresh, trusted confirmation
+  isolated from the tested change may award the required `Project checks`
+  result. Verify actual execution, not a test's claim about itself.
 - **FR-006**: Bind results to the PR or queue target, head, actual tested
-  tree and base, validation inputs and policy, readiness transition, run
-  and attempt. Reject conflicting, incomplete or superseded evidence;
+  tree and base, validation inputs and policy, readiness transition, latest
+  unique lifecycle event, run, attempt and actual jobs. A reopen changes
+  this identity even when time and head are unchanged; it does not replace
+  the original tracked start. Reject conflicting, incomplete or superseded evidence;
   never combine attempts to manufacture a complete result.
 - **FR-007**: Summarize tier, tested revision, actual coverage, safe evidence
   links and remaining work in the existing PR status without expanding it.
@@ -169,7 +210,9 @@ head, candidate merge and queue results for the same change.
   candidate merge and queue execution separately. Local and restored results
   guide follow-up only. Mark missing or inapplicable fields explicitly.
 - **FR-008**: Distinguish pending, skipped, cancelled, unavailable, failed
-  and successful checks. Identify stale evidence separately. Never publish
+  and successful checks. Report each independently verified suite outcome
+  even on aggregate failure. Never infer a pass for missing work, discard a
+  sibling's verified coverage or hide a failure. Identify stale evidence separately. Never publish
   secrets, raw command output or private logs.
 - **FR-009**: Compare focused and full validation on the same isolated change
   and inputs. Report jobs actually executed, work within them and summed
@@ -187,7 +230,7 @@ head, candidate merge and queue results for the same change.
 
 ### Measurable Outcomes
 
-- **SC-001**: The isolated draft executes at least one but not all tests in
+- **SC-001**: After activation the isolated draft executes at least one but not all tests in
   the full project suite. Only project coverage differs. The paired
   comparison lists jobs and runner seconds for both tiers
   and the difference, without assuming savings.
@@ -197,10 +240,13 @@ head, candidate merge and queue results for the same change.
   Zero partial, draft-only, stale, wrong-tree, superseded or empty results
   satisfy a final check. Each queue entry needs its own successful build.
   Each tracked readiness transition produces at most one request; neither
-  a receipt alone nor an unrelated run proves a start.
+  a receipt alone nor an unrelated run proves a start. In the installation,
+  upgrade and active cases, zero existing protections are skipped, zero
+  unauthorized required contexts appear and no pre-reopen result qualifies.
 - **SC-004**: For all five environments and all six outcomes, a reviewer can
   identify coverage and remaining work in the summary and verify individual
-  results and evidence gaps in the expanded details.
+  results and evidence gaps in the expanded details. Both mixed-outcome
+  cases show exactly the successful suite as passed and the overall failure.
   No private log content or secret appears in the examples.
 
 ## Assumptions
