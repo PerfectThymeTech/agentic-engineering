@@ -12,7 +12,7 @@ implement and verify in the same push. Keep evidence in ledger history or the PR
 
 ## Phase 2: Foundational input checks
 
-- [ ] T002 Implement the read-only JSON boundary and full inventory validation in `tooling/speckit/extensions/agentic/scripts/python/convergence.py` with tests for malformed, duplicate and hostile data (FR-001, FR-004).
+- [X] T002 Implement the read-only JSON boundary and full inventory validation in `tooling/speckit/extensions/agentic/scripts/python/convergence.py` with tests for malformed, duplicate and hostile data (FR-001, FR-004).
   Apply [data-model.md](data-model.md) Snapshot identity, Obligation keys and Pass coverage constraints. Include tests, plan decisions, constitution, success and acceptance criteria and all tasks. Default valid initial requests to full coverage.
   Check: `python3 -m unittest tooling.tests.test_convergence -v` (quickstart) confirms full selection and safe rejection of invalid requests, with no writes, command execution or private input echoed.
 

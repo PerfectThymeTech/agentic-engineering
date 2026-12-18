@@ -55,3 +55,6 @@ on the human's behalf.
 - 2026-12-18 — implement session: T001–T001 (Phase 1: Setup)
 - 2026-12-18 — T001: 3 baseline tests and 24 related ledger/task tests passed. Independent full scans visited 12 + 12 + 12 = 36 keys (3, 2, 0 unresolved); temporary phase progress verified. Focused comparison not run.
 - 2026-12-18 — paused after T001: Phase 1 done
+- 2026-12-18 — resumed: T002
+- 2026-12-18 — implement session: T002–T002 (Phase 2: Foundational input checks)
+- 2026-12-18 — T002: 10 convergence and 24 related task/ledger tests passed. Initial CLI selection returned all 12 keys, no omissions, both tests and lint. Missing inventory and an unlinked test exited 2; malformed, duplicate and hostile input cases passed. Selection only, not convergence.
