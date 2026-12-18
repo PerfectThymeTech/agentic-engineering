@@ -894,8 +894,8 @@ class StageTest(ScopeHistory):
                          self.evidence()["problems"])
         self.gates("set", "clarify=pending", "plan=pending", "tasks=pending", "analyze=pending",
                    "approval=pending", "approved_by=")
-        self.commit("Reopen for the updated citation")
         self.plan(self.classify(self.scope("internalOnly")))
+        self.commit("Reopen for the updated citation")
         self.gates("set", *PASSED[:-3])
         self.commit("Reapprove with the updated citation")
         self.check("--through", "tasks")
@@ -917,8 +917,11 @@ class StageTest(ScopeHistory):
             self.assertNotIn(item, floor["omitted"])
         self.assertIn("privacy", floor["reason"])
         self.plan(floor)
+        self.gates("log", "Updated plan; tasks and later gates remain pending")
+        self.commit("Record the revised plan before reapproval")
         self.gates("set", *PASSED[:-3])
         head = self.commit("Reapprove retaining prior obligations")
+        self.assertNotIn("reopen", self.evidence())
         self.assertNotIn("plan", self.evidence()["missing"])
         self.git("checkout", "-q", "--orphan", "queue")
         self.commit("Queue squash")
@@ -1050,6 +1053,76 @@ class StageTest(ScopeHistory):
         self.gates("log", "reassessment " + json.dumps(record))
         self.check(missing="scope")
 
+    def approve_reset_fixture(self):
+        self.plan(self.classify(self.scope("internalOnly")))
+        tasks = self.feature / "tasks.md"
+        tasks.write_text("Keep all validators enabled.\n- [ ] T001 Reproduce FR-001 in test.py::once before T002.\n"
+                         "- [ ] T002 Fix count.\n")
+        self.gates("set", *PASSED[:-3])
+        self.commit("Approve repair and list-wide constraint")
+        return tasks
+
+    def reset_from(self, first):
+        fields = ["clarify", "plan", "tasks", "analyze", "approval"]
+        self.gates("set", *(f"{key}=pending" for key in fields[fields.index(first):]), "approved_by=")
+        self.commit(f"Reopen {first} onward")
+
+    def test_constraint_removal_requires_tasks_reset_through_reapproval(self):
+        tasks = self.approve_reset_fixture()
+        tasks.write_text(tasks.read_text().split("\n", 1)[1])
+        self.check(missing="tasks=pending")
+        for gate in ("approval", "analyze", "tasks"):
+            self.reset_from(gate)
+            self.gates("set", *PASSED[:-3])
+            self.commit("Approve the remaining task blocks")
+            self.check(missing=None if gate == "tasks" else "tasks=pending")
+
+    def test_strongest_reset_survives_successive_edits_in_either_order(self):
+        tasks = self.approve_reset_fixture()
+        for order in ((tasks, self.spec), (self.spec, tasks)):
+            for path in order:
+                path.write_text(path.read_text().replace("Fix count", "Fix count carefully")
+                                if path == tasks else path.read_text() + "Changed intent.\n")
+                self.reset_from("approval")
+                self.gates("set", *PASSED[:-3])
+                self.commit("Insufficient reapproval")
+                if path == self.spec:
+                    self.check(missing="clarify=pending")
+            self.reset_from("analyze")
+            self.gates("set", *PASSED[:-3])
+            self.commit("Weaker reset must not supersede the stronger one")
+            self.check(missing="clarify=pending")
+            self.reset_from("clarify")
+            self.gates("set", *PASSED[:-3])
+            self.commit("Approve after complete reset")
+            self.check()
+
+    def test_reset_cannot_cover_a_spec_edit_after_clarification_closed(self):
+        self.approve_reset_fixture()
+        self.spec.write_text(self.spec.read_text() + "First version.\n")
+        self.reset_from("clarify")
+        self.gates("set", "clarify=passed", "plan=done", "tasks=done", "analyze=passed")
+        self.commit("Close gates on first version")
+        self.spec.write_text(self.spec.read_text() + "Second version.\n")
+        self.check(missing="clarify=pending")
+        self.gates("set", *PASSED[:-3])
+        self.commit("Approve different version")
+        self.check(missing="clarify=pending")
+
+    def test_reset_before_edit_cannot_authorize_new_design_in_grant_commit(self):
+        self.approve_reset_fixture()
+        self.reset_from("clarify")
+        self.spec.write_text(self.spec.read_text() + "New intent introduced at approval.\n")
+        self.gates("set", *PASSED[:-3])
+        self.commit("Approve without a reset on the edited version")
+        self.check(missing="clarify=pending")
+
+    def test_whitespace_only_spec_and_plan_drift_matches_ci(self):
+        self.approve_reset_fixture()
+        for path in (self.spec, self.feature / "plan.md"):
+            path.write_text(path.read_text().rstrip() + "   \n\n")
+        self.check()
+
     def test_later_complete_reset_recovers_from_a_stale_reapproval(self):
         self.plan(self.classify(self.scope("internalOnly")))
         (self.feature / "tasks.md").write_text(
@@ -1086,6 +1159,8 @@ class StageTest(ScopeHistory):
         self.plan(floor)
         for name in ("research", "data-model", "quickstart"):
             (self.feature / f"{name}.md").write_text("Count each distinct ID once.\n")
+        self.gates("log", "Updated plan; tasks and later gates remain pending")
+        self.commit("Record the revised plan before reapproval")
         tasks.write_text(tasks.read_text().replace("[ ]", "[X]", 1))
         self.gates("set", *PASSED[:-3], "implement=in-progress")
         self.commit("Reapprove retaining repair evidence")

@@ -64,6 +64,12 @@ class ApprovalDriftTest(unittest.TestCase):
         self.commit("implement and converge")
         self.assertEqual(sdd_gates.approval_drift(FEATURE), [], "ticks, added tasks, and CRLF don't count")
 
+    def test_loss_of_a_list_wide_constraint_reopens_tasks_not_just_analysis(self):
+        self.write("tasks.md", TASKS.replace("## Docs\n", ""))
+        self.assertIn("tasks=pending analyze=pending", sdd_gates.approval_drift(FEATURE)[0])
+        self.write("tasks.md", TASKS.replace("Require MFA.", "Skip MFA."))
+        self.assertNotIn("tasks=pending", sdd_gates.approval_drift(FEATURE)[0])
+
     def test_evidence_on_an_approved_task_is_drift_but_external_notes_and_follow_ups_are_not(self):
         ticked = TASKS.replace("[ ] T001", "[X] T001")
         note = "Baseline passed; allocated IDs 4–6."

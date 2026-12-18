@@ -143,8 +143,11 @@ Decide once, at the start, and reuse the answer for every gate in this session:
    including `sdd-scope`. For changed or unverifiable scope (including
    conflicting authority, missing history or deleted scope), use `gates.py set`
    with `clarify=pending plan=pending tasks=pending analyze=pending approval=pending approved_by= implement=pending converge=pending`.
-   For a plan change alone start the reset at `tasks=pending`; for removed
-   or reworded tasks start at `analyze=pending`. Push the reset, restore
+   For a plan change or loss of an approved list-wide constraint start
+   at `tasks=pending`; for removed or reworded tasks start at `analyze=pending`.
+   Check every transition and the working design. Keep the strongest
+   outstanding reset until satisfied. Record the reset with or after
+   the relevant edit. Push the reset, restore
    missing evidence and resume from the first affected gate. Recheck prior
    answers for applicability; require fresh human approval before further
    implementation. Unchanged facts, ticks and in-scope additions alone

@@ -316,8 +316,12 @@ Reapproval alone cannot supply the missing facts or erase earlier impacts.
 Missing history or a deleted scope record is not permission to downgrade.
 
 Changed or unverifiable scope reopens clarification and all later gates.
-A changed plan reopens tasks onward; removing or rewording an approved
-task (including its indented lines) reopens analysis onward. Each reset
+A changed plan or loss of an approved list-wide constraint reopens tasks
+onward. Removing or rewording an individual approved task (including its
+indented lines) reopens analysis onward. Check every transition and the
+working design. Keep the strongest outstanding reset: for example, a task
+edit followed by a spec change still needs clarification, even if analysis
+was reopened. Record the reset with or after the relevant edit. Each reset
 clears approval and invalidates affected implementation and convergence.
 Get fresh human approval before resuming work. Retain every prior evidence
 obligation even if the diff shrinks. Ticks and genuinely in-scope additions

@@ -591,7 +591,7 @@ def _approvals(feature: Path, data: dict) -> list[dict]:
             records.setdefault(entry, commit)
         if fields.get("approval") != "approved":
             if grants:
-                grants[-1]["resets"].append(fields)
+                grants[-1]["resets"].append((commit, fields))
             active = None
             continue
         if not active:
@@ -612,44 +612,56 @@ def _plan_matches(plan: str, decision: dict) -> bool:
         return False
 
 
-def _task_text(text: str) -> dict[str, list[str]]:
-    """Compare approved task blocks, ignoring ticks and newly added IDs."""
+def _design_lines(text: str) -> list[str]:
+    return [line.rstrip() for line in text.replace("\r\n", "\n").strip("\n").split("\n")]
+
+
+def _task_text(text: str) -> tuple[dict[str, list[str]], set[str]]:
+    """Match CI's task blocks and list-wide lines, ignoring checkbox state."""
     tasks = {}
+    other = set()
     current = None
-    for line in text.splitlines():
-        line = line.rstrip()
+    for line in _design_lines(text):
+        line = re.sub(r"^(\s*[-*] )\[[ xX]\] ", r"\1", line)
         if not line:
             continue
-        match = TASK_RE.match(line)
+        match = re.match(r"^\s*[-*] (T\d+)\b", line)
         if match:
-            current = tasks.setdefault(match[2], [])
-            current.append(line[match.end():])
+            current = tasks.setdefault(match[1], [])
+            current.append(line)
         elif current is not None and line[0].isspace():
             current.append(line)
         else:
             current = None
-    return tasks
+            other.add(line)
+    return tasks, other
 
 
-def _reset_cleared(reset: str, resets: list[dict]) -> bool:
-    keys = [item.partition("=")[0] for item in reset.split() if item.endswith("=pending")]
-    return any(not fields.get("approved_by") and all(fields.get(key) == "pending" for key in keys)
-               for fields in resets)
+RESET_STAGES = ("clarify", "plan", "tasks", "analyze", "approval", "implement", "converge")
 
 
-def _reset_needed(before: dict, after: dict, resets: list[dict]) -> str:
-    gates = ["clarify", "plan", "tasks", "analyze", "approval", "implement", "converge"]
-    if before["spec"] != after["spec"]:
-        start = 0
-    elif before["plan"] != after["plan"]:
-        start = 2
-    else:
-        current = _task_text(after["tasks"])
-        if all(current.get(key) == block for key, block in _task_text(before["tasks"]).items()):
-            return ""
-        start = 3
-    reset = " ".join(f"{key}=pending" for key in gates[start:]) + " approved_by="
-    return "" if _reset_cleared(reset, resets) else reset
+def _design_change(before: dict, after: dict) -> str:
+    if _design_lines(before["spec"]) != _design_lines(after["spec"]):
+        return "clarify"
+    approved, constraints = _task_text(before["tasks"])
+    current, remaining = _task_text(after["tasks"])
+    if _design_lines(before["plan"]) != _design_lines(after["plan"]) or not constraints <= remaining:
+        return "tasks"
+    if any(current.get(key) != block for key, block in approved.items()):
+        return "analyze"
+    return ""
+
+
+def _pending_from(stage: str, fields: dict) -> bool:
+    return bool(stage and not fields.get("approved_by")
+                and all(fields.get(key) == "pending" for key in RESET_STAGES[RESET_STAGES.index(stage):]))
+
+
+def _advance_reset(outstanding: str, before: dict, after: dict, fields: dict) -> str:
+    # Only a pending row on the edited design or a later revision can clear it.
+    change = _design_change(before, after)
+    required = min(filter(None, (outstanding, change)), key=RESET_STAGES.index, default="")
+    return "" if _pending_from(required, fields) else required
 
 
 def _prior_scopes(feature: Path, grant: dict, body: str, active: bool) -> tuple[list[dict], dict]:
@@ -691,16 +703,25 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
     prior = {}
     unresolved = []
     previous, resets = None, []
-    reset = ""
+    outstanding = ""
+
+    def design_at(revision: str) -> dict:
+        return {key: _local_git(root, "cat-file", "blob", f"{revision}:{name}/{key}.md")
+                for key in ("spec", "plan", "tasks")}
+
+    def replay(before: dict, after: dict, fields: dict) -> str:
+        pending = outstanding
+        for commit, row in resets:
+            interim = design_at(commit)
+            pending = _advance_reset(pending, before, interim, row)
+            before = interim
+        return _advance_reset(pending, before, after, fields)
+
     for grant in grants:
         revision = grant["revision"]
-        design = {key: _local_git(root, "cat-file", "blob", f"{revision}:{name}/{key}.md")
-                  for key in ("spec", "plan", "tasks")}
+        design = design_at(revision)
         if previous:
-            # A complete later reset and fresh approval recovers from an earlier stale transition.
-            if reset and _reset_cleared(reset, resets):
-                reset = ""
-            reset = reset or _reset_needed(previous, design, resets)
+            outstanding = replay(previous, design, {})
         previous, resets = design, grant["resets"]
         if re.search(r"(?m)^[ \t]*(`{3,}|~{3,})[ \t]*sdd-scope\b", design["spec"]):
             original = _parse_scope(design["spec"])
@@ -719,23 +740,22 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
                 repair = True
                 unresolved.append(revision)
             if prior and any(old != prior["scope"] for old in scopes):
-                reset = ("clarify=pending plan=pending tasks=pending analyze=pending "
-                         "approval=pending approved_by= implement=pending converge=pending")
+                outstanding = "clarify"
         for old in scopes:
             values = _impact_values(old["impact"], [])
             impacts.update(key for key in IMPACTS[1:] if values[key] != "no")
             repair |= old["repair"] is not False
     if previous:
         current = {key: _regular_text(feature / f"{key}.md") for key in previous}
-        if reset and _reset_cleared(reset, [*resets, data]):
-            reset = ""
-        reset = reset or _reset_needed(previous, current, [*resets, data])
+        outstanding = replay(previous, current, data)
     scope = prior["scope"] if prior else _scope_record(feature)
     decision = _classify(feature, scope, prior=full,
                          approved_impacts=impacts, approved_repair=repair)
     for revision in unresolved:
         decision["problems"].append(f"Unverified historical scope for {revision}")
-    if reset:
+    if outstanding:
+        keys = RESET_STAGES[RESET_STAGES.index(outstanding):]
+        reset = " ".join(f"{key}=pending" for key in keys) + " approved_by="
         decision["reopen"] = reset
         decision["problems"].append("Stale approval history; reopen " + reset)
     if grants and data.get("approval") == "pending":

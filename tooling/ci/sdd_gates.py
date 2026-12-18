@@ -248,6 +248,7 @@ def approval_drift(feature_dir: str, history: str = "HEAD") -> list[str]:
     if not sha:
         return ["Cannot verify approval history. Restore the pull request history before advancing."]
     changed = []
+    lost_constraint = False
     for name in APPROVED_ARTIFACTS:
         then = _git("show", f"{sha}:{feature_dir}/{name}")
         path = Path(feature_dir) / name
@@ -259,8 +260,8 @@ def approval_drift(feature_dir: str, history: str = "HEAD") -> list[str]:
             continue
         if name == "tasks.md":
             (then_tasks, then_other), (now_tasks, now_other) = _task_blocks(then), _task_blocks(now)
-            if (any(now_tasks.get(task) != block for task, block in then_tasks.items())
-                    or any(line not in now_other for line in then_other)):
+            lost_constraint = any(line not in now_other for line in then_other)
+            if lost_constraint or any(now_tasks.get(task) != block for task, block in then_tasks.items()):
                 changed.append(name)
         elif _lines(then) != _lines(now):
             changed.append(name)
@@ -270,7 +271,7 @@ def approval_drift(feature_dir: str, history: str = "HEAD") -> list[str]:
     reset = "analyze=pending approval=pending approved_by= implement=pending converge=pending"
     if "spec.md" in changed:
         reset = "clarify=pending plan=pending tasks=pending " + reset
-    elif "plan.md" in changed:
+    elif "plan.md" in changed or lost_constraint:
         reset = "tasks=pending " + reset
     return [f"{shown} changed after the implementation was approved (`{sha[:7]}`). Set `{reset}` in the ledger, "
             "log the change and resume the affected gates before implementing under fresh approval."]

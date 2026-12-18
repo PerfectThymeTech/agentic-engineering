@@ -199,11 +199,14 @@ approve, merge or enqueue the PR as part of a repair.
   - A `spec.md` change sets `clarify=pending` and every later gate to
     `pending` (with `approved_by=`).
   - A `plan.md` change sets `tasks`, `analyze`, and `approval` to `pending`
-    and clears `approved_by`.
+    and clears `approved_by`. Losing an approved list-wide constraint in
+    `tasks.md` requires the same reset.
   - Removing or rewording a task sets `analyze` and `approval` to `pending`
     and clears `approved_by`.
   - After implementation started, also set
     `implement=pending converge=pending`.
+  - Check every transition and the working design. Keep the strongest
+    outstanding reset. Record the reset with or after the relevant edit.
   - With unchanged scope, ticks and in-scope additions alone reopen nothing
     and do not repeat decisions. `SDD gates` fails otherwise.
 - Never put implementation evidence in `tasks.md`, even if an approved task

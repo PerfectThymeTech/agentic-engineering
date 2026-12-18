@@ -2,16 +2,16 @@
 feature: 173-lightweight-sdd
 issue: 173
 awaiting: agent
-clarify: passed
+clarify: pending
 clarify_rounds: 1
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 5
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: in-progress
+approval: pending
+approved_by:
+implement: pending
 converge: pending
 converge_passes: 2
 converge_gap_passes: 1
@@ -147,3 +147,6 @@ on the human's behalf.
 - 2026-12-18 — review round 11: 0 applied, 0 rejected, 3 escalated (triage round limit reached)
 - 2026-12-18 — T013 scope: compared #173, linked policy and Q9 at 74927cc against the full changes through 1051072 plus current worktree. Original standard evidence and FR-005 preserved. T012 hosted workflow lint reported SC2016; 1051072 sends the literal query on stdin instead, with the same verified schema and unchanged privileges.
 - 2026-12-18 — T013: both negative tests failed before the fix (standard instead of high-risk; reapproval incorrectly passed). Source and installed checks now retain all plausible obligations for an inactive unverified grant; verified historical evidence retains established impacts. Local Linux harness 1184 tests, 135 skipped, no failures; includes PR, queue squash and multi-entry cases. Spec Kit 1.4.7 generated validator matches source.
+- 2026-12-18 — T014 scope: rechecked #173, 567bcd9, Q9 design 74927cc, full PR diff and current files. T013 CI passed. T012 follow-up preserves existing per-member exemptions after attribution; tested both label cases and pinned actionlint. T014 covers approved constraints, successive resets and working design including stale earlier reset rows within FR-005; no new obligations or permission changes.
+- 2026-12-18 — T014: six failing regression cases before correction. Source and generated commands retain the strongest outstanding reset and require a qualifying row with or after the relevant edit. Match CI normalization of trailing whitespace, preserve internal content and compare list-wide constraints. Verified maintainer direction https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7844435338 including per-member exemptions (58df872, hosted CI passed). Linux harness 1191 tests, 135 skipped, no failures. All staged Spec Kit 1.4.7 skill digests and source copies matched.
+- 2026-12-18 — Phase 8 complete; stop before Phase 9. The new replay exposed an older unsatisfied clarification reset on this PR: 84627f7 amended spec.md after 1d400c6 and after clarification closed on the earlier text. The later tasks-onward reset at df13072 cannot clear it. Retain all prior facts, checks and task ticks, invalidate Q9 authorization and reopen clarification through convergence. No implementation beyond T014; fresh analysis and separate approval required before T016. Q9 evidence: https://github.com/PerfectThymeTech/agentic-engineering/blob/65b546add811c125b9372f042ff2876570a1ddbb/specs/173-lightweight-sdd/questions.md

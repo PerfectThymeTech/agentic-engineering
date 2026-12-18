@@ -69,9 +69,11 @@ expected outcome. Do not invent a command or waive other checks.
    Task ticks and genuinely new in-scope additions alone do not change intent.
    For drift, stop repairs, apply the earliest affected reset below, log why
    with `gates.py log`, push and return to `__SPECKIT_COMMAND_AGENTIC_START__`
-   for the human gates. Never reset counters for ordinary drift.
+   for the human gates. Check every transition and the working design.
+   Keep the strongest outstanding reset. Record the reset with or after
+   the relevant edit. Never reset counters for ordinary drift.
    - Spec or scope: `gates.py set clarify=pending plan=pending tasks=pending analyze=pending approval=pending approved_by= implement=pending converge=pending awaiting=agent`
-   - Plan: `gates.py set tasks=pending analyze=pending approval=pending approved_by= implement=pending converge=pending awaiting=agent`
+   - Plan or loss of an approved list-wide constraint: `gates.py set tasks=pending analyze=pending approval=pending approved_by= implement=pending converge=pending awaiting=agent`
    - Removed or reworded task (including indented checks): `gates.py set analyze=pending approval=pending approved_by= implement=pending converge=pending awaiting=agent`
 2. **Start each pass, including final.** Run `gates.py converge-limit` first.
    Exit 1 goes directly to step 5, any other error stops. For open tasks or
