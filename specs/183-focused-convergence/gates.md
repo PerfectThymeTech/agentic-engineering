@@ -67,3 +67,4 @@ on the human's behalf.
 - 2026-12-18 — resumed: T005
 - 2026-12-18 — implement session: T005–T006 (Phase 4: US2 — Require clean final verification)
 - 2026-12-18 — T005: 34 convergence and 24 adjacent task/ledger tests passed. A clean focused fixture required a full comparison, which caught the unrelated filename regression and routed T003 for repair. CLI checks distinguished eligible full evidence, a failed linter and a missing test. Stale, superseded and replayed evidence blocked completion.
+- 2026-12-18 — T006: 35 convergence and 24 task/ledger tests passed. On identical repair snapshots the full strategy visited 12 + 12 + 12 = 36 obligations; focused visited 12 + 3 + 3 + 12 = 30 including independent final verification. Both covered the same initial and final keys and all three affected keys at each repair. Six fewer fixture visits, not a runtime measurement or a feature convergence pass.

@@ -34,7 +34,7 @@ Demonstrate that a green focused comparison cannot conceal a broken feature.
 - [X] T005 [US2] Implement assessment and final eligibility in `tooling/speckit/extensions/agentic/scripts/python/convergence.py` against [data-model.md](data-model.md) Pass coverage, Snapshot identity and Check scope, attempt and outcome (FR-001, FR-008, SC-004).
   Test independent final inventory, open tasks, omitted obligations, a hidden regression, failed linters, stale or superseded results and each incomplete outcome. Exercise the JSON interface.
   Check: `python3 -m unittest tooling.tests.test_convergence -v` (quickstart) rejects every partial, mismatched or non-green result; only the repaired whole-feature case qualifies.
-- [ ] T006 [US2] Replay both multi-repair sequences through the helper in `tooling/tests/test_convergence.py`, counting actual visits including the extra full final comparison (SC-001).
+- [X] T006 [US2] Replay both multi-repair sequences through the helper in `tooling/tests/test_convergence.py`, counting actual visits including the extra full final comparison (SC-001).
   Check: `python3 -m unittest tooling.tests.test_convergence -v` (quickstart) demonstrates 30 versus 36 checks, identical initial and final coverage, and no missing known dependents. Record measured counts in ledger history.
 
 ## Phase 5: US3 — Resume and explain the pass (P2)

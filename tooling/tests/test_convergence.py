@@ -25,8 +25,8 @@ REPAIR_SNAPSHOTS = (
 )
 TASKS = """\
 ## Phase 1: Export
-- [X] T001 Encode exports as UTF-8 per plan:encoding
-  Check: read exported bytes as UTF-8.
+- [X] T001 Encode CSV and JSON exports as UTF-8 per FR-001 and plan:encoding
+  Check: read both exported formats as UTF-8.
 - [X] T002 Preserve filenames per FR-002
 ## Phase 2: Convergence
 - [X] T003 Preserve non-ASCII filenames per US2/AC1
@@ -581,7 +581,65 @@ def observe(formats, keys):
     return results
 
 
+def replay_repairs(impact_scope):
+    history, passes = [], []
+
+    def compare(inputs, formats):
+        plan = convergence.select(inputs)
+        observed = observe(formats, plan["selected"])
+        request = assessment(inputs, observed, plan["checks"], plan["type"])
+        for key, passed in observed.items():
+            if not passed:
+                finding = gap(key, "support-export-formats")
+                request["gaps"].append(finding)
+                request["matches"].append(match(finding, "T001"))
+                if key in request["results"]:
+                    request["results"][key]["outcome"] = "failure"
+        result = convergence.assess(request)
+        unresolved = [finding["source"] for finding in request["gaps"]]
+        record = previous_pass(inputs, observed, unresolved)
+        record["type"] = result["type"]
+        history.append(record)
+        passes.append({"snapshot": record["snapshot"], "observed": observed, "next": result["next"]})
+
+    for index, (_, formats) in enumerate(REPAIR_SNAPSHOTS):
+        inputs = initial_request()
+        if history:
+            inputs.update(purpose="intermediate", history=history, impact={
+                "from": history[-1]["snapshot"], "scope": impact_scope,
+                "reason": "Format repair", "changed": {"implementation": ["formats.py"]},
+                "affected": [], "regressions": [],
+            })
+            inputs["snapshot"].update(head=str(index) * 40, tree=str(index + 2) * 40)
+            inputs["snapshot"]["inputs"]["implementation"] = str(index + 7) * 64
+        compare(inputs, formats)
+        if passes[-1]["next"] == "final":
+            final = initial_request()
+            final.update(purpose="final", history=history, snapshot=deepcopy(inputs["snapshot"]))
+            compare(final, formats)
+    return passes
+
+
 class ConvergenceBaselineTest(unittest.TestCase):
+    def test_focused_repairs_reduce_actual_visits_including_final_verification(self):
+        full = replay_repairs("broad")
+        focused = replay_repairs("bounded")
+        self.assertEqual([p["next"] for p in full], ["repair", "repair", "eligible"])
+        self.assertEqual([p["next"] for p in focused], ["repair", "repair", "final", "eligible"])
+        self.assertEqual([p["snapshot"] for p in full], [p["snapshot"] for p in focused[:-1]])
+        self.assertEqual(focused[-1]["snapshot"], full[-1]["snapshot"])
+        for index in (0, -1):
+            self.assertEqual(focused[index]["observed"], full[index]["observed"])
+            self.assertCountEqual(focused[index]["observed"], OBLIGATIONS)
+        for index in (1, 2):
+            self.assertEqual(focused[index]["observed"],
+                             {key: full[index]["observed"][key] for key in OBLIGATIONS[:3]})
+        baseline = [len(p["observed"]) for p in full]
+        visits = [len(p["observed"]) for p in focused]
+        self.assertEqual(baseline, [12, 12, 12])
+        self.assertEqual(visits, [12, 3, 3, 12])
+        self.assertLess(sum(visits), sum(baseline))
+
     def test_full_comparison_after_each_repair(self):
         self.assertEqual(len(OBLIGATIONS), 12)
         self.assertEqual(len(set(OBLIGATIONS)), 12)
