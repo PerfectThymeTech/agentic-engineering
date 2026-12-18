@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -67,3 +67,5 @@ on the human's behalf.
 - 2026-12-18 — resumed: T005
 - 2026-12-18 — implement session: T005–T006 (Phase 6: Cross-cutting integration and verification)
 - 2026-12-18 — T005: The generation contract failed before the wrappers invoked measure. All 102 size, decision and validator tests now pass; 41→42 retains the original keep source and a 16-task phase reopens Q1. Installed helpers measured #103 at 6/3/2 and grouped exports A+B before C with AC4 checked by C. git diff --check passed.
+- 2026-12-18 — T006: Documented the 41/4/15 export example, coverage, manual handoff, keep and trim. Both synced wrappers match source; regenerated manifest SHA-256s match both committed skills at 7b2d489. All 102 focused tests passed. Local harness: 1256/1257 passed; only the PowerShell fixture failed because this runner has 1.25.0 instead of required PSScriptAnalyzer 1.24.0 and cannot reach PSGallery. No check changed. git diff --check passed.
+- 2026-12-18 — implementation complete
