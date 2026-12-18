@@ -1,13 +1,13 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 6
+analyze: in-progress
+analyze_passes: 7
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -166,3 +166,5 @@ on the human's behalf.
 - 2026-12-18 — Clarify passed after 2 published rounds. Fresh spec scan 5569afad037a4a3f72c47d9fd97740c0030b0368: verified original sources, Q16 A and Q17 A; five exact Harness-only sites, separate queue identities, no new intent questions or deferrals. Checklist 16/16 unchanged. Check the feasibility of observation across the entire inventory in analysis.
 - 2026-12-18 — Plan revised for Q16 and Q17: five exact sites; opaque queue suffix, live entry and PR head distinct from base and group. Local audit reached all 862 assertion-prefixed call sites (857 direct, five helper invocations in source) across 221 original tests with no skips. See research.md for alias, capture and indirect fixture evidence. Constitution checked; no exception.
 - 2026-12-18 — Tasks updated: T021 inventories all observation paths and the fifth exact site, T022 covers opaque suffix and independently verified queue entry in execution and status, T024 reflects the five-site rule. T001-T020 unchanged.
+- 2026-12-18 — Started analysis pass 7 for 470e14205632075edb781767c0eed75e14c65065. [Answered Q16 and Q17](https://github.com/PerfectThymeTech/agentic-engineering/blob/1ed9dfb41cde21131dde5355eb344f0aa872c1e4/specs/179-validation-tiers/questions.md). No prior implementation approval carried forward.
+- 2026-12-18 — Analyze pass 7: scan {"revision":"470e14205632075edb781767c0eed75e14c65065","pass":7,"finding_ids":["O1"]}. One HIGH observation-equivalence finding consolidated across all 221 cases as P179d Q18. See [audit evidence](https://github.com/PerfectThymeTech/agentic-engineering/blob/470e14205632075edb781767c0eed75e14c65065/specs/179-validation-tiers/research.md#where-the-observation-point-matters). Verified all five exact sites, 16/16 requirements checklist, 13 FR/SC mapped to 25 tasks, no risks accepted. No implementation approval requested pending resolution and clean rescan.
