@@ -204,7 +204,10 @@ def _template_path(kind: str) -> Path:
 
 
 def _read(path: Path) -> tuple[dict[str, str], str]:
-    return _parse_ledger(path.read_text(encoding="utf-8"), path)
+    text = _regular_text(path)
+    if not text:
+        raise SystemExit(f"error: {path} must be a readable, nonempty regular file without symlinks")
+    return _parse_ledger(text, path)
 
 
 def _parse_ledger(text: str, path: Path) -> tuple[dict[str, str], str]:
@@ -264,10 +267,7 @@ def _unique_fields(pairs: list[tuple]) -> dict:
 
 
 def _scope_record(feature_dir: Path) -> dict:
-    spec = feature_dir / "spec.md"
-    if any(p.is_symlink() for p in (spec, feature_dir, feature_dir.parent)) or not spec.is_file():
-        raise ValueError("unsafe or missing spec")
-    return _parse_scope(spec.read_text(encoding="utf-8"))
+    return _parse_scope(_regular_text(feature_dir / "spec.md"))
 
 
 def _parse_scope(text: str) -> dict:
@@ -388,7 +388,7 @@ def _source_verified(feature_dir: Path, source: object, at: str = "") -> bool:
     ledger = Path(name).with_name(LEDGER).as_posix()
 
     def current(path: str) -> str:
-        return _historical_document(root, at, path) if at else (root / path).read_text(encoding="utf-8")
+        return _historical_document(root, at, path) if at else _regular_text(root / path)
 
     try:
         _local_git(root, "merge-base", "--is-ancestor", revision, at or _history())
@@ -1467,8 +1467,11 @@ def cmd_check(args: argparse.Namespace) -> int:
     data, body = _read(path)
     problems = [f"invalid value {e}" for e in _validate(data)]
     if kind_of(data) == "sdd":
-        if not (feature_dir / "spec.md").exists():
+        spec = feature_dir / "spec.md"
+        if not spec.exists():
             problems.append("spec.md is missing")
+        elif not _regular_text(spec):
+            problems.append("spec.md must be a readable, nonempty regular file without symlinks")
         result = evidence(feature_dir, data, body, "completion" if args.require == "merge" else args.through)
         problems.extend(f"missing evidence: {item}" for item in result["missing"])
         if "scope" in result["missing"] or result.get("reopen"):

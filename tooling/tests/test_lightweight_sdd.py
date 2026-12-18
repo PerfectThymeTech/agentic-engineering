@@ -457,6 +457,31 @@ class ScopeTest(ScopeHistory):
         self.source["revision"] = self.commit("Reopen approval")
         self.assertNotEqual(self.classify(scope)["track"], "lightweight")
 
+    def test_current_citation_must_use_regular_spec_and_ledger_even_if_contents_match(self):
+        self.gates("init")
+        self.gates("set", "clarify=passed")
+        self.assertEqual(self.classify(self.scope("internalOnly"))["track"], "lightweight")
+        head = self.commit("Verified citation")
+        outside = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for name in ("gates.md", "spec.md"):
+            with self.subTest(name=name):
+                path = self.root / "specs/001-count" / name
+                original = path.read_bytes()
+                target = outside / name
+                target.write_bytes(original)
+                path.unlink()
+                path.symlink_to(target)
+                try:
+                    self.assertNotEqual(gates.classify_scope(self.feature)["track"], "lightweight")
+                    for history in ("HEAD", head):
+                        result = self.ci(draft=True, history=history)
+                        self.assertFalse(result["ok"], result["messages"])
+                        self.assertIn("Unverified requirement source", " ".join(result["messages"]))
+                finally:
+                    path.unlink()
+                    path.write_bytes(original)
+        self.assertTrue(self.ci(draft=True)["ok"])
+
     def test_symlinks_are_not_evidence(self):
         original = self.root / "specs/001-count/spec.md"
         self.assertEqual(self.classify(self.scope("internalOnly"))["track"], "lightweight")

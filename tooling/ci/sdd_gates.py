@@ -242,6 +242,16 @@ def approval_drift(feature_dir: str, history: str = "HEAD") -> list[str]:
     approval (docs/process.md), so an agent can't skip re-approval. Ticking a
     task and adding a task (converge does both) don't count."""
     ledger = Path(feature_dir) / "gates.md"
+    # The CI harness may come from a different revision than the installed
+    # validator. Check the checkout boundary before reading its approval data.
+    for name in ("gates.md", *APPROVED_ARTIFACTS):
+        path = Path(feature_dir) / name
+        try:
+            if (not path.absolute().is_relative_to(Path.cwd()) or path.absolute() != path.resolve()
+                    or path.is_symlink() or (path.exists() and not path.is_file())):
+                return [f"`{path}` must be a regular repository file without symlinks."]
+        except (OSError, RuntimeError):
+            return [f"Cannot verify `{path}` as a regular repository file."]
     if not ledger.exists() or _approval(ledger.read_text(encoding="utf-8")) != "approved":
         return []
     sha = approved_commit(feature_dir, history)

@@ -442,6 +442,26 @@ class SddGatesTest(unittest.TestCase):
         subprocess.run([sys.executable, str(target / "gates.py"), "init", "--feature-dir", str(self.feature)],
                        check=True, capture_output=True)
 
+    def test_current_authority_cannot_be_a_symlink_or_escape_the_checkout(self):
+        paths = ["specs/007-login/spec.md"]
+        outside = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for name in ("gates.md", "spec.md"):
+            with self.subTest(name=name):
+                path = self.feature / name
+                target = outside / name
+                path.rename(target)
+                path.symlink_to(target)
+                try:
+                    self.assertFalse(sdd_gates.evaluate(paths, draft=True, exempt=False)["ok"])
+                    self.assertIn("regular", " ".join(sdd_gates.approval_drift(self.feature.as_posix())))
+                finally:
+                    path.unlink()
+                    target.rename(path)
+        self.assertTrue(sdd_gates.evaluate(paths, draft=True, exempt=False)["ok"])
+        self.feature.rename(outside / "login")
+        self.feature.symlink_to(outside / "login", target_is_directory=True)
+        self.assertFalse(sdd_gates.evaluate(paths, draft=True, exempt=False)["ok"])
+
     def test_behavior_change_without_spec_fails_unless_exempt(self):
         self.assertFalse(sdd_gates.evaluate(["src/app.py"], draft=False, exempt=False)["ok"])
         self.assertTrue(sdd_gates.evaluate(["src/app.py"], draft=False, exempt=True)["ok"])
