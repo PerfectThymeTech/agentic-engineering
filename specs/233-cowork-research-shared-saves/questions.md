@@ -8,7 +8,7 @@ revision: e2dc5af
 
 # Answered convergence decision: final publication uncertainty
 
-## Q1: How should the final publication design proceed?
+### Original question answered in PR comment 7849936852
 
 The independent recheck found that the final manifest replacement can clear
 the shared lock before a subsequent durability or read-back failure is
