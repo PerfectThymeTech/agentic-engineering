@@ -61,3 +61,4 @@ on the human's behalf.
 - 2026-12-18 — implement session: T001 (Phase 1: Setup)
 - 2026-12-18 — T001 — Synthetic count-once full-flow replay with scripts from da212878636310652b7ab2d8a4748d9dae540526: 9 files (checklists/requirements.md, data-model.md, gates.md, plan.md, questions.md, quickstart.md, research.md, spec.md, tasks.md); 1 distinct clarification (Q1 across two rounds; Q2 approval excluded). The isolated merge check passed. No contract for this internal example. Inputs, decisions and four expected evidence sets: tooling/tests/fixtures/lightweight_sdd/. No savings inferred before T010.
 - 2026-12-18 — T001 checks: 2 focused tests passed; local unittest discovery 1097 passed, 1 skipped (PSScriptAnalyzer 1.24.0 unavailable locally; hosted CI required). Pinned dependency-review fixture passed after supplying the action bundle. Action pin and draft checks passed.
+- 2026-12-18 — paused after T001: Phase 1: Setup done
