@@ -1,9 +1,9 @@
 ---
 feature: 233-cowork-research-shared-saves
 issue: 233
-awaiting: human
-clarify: in-progress
-clarify_rounds: 0
+awaiting: agent
+clarify: passed
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -44,3 +44,5 @@ on the human's behalf.
 ## History
 
 - 2026-12-18 — clarify round 1: 1 question posted on destination, progress and next action
+- 2026-12-18 — clarify round 1: 1 answered, 0 deferred; live operator chose A and specified reopening existing context from a colleague in a new session
+- 2026-12-18 — clarify passed after 1 round(s); fresh scan found no remaining questions

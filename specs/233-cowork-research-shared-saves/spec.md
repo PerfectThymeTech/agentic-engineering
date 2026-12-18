@@ -11,6 +11,12 @@
 **Input**: Help a technical lead research product fit, deepen discovery and
 save a shared, resumable brief even before the first customer meeting.
 
+## Clarifications
+
+### Session 2026-12-18
+
+- Q: What should a participant see first when opening a project and deciding whether to continue after a technical round? → A: Destination and access first, then findings, gaps and Stop or Continue, with a separate save result. A new session must let the participant point to a colleague's existing location and continue from the saved context.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Keep an early brief for the team (Priority: P1)
@@ -27,9 +33,10 @@ project safeguards in place. Commit it and resume as a second operator.
 
 **Acceptance Scenarios**:
 
-1. **Given** a shared folder reference, **When** starting, **Then** show the
-   resolved destination and available actions before discovery. A participant
-   with read access alone is not offered a direct write.
+1. **Given** a fresh session, **When** starting, **Then** allow opening a
+   colleague's existing folder without prior chat or onboarding, as well as
+   starting a new record. Show the resolved destination and available actions
+   first. A participant with read access alone is not offered a direct write.
 2. **Given** no meeting date or agreed solution, **When** an independently
    reviewed provisional brief is confirmed, **Then** it becomes the current
    record without invented requirements, options, diagrams or decisions.
@@ -131,10 +138,11 @@ confirm the reviewed change set and repeat with a changed destination item.
   up front. Distinguish group ownership from personal storage, check read
   and write capabilities separately and show only usable choices or a
   corrective action. Never change sharing or permissions.
-- **FR-002**: Reopen a shared record by its durable identity, not a person's
-  local path or previous session. Recheck the current version, access and
-  writer before making changes. Keep personal OneDrive and local tests
-  explicitly separate from real records.
+- **FR-002**: In a fresh session accept a colleague's existing location and
+  reopen the shared record by its durable identity, not a person's local path
+  or previous session. Recheck the current version, access and writer, then
+  restore existing context before asking questions. Keep personal OneDrive
+  and local tests explicitly separate from real records.
 - **FR-003**: Permit a provisional commit with minimal design information
   after ordinary identity, ownership, classification, governance, review,
   integrity and named confirmation checks. Show known facts, open items,
@@ -156,8 +164,10 @@ confirm the reviewed change set and repeat with a changed destination item.
   and conditions that would change it. Ask that lead for technical judgment;
   route missing customer requirements and constraints to customer owners.
 - **FR-008**: Offer successive technical rounds of five questions by default,
-  up to ten per round, one question at a time. Allow early stop. Summarize
-  progress and require explicit continuation before each further round.
+  up to ten per round, one question at a time. Allow early stop. Show the
+  destination and access first, then findings, gaps and Stop or Continue.
+  Require explicit continuation before each further round. Show the save
+  outcome separately from this choice.
   Do not manufacture questions when there are fewer useful gaps.
 - **FR-009**: Preserve individual answer choices, unresolved ownership,
   pending interactions, round decisions and cumulative counts across

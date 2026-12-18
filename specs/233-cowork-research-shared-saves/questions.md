@@ -2,7 +2,7 @@
 feature: 233-cowork-research-shared-saves
 gate: clarify
 round: 1
-status: open
+status: answered
 ---
 
 # Open questions: clarify round 1
@@ -24,8 +24,6 @@ This makes a provisional save understandable without opening another file.
 | B | Brief and open decisions first; show the selected folder and access as a compact secondary line before the next action. |
 | C | Compact destination and progress counts in chat; put detailed findings and gaps in a linked brief before Stop or Continue. |
 
-## How to answer
-
-Reply `Q1: A`, `Q1: B`, `Q1: C` or describe an alternative in the live
-session. Run `/speckit-agentic-start 233` to resume from another checkout.
-This decision does not authorize implementation or publication.
+**Answer:** A. In a new session, support pointing to a colleague's existing
+location and continuing from the existing context. This decision does not
+authorize implementation or publication.
