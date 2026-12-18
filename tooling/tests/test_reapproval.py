@@ -269,6 +269,13 @@ class ApprovalHistoryTest(ApprovalHistory):
             self.verify(comments=[*notices, answer_c, self.notice(), short])
         self.assertEqual(self.verify(comments=[*notices, answer_c, answer_b, self.notice(), short]), self.design)
         self.assertEqual(self.verify(comments=[*notices, answer_c, self.notice(), self.reply]), self.design)
+        standalone = dict(answer_b, body=f"@copilot approve {b}")
+        self.assertEqual(self.verify(comments=[*notices, answer_c, standalone, self.notice(), short]), self.design)
+        for invalid in (dict(standalone, updated_at="2026-01-01T12:03:00Z"),
+                        dict(standalone, body=f"@copilot approve {b} only if the scope is reduced"),
+                        dict(standalone, body=f"@copilot Q1: B {b}\nadditional terms")):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(approval.ReviewRequired, "another approval"):
+                self.verify(comments=[*notices, answer_c, invalid, self.notice(), short])
 
     def test_fork_pull_requests_stay_on_manual_review(self):
         self.record_approval()

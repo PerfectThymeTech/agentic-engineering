@@ -808,6 +808,9 @@ def _writer(comment, permissions):
     return bool(roles & {"write", "maintain", "admin"}) and not roles & {"none", "read", "triage"}
 
 
+_DECISION = re.compile(r"(approve|Q1: B)(?: ([0-9a-f]{40}))?|Q1: A")
+
+
 def _verify_comments(request, ledger, recorded, comments, permission, permissions=None):
     if permissions is None:
         permissions = {permission["user"]["login"]: permission}
@@ -844,7 +847,8 @@ def _verify_comments(request, ledger, recorded, comments, permission, permission
         if created < request.published:
             continue
         if created <= recorded:
-            answer = text == direct or text in ("approve", "Q1: A")
+            decision = _DECISION.fullmatch(text)
+            answer = decision and decision[1] != "Q1: B" and decision[2] in (None, request.question)
             dispute = not answer and re.match(r"(?:approve|Q1: B|reject|withdraw|revoke|request changes)\b", text, re.I)
         else:
             # Later generic answers belong to whichever implement or converge question is open.
@@ -888,15 +892,18 @@ def _settled(others, notices, commands, replied, permissions):
     pending = [(time, question) for time, question in others if time < replied]
     if any(question is None for _, question in pending):
         return False
-    answers = sorted(((_created(comment), command) for comment, command in commands
-                      if _created(comment) < replied and re.match(r"(?:approve|Q1: [AB])\b", command, re.I)
-                      and _writer(comment, permissions)), key=lambda item: item[0])
-    for created, command in answers:
-        named = set(re.findall(r"\b[0-9a-f]{40}\b", command))
+    answers = []
+    for comment, command in commands:
+        decision = _DECISION.fullmatch(command)
+        if not decision or comment["created_at"] != comment["updated_at"]:
+            continue
+        created = _created(comment)
+        if created < replied and _writer(comment, permissions):
+            answers.append((created, decision[2]))
+    for created, named in sorted(answers, key=lambda item: item[0]):
         open_before = [item for item in pending if item[0] < created]
         if named:
-            if len(named) == 1:
-                pending = [item for item in pending if not (item[0] < created and item[1] in named)]
+            pending = [item for item in pending if not (item[0] < created and item[1] == named)]
         elif len(open_before) == 1 and not any(time < created for time in notices):
             pending.remove(open_before[0])
     return not pending

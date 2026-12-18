@@ -72,7 +72,7 @@ workflow lint checks on each workflow change.
 
 - [X] T012 [US1] In `tooling/ci/status_block.py` and `tooling/tests/test_pr_state.py`, link pending approval to the verified question and instructions at R instead of a generic short reply (FR-007, SC-004).
   Check: `python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest` reports a stable R link after later pushes, no guessed command or link on uncertainty, and unchanged non-approval prompts and author text.
-- [ ] T013 [US2] In `tooling/ci/approval.py` and `tooling/tests/test_reapproval.py`, use one standalone command grammar and the unedited, uniquely linked writer rule for competing settlements. Bind each answer to its own request (FR-001, FR-006).
+- [X] T013 [US2] In `tooling/ci/approval.py` and `tooling/tests/test_reapproval.py`, use one standalone command grammar and the unedited, uniquely linked writer rule for competing settlements. Bind each answer to its own request (FR-001, FR-006).
   Check: `python3 -m unittest tooling.tests.test_reapproval` reports that an earlier comment edited after the short answer, a third request's SHA and conditional approval naming B cannot settle B; a valid standalone answer for B settles only B.
 - [ ] T014 [US1] In `tooling/ci/approval.py` and `tooling/tests/test_reapproval.py`, classify ambiguous imperative or command-like text before typography and soft-wrap exceptions. Align positive examples in `docs/process.md` with declarative US1 prose (FR-002, FR-003, SC-001, SC-002).
   Check: `python3 -m unittest tooling.tests.test_reapproval` reports review for apostrophe or wrap changes to `Copy user's file.`, exact treatment for commands and retention for declarative controls including the revised story 1 sentence.
