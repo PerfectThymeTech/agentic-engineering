@@ -605,7 +605,7 @@ off and follow the workflow and lock checks above.
 
 ## Phase 18: Convergence
 
-- [ ] T044 [US2] CRITICAL: First replay loss of verified history, confirmed
+- [X] T044 [US2] CRITICAL: First replay loss of verified history, confirmed
   PR and queue failures, independent successful reruns after restoration,
   then the same loss again in `tooling/tests/test_sweep_replay.py`. In
   `tooling/ci/triage_sweep.py`, do not let a refresh for an earlier attempt

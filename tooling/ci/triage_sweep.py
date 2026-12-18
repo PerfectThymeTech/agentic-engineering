@@ -1371,7 +1371,9 @@ def gates_stale(pr: dict, threads: list[dict], decides: Callable[[str], bool], l
 def refresh_review_gate(repo: str, request: dict, run: dict, expected: str, save: Callable) -> None:
     """Persist before POST. A lost response must not cause an endless rerun loop."""
     key = str(run["id"])
-    if request["refresh"].get(key, {}).get("digest") == expected:
+    prior = request["refresh"].get(key, {})
+    if prior.get("digest") == expected and (
+            run["conclusion"] != "success" or run["run_attempt"] <= prior["attempt"]):
         return
     request["refresh"][key] = {"digest": expected, "attempt": run["run_attempt"]}
     save(request)
@@ -1754,7 +1756,15 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
                 elif stamp == reviews.evaluation(checked, request, run["id"], run["run_attempt"], snapshot):
                     continue
                 stale = True
-                refresh_review_gate(repo, request, run, expected, save)
+
+                def save_refresh(record):
+                    live = reviews.api(f"pulls/{number}")
+                    if (reviews.check_targets(live, target) != [item[0] for item in checks]
+                            or reviews.current_gate(checked, run["workflow_id"]) != run):
+                        raise reviews.InvalidReview("Required targets or attempt changed")
+                    save(record)
+
+                refresh_review_gate(repo, request, run, expected, save_refresh)
             if not stale:
                 break
             if time.monotonic() >= deadline or (checks and not pending):

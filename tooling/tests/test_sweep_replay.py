@@ -1246,6 +1246,62 @@ class CoordinatorTest(unittest.TestCase):
             self.assertIn("Dispatched", self.tick(events))
             self.assertEqual(len(self.calls), 1)
 
+    def test_repeated_history_loss_refreshes_new_successes_once_per_attempt(self):
+        self.add_queue()
+        source = self.finding_snapshot(clean=True)
+        source["attempt"]["run_id"] = 91
+        record = reviews.restore_outstanding_record(source, source["request_id"], "https://github.com/octo/repo/pull/14")
+        target = source["target"]
+        self.request = dict(target=target, request_id=source["request_id"], state="dispatched",
+                            run_id=91, run_attempt=1, retry=0, heads=[target["head"]], refresh={},
+                            outstanding_record=record, open={})
+        restored = dict(source, outstanding_record=record)
+        self.snapshot["history_incomplete"] = True
+        for checked, run in zip((target, self.queue), self.runs.values()):
+            self.stamps[run["id"]] = reviews.evaluation(checked, self.request, run["id"], 1, restored)
+        self.assertIn("restore original authenticated", self.tick())
+        self.tick()
+        self.observe_failure()
+        self.tick()
+        self.stamps.clear()
+        self.tick()
+        self.assertCountEqual(self.reruns, ["70", "71"])
+
+        for checked, run in zip((target, self.queue), self.runs.values()):
+            run.update(run_attempt=3, conclusion="success")
+            self.stamps[run["id"]] = reviews.evaluation(checked, self.request, run["id"], 3, restored)
+        self.assertIn("current", self.tick(read_snapshot=lambda *args: restored))
+        self.assertIn("restore original authenticated", self.tick())
+        self.tick()
+        self.assertCountEqual(self.reruns, ["70", "71"] * 2)
+        self.assertEqual(self.request["outstanding_record"], record)
+        self.assertFalse(self.calls)
+
+    def test_reserved_refresh_rechecks_attempt_and_queue_before_rerun(self):
+        self.add_queue()
+        self.tick()
+        self.reruns.clear()
+        self.runs["a"*40]["run_attempt"] = 2
+        original = self.entries
+
+        def change_attempt(path, key=""):
+            rows = original(path, key)
+            if path.endswith("a"*40):
+                self.runs["a"*40] = dict(rows[0], run_attempt=3)
+            return rows
+
+        with patch.object(self, "entries", change_attempt):
+            self.tick()
+        self.assertFalse(self.reruns)
+        def drop_queue(path, key=""):
+            if path.endswith("f"*40):
+                self.queue = None
+            return original(path, key)
+
+        with patch.object(self, "entries", drop_queue):
+            self.tick()
+        self.assertFalse(self.reruns or self.calls)
+
     def test_lost_covered_receipt_blocks_retry_and_push(self):
         source = self.finding_snapshot()
         source["attempt"]["run_id"] = 91
