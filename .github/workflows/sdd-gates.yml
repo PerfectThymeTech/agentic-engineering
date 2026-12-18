@@ -159,7 +159,9 @@ jobs:
           if [ -n "${QUEUE_REF}" ]; then
             # Read the ordered queue independently of the branch name. A missing
             # target (including a truncated prefix) cannot prove membership.
-            gh api graphql -F owner='{owner}' -F name='{repo}' -F pr="${pr}" -f query='
+            gh api graphql -F owner='{owner}' -F name='{repo}' -F pr="${pr}" -F query=@- \
+              --jq '.data.repository.pullRequest.mergeQueueEntry.mergeQueue.entries.nodes' \
+              > "${RUNNER_TEMP}/queue-entries.json" <<'GRAPHQL'
               query($owner:String!, $name:String!, $pr:Int!) {
                 repository(owner:$owner, name:$name) {
                   pullRequest(number:$pr) {
@@ -169,8 +171,8 @@ jobs:
                     } } } }
                   }
                 }
-              }' --jq '.data.repository.pullRequest.mergeQueueEntry.mergeQueue.entries.nodes' \
-              > "${RUNNER_TEMP}/queue-entries.json"
+              }
+          GRAPHQL
             echo "queue_entries=${RUNNER_TEMP}/queue-entries.json" >> "${GITHUB_OUTPUT}"
             # Earlier members can come from forks too. Fetch only missing
             # histories through the target and never persist the job token.
