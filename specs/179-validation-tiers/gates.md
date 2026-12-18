@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 4
 accepted_risks: 0
@@ -142,3 +142,4 @@ on the human's behalf.
 - 2026-12-18 — Reopened clarify through converge, cleared Q11 approval. [@marvinbuss answered Q12](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7845429240) for [b738d2e](https://github.com/PerfectThymeTech/agentic-engineering/blob/b738d2eb37d41f7b148d4422b471f0f94a087eb6/specs/179-validation-tiers/questions.md): only the private reader-state and mocked open non-call assertions remain Harness-only across variants. All other Project obligations retained. This changes FR-005; no implementation permission.
 - 2026-12-18 — Clarify passed after 2 published rounds; fresh scan of spec blob b56334be1f2677c1e49f0dd2643880b2e17c358e. Reconciled Q1-Q7, Q10 and the Q12 correction to proof scope. No new questions or deferrals. All categories clear; requirements checklist 16/16 unchanged.
 - 2026-12-18 — Plan updated for Q12: pin two Harness-only assertion identities across variants, bind all scopes into the inventory and check selected Project outcomes separately from same-attempt full Harness. No broader exclusion, new permissions or installation. Constitution checked before and after design; no exception.
+- 2026-12-18 — Tasks updated for Q12: T021 enforces exact two-site ownership, independent Project evidence and mandatory Harness failure cases. T024 distinguishes Harness-only coverage from Project outcomes. T001-T020 unchanged. No execution or rollout.
