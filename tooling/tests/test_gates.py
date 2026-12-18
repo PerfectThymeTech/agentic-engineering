@@ -4142,6 +4142,14 @@ class NotifyTest(unittest.TestCase):
         again = {"event": "labeled", "label": {"name": "sdd:ready"}, "created_at": "2026-12-07T12:00:00Z"}
         self.assertEqual(notify.latest([again], notify.label_removed("sdd:needs-info", "sdd:ready")), again["created_at"])
 
+    def test_decision_notification_uses_the_actual_presentation(self):
+        for phase in ("sdd:specify", "sdd:clarify", "sdd:plan", "sdd:analyze"):
+            with self.subTest(phase=phase):
+                reason, = notify.waiting_reasons(phase, True, 0, False)
+                self.assertIn("presentation ID", reason)
+                self.assertIn("status block", reason)
+                self.assertNotIn("`@copilot Q1:", reason)
+
     def test_reasons_say_how_to_answer(self):
         self.assertEqual(notify.waiting_reasons("sdd:implement", False, 0, False), [])
         approval = " ".join(notify.waiting_reasons("sdd:approval", True, 2, False, "https://h/o/r/blob/HEAD/"))

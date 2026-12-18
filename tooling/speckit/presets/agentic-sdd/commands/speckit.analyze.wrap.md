@@ -1,12 +1,16 @@
 ## Agentic SDD: interactive, repeat-until-clean analyze loop
 
 The core analyze command produces a read-only report. In this repository,
-analyze runs as an **interactive remediation loop**: every finding becomes a
-question for the human, the chosen remediation is applied where the problem
-originates, and analysis runs again until a pass finds nothing. Where these
+analyze runs as an **interactive remediation loop**: account for every finding,
+apply the human-directed remediation where the problem originates, and
+repeat until a fresh pass finds no unresolved findings. Where these
 rules differ from the core procedure at the end of this command, these rules
 take precedence:
 
+- **Shared policy.** Read `.specify/extensions/agentic/templates/questions-template.md`
+  before each pass or resumption. Follow its verification, record and
+  reconciliation protocol. Groups of ten and the core 50-row report limit
+  are for display only, never limits on detection, coverage or answers.
 - **Each pass is read-only.** The analysis itself (the core procedure) never
   edits files. Edits happen only between passes, and only to apply a
   remediation the human chose. That answer is the explicit approval the core
@@ -23,7 +27,7 @@ take precedence:
 ### Interaction mode
 
 - **Live**: a human is in this conversation and can reply, or you have a tool
-  that asks the user and waits. Ask one question at a time.
+  that asks the user and waits. Show the same complete list as async.
 - **Async**: you were started by an issue assignment, an `@copilot` pull
   request comment, an Automation, or a headless run. Post the questions to
   `questions.md` and end the session. If unsure, use async.
@@ -42,14 +46,23 @@ take precedence:
    the reported reset or human review. If `analyze=passed` and
    `approval=pending`, go directly to step 6 to verify the existing request;
    never mark its question answered in step 1.
-   Otherwise, run `gates.py set analyze=in-progress awaiting=agent`.
+   Otherwise run
+   `gates.py set analyze=in-progress approval=pending approved_by= approval_request= approval_reply= awaiting=agent`.
+   Log the reset and supersede any prior approval prompt. Never carry an
+   earlier approval into a new analysis cycle.
 
 1. **Ingest pending answers.** If `<FEATURE_DIR>/questions.md` has
    `gate: analyze` and `status: open`, collect answers from the user input or
-   the triggering pull request comment (`Q1: A`, `Q2: yes`,
-   `accept Q3: <reason>`, or a short custom resolution). Apply them
-   (step 4). Unanswered questions are asked again after the next pass. When
-   every question is answered, set `status: answered`.
+   the triggering pull request comment (`P42 Q1: A`, `Q2: yes`,
+   `accept Q3: <reason>` or a short custom resolution). For a sole approval
+   prompt go to step 6 only if `analyze=passed` and `approval=pending`;
+   otherwise supersede it and rescan. For decisions reload the original scan and
+   presentation, verify sources and run `decisions.py` before applying any
+   reply. Require the displayed presentation ID and surface `reply_issues`;
+   never guess a missing or stale ID. If the scan is missing or stale, rescan (step 2); never transfer
+   old option letters. Save partial answers and links per the shared policy.
+   Keep omissions open; set `status: answered` only when all are resolved.
+   Apply valid resolutions in step 4, then rescan; otherwise go to step 2.
 
 2. **Run a pass.** First check the time budget: `gates.py budget`. When it
    exits non-zero, pause instead: commit and push everything, merge the
@@ -108,17 +121,28 @@ take precedence:
    rule and source location, the consequence at that push and a specific fix.
    For example, if T012 adds a diagram that fails the index check until
    T013, propose moving the entry into T012, not batching the pushes.
-   Use the existing severity, finding limit and human loop; never rewrite
+   Use the existing severity and human loop; never rewrite
    tasks during the pass or add another gate.
 
+   Capture `scan` with the actual spec/plan/tasks revision, pass and complete
+   `finding_ids` **before** grouping, filtering or matching any decisions.
+   Include every overflow and recurring finding, even accepted risks. Use
+   an explicit empty inventory for zero findings. After the full read-only
+   scan verify sources and run `decisions.py`. Require exact disposition
+   coverage, original links and matching revision/pass. On failure follow
+   the shared policy; never advance with missing or mismatched results.
    Increment `analyze_passes` with `gates.py set analyze_passes=<n>` for a
-   pass with findings. For a clean pass defer this update to step 6. Ignore
-   findings already listed under `## Accepted risks` in `gates.md`; match them
-   by category, location, and summary, because IDs can shift between passes.
+   pass with findings. For a clean pass defer this update to step 6.
+   Recheck any accepted risk against the actual human, reason, category,
+   location, summary, unchanged scope and severity. Never match by ID alone.
+   Only a still-applicable LOW/MEDIUM acceptance resolves that specific risk;
+   retain its disposition and citation separately from technical decisions.
 
-3. **Ask about each remaining finding.** If no findings remain, go to step 6.
-   Otherwise, ask one question per finding, ordered CRITICAL to LOW. Merge
-   near-identical findings into one question:
+3. **Ask about each remaining finding.** If a verified decision directs a
+   fix, apply it in step 4 and rescan before asking; citation is not a fix.
+   Only a fresh clean pass with no unresolved findings goes to step 6.
+   Otherwise show one list per the shared policy, highest severity first.
+   Ask once per unresolved choice with all covered IDs and links:
 
    ```markdown
    **Question:** How should we resolve <the finding in plain words>? (<ID>, <SEVERITY>)
@@ -135,11 +159,13 @@ take precedence:
    | Short | Your own resolution (10 words or fewer) |
    ```
 
-   - **Live**: ask one at a time. Apply each answer (step 4) before the next
-     question.
-   - **Async**: write up to ten questions to `<FEATURE_DIR>/questions.md` using
-     `.specify/extensions/agentic/templates/questions-template.md`, with
-     `gate: analyze`, `round: <pass>`, and `status: open`. Then run
+   Write the complete list and independent scan to `<FEATURE_DIR>/questions.md`
+   with `gate: analyze`, `round: <n>` and `status: open`. Use the pass
+   number unless already used or exceeded by an earlier analyze or approval
+   round; then choose the next unused higher round. Keep the actual scan
+   pass separate.
+   - **Live**: wait for one reply across any ready groups; return to step 1.
+   - **Async**: run
      `gates.py set awaiting=human` and
      `gates.py log "analyze pass <n>: <k> finding(s) posted as questions"`,
      commit and push, run `__SPECKIT_COMMAND_AGENTIC_PR__`, and **end the
@@ -152,12 +178,20 @@ take precedence:
    - Design problems: update `plan.md`, `data-model.md`, or `contracts/`.
    - Coverage or ordering problems: update `tasks.md`. Keep existing task IDs
      stable and give new tasks the next free ID.
-   - Accepted risk: add `- <ID> (<SEVERITY>) <summary> — accepted by @<user> on <date>: <reason>`
+   - Only an explicit human acceptance naming a specific LOW/MEDIUM risk
+     with a reason qualifies. Never accept a mixed group, bare option or
+     blanket reply as risk acceptance. Add `- <ID> (<SEVERITY>) <summary> — accepted by @<user> on <date>: <reason>`
      under `## Accepted risks` in `gates.md`, and increment `accepted_risks`.
+     Link the reply and record scope, category and location.
    - Never edit `.specify/memory/constitution.md` in this command.
-   - If `spec.md` changed materially, refresh the downstream artifacts
-     (`__SPECKIT_COMMAND_PLAN__` or `__SPECKIT_COMMAND_TASKS__`) before the next
-     pass.
+   - Preserve answer links via `gates.py log`. A material spec change sets
+     `clarify=pending plan=pending tasks=pending`; run `__SPECKIT_COMMAND_CLARIFY__`
+     to a fresh clean scan before `__SPECKIT_COMMAND_PLAN__` and
+     `__SPECKIT_COMMAND_TASKS__`. Plan changes set `tasks=pending`; regenerate
+     tasks. For these changes or removed/reworded tasks first reset
+     `analyze=pending approval=pending approved_by= approval_request= approval_reply=` and, if implementation
+     started, `implement=pending converge=pending`. Supersede obsolete prompts
+     and resume at the earliest pending gate, not on stale artifacts.
    - Commit with a message such as
      `docs(spec): resolve analyze findings from pass <n>`, followed by
      `Refs #<issue>`, and push it right away (`report_progress` in a Copilot
@@ -165,14 +199,21 @@ take precedence:
 
 5. **Next pass.** Go to step 2. If a finding reappears after its remediation,
    say so in the question (`reappeared after remediation`) and recommend a
-   different fix.
+   different fix. Set `escalation` even when IDs changed. Require a new
+   human resolution, not another application of the failed fix.
 
-6. **Approval.** After a clean pass, commit and push the complete design
+6. **Approval.** On resumption with an existing approval prompt, skip
+   publication and verify the reply below. Never reuse a decision, a batch
+   answer, a risk acceptance or a prior approval.
+
+   After a fresh clean pass, preserve links to previous decisions in the
+   ledger. Commit and push the complete design
    with approval pending and the previous pass count. Call its full SHA D.
    Report all unchecked items under `<FEATURE_DIR>/checklists/` and explain
    that approval permits proceeding with them unchecked, in the PR comment.
-   In both modes publish exactly one question in `questions.md`, substituting
-   the real values (`<feature>` is the directory basename, `<FEATURE_DIR>`
+   In both modes publish exactly one question in `questions.md`. Use the
+   exact format below: Q1 is local to this request, not a decision list ID.
+   Substitute the real values (`<feature>` is the directory basename, `<FEATURE_DIR>`
    its repository-relative path without a trailing slash):
 
    ```markdown
@@ -189,12 +230,13 @@ take precedence:
    **Question:** Approve the spec, plan, tasks, data model and contracts at <D>?
    ```
 
-   Run `gates.py set analyze=passed analyze_passes=<n> approval=pending approved_by= approval_request= approval_reply= awaiting=human`
+   Run `gates.py set analyze=passed approval=pending approved_by= approval_request= approval_reply= analyze_passes=<n> awaiting=human`
    and log the clean pass and D. Commit and push **only** the question and
    ledger directly on D. Call this commit's full SHA R. Ask on the PR for
    one standalone unedited `@copilot approve <R>` or requested changes.
    Short `@copilot approve` or `@copilot Q1: A` needs one verified preceding
-   Actions notice matching this request. Stop until a human replies.
+   Actions notice matching this request. In async mode, run `__SPECKIT_COMMAND_AGENTIC_PR__`.
+   Stop until a human replies.
 
    On resume do not republish. For requested changes mark the question
    answered, set `analyze=in-progress` and go back to step 4. For approval
