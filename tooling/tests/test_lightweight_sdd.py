@@ -9,9 +9,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import chdir
 from unittest.mock import patch
 
-from tooling.ci import status_block
+from tooling.ci import sdd_gates, status_block
 from tooling.tests.test_gates import PASSED, gates, run
 
 
@@ -47,8 +48,12 @@ class FeatureHistory(unittest.TestCase):
         return json.loads(self.command("bash", ROOT / ".specify/scripts/bash" / script, "--json", *args))
 
     def gates(self, command, *args):
-        self.command(sys.executable, ROOT / ".specify/extensions/agentic/scripts/python/gates.py",
-                     command, "--feature-dir", self.feature, *args)
+        return self.command(sys.executable, ROOT / sdd_gates.GATES, command, "--feature-dir", self.feature, *args)
+
+    def ci(self, *, draft, history="HEAD"):
+        paths = self.git("diff", "--name-only", self.source["revision"]).splitlines()
+        with chdir(self.root), patch.object(sdd_gates, "GATES", ROOT / sdd_gates.GATES):
+            return sdd_gates.evaluate(paths, draft=draft, exempt=False, closes={2}, approval_history=history)
 
     def commit(self, message):
         self.git("add", "specs")
@@ -60,7 +65,18 @@ class FeatureHistory(unittest.TestCase):
         original.mkdir(parents=True)
         (original / "spec.md").write_text(repair["requirement"], encoding="utf-8")
         (original / "gates.md").write_text("---\napproval: approved\napproved_by: fixture\n---\n")
-        return self.commit("Approved count requirement")
+        revision = self.commit("Approved count requirement")
+        self.source = {"kind": "spec", "revision": revision, "reference": "specs/001-count/spec.md#fr-001",
+                       "authority": "Approved count requirement"}
+        return revision
+
+    def scope(self, *flags, repair=True):
+        keys = ("internalOnly", "intentChanged", "interaction", "interface", "data", "access",
+                "security", "privacy", "breaking", "destructive", "irreversible")
+        impact = {key: {"value": "yes" if key in flags else "no", "fact": f"Checked {key} against the diff"}
+                  for key in keys}
+        return {"repair": repair, "expected": "Count one ID once", "source": self.source if repair else None,
+                "impact": impact}
 
 
 class EvidenceBaselineTest(FeatureHistory):
@@ -84,13 +100,14 @@ class EvidenceBaselineTest(FeatureHistory):
         (self.feature / "questions.md").write_text(text, encoding="utf-8")
         self.commit(f"{event['gate']} round {event['round']}: {event['id']} {status}")
 
-    def test_full_repair_inventory(self):
+    def start_repair(self):
         baseline = fixture("full-flow.json")
         self.assertEqual(baseline["revision"], "da212878636310652b7ab2d8a4748d9dae540526")
         repair = fixture("cases.json")["repair"]
-        source = self.approve_requirement(repair)
-
         shutil.copytree(ROOT / ".specify/templates", self.root / ".specify/templates")
+        (self.root / "count.py").write_text("def count(ids): return len(ids)\n")
+        self.git("add", ".specify", "count.py")
+        source = self.approve_requirement(repair)
         created = self.setup_script("create-new-feature.sh", "--number", "2", "--short-name", "count-once",
                                     repair["issue"])
         self.assertEqual(Path(created["SPEC_FILE"]), self.feature / "spec.md")
@@ -102,7 +119,10 @@ class EvidenceBaselineTest(FeatureHistory):
             if "answer" in event:
                 spec += f"{event['id']}: {event['answer']}\n"
         (self.feature / "spec.md").write_text(spec, encoding="utf-8")
+        return baseline
 
+    def test_full_repair_inventory(self):
+        baseline = self.start_repair()
         self.assertEqual(Path(self.setup_script("setup-plan.sh")["IMPL_PLAN"]), self.feature / "plan.md")
         for name, content in baseline["documents"].items():
             path = self.feature / name
@@ -122,8 +142,101 @@ class EvidenceBaselineTest(FeatureHistory):
         self.gates("set", "implement=done", "converge=converged", "awaiting=none")
         self.commit("Full-flow repair")
         self.assertEqual(self.inventory(), (baseline["files"], baseline["clarifications"]))
-        self.assertEqual(self.git("diff", source, "--", "specs/001-count"), "")
+        self.assertEqual(self.git("diff", self.source["revision"], "--", "specs/001-count"), "")
         self.assertEqual(self.git("status", "--porcelain", "--", "specs"), "")
+
+    def plan_repair(self, baseline, case):
+        scope = self.scope("internalOnly")
+        with (self.feature / "spec.md").open("a") as spec:
+            spec.write(f"```sdd-scope\n{json.dumps(scope)}\n```\n")
+        checklist = self.feature / "checklists/requirements.md"
+        checklist.parent.mkdir(exist_ok=True)
+        checklist.write_text(baseline["documents"]["checklists/requirements.md"])
+        self.gates("check", "--through", "clarify")
+        self.gates("set", "clarify=passed", "clarify_rounds=2")
+        decision = json.loads(self.gates("status", "--format", "json"))["evidence"]
+        self.assertEqual(decision["track"], case["track"])
+        self.assertEqual(decision["due"], case["due"])
+        self.assertCountEqual(decision["omitted"], case["omitted"])
+
+        # Replay the installed short-plan branch, without setup-plan's full template.
+        evidence = {key: decision[key] for key in ("track", "reason", "required")}
+        (self.feature / "plan.md").write_text(
+            "Rationale: " + baseline["documents"]["plan.md"]
+            + "Checks: python3 -m unittest test_count; expect one.\nEvidence: " + json.dumps(evidence))
+        self.gates("check", "--through", "plan")
+        self.gates("set", "plan=done")
+        self.assertEqual(self.setup_script("setup-tasks.sh")["AVAILABLE_DOCS"], [])
+        test_id = "test_count.py::Counter.test_once"
+        tasks = self.feature / "tasks.md"
+        tasks.write_text(baseline["tasks"].replace("in test_count:", f"in {test_id}, expect"))
+        self.setup_script("check-prerequisites.sh", "--require-spec", "--require-tasks")
+        self.gates("check", "--through", "tasks")
+        self.gates("set", "tasks=done", "analyze=passed", "analyze_passes=1")
+        self.assertEqual(baseline["approval"]["answer"], "approve")
+        self.gates("set", "approval=approved", "approved_by=fixture")
+        self.record_round(baseline["approval"])
+        return {"requirement": self.source["reference"], "test": test_id, "revision": "staged",
+                "expected": scope["expected"]}
+
+    def test_lightweight_repair_from_same_answers_through_merge_checks(self):
+        baseline = self.start_repair()
+        case = fixture("cases.json")["repair"]
+        result = self.plan_repair(baseline, case)
+        tasks = self.feature / "tasks.md"
+        self.gates("set", "implement=in-progress")
+
+        example = case["example"]
+        (self.root / "test_count.py").write_text(
+            "import unittest\nfrom count import count\n\nclass Counter(unittest.TestCase):\n"
+            f"    def test_once(self): self.assertEqual(count({example['ids']!r}), {example['expected']})\n")
+        command = [sys.executable, "-B", "-m", "unittest", "test_count"]
+        red = subprocess.run(command, cwd=self.root, env=self.env, capture_output=True, text=True)
+        self.assertEqual(red.returncode, 1)
+        self.assertIn(f"AssertionError: {example['observed']} != {example['expected']}", red.stderr)
+        self.git("add", "test_count.py")
+        result.update(actual="Counted the same ID twice", result="fail")
+        self.gates("log", "reproduction " + json.dumps(result))
+        self.gates("check", "--through", "first task")
+        tasks.write_text(tasks.read_text().replace("[ ]", "[X]", 1))
+        self.commit("Reproduce the double count")
+        self.gates("check", "--require", "any")
+
+        (self.root / "count.py").write_text("def count(ids): return len(set(ids))\n")
+        self.command(*command)
+        self.git("add", "count.py")
+        result.update(actual=result["expected"], result="pass")
+        self.gates("log", "regression " + json.dumps(result))
+        tasks.write_text(tasks.read_text().replace("[ ]", "[X]"))
+        self.commit("Restore the distinct count")
+        self.gates("check", "--through", "completion")
+        self.gates("set", "implement=done")
+        pending = self.ci(draft=False)
+        self.assertFalse(pending["ok"])
+        self.assertIn("gate `converge` is `pending`", " ".join(pending["messages"]))
+        self.command(*command)
+        self.gates("set", "converge=converged", "converge_passes=1", "awaiting=none")
+        head = self.commit("Verify the completed repair")
+        self.gates("check", "--require", "merge")
+        files, questions = self.inventory()
+        omitted = {"data-model.md", "quickstart.md", "research.md"}
+        self.assertCountEqual(files, set(baseline["files"]) - omitted)
+        self.assertEqual(questions, baseline["clarifications"])
+        self.assertEqual(self.git("diff", self.source["revision"], "--", "specs/001-count"), "")
+        ready = self.ci(draft=False)
+        self.assertTrue(ready["ok"], ready["messages"])
+        self.git("checkout", "-q", "--orphan", "queue")
+        self.commit("Squashed queue candidate")
+        queued = self.ci(draft=False, history=head)
+        self.assertTrue(queued["ok"], queued["messages"])
+        ledger = self.feature / "gates.md"
+        saved = ledger.read_text()
+        for event, missing in (("reproduction", "failed reproduction"), ("regression", "passing regression")):
+            ledger.write_text("".join(line for line in saved.splitlines(True) if f" — {event} " not in line))
+            rejected = self.ci(draft=False, history=head)
+            self.assertFalse(rejected["ok"])
+            self.assertIn(f"missing evidence: {missing}", " ".join(rejected["messages"]))
+        ledger.write_text(saved)
 
     def test_four_independent_evidence_expectations(self):
         cases = fixture("cases.json")
@@ -146,19 +259,9 @@ class ScopeHistory(FeatureHistory):
     def setUp(self):
         super().setUp()
         self.cases = fixture("cases.json")
-        revision = self.approve_requirement(self.cases["repair"])
+        self.approve_requirement(self.cases["repair"])
         self.feature.mkdir()
         self.spec = self.feature / "spec.md"
-        self.source = {"kind": "spec", "revision": revision, "reference": "specs/001-count/spec.md#fr-001",
-                       "authority": "Approved count requirement"}
-
-    def scope(self, *flags, repair=True):
-        keys = ("internalOnly", "intentChanged", "interaction", "interface", "data", "access",
-                "security", "privacy", "breaking", "destructive", "irreversible")
-        impact = {key: {"value": "yes" if key in flags else "no", "fact": f"Checked {key} against the diff"}
-                  for key in keys}
-        return {"repair": repair, "expected": "Count one ID once", "source": self.source if repair else None,
-                "impact": impact}
 
     def classify(self, scope):
         self.spec.write_text(f"# Scope\n```sdd-scope\n{json.dumps(scope)}\n```\n", encoding="utf-8")
@@ -481,6 +584,7 @@ class StageTest(ScopeHistory):
 
     def test_local_and_pr_summaries_name_only_due_gaps(self):
         self.gates("set", "clarify=passed", "plan=done")
+        generator = (ROOT / ".github/skills/speckit-plan/SKILL.md").read_text().split("## Core plan")[0].lower()
         for name, scope in (("repair", self.scope("internalOnly")),
                             ("interaction", self.scope("interaction", repair=False)),
                             ("contract", self.scope("interface", repair=False)),
@@ -495,6 +599,10 @@ class StageTest(ScopeHistory):
                 self.assertEqual(code, 0)
                 snapshot = json.loads(status_block.gate_status(self.feature, "--format", "json"))
                 details = snapshot["evidence"]
+                self.assertEqual(details["due"], expected["due"])
+                self.assertCountEqual(details["omitted"], expected["omitted"])
+                for item in expected["due"]["plan"][1:]:
+                    self.assertIn(item.replace("data model", "data-model"), generator)
                 self.assertEqual(details["missing"], gaps)
                 summary = f"{expected['track']} — {details['reason']}; "
                 summary += "missing: " + ", ".join(gaps) if gaps else "none due"
@@ -505,6 +613,12 @@ class StageTest(ScopeHistory):
                 self.assertIn("| **Next** |", top)
                 self.assertEqual(block.count(summary), 1)
                 self.assertNotIn("contracts/", block)
+                self.git("add", "specs")
+                draft = self.ci(draft=True)
+                self.assertEqual(draft["ok"], not gaps, draft["messages"])
+                self.assertIn(summary, draft["status_md"])
+                for item in gaps:
+                    self.assertIn(f"missing evidence: {item}", " ".join(draft["messages"]))
 
     def test_prospective_stage_never_advances_a_gate(self):
         self.spec.write_text("# Count\n")
@@ -550,6 +664,18 @@ class StageTest(ScopeHistory):
             with path.open("a") as handle:
                 handle.write(text + "\n")
         self.check()
+        for name, content in documents.items():
+            path = self.feature / name
+            saved = path.read_text()
+            for line in content.splitlines():
+                label = line.partition(":")[0].lower()
+                if label not in decision["required"]:
+                    continue
+                with self.subTest(missing=label):
+                    path.write_text(saved.replace(line, ""))
+                    self.check(missing=f"missing evidence: {label}")
+                    path.write_text(saved)
+                    self.check()
         for name in documents:
             with self.subTest(name=name):
                 path = self.feature / name

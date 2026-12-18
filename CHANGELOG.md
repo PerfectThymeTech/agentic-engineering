@@ -15,6 +15,11 @@ and how to upgrade a repository created from the template.
 
 ### Changed
 
+- SDD now selects [evidence by scope](docs/process.md#evidence-by-scope).
+  Proven internal repairs keep the requirement, plan, tasks and failing
+  and passing test evidence without unrelated design documents. Status
+  shows the track, reason and gaps. Expanded scope reopens affected gates
+  without dropping previously approved obligations (#173).
 - `SDD gates` reads issue and waiting-round fields together and stops looking
   through older ledger revisions once it finds the latest approval boundary.
 

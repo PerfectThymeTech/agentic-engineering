@@ -67,7 +67,7 @@ needed, stop for the governance process in the plan.
 
 ## Phase 6: Cross-cutting validation
 
-- [ ] T010 Exercise [quickstart.md](quickstart.md) end to end with installed commands, extend `tooling/tests/test_lightweight_sdd.py` for cross-surface agreement and document usage, limitations and examples in `docs/process.md` and `CHANGELOG.md` (SC-001–004). Record the paired file and clarification lists, counts, differences and actual verification in `gates.py log` ledger history.
+- [X] T010 Exercise [quickstart.md](quickstart.md) end to end with installed commands, extend `tooling/tests/test_lightweight_sdd.py` for cross-surface agreement and document usage, limitations and examples in `docs/process.md` and `CHANGELOG.md` (SC-001–004). Record the paired file and clarification lists, counts, differences and actual verification in `gates.py log` ledger history.
   Check: fixture check and manual comparison show fewer repair files, zero placeholders, no irrelevant questions, matching stage requirements across all four surfaces and all existing gates retained. Run the remaining [CI checks](plan.md#technical-context); expect clean generated files and green checks.
 
 ## Dependencies and implementation strategy
