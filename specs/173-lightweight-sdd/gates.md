@@ -1,8 +1,8 @@
 ---
 feature: 173-lightweight-sdd
 issue: 173
-awaiting: agent
-clarify: pending
+awaiting: human
+clarify: in-progress
 clarify_rounds: 0
 plan: pending
 tasks: pending
@@ -42,3 +42,5 @@ on the human's behalf.
 <!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
 
 ## History
+
+- 2026-12-18 — clarify round 1: 3 question(s) posted (P173a, spec 3ce9143): repair source, high-risk triggers and status layout
