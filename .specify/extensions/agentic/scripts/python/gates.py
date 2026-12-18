@@ -861,7 +861,8 @@ def evidence(feature: Path, data: dict, body: str, through: str = "") -> dict:
             test_id and re.search(r"\b(reproduce|reproducer|failing test)\b", first, re.I)
             and re.search(rf"(?<!\w){re.escape(anchor)}(?!\w)", first, re.I)
             and any(re.search(rf"\b{TASK_RE.match(line)[2]}\b", first) for line in tasks[1:]))
-        if stage >= 4 and scope.get("repair") and test_id:
+        # Approved repair obligations persist after a reset to repair=false, so check them whenever due.
+        if stage >= 4 and "failed reproduction" in decision["required"] and test_id:
             valid["failed reproduction"], valid["passing regression"] = _observations(feature, body, scope, test_id)
 
     decision["missing"] = [item for key in STAGES[:stage] for item in decision["due"].get(key, [])

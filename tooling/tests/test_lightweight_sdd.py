@@ -985,6 +985,40 @@ class StageTest(ScopeHistory):
         self.gates("log", "reassessment " + json.dumps(record))
         self.check(missing="scope")
 
+    def test_repair_evidence_survives_reapproval_as_non_repair(self):
+        self.plan(self.classify(self.scope("internalOnly")))
+        tasks = self.feature / "tasks.md"
+        tasks.write_text("- [ ] T001 Reproduce FR-001 in test.py::once before T002.\n- [ ] T002 Fix count.\n")
+        self.gates("set", *PASSED[:-3])
+        self.commit("Approve repair")
+        self.gates("set", "clarify=pending", "plan=pending", "tasks=pending", "analyze=pending",
+                   "approval=pending", "approved_by=")
+        scope = self.scope("internalOnly", repair=False) | {"source": self.source}
+        self.classify(scope)
+        self.commit("Reopen as a non-repair")
+        floor = self.evidence()
+        self.assertIn("failed reproduction", floor["required"])
+        self.plan(floor)
+        for name in ("research", "data-model", "quickstart"):
+            (self.feature / f"{name}.md").write_text("Count each distinct ID once.\n")
+        tasks.write_text(tasks.read_text().replace("[ ]", "[X]", 1))
+        self.gates("set", *PASSED[:-3], "implement=in-progress")
+        self.commit("Reapprove retaining repair evidence")
+        (self.root / "test.py").write_text("def once(): assert count([1, 1]) == 1\n")
+        self.git("add", "test.py")
+        obs = {"requirement": self.source["reference"], "test": "test.py::once", "revision": "staged",
+               "expected": "Count one ID once", "actual": "Counted twice", "result": "fail"}
+        self.gates("log", "reproduction " + json.dumps(obs))
+        self.commit("Red")
+        self.check()
+        (self.root / "count.py").write_text("def count(ids): return len(set(ids))\n")
+        self.git("add", "count.py")
+        obs.update(actual=obs["expected"], result="pass")
+        self.gates("log", "regression " + json.dumps(obs))
+        tasks.write_text(tasks.read_text().replace("[ ]", "[X]"))
+        self.commit("Green")
+        self.check("--through", "completion")
+
     def test_staged_revision_remains_verifiable_after_each_task_commit(self):
         self.plan(self.classify(self.scope("internalOnly")))
         tasks = self.feature / "tasks.md"
