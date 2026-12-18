@@ -3,11 +3,12 @@ feature: 233-cowork-research-shared-saves
 gate: analyze
 round: 2
 status: open
+revision: afcacdb9f3eeda868b571de04599c79d83d517f3
 ---
 
 # Revised Cowork design: implementation approval
 
-## Q1: Approval for Phase 8
+## Q2: Implementation approval
 
 **Question:** Do you approve the revised specification, plan and tasks T009-T012 for implementation?
 
@@ -16,10 +17,12 @@ Each write will require durable intent, every participant will see the
 verification block, and only independently verified group shortcuts will
 qualify. The same save still needs just one named confirmation.
 
-**Recommended:** Option A. The [specification](spec.md#clarifications),
+**Recommended:** Option A. Require durable progress, shared verification and verified group shortcuts before the next candidate.
+
+Review the [design revision](https://github.com/PerfectThymeTech/agentic-engineering/commit/afcacdb9f3eeda868b571de04599c79d83d517f3):
+[specification](spec.md#clarifications),
 [plan](plan.md#revised-publication-and-location-decisions),
-[contract](contracts/workbench.md#review-revision) and [tasks](tasks.md#phase-8-review-revision---safe-shared-publication-and-reopening)
-implement the three selected design choices in one bounded phase.
+[contract](contracts/workbench.md#review-revision) and [tasks](tasks.md#phase-8-review-revision---safe-shared-publication-and-reopening).
 
 | Option | Effect |
 | --- | --- |
