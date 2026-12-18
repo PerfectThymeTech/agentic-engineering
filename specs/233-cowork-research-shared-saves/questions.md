@@ -1,9 +1,9 @@
 ---
 feature: 233-cowork-research-shared-saves
 gate: analyze
-round: 3
-status: answered
-revision: d185c58
+round: 4
+status: open
+revision: 2a31e43
 ---
 
 # Answered convergence decision: final publication uncertainty
@@ -34,10 +34,7 @@ pilot update or merge is authorized by this answer.
 
 ---
 
-# Analyze pass 3
-
-Answer in one pull request comment that starts with `@copilot`, for example
-`@copilot Q1: A`.
+# Completed analyze pass 3
 
 ### Analyze pass 3 answer: T013 verification coverage
 
@@ -70,6 +67,84 @@ T013; revise the plan and rerun analysis. This does not approve
 implementation or authorize live changes or a pilot update.
 
 ---
+
+## Analyze pass 4
+
+The revised plan and tasks have no unresolved cross-artifact findings.
+T013's focused regression, schema self-check, both-layout package build and
+extracted helper/schema identity checks are aligned with the plan, quickstart,
+data model and contract. All checklist items are checked.
+
+## Q1: Approve the revised design for implementation?
+
+**Question:** Do you approve the revised specification, plan and tasks,
+including T013–T016, for implementation?
+
+Why it matters: Implementation remains blocked until you approve this
+reviewed finality design and its validation scope. The previous approval
+covered T009–T012 only.
+
+| Option | Description |
+| --- | --- |
+| A | Approve implementation of the revised design and synthetic verification only. |
+| B | Request specific changes; implementation remains blocked. |
+
+Reply on PR #240 with `@copilot Q1: A` to approve or `@copilot Q1: B <changes>`.
+No live tenant activity, installation, pilot update, rollout, permission
+change, thread closure or merge is included.
+
+# Revised Cowork design: implementation approval
+
+## Historical implementation approval (Q2)
+
+**Question:** Do you approve the revised specification, plan and tasks T009-T012 for implementation?
+
+Why it matters: This replaces the earlier recovery and shortcut rules.
+Each write will require durable intent, every participant will see the
+verification block, and only independently verified group shortcuts will
+qualify. The same save still needs just one named confirmation.
+
+**Recommended:** Option A. Require durable progress, shared verification and verified group shortcuts before the next candidate.
+
+Review the [design revision](https://github.com/PerfectThymeTech/agentic-engineering/commit/afcacdb9f3eeda868b571de04599c79d83d517f3):
+[specification](spec.md#clarifications),
+[plan](plan.md#revised-publication-and-location-decisions),
+[contract](contracts/workbench.md#review-revision) and [tasks](tasks.md#phase-8-review-revision---safe-shared-publication-and-reopening).
+
+| Option | Effect |
+| --- | --- |
+| A | Approve implementation of T009-T012 and synthetic verification only. |
+| B | Request specific design changes; implementation remains blocked. |
+
+**Answer:** A, confirmed in the live session by @marvinbuss on 2026-12-18
+for the unchanged design above, presented at `afbd4f0`. Local implementation
+and synthetic verification only. No live data access, installation, OneDrive
+or pilot updates, permissions changes, rollout, thread closure or merge.
+
+## History: shared destination and round summary
+
+**Original question:** What should a participant see first when opening a project and deciding whether to continue after a technical round?
+
+Why it matters: The participant needs to distinguish the shared record from
+a private draft and understand what another round would resolve.
+
+**Recommended:** Option A: Keep the destination and save state visible,
+then summarize the evidence and unresolved questions before the decision.
+This makes a provisional save understandable without opening another file.
+
+| Option | Description |
+| --- | --- |
+| A | Destination and access first; then findings, remaining gaps and Stop or Continue. Show the save result separately. |
+| B | Brief and open decisions first; show the selected folder and access as a compact secondary line before the next action. |
+| C | Compact destination and progress counts in chat; put detailed findings and gaps in a linked brief before Stop or Continue. |
+
+**Answer:** A. In a new session, support pointing to a colleague's existing
+location and continuing from the existing context. This decision does not
+authorize tenant access or a live update.
+
+---
+
+<!--
 
 # Revised Cowork design: implementation approval
 
@@ -119,6 +194,8 @@ This makes a provisional save understandable without opening another file.
 **Answer:** A. In a new session, support pointing to a colleague's existing
 location and continuing from the existing context. This decision does not
 authorize implementation or publication.
+
+-->
 
 ## Original implementation approval (superseded for the revision)
 
