@@ -54,6 +54,14 @@ on specification `947a46c`:
   Document a reproducible hosted omission and why no permitted correction
   restores the feed. A confirmed underlying cause is not required.
 
+[@marvinbuss’s reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7850230380)
+to [P241b](https://github.com/PerfectThymeTech/agentic-engineering/blob/23e80cbaf9d2ec77a64d87950e7d653e55d04777/specs/241-hosted-lock-history/questions.md)
+on specification `c3f7713`:
+
+- Q3 (A, FR-007, SC-001/002): What if the original replay record is unavailable? →
+  A maintainer may verify a reconstruction from original events and replies.
+  Every start and boundary must be traceable; uncertainty blocks recovery.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Locate the first affected decision (Priority: P1)
@@ -76,6 +84,9 @@ and relative times of acquisitions, instructions and trusted replies.
 2. **Given** restored agreement, **when** page breaks change, **then**
    each thread and instruction retains its verified boundary and
    disposition without a third source.
+3. **Given** a reconstructed reference with matching totals, **when** even
+   one boundary cannot be traced to its original start and reply, **then**
+   reject the reference and leave recovery unverified.
 
 ---
 
@@ -167,6 +178,10 @@ wrong-PR and incomplete histories in a separate policy assessment.
   Before a maintainer can authorize #185 to resume, each of the five actual
   hosted readers in FR-003 must match all seven decision boundaries and
   all 19 incident starts by event identity, actor identity and UTC time.
+  If the original replay record is unavailable, accept a reconstruction
+  only as the incident reference, never as runtime evidence. A maintainer
+  must verify every start and boundary against traceable original events
+  and replies. Any uncertain detail blocks recovery.
   This incident check does not expand routine reads. Verification alone
   never lifts the #185 hold.
 
@@ -183,6 +198,8 @@ wrong-PR and incomplete histories in a separate policy assessment.
 - **SC-001**: Replay identifies both cited acquisitions and the first
   affected reply, with five differing and two matching boundaries before
   restoration and seven matching boundaries in the complete control.
+  A reconstructed reference passes only with maintainer verification and
+  complete source traceability for 19/19 starts and 7/7 boundaries.
 - **SC-002**: All five stages agree on every applicable boundary and
   pending instruction for equivalent complete evidence. For #185, require
   7/7 boundaries and 19/19 matching starts per hosted reader; equal counts
@@ -198,5 +215,6 @@ wrong-PR and incomplete histories in a separate policy assessment.
 ## Assumptions
 
 The hosted logs summarize reads, not the seven individual comparisons.
-An exact replay depends on sanitized source evidence; do not invent missing
-event details or assume different credentials see the same history.
+Neither availability of the original replay nor a verified reconstruction
+is assumed. Use sanitized evidence; never infer missing details from totals
+or assume different credentials see the same history.

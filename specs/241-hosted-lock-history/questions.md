@@ -2,19 +2,19 @@
 feature: 241-hosted-lock-history
 gate: clarify
 round: 2
-status: open
+status: answered
 presentation_id: P241b
 ---
 
-# Open questions: clarify round 2
+# Answered questions: clarify round 2
 
-**P241b** — Reply on [draft #247](https://github.com/PerfectThymeTech/agentic-engineering/pull/247)
-with `@copilot P241b Q3: A` or `@copilot P241b Q3: B`.
-This question is for #241, not the separate hold decision on #185.
+## Settled
 
-## Ready
+**P241b** — [@marvinbuss answered Q3: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7850230380)
+on 2026-12-18. [Recorded in the specification](spec.md#session-2026-12-18).
+This decision concerns the incident reference only, not the separate hold on #185.
 
-## Q3: Incident reference
+### Q3: Incident reference — A
 
 **Question:** If the original replay record is unavailable, what may establish the expected 19 starts and seven boundaries for #185? (FR-007)
 
@@ -32,12 +32,6 @@ Depends on: Q1. Covers: [FR-007](spec.md#functional-requirements),
 This decides what may serve as the sanitized incident reference, not a
 runtime evidence source. Neither choice replaces verification on the
 five hosted readers, permits inference or authorizes resumption.
-
-## Blocked
-
-None.
-
-## Settled
 
 **P241a** — [@marvinbuss answered Q1: A, Q2: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7849885476)
 on 2026-12-18. [Recorded in the specification](spec.md#session-2026-12-18).
@@ -83,10 +77,10 @@ and pagination first. The cause is unknown. This choice determines whether
 the assessment must wait for a confirmed cause; all corroboration requirements
 and separate approval still apply.
 
-## Frozen presentation: P241b
+## Frozen presentation: P241b (answered)
 
 The [round 2 specification](https://github.com/PerfectThymeTech/agentic-engineering/blob/c3f77136a934a782fa9934a2f8a6b52e7dc06696/specs/241-hosted-lock-history/spec.md)
-incorporates both round 1 answers. Q3 has no prior evidence or findings.
+incorporates both round 1 answers. Q3 was presented without prior evidence or findings.
 
 ```json
 {
