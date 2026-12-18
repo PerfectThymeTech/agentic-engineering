@@ -545,6 +545,23 @@ class GateScriptsSourceTest(unittest.TestCase):
 
     WORKFLOW = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
 
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("jq"), "workflow requires bash and jq")
+    def test_manual_dispatch_requires_live_head_and_checkout_to_match(self):
+        block = self.WORKFLOW.split("      - name: Load the pull request", 1)[1].split("\n      - name:", 1)[0]
+        script = dedent(block.split("        run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as tmp:
+            head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+            for live, dispatched, ok in ((head, head, True), ("b" * 40, head, False), ("b" * 40, "b" * 40, False)):
+                env = dict(os.environ, GITHUB_EVENT_NAME="workflow_dispatch", EVENT_PR="42", QUEUE_REF="",
+                           GITHUB_REPOSITORY="o/r", GITHUB_SHA=dispatched, RUNNER_TEMP=tmp, GITHUB_OUTPUT=os.devnull,
+                           RESPONSE=json.dumps({"head": {"sha": live}}))
+                with self.subTest(live=live, dispatched=dispatched):
+                    run = subprocess.run(["bash", "-c", 'gh() { echo "$RESPONSE"; }\n' + script],
+                                         env=env, capture_output=True, text=True)
+                    self.assertEqual(run.returncode == 0, ok, run.stderr)
+                    if not ok:
+                        self.assertIn("::error::", run.stdout)
+
     def test_every_gate_script_runs_from_the_picked_directory(self):
         calls = re.findall(r"python3 (?:-I )?(\S+)", self.WORKFLOW)
         self.assertTrue(calls)
@@ -579,6 +596,9 @@ class GateScriptsSourceTest(unittest.TestCase):
             git_("config", "user.email", "t@example.com")
             git_("config", "user.name", "t")
             Path(tmp, "tooling/ci").mkdir(parents=True)
+            helper = Path(tmp, ".specify/extensions/agentic/scripts/python/gates.py")
+            helper.parent.mkdir(parents=True)
+            helper.write_text("trusted\n")
             Path(tmp, "tooling/ci/gate.py").write_text("old\n")
             Path(tmp, "tooling/ci/other.py").write_text("old\n")
             git_("add", "-A")
@@ -588,6 +608,7 @@ class GateScriptsSourceTest(unittest.TestCase):
             Path(tmp, "specs/spec.md").write_text("spec\n")
             if change_ci:
                 Path(tmp, "tooling/ci/other.py").write_text("feature\n")
+                helper.write_text("candidate\n")
             git_("add", "-A")
             git_("commit", "-q", "-m", "feature")
             head = git_("rev-parse", "HEAD")
@@ -608,31 +629,29 @@ class GateScriptsSourceTest(unittest.TestCase):
                    "GITHUB_SHA": merge if from_merge else head, "GITHUB_SERVER_URL": "https://invalid.example",
                    "RUNNER_TEMP": "runner", "GITHUB_OUTPUT": "out.txt"}
             result = subprocess.run([bash, "step.sh"], cwd=tmp, env=env, capture_output=True, text=True)
+            if not has_base:
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("review required", result.stdout)
+                self.assertFalse(Path(tmp, "out.txt").exists())
+                return
             self.assertEqual(result.returncode, 0, result.stderr)
             outputs = dict(line.split("=", 1) for line in Path(tmp, "out.txt").read_text().splitlines())
             picked = outputs["dir"]
-            expected = head if picked == "tooling/ci" else merge if change_ci else git_("rev-parse", "main")
-            self.assertEqual(outputs["sha"], expected)
+            self.assertEqual(outputs["sha"], git_("rev-parse", "main"))
             self.assertIn("HARNESS_SHA: ${{ steps.harness.outputs.sha }}", self.WORKFLOW)
             directory = Path(picked) if Path(picked).is_absolute() else Path(tmp, picked)
+            self.assertEqual((directory.parents[1] / helper.relative_to(tmp)).read_text(), "trusted\n")
             contents = tuple(Path(directory, name).read_text().strip() for name in ("gate.py", "other.py"))
             return picked, contents, result.stdout
 
-    def test_uses_the_default_branch_scripts_unless_the_pull_request_changes_them(self):
-        picked, contents, _ = self.pick()
-        self.assertTrue(picked.endswith("harness/tooling/ci"), picked)
-        self.assertEqual(contents, ("main", "old"))
-        # A pull request that changes tooling/ci: the merge commit's scripts, which match the workflow (#89).
-        picked, contents, out = self.pick(change_ci=True)
-        self.assertTrue(picked.endswith("harness/tooling/ci"), picked)
-        self.assertEqual(contents, ("main", "feature"))
-        self.assertIn("from the merge commit", out)
-        # Dispatched on the head branch, the workflow comes from the head, and so do the scripts.
-        self.assertEqual(self.pick(change_ci=True, from_merge=False)[:2], ("tooling/ci", ("old", "feature")))
-        self.assertEqual(self.pick(event="merge_group")[:2], ("tooling/ci", ("old", "old")))
-        picked, contents, out = self.pick(has_base=False)
-        self.assertEqual((picked, contents), ("tooling/ci", ("old", "old")))
-        self.assertIn("::warning::", out)
+    def test_candidate_never_supplies_its_own_gate_authority(self):
+        for options in ({}, {"change_ci": True}, {"event": "workflow_dispatch", "change_ci": True, "from_merge": False},
+                        {"event": "merge_group", "change_ci": True}):
+            with self.subTest(options=options):
+                picked, contents, _ = self.pick(**options)
+                self.assertTrue(picked.startswith("runner/harness."), picked)
+                self.assertEqual(contents, ("main", "old"))
+        self.pick(has_base=False)
 
 
 class AssessLedgerTest(unittest.TestCase):

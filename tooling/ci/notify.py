@@ -99,7 +99,7 @@ from typing import Callable, NamedTuple
 from urllib.parse import quote
 
 CODEOWNERS = Path(".github/CODEOWNERS")
-GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
+GATES = Path(__file__).resolve().parents[2] / ".specify/extensions/agentic/scripts/python/gates.py"
 NOTIFIER = "github-actions[bot]"
 COMMENT_LIMIT = 65536
 # SDD gates' job has five minutes; review enrichment must leave time for the waiting post itself.

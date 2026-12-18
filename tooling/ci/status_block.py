@@ -34,7 +34,7 @@ import sdd_gates  # noqa: E402
 if TYPE_CHECKING:
     from readiness import Holds, ReadyHandoff, Start
 
-GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
+GATES = Path(__file__).resolve().parents[2] / ".specify/extensions/agentic/scripts/python/gates.py"
 START, END = "<!-- sdd-status:start -->", "<!-- sdd-status:end -->"
 HANDOFF_START, HANDOFF_END = "<!-- sdd-handoff:start -->", "<!-- sdd-handoff:end -->"
 REFS = "<!-- sdd-refs -->"

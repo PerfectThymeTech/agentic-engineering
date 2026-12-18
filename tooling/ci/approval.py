@@ -952,7 +952,16 @@ def verified_design(feature, **evidence):
     return _verified_history(feature, **evidence)[0]
 
 
-def _working_ledger(feature):
+class LedgerSnapshot(NamedTuple):
+    device: int
+    inode: int
+    mode: int
+    changed_ns: int
+    data: bytes
+
+
+def ledger_snapshot(feature):
+    """Read the opened object, not a path that could be redirected between checks."""
     issue = _feature_issue(feature)
     try:
         with _directory("specs") as specs, _directory(feature.split("/")[1], specs) as root:
@@ -960,12 +969,28 @@ def _working_ledger(feature):
             with os.fdopen(fd, "rb") as source:
                 info = os.fstat(fd)
                 _require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "Unsafe ledger file")
-                fields, _ = _parse_record(source.read())
+                data = source.read()
+                fields, _ = _parse_record(data)
         _require(fields["feature"] == feature.split("/")[1] and fields["issue"] == str(issue)
                  and fields.get("kind", "sdd") == "sdd", "Mismatched feature ledger")
-        return fields
+        return LedgerSnapshot(info.st_dev, info.st_ino, info.st_mode, info.st_ctime_ns, data)
     except (OSError, UnicodeError, KeyError) as exc:
         raise ReviewRequired("Unreadable feature ledger") from exc
+
+
+def _working_ledger(feature):
+    return _parse_record(ledger_snapshot(feature).data)[0]
+
+
+def original_ledger(feature, candidate):
+    snapshot = ledger_snapshot(feature)
+    if candidate is not None:
+        path = f"{feature}/gates.md"
+        entry = _git("ls-tree", "-z", _commit(candidate), "--", path)
+        _require(entry.startswith(b"100644 blob ") and not snapshot.mode & 0o111
+                 and snapshot.data == _git("cat-file", "blob", f"{candidate}:{path}"),
+                 "Ledger does not match the candidate commit")
+    return snapshot
 
 
 def evaluate(feature, *, candidate=None, **evidence):

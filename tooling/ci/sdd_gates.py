@@ -43,7 +43,7 @@ from typing import Callable, Optional
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import approval
 
-GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
+GATES = Path(__file__).resolve().parents[2] / ".specify/extensions/agentic/scripts/python/gates.py"
 CLOSING_RE = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)")
 REFERENCE_RE = re.compile(r"(?i)\b(?:refs?|references|part of|close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)")
 ASSESSMENTS = ".specify/assessments"
@@ -115,8 +115,10 @@ def existed_at(base: str) -> Callable[[str], bool]:
 
 
 def run_gates(*args: str) -> tuple[int, str]:
-    proc = subprocess.run([sys.executable, str(GATES), *args], capture_output=True, text=True,
-                          encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    env = {key: value for key, value in os.environ.items()
+           if key not in {"EVIDENCE", "GH_TOKEN", "GITHUB_TOKEN", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY"}}
+    proc = subprocess.run([sys.executable, "-I", str(GATES), *args], capture_output=True, text=True,
+                          encoding="utf-8", env={**env, "PYTHONIOENCODING": "utf-8"}, stdin=subprocess.DEVNULL)
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 
@@ -180,7 +182,8 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
              closes: Optional[set[int]] = None,
              existed_before: Optional[Callable[[str], bool]] = None,
              unresolved: int = 0, escalated: int = 0, triage_running: bool = False,
-             references: Optional[set[int]] = None, candidate=None, evidence=None) -> dict:
+             references: Optional[set[int]] = None, candidate=None, evidence=None,
+             checkout_head: str | None = None) -> dict:
     result = {"ok": True, "messages": [], "features": [], "assessments": [], "phase": "", "label": "",
               "phase_labels": [], "needs_input": escalated > 0, "awaiting_human": False, "waiting_round": "",
               "issue": "", "status_md": "", "ledger_dir": ""}
@@ -231,49 +234,81 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
             fail("One pull request must own exactly one feature directory; found " + ", ".join(dirs) + ".")
         ledgers, kind, allowed = dirs, "feature", closes
 
-    require = "any" if draft else "merge"
-    for d in ledgers:
-        code, output = run_gates("check", "--feature-dir", d, "--require", require)
+    # Finish the approval decision before any ledger helper, even on drafts.
+    if len(ledgers) != 1 or (assessments and dirs):
+        return result
+    original = None
+    claim = {}
+    feature = ledgers[0]
+
+    def verify_snapshot():
+        if checkout_head is not None and approval._git("rev-parse", "HEAD").decode().strip() != checkout_head:
+            raise approval.ReviewRequired("Checkout no longer matches the event revision")
+        if original is not None and approval.ledger_snapshot(feature) != original:
+            raise approval.ReviewRequired("Ledger changed during gate evaluation")
+
+    def checked_gates(command, *args):
+        response = run_gates(command, "--feature-dir", feature, *args)
+        verify_snapshot()
+        return response
+
+    def check_ledger():
+        require = "any" if draft else "merge"
+        code, output = checked_gates("check", "--require", require)
         result["messages"].append(f"```text\n{output}\n```")
         if code != 0:
             result["ok"] = False
-        if (Path(d) / "gates.md").exists():
-            result["ledger_dir"] = result["ledger_dir"] or d
-            _, status_md = run_gates("status", "--feature-dir", d)
-            result["status_md"] += status_md + "\n"
-            code, fields = run_gates("get", "--feature-dir", d)
-            if code != 0:
-                fail(f"Cannot read gate metadata for `{d}`: {fields}")
-                continue
-            ledger = json.loads(fields)
-            if kind == "feature":
-                decision = approval.evaluate(d, candidate=candidate, **(evidence or {}))
-                result["approval"] = decision
-                if decision.decision not in ("retained", "not approved") or (
-                        decision.decision == "not approved" and ledger.get("approval") == "approved"):
-                    result["ok"] = False
-            issue = ledger.get("issue", "").strip()
-            if issue.isdigit():
-                result["issue"] = issue
-            code, phase_json = run_gates("phase", "--feature-dir", d)
-            if code == 0:
-                phase = json.loads(phase_json)
-                result.update(phase=phase["phase"], label=phase["label"],
-                              phase_labels=phase.get("phase_labels", []),
-                              awaiting_human=result["awaiting_human"] or phase["needs_input"],
-                              needs_input=result["needs_input"] or phase["needs_input"])
-                if phase["needs_input"]:
-                    result["waiting_round"] = waiting_round(Path(d), phase["label"], ledger)
-            needs_owner = kind == "assessment" or (
-                bool(behavioral) and existed_before is not None and existed_before(d)
-            )
-            if needs_owner and allowed is not None:
-                owner = int(issue) if issue.isdigit() else None
-                if owner not in allowed:
-                    keyword = "Refs" if kind == "assessment" else "Closes"
-                    fail(f"`{d}` belongs to issue #{owner if owner else '?'}, which this pull request "
-                         f"doesn't reference. Add `{keyword} #{owner}` if this PR continues that {kind}, "
-                         f"or open a new issue for the change.")
+        if not (Path(feature) / "gates.md").exists():
+            fail(f"Missing ledger for `{feature}`.")
+            return
+        _, status_md = checked_gates("status")
+        code, fields = checked_gates("get")
+        if code != 0:
+            fail(f"Cannot read gate metadata for `{feature}`: {fields}")
+            return
+        ledger = json.loads(fields)
+        if kind == "feature" and ledger != claim:
+            raise approval.ReviewRequired("Helper disagrees with the original ledger")
+        result.update(ledger_dir=feature, status_md=status_md + "\n")
+        issue = ledger.get("issue", "").strip()
+        if issue.isdigit():
+            result["issue"] = issue
+        code, phase_json = checked_gates("phase")
+        if code == 0:
+            phase = json.loads(phase_json)
+            result.update(phase=phase["phase"], label=phase["label"],
+                          phase_labels=phase.get("phase_labels", []), awaiting_human=phase["needs_input"],
+                          needs_input=result["needs_input"] or phase["needs_input"])
+            if phase["needs_input"]:
+                result["waiting_round"] = waiting_round(Path(feature), phase["label"], ledger)
+        needs_owner = kind == "assessment" or (
+            bool(behavioral) and existed_before is not None and existed_before(feature)
+        )
+        if needs_owner and allowed is not None:
+            owner = int(issue) if issue.isdigit() else None
+            if owner not in allowed:
+                keyword = "Refs" if kind == "assessment" else "Closes"
+                fail(f"`{feature}` belongs to issue #{owner if owner else '?'}, which this pull request "
+                     f"doesn't reference. Add `{keyword} #{owner}` if this PR continues that {kind}, "
+                     f"or open a new issue for the change.")
+
+    try:
+        if kind == "feature":
+            original = approval.original_ledger(feature, candidate)
+            claim = approval._parse_record(original.data)[0]
+            decision = approval.evaluate(feature, candidate=candidate, **(evidence or {}))
+            result["approval"] = decision
+            if decision.decision not in ("retained", "not approved") or (
+                    decision.decision == "not approved" and claim.get("approval") == "approved"):
+                result["ok"] = False
+        verify_snapshot()
+        check_ledger()
+        verify_snapshot()
+    except approval.ReviewRequired as exc:
+        # Never publish phase, issue, or notification outputs supplied by a disputed helper.
+        result.update(ok=False, ledger_dir="", issue="", phase="", label="", phase_labels=[],
+                      waiting_round="", awaiting_human=False, needs_input=True, status_md="",
+                      approval=approval.Result("review required", None, approval._REVIEW, None, (), str(exc)))
     if draft and result["ok"]:
         result["messages"].append(
             "Draft pull request: ledger validity and claimed approval checked. Mark it ready to enforce every gate."
@@ -299,7 +334,8 @@ def main() -> int:
                       escalated=int(os.environ.get("ESCALATED_THREADS") or 0),
                       triage_running=os.environ.get("TRIAGE_RUNNING", "false").lower() == "true",
                       references=referenced_issues(os.environ.get("PR_BODY", "")),
-                      candidate=head if sys.argv[1:] == ["--approval-stdin"] else None, evidence=evidence)
+                      candidate=head if sys.argv[1:] == ["--approval-stdin"] else None, evidence=evidence,
+                      checkout_head=head if sys.argv[1:] == ["--approval-stdin"] else None)
 
     summary = ["## SDD gates", ""]
     if "approval" in result:

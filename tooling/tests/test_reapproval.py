@@ -502,6 +502,49 @@ class ApprovalIntegrationTest(ApprovalHistory):
             self.assertFalse(result["ok"])
             self.assertIn("unresolved", " ".join(result["messages"]))
 
+    def test_original_claim_precedes_every_helper_and_survives_no_mutation(self):
+        self.record_approval()
+        original = self.ledger.read_bytes()
+        normal = sdd_gates.run_gates
+        queue = self.git("commit-tree", "HEAD^{tree}", "-m", "squash")
+        for sha in (self.candidate, queue):
+            for action in ("rewrite", "replace", "remove", "metadata", "phase"):
+                events = []
+
+                def compare(*args, **kwargs):
+                    events.append("approval")
+                    return approval.evaluate(*args, **kwargs)
+
+                def helper(command, *args):
+                    events.append(command)
+                    if command == "check":
+                        if action == "rewrite":
+                            self.ledger.write_bytes(original.replace(b"approval: approved", b"approval: pending"))
+                        elif action == "replace":
+                            other = self.ledger.with_suffix(".tmp")
+                            other.write_bytes(original)
+                            other.replace(self.ledger)
+                        elif action == "remove":
+                            self.ledger.unlink()
+                        return 0, "ok"
+                    if command == "get" and action == "metadata":
+                        return 0, json.dumps(dict(approval._parse_record(original)[0], implement="done"))
+                    if command == "phase" and action == "phase":
+                        self.ledger.write_bytes(original + b"changed\n")
+                    return normal(command, *args)
+
+                with self.subTest(sha=sha, action=action), patch.object(sdd_gates, "run_gates", side_effect=helper), \
+                        patch.object(sdd_gates.approval, "evaluate", side_effect=compare):
+                    self.ledger.write_bytes(original)
+                    result = sdd_gates.evaluate([f"{FEATURE}/spec.md"], draft=True, exempt=False,
+                                                candidate=sha, evidence=self.evidence())
+                    self.assertEqual(events[:2], ["approval", "check"])
+                    self.assertFalse(result["ok"])
+                    self.assertEqual(result["approval"].decision, "review required")
+                    self.assertEqual(result["ledger_dir"], "")
+                    if action in ("rewrite", "replace", "remove"):
+                        self.assertEqual(events, ["approval", "check"])
+
     @unittest.skipUnless(shutil.which("bash") and shutil.which("jq"), "workflow needs bash and jq")
     def test_workflow_reader_and_tokenless_pr_and_queue_summary(self):
         self.record_approval()
@@ -556,6 +599,16 @@ class ApprovalIntegrationTest(ApprovalHistory):
                 self.assertIsNone(roles["absent"])
                 self.assertIsNone(roles["malformed"])
                 self.assertEqual(roles["reviewer"], self.permission)
+                if not history:
+                    untrusted = dict(inputs, EVIDENCE=str(evidence), HARNESS=str(runner))
+                    blocked = subprocess.run(["bash", "-c", step("Evaluate gates")], env=untrusted,
+                                             capture_output=True, text=True)
+                    self.assertNotEqual(blocked.returncode, 0)
+                    self.assertIn("review required", blocked.stdout)
+                    self.assertFalse(evidence.exists())
+                    Path("outputs").write_text("")
+                    subprocess.run(["bash", "-c", fake + step("Collect approval evidence")], check=True, env=reader)
+                    evidence = Path(Path("outputs").read_text().strip().removeprefix("file="))
                 result = subprocess.run(["bash", "-c", step("Evaluate gates")], env=dict(inputs, EVIDENCE=str(evidence)),
                                         capture_output=True, text=True)
                 self.assertEqual(result.returncode, code, result.stderr)
