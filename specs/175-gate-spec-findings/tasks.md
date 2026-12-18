@@ -576,7 +576,7 @@ off and follow the workflow and lock checks above.
 
 ## Phase 17: Convergence
 
-- [ ] T041 [US2] CRITICAL: First replay successful PR and queue checks
+- [X] T041 [US2] CRITICAL: First replay successful PR and queue checks
   followed by a damaged reservation and unavailable receipt in
   `tooling/tests/test_sweep_replay.py`. In `tooling/ci/triage_sweep.py`
   and `tooling/ci/spec_findings.py`, invalidate stale successes when the

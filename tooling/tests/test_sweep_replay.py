@@ -551,6 +551,11 @@ class CoordinatorTest(unittest.TestCase):
         self.fail(path)
 
     def entries(self, path, key=""):
+        if path == "issues/14/comments":
+            if self.request is None:
+                return []
+            body = self.request if isinstance(self.request, str) else json.dumps(self.request)
+            return [dict(id=123, user={"login": reviews.BOT}, body=reviews.REQUEST_MARKER + body)]
         if path == "pulls/14/reviews":
             return [self.publication["review"]] if self.publication else []
         if path == "pulls/14/comments":
@@ -592,7 +597,6 @@ class CoordinatorTest(unittest.TestCase):
                 patch.object(triage_sweep, "fetch_threads", return_value=[]), \
                 patch.object(subprocess, "check_output", return_value=self.checkout), \
                 patch.object(reviews, "active_queue", side_effect=lambda *args: self.queue), \
-                patch.object(reviews, "scheduling_record", side_effect=lambda n, **kw: (123, deepcopy(self.request))), \
                 patch.object(reviews, "check_evaluation", side_effect=lambda run: self.stamps.get(run["id"], {})), \
                 patch.object(triage_sweep, "save_reservation", save), patch.object(triage_sweep, "gh_text", send), \
                 patch.object(triage_sweep, "fetch_timeline", return_value=list(timeline)), \
@@ -813,8 +817,55 @@ class CoordinatorTest(unittest.TestCase):
         original = deepcopy(self.request)
         self.pr["labels"] = [{"name": "sdd:re-review"}]
         event = dict(event="labeled", id=477, label=self.pr["labels"][0], actor=self.pr["user"])
+        self.add_queue()
         self.assertIn("recovery", self.tick([event]))
+        self.assertCountEqual(self.reruns, ["70", "71"])
+        self.reruns.clear()
+        self.snapshot = self.finding_snapshot(clean=True)
+        self.assertIn("restore original authenticated", self.tick([event]))
+        self.assertCountEqual(self.reruns, ["70", "71"])
         self.assertEqual(self.request, original)
+        self.assertFalse(self.calls)
+
+    def test_damaged_reservation_refreshes_successes_without_losing_findings(self):
+        self.add_queue()
+        source = self.finding_snapshot()
+        self.publish(source)
+        self.receipts.clear()
+        self.snapshot["history_incomplete"] = True
+        target = source["target"]
+        damaged = dict(target=target, request_id="c"*32, state="dispatched", run_id=91, run_attempt=1,
+                       retry=0, heads=[target["head"]], refresh={}, open={"R81F1": "d"*64},
+                       outstanding_record={"complete": False})
+        for original in (damaged, dict(damaged, request_id=None), '{"open":'):
+            with self.subTest(original=original):
+                self.request = deepcopy(original)
+                self.reruns.clear()
+                for run in self.runs.values():
+                    run["conclusion"] = "success"
+                self.assertIn("restore original authenticated", self.tick())
+                self.assertCountEqual(self.reruns, ["70", "71"])
+                for run in self.runs.values():
+                    run.update(conclusion="failure", run_attempt=run["run_attempt"] + 1)
+                self.tick()
+                self.assertCountEqual(self.reruns, ["70", "71"])
+                self.assertEqual(self.request, original)
+                self.assertFalse(self.calls)
+
+    def test_damaged_reservation_rechecks_comment_before_rerun(self):
+        self.add_queue()
+        self.request = "{"
+        original = self.entries
+
+        def change_reservation(path, key=""):
+            rows = original(path, key)
+            if path == "issues/14/comments":
+                self.request = '{"changed":'
+            return rows
+
+        with patch.object(self, "entries", change_reservation):
+            self.assertIn("fresh PR event", self.tick())
+        self.assertFalse(self.reruns)
         self.assertFalse(self.calls)
 
     def test_covered_receipt_recovers_before_retry_or_push_without_a_manifest(self):

@@ -1078,9 +1078,16 @@ def validate_reservation_history(request: dict) -> None:
             raise InvalidReview("Reservation link authorization does not match its original record")
 
 
-def scheduling_record(number: int, *, validate_history: bool = True) -> tuple[int | None, dict | None]:
+def reservation_comments(number: int) -> list[dict]:
     comments = entries(f"issues/{number}/comments")
-    records = [c for c in comments if _bot(c) and (c.get("body") or "").startswith(REQUEST_MARKER)]
+    return [c for c in comments if _bot(c) and (c.get("body") or "").startswith(REQUEST_MARKER)]
+
+
+def scheduling_record(number: int, *, validate_history: bool = True) -> tuple[int | None, dict | None]:
+    return parse_reservation(reservation_comments(number), validate_history=validate_history)
+
+
+def parse_reservation(records: list[dict], *, validate_history: bool = True) -> tuple[int | None, dict | None]:
     if not records:
         return None, None
     if len(records) != 1:
@@ -1089,10 +1096,18 @@ def scheduling_record(number: int, *, validate_history: bool = True) -> tuple[in
         raise InvalidReview("Review reservation too large")
     request = json.loads(records[0]["body"][len(REQUEST_MARKER):], object_pairs_hook=_unique_object)
     if (not _positive(records[0]["id"]) or not isinstance(request, dict)
-            or not re.fullmatch("[0-9a-f]{32}", request.get("request_id", ""))
+            or not _text(request.get("request_id")) or not re.fullmatch("[0-9a-f]{32}", request["request_id"])
             or request.get("state") not in ("pending", "sending", "dispatched")
             or not isinstance(request.get("target"), dict) or not isinstance(request.get("open"), dict)):
         raise InvalidReview("Malformed review reservation")
+    target = request["target"]
+    if (not _positive(target.get("repository_id")) or not _positive(target.get("pr"))
+            or not _text(target.get("branch")) or not re.fullmatch("[0-9a-f]{40}", target.get("head", ""))
+            or not isinstance(request.get("heads"), list) or target["head"] not in request["heads"]
+            or not isinstance(request.get("refresh"), dict) or type(request.get("retry")) is not int
+            or (request["state"] == "dispatched" and
+                (not _positive(request.get("run_id")) or not _positive(request.get("run_attempt"))))):
+        raise InvalidReview("Malformed review scheduling state")
     if "link_open" in request and (not isinstance(request["link_open"], dict)
             or any(not isinstance(key, str) or not re.fullmatch(r"R[1-9][0-9]*F[1-9][0-9]*", key)
                    or not isinstance(value, str) or not re.fullmatch("[0-9a-f]{64}", value)

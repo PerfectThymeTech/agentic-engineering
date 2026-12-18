@@ -1426,8 +1426,8 @@ def review_checks(pr: dict, request: dict) -> list:
     return checks
 
 
-def refresh_unreserved_successes(repo: str, pr: dict, target: dict, revision: str) -> None:
-    """No reservation can support a green gate. Invalidate it without authorizing a review."""
+def refresh_blocked_successes(repo: str, pr: dict, target: dict, revision: str, comments: list[dict]) -> None:
+    """An absent or unusable reservation cannot support a green gate."""
     import spec_findings as reviews
 
     workflow = reviews.api("actions/workflows/sdd-gates.yml")["id"]
@@ -1440,11 +1440,12 @@ def refresh_unreserved_successes(repo: str, pr: dict, target: dict, revision: st
                 continue
             live = reviews.api(f"pulls/{target['pr']}")
             if (reviews.check_targets(live, target) != targets
-                    or reviews.scheduling_record(target["pr"])[1] is not None):
+                    or reviews.reservation_comments(target["pr"]) != comments):
                 raise reviews.InvalidReview("Review targets or reservation changed")
             reviews.require_current(revision)
-            if reviews.current_gate(checked, workflow) == run:
-                run_gh(["run", "rerun", str(run["id"]), "--repo", repo], False)
+            if reviews.current_gate(checked, workflow) != run:
+                raise reviews.InvalidReview("Required attempt changed")
+            run_gh(["run", "rerun", str(run["id"]), "--repo", repo], False)
         except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
             incomplete = True  # A missing PR run must not leave a known queue success untouched.
     if incomplete:
@@ -1559,7 +1560,7 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
             target = reviews.live_target(pr, repo_id)
         except reviews.InvalidReview:
             return "Outside automated review scope."
-        history_recovery = f"At {target['head']}: {reviews.HISTORY_RECOVERY}"
+        history_recovery = f"Review history recovery at {target['head']}: {reviews.HISTORY_RECOVERY}"
         files = reviews.entries(f"pulls/{number}/files")
         if len(files) != pr["changed_files"] or target["pr"] != number:
             return recovery
@@ -1568,17 +1569,23 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
             return "No owned review paths."
         timeline = fetch_timeline(repo, number)
         actor, retry = review_authority(pr, timeline, decides)
-        comment, previous = reviews.scheduling_record(number, validate_history=False)
         ref = os.environ["DEFAULT_BRANCH"]
         revision = trusted_checkout()
+        comments = reviews.reservation_comments(number)
 
         def blocked(reason):
-            if previous is None:
-                try:
-                    refresh_unreserved_successes(repo, pr, target, revision)
-                except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
-                    return f"{reason} Request a fresh PR event or a maintainer queue rebuild."
+            try:
+                refresh_blocked_successes(repo, pr, target, revision, comments)
+            except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
+                return f"{reason} Request a fresh PR event or a maintainer queue rebuild."
             return reason
+
+        try:
+            comment, previous = reviews.parse_reservation(comments, validate_history=False)
+            if previous and any(previous["target"][key] != target[key] for key in ("repository_id", "pr")):
+                raise reviews.InvalidReview("Foreign reservation")
+        except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+            return blocked(history_recovery)
 
         if not actor and (not previous or previous["target"] != target):
             return blocked("No unblocked writer. A maintainer with write access must add sdd:re-review.")
@@ -1604,23 +1611,25 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
         if previous:
             try:
                 reviews.validate_reservation_history(previous)
-            except (reviews.InvalidReview, TypeError, KeyError, AttributeError):
+            except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
                 original = previous
                 previous = {key: value for key, value in previous.items()
                             if key not in ("outstanding_record", "link_record")}
                 prior = previous["target"]
                 old_pr = dict(pr, head=dict(pr["head"], ref=prior["branch"], sha=prior["head"]))
-                snapshot = live_review_snapshot(repo, old_pr, timeline, decides, recovery_request=previous)
-                if not snapshot.get("complete"):
-                    return history_recovery if snapshot.get("history_incomplete") else recovery
                 url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{number}"
-                restored = outstanding_record_from_snapshot(
-                    reviews, snapshot, prior, previous["request_id"], None, previous["open"], url, prior)
-                if reviews.scheduling_record(number, validate_history=False) != (comment, original):
-                    raise reviews.InvalidReview("Reservation changed during history restoration")
-                previous["outstanding_record"] = restored
-                previous["open"] = reviews.outstanding_open(restored)
-                save(previous)
+                try:
+                    snapshot = live_review_snapshot(repo, old_pr, timeline, decides, recovery_request=previous)
+                    restored = outstanding_record_from_snapshot(
+                        reviews, snapshot, prior, previous["request_id"], None, previous["open"], url, prior)
+                    if reviews.scheduling_record(number, validate_history=False) != (comment, original):
+                        raise reviews.InvalidReview("Reservation changed during history restoration")
+                    previous["outstanding_record"] = restored
+                    previous["open"] = reviews.outstanding_open(restored)
+                    save(previous)
+                except (ValueError, TypeError, KeyError, AttributeError, IndexError, RecursionError,
+                        OSError, PermissionUnavailable, subprocess.SubprocessError, zipfile.BadZipFile):
+                    return blocked(history_recovery)
 
         request = reviews.new_request(target, previous, revision, actor, retry, {})
         published = set()
@@ -1665,11 +1674,11 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
             covered = any(row["run"] == previous.get("run_id") and row["attempt"] == previous.get("run_attempt")
                           for row in previous.get("outstanding_record", {}).get("coverage", []))
             if covered and not snapshot.get("complete") and not snapshot.get("history_incomplete"):
-                return history_recovery
+                return blocked(history_recovery)
             if snapshot.get("history_incomplete"):
                 # Keep the existing reservation and refresh its stale checks, not the review.
                 if prior != target or previous["state"] != "dispatched":
-                    return history_recovery
+                    return blocked(history_recovery)
                 request = None
             elif snapshot.get("complete"):
                 url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{number}"
@@ -1679,7 +1688,7 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
                         request.get("outstanding_record"), previous.get("open", {}), url, prior)
                 except reviews.InvalidReview:
                     if covered:
-                        return history_recovery
+                        return blocked(history_recovery)
                     if "outstanding_record" not in request:
                         return recovery
                 else:
