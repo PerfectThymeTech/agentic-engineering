@@ -1,5 +1,9 @@
 # Scope, obligations and evidence
 
+Integrity: Bind each grant to its approved revision, scope facts and retained evidence. A queue member's proof cannot certify a different revision or the combined tree.
+
+Transition: A reset ends authorization, not the evidence floor. Until a recordless grant is verified, carry every plausible obligation forward, including across later approvals.
+
 ## Records in existing documents
 
 - **Scope**: one `sdd-scope` fenced JSON object in the new feature's
@@ -48,6 +52,11 @@
    and convergence if started. Recheck prior decisions for applicability,
    keeping independent ones. Ticking or adding a genuinely in-scope task
    alone does not reset approval. Do not proceed under stale approval.
+   Compare the other nonblank lines in the approved task list too, using
+   the same normalization and membership comparison as CI. Removing or
+   replacing a list-wide constraint resets **tasks onward**; approval-only
+   and analysis-only resets are insufficient. Preserve unchanged lines,
+   indented checks and all historical decisions.
 5. Compare the stricter of current and previously approved obligations
    **including individual evidence items**, not just a track rank. Retain
    that floor across resets and reapproval. Do not infer a downgrade from
@@ -68,3 +77,10 @@ the approved spec or plan. Apply the same evaluator with at least the full
 standard evidence set, all prior obligations and any higher-risk requirements.
 If scope changed or cannot be verified (including missing history, conflicting
 facts or a removed record), stop and reopen the affected gates as in step 4.
+
+Replay inactive grants too. An empty or unverifiable set of scope facts
+is not evidence that a repair, interface or high-risk impact was absent.
+Retain the union of plausible obligations and report the unresolved history;
+do not allow reapproval to clear it. Only verified facts from the original
+grant can resolve uncertainty. Keep its full minimum and all established
+impacts even then.

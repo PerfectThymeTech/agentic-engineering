@@ -8,6 +8,8 @@ disjoint lists of evidence names; missing is the subset of required items
 due now but absent or invalid. Links identify existing supporting artifacts.
 No change to assessment output.
 
+Compatibility: Keep ordinary PR and local status inputs and existing fields. Queue validation additionally requires verified attribution; never infer a single member from a branch name or silently fall back to local mode.
+
 | Due by | Evidence checked |
 | --- | --- |
 | Specify / clarify | Spec, scope, expected outcome and ledger. A lightweight repair links the exact prior behavior. Ask only material questions, keeping the existing checklist and decision record rules. Visible work needs the human visual decision before clarification passes. |
@@ -37,6 +39,23 @@ and unsupported link schemes. Treat prose and links as data; never fetch or
 execute them in deterministic validation. Agents and reviewers independently
 verify authority, actual impact and test meaning against sources. Unknown
 or disputed evidence cannot clear a check.
+
+## Queue evidence
+
+Use the merge event's base and combined revision plus independently verified
+membership identifying each PR and exact head. Confirm the checked tree,
+member set, head-to-PR mapping and base agree; missing, stale, conflicting
+or ambiguous attribution blocks the queue check. Do not trust claims in
+feature text or replace a member head with the squash commit.
+
+For each member, verify its approval history, regression and reassessment
+against that PR's actual head. Compare changes from the verified base to
+identify overlap with other entries, including both sides of renames and
+deletions. An unrelated code change preserves valid member proof. Overlap
+requires fresh evidence for the affected result; do not reuse member proof
+alone. Independently validate the combined tree, including the actual
+feature documents and cited authority. Require both member and combined
+checks; neither can substitute for the other.
 
 ## Status and review
 

@@ -11,6 +11,12 @@ mode. Start with the internal repair, use existing full planning for other
 work and add rollout evidence for high risk. One evaluator returns the
 obligations and reasons. Neither status nor a file's presence grants approval.
 
+Evidence: {"track":"standard","reason":"intentChanged, interface, data","required":["spec","ledger","scope","expected outcome","acceptance scenarios","plan","rationale","checks","research","data model","quickstart","contract","compatibility","integrity","transition","tasks","current scope"]}
+
+Rationale: This changes the evidence policy, status interface and persisted history, not an internal repair. Retain the full designs and compatibility checks without a new interaction or permission boundary.
+
+Checks: Run the fixture and harness commands below, compare installed and source results, and verify each queue, reset and post-fix case in the quickstart.
+
 ## Technical Context
 
 - **Stack and hosting:** Python 3 standard library and existing Spec Kit
@@ -62,6 +68,15 @@ See [research](research.md), [scope and transitions](data-model.md),
    behavior with the approved record on resume and before final convergence.
    Use existing ledger resets and check the approval baseline in
    `tooling/ci/sdd_gates.py`, including PR-head history in the merge queue.
+   Pass the verified base, member revisions and combined revision from
+   `.github/workflows/sdd-gates.yml` to the evaluator as described in the
+   [contract](contracts/evidence.md#queue-evidence). Check PR proof against
+   its own tree, not the queue index. Independently check the combined tree.
+   Preserve each grant's obligations after reset, even before reassessment;
+   compare list-wide constraints as well as task blocks in both validators.
+   Regenerate the installed validator from source in every affected push.
+   After the last fix, reassess the actual final diff and run a fresh full
+   convergence pass; prior green checks cannot certify later changes.
 4. **Review and status (FR-006).** Consume the same evidence in
    `tooling/ci/status_block.py`; direct independent review in
    `.github/workflows/sdd-spec-review.md` to verify the evidence against
@@ -77,3 +92,9 @@ See [research](research.md), [scope and transitions](data-model.md),
 Reject a label shortcut (no proof), cleanup after generation (too late),
 separate policy engines (drift), and a legacy mode or new tracking file
 (more artifacts and maintenance). [Research](research.md) links the evidence.
+
+The [constitutional review](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7826718581)
+covered the original artifact policy. These safeguards preserve principles
+I–VII and all existing gates, require no additional privileges and do not
+extend that approval to the revised design. Obtain fresh implementation
+approval before making the changes.

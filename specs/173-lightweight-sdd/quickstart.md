@@ -41,3 +41,24 @@ different feature's artifacts or grant real approvals for a test.
 6. Run `python3 -m unittest discover -s tooling/tests -v` and the
    [plan's CI checks](plan.md#technical-context). Expect green checks,
    matching generated sources and no unexpected workflow lock changes.
+
+## Review regression cases
+
+Run each fixture through both source and installed checks after regeneration.
+
+1. Queue two verified PRs. Add unrelated code in the earlier entry: the
+   later PR's regression and pre-scope reassessment remain valid. Break
+   the combined tree without changing that head: the queue must fail.
+   Repeat with overlap, rename, deletion, missing base, absent membership,
+   a stale head and ambiguous attribution; none may pass on old proof.
+2. Reset an approval without scope before any reassessment. Reapprove with
+   a narrower design: repair, interface and high-risk obligations must all
+   remain until historical facts are verified. Repeat with verified facts
+   and check that established impacts still survive.
+3. Remove a list-wide constraint while preserving task blocks. Reject
+   reapproval after approval-only or analysis-only resets. Verify a complete
+   tasks-onward reset and fresh approval; ticks or in-scope additions alone
+   must not reset gates.
+4. Change code after a clean pass. Confirm that stale evidence blocks
+   completion. After all fixes and regeneration, compare the final snapshot
+   with the approved design and rerun full convergence and applicable checks.

@@ -2,9 +2,9 @@
 feature: 173-lightweight-sdd
 issue: 173
 awaiting: agent
-clarify: pending
+clarify: passed
 clarify_rounds: 1
-plan: pending
+plan: done
 tasks: pending
 analyze: pending
 analyze_passes: 2
@@ -121,3 +121,5 @@ on the human's behalf.
 - 2026-12-18 — Resume at ddfdc015: compared issue #173 and linked rules at 567bcd9, Q6 design 6381eec (grant 9e7e63e) and all 69 PR paths against beb46bd plus the clean worktree. Review fixes and focused convergence changed the tested snapshot; pass 2 is stale. Maintainer decisions 7838024962, 7838082594 and 7838127164 refine queue attribution, historical obligations and list-wide constraint resets. Reopen clarification and every later gate, clear Q6 approval and preserve the standard floor, status contract, data integrity and changed-intent evidence. No implementation or final reassessment yet. Prior analysis and approval: https://github.com/PerfectThymeTech/agentic-engineering/blob/9e7e63e0602092ec517937083bc37afc54365681/specs/173-lightweight-sdd/questions.md
 - 2026-12-18 — review round 7: 0 applied, 0 rejected, 3 escalated (triage round limit reached)
 - 2026-12-18 — review round 8: 0 applied, 0 rejected, 1 escalated (triage round limit reached)
+- 2026-12-18 — Clarify rescan at 1d400c6: verified P173a Q1–Q3 and P173b Q4–Q5 at their original replies (7826263969, 7826579085) and the three maintainer directives cited in the spec; no new clarification question or deferral. All 16 checks remain satisfied. Verified standard evidence through clarify. Prior Q6 is superseded, not reused.
+- 2026-12-18 — Plan updated for FR-005/008 after round 7: separate PR-head proof and combined validation, retain plausible obligations through resets, compare approved list-wide constraints and require final post-fix evidence. Constitutional review 7826718581 preserved; no gate or permission changes waived. The existing standard obligations pass through plan.
