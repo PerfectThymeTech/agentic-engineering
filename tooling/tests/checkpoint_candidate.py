@@ -14,7 +14,7 @@ from copy import deepcopy
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from tooling.ci import sdd_gates, status_block
+from tooling.ci import status_block
 from tooling.ci.auto_continue import (
     NEEDS_INPUT_LABEL, RELAY_RE, _int, agent_sessions, handoff_key, manual_command, manual_resume,
     parse_ledger, relays, triage_busy_reason, waiting_reason,
@@ -27,6 +27,28 @@ GIT = shutil.which("git")
 SHA = re.compile("[0-9a-f]{40}")
 TASK_ID = re.compile(r"^\s*- \[([ xX])\] (T[0-9]+)\b", re.M)
 EVIDENCE_FILES = ("gates.md", "tasks.md", "spec.md", "plan.md", "research.md")
+
+
+def _lines(text):
+    """Keep the offline checkpoint model's original comparison separate from runtime approval."""
+    return [line.rstrip() for line in (text or "").replace("\r\n", "\n").strip("\n").split("\n")]
+
+
+def _task_blocks(text):
+    blocks, other = {}, []
+    current = None
+    for line in _lines(text):
+        line = re.sub(r"^(\s*[-*] )\[[ xX]\] ", r"\1", line)
+        task = re.match(r"^\s*[-*] (T\d+)\b", line)
+        if task:
+            current = blocks.setdefault(task[1], [])
+            current.append(line)
+        elif line and current is not None and line[0].isspace():
+            current.append(line)
+        elif line:
+            current = None
+            other.append(line)
+    return blocks, other
 
 
 def _checks(before, after, spec, tasks):
@@ -73,10 +95,10 @@ def published_history(directory, head, commit, read):
             if f"{directory}/{name}" in changed:
                 prior[name] = read(parent, name)
         for name in ("spec.md", "plan.md"):
-            if not files[name] or sdd_gates._lines(prior[name]) != sdd_gates._lines(files[name]):
+            if not files[name] or _lines(prior[name]) != _lines(files[name]):
                 raise ValueError("approved scope changed")
-        before, lines = sdd_gates._task_blocks(prior["tasks.md"])
-        after, others = sdd_gates._task_blocks(files["tasks.md"])
+        before, lines = _task_blocks(prior["tasks.md"])
+        after, others = _task_blocks(files["tasks.md"])
         if (any(after.get(k) != v for k, v in before.items()) or not set(lines) <= set(others)
                 or list(after)[:len(before)] != list(before)):
             raise ValueError("approved task changed")

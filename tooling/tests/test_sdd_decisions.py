@@ -1253,8 +1253,9 @@ class RestartReplayTest(unittest.TestCase):
                 ledger["analyze"] = state
                 phase = gates.compute_phase(self.directory, ledger)
                 block = status_block.render("", self.directory, "https://example.org/blob/abc1235",
-                                            snapshot={"kind": "sdd", "phase": phase})
-                self.assertEqual("@copilot approve" in block, state == "passed")
+                                            snapshot={"kind": "sdd", "phase": phase}, request_sha="b" * 40)
+                self.assertEqual("@copilot approve " + "b" * 40 in block, state == "passed")
+                self.assertNotIn("`@copilot approve`", block)
                 self.assertNotEqual(phase, "implement")
 
 
