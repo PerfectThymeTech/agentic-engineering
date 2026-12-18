@@ -29,7 +29,7 @@ needed, stop for the governance process in the plan.
 
 ## Phase 2: Foundation
 
-- [ ] T002 Test then implement shared classification and obligation calculation in `A/scripts/python/gates.py` and `tooling/tests/test_lightweight_sdd.py` (FR-001, FR-003–004). Validate `Scope.repair`, `Scope.expected`, `Scope.source`, `Scope.impact` and `Impact.internalOnly`, `Impact.intentChanged`, `Impact.interaction`, `Impact.interface`, `Impact.data`, `Impact.access`, `Impact.security`, `Impact.privacy`, `Impact.breaking`, `Impact.destructive`, `Impact.irreversible` per [data-model.md](data-model.md#records-in-existing-documents).
+- [X] T002 Test then implement shared classification and obligation calculation in `A/scripts/python/gates.py` and `tooling/tests/test_lightweight_sdd.py` (FR-001, FR-003–004). Validate `Scope.repair`, `Scope.expected`, `Scope.source`, `Scope.impact` and `Impact.internalOnly`, `Impact.intentChanged`, `Impact.interaction`, `Impact.interface`, `Impact.data`, `Impact.access`, `Impact.security`, `Impact.privacy`, `Impact.breaking`, `Impact.destructive`, `Impact.irreversible` per [data-model.md](data-model.md#records-in-existing-documents).
   Check: fixture check selects the lightest proven track, unions impacts and rejects unsupported reductions for malformed, duplicate, absent, conflicting or hostile inputs, including unsafe references and symlinks. No network access.
 
 ## Phase 3: US1 — Restore one documented behavior (P1, MVP)

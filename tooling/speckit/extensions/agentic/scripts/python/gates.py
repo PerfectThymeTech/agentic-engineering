@@ -54,6 +54,7 @@ import json
 import math
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -239,6 +240,229 @@ def _validate(data: dict[str, str]) -> list[str]:
 
 def _ledger(feature_dir: str) -> Path:
     return Path(feature_dir) / LEDGER
+
+
+HIGH_RISK = ("access", "security", "privacy", "breaking", "destructive", "irreversible")
+IMPACTS = ("internalOnly", "intentChanged", "interaction", "interface", "data", *HIGH_RISK)
+DESIGNS = ("research", "data model", "quickstart", "contract", "diagram")
+
+
+def _unique_fields(pairs: list[tuple]) -> dict:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate scope field")
+    return fields
+
+
+def _scope_record(feature_dir: Path) -> dict:
+    spec = feature_dir / "spec.md"
+    if any(p.is_symlink() for p in (spec, feature_dir, feature_dir.parent)) or not spec.is_file():
+        raise ValueError("unsafe or missing spec")
+    text = spec.read_text(encoding="utf-8")
+    starts = list(re.finditer(r"(?m)^[ \t]*(?:`{3,}|~{3,})[ \t]*sdd-scope\b.*$", text))
+    if len(starts) != 1 or starts[0].group().strip() != "```sdd-scope":
+        raise ValueError("expected one sdd-scope fence")
+    body = text[starts[0].end():]
+    end = re.search(r"(?m)^ {0,3}```[ \t]*$", body)
+    if not end:
+        raise ValueError("unterminated sdd-scope")
+    record = json.loads(body[:end.start()], object_pairs_hook=_unique_fields)
+    if not isinstance(record, dict) or set(record) != {"repair", "expected", "source", "impact"}:
+        raise ValueError("invalid scope fields")
+    return record
+
+
+def _substantive(value: object) -> bool:
+    return (isinstance(value, str) and value.isprintable() and any(c.isalnum() for c in value)
+            and not re.search(r"\[NEEDS CLARIFICATION|\b(?:TODO|TBD|TKTK)\b", value, re.I)
+            and value.strip().lower() not in {"unknown", "n/a", "none", "placeholder"})
+
+
+def _local_git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", "--no-replace-objects", *args], cwd=root, capture_output=True,
+                          check=True, encoding="utf-8", timeout=10,
+                          env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}).stdout
+
+
+def _pinned_document(root: Path, revision: str, name: str) -> str:
+    """Read a regular file from local history only, never through a working-tree symlink."""
+    path = root / name
+    if path.is_symlink() or path.resolve() != path or not path.is_file():
+        raise ValueError("unsafe source path")
+
+    entry = _local_git(root, "ls-tree", revision, "--", name)
+    if not entry.startswith(("100644 blob ", "100755 blob ")):
+        raise ValueError("source is not a regular file")
+    return _local_git(root, "cat-file", "blob", f"{revision}:{name}")
+
+
+def _has_approval(text: str) -> bool:
+    front = FRONT_RE.match(text)
+    if not front or re.findall(r"(?m)^approval:[ \t]*(.*)$", front[1]) != ["approved"]:
+        return False
+    approvers = re.findall(r"(?m)^approved_by:[ \t]*(.*)$", front[1])
+    return (len(approvers) == 1 and _substantive(approvers[0])
+            and re.fullmatch(r"@?[a-zA-Z0-9-]+", approvers[0]) is not None)
+
+
+def _anchored_statement(text: str, anchor: str, spec: bool) -> bool:
+    """Resolve a line range, numbered requirement or Markdown heading, not a whole spec."""
+    lines = text.splitlines()
+    line_range = re.fullmatch(r"L([1-9]\d{0,8})(?:-L([1-9]\d{0,8}))?", anchor)
+    if line_range:
+        start, end = int(line_range[1]), int(line_range[2] or line_range[1])
+        if not start <= end <= len(lines):
+            return False
+        lines = lines[start - 1:end]
+    elif not spec:
+        headings = [i for i, line in enumerate(lines) if re.match(r"^#{1,6} ", line)]
+        matches = [i for i in headings if re.sub(r"[^\w -]", "", lines[i].lower()).strip().replace(" ", "-")
+                   == anchor.lower()]
+        if len(matches) != 1:
+            return False
+        end = next((i for i in headings if i > matches[0]), len(lines))
+        lines = lines[matches[0] + 1:end]
+    if not spec:
+        return any(_substantive(line.strip()) for line in lines if not line.lstrip().startswith("#"))
+
+    marker = re.compile(r"^(?:#{1,6} |[-*] )\*{0,2}(FR-\d+)\b\*{0,2}:?\s*(.*)$")
+    lines = [line for line in lines if line.strip()]
+    statements = []
+    for i, line in enumerate(lines):
+        match = marker.match(line)
+        if match and (line_range or match[1].lower() == anchor.lower()):
+            statement = match[2]
+            if not statement and i + 1 < len(lines):
+                statement = lines[i + 1].strip()
+            if not _substantive(statement) or statement.startswith("#") or marker.match(statement):
+                return False
+            statements.append(statement)
+    return len(statements) == 1
+
+
+def _source_verified(feature_dir: Path, source: object) -> bool:
+    """Check the pinned citation. Reviewers still verify intent and binding authority."""
+    if not isinstance(source, dict) or set(source) != {"kind", "revision", "reference", "authority"}:
+        return False
+    if not all(_substantive(v) for v in source.values()):
+        return False
+    kind, revision = source["kind"], source["revision"]
+    if kind not in ("spec", "contract", "manual") or not re.fullmatch(r"[0-9a-f]{40}", revision):
+        return False
+    name, _, anchor = source["reference"].partition("#")
+    if (not re.fullmatch(r"(?:[\w-]+/)*[\w.-]+\.md", name)
+            or not re.fullmatch(r"[\w-]+", anchor)
+            or name.startswith(f"specs/{feature_dir.name}/")):
+        return False
+    is_spec = kind == "spec"
+    if is_spec != bool(re.fullmatch(r"specs/\d{3,}-[a-z0-9-]+/spec\.md", name)):
+        return False
+    root = feature_dir.absolute().parent.parent
+    try:
+        _local_git(root, "merge-base", "--is-ancestor", revision, "HEAD")
+        text = _pinned_document(root, revision, name)
+        if text != (root / name).read_text(encoding="utf-8") or not _anchored_statement(text, anchor, is_spec):
+            return False
+        if is_spec:
+            ledger = Path(name).with_name(LEDGER).as_posix()
+            return (_has_approval(_pinned_document(root, revision, ledger))
+                    and _has_approval((root / ledger).read_text(encoding="utf-8")))
+        return True
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        return False
+
+
+def _impact_values(impact: object, problems: list[str]) -> dict[str, str]:
+    if not isinstance(impact, dict) or not impact or impact.keys() - set(IMPACTS):
+        problems.append("Missing or invalid impact record")
+        return dict.fromkeys(IMPACTS, "unknown")
+    values = {}
+    for key in IMPACTS:
+        item = impact.get(key)
+        if (isinstance(item, dict) and set(item) == {"value", "fact"} and _substantive(item["fact"])
+                and item["value"] in ("yes", "no", "unknown")):
+            values[key] = item["value"]
+        else:
+            values[key] = "unknown"
+        if values[key] == "unknown":
+            problems.append(f"Unresolved impact: {key}")
+    return values
+
+
+def classify_scope(feature_dir: Path) -> dict:
+    """Select cumulative evidence by stage without advancing gates or trusting a requested track."""
+    problems = []
+    try:
+        scope = _scope_record(feature_dir)
+    except (OSError, ValueError, RecursionError):
+        scope = {}
+        problems.append("Missing, malformed or duplicate sdd-scope")
+
+    repair = scope.get("repair")
+    if scope and (not isinstance(repair, bool) or not _substantive(scope["expected"])):
+        problems.append("Invalid repair flag or expected outcome")
+    source = scope.get("source")
+    proven = source is not None and _source_verified(feature_dir, source)
+    if source is not None and not proven:
+        problems.append("Unverified requirement source")
+    values = _impact_values(scope["impact"], problems) if scope else dict.fromkeys(IMPACTS, "unknown")
+
+    # Uncertainty can add evidence, never remove it. Breaking interfaces and
+    # destructive writes need their designs even if another flag denies them.
+    possible = {key for key in IMPACTS[1:] if values[key] != "no"}
+    if values["internalOnly"] == "yes" and any(values[key] == "yes" for key in possible):
+        problems.append("Internal-only claim conflicts with other impacts")
+    for trigger, design in (("breaking", "interface"), ("destructive", "data")):
+        if trigger in possible:
+            possible.add(design)
+            if values[trigger] == "yes" and values[design] == "no":
+                problems.append(f"{trigger} conflicts with {design}=no")
+
+    if possible.intersection(HIGH_RISK):
+        track = "high-risk"
+    elif repair is True and proven and values["internalOnly"] == "yes" and not possible and not problems:
+        track = "lightweight"
+    else:
+        track = "standard"
+    if not scope:
+        reason = problems[0]
+    elif possible:
+        reason = ", ".join(key + (" unknown" if values[key] == "unknown" else "")
+                           for key in IMPACTS if key in possible)
+    elif track == "lightweight":
+        reason = "Internal repair of one documented requirement"
+    else:
+        reason = problems[0] if problems else "No proven internal repair"
+
+    due = _obligations(track, possible, repair is not False)
+    required = [item for stage in due.values() for item in stage]
+    return {"track": track, "reason": reason, "due": due, "required": required,
+            "omitted": [item for item in DESIGNS if item not in required], "problems": problems}
+
+
+def _obligations(track: str, possible: set[str], repair: bool) -> dict[str, list[str]]:
+    clarify = ["spec", "ledger", "scope", "expected outcome"]
+    plan = ["plan", "rationale", "checks"]
+    due = {"clarify": clarify, "plan": plan, "tasks": ["tasks"]}
+    if repair:
+        clarify.append("requirement link")
+        due["tasks"].append("reproducer and linked fix")
+        due["first task"] = ["failed reproduction"]
+    if track != "lightweight":
+        plan.extend(["research", "data model", "quickstart"])
+    if "interaction" in possible:
+        clarify.append("visual decision")
+        plan.extend(["flow", "layout", "reading order", "accessible use"])
+    if "interface" in possible:
+        plan.extend(["contract", "compatibility"])
+    if "data" in possible:
+        plan.extend(["integrity", "transition"])
+    if "intentChanged" in possible:
+        clarify.append("acceptance scenarios")
+    if track == "high-risk":
+        plan.extend(["impact", "rollout", "success and failure checks", "recovery"])
+    due["completion"] = ["passing regression", "current scope"] if repair else ["current scope"]
+    return due
 
 
 def decision_verdict(feature_dir: Path) -> str:
