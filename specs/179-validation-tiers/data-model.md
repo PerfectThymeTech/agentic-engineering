@@ -11,7 +11,7 @@ database. Never fill a missing value from another attempt.
 | Selection | Tier (`focused` or `full`), reason code, ordered suite IDs and deferred IDs. Digest covers the complete sorted path/status pairs, including old names, and policy and suite identities. Unknown scope selects full; a full run binds inputs by tested tree and suite/policy revision even without a diff. |
 | Attempt | Workflow ID and path, run ID, positive attempt number, associated target and optional reserved run ID. Use the latest attempt of the current run for this event. An older run retried later cannot supersede a newer target. Conflicting identities are unavailable. |
 | Check | Fixed name, job ID, attempt, environment, actual suite IDs or verified steps, applicability, verified start flag, outcome, freshness, evidence link and remaining work. Optional start/end times and runner allocation support comparison. |
-| Project evidence | One prepared binding per target/run/attempt. Distinct preparation, execution and confirmation job IDs. For each selected suite: fixed suite ID, execution job ID, unique step and observed outcome. Link confirmation to those exact IDs and the binding. Required outcome and suite coverage are separate. |
+| Project evidence | One prepared binding per target/run/attempt. Distinct preparation, execution and confirmation job IDs. For each selected suite: fixed suite ID, execution job ID, unique step and observed outcome. Confirmation's verified execution job ID and binding must match those observations. Required outcome and suite coverage are separate. |
 
 Environments: `local`, `restored`, `pr-head`, `candidate-merge`, `queue`.
 Default-branch CI records its push target explicitly, never as a PR result.
