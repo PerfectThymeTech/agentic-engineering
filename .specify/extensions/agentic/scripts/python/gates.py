@@ -157,6 +157,12 @@ FRONT_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?", re.DOTALL)
 LINE_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):\s*(.*?)\s*$")
 VERDICT_RE = re.compile(r"^\s*[-*]\s*\*\*Verdict\*\*\s*:\s*`?([a-z-]+)`?\s*$", re.MULTILINE)
 TASK_RE = re.compile(r"^\s*- \[([ xX])\] (T\d+)\b")
+TEST_ID_RE = re.compile(
+    r"(?:^|[\s`(])"
+    r"((?!specs/)(?:[\w-]+/)*[\w.-]+\.\w+::"
+    r"\w[\w-]*(?:(?:\.|::)\w[\w-]*)*(?:\[[^\]\s`]+\])?)"
+    r"(?=[\s`,;)]|[.:](?:\s|$)|$)"
+)
 SECTION_RE = re.compile(r"^##\s+(.+?)\s*$")
 HISTORY_ENTRY_RE = re.compile(r"^- \d{4}-\d{2}-\d{2} — (.+)$", re.MULTILINE)
 
@@ -713,8 +719,9 @@ def _observation_revision(feature: Path, observation: dict, entry: str) -> str:
     return commit
 
 
-def _observations(feature: Path, body: str, scope: dict, first: str) -> tuple[bool, bool]:
+def _observations(feature: Path, body: str, scope: dict, test_id: str) -> tuple[bool, bool]:
     root = feature.parent.parent
+    file = test_id.partition("::")[0]
     red = None
     passed = False
     for entry in HISTORY_ENTRY_RE.findall(body.partition("## History")[2]):
@@ -733,20 +740,17 @@ def _observations(feature: Path, body: str, scope: dict, first: str) -> tuple[bo
                     or obs["requirement"] != scope["source"]["reference"] or obs["expected"] != scope["expected"]
                     or obs["result"] != ("fail" if failing else "pass")
                     or (obs["actual"] == obs["expected"]) == failing
-                    or not re.search(rf"(?<![\w./]){re.escape(obs['test'])}(?![\w:])", first)):
-                continue
-            file = obs["test"].partition("::")[0]
-            if not re.fullmatch(r"(?:[\w-]+/)*[\w.-]+\.\w+", file) or file.startswith("specs/"):
+                    or obs["test"] != test_id):
                 continue
             revision = _observation_revision(feature, obs, entry)
             test = _regular_text(root / file)
             if not test.strip() or (revision and _pinned_document(root, revision, file) != test):
                 continue
             if failing:
-                red = (obs["test"], revision)
-            elif red and red[0] == obs["test"] and red[1] and red[1] != revision:
+                red = revision
+            elif red and red != revision:
                 if revision:
-                    _local_git(root, "merge-base", "--is-ancestor", red[1], revision)
+                    _local_git(root, "merge-base", "--is-ancestor", red, revision)
                 passed = _snapshot(feature, revision) == _snapshot(feature)
         except EVIDENCE_ERRORS:
             continue
@@ -820,12 +824,14 @@ def evidence(feature: Path, data: dict, body: str, through: str = "") -> dict:
     valid["tasks"] = bool(tasks) and all(_filled(line[TASK_RE.match(line).end():]) for line in tasks)
     if valid["requirement link"]:
         anchor = source["reference"].split("#")[1]
+        test_ids = set(TEST_ID_RE.findall(first))
+        test_id = test_ids.pop() if len(test_ids) == 1 else ""
         valid["reproducer and linked fix"] = bool(
-            re.search(r"\b(reproduce|reproducer|failing test)\b", first, re.I)
+            test_id and re.search(r"\b(reproduce|reproducer|failing test)\b", first, re.I)
             and re.search(rf"(?<!\w){re.escape(anchor)}(?!\w)", first, re.I)
             and any(re.search(rf"\b{TASK_RE.match(line)[2]}\b", first) for line in tasks[1:]))
-        if stage >= 4 and scope.get("repair"):
-            valid["failed reproduction"], valid["passing regression"] = _observations(feature, body, scope, first)
+        if stage >= 4 and scope.get("repair") and test_id:
+            valid["failed reproduction"], valid["passing regression"] = _observations(feature, body, scope, test_id)
 
     decision["missing"] = [item for key in STAGES[:stage] for item in decision["due"].get(key, [])
                            if not valid.get(item)]

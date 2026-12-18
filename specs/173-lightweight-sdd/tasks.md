@@ -81,5 +81,5 @@ approval fixtures. Independent case inspections may run concurrently.
 
 ## Phase 7: Convergence
 
-- [ ] T011 [US1] Require the complete stable `path::case` ID in the first repair task and match it exactly in both observations per FR-002, FR-006 and SC-004 (partial). Add failing cases in `tooling/tests/test_lightweight_sdd.py` first, fix `A/scripts/python/gates.py` and regenerate the installed copy in the same push.
+- [X] T011 [US1] Require the complete stable `path::case` ID in the first repair task and match it exactly in both observations per FR-002, FR-006 and SC-004 (partial). Add failing cases in `tooling/tests/test_lightweight_sdd.py` first, fix `A/scripts/python/gates.py` and regenerate the installed copy in the same push.
   Check: fixture check rejects a bare path or empty case by the tasks gate and rejects a truncated dotted case in either result, including when both observations use the same prefix. Exact IDs including `test_count.py::Counter.test_once` still pass local, PR and queue checks. Run sync checks and the harness above; expect matching content and green checks. Record results in ledger history.

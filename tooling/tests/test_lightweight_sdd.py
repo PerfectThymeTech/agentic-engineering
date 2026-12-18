@@ -688,11 +688,26 @@ class StageTest(ScopeHistory):
         contract.symlink_to(self.feature / "plan.md")
         self.check(missing="contract")
 
+    def test_repair_requires_a_complete_test_id_by_the_tasks_gate(self):
+        self.plan(self.classify(self.scope("internalOnly")))
+        tasks = self.feature / "tasks.md"
+        for test_id in ("", "test_count.py", "test_count.py::", "test_count.py::.test_once",
+                        "../test_count.py::test_once", "specs/test_count.py::test_once",
+                        "test_count.py::one or test_count.py::two"):
+            with self.subTest(test_id=test_id):
+                tasks.write_text(f"- [ ] T001 Reproduce FR-001 in `{test_id}` before T002.\n"
+                                 "- [ ] T002 Fix count; run test_count.py::test_once.\n")
+                self.check("--through", "tasks", missing="reproducer and linked fix")
+        tasks.write_text("- [ ] T001 Reproduce FR-001 before T002 in tests/test_count.py::Counter::once[a-b].\n"
+                         "- [ ] T002 Fix count.\n")
+        self.check("--through", "tasks")
+
     def test_repair_requires_the_first_test_then_matching_observations(self):
         decision = self.classify(self.scope("internalOnly"))
         self.plan(decision)
         tasks = self.feature / "tasks.md"
-        first = "- [ ] T001 Reproduce FR-001 in test_count.py::test_once before fix T002.\n"
+        test_id = "test_count.py::Counter.test_once"
+        first = f"- [ ] T001 Reproduce FR-001 in `{test_id}` before fix T002.\n"
         fix = "- [ ] T002 Restore count once; run test_count.py.\n"
         self.gates("set", "clarify=passed", "plan=done", "tasks=done")
         for invalid in (fix + first, first.replace("T002", "T0021") + fix, first.replace("FR-001", "FR-0011") + fix):
@@ -703,9 +718,9 @@ class StageTest(ScopeHistory):
         tasks.write_text(first.replace("[ ]", "[X]") + fix)
         self.check(missing="failed reproduction")
         test = self.root / "test_count.py"
-        test.write_text("def test_once(): assert count(['a', 'a']) == 1\n")
+        test.write_text("class Counter:\n    def test_once(self): assert count(['a', 'a']) == 1\n")
         self.git("add", test.name)
-        red = {"requirement": self.source["reference"], "test": "test_count.py::test_once",
+        red = {"requirement": self.source["reference"], "test": test_id,
                "revision": self.commit("Regression test"), "expected": "Count one ID once",
                "actual": "Counted twice", "result": "fail"}
         self.gates("log", "reproduction " + json.dumps(red))
@@ -720,6 +735,15 @@ class StageTest(ScopeHistory):
         self.check("--require", "merge")
         ledger = self.feature / "gates.md"
         saved = ledger.read_text()
+        for observations in ((red,), (green,), (red, green)):
+            with self.subTest(truncated=[obs["result"] for obs in observations]):
+                changed = saved
+                for obs in observations:
+                    truncated = obs | {"test": "test_count.py::Counter"}
+                    changed = changed.replace(json.dumps(obs), json.dumps(truncated))
+                ledger.write_text(changed)
+                missing = "failed reproduction" if red in observations else "passing regression"
+                self.check("--require", "merge", missing=missing)
         for key in green:
             with self.subTest(key=key):
                 ledger.write_text(saved.replace(json.dumps(green), json.dumps(green | {key: "mismatch"})))
@@ -730,7 +754,7 @@ class StageTest(ScopeHistory):
         ledger.write_text(saved)
         test.write_text("def test_once(): pass\n")
         self.check(missing="failed reproduction")
-        test.write_text("def test_once(): assert count(['a', 'a']) == 1\n")
+        test.write_text("class Counter:\n    def test_once(self): assert count(['a', 'a']) == 1\n")
         (self.root / "count.py").write_text("def count(batch): return len(batch)\n")
         self.check(missing="passing regression")
 
@@ -761,7 +785,7 @@ class StageTest(ScopeHistory):
     def test_repeated_checks_and_follow_up_with_concurrent_impacts(self):
         self.plan(self.classify(self.scope("internalOnly")))
         tasks = self.feature / "tasks.md"
-        tasks.write_text("- [ ] T001 Reproduce FR-001 before T002.\n- [ ] T002 Fix.\n")
+        tasks.write_text("- [ ] T001 Reproduce FR-001 in test.py::once before T002.\n- [ ] T002 Fix.\n")
         self.gates("set", *PASSED[:-3])
         self.commit("Approve internal repair")
         ledger = self.feature / "gates.md"
@@ -782,7 +806,8 @@ class StageTest(ScopeHistory):
 
     def test_approval_evidence_is_checked_against_the_original_decision(self):
         self.plan(self.classify(self.scope("internalOnly")))
-        (self.feature / "tasks.md").write_text("- [ ] T001 Reproduce FR-001 before T002.\n- [ ] T002 Fix.\n")
+        (self.feature / "tasks.md").write_text(
+            "- [ ] T001 Reproduce FR-001 in test.py::once before T002.\n- [ ] T002 Fix.\n")
         self.gates("set", *PASSED[:-3])
         plan = self.feature / "plan.md"
         valid = plan.read_text()
