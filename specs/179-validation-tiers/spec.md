@@ -12,6 +12,18 @@
 Give authors faster feedback on isolated changes without lowering the bar for
 merge. Reviewers need to know what actually ran and what remains outstanding.
 
+## Clarifications
+
+### Session 2026-12-18
+
+[@marvinbuss's answers](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7826263944)
+to [P179a](https://github.com/PerfectThymeTech/agentic-engineering/blob/7fb3e32933db2ebfbeff95e7a517c3e30cc0404e/specs/179-validation-tiers/questions.md)
+for specification `b0da223`:
+
+- Q1 (FR-001/004/009, SC-001): Which checks may narrow? → A: Only Project checks. Keep Harness checks complete and Dependency review and SDD gates unchanged.
+- Q2 (FR-005, SC-001/003): What should the template test? → A: Existing template behavior, with a mapped subset and a broader full suite.
+- Q3 (FR-007/008, SC-004): What should reviewers see first? → A: Summarize tier, tested revision, coverage, evidence links and remaining work. Expand for individual checks.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Get targeted draft feedback (Priority: P1)
@@ -27,8 +39,9 @@ file and again without a mapping. Compare actual work with the full run.
 **Acceptance Scenarios**:
 
 1. **Given** an isolated mapped draft change, **When** checks run, **Then**
-   selected checks execute, failures are visible, and even success leaves
-   deferred work listed as required at readiness.
+   Project checks run the mapped tests of shipped template behavior. The
+   other required checks run unchanged. Failures are visible, and even
+   success leaves deferred project tests listed as required at readiness.
 2. **Given** the same draft plus a shared dependency, unknown path or policy
    edit, **When** checks run, **Then** all applicable checks run instead.
 3. **Given** missing mapping or incomplete change information, **When** a PR
@@ -74,7 +87,8 @@ head, candidate merge and queue results for the same change.
 **Acceptance Scenarios**:
 
 1. **Given** a local pass and cancelled remote check, **When** status is read,
-   **Then** it shows both origins and identifies the outstanding remote check.
+   **Then** the summary identifies outstanding remote work without expanding
+   it, and the check details show both origins and their distinct outcomes.
 2. **Given** incomplete evidence, **When** status is refreshed, **Then** it
    identifies the gap rather than inferring success or exposing private data.
 
@@ -94,7 +108,8 @@ head, candidate merge and queue results for the same change.
 - **FR-001**: Only a confirmed draft with a complete, nonempty change set
   covered by a trusted path-to-check mapping may run a focused subset.
   Include one representative mapping and execute all checks it selects.
-  [NEEDS CLARIFICATION: Which template checks may be narrowed on a draft?]
+  Narrow only the work within `Project checks`; keep `Harness checks`
+  complete and `Dependency review` and `SDD gates` unchanged.
 - **FR-002**: Use full validation for any unmapped path, shared dependency,
   changed policy or mapping, missing or ambiguous input, or empty selection.
   Include both sides of renames. Treat paths and issue or PR content as
@@ -111,15 +126,18 @@ head, candidate merge and queue results for the same change.
 - **FR-005**: Require successful execution of all applicable work for the
   current target before final checks can pass. Never count a placeholder,
   partial run, draft success or a status description as proof of completion.
-  [NEEDS CLARIFICATION: What real work should Project checks require before
-  an adopter supplies a project build?]
+  Before customization, `Project checks` must test existing template
+  behavior: a mapped subset for focused drafts and the broader suite,
+  including those tests, for full validation.
 - **FR-006**: Bind results to the PR or queue target, head, actual tested
   tree and base, validation inputs and policy, readiness transition, run
   and attempt. Reject conflicting, incomplete or superseded evidence;
   never combine attempts to manufacture a complete result.
-- **FR-007**: Show each check's tier, actual scope, environment, revision
-  details, run and attempt, outcome, safe evidence link and outstanding work
-  in the existing PR status. Identify local, restored workspace, PR head,
+- **FR-007**: Summarize tier, tested revision, actual coverage, safe evidence
+  links and remaining work in the existing PR status without expanding it.
+  Expand for each check's tier, actual scope, environment, revision details,
+  run and attempt, outcome, safe evidence link and outstanding work.
+  Identify local, restored workspace, PR head,
   candidate merge and queue execution separately. Local and restored results
   guide follow-up only. Mark missing or inapplicable fields explicitly.
 - **FR-008**: Distinguish pending, skipped, cancelled, unavailable, failed
@@ -141,15 +159,17 @@ head, candidate merge and queue results for the same change.
 
 ### Measurable Outcomes
 
-- **SC-001**: The isolated draft executes a nonempty strict subset of full
-  work. The paired comparison lists jobs and runner seconds for both tiers
+- **SC-001**: The isolated draft executes at least one but not all tests in
+  the full project suite. Only project coverage differs. The paired
+  comparison lists jobs and runner seconds for both tiers
   and the difference, without assuming savings.
 - **SC-002**: Every uncertain or shared case in FR-002 selects full validation;
   no instruction in untrusted input changes the work performed.
 - **SC-003**: Every event in FR-003 requires full coverage. Zero draft-only,
   stale, wrong-tree, superseded or empty results satisfy a final check.
 - **SC-004**: For all five environments and all six outcomes, a reviewer can
-  identify coverage, evidence gaps and remaining checks from status alone.
+  identify coverage and remaining work in the summary and verify individual
+  results and evidence gaps in the expanded details.
   No private log content or secret appears in the examples.
 
 ## Assumptions

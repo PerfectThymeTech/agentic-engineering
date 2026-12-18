@@ -1,9 +1,9 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: human
+awaiting: agent
 clarify: in-progress
-clarify_rounds: 0
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -44,3 +44,4 @@ on the human's behalf.
 ## History
 
 - 2026-12-18 — clarify round 1: 3 question(s) posted (P179a, spec b0da223): draft scope, template project validation and PR status layout.
+- 2026-12-18 — clarify round 1: 3 answered, 0 deferred. Updated FR-001/004/005/007/008/009 acceptance scope and status presentation per [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7826263944), [P179a](https://github.com/PerfectThymeTech/agentic-engineering/blob/7fb3e32933db2ebfbeff95e7a517c3e30cc0404e/specs/179-validation-tiers/questions.md) on b0da223. Downstream gates pending.

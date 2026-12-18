@@ -2,19 +2,17 @@
 feature: 179-validation-tiers
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P179a
 ---
 
 # Clarification round 1 · P179a
 
-Reply on [PR #234](https://github.com/PerfectThymeTech/agentic-engineering/pull/234)
-with the presentation ID and any named choices. To select all recommendations:
-`@copilot P179a Q1: A, Q2: A, Q3: A`. You can also use `yes` for a named
-recommendation or give a different answer in five words or fewer per question.
-Omitted questions stay open. These choices do not approve implementation.
+[@marvinbuss answered P179a](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7826263944)
+on 2026-12-18. See [Clarifications](spec.md#clarifications) for the integrated
+answers. These choices do not approve implementation.
 
-## Ready
+## Original choices
 
 ## Q1: Draft scope
 
@@ -81,7 +79,7 @@ None.
 
 ## Settled
 
-None. No earlier decisions, findings or replies for this feature.
+Q1: A, Q2: A, Q3: A — [original human reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7826263944).
 
 <!-- Frozen presentation. The headings, prompts, option tables, recommendations,
 scope, premises, consequences and linked requirements above are part of this record.
