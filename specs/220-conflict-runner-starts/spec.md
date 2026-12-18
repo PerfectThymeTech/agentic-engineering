@@ -6,11 +6,17 @@
 
 **Created**: 2026-12-18
 
-**Status**: Draft
+**Status**: Investigation concluded — no demonstrated saving
 
 **Input**: [#220](https://github.com/PerfectThymeTech/agentic-engineering/issues/220)
 asks whether a pending conflict scan can be replaced without losing a notice.
 The [recorded comparison](research.md) found no avoidable start. Stop before implementation.
+
+## Clarifications
+
+### Session 2026-12-18
+
+- Q: Do the two supplied traces complete the evidence set (P220a Q1, FR-001 / SC-001)? → A: Yes. [@marvinbuss chose A](https://github.com/PerfectThymeTech/agentic-engineering/pull/236#issuecomment-7826263906). Conclude with the negative result; no additional traces or implementation.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -57,7 +63,7 @@ clean result. Never cancel a writer already publishing.
 
 ### Functional Requirements
 
-- **FR-001**: Retain both recorded traces and source any additions. Separate
+- **FR-001**: Use only the two supplied traces as recorded evidence. Separate
   `main`, `copilot/*`, independent branches and burst regressions. Compare
   the original baseline and #202 with the proposed policy.
 - **FR-002**: Report workflows created, starts including lookups, cancellations,

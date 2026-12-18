@@ -2,18 +2,19 @@
 feature: 220-conflict-runner-starts
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P220a
 ---
 
 # Clarify round 1 · P220a
 
-Reply on [PR #236](https://github.com/PerfectThymeTech/agentic-engineering/pull/236)
-with `@copilot P220a Q1: A` or `@copilot P220a Q1: B` and the trace source.
+## Settled
 
-## Ready
+**P220a Q1: A** — [@marvinbuss, 2026-12-18](https://github.com/PerfectThymeTech/agentic-engineering/pull/236#issuecomment-7826263906).
+Conclude with the two supplied traces. Neither demonstrates an avoided
+start, so the investigation stops before implementation.
 
-## Q1: Recorded workload scope
+### Q1: Recorded workload scope
 
 **Question:** Should the two supplied traces complete the evidence set for #220, or is there another recorded workload to compare offline?
 
