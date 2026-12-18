@@ -11,10 +11,10 @@ analyze_passes: 12
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
+implement: in-progress
 converge: in-progress
-converge_passes: 14
-converge_gap_passes: 0
+converge_passes: 15
+converge_gap_passes: 1
 review_rounds: 3
 updated: 2026-12-18
 ---
@@ -227,3 +227,4 @@ on the human's behalf.
 - 2026-12-18 — T045: before the fix the mock coordinator dispatched twice after the reservation and all evaluations disappeared. Now one dispatch survives repeated sweeps and an active or ambiguous bot run; an authorized retry after completion dispatches only after matching failures. Covered missing PR run, unrelated manual and verified foreign review, mismatched receipt, first review and new heads. All 181 sweep and finding tests passed.
 - 2026-12-18 — T046: six pre-fix PR/queue gate summaries recommended a fresh review for malformed reservations. Damaged records and missing source reviews identified in the timeline now require original authenticated evidence at the reviewed head. A failed start still offers deliberate retry. All 446 quickstart tests, action pins, ShellCheck and pinned actionlint passed.
 - 2026-12-18 — implementation complete
+- 2026-12-18 — Converge pass 15: assessed 11 requirements, 5 success criteria, 18 scenarios, 5 integration steps, 46 tasks and 7 constitutional principles. Two partial gaps. CRITICAL T047: with an intact reservation and lost history, removing required run 70 or 71 left the other green without a rerun; no review dispatched. HIGH T048: after deletion of retained mirror 500 for R80F1 the collector rejected the record, but both PR and queue gate summaries suggested a fresh review. Phase 19 appended under existing approval.

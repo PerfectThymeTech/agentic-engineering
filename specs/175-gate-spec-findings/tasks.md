@@ -633,3 +633,26 @@ off and follow the workflow and lock checks above.
   known findings, verified recovery and genuine failed-start guidance.
   Run the gate, sweep and finding suites and record results in ledger
   history. (FR-005, FR-010, SC-004, T026, T041; partial)
+
+## Phase 19: Convergence
+
+- [ ] T047 [US2] CRITICAL: First replay verified history loss with an
+  intact dispatched reservation and one missing PR or active queue run
+  in `tooling/tests/test_sweep_replay.py`. In `tooling/ci/triage_sweep.py`
+  refresh the other target's independently verified stale success in
+  either direction, even when the missing run cannot be evaluated. Keep
+  live target and attempt rechecks, bounded retries and explicit recovery
+  for unavailable checks. Never shrink the required set, admit a review
+  on partial evidence or dispatch on history loss. Run the sweep and
+  finding suites and record results in ledger history.
+  (FR-006, US2/AC2–3, T039, T044; partial)
+- [ ] T048 [US3] First replay deletion of a previously verified inline
+  mirror with an intact reservation through the PR and queue summaries
+  in `tooling/tests/test_spec_findings.py`. In `tooling/ci/spec_findings.py`
+  and `tooling/ci/triage_sweep.py` distinguish lost retained mirror or
+  disposition evidence from a failed start or new partial publication.
+  Keep known findings blocked and direct maintainers to restore original
+  authenticated evidence at the reviewed revision, not request a fresh
+  review. Verify recovery after restoration and unchanged failed-start
+  guidance. Run the gate, sweep and finding suites and record results in
+  ledger history. (FR-005, FR-010, SC-004, T023, T046; partial)
