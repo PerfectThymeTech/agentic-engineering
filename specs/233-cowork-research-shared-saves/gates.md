@@ -1,13 +1,13 @@
 ---
 feature: 233-cowork-research-shared-saves
 issue: 233
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 2
+analyze_passes: 3
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -95,3 +95,4 @@ on the human's behalf.
 - 2026-12-18 — Convergence pass 3: independent read-only rechecks found a final-manifest failure window, incomplete later-item crash coverage and read-only command friction. T013-T016 capture the gaps. Awaiting human direction on a possible finality design change; no escalation was resolved and no live service or installation was used.
 - 2026-12-18 — Integrated @marvinbuss Q1:A from PR comment 7849936852: revise terminal finality and review T014-T016 in one plan; analysis and fresh approval required before implementation. No implementation authorized.
 - 2026-12-18 — tasks created or updated: Phase 9 T013-T016 aligned to terminal receipt, portable synthetic fixtures, later-item recovery coverage and read-only status verification.
+- 2026-12-18 — analyze pass 3: 1 MEDIUM verification finding posted as question A1; awaiting human direction on T013 schema and package checks.

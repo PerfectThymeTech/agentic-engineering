@@ -2,8 +2,8 @@
 feature: 233-cowork-research-shared-saves
 gate: analyze
 round: 3
-status: answered
-revision: 2fa14429171bfde9baa32588211a4f9e796a23f0
+status: open
+revision: 8b31cfb
 ---
 
 # Answered convergence decision: final publication uncertainty
@@ -31,6 +31,30 @@ on 2026-12-18. Reopen the affected design gates, revise final save
 verification and review T014–T016 together; run analysis and stop for fresh
 implementation approval. No implementation, live service activity, rollout,
 pilot update or merge is authorized by this answer.
+
+---
+
+# Analyze pass 3
+
+## A1: How should T013 verify the updated manifest schema and shipped layouts?
+
+T013 changes `schemas/project-manifest.schema.json` and the shared
+Workbench save contract, but its planned check runs only
+`test_research_saves.py`. T012's schema and package verification predates
+these changes. The focused test does not explicitly require the schema
+self-check or verify that both extracted package layouts carry the same
+updated helper and schema build.
+
+**Recommended: A.** Include the schema self-check and both-layout package
+and extracted-helper identity checks in T013, using the existing quickstart
+commands.
+
+| Option | Effect |
+| --- | --- |
+| A | Add the applicable schema and both-layout package checks, with expected outcomes, to T013. |
+| B | Cite existing focused tests that demonstrably cover these exact schema and package paths, and use them as T013's checks. |
+| C | Accept the gap as a known MEDIUM risk with a reason. |
+| Short | Provide another resolution in 10 words or fewer. |
 
 ---
 
