@@ -125,11 +125,29 @@ The **Gate**, **State** and **Notes** table shows each gate's status and loop co
 You can collapse it without hiding the summary or the revision, checks,
 artifact links and open questions below the ledger.
 
-Follow the revision and check links to see actual results. The block shows
-up to four matching check links and calls out partial or unavailable
-evidence rather than copying a pass/fail snapshot. The agent pushes after
-each task and round of answers, so the block can catch up even if a session
-stops early.
+The revision line links up to four matching checks. Below it, read the
+validation tier, tested revision, completed suites and **Still required**.
+For example, a **Focused draft** with latency successful still owes duration
+and fresh full CI at readiness. Even a **Full draft** is feedback only.
+Expand **Validation details** for the check, environment, coverage, head,
+tested commit, tree, base, run and attempt. Follow the evidence links for
+live results: this snapshot updates at status refreshes, not continuously.
+
+`candidate-merge` tests a proposed merge, `pr-head` a dispatch on the head,
+and `queue` the named entry's group commit. A verified start is not a pass.
+A stale attempt, a missing step or an incomplete page cannot establish
+current coverage. **Not applicable** on the queue's dependency scan means
+the scan is not required there, not that a scan ran again.
+
+Optional `local` and `restored` workspace reports are advisory only. To
+record one, use `gates.py log` with `validation: ` followed by one JSON
+object containing only `environment`, `head`, `commit` (the tested commit),
+`suites` (an array of suite IDs) and `outcome`. Use full lowercase commit
+SHAs and one of `successful`, `failed`, `pending`, `skipped`, `cancelled`
+or `unavailable`. The block links the versioned ledger and
+shows at most the last valid entry per workspace. Never put private logs,
+commands or credentials in these records. A local success beside a remote
+cancellation still leaves remote validation outstanding.
 
 Keep your notes and checklist outside the block. Refresh preserves custom
 titles and only moves an explicitly marked final issue reference past an
@@ -391,6 +409,14 @@ suppression, or at the first recheck at or after five minutes for missing
 work. Never resend an
 uncertain validation dispatch. All final checks, findings, queue validation
 and the human merge decision still apply.
+
+At each transition to ready, check the [validation route](setup.md#project-validation-tiers).
+For a tracked dispatch, match the reservation's run ID to the current
+attempt and actual jobs. Another run on that head is not a substitute.
+After a single-job or failed-jobs retry, choose **Re-run all jobs**:
+Project checks rerun both suites but cannot borrow successful prerequisites
+from an earlier attempt. If the head, base or candidate changed, verify
+fresh checks on the new target instead of retrying an old revision.
 
 1. **Spec-conformance review.** The agentic workflow reads the feature directory
    and the constitution. It posts one review with a requirement → code → test
@@ -780,8 +806,11 @@ merge, enable auto-merge, or add a pull request to the merge queue.
 - **Merge queue.** The default branch requires a merge queue. *Merge when
   ready* adds the pull request to the queue, which runs `SDD gates`,
   `Harness checks`, `Dependency review`, and `Project checks` again on the queue's commit: the
-  latest default branch plus this pull request and any ahead of it. If they
-  pass, the queue squash-merges it. This keeps parallel features from
+  latest default branch plus this pull request and any ahead of it. Each
+  build verifies its named entry's ready result and tests its own group
+  SHA. `ALLGREEN` requires every build: success for A+B cannot replace a
+  failed build for A. If they pass, the queue squash-merges it. This keeps
+  parallel features from
   breaking each other: two pull requests that pass alone but fail together
   never both land. A failing entry leaves the queue, and the pull request
   stays open.

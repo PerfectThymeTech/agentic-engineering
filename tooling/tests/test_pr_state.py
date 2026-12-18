@@ -1642,6 +1642,150 @@ and record lower-severity findings as risks.
                     self.assertNotIn("\nold\n", body)
                     self.assertIn("| **Tasks** | No tasks listed |", body)
 
+    def validation_pr(self):
+        pr = pull()
+        pr["head"]["repo"]["id"] = 9
+        pr["base"]["repo"] = {"id": 9, "full_name": "o/r"}
+        return {k: pr[k] for k in ("head", "base")} | {"merge_commit_sha": "c" * 40}
+
+    def test_draft_refresh_reads_attempt_pages_and_drops_partial_or_unverified_coverage(self):
+        import validation_evidence as evidence
+
+        pr = dict(self.validation_pr(), draft=True)
+        head, base = self.CHECKED_OUT_SHA, pr["base"]["sha"]
+        commit, tree, branch = pr["merge_commit_sha"], "d"*40, pr["head"]["ref"]
+        target = evidence.Target(9, 7, branch, head, base, commit, tree, "pull_request", None, True)
+        run = dict(id=11, run_attempt=1, repository={"id": 9}, workflow_id=4, path=evidence.CI,
+                   event="pull_request", head_sha=head, head_branch=branch, pull_requests=[{"number": 7}],
+                   display_title="sdd-ci-merge-" + commit, created_at="2026-12-18T11:00:00Z",
+                   status="in_progress", conclusion=None)
+        steps = [dict(name=name, status="completed", conclusion="success")
+                 for name in ("Verify project checkout", f"Validation target {target.binding}")]
+        steps.append(dict(name="Build and test", status="in_progress", conclusion=None))
+        job = dict(id=33, name="Project checks", run_id=11, run_attempt=1, head_sha=head, steps=steps,
+                   status="in_progress", conclusion=None, html_url="https://bad.invalid/private")
+        page = dict(jobs=[job], total_count=1)
+        responses = {
+            "issues/7/timeline?per_page=100": [[]],
+            f"actions/runs?head_sha={head}&per_page=100": [dict(workflow_runs=[run], total_count=1)],
+            f"git/commits/{commit}": dict(sha=commit, tree={"sha": tree}, parents=[{"sha": base}, {"sha": head}]),
+            "actions/workflows/ci.yml": dict(id=4, path=evidence.CI, state="active"),
+            **{f"contents/{evidence.CI}?ref={ref}": dict(type="file", sha="e"*40) for ref in (commit, base)},
+            "actions/runs/11/attempts/1/jobs?per_page=100": [page],
+            "actions/runs/11": run,
+        }
+
+        def read(args, *, timeout):
+            self.assertNotIn("--method", args)
+            self.assertIn(args[-1].removeprefix("repos/o/r/"), responses)
+            return json.dumps(responses[args[-1].removeprefix("repos/o/r/")])
+
+        with tempfile.TemporaryDirectory() as tmp, patch("triage_sweep.gh_text", side_effect=read):
+            d = self.ledger(tmp, questions="")
+            body, = self.refresh(d, first=pr)
+            self.assertIn("pending", body)
+            self.assertIn("start verified", body)
+            self.assertIn("/actions/runs/11/job/33", body)
+            self.assertNotIn("bad.invalid", body)
+            self.assertNotIn("successful", body)
+            page["total_count"] = 2
+            updated, = self.refresh(d, first={**pr, "body": body})
+            self.assertIn("Validation unavailable", updated)
+            self.assertNotIn("/actions/runs/11/job/33", updated)
+            self.assertIn("Gate details", updated)
+
+    def test_refresh_shows_cancelled_remote_beside_advisory_success_without_disclosure(self):
+        import validation_evidence as evidence
+
+        pr = self.validation_pr()
+        remote = evidence.Check(evidence.PROJECT, "candidate-merge", "full", (), self.CHECKED_OUT_SHA,
+                                "c"*40, "d"*40, "f"*40, "cancelled", "current", "Re-run all jobs",
+                                True, 11, 2, 8)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(evidence, "for_pr", return_value=(remote,)), \
+                patch.object(evidence, "for_queue", return_value=()):
+            d = self.ledger(tmp)
+            row = dict(environment="local", head=self.CHECKED_OUT_SHA, commit="b"*40,
+                       suites=["latency"], outcome="successful")
+            with (d / "gates.md").open("a", encoding="utf-8") as ledger:
+                for item in (row, dict(row, environment="restored", head="e"*40),
+                             dict(row, link="https://bad.invalid/private-log")):
+                    print("- 2026-12-18 — validation: " + json.dumps(item), file=ledger)
+            body, = self.refresh(d, first=pr)
+            summary, details = body.split("<summary>Validation details</summary>")
+            for text in ("Full", "candidate-merge", "ccccccc", "cancelled", "Re-run all jobs",
+                         "https://github.com/o/r/actions/runs/11/job/8"):
+                self.assertIn(text, summary)
+            self.assertNotIn("successful", summary)
+            for text in ("cancelled", "local", "restored", "advisory", "successful", "stale", "latency",
+                         "not applicable", "unavailable", "11 / 2", "Re-run all jobs", "ddddddd", "fffffff",
+                         f"/blob/{self.CHECKED_OUT_SHA}/specs/003-x/gates.md"):
+                self.assertIn(text, details)
+            self.assertNotIn("bad.invalid", body)
+            self.assertIn("| **Next** |", body)
+            self.assertTrue(body.endswith("- [x] Author checklist"))
+            self.assertEqual(self.refresh(d, first={**pr, "body": body}), [])
+            self.assertEqual(self.refresh(d, first=pr, second={"merge_commit_sha": "d"*40}), [])
+
+    def test_validation_summary_and_expansion_show_focused_and_partial_work(self):
+        import validation_evidence as evidence
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(evidence, "for_pr") as read, \
+                patch.object(evidence, "for_queue", return_value=()):
+            d = self.ledger(tmp, questions="")
+            for draft, tier, suites, remaining in (
+                    (True, "focused", ("latency",), "duration deferred; full CI at readiness"),
+                    (False, "full", ("latency", "duration"), "Re-run all jobs")):
+                read.return_value = (evidence.Check(evidence.PROJECT, "candidate-merge", tier, suites,
+                                                    self.CHECKED_OUT_SHA, "c"*40, "d"*40, "f"*40,
+                                                    "successful", "current", remaining, True, 10, 1, 33),)
+                body, = self.refresh(d, first=dict(self.validation_pr(), draft=draft))
+                summary, details = body.split("<summary>Validation details</summary>")
+                self.assertIn("Focused draft" if draft else "Full", summary)
+                for part in (summary, details):
+                    self.assertIn(", ".join(suites), part)
+                    self.assertIn(remaining, part)
+                    self.assertIn("/actions/runs/10/job/33", part)
+
+    def test_validation_queue_and_dispatch_have_separate_coverage_and_remaining_work(self):
+        import validation_evidence as evidence
+
+        dispatch = evidence.Check(evidence.PROJECT, "pr-head", "full", evidence.SUITES, "a"*40, "a"*40,
+                                  "d"*40, "f"*40, "successful", "current", "none", True, 21, 1, 22)
+        queue = (evidence.Check(evidence.DEPENDENCY, "queue", "full", (), "b"*40, "b"*40, "e"*40, "f"*40,
+                                "skipped", "current", "not applicable", False, 41, 2, 42),
+                 evidence.Check(evidence.PROJECT, "queue", "full", (), "b"*40, "b"*40, "e"*40, "f"*40,
+                                "failed", "current", "Re-run all jobs", True, 41, 2, 43))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(evidence, "for_pr", return_value=(dispatch,)), \
+                patch.object(evidence, "for_queue", return_value=queue):
+            body, = self.refresh(self.ledger(tmp), first=self.validation_pr())
+            summary, details = body.split("<summary>Validation details</summary>")
+            for text in ("pr-head", "queue", "aaaaaaa", "bbbbbbb", "failed", "Re-run all jobs"):
+                self.assertIn(text, summary)
+            self.assertIn("Dependency review", details)
+            self.assertIn("not applicable", details)
+            self.assertIn("skipped", details)
+            self.assertNotIn("dependency scan", details)
+
+    def test_unavailable_partial_and_offline_validation_never_replace_gate_guidance(self):
+        import validation_evidence as evidence
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(evidence, "for_pr", side_effect=ValueError(
+                "private error")) as read, patch.object(evidence, "for_queue", return_value=()):
+            d = self.ledger(tmp)
+            body, = self.refresh(d, first=self.validation_pr())
+            self.assertIn("Validation unavailable", body)
+            self.assertIn("Still required", body)
+            self.assertNotIn("private error", body)
+            self.assertIn("**Next**", body)
+            self.assertIn("**Q1**", body)
+            read.assert_called_once()
+            with patch.object(status_block, "GATES", GATES), patch.object(status_block, "gh") as gh:
+                block = status_block.build_block(d, {"kind": "sdd", "phase": "clarify"}, "o/r",
+                                                 self.CHECKED_OUT_SHA, "", offline=True)
+                gh.assert_not_called()
+            self.assertIn("Validation unavailable (offline)", block)
+            self.assertIn("Gate details", block)
+
     def test_partial_evidence_is_bounded_and_never_trusts_external_links_or_markup(self):
         sha = self.CHECKED_OUT_SHA
         base = "https://git.example.com/o/r"
@@ -1650,6 +1794,7 @@ and record lower-severity findings as risks.
             return {"name": name, "head_sha": sha, "html_url": url}
 
         unsafe = [run("X](https://bad.invalid) @all", f"{base}/runs/35"),
+                  run("PRIVATE_MARKER", f"{base}/runs/36"),
                   run("Wrong repo", "https://git.example.com/o/other/runs/37"),
                   run("Injected", f"{base}/runs/39) [link](https://bad.invalid"),
                   run("Fake", "https://bad.invalid/o/r/runs/38")]
@@ -1658,6 +1803,7 @@ and record lower-severity findings as risks.
         self.assertNotIn("bad.invalid", line)
         self.assertNotIn("@all", line)
         self.assertNotIn("other/", line)
+        self.assertNotIn("PRIVATE_MARKER", line)
         runs = [run(f"Job {n}", f"{base}/actions/runs/{n}/job/{n}") for n in range(10, 16)]
         runs.append(run("SDD gates", f"{base}/actions/runs/99/job/42"))
         with patch.object(status_block, "gh", return_value=json.dumps({"total_count": 200, "check_runs": runs})):

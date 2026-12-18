@@ -33,6 +33,46 @@ def run_script(step):
 
 
 class DependencyReviewTests(unittest.TestCase):
+    def test_ready_jobs_require_successful_explicit_native_route(self):
+        ready = (ROOT / ".github/workflows/ci-ready.yml").read_text(encoding="utf-8")
+        predicate = "needs.route.result == 'success' && needs.route.outputs.owner == 'native'"
+        for key, name, fallback in (
+            ("harness", "Harness checks", "Routed harness"),
+            ("dependency-review", "Dependency review", "Routed dependencies"),
+            ("project", "Project checks", "Routed project"),
+        ):
+            header = ready.split(f"\n  {key}:\n", 1)[1].split("    steps:\n", 1)[0]
+            with self.subTest(job=key):
+                self.assertIn(f"name: ${{{{ {predicate} && '{name}' || '{fallback}' }}}}", header)
+                guard = f"always() && {predicate}" if key == "project" else predicate
+                self.assertIn(f"    if: {guard}\n", header)
+        for result, owner, expected in (
+            ("success", "native", True), ("success", "sweep", False),
+            ("success", "", False), ("success", "unknown", False),
+            ("failure", "native", False), ("cancelled", "native", False),
+            ("skipped", "native", False), ("", "native", False),
+        ):
+            with self.subTest(result=result, owner=owner):
+                self.assertEqual(result == "success" and owner == "native", expected)
+
+    def test_ready_only_workflow_routes_before_required_contexts_and_keeps_parity(self):
+        ready = (ROOT / ".github/workflows/ci-ready.yml").read_text(encoding="utf-8")
+        self.assertIn("types: [ready_for_review]", ready)
+        self.assertNotIn("ready_for_review", CI)
+        self.assertIn("group: ci-ready-", ready)
+        self.assertIn("github.event.pull_request.draft", CI)
+        self.assertIn("validation.py\" route", ready)
+        self.assertNotIn(": write", ready)
+        for name, key in (("Harness checks", "harness"), ("Dependency review", "dependency-review"),
+                          ("Project checks", "project")):
+            job = ready.split(f"\n  {key}:\n")[1]
+            header, steps = job.split("    steps:\n", 1)
+            self.assertIn(f"&& '{name}' ||", header)
+            self.assertIn("needs.route.outputs.owner", header)
+            self.assertIn("timeout-minutes:", header)
+            self.assertEqual(re.split(r"^  [\w-]+:", steps, flags=re.M)[0].strip(),
+                             job_block(name).split("    steps:\n")[1].strip())
+
     def test_ruleset_requires_check(self):
         rules = json.loads(RULESET.read_text(encoding="utf-8"))["rules"]
         checks = next(r for r in rules if r["type"] == "required_status_checks")

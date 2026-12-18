@@ -19,6 +19,7 @@ import readiness  # noqa: E402
 import readiness_github  # noqa: E402
 import status_block  # noqa: E402
 import triage_sweep  # noqa: E402
+import validation_evidence as evidence  # noqa: E402
 
 
 class PolicyTest(unittest.TestCase):
@@ -1117,13 +1118,21 @@ class DispatchTest(HandoffFixture):
             "Dependency review": "Review dependency changes",
             "Project checks": "Build and test",
         })
-        self.dispatched = dict(self.runs.pop(41), event="workflow_dispatch", pull_requests=[])
+        self.dispatched = dict(self.runs.pop(41), event="workflow_dispatch", pull_requests=[],
+                               display_title=f"sdd-ci-merge-{HEAD}")
         self.dispatches = []
         self.receipt = {"workflow_run_id": 41}
         self.prs = [self.pr]
         self.handoff = self.read_event()
+        self.target = evidence.Target(18, 7, BRANCH, HEAD, BASE, HEAD, "d" * 40, "workflow_dispatch", self.ready["id"])
+        self.head_commit = {"sha": HEAD, "tree": {"sha": self.target.tree}}
+        self.jobs[41][-1]["steps"][:0] = [
+            dict(name=name, status="completed", conclusion="success")
+            for name in ("Verify project checkout", f"Validation target {self.target.binding}")]
 
     def request(self, args, *, timeout):
+        if args[-1] == f"repos/{REPO}/git/commits/{HEAD}":
+            return json.dumps(self.head_commit)
         if args[-1].startswith(f"repos/{REPO}/commits/{HEAD}/pulls?"):
             return json.dumps([self.prs])
         if any(arg.endswith("/dispatches") for arg in args):
@@ -1144,11 +1153,71 @@ class DispatchTest(HandoffFixture):
         return readiness_github.full_validation(self.store, self.handoff, run_id=51, run_attempt=1,
                                                 receipt_supported=supported)
 
+    def route(self, enabled=True):
+        self.pr["body"] = f"Closes #42\n{status_block.START}\n### SDD status\n\nGate details\n{status_block.END}"
+        return readiness_github.ready_route(self.api, self.pr, "main", enabled)
+
+    def test_read_only_route_for_manual_and_tracked_handoffs(self):
+        with patch.object(readiness_github, "_session", return_value=55):
+            self.assertEqual(self.route(), "sweep")
+            self.assertFalse(self.calls or self.dispatches)
+            self.assertEqual(self.route(False), "native")
+            self.store.open()
+            self.assertEqual(self.route(), "sweep")
+            with self.assertRaises(recovery.Ineligible):
+                self.route(False)
+            self.comments.clear()
+            with self.assertRaises(recovery.Ineligible):
+                self.route()
+
+    def test_uncertain_route_neither_claims_native_nor_dispatches(self):
+        for error in (recovery.Unavailable("missing source"),
+                      recovery.Ineligible("uncertain owner")):
+            with self.subTest(error=error), \
+                    patch.object(readiness_github, "_ci_target", side_effect=error), \
+                    patch.object(readiness_github, "_workflow_changed", return_value=False):
+                with self.assertRaises(type(error)):
+                    self.route()
+                self.assertFalse(self.calls or self.dispatches)
+
+    def test_untracked_changed_workflow_only_routes_native_on_confirmed_difference(self):
+        self.source.side_effect = recovery.Ineligible("unreviewed")
+        with patch.object(readiness_github, "_session", return_value=55), \
+                patch.object(readiness_github, "_workflow_changed", return_value=True) as changed:
+            self.assertEqual(self.route(), "native")
+            with self.assertRaises(recovery.Ineligible):
+                self.verify()
+            self.assertFalse(self.calls or self.dispatches)
+            changed.return_value = False
+            with self.assertRaises(recovery.Ineligible):
+                self.route()
+            changed.side_effect = recovery.Unavailable("missing")
+            with self.assertRaises(recovery.Unavailable):
+                self.route()
+            self.store.open()
+            changed.side_effect = None
+            changed.return_value = True
+            with self.assertRaises(recovery.Ineligible):
+                self.route()
+
+    def test_ordinary_and_fork_routes_and_unconfirmed_tracking(self):
+        with patch.dict(self.pr["head"], ref="feature/topic"):
+            self.assertEqual(self.route(), "native")
+        with patch.dict(self.pr["head"]["repo"], id=99):
+            self.assertEqual(self.route(), "native")
+        with patch.dict(self.pr, labels=[{"name": readiness.TRACKING_LABEL}]):
+            with self.assertRaises(recovery.Ineligible):
+                self.route()
+        self.event("labeled")
+        with self.assertRaises(recovery.Ineligible):
+            self.route()
+        self.assertFalse(self.dispatches)
+
     def test_receipt_bound_skipped_work_reports_recovery_without_redispatch(self):
         with patch.object(readiness_github, "datetime") as clock:
             clock.now.return_value.strftime.return_value = self.now
             for job in self.jobs[41]:
-                for target in (job, job["steps"][0]):
+                for target in (job, job["steps"][-1]):
                     with self.subTest(target=target["name"]), patch.dict(target, conclusion="skipped"):
                         item = readiness_github._starts(self.store, 51, 1)
                         self.assertEqual([s.state for s in item.starts], ["started", "started", "suppressed"])
@@ -1156,6 +1225,25 @@ class DispatchTest(HandoffFixture):
             with patch.dict(self.jobs[41][0], status="queued", conclusion=None):
                 self.assertEqual(readiness_github._starts(self.store, 51, 1).starts[2].state, "pending")
             self.assertEqual(readiness_github._starts(self.store, 51, 1).starts[2].state, "started")
+        self.assertEqual(len(self.dispatches), 1)
+
+    def test_reserved_start_requires_current_checkout_and_unique_target(self):
+        project = self.jobs[41][-1]
+        checkout, marker, build = project["steps"]
+        wrong = dict(marker, name="Validation target " + replace(self.target, base="e" * 40).binding)
+        for steps in ([build], [checkout, build], [marker, build], [checkout, wrong, build],
+                      [checkout, marker, wrong, build], [checkout, marker, marker, build],
+                      [dict(checkout, conclusion="skipped"), marker, build],
+                      [checkout, dict(marker, conclusion="failure"), build]):
+            with self.subTest(steps=steps), patch.dict(project, steps=steps):
+                self.assertIsNone(self.verify())
+        for obj, change in ((self.head_commit, dict(sha=BASE)), (self.head_commit, dict(tree={"sha": BASE})),
+                            (self.dispatched, dict(display_title=f"sdd-ci-merge-{BASE}"))):
+            with self.subTest(change=change), patch.dict(obj, change):
+                self.assertIsNone(self.verify())
+        for item in (project, build, self.dispatched):
+            item.update(status="in_progress", conclusion=None)
+        self.assertEqual(self.verify().jobs, (410, 411, 412))
         self.assertEqual(len(self.dispatches), 1)
 
     def test_no_push_receipt_is_persisted_and_rechecked_without_redispatch(self):
@@ -1362,10 +1450,13 @@ class SweepTest(TrackingFixture):
         self.timeline.append({"event": "committed", "sha": HEAD})
         self.summary = StringIO()
         self.ci = self.enterContext(patch.object(readiness_github, "full_validation", return_value=None))
+        self.ci_head = "f" * 40
         self.enterContext(patch.object(readiness_github, "_workflow_start", return_value=None))
         self.during_write = self.ready
 
     def request(self, args, *, timeout):
+        if args[-1].startswith(f"repos/{REPO}/contents/{readiness_github.CI_PATH}?ref="):
+            return json.dumps(dict(type="file", sha=self.ci_head if args[-1].endswith(HEAD) else "f" * 40))
         if args[1:4] == ["--method", "PATCH", f"repos/{REPO}/pulls/7"]:
             self.pr["body"] = args[-1].removeprefix("body=")
             return json.dumps(self.pr)
@@ -1535,6 +1626,13 @@ class SweepTest(TrackingFixture):
         self.assertFalse(self.writes)
         self.assertIn("Reconcile manually; do not resend", self.pr["body"])
         self.assertNotIn("raw diagnostic", self.pr["body"])
+
+    def test_untracked_manual_workflow_edit_does_not_open_a_tracking_record(self):
+        self.ready()
+        self.ci_head = "d" * 40
+        self.sweep()
+        self.ci.assert_not_called()
+        self.assertFalse(self.calls or self.comments or self.writes)
 
     def test_manual_ready_during_triage_observes_then_resumes_when_idle(self):
         self.ready()
