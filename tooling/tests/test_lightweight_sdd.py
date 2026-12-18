@@ -684,6 +684,14 @@ class StageTest(ScopeHistory):
                 self.assertTrue(self.evidence()["missing"])
                 path.write_text(content)
         contract = self.feature / "contracts/result.md"
+        other = self.feature / "contracts/events.md"
+        other.write_text("Compatibility: New event stream is additive.\n")
+        self.check()
+        other.write_text("Events are published after each batch.\nCompatibility: TBD\n")
+        self.check(missing="compatibility")
+        other.write_text("Events are published after each batch.\n")
+        self.check()
+        other.unlink()
         contract.unlink()
         contract.symlink_to(self.feature / "plan.md")
         self.check(missing="contract")
@@ -819,6 +827,27 @@ class StageTest(ScopeHistory):
                 plan.write_text(valid)
                 self.check(missing="approval history")
                 self.git("reset", "--soft", "HEAD^")
+
+    def test_grants_keep_their_own_citation_while_current_scope_needs_todays(self):
+        self.plan(self.classify(self.scope("internalOnly")))
+        (self.feature / "tasks.md").write_text(
+            "- [ ] T001 Reproduce FR-001 in test.py::once before T002.\n- [ ] T002 Fix.\n")
+        self.gates("set", *PASSED[:-3])
+        self.commit("Approve repair")
+        spec = self.root / "specs/001-count/spec.md"
+        spec.write_text(spec.read_text() + "\n## Notes\nClarified wording.\n")
+        self.source["revision"] = self.commit("Edit cited spec")
+        self.check("--through", "tasks", missing="scope")
+        self.assertNotIn("Unverified approval history; reopen clarify=pending and downstream gates",
+                         self.evidence()["problems"])
+        self.gates("set", "clarify=pending", "plan=pending", "tasks=pending", "analyze=pending",
+                   "approval=pending", "approved_by=")
+        self.commit("Reopen for the updated citation")
+        self.plan(self.classify(self.scope("internalOnly")))
+        self.gates("set", *PASSED[:-3])
+        self.commit("Reapprove with the updated citation")
+        self.check("--through", "tasks")
+        self.assertEqual(self.evidence()["track"], "lightweight")
 
     def test_floor_survives_reset_reapproval_and_queue_squash(self):
         self.plan(self.classify(self.scope("interface", "privacy", repair=False)))

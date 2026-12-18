@@ -304,7 +304,10 @@ def _pinned_document(root: Path, revision: str, name: str) -> str:
     path = root / name
     if path.is_symlink() or path.resolve() != path or not path.is_file():
         raise ValueError("unsafe source path")
+    return _historical_document(root, revision, name)
 
+
+def _historical_document(root: Path, revision: str, name: str) -> str:
     entry = _local_git(root, "ls-tree", revision, "--", name)
     if not entry.startswith(("100644 blob ", "100755 blob ")):
         raise ValueError("source is not a regular file")
@@ -355,8 +358,11 @@ def _anchored_statement(text: str, anchor: str, spec: bool) -> bool:
     return len(statements) == 1
 
 
-def _source_verified(feature_dir: Path, source: object) -> bool:
-    """Check the pinned citation. Reviewers still verify intent and binding authority."""
+def _source_verified(feature_dir: Path, source: object, at: str = "") -> bool:
+    """Check the pinned citation as of `at` (a grant revision) or the working tree.
+
+    Reviewers still verify intent and binding authority.
+    """
     if not isinstance(source, dict) or set(source) != {"kind", "revision", "reference", "authority"}:
         return False
     if not all(_substantive(v) for v in source.values()):
@@ -373,15 +379,19 @@ def _source_verified(feature_dir: Path, source: object) -> bool:
     if is_spec != bool(re.fullmatch(r"specs/\d{3,}-[a-z0-9-]+/spec\.md", name)):
         return False
     root = feature_dir.absolute().parent.parent
+    ledger = Path(name).with_name(LEDGER).as_posix()
+
+    def current(path: str) -> str:
+        return _historical_document(root, at, path) if at else (root / path).read_text(encoding="utf-8")
+
     try:
-        _local_git(root, "merge-base", "--is-ancestor", revision, _history())
-        text = _pinned_document(root, revision, name)
-        if text != (root / name).read_text(encoding="utf-8") or not _anchored_statement(text, anchor, is_spec):
+        _local_git(root, "merge-base", "--is-ancestor", revision, at or _history())
+        text = (_historical_document if at else _pinned_document)(root, revision, name)
+        if text != current(name) or not _anchored_statement(text, anchor, is_spec):
             return False
         if is_spec:
-            ledger = Path(name).with_name(LEDGER).as_posix()
-            return (_has_approval(_pinned_document(root, revision, ledger))
-                    and _has_approval((root / ledger).read_text(encoding="utf-8")))
+            return (_has_approval(_historical_document(root, revision, ledger))
+                    and _has_approval(current(ledger)))
         return True
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
         return False
@@ -414,14 +424,14 @@ def classify_scope(feature_dir: Path) -> dict:
 
 
 def _classify(feature_dir: Path, scope: dict, *, prior: bool = False,
-              approved_impacts: set[str] | None = None, approved_repair: bool = False) -> dict:
+              approved_impacts: set[str] | None = None, approved_repair: bool = False, at: str = "") -> dict:
     problems = [] if scope else ["Missing, malformed or duplicate sdd-scope"]
 
     repair = scope.get("repair")
     if scope and (not isinstance(repair, bool) or not _substantive(scope["expected"])):
         problems.append("Invalid repair flag or expected outcome")
     source = scope.get("source")
-    proven = source is not None and _source_verified(feature_dir, source)
+    proven = source is not None and _source_verified(feature_dir, source, at)
     if source is not None and not proven:
         problems.append("Unverified requirement source")
     values = _impact_values(scope["impact"], problems) if scope else dict.fromkeys(IMPACTS, "unknown")
@@ -663,8 +673,9 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
         previous, resets = design, grant["resets"]
         if re.search(r"(?m)^[ \t]*(`{3,}|~{3,})[ \t]*sdd-scope\b", design["spec"]):
             original = _parse_scope(design["spec"])
+            # Judge each grant by its own revision; the current scope is checked against today below.
             approved = _classify(feature, original, prior=full,
-                                 approved_impacts=impacts, approved_repair=repair)
+                                 approved_impacts=impacts, approved_repair=repair, at=revision)
             if not _plan_matches(design["plan"], approved):
                 raise ValueError("unverified approved evidence")
             full = approved["track"] != "lightweight"
@@ -773,7 +784,13 @@ def _due_stage(data: dict, tasks: list[str], through: str) -> int:
     return stage
 
 
-def _design_evidence(docs: dict, decision: dict, prior: dict) -> dict:
+def _labelled(texts: list[str], name: str) -> bool:
+    """Each document that states the label must fill it, and at least one must state it."""
+    stated = [text for text in texts if re.search(rf"(?im)^{re.escape(name)}:", text)]
+    return bool(stated) and all(_filled(_label(text, name)) for text in stated)
+
+
+def _design_evidence(docs: dict, decision: dict, prior: dict, contracts: list[str] = ()) -> dict:
     plan = docs["plan"]
     valid = {key: _filled(value) for key, value in docs.items()}
     if not prior:
@@ -784,8 +801,11 @@ def _design_evidence(docs: dict, decision: dict, prior: dict) -> dict:
     for item in decision["due"]["plan"] + ["visual decision", "acceptance scenarios"]:
         if item in ARTIFACTS or item == "contract":
             continue
-        text = docs.get(locations.get(item, "plan"), "")
-        valid[item] = _filled(_label(text, item))
+        location = locations.get(item, "plan")
+        text = docs.get(location, "")
+        # Contracts each carry their own labels, so check them one by one rather than as one document.
+        valid[item] = (_labelled(list(contracts), item) if location == "contract"
+                       else _filled(_label(text, item)))
         # Older designs have no standard field labels. Check their exact excerpts in the same document.
         excerpt = excerpts.get(item) if isinstance(excerpts, dict) else None
         if _substantive(excerpt) and excerpt in " ".join(text.split()):
@@ -806,17 +826,19 @@ def evidence(feature: Path, data: dict, body: str, through: str = "") -> dict:
             decision["problems"].append("Unverified approval history; reopen clarify=pending and downstream gates")
     files = [name for key, name in ARTIFACTS.items() if docs[key]]
     contracts = feature / "contracts"
+    contract_texts = []
     if not contracts.is_symlink() and contracts.is_dir():
         for path in sorted(contracts.glob("*.md")):
             if re.fullmatch(r"[\w.-]+\.md", path.name) and _filled(text := _document(path)):
                 files.append("contracts/" + path.name)
+                contract_texts.append(text)
                 docs["contract"] = docs.get("contract", "") + text + "\n"
     tasks = [line for line in docs["tasks"].splitlines() if TASK_RE.match(line)]
     first = tasks[0] if tasks else ""
     # Old ticks are not claims about the new design while its gates are reopened.
     stage = _due_stage(data, [] if decision.get("reopened") else tasks, through)
 
-    valid = _design_evidence(docs, decision, prior)
+    valid = _design_evidence(docs, decision, prior, contract_texts)
     valid["scope"] = valid["current scope"] = not decision["problems"]
     valid["expected outcome"] = _substantive(scope.get("expected"))
     source = scope.get("source")
