@@ -1,13 +1,13 @@
 ---
 feature: 178-preserve-sdd-approval
 issue: 178
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 3
+analyze: passed
+analyze_passes: 4
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -118,3 +118,4 @@ on the human's behalf.
 - 2026-12-18 — Clarify passed after the fresh scan: original answers and explicit maintainer direction cover bootstrap, reversions, first recording and original-ledger integrity. No outstanding questions or deferrals; requirements checklist 16/16.
 - 2026-12-18 — Revised plan, authority boundary, model, contract and fixtures. Rechecked the 12 unresolved threads at 6792dec by cause in research.md. Existing isolated collector succeeded in run 50299528479; 50299528399 CI passed. No runtime timing proof inferred.
 - 2026-12-18 — Updated T016 for both ledger paths, T018 for the first recording and separate authority, and added T019 for intervening design history. T012–T019 remain unchecked. Pass 3 question 992fdf8 and its answer stay in history; this revision requires its own decision.
+- 2026-12-18 — Analyze pass 4: revision 50d35d9c49c0d6aad5924030b03b0d757a9c5c21, finding_ids=[]; 9/9 requirements, 4/4 success criteria, 15 scenarios, 60/60 fields, 19/19 tasks with checks, checklist 16/16. No unresolved design findings or accepted risks. Fresh human approval under trusted SDD required. T012–T019 pending; no verifier decision, thread resolution, restart or merge inferred.
