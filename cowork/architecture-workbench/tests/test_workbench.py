@@ -477,9 +477,9 @@ class LockAndCycle(ProjectCase):
             review_and_pack(wb.Project(alice.root))
 
             def failing(target: Path, data: bytes) -> None:
-                if target.name == "START-HERE.md":
-                    raise OSError("write failed")
                 wb._write_bytes(target, data)
+                if target.name == "START-HERE.md":
+                    raise wb.WorkbenchError("interrupted after dispatch, before read-back")
 
             with self.assertRaises(wb.WorkbenchError):
                 wb.commit_cycle(self.reload(), wb.Project(alice.root), "Alice Example", failing)

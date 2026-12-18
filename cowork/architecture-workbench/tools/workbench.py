@@ -6712,6 +6712,51 @@ def _write_bytes(target: Path, data: bytes) -> None:
     os.replace(tmp, target)
 
 
+def _durable_replace(target: Path, data: bytes) -> None:
+    """Publish a complete checkpoint or item, never a partially written file."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=target.parent, suffix=".tmp-workbench")
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, target)
+        if os.name != "nt":
+            fd = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        if target.read_bytes() != data:
+            raise WorkbenchError("durable write read-back mismatch", EXIT_PARTIAL)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _journal_progress(binding: str, step: int) -> dict:
+    # Even positions are verified prefixes; an odd position fences the next item.
+    count, active = divmod(step, 2)
+    return {"version": 1, "verified": count, "inFlight": count if active else None,
+            "seal": _fingerprint([binding, step])}
+
+
+def _checkpoint_publication(record: Project, work: Project, marker: dict, control: dict,
+                            previous: str, step: int) -> str:
+    if _digest(record.path(MANIFEST)) != previous:
+        raise WorkbenchError("publication lock changed before checkpoint")
+    guard = copy.deepcopy(control)
+    guard["state"]["lock"]["progress"] = _journal_progress(marker["lockedManifest"], step)
+    data = dump_json(guard).encode("utf-8")
+    _durable_replace(record.path(MANIFEST), data)
+    # This high-water mark detects a rollback of the shared journal. It cannot
+    # authorize a write without the corresponding shared state and byte checks.
+    marker["lastStep"] = step
+    _durable_replace(work.path(WORK_MARKER), dump_json(marker).encode("utf-8"))
+    return hashlib.sha256(data).hexdigest()
+
+
 def _snapshot(work: Project, cycle: str) -> str:
     """Fingerprint the confirmed work, excluding only mutable retry bookkeeping."""
     files = {}
@@ -6733,7 +6778,7 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
     (pending, failed, or partial) until the record's manifest is verified, so a
     failure at any step can be retried and the working copy is never discarded
     silently."""
-    writer = writer or _write_bytes
+    writer = writer or _durable_replace
     record, work = Project(record.root), Project(work.root)
     _check_work_location(record, work)
     cycle = work.open_cycle()
@@ -6772,10 +6817,13 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
             raise WorkbenchError("retry only the original confirmed snapshot and confirmer; otherwise restore the base",
                                  EXIT_LOCKED)
         prepared = staged.cycle_record(cycle)
-        if prepared["approvals"][-1]["by"] != confirmed_by:
+        if (not prepared or not prepared.get("approvals") or prepared["approvals"][-1].get("checkpoint") != "CP8"
+                or prepared["approvals"][-1].get("by") != confirmed_by):
             raise WorkbenchError("retry with the original confirmer", EXIT_LOCKED)
-        return _write_commit(record, staged, cycle, prepared, writer, work, retry=True)
+        return _write_commit(record, staged, cycle, prepared, writer, work)
     marker = read_json(work.root / WORK_MARKER)
+    if marker.get("expectedPublication"):
+        raise WorkbenchError("missing publication guard; reconcile the prior attempt with the owner", EXIT_PARTIAL)
     stamp = iso(now_utc())
     attempts = int(entry.get("commit", {}).get("attempts", 0)) + 1
     original = work
@@ -6865,15 +6913,17 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
                 or not before.keys() <= expected.keys()
                 or _snapshot(original, cycle) != marker["shownSnapshot"]):
             raise WorkbenchError("record or work changed before writing; check the original cycle", EXIT_LOCKED)
+        previous = _digest(record.path(MANIFEST))
+        if record.require_manifest() != data:
+            raise WorkbenchError("record changed while preparing the publication", EXIT_LOCKED)
         data["state"]["lock"].update(flag="partial-commit", snapshot=marker["shownSnapshot"],
                                      publication=publication.name, publicationDigest=_snapshot(work, cycle),
                                      inventoryDigest=_fingerprint([before, expected]))
         marker["expectedPublication"] = _fingerprint(expected)
-        write_json(original.path(WORK_MARKER), marker)
         marker["publicationBase"] = before
-        marker["lockedManifest"] = hashlib.sha256(dump_json(data).encode("utf-8")).hexdigest()
-        write_json(work.path(WORK_MARKER), marker)
-        record.save_manifest(data)
+        marker["lockedManifest"] = _fingerprint(data)
+        marker["lastStep"] = 0
+        _durable_replace(work.path(WORK_MARKER), dump_json(marker).encode("utf-8"))
     except (WorkbenchError, OSError) as exc:
         if work is not original and publication.is_dir():
             shutil.rmtree(publication)
@@ -6884,6 +6934,15 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
         failed["commit"] = {"status": "failed", "writtenFiles": 0, "attempts": attempts, "errors": errors}
         original.save_cycle_record(failed)
         raise
+    # Once a checkpoint may be visible, retain the frozen publication even if
+    # flushing or reading back its acknowledgment fails.
+    try:
+        original_marker = read_json(original.path(WORK_MARKER))
+        original_marker["expectedPublication"] = marker["expectedPublication"]
+        _durable_replace(original.path(WORK_MARKER), dump_json(original_marker).encode("utf-8"))
+        _checkpoint_publication(record, work, marker, data, previous, 0)
+    except (OSError, WorkbenchError) as exc:
+        raise WorkbenchError("cannot confirm initial publication guard; reconcile before retrying", EXIT_PARTIAL) from exc
     return _write_commit(record, work, cycle, entry, writer, original)
 
 
@@ -6897,64 +6956,74 @@ def _write_verified(record: Project, work: Project, rel: str, before: dict, expe
         demo = next((d for d in work.items("DEM") if rel in d.get("media", [])), None)
         if not demo or not demo_gate(work, demo, "publish")["allowed"]:
             raise WorkbenchError("CP7b no longer matches the final assets")
-    for attempt in range(1, MAX_WRITE_ATTEMPTS + 1):
-        if (not target.resolve().is_relative_to(record.root.resolve()) or target.is_symlink()
-                or (target.exists() and target.stat().st_nlink != 1)
-                or (_digest(target) if target.exists() else None) != before.get(rel)
-                or _digest(record.path(MANIFEST)) != before[MANIFEST]):
-            raise WorkbenchError(f"{rel}: destination or lock changed before write")
-        try:
-            writer(target, data)
-        except OSError as exc:
-            observed = _digest(target) if target.is_file() else None
-            if observed == expected[rel]:
-                warnings.append(f"{rel}: verified local bytes despite a writer error: {exc}")
-            elif observed == before.get(rel) and attempt < MAX_WRITE_ATTEMPTS:
-                continue
-            else:
-                raise
-        if _digest(target) != expected[rel]:
-            raise WorkbenchError(f"{rel}: local read-back mismatch")
-        return
+    if (not target.resolve().is_relative_to(record.root.resolve()) or target.is_symlink()
+            or (target.exists() and target.stat().st_nlink != 1)
+            or (_digest(target) if target.exists() else None) != before.get(rel)
+            or _digest(record.path(MANIFEST)) != before[MANIFEST]):
+        raise WorkbenchError(f"{rel}: destination or lock changed before write")
+    try:
+        writer(target, data)
+    except OSError as exc:
+        if writer is _durable_replace or not target.is_file() or _digest(target) != expected[rel]:
+            raise
+        warnings.append(f"{rel}: verified local bytes despite a writer error: {exc}")
+    if _digest(target) != expected[rel]:
+        raise WorkbenchError(f"{rel}: local read-back mismatch")
 
 
-def _write_commit(record: Project, work: Project, cycle: str, entry: dict, writer, original: Project,
-                  *, retry: bool = False) -> dict:
-    """Reconcile known bytes only. Never overwrite an unknown state, even on retry."""
+def _write_commit(record: Project, work: Project, cycle: str, entry: dict, writer, original: Project) -> dict:
+    """Never dispatch a payload item whose shared intent already exists."""
     written, warnings = [], []
     pending = original.cycle_record(cycle)
-    verified = set(pending["commit"].get("verified", [])) if retry else set()
+    verified = set()
     rel = MANIFEST
     try:
         marker = read_json(work.path(WORK_MARKER))
         before = marker.get("publicationBase")
         expected = _local_files(work)
         expected[MANIFEST] = _digest(work.path(MANIFEST))
-        lock = record.require_manifest()["state"]["lock"]
+        guard_digest = _digest(record.path(MANIFEST))
+        control = record.require_manifest()
+        lock = control["state"]["lock"]
+        progress = lock.pop("progress", {})
+        step = 2 * progress.get("verified", 0) + int(progress.get("inFlight") is not None)
+        binding = _fingerprint(control)
         if (not isinstance(before, dict) or lock.get("inventoryDigest") != _fingerprint([before, expected])
-                or _digest(record.path(MANIFEST)) != marker.get("lockedManifest")):
+                or binding != marker.get("lockedManifest") or progress != _journal_progress(binding, step)
+                or type(marker.get("lastStep")) is not int or step - marker["lastStep"] not in (0, 1)
+                or marker.get("expectedPublication") != _fingerprint(expected)
+                or read_json(original.path(WORK_MARKER)).get("expectedPublication") != _fingerprint(expected)):
             raise WorkbenchError("publication inventory or lock changed")
-        before[MANIFEST] = marker["lockedManifest"]
+        files = sorted(rel for rel in expected if rel != MANIFEST and expected[rel] != before.get(rel))
+        ordered = [rel for group in commit_groups(files, cycle).values() for rel in group]
+        if step > len(ordered) * 2:
+            raise WorkbenchError("publication progress exceeds the confirmed inventory")
+        attempted = (step + 1) // 2
+        verified.update(ordered[:step // 2])
+        required = {**before, **{path: expected[path] for path in ordered[:attempted]}}
         actual = _local_files(record)
-        actual[MANIFEST] = marker["lockedManifest"]
-        if actual.keys() - expected.keys():
-            raise WorkbenchError("unexpected files in the destination")
-        for rel, digest in expected.items():
-            if rel in verified and actual.get(rel) != digest:
-                raise WorkbenchError(f"{rel}: a verified item changed after partial publication")
-            if actual.get(rel) != before.get(rel) and not (retry and actual.get(rel) == digest):
-                raise WorkbenchError(f"{rel}: destination changed since the reviewed base")
-        files = sorted(rel for rel in expected if expected[rel] != before.get(rel))
-        for group in commit_groups(files, cycle).values():
-            for rel in group:
-                if rel == MANIFEST and _local_files(record) != {k: v for k, v in expected.items() if k != MANIFEST}:
-                    raise WorkbenchError("incomplete or changed local inventory before the manifest")
-                if retry and actual.get(rel) == expected[rel]:
-                    verified.add(rel)
-                    continue
-                _write_verified(record, work, rel, before, expected, writer, warnings)
-                written.append(rel)
-                verified.add(rel)
+        if actual != required:
+            rel = next(path for path in sorted(actual.keys() | required.keys()) if actual.get(path) != required.get(path))
+            raise WorkbenchError(f"{rel}: does not match durable write progress")
+        before = {**before, MANIFEST: guard_digest}
+        if _digest(record.path(MANIFEST)) != guard_digest:
+            raise WorkbenchError("publication lock changed during reconciliation")
+        if step % 2:
+            rel = ordered[attempted - 1]
+            before[MANIFEST] = _checkpoint_publication(record, work, marker, control, before[MANIFEST], step + 1)
+            verified.add(rel)
+        for index, rel in enumerate(ordered[attempted:], attempted):
+            before[MANIFEST] = _checkpoint_publication(record, work, marker, control, before[MANIFEST], 2 * index + 1)
+            _write_verified(record, work, rel, before, expected, writer, warnings)
+            written.append(rel)
+            before[MANIFEST] = _checkpoint_publication(record, work, marker, control, before[MANIFEST], 2 * index + 2)
+            verified.add(rel)
+        rel = MANIFEST
+        if _local_files(record) != {k: v for k, v in expected.items() if k != MANIFEST}:
+            raise WorkbenchError("incomplete or changed local inventory before the manifest")
+        _write_verified(record, work, MANIFEST, before, expected, writer, warnings)
+        written.append(MANIFEST)
+        verified.add(MANIFEST)
         if {**_local_files(record), MANIFEST: _digest(record.path(MANIFEST))} != expected:
             raise WorkbenchError("final local inventory changed; reconcile before any further action")
     except (OSError, WorkbenchError) as exc:
@@ -6975,7 +7044,7 @@ def _write_commit(record: Project, work: Project, cycle: str, entry: dict, write
                         f"Keep {original.root} and {work.root} for comparison and use a fresh work folder next time.")
     links = [START_HERE, f"11-Cycle-History/{cycle}/cycle-summary.md", BACKLOG]
     return {"status": "committed", "cycle": cycle, "writtenFiles": len(written), "order": written, "warnings": warnings,
-            "localVerified": True, "cloudVerified": False, "verifiedFiles": len(files),
+            "localVerified": True, "cloudVerified": False, "verifiedFiles": len(verified),
             "maturity": entry["maturityAfter"], "links": [record.path(rel).as_posix() for rel in links],
             "message": f"Cycle {cycle} committed and verified locally, manifest last. Cloud sync is unverified."}
 

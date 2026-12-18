@@ -746,9 +746,10 @@ class CommitGate(ProjectCase):
         self.assertEqual(record["state"]["currentCycle"], "C000", "the manifest marks the commit; it wasn't written")
         self.assertEqual(record["state"]["lock"]["flag"], "partial-commit")
         self.assertEqual(wb.Project(work.root).cycle_record("C001")["commit"]["status"], "partial")
-        retry = wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
-        self.assertEqual(retry["status"], "committed")
-        self.assertIsNone(self.reload().require_manifest()["state"]["lock"]["heldBy"])
+        self.assertIsNotNone(record["state"]["lock"]["progress"]["inFlight"])
+        with self.assertRaisesRegex(wb.WorkbenchError, "reconcile"):
+            wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
+        self.assertEqual(self.reload().require_manifest()["state"]["currentCycle"], "C000")
 
     def test_ct12_invalid_state_is_never_written(self):
         work = self.start_cycle()

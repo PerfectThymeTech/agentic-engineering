@@ -280,10 +280,14 @@ final result. `localVerified: true` is **not** cloud confirmation:
 independently. This is not an atomic or distributed transaction.
 
 On a partial result, keep the original work and its `wb-publish-*` sibling.
-Check `cycle status`, the affected files and the shared location. Retry only
-the same snapshot and confirmer if the state is known; already verified
-items must still match. Unexpected changes or an advanced marker without
-verified contents require owner reconciliation, never automatic replay.
+Check `cycle status`, the affected files and the shared location. Before
+each payload write the helper durably records intent in the shared lock;
+after read-back it records verified progress. Resume only the original
+operation with the same confirmer. Attempted files must still match the
+intended bytes. Even a file restored to its original contents is ambiguous
+after intent. Never rewrite it, replay the save, or infer progress from
+the private error log. A missing checkpoint or conflict requires owner
+reconciliation. An exact completed item is not sent a second time.
 
 ### Preparing the reviewed work
 

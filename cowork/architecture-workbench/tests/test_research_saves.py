@@ -2,12 +2,153 @@
 
 import json
 import shutil
+import subprocess
+import sys
+from pathlib import Path
 from unittest.mock import patch
 
 from support import ProjectCase, deliver_review, forward, review_and_pack, wb
 
 
 FOLDER = "https://example.sharepoint.com/sites/design/Shared%20Documents/Example/Architecture"
+
+
+def crash_commit(case, record, work, operator, boundary, item=0):
+    """Exit in a real child: neither exception handlers nor finally blocks run."""
+    child = r"""
+import json, os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import workbench as wb
+record, work = map(wb.Project, sys.argv[2:4])
+operator, boundary, index = sys.argv[4:]
+index = int(index)
+replace = os.replace
+def interrupt(src, dst):
+    target = Path(dst)
+    if target == record.path(wb.MANIFEST):
+        lock = json.loads(Path(src).read_bytes())["state"]["lock"]
+        progress = lock.get("progress", {})
+        if progress.get("inFlight") == index and boundary == "before-intent":
+            os._exit(73)
+        if progress.get("verified") == index + 1 and boundary == "before-progress":
+            os._exit(73)
+        replace(src, dst)
+        if progress.get("inFlight") == index and boundary == "after-intent":
+            os._exit(73)
+        if progress.get("verified") == index + 1 and boundary == "after-progress":
+            os._exit(73)
+        if lock.get("flag") == "verification-pending" and boundary == "pending":
+            os._exit(73)
+        if not lock.get("heldBy") and boundary == "final":
+            os._exit(73)
+        return
+    replace(src, dst)
+    if target.is_relative_to(record.root) and boundary == "after-write":
+        os._exit(73)
+os.replace = interrupt
+wb.commit_cycle(record, work, operator)
+"""
+    result = subprocess.run([sys.executable, "-c", child, str(Path(wb.__file__).parent),
+                             str(record.root), str(work.root), operator, boundary, str(item)],
+                            capture_output=True, text=True, timeout=300)
+    case.assertEqual(result.returncode, 73, result.stderr)
+
+
+class CrashRecovery(ProjectCase):
+    operator = "Test Operator"
+
+    def setUp(self):
+        super().setUp()
+        self.work = self.start_cycle(self.operator)
+        review_and_pack(self.work)
+
+    def restart(self, operator=None):
+        return wb.commit_cycle(wb.Project(self.root), wb.Project(self.work.root), operator or self.operator)
+
+    def test_reverted_verified_item_after_process_exit_is_not_replayed(self):
+        prior = self.project.path(wb.BRIEF).read_bytes()
+        crash_commit(self, self.project, self.work, self.operator, "after-progress")
+        self.assertNotEqual(prior, self.project.path(wb.BRIEF).read_bytes())
+        self.project.path(wb.BRIEF).write_bytes(prior)
+        with self.assertRaises(wb.WorkbenchError):
+            self.restart()
+        self.assertEqual(self.project.path(wb.BRIEF).read_bytes(), prior)
+        self.assertEqual(self.project.require_manifest()["state"]["currentCycle"], "C000")
+
+    def test_reverted_inflight_item_after_process_exit_is_not_replayed(self):
+        path = self.project.path(wb.BRIEF)
+        prior = path.read_bytes()
+        crash_commit(self, self.project, self.work, self.operator, "after-write")
+        self.assertNotEqual(prior, path.read_bytes())
+        path.write_bytes(prior)
+        with self.assertRaises(wb.WorkbenchError):
+            self.restart()
+        self.assertEqual(path.read_bytes(), prior)
+
+    def test_exit_after_intent_before_dispatch_requires_reconciliation(self):
+        crash_commit(self, self.project, self.work, self.operator, "after-intent")
+        before = wb._local_files(self.project)
+        with self.assertRaisesRegex(wb.WorkbenchError, "reconcile"):
+            self.restart()
+        self.assertEqual(wb._local_files(self.project), before)
+
+    def test_exit_before_intent_allows_untouched_item(self):
+        crash_commit(self, self.project, self.work, self.operator, "before-intent")
+        self.assertIn(wb.BRIEF, self.restart()["order"])
+
+    def test_exit_after_dispatch_preserves_exact_bytes_without_second_approval(self):
+        crash_commit(self, self.project, self.work, self.operator, "after-write")
+        with self.assertRaisesRegex(wb.WorkbenchError, "confirmer"):
+            self.restart("Other Person")
+        result = self.restart()
+        self.assertNotIn(wb.BRIEF, result["order"])
+        self.assertEqual(result["order"][-1], wb.MANIFEST)
+        self.assertEqual(sum(a["checkpoint"] == "CP8" for a in self.project.cycle_record("C001")["approvals"]), 1)
+
+    def test_exit_after_readback_before_progress_acknowledges_but_never_rewrites(self):
+        crash_commit(self, self.project, self.work, self.operator, "before-progress")
+        self.assertNotIn(wb.BRIEF, self.restart()["order"])
+
+    def test_missing_attempted_addition_blocks_retry(self):
+        original = wb._local_files(self.project)
+        def disappear(path, data):
+            wb._write_bytes(path, data)
+            if path.relative_to(self.root).as_posix() not in original:
+                path.unlink()
+                raise OSError("lost write")
+        with self.assertRaises(wb.WorkbenchError):
+            wb.commit_cycle(self.project, self.work, self.operator, disappear)
+        with self.assertRaises(wb.WorkbenchError):
+            self.restart()
+
+    def test_missing_or_regressed_journal_never_starts_over(self):
+        crash_commit(self, self.project, self.work, self.operator, "after-progress")
+        manifest = self.project.require_manifest()
+        lock = manifest["state"]["lock"]
+        lock.pop("progress")
+        self.project.save_manifest(manifest)
+        with self.assertRaises(wb.WorkbenchError):
+            self.restart()
+        lock["progress"] = wb._journal_progress(wb._fingerprint(manifest), 0)
+        self.project.save_manifest(manifest)
+        with self.assertRaisesRegex(wb.WorkbenchError, "inventory or lock"):
+            self.restart()
+
+    def test_failed_intent_checkpoint_does_not_dispatch_or_spend_another_approval(self):
+        original = wb._durable_replace
+
+        def fail_intent(path, data):
+            if path == self.project.path(wb.MANIFEST) and json.loads(data)["state"]["lock"]["progress"]["inFlight"] == 0:
+                raise OSError("journal unavailable")
+            original(path, data)
+
+        before = wb._local_files(self.project)
+        with patch.object(wb, "_durable_replace", fail_intent), self.assertRaises(wb.WorkbenchError):
+            wb.commit_cycle(self.project, self.work, self.operator, lambda *_: self.fail("payload dispatched"))
+        self.assertEqual(wb._local_files(self.project), before)
+        self.assertTrue(self.restart()["localVerified"])
+        self.assertEqual(sum(a["checkpoint"] == "CP8" for a in self.project.cycle_record("C001")["approvals"]), 1)
 
 
 class LocalVerification(ProjectCase):

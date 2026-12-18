@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 2
 converge_gap_passes: 0
@@ -85,3 +85,5 @@ on the human's behalf.
 - 2026-12-18 — tasks created or updated: appended Phase 8 T009-T012 for durable recovery, shared verification, trusted shortcuts and integrated acceptance; all T001-T008 history retained.
 - 2026-12-18 — analyze passed after 2 passes; waiting for fresh implementation approval. Revised pass: 15 requirements, 8 success criteria, 17 scenarios, 22 constrained fields and 12 tasks mapped. No unresolved design findings or checklist items. Existing application issues E4978965034/E4978965095/E4978965222 remain open, not verified or resolved.
 - 2026-12-18 — approved for implementation by @marvinbuss: live answer A to Phase 8 Q2 for unchanged design afcacdb9f3eeda868b571de04599c79d83d517f3 presented at afbd4f0. T009-T012 local implementation and synthetic verification only.
+- 2026-12-18 — implement session: T009-T012 (Phase 8: Review revision - safe shared publication and reopening)
+- 2026-12-18 — T009: reproduced reversion overwrite after os._exit before the change. All 42 focused and 65 contract tests pass, including child exits at intent, write and verification boundaries, missing and reverted targets, marker rollback and failed intent. Prior retry and lock tests pass with exact post-dispatch results. Schema and skill checks passed; synthetic local data only.

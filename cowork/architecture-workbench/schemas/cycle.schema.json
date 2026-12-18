@@ -164,7 +164,10 @@
       "properties": {
         "status": { "type": "string", "enum": ["pending", "committed", "partial", "failed", "discarded"] },
         "writtenFiles": { "type": "integer", "minimum": 0 },
-        "verified": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "verified": {
+          "description": "Private diagnostic copy only. Recovery requires the authoritative shared lock progress.",
+          "type": "array", "items": { "type": "string" }, "uniqueItems": true
+        },
         "errors": { "type": "array", "items": { "type": "string" } },
         "attempts": { "type": "integer", "minimum": 0 }
       }

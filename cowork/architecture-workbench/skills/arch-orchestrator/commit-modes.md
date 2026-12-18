@@ -226,8 +226,13 @@ write the record:
    Exit 5: stop and reconcile. Never overwrite an unexpected edit, missing
    verified item or unknown result. If the manifest advanced but verification
    failed, do not republish. For an unchanged partial snapshot retry only
-   the identical commit with the same confirmer and
-   work path. Don't regenerate the delta, change files, discard, take over,
+   the identical commit with the same confirmer and work path. The shared
+   lock records the verified prefix and one possible in-flight item **before**
+   dispatch. Recovery must match every attempted file to the intended bytes,
+   even after a process crash. Original bytes or absence after intent are
+   ambiguous, not permission to retry. Only the untouched suffix may be
+   written. A lost or inconsistent checkpoint requires owner reconciliation.
+   Don't regenerate the delta, change files, discard, take over,
    or start another cycle. If recovery is impossible, the owner restores
    the entire pre-cycle record from backup/version history before clearing
    the lock. A synced manifest is not a distributed lock: use one writer.
