@@ -24,7 +24,7 @@ needed, stop for the governance process in the plan.
 
 ## Phase 1: Setup
 
-- [ ] T001 Establish the pre-change comparison in `tooling/tests/test_lightweight_sdd.py` with temporary feature histories and fixtures under `tooling/tests/fixtures/` for the four quickstart cases. Pin the full-flow input, answers and file/question inventory from `da21287`; keep expected outcomes independent of production code (SC-001–002).
+- [X] T001 Establish the pre-change comparison in `tooling/tests/test_lightweight_sdd.py` with temporary feature histories and fixtures under `tooling/tests/fixtures/` for the four quickstart cases. Pin the full-flow input, answers and file/question inventory from `da21287`; keep expected outcomes independent of production code (SC-001–002).
   Check: fixture check reproduces the baseline, counts repeated prompts by distinct ID and leaves the checkout untouched. Preserve actual baseline observations in this feature's ledger history.
 
 ## Phase 2: Foundation
