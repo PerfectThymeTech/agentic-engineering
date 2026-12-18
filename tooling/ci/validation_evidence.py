@@ -4,6 +4,7 @@ from dataclasses import astuple, dataclass, replace
 import hashlib
 import json
 import re
+from urllib.parse import urlencode
 
 
 CI = ".github/workflows/ci.yml"
@@ -14,6 +15,9 @@ PROJECT = "Project checks"
 UNIT = "Unit tests (gate ledger, SDD gates, action pins, agent rules)"
 LOCKS = "Check that agentic workflow lock files are up to date"
 REVIEW = "Review dependency changes"
+SUITES = ("latency", "duration")
+OUTCOMES = {"success": "successful", "failure": "failed", "timed_out": "failed",
+            "cancelled": "cancelled", "skipped": "skipped"}
 
 
 def positive(n):
@@ -51,6 +55,66 @@ class Attempt:
     suites: tuple[str, ...]
     started: bool
     passed: bool
+
+
+@dataclass(frozen=True)
+class Check:
+    name: str
+    environment: str
+    tier: str
+    scope: tuple[str, ...]
+    head: str
+    commit: str | None
+    tree: str | None
+    base: str | None
+    outcome: str
+    freshness: str
+    remaining: str
+    started: bool = False
+    run_id: int | None = None
+    attempt: int | None = None
+    job_id: int | None = None
+
+    @property
+    def link(self):
+        if self.run_id is None:
+            return None
+        path = f"actions/runs/{self.run_id}"
+        return path + (f"/job/{self.job_id}" if self.job_id else f"/attempts/{self.attempt}")
+
+
+def _unique_fields(pairs):
+    row = dict(pairs)
+    if len(row) != len(pairs):
+        raise ValueError("Duplicate observation field")
+    return row
+
+
+def workspace(history, head):
+    """At most the last report per workspace. Never accept a URL or a remote result."""
+    reports = {}
+    for line in ("\n" + history).partition("\n## History\n")[2].split("\n"):
+        if line.startswith("## "):
+            break
+        if len(line) > 1024 or not (match := re.fullmatch(r"- \d{4}-\d\d-\d\d — validation: (.+)", line)):
+            continue
+        try:
+            row = json.loads(match[1], object_pairs_hook=_unique_fields)
+            if (not isinstance(row, dict)
+                    or set(row) != {"environment", "head", "commit", "suites", "outcome"}
+                    or row["environment"] not in ("local", "restored")
+                    or row["outcome"] not in (*OUTCOMES.values(), "pending", "unavailable")
+                    or not all(re.fullmatch("[a-f0-9]{40}", row[key]) for key in ("head", "commit"))
+                    or not isinstance(row["suites"], list)
+                    or tuple(row["suites"]) not in (("latency",), ("duration",), SUITES)):
+                continue
+        except (TypeError, ValueError, RecursionError):
+            continue
+        env = row["environment"]
+        reports[env] = Check(PROJECT, env, "advisory", tuple(row["suites"]), row["head"], row["commit"],
+                             None, None, row["outcome"], "advisory" if row["head"] == head else "stale",
+                             "verify remote CI")
+    return tuple(reports.values())
 
 
 def _job(jobs, name, run):
@@ -101,7 +165,7 @@ def inspect_jobs(target, run, jobs):
                and (target.event not in ("pull_request", "workflow_dispatch")
                     or _step(dependency, REVIEW, started=True))
                and _step(project, "Build and test", started=True))
-    suites = tuple(name for name in ("latency", "duration")
+    suites = tuple(name for name in SUITES
                    if checkout and _step(project, f"{name.title()} suite completed"))
     passed = (not target.draft and started and len(suites) == 2 and prerequisites(run, jobs)
               and _success(run) and _success(project) and _step(project, "Build and test")
@@ -109,7 +173,7 @@ def inspect_jobs(target, run, jobs):
     return Attempt(target, run["id"], run["run_attempt"], ids, suites, started, passed)
 
 
-def verify(api, target, run, *, reserved_id=None):
+def _verified_jobs(api, target, run, reserved_id):
     """Check a selected run against an independently resolved live target and reviewed source."""
     def get(path):
         return api.request([f"repos/{api.repo}/{path}"])
@@ -154,7 +218,83 @@ def verify(api, target, run, *, reserved_id=None):
     if any(latest[k] != run[k] for k in ("id", "run_attempt", "event", "path", "workflow_id", "head_sha",
                                          "head_branch", "display_title", "status", "conclusion")):
         raise ValueError("Validation changed during observation")
-    return inspect_jobs(target, run, jobs)
+    return jobs
+
+
+def verify(api, target, run, *, reserved_id=None):
+    return inspect_jobs(target, run, _verified_jobs(api, target, run, reserved_id))
+
+
+def _outcome(item):
+    if item.get("status") == "completed":
+        return OUTCOMES.get(item.get("conclusion"), "unavailable")
+    if (item.get("status") in ("queued", "waiting", "requested", "pending", "in_progress")
+            and item.get("conclusion") is None):
+        return "pending"
+    return "unavailable"
+
+
+def observe(api, target, run, *, reserved_id=None):
+    """Report gaps within one verified attempt, without relaxing the enforcement path."""
+    jobs = _verified_jobs(api, target, run, reserved_id)
+    names = (HARNESS, DEPENDENCY, PROJECT)
+    found = {n: _job(jobs, n, run) for n in names if any(j["name"] == n for j in jobs)}
+    if len({j["id"] for j in found.values()}) != len(found):
+        raise ValueError("Conflicting job IDs")
+    found = {name: dict(job, steps=job.get("steps") or []) for name, job in found.items()}
+    project = found.get(PROJECT, {"steps": []})
+    marker = f"Validation target {target.binding}"
+    bound = _step(project, "Verify project checkout") and _step(project, marker)
+    stale = any(s["name"].startswith("Validation target ") and s["name"] != marker for s in project["steps"])
+    current = bound and not stale
+    freshness = "stale" if stale else "current" if current else "unavailable"
+    environment = {"pull_request": "candidate-merge", "workflow_dispatch": "pr-head",
+                   "merge_group": "queue", "push": "push"}[target.event]
+    applicable = target.event in ("pull_request", "workflow_dispatch")
+    focused = (current and target.draft and run["path"] == CI and target.event == "pull_request"
+               and run["run_attempt"] == 1 and _step(project, "Build and test")
+               and [_outcome(s) for s in project["steps"] if s["name"] == "Duration suite completed"] == ["skipped"])
+    suites = tuple(s for s in SUITES if current and _step(project, "Build and test")
+                   and _step(project, f"{s.title()} suite completed"))
+    complete = (current and len(found) == len(names) and prerequisites(run, found.values())
+                and suites == SUITES and _step(project, "Confirm current validation target")
+                and _success(project) and _success(run))
+    pending = _outcome(run) == "pending"
+    checks = []
+    for name, step in zip(names, (UNIT, REVIEW, "Build and test")):
+        job = found.get(name)
+        outcome = _outcome(job) if job else "pending" if pending else "unavailable"
+        exempt = name == DEPENDENCY and not applicable
+        started = bool(current and job and not exempt and _step(job, step, started=True))
+        scope = ()
+        if name == PROJECT:
+            scope = suites
+            covered = (suites == (SUITES[:1] if focused else SUITES)
+                       and _step(project, "Confirm current validation target"))
+        else:
+            covered = started and _step(job, step)
+            if name == HARNESS:
+                covered = covered and _step(job, LOCKS)
+            elif target.event == "workflow_dispatch":
+                covered = covered and _step(job, "Resolve workflow-dispatch pull request refs")
+            if covered:
+                scope = ("unit tests", "workflow locks") if name == HARNESS else ("dependency scan",)
+        if outcome == "successful" and not covered:
+            outcome = "skipped" if exempt else "unavailable"
+        remaining = "none" if complete else "await CI" if pending else "Re-run all jobs"
+        if target.draft:
+            remaining = ("duration deferred; " if focused and name == PROJECT else "") + "full CI at readiness"
+            if run["run_attempt"] > 1 and not complete and not pending:
+                remaining = "Re-run all jobs; " + remaining
+        if exempt:
+            remaining = "not applicable"
+        tier = "focused" if focused and name == PROJECT else "full"
+        if name == PROJECT and target.draft and run["run_attempt"] == 1 and not focused and suites != SUITES:
+            tier = "unavailable"
+        checks.append(Check(name, environment, tier, scope, target.head, target.commit if current else None,
+                            target.tree if current else None, target.base, outcome, freshness, remaining,
+                            started, run["id"], run["run_attempt"], job["id"] if job else None))
+    return tuple(checks)
 
 
 def latest_ready(runs, target, reserved_id):
@@ -178,14 +318,17 @@ def latest_ready(runs, target, reserved_id):
     return max(candidates, key=lambda r: (r["created_at"], r["id"]))
 
 
-def require_ready(api, pr, ready_event):
-    """Authorize only the PR named by this queue build, never earlier entries."""
+def _latest(api, target, reserved):
+    return latest_ready(api.pages(f"actions/runs?head_sha={target.head}", "workflow_runs"), target, reserved)
+
+
+def _pr_selection(api, pr, ready_event, *, draft=False):
     from readiness_github import ReadinessStore, ready_handoff
 
     head, base = pr["head"], pr["base"]
     repo, number = positive(base["repo"]["id"]), positive(pr["number"])
     reserved = None
-    if head["repo"]["id"] == repo:
+    if not draft and head["repo"]["id"] == repo:
         store = ReadinessStore(api, repo, number)
         state = store.existing()
         if state:
@@ -201,23 +344,86 @@ def require_ready(api, pr, ready_event):
                 reserved = positive(op.workflow_run_id)
             elif ready_event and any(a.operation == "ready" and a.head == head["sha"] for a in state.attempts):
                 raise ValueError("Missing readiness dispatch")
+    source = positive(head["repo"]["id"])
     target = Target(repo, number, head["ref"], head["sha"], base["sha"], pr["merge_commit_sha"],
-                    "", "pull_request", ready_event, head_repo_id=head["repo"]["id"] if head["repo"]["id"] != repo else None)
-
-    def latest():
-        return latest_ready(api.pages(f"actions/runs?head_sha={target.head}", "workflow_runs"), target, reserved)
-
-    run = latest()
+                    "", "pull_request", ready_event, draft, source if source != repo else None)
+    if not re.fullmatch("[a-f0-9]{40}", target.head):
+        raise ValueError("Missing head revision")
+    run = _latest(api, target, reserved)
     if run["event"] == "workflow_dispatch":
         if head["repo"]["id"] != repo or run["head_repository"]["id"] != repo:
             raise ValueError("Unrelated dispatch")
         target = replace(target, event="workflow_dispatch", commit=target.head)
+    return target, run, reserved
+
+
+def _with_tree(api, target):
     if not re.fullmatch("[a-f0-9]{40}", target.commit):
         raise ValueError("Missing ready revision")
     commit = api.request([f"repos/{api.repo}/git/commits/{target.commit}"])
-    target = replace(target, tree=commit["tree"]["sha"])
+    return replace(target, tree=commit["tree"]["sha"])
+
+
+def require_ready(api, pr, ready_event):
+    """Authorize only the PR named by this queue build, never earlier entries."""
+    target, run, reserved = _pr_selection(api, pr, ready_event)
+    target = _with_tree(api, target)
     proof = verify(api, target, run, reserved_id=reserved)
-    current = latest()
+    current = _latest(api, target, reserved)
     if not proof.passed or (current["id"], current["run_attempt"]) != (proof.run_id, proof.attempt):
         raise ValueError("Fresh full ready validation required")
     return proof
+
+
+def for_pr(api, pr):
+    """Read the current PR attempt, including partial attempts that cannot authorize a queue build."""
+    from ci_recovery import _timestamp
+    from validation import transition_history
+
+    number, draft = positive(pr["number"]), pr["draft"]
+    if type(draft) is not bool:
+        raise ValueError("Unknown draft state")
+    history = transition_history(api, number, draft)
+    target, run, reserved = _pr_selection(api, pr, history[0], draft=draft)
+    if ((history[1] and _timestamp(run["created_at"]) < history[1])
+            or run["display_title"] != f"sdd-ci-merge-{target.commit}"):
+        return tuple(Check(name, "pr-head" if target.event == "workflow_dispatch" else "candidate-merge",
+                           "unavailable", (), target.head, None, None, None, "unavailable", "stale",
+                           "fresh full CI", run_id=positive(run["id"]), attempt=positive(run["run_attempt"]))
+                     for name in (HARNESS, DEPENDENCY, PROJECT))
+    checks = observe(api, _with_tree(api, target), run, reserved_id=reserved)
+    latest = _latest(api, target, reserved)
+    if ((latest["id"], latest["run_attempt"]) != (run["id"], run["run_attempt"])
+            or transition_history(api, number, draft) != history):
+        raise ValueError("Superseded validation")
+    return checks
+
+
+def for_queue(api, pr):
+    """Only report a live group for the entry named in its ref."""
+    from validation import transition
+
+    number, head, base = positive(pr["number"]), pr["head"]["sha"], pr["base"]
+    if pr["draft"] is not False or not re.fullmatch("[a-f0-9]{40}", head):
+        return ()
+    branch = f"gh-readonly-queue/{base['ref']}/pr-{number}-{head}"
+    query = urlencode(dict(event="merge_group", branch=branch))
+
+    def latest():
+        runs = [r for r in api.pages(f"actions/runs?{query}", "workflow_runs")
+                if r["path"] == CI and r["event"] == "merge_group" and r["head_branch"] == branch]
+        return max(runs, key=lambda r: (r["created_at"], positive(r["id"])), default=None)
+
+    run = latest()
+    if not run:
+        return ()
+    sha = run["head_sha"]
+    ready = transition(api, number, False, run["created_at"])
+    target = Target(positive(base["repo"]["id"]), number, branch, sha, base["sha"], sha, "", "merge_group", ready)
+    checks = observe(api, _with_tree(api, target), run)
+    current = latest()
+    ref = api.request([f"repos/{api.repo}/git/ref/heads/{branch}"])
+    if (not current or (current["id"], current["run_attempt"]) != (run["id"], run["run_attempt"])
+            or ref["ref"] != f"refs/heads/{branch}" or ref["object"]["sha"] != sha):
+        raise ValueError("Superseded queue build")
+    return checks
