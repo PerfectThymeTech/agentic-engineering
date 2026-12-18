@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 2
 converge_gap_passes: 0
-review_rounds: 10
+review_rounds: 11
 updated: 2026-12-18
 approval_reply: 7811328855
 approval_request: dd0225f061c03a7afbb1b318e125b8efbaa018c8
@@ -100,3 +100,4 @@ on the human's behalf.
 - 2026-12-18 — review round 8: 0 applied, 0 rejected, 1 escalated (triage round limit reached)
 - 2026-12-18 — review round 9: 0 applied, 0 rejected, 1 escalated (triage round limit reached)
 - 2026-12-18 — review round 10: 0 applied, 0 rejected, 2 escalated (triage round limit reached)
+- 2026-12-18 — review round 11: 0 applied, 0 rejected, 2 escalated (triage round limit reached)
