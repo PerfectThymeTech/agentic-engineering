@@ -659,7 +659,7 @@ off and follow the workflow and lock checks above.
 
 ## Phase 20: Convergence
 
-- [ ] T049 [US2] CRITICAL: First replay verified history loss with an
+- [X] T049 [US2] CRITICAL: First replay verified history loss with an
   intact dispatched reservation and an unreadable evaluation artifact on
   an identifiable successful PR or queue attempt in
   `tooling/tests/test_sweep_replay.py`. In `tooling/ci/triage_sweep.py`

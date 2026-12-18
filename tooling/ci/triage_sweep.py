@@ -1424,14 +1424,15 @@ def review_checks(pr: dict, request: dict) -> list:
     workflow = reviews.api("actions/workflows/sdd-gates.yml")["id"]
     checks = []
     for checked in targets:
+        run = None
         try:
             run = reviews.current_gate(checked, workflow)
             stamp = reviews.check_evaluation(run) if run else None
-        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile):
+        except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile):
             if request["state"] == "pending":
                 raise
-            # Retain the target for live rechecks without hiding a stale sibling.
-            run, stamp = None, None
+            # A selected success can still be invalidated without its evaluation.
+            stamp = None
         checks.append((checked, run, stamp))
     return checks
 
@@ -1764,9 +1765,10 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
             stale = not checks
             unavailable = []
             for checked, run, stamp in checks:
-                if run is None:
+                if stamp is None:
                     unavailable.append("queue" if "queue_sha" in checked else "PR")
-                    continue
+                    if run is None or run["conclusion"] != "success":
+                        continue
                 prior = request["refresh"].get(str(run["id"]), {})
                 if pending:
                     if (reviews.pending_failure(run, stamp, checked, request)

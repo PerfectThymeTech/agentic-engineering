@@ -501,6 +501,7 @@ class CoordinatorTest(unittest.TestCase):
         self.runs = {}
         self.competing = []
         self.stamps = {}
+        self.unreadable = set()
         self.evaluations = {}
         self.dispatches = []
         self.snapshot = {"complete": False, "same_repo": True}
@@ -576,6 +577,11 @@ class CoordinatorTest(unittest.TestCase):
         self.fail(path)
 
     def tick(self, timeline=(), authorized=True, lose_write=False, read_snapshot=None):
+        def evaluation(run):
+            if run["id"] in self.unreadable:
+                raise reviews.InvalidReview("Unusable publication artifact")
+            return self.stamps.get(run["id"], {})
+
         def save(number, comment, request):
             if not lose_write:
                 self.request = deepcopy(request)
@@ -598,7 +604,7 @@ class CoordinatorTest(unittest.TestCase):
                 patch.object(triage_sweep, "fetch_threads", return_value=[]), \
                 patch.object(subprocess, "check_output", return_value=self.checkout), \
                 patch.object(reviews, "active_queue", side_effect=lambda *args: self.queue), \
-                patch.object(reviews, "check_evaluation", side_effect=lambda run: self.stamps.get(run["id"], {})), \
+                patch.object(reviews, "check_evaluation", side_effect=evaluation), \
                 patch.object(triage_sweep, "save_reservation", save), patch.object(triage_sweep, "gh_text", send), \
                 patch.object(triage_sweep, "fetch_timeline", return_value=list(timeline)), \
                 patch.object(triage_sweep, "live_review_snapshot", return_value=self.snapshot, side_effect=read_snapshot), \
@@ -1310,6 +1316,25 @@ class CoordinatorTest(unittest.TestCase):
             self.stamps[run["id"]] = reviews.evaluation(checked, self.request, run["id"], 1, restored)
         self.assertIn("current", self.tick(read_snapshot=lambda *args: restored))
         return restored
+
+    def test_history_loss_refreshes_identifiable_success_despite_unreadable_evaluation(self):
+        for run_id in (70, 71):
+            with self.subTest(run_id=run_id):
+                self.reruns.clear()
+                self.unreadable.clear()
+                self.lose_verified_history()
+                self.unreadable.add(run_id)
+                for _ in range(2):
+                    self.assertIn("restore original authenticated", self.tick())
+                    self.assertCountEqual(self.reruns, ["70", "71"])
+                self.assertFalse(self.calls)
+
+    def test_history_loss_does_not_refresh_an_ambiguous_run(self):
+        self.lose_verified_history()
+        self.competing.append(dict(self.runs["a"*40], id=72))
+        self.assertIn("restore original authenticated", self.tick())
+        self.assertEqual(self.reruns, ["71"])
+        self.assertFalse(self.calls)
 
     def test_history_loss_refreshes_surviving_success_when_other_run_is_missing(self):
         for missing, survivor in (("a"*40, "71"), ("f"*40, "70")):
