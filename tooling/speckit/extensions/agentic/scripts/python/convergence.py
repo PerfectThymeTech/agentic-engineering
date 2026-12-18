@@ -20,6 +20,8 @@ SOURCES = {
     "constitution": r"constitution:\S+",
     "tests": r"test:\S+",
 }
+# A spec may have no buildable success criteria, and an unfilled constitution has no principles.
+OPTIONAL_SOURCES = {"success", "constitution"}
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 OUTCOMES = ("success", "failure", "skipped", "cancelled", "pending", "unavailable")
 CHECK_ID = {"environment", "run", "attempt"}
@@ -68,7 +70,8 @@ def _source_keys(sources):
     _record(sources, SOURCES.keys(), "source")
     keys = set()
     for category, pattern in SOURCES.items():
-        group = _references(sources[category], category, required=True)
+        group = _references(sources[category], category,
+                            required=category not in OPTIONAL_SOURCES)
         if any(not re.fullmatch(pattern, key) for key in group):
             raise ValueError(f"invalid {category} key")
         keys.update(group)

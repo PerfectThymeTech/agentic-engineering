@@ -104,6 +104,28 @@ class ConvergenceInputTest(unittest.TestCase):
                 del request["inventory"][key]
                 convergence.select(request)
 
+    def test_success_and_constitution_sources_may_be_empty(self):
+        for category, key in (("success", "SC-001"), ("constitution", "constitution:III")):
+            with self.subTest(category=category):
+                request = initial_request()
+                request["sources"][category] = []
+                del request["inventory"][key]
+                result = convergence.select(request)
+                self.assertEqual(result["type"], "full")
+                self.assertNotIn(key, result["selected"])
+                self.assertEqual(convergence.route_repairs(request["sources"], [], [], []),
+                                 {"action": "none"})
+        for category in ("requirements", "acceptance", "plan", "tests"):
+            with self.subTest(required=category), self.assertRaises(ValueError):
+                request = initial_request()
+                request["sources"][category] = []
+                convergence.select(request)
+        for value in ("SC-001", ["SC-001", "SC-001"], ["plan:encoding"]):
+            with self.subTest(success=value), self.assertRaises(ValueError):
+                request = initial_request()
+                request["sources"]["success"] = value
+                convergence.select(request)
+
     def test_test_obligations_must_identify_applicable_checks(self):
         request = initial_request()
         request["inventory"]["test:formats"]["checks"] = []

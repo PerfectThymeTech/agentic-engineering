@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 0
+review_rounds: 1
 updated: 2026-12-18
 ---
 
@@ -81,3 +81,4 @@ on the human's behalf.
 - 2026-12-18 — Pass 1 inventory (each group in order; numbers refer to tasks): FR-001–008 → 2+7,3,3,7+8,4,7,7,5+7+8; US1–3 AC1–3 each → 2/3/4,5/5/5,7/3/7; SC-001–004 → 6,3+7,4+7,5; plan helper/history/repairs/verification/sync → 2–5,7,4+7,5–7,8; constitution I–VII → 7,7,1+6+8,8,7,2,4+8. Each includes its source and implementation. T001–008 → baseline/input/selection/routing/assessment/baseline/wrapper/harness tests. No findings or task edits.
 - 2026-12-18 — Pass 1 full local evidence (no remote run or attempt): all 8 checks passed. Harness discovery 1,136/1,136 including 40 convergence tests (30 vs 36 visits; missed regression blocked), ShellCheck, PSScriptAnalyzer 1.24.0 (1 warning), action pins (18 files), actionlint 1.7.12, gh-aw 1.4.8 (5 unchanged locks, 2 warnings), git diff --check and sync parity (helper, both composed and installed commands and SHA-256s). Installed CLI assessed unchanged inputs and approval, no missing evidence. Required CI, queue checks, independent reviews and manual merge remain separate.
 - 2026-12-18 — converged after 1 pass(es); tests green
+- 2026-12-18 — review round 1: 1 applied, 0 rejected, 0 escalated
