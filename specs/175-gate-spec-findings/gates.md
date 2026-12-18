@@ -11,10 +11,10 @@ analyze_passes: 12
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
+implement: in-progress
 converge: in-progress
-converge_passes: 15
-converge_gap_passes: 1
+converge_passes: 16
+converge_gap_passes: 2
 review_rounds: 3
 updated: 2026-12-18
 ---
@@ -235,3 +235,4 @@ on the human's behalf.
 - 2026-12-18 — T047: removing PR run 70 or queue run 71 initially produced no rerun for the stale sibling after history loss. Each surviving success now refreshes once, including before waiting on an active queue attempt; no review dispatch, repeated refresh or partial admission. Recovery names unavailable checks and required actions. All 184 sweep and finding tests passed.
 - 2026-12-18 — T048: six red PR/queue cases recommended a fresh review for deleted or edited mirror 500 or lost dismissal evidence. Both gates now require restoration at the reviewed head. Restoring the mirror exposes R80F1 again; restoring the dismissal verifies the original closure. New partial publications and failed starts retain deliberate retry guidance. All 449 quickstart tests, ShellCheck and action pins passed. Hosted CI 50196391080 attempt 1 passed on T047 (381bfbe).
 - 2026-12-18 — implementation complete
+- 2026-12-18 — Converge pass 16 on 576c63d: 11 requirements, 5 success criteria, 18 scenarios, 5 integration steps, 48 tasks and 7 principles assessed. Three partial gaps reproduced offline. CRITICAL T049: after history loss, an unreadable evaluation for green run 70 or 71 led to rerunning only the other. CRITICAL T050: pending replacement with one missing run refreshed neither success. No dispatch in either replay. HIGH T051: missing dismissal proof flagged incomplete history only before a push; the new head lost restoration guidance. Phase 20 appended under existing approval.

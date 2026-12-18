@@ -656,3 +656,37 @@ off and follow the workflow and lock checks above.
   review. Verify recovery after restoration and unchanged failed-start
   guidance. Run the gate, sweep and finding suites and record results in
   ledger history. (FR-005, FR-010, SC-004, T023, T046; partial)
+
+## Phase 20: Convergence
+
+- [ ] T049 [US2] CRITICAL: First replay verified history loss with an
+  intact dispatched reservation and an unreadable evaluation artifact on
+  an identifiable successful PR or queue attempt in
+  `tooling/tests/test_sweep_replay.py`. In `tooling/ci/triage_sweep.py`
+  distinguish failure to select a unique run from failure to read its
+  evaluation. Refresh each independently identified stale success once
+  per attempt, including the one with unreadable evidence. Recheck live
+  targets and attempts, never rerun an ambiguous run or use an unreadable
+  evaluation for admission, and preserve restoration guidance. Run the
+  sweep and finding suites and log results in ledger history.
+  (FR-006, US2/AC2–3, T044, T047; partial)
+- [ ] T050 [US2] CRITICAL: First replay a pending replacement with an
+  unchanged reserved PR and queue target set but one missing required
+  run in `tooling/tests/test_sweep_replay.py`. In `tooling/ci/triage_sweep.py`
+  invalidate the surviving stale success in either direction despite
+  the unavailable sibling. Preserve bounded retries, explicit recovery,
+  live rechecks and the entire reservation across sweeps. Never dispatch
+  until every target has a verified current failure for this reservation;
+  changed targets or competing results must still stop admission. Run
+  the sweep and finding suites and log results in ledger history.
+  (FR-006–007, US2/AC2–3, T016, T047; partial)
+- [ ] T051 [US3] First replay a lost retained dismissal after a push
+  through both PR and queue summaries in `tooling/tests/test_spec_findings.py`.
+  In `tooling/ci/spec_findings.py` and `tooling/ci/triage_sweep.py`, recheck
+  prior closures for recovery diagnostics before reporting a stale
+  reservation. Require restoration of missing authenticated evidence at
+  the new PR head, not a fresh review. Restored evidence must preserve
+  history without granting the old review or fix credit on a new head.
+  Keep failed-start guidance distinct. Run the gate, sweep and finding
+  suites and log results in ledger history.
+  (FR-005, FR-007, FR-010, US3/AC3, T033, T048; partial)
