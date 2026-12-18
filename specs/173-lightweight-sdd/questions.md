@@ -1,33 +1,34 @@
 ---
 feature: 173-lightweight-sdd
 gate: analyze
-round: 5
-status: answered
-revision: 74927ccf3943655319dc5697f0a5578d5b88905f
+round: 6
+status: open
+revision: 5e796b44ce86a985fb3c509a699a57b3141cedc1
 ---
 
-# Implementation approval · round 5
+# Implementation approval · round 6
 
-The [revised design](https://github.com/PerfectThymeTech/agentic-engineering/tree/74927ccf3943655319dc5697f0a5578d5b88905f/specs/173-lightweight-sdd)
-implements the two safeguards from [Q8](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7841258715)
-in the plan and tasks. T014 retains the strongest outstanding reset across
-successive edits. T015 checks readiness before the first convergence pass
-and requires fresh snapshot-bound proof for final completion and merge on
-every track. This changes when proof is due in the [contract](contracts/evidence.md#completion-proof);
-the earlier approval applied to `84627f7` only.
+The [current design](https://github.com/PerfectThymeTech/agentic-engineering/tree/5e796b44ce86a985fb3c509a699a57b3141cedc1/specs/173-lightweight-sdd)
+is unchanged from [Q9](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7842350203)
+apart from the completed T012–T014 checkboxes. The new chronological
+check found that `84627f7` changed the spec after clarification closed.
+The earlier reset at `1d400c6` cannot cover that edit. The [full reset](https://github.com/PerfectThymeTech/agentic-engineering/commit/92f0dd83c3439cdb1f5ea16aae0a91a19a5bdc23)
+and subsequent checks restore the required order. The earlier approval
+cannot substitute for a decision after that reset.
 
 ### Analysis scan
 
 ```json
-{"revision":"74927ccf3943655319dc5697f0a5578d5b88905f","pass":5,"finding_ids":[]}
+{"revision":"5e796b44ce86a985fb3c509a699a57b3141cedc1","pass":6,"finding_ids":[]}
 ```
 
-## Q9: Implementation approval
+## Q10: Implementation approval
 
 **Question:** Do you approve the spec, plan, and tasks for implementation?
 
-Why it matters: Approval authorizes local implementation of the eight
-remaining tasks. It does not authorize resolving review threads without
+Why it matters: Approval authorizes local implementation of the five
+remaining tasks, T016–T019 then T015, under the phase limits. It does
+not authorize resolving review threads without
 verification, changing permissions, rollout or merge. All 16 checklist
 items are complete.
 
@@ -36,6 +37,6 @@ items are complete.
 | A | Approve the revised design for local implementation. |
 | B | Request changes (describe them) |
 
-**Answer:** [@marvinbuss selected Q9: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7842350203)
-for local implementation of the revision above, as published at
-`31f63a451e1611ec2602375c1327492ed9c3e217`.
+Reply separately on [PR #237](https://github.com/PerfectThymeTech/agentic-engineering/pull/237)
+with `Q10: A` to approve the remaining local work without dispatching a
+cloud writer, or describe the changes needed.

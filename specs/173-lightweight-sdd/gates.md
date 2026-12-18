@@ -1,13 +1,13 @@
 ---
 feature: 173-lightweight-sdd
 issue: 173
-awaiting: agent
-clarify: pending
+awaiting: human
+clarify: passed
 clarify_rounds: 1
-plan: pending
-tasks: pending
-analyze: pending
-analyze_passes: 5
+plan: done
+tasks: done
+analyze: passed
+analyze_passes: 6
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -150,3 +150,6 @@ on the human's behalf.
 - 2026-12-18 — T014 scope: rechecked #173, 567bcd9, Q9 design 74927cc, full PR diff and current files. T013 CI passed. T012 follow-up preserves existing per-member exemptions after attribution; tested both label cases and pinned actionlint. T014 covers approved constraints, successive resets and working design including stale earlier reset rows within FR-005; no new obligations or permission changes.
 - 2026-12-18 — T014: six failing regression cases before correction. Source and generated commands retain the strongest outstanding reset and require a qualifying row with or after the relevant edit. Match CI normalization of trailing whitespace, preserve internal content and compare list-wide constraints. Verified maintainer direction https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7844435338 including per-member exemptions (58df872, hosted CI passed). Linux harness 1191 tests, 135 skipped, no failures. All staged Spec Kit 1.4.7 skill digests and source copies matched.
 - 2026-12-18 — Phase 8 complete; stop before Phase 9. The new replay exposed an older unsatisfied clarification reset on this PR: 84627f7 amended spec.md after 1d400c6 and after clarification closed on the earlier text. The later tasks-onward reset at df13072 cannot clear it. Retain all prior facts, checks and task ticks, invalidate Q9 authorization and reopen clarification through convergence. No implementation beyond T014; fresh analysis and separate approval required before T016. Q9 evidence: https://github.com/PerfectThymeTech/agentic-engineering/blob/65b546add811c125b9372f042ff2876570a1ddbb/specs/173-lightweight-sdd/questions.md
+- 2026-12-18 — Rechecked all clarification categories after the full reset at 92f0dd8. Verified #173, P173a Q1–Q3, P173b Q4–Q5, P173c Q7, the Q8 safeguards and 7844435338 against the original maintainer replies, the full diff and the unchanged design. No new clarification candidates or deferred questions, 16/16 checklist items passed. Main 332def3 adds checkpoint tests only; installed phase-limit replay passed. No prior implementation approval reused.
+- 2026-12-18 — Plan and tasks revalidated after reset: all standard artifacts present, compatibility, data integrity and transition retained. Only T012–T014 ticks differ from 74927cc; T016–T019 precede T015 as planned. Analysis pass 6 starts at 5e796b44ce86a985fb3c509a699a57b3141cedc1. Q9 did not clear the missing historical reset.
+- 2026-12-18 — Pass 6 at 5e796b44ce86a985fb3c509a699a57b3141cedc1: fresh post-reset design scan found 0 unresolved findings and 0 accepted risks. All 8 FRs and 4 SCs map to 19 tasks. No changed task wording, unresolved design questions, missing companions or constitution conflicts. Verified T012–T014 and installed parity, hosted CI 50329242385 passed; remaining review work T016–T019 then T015 and full convergence. Await separate Q10 approval for local implementation. Do not dispatch a competing writer.
