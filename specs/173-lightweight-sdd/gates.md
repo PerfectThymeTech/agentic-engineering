@@ -2,17 +2,17 @@
 feature: 173-lightweight-sdd
 issue: 173
 awaiting: agent
-clarify: passed
+clarify: pending
 clarify_rounds: 1
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 2
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 2
 converge_gap_passes: 1
 review_rounds: 6
@@ -118,3 +118,4 @@ on the human's behalf.
 - 2026-12-18 — review round 4: 0 applied, 0 rejected, 2 escalated (triage round limit reached)
 - 2026-12-18 — review round 5: 0 applied, 0 rejected, 1 escalated (triage round limit reached)
 - 2026-12-18 — review round 6: 0 applied, 0 rejected, 1 escalated (triage round limit reached)
+- 2026-12-18 — Resume at ddfdc015: compared issue #173 and linked rules at 567bcd9, Q6 design 6381eec (grant 9e7e63e) and all 69 PR paths against beb46bd plus the clean worktree. Review fixes and focused convergence changed the tested snapshot; pass 2 is stale. Maintainer decisions 7838024962, 7838082594 and 7838127164 refine queue attribution, historical obligations and list-wide constraint resets. Reopen clarification and every later gate, clear Q6 approval and preserve the standard floor, status contract, data integrity and changed-intent evidence. No implementation or final reassessment yet. Prior analysis and approval: https://github.com/PerfectThymeTech/agentic-engineering/blob/9e7e63e0602092ec517937083bc37afc54365681/specs/173-lightweight-sdd/questions.md

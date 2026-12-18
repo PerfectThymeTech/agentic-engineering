@@ -2,11 +2,14 @@
 feature: 173-lightweight-sdd
 gate: analyze
 round: 2
-status: answered
+status: superseded
 revision: 6381eec876348214c4ad04c5e148e02f756387bb
 ---
 
 # Analysis pass 2
+
+Superseded by the [review decisions](spec.md#clarifications). The Q6
+answer below applied only to the earlier design.
 
 The [revised design](https://github.com/PerfectThymeTech/agentic-engineering/tree/6381eec876348214c4ad04c5e148e02f756387bb/specs/173-lightweight-sdd)
 resolves both [pass 1 findings](https://github.com/PerfectThymeTech/agentic-engineering/blob/6381eec876348214c4ad04c5e148e02f756387bb/specs/173-lightweight-sdd/questions.md).

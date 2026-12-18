@@ -24,6 +24,29 @@ on spec `3ce9143`.
 - Q2 (FR-003–005): What triggers high risk? → A: Changes to access, security or privacy boundaries, breaking contracts, destructive data changes or changes that cannot be safely reversed.
 - Q3 (FR-006): What appears at a glance? → A: Track, short reason and missing items or “none due” in the summary; supporting links in gate details.
 
+Maintainer decisions on review (not implementation approval):
+
+- [E4975753427 and E4975753574](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7838024962): Bind proof to each PR head and check the combined queue separately. Retain all plausible obligations after a reset without verified historical scope.
+- [E4975914914 and E4975923745](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7838082594): Apply the same rule to the installed validator. Reassess and reconverge on the final changes, not before the fixes.
+- [E4976189335](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7838127164): Removing an approved task-list constraint reopens tasks and downstream gates, even if individual tasks are unchanged.
+
+```sdd-scope
+{"repair":false,"expected":"Scale evidence with risk without bypassing gates","source":null,"impact":{
+  "internalOnly":{"value":"no","fact":"Maintainer workflow"},
+  "intentChanged":{"value":"yes","fact":"Replace blanket artifact requests and specify evidence retention at review and in queues"},
+  "interaction":{"value":"no","fact":"Existing status summary and gate details per Q3"},
+  "interface":{"value":"yes","fact":"Add evidence to status and pass verified queue context to validation"},
+  "data":{"value":"yes","fact":"Structured scope, approval history and ledger observations"},
+  "access":{"value":"no","fact":"No permission changes"},
+  "security":{"value":"no","fact":"Keep existing trusted queue inputs and read-only validation boundary"},
+  "privacy":{"value":"no","fact":"No new personal data"},
+  "breaking":{"value":"no","fact":"Additive status fields and unchanged ordinary PR invocation"},
+  "destructive":{"value":"no","fact":"Preserve prior documents and approval records"},
+  "irreversible":{"value":"no","fact":"Revertible rules and commands"}}}
+```
+
+Acceptance scenarios: Stories 1–3 cover proof, omissions, combined queue validation, resets and fresh completion evidence.
+
 ## User Scenarios & Testing
 
 ### User Story 1 - Restore one documented behavior (Priority: P1)
@@ -88,6 +111,20 @@ restart and once just before completion without restarting.
    and the earlier approval cannot authorize the rewrite.
 2. **Given** approved full work, **when** the remaining diff shrinks,
    **then** its obligations and decision history remain intact.
+3. **Given** an approval reset before its scope was recorded, **when**
+   someone requests reapproval, **then** every plausible obligation remains
+   due until the historical facts are verified, in both source and installed
+   checks. A new approval alone cannot erase the earlier obligations.
+4. **Given** unchanged task IDs and wording, **when** a list-wide condition
+   disappears, **then** approval alone cannot restore eligibility. Reopen
+   tasks, analysis, approval, implementation and convergence.
+5. **Given** verified proof for one PR, **when** an unrelated code change
+   precedes it in the queue, **then** its proof remains valid but the
+   combined result must pass independently. An overlapping edit cannot
+   rely on unchanged proof; missing or ambiguous attribution blocks passage.
+6. **Given** fixes after convergence, **when** completion is checked,
+   **then** the earlier result cannot clear the gate. Reassess the final
+   changes and complete a fresh full comparison after all fixes.
 
 ### Edge Cases
 
@@ -130,7 +167,10 @@ restart and once just before completion without restarting.
   or requirements; reopen tasks, analysis and approval for a changed plan.
   Invalidate affected implementation and convergence results. Never continue
   material changes under stale approval or retroactively reduce approved
-  obligations, including work without a recorded track.
+  obligations, including work without a recorded track. A reset without
+  verified historical scope retains all plausible obligations, including
+  repair, interface and high-risk evidence. Loss of an approved task-list
+  constraint reopens tasks onward. Review fixes invalidate stale completion.
 - **FR-006**: Generation, validation, reviewer guidance, documentation and
   status must agree on what is required, legitimately omitted and missing
   at each stage. In the existing status summary, show the track, short
@@ -144,7 +184,9 @@ restart and once just before completion without restarting.
 - **FR-008**: Obtain required constitutional review before changing
   obligations. No track bypasses clarification, analysis, explicit approval,
   test-first acceptance, convergence, required CI, independent reviews,
-  queue checks or human merge.
+  queue checks or human merge. Attribute proof to the actual PR head.
+  Verify the queue base and membership, check for overlapping changes and
+  independently validate the combined result. Never pass uncertain attribution.
 
 ### Key Entities
 
