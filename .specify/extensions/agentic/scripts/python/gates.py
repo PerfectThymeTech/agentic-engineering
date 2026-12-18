@@ -577,6 +577,7 @@ def _approvals(feature: Path, data: dict) -> list[dict]:
     if history and _local_git(root, "rev-parse", "--is-shallow-repository").strip() != "false":
         raise ValueError("shallow approval history")
     grants = []
+    records = {}
     active = None
     for commit in history.splitlines():
         text = _pinned_document(root, commit, f"{name}/{LEDGER}")
@@ -584,17 +585,20 @@ def _approvals(feature: Path, data: dict) -> list[dict]:
             fields, body = _parse_ledger(text, feature / LEDGER)
         except SystemExit as exc:
             raise ValueError("invalid historical ledger") from exc
+        # A missing historical scope can be verified during a reset. Retain
+        # the first recording revision even if a later ledger drops the line.
+        for entry in _entries(body, "reassessment"):
+            records.setdefault(entry, commit)
         if fields.get("approval") != "approved":
             if grants:
                 grants[-1]["resets"].append(fields)
             active = None
             continue
         if not active:
-            active = {"revision": commit, "by": fields.get("approved_by"), "records": set(), "resets": []}
+            active = {"revision": commit, "by": fields.get("approved_by"), "records": records, "resets": []}
             grants.append(active)
         if not active["by"] or active["by"] != fields.get("approved_by"):
             raise ValueError("unverified approver")
-        active["records"].update(_entries(body, "reassessment"))
     if approved and (not active or data.get("approved_by") != active["by"]):
         raise ValueError("missing grant")
     return grants
@@ -657,12 +661,17 @@ def _prior_scopes(feature: Path, grant: dict, body: str, active: bool) -> tuple[
                           "--", f"specs/{feature.name}/spec.md")):
         raise ValueError("missing approved scope")
     scopes = []
-    for entry in grant["records"]:
+    verified = False
+    for entry, commit in grant["records"].items():
         record = json.loads(entry, object_pairs_hook=_unique_fields)
         if isinstance(record, dict) and record.get("approval") == revision:
+            # A pre-task comparison can share a commit with a later, changed
+            # snapshot. Retain every impact, but require a verified comparison.
+            if not verified and _substantive(record.get("changes")):
+                verified = record.get("snapshot") == _snapshot(feature, commit)
             scopes.append(_validate_scope(record.get("scope")))
     if not active:
-        return scopes, {}
+        return (scopes if verified else []), {}
     entries = _entries(body, "reassessment")
     record = json.loads(entries[-1], object_pairs_hook=_unique_fields) if entries else {}
     if (not isinstance(record, dict) or record.get("approval") != revision
@@ -680,6 +689,7 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
     impacts = set()
     full = repair = False
     prior = {}
+    unresolved = []
     previous, resets = None, []
     reset = ""
     for grant in grants:
@@ -704,6 +714,10 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
         else:
             full = True
             scopes, prior = _prior_scopes(feature, grant, body, not resets and data.get("approval") == "approved")
+            if not scopes:
+                impacts.update(IMPACTS[1:])
+                repair = True
+                unresolved.append(revision)
             if prior and any(old != prior["scope"] for old in scopes):
                 reset = ("clarify=pending plan=pending tasks=pending analyze=pending "
                          "approval=pending approved_by= implement=pending converge=pending")
@@ -719,6 +733,8 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
     scope = prior["scope"] if prior else _scope_record(feature)
     decision = _classify(feature, scope, prior=full,
                          approved_impacts=impacts, approved_repair=repair)
+    for revision in unresolved:
+        decision["problems"].append(f"Unverified historical scope for {revision}")
     if reset:
         decision["reopen"] = reset
         decision["problems"].append("Stale approval history; reopen " + reset)

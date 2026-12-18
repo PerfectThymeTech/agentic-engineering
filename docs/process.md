@@ -308,6 +308,11 @@ missing member blocks the check: refresh the branch and its evidence on
 the updated base rather than treating a queue squash as the approved head.
 An approval predating scope records needs a verified ledger reassessment,
 not edits to an unchanged design. It keeps at least standard evidence.
+If it was reset before reassessment, retain every plausible obligation
+(including repair, interface and high-risk evidence) until its original
+scope is verified. Compare that grant's design and the actual changes and
+commit a `reassessment` for its approval SHA with the checked snapshot.
+Reapproval alone cannot supply the missing facts or erase earlier impacts.
 Missing history or a deleted scope record is not permission to downgrade.
 
 Changed or unverifiable scope reopens clarification and all later gates.

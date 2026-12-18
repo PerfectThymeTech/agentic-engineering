@@ -60,7 +60,7 @@ class FeatureHistory(unittest.TestCase):
         self.git("commit", "-qm", message)
         return self.git("rev-parse", "HEAD")
 
-    def check_group(self, head, *, draft=False):
+    def check_group(self, head, *, draft=False, missing=None):
         base = self.source["revision"]
         self.git("checkout", "-q", "--detach", base)
         (self.root / "unrelated.py").write_text("print('another change')\n")
@@ -79,7 +79,9 @@ class FeatureHistory(unittest.TestCase):
             self.assertNotIn("unrelated.py", paths)
             result = sdd_gates.evaluate(paths, draft=draft, exempt=False, closes={2},
                                          approval_history=head, queue_head=group)
-            self.assertTrue(result["ok"], result["messages"])
+            self.assertEqual(result["ok"], missing is None, result["messages"])
+            if missing:
+                self.assertIn(missing, " ".join(result["messages"]))
             (self.root / "unrelated.py").write_text("print('unattributed')\n")
             self.git("add", "unrelated.py")
             with self.assertRaises(ValueError):
@@ -928,6 +930,39 @@ class StageTest(ScopeHistory):
             self.check(missing="scope")
         with patch.dict(os.environ, APPROVAL_HISTORY="f" * 40):
             self.check(missing="approval history")
+
+    def test_reset_before_first_reassessment_keeps_every_plausible_obligation(self):
+        installed = self.root / ".specify/extensions/agentic/scripts/python/gates.py"
+        installed.parent.mkdir(parents=True)
+        installed.write_text("# Before scope enforcement\n")
+        self.git("add", ".specify")
+        self.spec.write_text("Count one ID once.\n")
+        (self.feature / "plan.md").write_text("Use Python to count each distinct ID.\n")
+        (self.feature / "tasks.md").write_text("- [ ] T001 Count once.\n")
+        self.gates("set", *PASSED[:-3])
+        grant = self.commit("Approve before scope enforcement")
+        self.gates("set", "clarify=pending", "plan=pending", "tasks=pending", "analyze=pending",
+                   "approval=pending", "approved_by=")
+        self.classify(self.scope(repair=False))
+        self.commit("Reset without scope facts")
+        floor = self.evidence()
+        self.assertEqual(floor["track"], "high-risk")
+        for item in ("contract", "compatibility", "rollout", "recovery", "failed reproduction",
+                     "passing regression", "visual decision", "transition"):
+            self.assertIn(item, floor["required"])
+        self.assertIn("Unverified historical scope", " ".join(floor["problems"]))
+        self.gates("set", "clarify=passed")
+        head = self.commit("Attempt advancement before historical verification")
+        self.check_group(head, draft=True, missing="Unverified historical scope")
+        self.gates("set", "clarify=pending")
+        record = {"approval": grant, "changes": "Verified original count design against the current change",
+                  "scope": self.scope("interface", repair=False)}
+        self.gates("log", "reassessment " + json.dumps(record))
+        self.commit("Record verified historical scope before fresh approval")
+        decision = self.evidence()
+        self.assertEqual(decision["track"], "standard")
+        self.assertIn("contract", decision["required"])
+        self.assertNotIn("recovery", decision["required"])
 
     def test_prior_approval_needs_verifiable_unchanged_design_and_reassessment(self):
         scope = self.scope("internalOnly", repair=False)

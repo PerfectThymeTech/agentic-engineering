@@ -159,6 +159,38 @@ class ApprovalDriftTest(unittest.TestCase):
         self.assertEqual(sdd_gates.approval_drift(FEATURE), [], "a squash commit has no approval history")
         self.assertIn("`plan.md` changed", "\n".join(sdd_gates.approval_drift(FEATURE, head)))
 
+    def test_recordless_grant_cannot_be_downgraded_by_reset_and_reapproval(self):
+        from tooling.tests.test_gates import PASSED, standard_design
+
+        directory = Path("specs/008-count")
+        directory.mkdir()
+        target = Path(sdd_gates.GATES)
+        target.parent.mkdir(parents=True)
+        target.write_text("# Previous version without scope enforcement\n")
+        for name in ("spec", "plan", "tasks"):
+            (directory / f"{name}.md").write_text("- [ ] T001 Count once.\n")
+
+        def gate(*args):
+            subprocess.run([sys.executable, str(GATES), *args, "--feature-dir", str(directory)],
+                           capture_output=True, check=True)
+
+        gate("init")
+        gate("set", *PASSED[:-3])
+        self.commit("Approve an unclassified feature")
+        gate("set", "clarify=pending", "plan=pending", "tasks=pending", "analyze=pending",
+             "approval=pending", "approved_by=")
+        self.commit("Clear every gate without verifying historical scope")
+        target.write_bytes(GATES.read_bytes())
+        standard_design(directory)
+        gate("set", *PASSED[:-3])
+        self.commit("Attempt reapproval with standard evidence only")
+        for queued in (False, True):
+            history = self.squash_for_queue() if queued else "HEAD"
+            result = sdd_gates.evaluate([f"{directory.as_posix()}/spec.md"], draft=True,
+                                         exempt=False, approval_history=history)
+            self.assertFalse(result["ok"], result["messages"])
+            self.assertIn("requirement link", " ".join(result["messages"]))
+
     def test_approved_ledger_without_history_blocks_advancement(self):
         self.git("checkout", "-q", "--orphan", "fresh")
         self.assertIn("approval history", sdd_gates.approval_drift(FEATURE)[0])
