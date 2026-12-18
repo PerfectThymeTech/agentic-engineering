@@ -53,3 +53,4 @@ on the human's behalf.
 - 2026-12-18 — implement session: T001-T002 (Phase 3: Reopen and preserve the first brief)
 - 2026-12-18 — T001: reproduced absent destination command and signed-link storage. Five destination cases and eight existing onboarding tests pass, as does skill lint. Synthetic mappings only, no remote rights assumed.
 - 2026-12-18 — T002: missing provisional command reproduced. 15 focused tests passed including synthetic one-sentence C001 commit with no fixture design, manifest last, C002 reopening under another mapping, and rejection of missing review, stale summary and missing design views. Skill lint, schema self-check and both intermediate package layouts passed. No live service or installation.
+- 2026-12-18 — paused after T002: Phase 3 done; resume T003 against feature/cowork-architecture-workbench, not main. No PR requested.
