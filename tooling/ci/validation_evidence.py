@@ -1,6 +1,6 @@
 """Read-only, attempt-specific proof for the template's CI checks."""
 
-from dataclasses import astuple, dataclass
+from dataclasses import astuple, dataclass, replace
 import hashlib
 import json
 import re
@@ -34,6 +34,7 @@ class Target:
     event: str
     ready_event: int | None
     draft: bool = False
+    head_repo_id: int | None = None
 
     @property
     def binding(self):
@@ -126,7 +127,11 @@ def verify(api, target, run, *, reserved_id=None):
     if reserved_id is not None and (positive(reserved_id) != run_id or target.event != "workflow_dispatch"):
         raise ValueError("Wrong dispatch receipt")
     if target.event == "pull_request":
-        if [positive(p["number"]) for p in run["pull_requests"]] != [positive(target.number)]:
+        links = [positive(p["number"]) for p in run["pull_requests"]]
+        fork = target.head_repo_id is not None and target.head_repo_id != target.repo_id
+        if fork and positive(run["head_repository"]["id"]) != positive(target.head_repo_id):
+            raise ValueError("Wrong fork")
+        if (links or not fork) and links != [positive(target.number)]:
             raise ValueError("Ambiguous PR association")
     elif target.event not in ("workflow_dispatch", "merge_group", "push") or target.head != target.commit:
         raise ValueError("Unknown validation event or checkout")
@@ -150,3 +155,69 @@ def verify(api, target, run, *, reserved_id=None):
                                          "head_branch", "display_title", "status", "conclusion")):
         raise ValueError("Validation changed during observation")
     return inspect_jobs(target, run, jobs)
+
+
+def latest_ready(runs, target, reserved_id):
+    """Do not fall back to an earlier green run if a newer attempt is missing work."""
+    candidates = []
+    for run in runs:
+        if (run["path"] not in (CI, READY) or run["head_sha"] != target.head
+                or run["head_branch"] != target.branch):
+            continue
+        if reserved_id is not None:
+            if run["id"] == positive(reserved_id):
+                candidates.append(run)
+        elif run["event"] == "pull_request":
+            links = [positive(p["number"]) for p in run["pull_requests"]]
+            if not links or target.number in links:
+                candidates.append(run)
+        elif run["event"] == "workflow_dispatch" and run["path"] == CI:
+            candidates.append(run)
+    if not candidates or len({positive(r["id"]) for r in candidates}) != len(candidates):
+        raise ValueError("Missing or ambiguous ready validation")
+    return max(candidates, key=lambda r: (r["created_at"], r["id"]))
+
+
+def require_ready(api, pr, ready_event):
+    """Authorize only the PR named by this queue build, never earlier entries."""
+    from readiness_github import ReadinessStore, ready_handoff
+
+    head, base = pr["head"], pr["base"]
+    repo, number = positive(base["repo"]["id"]), positive(pr["number"])
+    reserved = None
+    if head["repo"]["id"] == repo:
+        store = ReadinessStore(api, repo, number)
+        state = store.existing()
+        if state:
+            state.require_undisputed(head["sha"])
+            dispatches = [a for a in state.attempts if a.operation == "dispatch"
+                          and a.head == head["sha"] and a.ready_event == ready_event]
+            if dispatches:
+                op, = dispatches
+                handoff = ready_handoff(store)
+                if (op.result != "confirmed" or handoff.event.id != ready_event or handoff.head != head["sha"]
+                        or handoff.base != base["sha"] or op.round_id != handoff.round_id):
+                    raise ValueError("Unconfirmed readiness reservation")
+                reserved = positive(op.workflow_run_id)
+            elif ready_event and any(a.operation == "ready" and a.head == head["sha"] for a in state.attempts):
+                raise ValueError("Missing readiness dispatch")
+    target = Target(repo, number, head["ref"], head["sha"], base["sha"], pr["merge_commit_sha"],
+                    "", "pull_request", ready_event, head_repo_id=head["repo"]["id"] if head["repo"]["id"] != repo else None)
+
+    def latest():
+        return latest_ready(api.pages(f"actions/runs?head_sha={target.head}", "workflow_runs"), target, reserved)
+
+    run = latest()
+    if run["event"] == "workflow_dispatch":
+        if head["repo"]["id"] != repo or run["head_repository"]["id"] != repo:
+            raise ValueError("Unrelated dispatch")
+        target = replace(target, event="workflow_dispatch", commit=target.head)
+    if not re.fullmatch("[a-f0-9]{40}", target.commit):
+        raise ValueError("Missing ready revision")
+    commit = api.request([f"repos/{api.repo}/git/commits/{target.commit}"])
+    target = replace(target, tree=commit["tree"]["sha"])
+    proof = verify(api, target, run, reserved_id=reserved)
+    current = latest()
+    if not proof.passed or (current["id"], current["run_attempt"]) != (proof.run_id, proof.attempt):
+        raise ValueError("Fresh full ready validation required")
+    return proof

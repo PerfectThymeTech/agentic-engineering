@@ -88,7 +88,7 @@ def _matches_checkout(run: dict) -> bool:
     if run["event_name"] == "pull_request":
         pr = run["event"]["pull_request"]
         parents = _git("show", "-s", "--format=%P", "HEAD").decode().split()
-        return parents == [pr["base"]["sha"], pr["head"]["sha"]] and pr["merge_commit_sha"] == run["sha"]
+        return parents == [pr["base"]["sha"], pr["head"]["sha"]]
     return True
 
 
@@ -219,12 +219,31 @@ def current_target(api, run, created):
     if kind == "push" and run["ref"] == f"refs/heads/{default}":
         return RemoteTarget(repo, 0, default, sha, sha, sha, tree, kind, None)
     if kind == "merge_group":
+        from validation_evidence import require_ready
+
         group = event["merge_group"]
-        if run["ref"] != group["head_ref"] or sha != group["head_sha"]:
+        ref = run["ref"]
+        match = re.fullmatch(rf"refs/heads/gh-readonly-queue/{re.escape(default)}/pr-([1-9]\d*)-([a-f0-9]{{40}})", ref)
+        if (not match or ref != group["head_ref"] or sha != group["head_sha"]
+                or group["base_ref"] != f"refs/heads/{default}" or event["action"] != "checks_requested"):
             raise ValueError("Wrong merge group")
-        return RemoteTarget(repo, 0, run["ref"], sha, group["base_sha"], sha, tree, kind, None)
+        number = int(match[1])
+        pr = api.request([f"repos/{api.repo}/pulls/{number}"])
+        if (pr["state"] != "open" or pr["draft"] is not False or pr["number"] != number
+                or pr["base"]["repo"]["id"] != repo or pr["base"]["ref"] != default
+                or pr["base"]["sha"] != group["base_sha"] or pr["head"]["sha"] != match[2]):
+            raise ValueError("Stale merge queue entry")
+        ready = transition(api, number, False, created)
+        require_ready(api, pr, ready)
+        if api.request([f"repos/{api.repo}/git/ref/{ref.removeprefix('refs/')}"])["object"]["sha"] != sha:
+            raise ValueError("Superseded merge group")
+        _git("merge-base", "--is-ancestor", group["base_sha"], sha)
+        return RemoteTarget(repo, number, ref.removeprefix("refs/heads/"), sha, group["base_sha"],
+                            sha, tree, kind, ready)
     if kind == "pull_request":
         number = _id(event["number"])
+        # A synchronize payload can precede creation of the new test merge.
+        # Require GITHUB_SHA, ordered parents and the live merge to agree.
         expected = dict(event["pull_request"], merge_commit_sha=sha)
         if run["ref"] != f"refs/pull/{number}/merge":
             raise ValueError("Wrong PR ref")
@@ -238,18 +257,21 @@ def current_target(api, run, created):
             raise ValueError("Unverified dispatch")
     else:
         raise ValueError("Unsupported validation event")
+    print("Checking live PR head, base and merge", file=sys.stderr)
     live = api.request([f"repos/{api.repo}/pulls/{number}"])
     if (live["state"] != "open" or type(live["draft"]) is not bool
             or expected["draft"] is not live["draft"] or _pr_identity(live) != _pr_identity(expected)
             or live["number"] != number or live["base"]["repo"]["id"] != repo
             or any(live[k]["ref"] != expected[k]["ref"] for k in ("head", "base"))):
         raise ValueError("PR changed during validation")
+    print("Checking readiness history", file=sys.stderr)
     ready = transition(api, number, live["draft"], created)
     if kind == "pull_request" and event["action"] == "ready_for_review":
         if not ready or ready_route(api, expected, default, os.getenv("AGENTIC_WORKFLOWS") == "on") != "native":
             raise ValueError("Native validation does not own this transition")
+    source = live["head"]["repo"]["id"]
     return RemoteTarget(repo, number, live["head"]["ref"], live["head"]["sha"], live["base"]["sha"],
-                        sha, tree, kind, ready, live["draft"])
+                        sha, tree, kind, ready, live["draft"], source if source != repo else None)
 
 
 def require_attempt(api, run, head):
@@ -273,7 +295,7 @@ def _controls(policy, sha, directory):
             Path(directory, Path(path).name).write_bytes(_git("show", f"{policy}:{path}"))
     if "tooling/ci/validation.py" not in paths:
         for name, digest in {
-            "validation_evidence.py": "60f1f04be56da87c3e8be426db80e6ea95f3bbfa6ee12b9123a16e32704b54b2",
+            "validation_evidence.py": "37983491cf4e850d779f2bf33e7769adce3b19f65fc6c1a787cf2cd9aeb6fa6c",
             "readiness_github.py": "8a59e6821d24452a2ae7efa3b8b5a870082b6672b3c04fb2fb65c48793985b82",
         }.items():
             data = _git("show", f"{sha}:tooling/ci/{name}")
@@ -287,7 +309,7 @@ def workflow(command):
     env = os.environ
     event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
     sha, kind = env["GITHUB_SHA"], env["GITHUB_EVENT_NAME"]
-    if kind == "pull_request" and not event["pull_request"].get("merge_commit_sha"):
+    if kind == "pull_request":
         event["pull_request"]["merge_commit_sha"] = sha
     run = dict(event=event, event_name=kind, sha=sha, ref=env["GITHUB_REF"],
                repository_id=int(env["GITHUB_REPOSITORY_ID"]), run_id=int(env["GITHUB_RUN_ID"]),
@@ -306,16 +328,19 @@ def workflow(command):
             owner = ready.ready_route(api, event["pull_request"], default, env.get("AGENTIC_WORKFLOWS") == "on")
             print(f"owner={owner}")
             return
+        print("Checking current Actions run and attempt", file=sys.stderr)
         current = api.request([f"repos/{api.repo}/actions/runs/{run['run_id']}"])
         if (current["run_attempt"] != run["run_attempt"] or current["event"] != kind
                 or current["id"] != run["run_id"] or current["display_title"] != f"sdd-ci-merge-{sha}"):
             raise ValueError("Stale attempt")
+        print("Checking immutable checkout", file=sys.stderr)
         target = current_target(api, run, current["created_at"])
         if current["head_sha"] != target.head:
             raise ValueError("Wrong run head")
         if command == "prepare":
             print(f"binding={target.binding}")
             return
+        print("Checking same-attempt prerequisite jobs", file=sys.stderr)
         require_attempt(api, run, target.head)
         if target.binding != env["EXPECTED_BINDING"]:
             raise ValueError("Target changed during validation")

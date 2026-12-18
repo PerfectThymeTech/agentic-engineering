@@ -374,6 +374,15 @@ class LifecycleTest(ValidationFixture):
     def target(self, run):
         return validation.current_target(self.api, run, self.created)
 
+    def test_synchronize_binds_the_actual_candidate_not_the_webhook_merge_hint(self):
+        run = deepcopy(self.ready)
+        run["event"]["action"] = "synchronize"
+        run["event"]["pull_request"]["merge_commit_sha"] = self.updated["sha"]
+        self.assertEqual(self.target(run).commit, self.ready["sha"])
+        self.api.request.return_value = dict(self.pr, merge_commit_sha=self.updated["sha"])
+        with self.assertRaises(ValueError):
+            self.target(run)
+
     def test_open_reopen_synchronize_and_native_ready(self):
         with patch("readiness_github.ready_route", return_value="native") as route:
             for action in ("opened", "reopened", "synchronize", "ready_for_review"):
@@ -423,6 +432,40 @@ class LifecycleTest(ValidationFixture):
         self.api.pages.return_value = jobs
         validation.require_attempt(self.api, run, self.head)
         self.api.pages.assert_called_with("actions/runs/102/attempts/2/jobs", "jobs")
+
+    def test_queue_resolves_each_named_entry_and_tests_the_exact_group(self):
+        a = self.queue["sha"]
+        b_head = self.git("commit-tree", "HEAD^{tree}", "-p", self.base, "-m", "B")
+        combined = self.git("commit-tree", "HEAD^{tree}", "-p", a, "-m", "A+B")
+        with patch("validation_evidence.require_ready") as verify:
+            for number, head, commit in [(7, self.head, a), (8, b_head, combined)]:
+                self.git("checkout", "-q", "--detach", commit)
+                ref = f"refs/heads/gh-readonly-queue/main/pr-{number}-{head}"
+                run = dict(self.queue, sha=commit, ref=ref, repository_id=42)
+                run["event"] = dict(self.queue["event"], merge_group=dict(
+                    self.queue["event"]["merge_group"], head_ref=ref, head_sha=commit))
+                pr = dict(self.pr, number=number, head=dict(self.pr["head"], sha=head))
+                self.api.request.side_effect = lambda args: (pr if args[0].endswith(f"pulls/{number}")
+                                                             else {"object": {"sha": commit}})
+                target = self.target(run)
+                self.assertEqual((target.number, target.head, target.commit), (number, commit, commit))
+                self.assertEqual(verify.call_args.args[1], pr)
+                self.assertEqual(validation.select(run, pr), validation.FULL)
+            self.assertEqual(verify.call_count, 2)
+            verify.side_effect = ValueError("missing ready proof")
+            with self.assertRaisesRegex(ValueError, "missing ready"):
+                self.target(run)
+            with self.assertRaises(ValueError):
+                self.target(dict(run, sha=a))
+
+    def test_queue_ref_and_named_head_must_be_unambiguous(self):
+        self.git("checkout", "-q", "--detach", self.queue["sha"])
+        for ref in (self.queue["ref"] + "/pr-8-abcd", self.queue["ref"].replace("main", "other"),
+                    self.queue["ref"].replace(self.head, self.base)):
+            run = dict(deepcopy(self.queue), ref=ref, repository_id=42)
+            run["event"]["merge_group"]["head_ref"] = ref
+            with self.subTest(ref=ref), self.assertRaises(ValueError):
+                self.target(run)
 
 
 class ProjectWorkflowTest(ValidationFixture):
