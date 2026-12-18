@@ -1,8 +1,8 @@
 ---
 feature: 103-detect-oversized-features
 issue: 103
-awaiting: agent
-clarify: pending
+awaiting: human
+clarify: in-progress
 clarify_rounds: 0
 plan: pending
 tasks: pending
@@ -42,3 +42,5 @@ on the human's behalf.
 <!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
 
 ## History
+
+- 2026-12-18 — clarify round 1: 3 questions posted (P103a, spec 427ed305ca6a302879af397c70c88d030620ca16)
