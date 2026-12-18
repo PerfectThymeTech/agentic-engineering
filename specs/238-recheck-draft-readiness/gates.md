@@ -64,3 +64,6 @@ on the human's behalf.
 - 2026-12-18 — implement session: T004 (Phase 3: Advance eligible drafts once)
 - 2026-12-18 — T004: 201 readiness and sweep tests and 46 continuation tests passed offline. Both queue orders produced one watch, one ready mutation, one CI dispatch and no review requests. Only the verified review showed started. Stale returns and lost responses caused no repeat writes. Idle at 299s passed, at 300s did not; a sweep at 150s did not extend the wait. Ordinary recovery advanced the expired draft once.
 - 2026-12-18 — paused after T004: Phase 3 done
+- 2026-12-18 — resumed: T005 documentation and final validation
+- 2026-12-18 — implement session: T005 (Phase 4: Documentation and final validation)
+- 2026-12-18 — T005: 201 readiness/sweep and 46 continuation tests passed. All 1,267 harness tests passed after supplying the pinned dependency-review action and PSScriptAnalyzer 1.24.0 fixtures. Action pins and pinned actionlint passed. Automatic and manual changed-source replays matched the guide: one verified script line, notice 90, no promotion. Eligible replay advanced once; only the evidenced review showed started. Confirmed PR-number-only default-branch recovery. No live rollout.

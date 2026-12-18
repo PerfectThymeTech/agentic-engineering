@@ -35,7 +35,7 @@ recovery and one disqualifying change at a time.
 
 ## Phase 4: Documentation and final validation
 
-- [ ] T005 Document the five-minute window, verified script line, ordinary recovery after expiry or uncertain dispatch and manual recheck without resending writes in `docs/setup.md` under Cloud draft readiness. Run the offline scenarios in `specs/238-recheck-draft-readiness/quickstart.md` and compare both outcomes with the documented guidance.
+- [X] T005 Document the five-minute window, verified script line, ordinary recovery after expiry or uncertain dispatch and manual recheck without resending writes in `docs/setup.md` under Cloud draft readiness. Run the offline scenarios in `specs/238-recheck-draft-readiness/quickstart.md` and compare both outcomes with the documented guidance.
   Check: `python3 -m unittest discover -s tooling/tests -v` (CI Harness checks) passes. Verify the existing default-branch PR-number-only manual recovery remains documented; no live rollout.
 
 ## Dependencies and implementation strategy
