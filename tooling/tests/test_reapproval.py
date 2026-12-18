@@ -52,7 +52,7 @@ class ApprovalRepository(unittest.TestCase):
 class ApprovalHistory(ApprovalRepository):
     """Keep the design, published question, approval transition and PR head distinct."""
 
-    plan = "# Plan\n\nKeep records for 30 days.\n\nDo not export records.\n"
+    plan = "# Plan\n\nWe keep records for 30 days.\n\nDo not export records.\n"
 
     def revision(self, message, minute):
         timestamp = f"2026-01-01T12:{minute:02d}:00Z"
@@ -389,7 +389,7 @@ MATERIAL_CASES = (
 
 class ApprovalIntegrationTest(ApprovalHistory):
     plan = (ApprovalHistory.plan + '\nWe don\'t say "keep records".\n\nSelect "name" from "users";\n\n'
-            'Say "yes" today.\n\n'
+            'Say "yes" today.\n\nCopy user\'s file.\n\n'
             "```text\nalpha\n\nbeta\n```\n\n| table entry |\n\nRun git status.\n\n"
             "Use user_id here.\n\nMeasure 12 cm carefully.\n\nExample:\n\nKeep this example.\n")
 
@@ -440,7 +440,9 @@ class ApprovalIntegrationTest(ApprovalHistory):
         section = TaskApprovalTest.section
         rows = [
             ("research.md", "External evidence", "retained", None, None),
-            ("plan.md", self.plan.replace("Keep records", "Keep\nrecords"), "retained", None, "soft-wrap"),
+            ("plan.md", self.plan.replace("keep records for", "keep\nrecords for"), "retained", None, "soft-wrap"),
+            ("plan.md", self.plan.replace("Copy user's", "Copy user’s"), "review required", None, "ambiguous"),
+            ("plan.md", self.plan.replace("Copy user's", "Copy\nuser's"), "review required", None, "ambiguous"),
             ("plan.md", self.plan + "\n# PowerShell\n\nCopy source destination\n", "reopened", "tasks", "structure"),
             ("plan.md", self.plan.replace("don't", "don’t"), "retained", None, "apostrophe"),
             ("plan.md", self.plan.replace('"keep records"', '“keep records”'), "retained", None, "quote-pair"),
@@ -593,7 +595,7 @@ class ApprovalIntegrationTest(ApprovalHistory):
     def test_repeat_wrap_and_quoted_ledger_do_not_move_baseline(self):
         self.record_approval()
         self.write("gates.md", self.ledger.read_text().replace("approval: approved", 'approval: "approved"'))
-        self.write("plan.md", self.plan.replace("Keep records", "Keep\nrecords"))
+        self.write("plan.md", self.plan.replace("keep records for", "keep\nrecords for"))
         self.commit("first wrap")
         self.oracle("retained", rule="soft-wrap")
         self.write("plan.md", self.plan.replace("records for", "records\nfor").replace("don't", "don’t"))
@@ -1096,8 +1098,8 @@ class ProseComparisonTest(unittest.TestCase):
                                       approval.Artifact(path, "100644", after.encode()))
 
     def test_two_reflows_and_combined_typography_against_the_same_design(self):
-        original = 'Keep records for 30 days.\n\nWe don\'t say "keep records".\n'
-        for candidate in ("Keep records\nfor 30 days.", "Keep\nrecords for 30 days."):
+        original = 'We keep records for 30 days.\n\nWe don\'t say "keep records".\n'
+        for candidate in ("We keep records\nfor 30 days.", "We keep\nrecords for 30 days."):
             edited = candidate + "\n\nWe don’t say “keep records”.\n"
             for old, new in ((original, edited), (edited, original)):
                 changes = self.compare(old, new)
@@ -1118,8 +1120,8 @@ class ProseComparisonTest(unittest.TestCase):
             self.assertTrue(any(not d.allowed for d in self.compare(text, changed)))
 
     def test_only_paired_quotes_around_unchanged_prose(self):
-        for old, new in (("don't", "don’t"), ('"keep records"', '“keep records”'),
-                         ('Say "keep records" or "delete records".', 'Say “keep records” or “delete records”.')):
+        for old, new in (("We don't.", "We don’t."), ('We say "keep records".', 'We say “keep records”.'),
+                         ('We say "keep records" or "delete records".', 'We say “keep records” or “delete records”.')):
             differences = self.compare(old, new)
             self.assertTrue(differences and all(d.allowed for d in differences))
         for old, new in (
@@ -1158,7 +1160,7 @@ class ProseComparisonTest(unittest.TestCase):
 
     def test_ordinary_paragraph_after_closed_fence_or_example_section(self):
         for prefix in ("```text\n\nLiteral words\n\n```\n\n", "# Examples\n\nLiteral words\n\n# Goals\n\n"):
-            changes = self.compare(prefix + "Keep records.", prefix + "Keep\nrecords.", "data-model.md")
+            changes = self.compare(prefix + "We keep records.", prefix + "We keep\nrecords.", "data-model.md")
             self.assertEqual([d.rule for d in changes], ["soft-wrap"])
 
     def test_significant_spacing_structure_and_token_changes_block_in_either_direction(self):
@@ -1182,17 +1184,25 @@ class ProseComparisonTest(unittest.TestCase):
             for before, after in ((old, new), (new, old)):
                 with self.subTest(old=before, new=after):
                     self.assertEqual([d.rule for d in self.compare(before, after)], ["ambiguous"])
-        for old in ("Keep records for 30 days.", "Do you keep records?", 'We say "keep records".'):
+        for old in ("We keep records for 30 days.", "Do you keep records?", 'We say "keep records".'):
             with self.subTest(old=old):
                 self.assertEqual([d.rule for d in self.compare(old, old.replace(" ", "\n", 1))], ["soft-wrap"])
+
+    def test_ambiguous_imperatives_need_review_even_with_terminal_punctuation(self):
+        for old in ("Copy user's file.", "Archive user's file.", "We keep records. Move user's file."):
+            for new in (old.replace("'", "’"), old.replace("user's ", "user's\n")):
+                with self.subTest(old=old, new=new):
+                    self.assertEqual([d.rule for d in self.compare(old, new)], ["ambiguous"])
+        self.assertEqual([d.rule for d in self.compare("We copy user's file.", "We copy user’s file.")],
+                         ["apostrophe"])
 
     def test_combined_typography_and_wrap_still_pinpoint_a_changed_limit(self):
         changes = self.compare("We don't retain records for 30 days.", "We don’t retain\nrecords for 90 days.")
         self.assertEqual([(d.rule, d.change) for d in changes], [("material", "30 → 90")])
 
     def test_unchanged_protected_blocks_do_not_hide_later_differences(self):
-        old = "Keep records.\n\n```\n\nAn example.\n\n```\n\nKeep records for 30 days.\n\nDo not export records."
-        new = old.replace("Keep records", "Keep\nrecords").replace("30", "90").replace("not ", "")
+        old = "We keep records.\n\n```\n\nAn example.\n\n```\n\nWe keep records for 30 days.\n\nDo not export records."
+        new = old.replace("keep records", "keep\nrecords").replace("30", "90").replace("not ", "")
         differences = self.compare(old, new, "plan.md")
         self.assertEqual([d.allowed for d in differences], [True, False, False])
         self.assertEqual(differences[1].change, "30 → 90")

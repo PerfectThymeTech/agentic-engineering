@@ -124,3 +124,4 @@ on the human's behalf.
 - 2026-12-18 — implement session: T012–T016 (Phase 7: Review revision — US1 and US2). Trusted SDD rechecked on c36fbb9; 16/16 checklist items checked.
 - 2026-12-18 — T012 / E4974917401: StatusBlockTest failed on a later notes push before the change. All 35 cases pass with the original R pinned, including stale/missing question, oversized and mixed prompts.
 - 2026-12-18 — T013 / E4975238378 and E4976311972: reproduced acceptance of the late edit, conditional approval and trailing terms. All 17 ApprovalHistoryTest cases now pass, including the named standalone control and three competing requests.
+- 2026-12-18 — T014 / E4975613863: reproduced six ambiguous imperative edits before fixing. All 76 reapproval cases passed, including the shared agent/PR/queue matrix, declarative controls and exact material-change reasons.

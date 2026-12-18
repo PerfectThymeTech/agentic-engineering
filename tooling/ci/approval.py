@@ -229,6 +229,19 @@ _QUOTES = re.compile(r'(?<!\S)(?:"[^"“”]+"|“[^"“”]+”)(?=$|[ \n.,!?;]
 _WORD = re.compile(r"""["“]?(?:[A-Za-z]+(?:['’][A-Za-z]+)*|[0-9]+)[.,!?;]?["”]?[.,!?;]?""")
 _COMMAND = re.compile(r"^(?:Git|Python|Run|Execute|Invoke|Command)\b")
 _PROSE_EQUIVALENTS = str.maketrans("\n’“”", " '\"\"")
+_SUBJECT = re.compile(r"(?:I|We|You|He|She|It|They|The|A|An|This|That|These|Those) ")
+_QUESTION = re.compile(r"(?:Do|Does|Did|Can|Will|Are|Is) (?:I|we|you|he|she|it|they|the) ")
+
+
+def _sentence_prose(text):
+    # A capital and a period alone also describe bare commands. Require a
+    # positive subject cue in every sentence, not a list of known verbs.
+    for sentence in re.split(r"(?<=[.!?]) ", text):
+        if not re.search(r'[.!?]"?$', sentence):
+            return False
+        if not _SUBJECT.match(sentence) and not (sentence.endswith("?") and _QUESTION.match(sentence)):
+            return False
+    return True
 
 
 def _plain(text):
@@ -284,13 +297,12 @@ def _paragraph_changes(old, new):
     left, right = old.translate(_PROSE_EQUIVALENTS), new.translate(_PROSE_EQUIVALENTS)
     if left != right:
         return [("material", _changed_words(left, right))]
+    if not _sentence_prose(left):
+        return [("ambiguous", "Cannot distinguish ordinary prose from an imperative or fragment")]
     rules = []
     if any(a[0][0] != b[0][0] for a, b in zip(before, after)) and not _quoted_prose(left, before):
         return [("ambiguous", "Quoted span is not unambiguous multiword prose")]
     if any((a == "\n") != (b == "\n") for a, b in zip(old, new)):
-        # A fragment without terminal punctuation may be a command split into two.
-        if not all(re.search(r"[.!?][\"”]?$", text) for text in (old, new)):
-            return [("ambiguous", "Soft wrap outside a complete prose sentence")]
         rules.append(("soft-wrap", "Interword space ↔ soft newline"))
     if any(a != b and a in "'’" for a, b in zip(old, new)):
         rules.append(("apostrophe", "Straight ↔ curly apostrophe within a word"))

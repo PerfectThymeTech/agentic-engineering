@@ -355,8 +355,10 @@ the ledger.
   quotes and statement-like text such as SQL need review. Both sides must
   qualify. The grammar is
   deliberately narrow: ASCII words, single spaces or soft breaks,
-  sentence case for multiword prose, and no splits between a number and
-  its calendar unit. Ambiguous cases need review. No generic
+  complete sentences with an explicit subject cue (such as “We” or
+  “The”), and no splits between a number and its calendar unit. Bare
+  imperatives such as “Copy user's file.” need review even if only the
+  apostrophe or wrapping changes. No generic
   normalization of commands, code, identifiers, tables, measurements,
   examples, Markdown structure, meaningful spacing or contracts. Content
   under a heading or label naming a shell or language (for example
@@ -365,7 +367,7 @@ the ledger.
   wording and attached lines. `convergence` covers only the exact
   [follow-up format](#7-implement-and-converge).
 
-For example, wrapping “Keep records for 30 days.” after “records” reports
+For example, wrapping “We keep records for 30 days.” after “records” reports
 `Approval: retained`, D, `No new approval needed. Continue normal checks.`
 and `soft-wrap`. Changing the limit during the same edit instead reports
 (revision link abbreviated):
