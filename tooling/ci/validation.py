@@ -80,6 +80,17 @@ def _pr_identity(pr: dict) -> tuple:
             pr["base"]["sha"], pr["head"]["sha"], pr["merge_commit_sha"])
 
 
+def _matches_checkout(run: dict) -> bool:
+    if (_git("rev-parse", "HEAD").decode().strip() != run["sha"]
+            or _git("status", "--porcelain", "-z", "--ignored")):
+        return False
+    if run["event_name"] == "pull_request":
+        pr = run["event"]["pull_request"]
+        parents = _git("show", "-s", "--format=%P", "HEAD").decode().split()
+        return parents == [pr["base"]["sha"], pr["head"]["sha"]] and pr["merge_commit_sha"] == run["sha"]
+    return True
+
+
 def select(run: dict, live: dict | None) -> Selection:
     """Inspect a PR checkout using the base controller and an independent live PR read."""
     if not isinstance(run, dict) or run.get("event_name") != "pull_request":
@@ -94,10 +105,7 @@ def select(run: dict, live: dict | None) -> Selection:
                 or not all(re.fullmatch("[a-f0-9]{40}", sha) for sha in (base, head, commit))
                 or not isinstance(event["action"], str) or not isinstance(pr["draft"], bool)):
             return replace(FULL, reason="invalid-target")
-        if (_git("rev-parse", "HEAD").strip() != commit.encode()
-                or _git("show", "-s", "--format=%P", commit).strip() != f"{base} {head}".encode()
-                or _git("status", "--porcelain", "-z", "--ignored")
-                or _git("rev-parse", "--is-shallow-repository").strip() != b"false"):
+        if not _matches_checkout(run) or _git("rev-parse", "--is-shallow-repository").strip() != b"false":
             return replace(FULL, reason="unverified-checkout")
         tree = _git("rev-parse", commit + "^{tree}").decode().strip()
         ancestor = _git("merge-base", "--all", base, head).decode().strip()
@@ -165,6 +173,21 @@ def run_suites(selection: Selection) -> int:
         else:
             print(f"{suite_id}: {run.stdout.decode().strip()} tests passed")
     return int(failed)
+
+
+def validate(run: dict, live: dict | None) -> int:
+    """Run the selected project work, without treating draft feedback as final."""
+    selection = select(run, live)
+    print(f"Project checks: {selection.tier} ({selection.reason})")
+    if selection.deferred_ids:
+        print(f"deferred: {', '.join(selection.deferred_ids)}; full validation required at readiness")
+    status = run_suites(selection)
+    try:
+        if not _matches_checkout(run):
+            return 1
+    except (KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError):
+        return 1
+    return status
 
 
 if __name__ == "__main__":

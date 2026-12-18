@@ -1,9 +1,11 @@
 """Offline Git and Actions fixtures for validation tiers."""
 
-from contextlib import chdir
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from copy import deepcopy
+from io import StringIO
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -70,6 +72,8 @@ def pr_run(run_id, action, base, head, candidate):
 
 
 class ValidationFixture(unittest.TestCase):
+    base_files = (LATENCY, RUNNER.relative_to(ROOT))
+
     def git(self, *args):
         return subprocess.run(["git", *args], cwd=self.repo, check=True,
                               capture_output=True, text=True).stdout.strip()
@@ -77,23 +81,24 @@ class ValidationFixture(unittest.TestCase):
     def tree(self, run):
         return self.git("rev-parse", run["sha"] + "^{tree}")
 
+    def prepare_base(self):
+        for path in self.base_files:
+            dest = self.repo / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes((ROOT / path).read_bytes())
+
     def setUp(self):
         self.repo = Path(self.enterContext(TemporaryDirectory()))
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.name", "Test")
         self.git("config", "user.email", "test@example.com")
         self.git("config", "commit.gpgsign", "false")
-        latency = self.repo / LATENCY
-        latency.parent.mkdir(parents=True)
-        latency.write_bytes((ROOT / LATENCY).read_bytes())
-        runner = self.repo / RUNNER.relative_to(ROOT)
-        runner.parent.mkdir(parents=True)
-        runner.write_bytes(RUNNER.read_bytes())
-        self.git("add", LATENCY, str(runner))
+        self.prepare_base()
+        self.git("add", ".")
         self.git("commit", "-qm", "base")
         self.base = self.git("rev-parse", "HEAD")
         self.git("checkout", "-qb", "topic")
-        with latency.open("a", encoding="utf-8") as source:
+        with (self.repo / LATENCY).open("a", encoding="utf-8") as source:
             source.write("\n# Isolated draft change\n")
         self.git("commit", "-qam", "edit latency")
         self.head = self.git("rev-parse", "HEAD")
@@ -280,6 +285,78 @@ class DraftSelectionTest(ValidationFixture):
                 run = pr_run(106, "synchronize", self.base, head, self.merge_topic(self.base))
                 self.assertFull(run, run["event"]["pull_request"])
                 self.assertFalse((self.repo / "executed").exists())
+
+
+class PairedExecutionTest(ValidationFixture):
+    base_files = ValidationFixture.base_files + (
+        "tooling/tests/test_actions_latency.py", "tooling/tests/test_sdlc_duration.py",
+        "tooling/tests/fixtures/actions_latency/comparison.json", "tooling/repo/sdlc_duration.py",
+        "tooling/repo/sdlc_github.py", "tooling/ci/triage_sweep.py", "tooling/ci/auto_continue.py",
+        "tooling/ci/continuation_wait.py", "tooling/ci/triage_decisions.py",
+    )
+
+    def execute(self, run, expected):
+        out, err = StringIO(), StringIO()
+        with chdir(self.repo), redirect_stdout(out), redirect_stderr(err):
+            status = validation.validate(run, deepcopy(run["event"]["pull_request"]))
+        self.assertEqual(status, expected, out.getvalue() + err.getvalue())
+        return out.getvalue(), err.getvalue()
+
+    def test_paired_draft_is_a_strict_subset_with_visible_remaining_work(self):
+        draft, _ = self.execute(self.draft, 0)
+        ready, _ = self.execute(self.ready, 0)
+        self.assertIn("focused", draft)
+        self.assertIn("deferred: duration", draft)
+        self.assertIn("full", ready)
+        self.assertNotIn("deferred: duration", ready)
+        results = r"(?m)^(\w+): ([1-9]\d*) tests passed$"
+        subset, full = dict(re.findall(results, draft)), dict(re.findall(results, ready))
+        self.assertEqual(set(subset), {"latency"})
+        self.assertEqual(set(full), {"latency", "duration"})
+        self.assertEqual(subset["latency"], full["latency"])
+
+    def test_passing_suites_cannot_validate_the_wrong_checkout(self):
+        wrong = deepcopy(self.draft)
+        wrong["event"]["pull_request"]["base"]["sha"] = self.head
+        with patch.object(validation, "run_suites", return_value=0):
+            self.execute(wrong, 1)
+
+        def move_checkout(selection):
+            self.git("checkout", "-q", "--detach", self.head)
+            return 0
+
+        with patch.object(validation, "run_suites", side_effect=move_checkout):
+            self.execute(self.draft, 1)
+
+    def inject_failure(self, module):
+        self.git("checkout", "-q", "main")
+        with (self.repo / f"tooling/tests/test_{module}.py").open("a", encoding="utf-8") as source:
+            source.write("\nclass InjectedFailure(unittest.TestCase):\n    def test_failure(self): self.fail()\n")
+        self.git("commit", "-qam", "failing test in both tiers' base")
+        base = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "-B", "topic")
+        self.git("cherry-pick", self.head)
+        head = self.git("rev-parse", "HEAD")
+        candidate = self.merge_topic(base)
+        self.draft = pr_run(108, "opened", base, head, candidate)
+        self.ready = pr_run(109, "ready_for_review", base, head, candidate)
+
+    def test_mapped_failure_fails_both_tiers(self):
+        self.inject_failure("actions_latency")
+        for run in (self.draft, self.ready):
+            out, err = self.execute(run, 1)
+            self.assertIn("latency failed", err)
+            self.assertEqual("duration:" in out, run is self.ready)
+
+    def test_deferred_failure_fails_only_full_work(self):
+        self.inject_failure("sdlc_duration")
+        draft, _ = self.execute(self.draft, 0)
+        self.assertIn("deferred: duration", draft)
+        _, err = self.execute(self.ready, 1)
+        self.assertIn("duration failed", err)
+        with patch.object(validation, "MAPPING", {}):
+            _, err = self.execute(self.draft, 1)
+            self.assertIn("duration failed", err)
 
 
 class ProjectWorkflowTest(ValidationFixture):
