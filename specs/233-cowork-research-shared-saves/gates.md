@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 1
 accepted_risks: 0
@@ -82,3 +82,4 @@ on the human's behalf.
 - 2026-12-18 — clarify round 2: 3 answered by @marvinbuss in issuecomment-7844427168, 0 deferred. Preserve the destination-first layout and separate save result from round 1.
 - 2026-12-18 — clarify passed after 2 rounds; fresh scan found no remaining questions, 16/16 checklist items pass. Approval is pending for the new scope.
 - 2026-12-18 — plan created or updated: durable ordered intent and verified prefix, shared pending manifest then final completion, consistent verified group mapping. Design and synthetic acceptance matrix only.
+- 2026-12-18 — tasks created or updated: appended Phase 8 T009-T012 for durable recovery, shared verification, trusted shortcuts and integrated acceptance; all T001-T008 history retained.
