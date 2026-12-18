@@ -636,7 +636,7 @@ off and follow the workflow and lock checks above.
 
 ## Phase 19: Convergence
 
-- [ ] T047 [US2] CRITICAL: First replay verified history loss with an
+- [X] T047 [US2] CRITICAL: First replay verified history loss with an
   intact dispatched reservation and one missing PR or active queue run
   in `tooling/tests/test_sweep_replay.py`. In `tooling/ci/triage_sweep.py`
   refresh the other target's independently verified stale success in

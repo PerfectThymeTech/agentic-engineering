@@ -1414,6 +1414,7 @@ def save_reservation(number: int, comment: int | None, request: dict) -> int:
 
 def review_checks(pr: dict, request: dict) -> list:
     import spec_findings as reviews
+    import zipfile
 
     targets = reviews.check_targets(pr, request["target"])
     if request["state"] == "pending" and request.get("check_targets") != targets:
@@ -1421,10 +1422,15 @@ def review_checks(pr: dict, request: dict) -> list:
     workflow = reviews.api("actions/workflows/sdd-gates.yml")["id"]
     checks = []
     for checked in targets:
-        run = reviews.current_gate(checked, workflow)
-        if not run:
-            return []
-        checks.append((checked, run, reviews.check_evaluation(run)))
+        try:
+            run = reviews.current_gate(checked, workflow)
+            stamp = reviews.check_evaluation(run) if run else None
+        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile):
+            if request["state"] == "pending":
+                raise
+            # Retain the target for live rechecks without hiding a stale sibling.
+            run, stamp = None, None
+        checks.append((checked, run, stamp))
     return checks
 
 
@@ -1754,7 +1760,11 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
         while True:
             checks = review_checks(pr, request)
             stale = not checks
+            unavailable = []
             for checked, run, stamp in checks:
+                if run is None:
+                    unavailable.append("queue" if "queue_sha" in checked else "PR")
+                    continue
                 prior = request["refresh"].get(str(run["id"]), {})
                 if pending:
                     if (reviews.pending_failure(run, stamp, checked, request)
@@ -1773,9 +1783,13 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
                     save(record)
 
                 refresh_review_gate(repo, request, run, expected, save_refresh)
-            if not stale:
+            if not stale and not unavailable:
                 break
-            if time.monotonic() >= deadline or (checks and not pending):
+            if time.monotonic() >= deadline or (checks and not pending and not unavailable):
+                if unavailable:
+                    if snapshot.get("history_incomplete"):
+                        recovery += " Request a fresh PR event or a maintainer queue rebuild."
+                    return f"Unavailable SDD gates attempts ({', '.join(unavailable)}). " + recovery
                 return "Waiting for completed SDD gates attempts. If they do not appear: " + recovery
             time.sleep(DISPATCH_POLL_SECONDS)
             pr = reviews.api(f"pulls/{number}")

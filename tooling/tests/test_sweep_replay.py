@@ -1295,7 +1295,7 @@ class CoordinatorTest(unittest.TestCase):
             self.assertIn("Dispatched", self.tick(events))
             self.assertEqual(len(self.calls), 1)
 
-    def test_repeated_history_loss_refreshes_new_successes_once_per_attempt(self):
+    def lose_verified_history(self):
         self.add_queue()
         source = self.finding_snapshot(clean=True)
         source["attempt"]["run_id"] = 91
@@ -1308,6 +1308,39 @@ class CoordinatorTest(unittest.TestCase):
         self.snapshot["history_incomplete"] = True
         for checked, run in zip((target, self.queue), self.runs.values()):
             self.stamps[run["id"]] = reviews.evaluation(checked, self.request, run["id"], 1, restored)
+        self.assertIn("current", self.tick(read_snapshot=lambda *args: restored))
+        return restored
+
+    def test_history_loss_refreshes_surviving_success_when_other_run_is_missing(self):
+        for missing, survivor in (("a"*40, "71"), ("f"*40, "70")):
+            with self.subTest(missing=missing), patch.dict(self.runs):
+                self.reruns.clear()
+                self.lose_verified_history()
+                del self.runs[missing]
+                for _ in range(2):
+                    result = self.tick()
+                    self.assertEqual(self.reruns, [survivor])
+                    self.assertIn("restore original authenticated", result)
+                    self.assertIn("fresh PR event", result)
+                    self.assertIn("queue rebuild", result)
+                self.observe_failure()
+                self.tick()
+                self.assertEqual(self.reruns, [survivor])
+                self.assertFalse(self.calls)
+
+    def test_history_loss_does_not_wait_for_active_queue_before_refreshing_pr(self):
+        self.lose_verified_history()
+        self.runs["f"*40].update(status="in_progress", conclusion=None)
+        self.after_sleep = lambda: self.assertEqual(self.reruns, ["70"])
+        result = self.tick()
+        self.assertIn("queue rebuild", result)
+        self.assertEqual(self.clock, 30)
+        self.assertEqual(self.reruns, ["70"])
+        self.assertFalse(self.calls)
+
+    def test_repeated_history_loss_refreshes_new_successes_once_per_attempt(self):
+        restored = self.lose_verified_history()
+        target, record = restored["target"], restored["outstanding_record"]
         self.assertIn("restore original authenticated", self.tick())
         self.tick()
         self.observe_failure()
