@@ -332,13 +332,20 @@ class Capacity:
         """One source of remaining amounts for the decision and the read-only status."""
         unit = resource.unit
         session = writer.session if writer else None
+        clock = resource is self.time
+
+        def aged(reading, sign):
+            # The running session's time keeps elapsing after an observation.
+            return reading.value + sign * (self.now - reading.observed_at) if clock else reading.value
+
         live = resource.live
         if live is not None:
             error = self._reading_error(live, unit, None if restart else session)
             if error:
                 return None, "reading " + error
-            if not live.value or restart or resource.reserved is False:
-                return live.value, ""
+            left = live.value if restart else max(0, aged(live, -1))
+            if not left or restart or resource.reserved is False:
+                return left, ""
 
         bound = resource.bound
         if (not isinstance(bound, Bound) or bound.scope != self.usage.scope or bound.unit != unit
@@ -355,6 +362,7 @@ class Capacity:
             return None, "allowance inconsistent"
         if (consumed.sessions + int(restart)) * bound.per_session > bound.total:
             return None, "allowance insufficient"
+        spent, balance = min(bound.per_session, aged(resource.spent, 1)), aged(resource.remaining, -1)
         # A matched request is already represented by its run. Hold the rest
         # once, and protect this run's unused reservation before a successor.
         outstanding = consumed.sessions - len({run for run, _ in self.usage.runs})
@@ -365,7 +373,7 @@ class Capacity:
                 return None, "allowance insufficient"
             return bound.per_session, ""
         remaining = min(balance, current)
-        return max(0, min(remaining, live.value) if live else remaining), ""
+        return max(0, min(remaining, left) if live else remaining), ""
 
     def blocker(self, scope: ApprovalScope, writer: Writer, *, restart: bool) -> str:
         if not all(map(_quantity, (self.now, self.max_age, self.reserve_seconds))):

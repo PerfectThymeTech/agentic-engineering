@@ -277,7 +277,7 @@ class CapacityTest(unittest.TestCase):
                     self.assertFalse(policy.decide(replace(READY, capacity=capacity)).can_work)
 
     def test_live_readings_are_session_scoped_and_never_replaced_by_fallback(self):
-        live = policy.Reading("seconds", 100, 90, "run-1", trusted=True, scope=SCOPE)
+        live = policy.Reading("seconds", 100, 100, "run-1", trusted=True, scope=SCOPE)
         for session, handoff in (("run-1", None), (None, RELAY)):
             reading = replace(live, session=session)
             time = replace(CAPACITY.time, live=reading, bound=None, spent=None)
@@ -292,6 +292,23 @@ class CapacityTest(unittest.TestCase):
                     denied = policy.decide(state, handoff=handoff)
                     self.assertEqual(denied.next, "human")
                     self.assertFalse(denied.model_eligible)
+
+    def test_current_session_time_readings_age_until_the_decision(self):
+        aged = policy.Reading("seconds", 100, 90, "run-1", trusted=True, scope=SCOPE)
+        live = replace(CAPACITY.time, live=aged, bound=None, spent=None)
+        state = replace(READY, capacity=replace(CAPACITY, time=live))
+        self.assertEqual(state.capacity.blocker(SCOPE, WRITER, restart=False), "time capacity insufficient")
+        fresh = replace(live, live=replace(aged, value=110))
+        self.assertTrue(policy.decide(replace(READY, capacity=replace(CAPACITY, time=fresh))).can_work)
+        time = CAPACITY.time
+        for field, value in (("spent", 0), ("remaining", 100)):
+            with self.subTest(field=field):
+                reading = replace(getattr(time, field), value=value, observed_at=95)
+                capacity = replace(CAPACITY, time=replace(time, **{field: reading}))
+                self.assertEqual(capacity.blocker(SCOPE, WRITER, restart=False), "time capacity insufficient")
+        tokens = replace(CAPACITY.context.spent, value=30, observed_at=90)
+        context = replace(CAPACITY.context, live=tokens)
+        self.assertEqual(replace(CAPACITY, context=context).blocker(SCOPE, WRITER, restart=False), "")
 
     def test_unknown_or_invalid_inputs_block_before_no_eligible_work(self):
         for value in (-1, True, None, "5", float("nan"), float("inf")):
