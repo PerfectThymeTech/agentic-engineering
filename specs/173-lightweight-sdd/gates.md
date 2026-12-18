@@ -15,7 +15,7 @@ implement: pending
 converge: pending
 converge_passes: 2
 converge_gap_passes: 1
-review_rounds: 8
+review_rounds: 9
 updated: 2026-12-18
 ---
 
@@ -123,3 +123,4 @@ on the human's behalf.
 - 2026-12-18 — review round 8: 0 applied, 0 rejected, 1 escalated (triage round limit reached)
 - 2026-12-18 — Clarify rescan at 1d400c6: verified P173a Q1–Q3 and P173b Q4–Q5 at their original replies (7826263969, 7826579085) and the three maintainer directives cited in the spec; no new clarification question or deferral. All 16 checks remain satisfied. Verified standard evidence through clarify. Prior Q6 is superseded, not reused.
 - 2026-12-18 — Plan updated for FR-005/008 after round 7: separate PR-head proof and combined validation, retain plausible obligations through resets, compare approved list-wide constraints and require final post-fix evidence. Constitutional review 7826718581 preserved; no gate or permission changes waived. The existing standard obligations pass through plan.
+- 2026-12-18 — review round 9: 0 applied, 0 rejected, 2 escalated (triage round limit reached)
