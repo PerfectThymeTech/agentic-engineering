@@ -5975,6 +5975,11 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
         raise WorkbenchError("draft base manifest or registers changed; start from the current record", EXIT_LOCKED)
     if not isolated and not entry.get("baseDigest"):
         raise WorkbenchError("verified transfer needs the original baseDigest; use private stage for manual drafts")
+    if entry.get("baseFilesDigest") and entry["baseFilesDigest"] != _fingerprint(_local_files(record)):
+        raise WorkbenchError("draft base files changed; start from the current record", EXIT_LOCKED)
+    if not isolated and not entry.get("baseFilesDigest"):
+        raise WorkbenchError("verified transfer needs the original baseFilesDigest; use private stage for manual "
+                             "drafts")
     with _stage(record, work, user, take_over, cycle, isolated=isolated, preview=preview, draft=draft) as staged:
         result = _overlay(record, staged, draft, entry, user, isolated=isolated, before_review=before_review)
     if preview:
@@ -8009,6 +8014,7 @@ def cmd_cycle(args: argparse.Namespace) -> int:
             raise WorkbenchError("record is busy; do not start or take over", EXIT_LOCKED)
         emit({"mode": "draft-only", **_identity(manifest), "baseCycle": manifest["state"]["currentCycle"],
               **build_info(), "baseDigest": _base_digest(record),
+              "baseFilesDigest": _fingerprint(_local_files(record)),
               "baselineChecks": sorted(_baseline_checks(record)),
               "nextCycle": next_id(record, "C"), "assessment": select_mode(record),
               "next": "Write only to a private task output folder. No probe, lock, import, approval or commit."})

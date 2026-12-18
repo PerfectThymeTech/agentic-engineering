@@ -781,6 +781,7 @@ class CommitGate(ProjectCase):
         shutil.copytree(self.root, draft)
         entry = {**wb._identity(self.project.require_manifest()), "sparse": True,
                  **wb.build_info(), "baseDigest": wb._base_digest(self.project),
+                 "baseFilesDigest": wb._fingerprint(wb._local_files(self.project)),
                  "id": cycle, "baseCycle": base, "startedAt": wb.iso(wb.now_utc()), "startedBy": "Marvin Buss",
                  "mode": "discovery", "skillsRun": [], "approvals": [], "reviewIterations": 0,
                  "commit": {"status": "pending", "writtenFiles": 0, "errors": []}, **cycle_fields}

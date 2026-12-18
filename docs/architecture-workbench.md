@@ -679,7 +679,8 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
    it took and what it skipped (the manifest, START-HERE, current-status, the
    cycle log, anything outside the numbered folders). The draft must copy
    `projectId`, `recordId`, `baseCycle` from the manifest, retain the
-   creating helper's `buildId`, `skillVersions` and `baseDigest`, and record the
+   creating helper's `buildId`, `skillVersions`, `baseDigest` and
+   `baseFilesDigest`, and record the
    effective `mode` and Boolean `sparse` after discovery. Invalid imports
    fail without replacing work. Correct the draft first. Review EV-06
    warnings against the actual text: lexical checks can't prove meaning or

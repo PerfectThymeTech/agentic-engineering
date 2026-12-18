@@ -192,6 +192,25 @@ class ReviewedHandoff(ProjectCase):
         self.assertFalse(self.pc.root.exists())
         self.assertIsNone(wb.lock_status(self.project)["heldBy"])
 
+    def test_verified_draft_binds_files_from_draft_creation_not_import(self):
+        code, start = self.cli("cycle", "start", "--draft-only", "--record", str(self.root))
+        self.assertEqual(code, 0, start)
+        review_and_pack(self.work)
+        self.assertEqual(self.export()[0], 0)
+        cycle = self.output / "11-Cycle-History/C001/cycle.json"
+        entry = wb.read_json(cycle)
+        self.assertEqual(entry["baseFilesDigest"], start["baseFilesDigest"])
+        wb.write_text(self.project.path(wb.BRIEF), "colleague edit after draft creation")
+        with self.assertRaisesRegex(wb.WorkbenchError, "base files changed"):
+            wb.import_draft(self.project, self.output, self.pc, self.operator)
+        del entry["baseFilesDigest"]
+        wb.write_json(cycle, entry)
+        with self.assertRaisesRegex(wb.WorkbenchError, "baseFilesDigest"):
+            wb.import_draft(self.project, self.output, self.pc, self.operator)
+        self.assertFalse(self.pc.root.exists())
+        self.assertIsNone(wb.lock_status(self.project)["heldBy"])
+        self.assertEqual(self.project.path(wb.BRIEF).read_text("utf-8"), "colleague edit after draft creation")
+
 
 class Destinations(ProjectCase):
     def setUp(self):
