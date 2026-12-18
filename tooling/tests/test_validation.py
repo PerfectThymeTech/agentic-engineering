@@ -491,6 +491,19 @@ class LifecycleTest(ValidationFixture):
             with self.assertRaises(ValueError):
                 self.target(dict(run, sha=a))
 
+    def test_new_queue_run_cannot_use_pre_reopen_ready_proof(self):
+        self.git("checkout", "-q", "--detach", self.queue["sha"])
+        self.api.request.side_effect = lambda args: (self.pr if args[0].endswith("pulls/7")
+                                                     else {"object": {"sha": self.queue["sha"]}})
+        self.api.pages.return_value.append(dict(event="reopened", id=46, created_at="2026-12-18T01:01:00Z"))
+        run = dict(id=102, run_attempt=1, created_at=self.created)
+        self.created = "2026-12-18T01:02:00Z"
+        with (patch("validation_evidence._pr_selection", return_value=(Mock(), run, None)),
+              patch("validation_evidence._with_tree"), patch("validation_evidence._latest", return_value=run),
+              patch("validation_evidence.verify", return_value=Mock(passed=True, run_id=102, attempt=1))):
+            with self.assertRaises(ValueError):
+                self.target(dict(self.queue, repository_id=42))
+
     def test_queue_ref_and_named_head_must_be_unambiguous(self):
         self.git("checkout", "-q", "--detach", self.queue["sha"])
         for ref in (self.queue["ref"] + "/pr-8-abcd", self.queue["ref"].replace("main", "other"),

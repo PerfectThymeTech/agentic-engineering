@@ -142,11 +142,12 @@ class EvidenceTest(unittest.TestCase):
         ]
         self.source = "e" * 40
         self.total = 3
+        self.timeline = [dict(event="ready_for_review", id=42, created_at="2026-12-18T10:59:00Z")]
 
     def request(self, args, *, timeout):
         path = args[-1].removeprefix("repos/owner/repo/")
         if path == "issues/7/timeline?per_page=100":
-            return json.dumps([[dict(event="ready_for_review", id=42, created_at="2026-12-18T10:59:00Z")]])
+            return json.dumps([self.timeline])
         if path == f"actions/runs?head_sha={self.target.head}&per_page=100":
             return json.dumps([dict(workflow_runs=[self.run], total_count=1)])
         if path in ("actions/runs/11/attempts/2/jobs?per_page=100", "actions/runs/11/attempts/1/jobs?per_page=100"):
@@ -390,6 +391,16 @@ class EvidenceTest(unittest.TestCase):
             self.jobs[2]["steps"][4]["conclusion"] = "skipped"
             with self.assertRaises(ValueError):
                 evidence.require_ready(self.api, pr, 42)
+
+    @patch("readiness_github.ReadinessStore.existing", return_value=None)
+    def test_reopen_invalidates_same_head_ready_proof_and_status(self, store):
+        self.timeline.append(dict(event="reopened", id=43, created_at="2026-12-18T12:00:00Z"))
+        self.assertEqual(evidence.for_pr(self.api, self.pr())[-1].freshness, "stale")
+        with self.assertRaises(ValueError):
+            evidence.require_ready(self.api, self.pr(), 42)
+        self.run.update(path=evidence.CI, created_at="2026-12-18T12:00:01Z")
+        self.assertTrue(evidence.require_ready(self.api, self.pr(), 42).passed)
+        self.assertEqual(evidence.for_pr(self.api, self.pr())[-1].freshness, "current")
 
     def test_fork_without_actions_pr_links_needs_verified_fork_and_exact_marker(self):
         target = replace(self.target, head_repo_id=10)

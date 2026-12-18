@@ -442,11 +442,14 @@ def _with_tree(api, target):
 
 def require_ready(api, pr, ready_event):
     """Authorize only the PR named by this queue build, never earlier entries."""
+    from validation import transition
+
     target, run, reserved = _pr_selection(api, pr, ready_event)
     target = _with_tree(api, target)
     proof = verify(api, target, run, reserved_id=reserved)
     current = _latest(api, target, reserved)
-    if not proof.passed or (current["id"], current["run_attempt"]) != (proof.run_id, proof.attempt):
+    if (not proof.passed or (current["id"], current["run_attempt"]) != (proof.run_id, proof.attempt)
+            or transition(api, pr["number"], False, run["created_at"]) != ready_event):
         raise ValueError("Fresh full ready validation required")
     return proof
 

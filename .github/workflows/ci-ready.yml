@@ -48,7 +48,7 @@ jobs:
             git show "$BASE_SHA:tooling/ci/validation.py" > "$runner"
           else
             git show "$GITHUB_SHA:tooling/ci/validation.py" > "$runner"
-            echo "d1c3de1c1606a1e0822e9ce3dad7691efb309781d7c6d383844219e4a343428f  $runner" | sha256sum --check
+            echo "a9207e94f61f43b87e7309d1768aa6aceb4d04e172a545e69a821990c4a22fd6  $runner" | sha256sum --check
           fi
           python3 -I -B "$RUNNER_TEMP/validation.py" route >> "$GITHUB_OUTPUT"
 
@@ -243,7 +243,7 @@ jobs:
           else
             # First installation only: the base predates the full runner.
             git show "$GITHUB_SHA:tooling/ci/validation.py" > "$runner"
-            echo "d1c3de1c1606a1e0822e9ce3dad7691efb309781d7c6d383844219e4a343428f  $runner" | sha256sum --check
+            echo "a9207e94f61f43b87e7309d1768aa6aceb4d04e172a545e69a821990c4a22fd6  $runner" | sha256sum --check
           fi
 
       - name: Bind validation target

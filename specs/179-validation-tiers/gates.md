@@ -95,3 +95,6 @@ on the human's behalf.
 - 2026-12-18 — implementation complete
 - 2026-12-18 — Convergence pass 1: replayed three high partial gaps. EvidenceTest accepted 11:00 proof after a 12:00 reopen while status marked it stale, and accepted a native attempt 2 without routing. DispatchTest counted an unrelated target binding as started. Appended T015–T017 under Phase 7; no design change.
 - 2026-12-18 — paused in converge after pass 1: Phase 6 implemented this session; resume T015–T017 in Phase 7
+- 2026-12-18 — resumed: T015
+- 2026-12-18 — implement session: T015–T017 (Phase 7: Convergence)
+- 2026-12-18 — T015: two regressions accepted stale pre-reopen proof before the fix. All 53 validation and evidence tests now pass, including fresh same-head work. Action pins and pinned actionlint passed.
