@@ -29,8 +29,13 @@ In this section, `gates.py <subcommand>` means
    answer yet, stop.
 1. The ledger must show `analyze=passed` and `approval=approved`. Otherwise,
    **stop**: implementation needs a clean analyze loop and human approval.
-   Point to `/speckit-analyze`. On entry, before each task,
-   after design edits and before handoff, including Convergence work, run
+   Point to `/speckit-analyze`. These gates also apply to reopened
+   and appended tasks. For a convergence handoff, including on resume, check
+   `gates.py converge-limit` and the original approval against the current
+   design before starting work. On exit 1, an open converge question or
+   design drift, return to `/speckit-converge` for the human gate
+   or drift reset before any repair. Stop on other errors.
+   On entry, before each task, after design edits and before handoff, run
    `python3 tooling/ci/approval.py --feature-dir <FEATURE_DIR> --pr <PR> --apply`
    with fresh authenticated evidence. Only `retained` permits work. Otherwise
    stop for the reported reset or human review. Retention never replaces tests.
@@ -47,8 +52,10 @@ In this section, `gates.py <subcommand>` means
    compaction and an Actions session ends at its time limit. Run
    `gates.py progress`: its *session scope* lists the open tasks to do now,
    the next open tasks of the phase (the `##` section) that holds the next
-   open task. Tasks that the converge loop appends form their own section, so
-   they get their own session scope. Log it with
+   open task. A reopened task resumes in its original phase, even before a
+   later Convergence section. Use the logged unmet outcome and recheck it
+   before ticking the same ID again. Never start a second implementation
+   scope in this session. Log it with
    `gates.py log "implement session: <first>–<last> (<phase>)"`, and give the
    core procedure only these tasks. Leave the rest for the next session, even
    when time remains.
