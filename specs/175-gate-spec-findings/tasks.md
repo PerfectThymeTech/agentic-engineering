@@ -602,3 +602,34 @@ off and follow the workflow and lock checks above.
   authenticated evidence. Verify all four guides preserve known findings
   and require irreconcilable history to stay blocked; record the walkthrough
   in ledger history. (FR-010, US3/AC3, T012, T026; contradicts)
+
+## Phase 18: Convergence
+
+- [ ] T044 [US2] CRITICAL: First replay loss of verified history, confirmed
+  PR and queue failures, independent successful reruns after restoration,
+  then the same loss again in `tooling/tests/test_sweep_replay.py`. In
+  `tooling/ci/triage_sweep.py`, do not let a refresh for an earlier attempt
+  suppress invalidation of a newer stale success on the same run. Recheck
+  live targets and attempts, preserve bounded retries on lost responses
+  and unchanged failures, and do not dispatch a review. Run the sweep and
+  finding suites and record results in ledger history.
+  (FR-006, US2/AC2, T006–T008; partial)
+- [ ] T045 [US2] First replay loss of the reservation and all evaluation
+  artifacts before publication while the dispatched review is still active
+  in `tooling/tests/test_sweep_replay.py`. In `tooling/ci/spec_findings.py`
+  and `tooling/ci/triage_sweep.py`, check for overlapping review attempts
+  even when no evaluation survives. Never infer the PR head from the
+  default-branch run SHA. If a duplicate cannot be excluded, block with
+  reconciliation instructions. Verify one mock dispatch, no duplicate,
+  and preserved first reviews, unrelated targets, new heads and authorized
+  retries. Run the sweep and finding suites and record results in ledger
+  history. (FR-007, US2/AC6, T040, T042; partial)
+- [ ] T046 [US3] First replay a malformed reservation with unavailable
+  publication evidence through the actual PR and queue gate summary in
+  `tooling/tests/test_spec_findings.py`. In `tooling/ci/spec_findings.py`
+  and `tooling/ci/triage_sweep.py`, distinguish unverified history from a
+  failed start. Require the check itself to give the revision and original
+  evidence restoration instructions, not a fresh-review shortcut. Preserve
+  known findings, verified recovery and genuine failed-start guidance.
+  Run the gate, sweep and finding suites and record results in ledger
+  history. (FR-005, FR-010, SC-004, T026, T041; partial)

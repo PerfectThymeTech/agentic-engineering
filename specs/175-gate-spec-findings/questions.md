@@ -1,9 +1,34 @@
 ---
 feature: 175-gate-spec-findings
 gate: converge
-round: 9
-status: answered
+round: 14
+status: open
 ---
+
+# Open questions: convergence round 14
+
+Reply on PR #185 with `@copilot Q1: A` or `@copilot Q1: B` and your
+direction. A routine continuation does not answer this question.
+
+## Q1: Continue recovery work after five passes?
+
+**Question:** Should the agent implement T044–T046 and run another bounded set of convergence passes under the approved scope?
+
+Why it matters: offline replays found three remaining gaps:
+
+- T044: losing the same evidence again after successful reruns left the
+  newer PR and queue checks green.
+- T045: losing both the reservation and all evaluation artifacts allowed
+  a second automatic dispatch while the original review was active.
+- T046: with a malformed reservation and missing publication evidence, the
+  sweep requested restoration but the required check suggested a fresh review.
+
+**Recommended:** Option A. Fix the three gaps without changing the approved recovery rules or activating enforcement.
+
+| Option | Description |
+| --- | --- |
+| A | Implement T044–T046, then run another bounded set of passes. |
+| B | Give different direction on the remaining gaps. Scope changes reopen the design gates. |
 
 # Convergence round 9
 

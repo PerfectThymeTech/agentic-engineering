@@ -1,7 +1,7 @@
 ---
 feature: 175-gate-spec-findings
 issue: 175
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -11,10 +11,10 @@ analyze_passes: 12
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
+implement: in-progress
 converge: in-progress
-converge_passes: 13
-converge_gap_passes: 4
+converge_passes: 14
+converge_gap_passes: 5
 review_rounds: 3
 updated: 2026-12-18
 ---
@@ -219,3 +219,5 @@ on the human's behalf.
 - 2026-12-18 — T042: reproduced duplicate dispatch when only evaluation 71/2 survived, and replacement of a restored reservation during lookup. Active queue attempts now veto repeats alongside PR attempts. Replays rejected conflicting membership, ref, queue SHA, repository, PR, reviewed head, attempt and stale retry; a fresh authorized retry waited for both failures and dispatched once on the PR SHA. All 176 sweep and finding tests passed.
 - 2026-12-18 — T043: walked the changelog, assessment review instructions, process guidance and troubleshooting links to setup step 6. Confirmed a failed start with intact history can be retried after checking for active work, while irreconcilable legacy history preserves every known finding and stays blocked unless original authenticated evidence is restored.
 - 2026-12-18 — implementation complete
+- 2026-12-18 — Phase 17 verification: 439 quickstart tests, ShellCheck, pinned actionlint and action pins passed. Local discovery ran 1,161 tests with two unavailable prerequisites (pinned dependency-review checkout and PSScriptAnalyzer 1.24.0). Hosted CI 50190636685 attempt 1 passed on 28bd5cbbf2ed32a525c287a54ef9a3dbf87922e9 including full discovery, lint, pinned gh-aw lock checks, dependency review and project checks. CodeQL reported zero Python alerts. After merging main da21287 in f6bb25b, 614 quickstart, PR state and decision tests passed. Enforcement remains off; live GitHub enforcement not verified.
+- 2026-12-18 — Converge pass 14: checked 11 requirements, 5 success criteria, 18 scenarios, 5 integration steps, 43 tasks and 7 constitutional principles. Three partial gaps in offline replay: CRITICAL T044 receipt loss reran 70 and 71 once but not after successful attempt 3 and repeated loss; HIGH T045 mock dispatch count rose from one to two with active run 91 after reservation and evaluation loss; HIGH T046 malformed reservation with missing receipt returned generic gate retry rather than restoration guidance. Five nonconverging passes since round 9; awaiting human Q1 on Phase 18.
