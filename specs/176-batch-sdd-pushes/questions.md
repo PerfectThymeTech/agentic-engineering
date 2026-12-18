@@ -1,28 +1,25 @@
 ---
 feature: 176-batch-sdd-pushes
 gate: analyze
-round: 5
-status: superseded
+round: 6
+status: open
 ---
 
-# Ordinary delivery and offline checkpoints: analysis pass 5
+# Ordinary delivery and offline checkpoints: analysis pass 6
 
-Superseded by the ordinary toolchain pin change. The [pass 5 reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7824337039)
-applied only to `cac4dbfa99c8817037e74580e5a58cb632049115`.
+Clean design revision: [`4e3557757bfb6f5f5aa6e2a3f9eb701dd497be8a`](https://github.com/PerfectThymeTech/agentic-engineering/tree/4e3557757bfb6f5f5aa6e2a3f9eb701dd497be8a/specs/176-batch-sdd-pushes).
+Pass 6 found no unresolved findings or accepted risks. All 16 checklist
+items pass. The [pass 5 approval](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7824337039)
+covered `cac4dbf` only. Execution remains paused.
 
-[Pass 4, Q1 B](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7824123140):
-@marvinbuss requested changes at `c0751294a571698ed8b729009e500f5a9278fbb9`,
-not implementation. Earlier approvals do not cover the revised
-[specification](spec.md), [plan](plan.md) and [tasks](tasks.md). T001–T013
-are unchanged. Pass 5 found no unresolved findings or accepted risks.
-All 16 checklist items pass. Execution remains paused.
-
-**Build #176 with ordinary SDD.** After approval, select the [pinned
-ordinary toolchain](plan.md#selecting-the-delivery-tools-before-work)
-before work begins. Keep ordinary time and phase limits, immediate task
-pushes and the eight-restart cap. If the host cannot verify the matching
-skills, hooks, scripts and original budget, stop before T014. Never switch
-tools after a failed preflight.
+**What changed:** The [plan](plan.md#selecting-the-delivery-tools-before-work)
+now pins ordinary SDD to `da212878636310652b7ab2d8a4748d9dae540526`.
+[T014](tasks.md#phase-7-us3--restore-ordinary-delivery-and-isolate-the-experiment)
+must preserve #222's verified decision reuse and separate approval.
+The [specification](spec.md), ordinary budgets, phase limits, immediate
+task pushes and eight-restart cap are unchanged. Before T014 and on every
+resumption verify the matching skills, hooks, scripts, provenance and
+original budget. Stop on a mismatch; never switch tools after failure.
 
 **Test checkpoints offline only.** T014 restores ordinary production entry
 points and isolates the experiment. T015–T019 exercise and verify it with
@@ -31,9 +28,9 @@ under [#228](https://github.com/PerfectThymeTech/agentic-engineering/issues/228)
 and separate enablement review are required before live use, not to build
 the tests. No capacity allowance or budget change is proposed.
 
-## Q1: Approval to implement
+## Q6: Implementation approval
 
-**Question:** Do you approve using ordinary SDD to implement the revised spec, plan and T014–T019 while keeping checkpoints offline and test-only?
+**Question:** Do you approve the spec, revised plan and T014–T019 using ordinary SDD at da21287, with checkpoints offline and test-only?
 
 Why it matters: Approval covers ordinary delivery only. It does not waive
 a stop, enable checkpoint execution or authorize a merge.

@@ -1,13 +1,13 @@
 ---
 feature: 176-batch-sdd-pushes
 issue: 176
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 5
+analyze: passed
+analyze_passes: 6
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -108,3 +108,6 @@ on the human's behalf.
 - 2026-12-18 — Reopened plan through convergence at 20b1df5 on maintainer direction to pin ordinary delivery to da212878636310652b7ab2d8a4748d9dae540526 (#222). Superseded [pass 5 Q1](https://github.com/PerfectThymeTech/agentic-engineering/blob/cac4dbfa99c8817037e74580e5a58cb632049115/specs/176-batch-sdd-pushes/questions.md) and retained [the approval](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7824337039) only as history for cac4dbf. [Host mismatch](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7824375581) stopped execution before T014. No approval carryover.
 - 2026-12-18 — Plan updated to da212878636310652b7ab2d8a4748d9dae540526: verified #222 decision reuse and unchanged ordinary execution, budget, hook and restart controls. Preserve startup provenance and stop on mismatch. Offline-only experiment and requirements unchanged; constitution rechecked.
 - 2026-12-18 — Tasks rechecked against the pinned ordinary tools: T014 verification preserves decision reuse and separate approval. No task status changed. All 74 decision tests passed on a disposable da21287 export; no host binding or work admission attempted.
+- 2026-12-18 — Analysis scan: {"revision":"4e3557757bfb6f5f5aa6e2a3f9eb701dd497be8a","pass":6,"finding_ids":[]}; decisions.py confirmed exact empty disposition coverage; no grouped replies or approvals reused.
+- 2026-12-18 — Analyze pass 6: all 12 requirements and 6 success criteria mapped to 19 tasks. All 18 constrained fields cited. Rechecked original decisions, constitution, per-commit prerequisites, test selectors, links and evidence destinations. Checklist 16/16; no findings, ambiguity, duplication, unmapped tasks or accepted risks.
+- 2026-12-18 — Analyze passed after 6 passes; waiting for separate human approval in round 6, Q6. The da21287 pin does not establish host binding. Implementation and convergence remain pending.
