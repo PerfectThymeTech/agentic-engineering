@@ -27,6 +27,16 @@ class LocalVerification(ProjectCase):
         self.assertEqual(result["verifiedFiles"], len(result["order"]))
         self.assertEqual(sum(a["checkpoint"] == "CP8" for a in self.project.cycle_record("C001")["approvals"]), 1)
 
+    def test_nested_work_marker_is_never_published(self):
+        nested = "02-Context/" + wb.WORK_MARKER
+        wb.write_text(self.work.path(nested), '{"record": "private path"}')
+        review_and_pack(self.work)
+        summary = wb.summarize_cycle(self.project, self.work)
+        self.assertNotIn(nested, [f for group in summary["changedFiles"].values() for f in group])
+        result = wb.commit_cycle(self.project, self.work, self.operator)
+        self.assertNotIn(nested, result["order"])
+        self.assertFalse(self.project.path(nested).exists())
+
     def test_concurrent_edit_to_nonregister_before_confirmation_is_preserved(self):
         wb.write_text(self.project.path(wb.BRIEF), "another operator")
         with self.assertRaises(wb.WorkbenchError):

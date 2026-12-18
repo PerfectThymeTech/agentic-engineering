@@ -5782,7 +5782,8 @@ def _local_files(project: Project) -> dict[str, str]:
             if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
                 raise WorkbenchError("linked path in local publication", EXIT_LOCKED)
             rel = path.relative_to(project.root).as_posix()
-            if rel in (MANIFEST, WORK_MARKER, ".workbench-preview") or path.name.endswith(".tmp-workbench"):
+            if (rel in (MANIFEST, ".workbench-preview") or path.name == WORK_MARKER
+                    or path.name.endswith(".tmp-workbench")):
                 continue
             if path.is_dir():
                 pending.append(path)
