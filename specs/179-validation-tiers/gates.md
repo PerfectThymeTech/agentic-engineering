@@ -1,7 +1,7 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -123,3 +123,4 @@ on the human's behalf.
 - 2026-12-18 — Q9 approved for implementation by @marvinbuss: https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7838127918; published head bc5784588ca8cf1ecad3b0a9028cc572a9678ba1, design 660f67a48033ee7015294e06bc8b5978df2dc14c. No rollout, settings changes, thread closure or merge.
 - 2026-12-18 — implement session: T020–T025 (Phase 9: Review revision — full-only installation and trusted evidence)
 - 2026-12-18 — T020: routing regression failed for all three required names before the fix. Targeted unittest passed 140 of 142 with two local skips: pinned dependency-review distribution and PSScriptAnalyzer 1.24.0 unavailable; CI-mode run failed only those fixtures. Action pin check passed. Pinned actionlint was not cached. No hosted validation claimed.
+- 2026-12-18 — T020 follow-up: pinned actionlint passed for ci-ready.yml. T021 blocked pending Q10: a local probe showed checkout Python can write the inherited worker completion descriptor and exit 0 without running tests; isolated confirmation alone does not authenticate execution. No design or protection change made.
