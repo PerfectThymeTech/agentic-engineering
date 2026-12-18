@@ -1,13 +1,13 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 4
+analyze: passed
+analyze_passes: 5
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -143,3 +143,6 @@ on the human's behalf.
 - 2026-12-18 — Clarify passed after 2 published rounds; fresh scan of spec blob b56334be1f2677c1e49f0dd2643880b2e17c358e. Reconciled Q1-Q7, Q10 and the Q12 correction to proof scope. No new questions or deferrals. All categories clear; requirements checklist 16/16 unchanged.
 - 2026-12-18 — Plan updated for Q12: pin two Harness-only assertion identities across variants, bind all scopes into the inventory and check selected Project outcomes separately from same-attempt full Harness. No broader exclusion, new permissions or installation. Constitution checked before and after design; no exception.
 - 2026-12-18 — Tasks updated for Q12: T021 enforces exact two-site ownership, independent Project evidence and mandatory Harness failure cases. T024 distinguishes Harness-only coverage from Project outcomes. T001-T020 unchanged. No execution or rollout.
+- 2026-12-18 — Started analysis pass 5 of ec3a73bfb9896479edb4c889a43778d6229237ca. [Answered Q12](https://github.com/PerfectThymeTech/agentic-engineering/blob/5e1b8dca3b69e5c39f8f6fd51362338076470764/specs/179-validation-tiers/questions.md) is a scope decision, not implementation approval.
+- 2026-12-18 — Analyze passed after 5 passes; waiting for approval. Scan: {"revision":"ec3a73bfb9896479edb4c889a43778d6229237ca","pass":5,"finding_ids":[]}. Verified the exact Q12 sites at test_actions_latency.py:944 and test_sdlc_duration.py:1307; all variants remain in mandatory Harness and no helper or neighboring assertion is excluded. All 9 FRs and 4 SCs covered, 25 tasks, 0 unmapped, 0 accepted risks. Requirements 16/16; no unresolved design findings.
+- 2026-12-18 — Q13: separate approval required for T021-T025 on the head publishing this prompt. Compare against design ec3a73bfb9896479edb4c889a43778d6229237ca. No implementation, installation, rollout, permission changes or merge in this revision.
