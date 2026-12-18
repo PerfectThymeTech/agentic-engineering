@@ -392,8 +392,12 @@ def waiting_reasons(phase: str, awaiting_human: bool, escalated: int, needs_info
     if awaiting_human:
         what, example, doc = ASSESS_ANSWER if phase.startswith("assess:") else ANSWERS.get(
             phase, ("the agent's questions", "@copilot Q1: B", PROCESS))
-        reasons.append(f"{what[0].upper()}{what[1:]} in this pull request. Answer them with one comment, "
-                       f"for example `{example}` ([how to answer]({docs}{doc}))")
+        if phase in ("sdd:specify", "sdd:clarify", "sdd:plan", "sdd:analyze"):
+            reasons.append(f"{what[0].upper()}{what[1:]} in this pull request. Copy the presentation ID and "
+                           f"reply example from the PR status block ([how to answer]({docs}{doc}))")
+        else:
+            reasons.append(f"{what[0].upper()}{what[1:]} in this pull request. Answer them with one comment, "
+                           f"for example `{example}` ([how to answer]({docs}{doc}))")
         if phase in HINTS:
             reasons.append(HINTS[phase])
     if escalated:

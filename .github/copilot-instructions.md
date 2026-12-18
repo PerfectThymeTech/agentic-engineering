@@ -19,7 +19,7 @@ non-negotiable.
 - When you are assigned an SDD issue (label `sdd:feature`) or mentioned with
   `@copilot` on an SDD pull request, run `/speckit-agentic-start` for that
   issue. Answers to open questions arrive in pull request comments such as
-  `@copilot Q1: B, Q2: yes`.
+  `@copilot P42 Q1: B, Q2: yes`, using the displayed presentation ID.
 - Bugs follow the same pipeline at a smaller scale. The bug issue gets its own
   `specs/<NNN>-<slug>/` directory whose spec states the expected behavior and
   names any requirement it restores (for example,
@@ -120,7 +120,7 @@ ledger (`specs/<feature>/gates.md`), resumes at the first gate that hasn't
 passed, and advances until a human gate needs input. Follow it.
 
 If a pull request comment started you, read that comment first. It usually
-answers open questions (`Q1: B, Q2: yes, ...`), approves implementation
+answers open questions (`P42 Q1: B, Q2: yes, ...`), approves implementation
 (`approve`), asks you to continue after a pause (`continue`), or asks for
 review fixes. Pass answers to the gate that asked them, then continue the
 pipeline.
@@ -145,8 +145,15 @@ approve, merge or enqueue the PR as part of a repair.
 
 #### Interaction mode
 
+- **Clarify and analyze** (both modes): follow the shared policy in
+  `.specify/extensions/agentic/templates/questions-template.md`. Verify
+  original human decisions and reconcile before applying replies and after
+  full scans. Present all ready choices together, then blocked items and
+  sourced context. Match the displayed presentation ID before accepting one
+  named reply across groups, surface stale or ambiguous replies, keep omissions
+  open and ask for implementation approval separately.
 - **Live** (a person is chatting with you now, or you have a tool that asks
-  and waits): ask one question at a time and wait for each answer.
+  and waits): wait for the reply. At other gates ask one question at a time.
 - **Async** (issue assignment, pull request mention, agentic workflow, or
   headless run): write the questions to `specs/<feature>/questions.md`, set
   `awaiting=human`, refresh the pull request status block, push, and end the

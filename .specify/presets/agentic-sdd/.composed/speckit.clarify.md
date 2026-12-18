@@ -19,8 +19,11 @@ fresh scan of the updated spec finds nothing left to ask. The core procedure
 at the end of this command defines **one round**. Where these rules differ from
 the core text, these rules take precedence:
 
-- **Per-round budget.** The core limit of five questions applies to each
-  round, not to the whole loop. Each new round starts with a fresh budget.
+- **Shared policy.** Read `.specify/extensions/agentic/templates/questions-template.md`
+  before every round or resumption. Follow its source verification, record
+  and reconciliation protocol. Groups of five are for display only. Override
+  the core queue, sequential questioning, validation and total question
+  limits; never hide the rest of the queue or defer because of a quota.
 - **The human answers.** Never answer your own questions and never assume an
   answer to keep going. `yes`, `recommended`, or `suggested` accepts your
   recommendation.
@@ -47,8 +50,7 @@ the core text, these rules take precedence:
 ### Interaction mode
 
 - **Live**: a human is in this conversation and can reply, or you have a tool
-  that asks the user and waits. Ask one question at a time, as the core
-  procedure describes.
+  that asks the user and waits. Show the same complete list as async.
 - **Async**: you were started by an issue assignment, an `@copilot` pull
   request comment, an Automation, or a headless run. Post the round's
   questions to `questions.md` and end the session (step 2). If unsure, use
@@ -64,18 +66,27 @@ the core text, these rules take precedence:
      `python3 .specify/extensions/agentic/scripts/python/gates.py <subcommand> --feature-dir <FEATURE_DIR>`
      (use `python` if `python3` is unavailable).
    - Run `gates.py init`, then `gates.py set clarify=in-progress awaiting=agent`.
+   - On **every** entry path (direct, resumed or sent back by analysis),
+     before pushing a changed spec, log why and run
+     `gates.py set plan=pending tasks=pending analyze=pending approval=pending approved_by=`.
+     If implementation started, also set `implement=pending converge=pending`.
+     Supersede obsolete analyze prompts. Keep clarification in progress
+     until the updated spec passes a fresh scan.
 
 1. **Ingest pending answers.** If `<FEATURE_DIR>/questions.md` has
    `gate: clarify` and `status: open`, collect answers from the user input or
-   the triggering pull request comment (`Q1: B`, `Q2: yes`, `Q3: <short text>`,
-   `defer Q4: <reason>`). Integrate each valid answer exactly like core step 6
+   the triggering pull request comment (`P42 Q1: B`, `Q2: yes`, `Q3: <short text>`,
+   `defer Q4: <reason>`). Verify sources, reload the presented list and run
+   `decisions.py` before applying any reply. Require the displayed presentation
+   ID, surface `reply_issues`, and never guess a missing or stale ID. Preserve partial answers and
+   links per the shared policy. Integrate each valid answer like core step 6
    (a session bullet under `## Clarifications`, then update the affected
-   sections, saving after each answer). Questions without a valid answer stay
-   open and are asked first in the next round. When every question is
-   answered, set `status: answered` in `questions.md`, run core step 9 to
-   re-validate the requirements checklist against the updated spec, then go to
-   step 3. Commit and push the integrated answers right away
-   (`report_progress` in a Copilot cloud agent session, `git push` elsewhere).
+   sections, saving after each answer). Cite Q ID, coverage and provenance.
+   Keep unresolved items open; only mark `status: answered` when all are
+   resolved. After integrating any answers, re-validate the requirements
+   checklist (core step 9), commit and push right away (`report_progress` in
+   a Copilot cloud agent session, `git push` elsewhere), then go to step 3.
+   Otherwise continue at step 2.
 
 2. **Run one round** (core steps 1-9). First check the time budget:
    `gates.py budget`. When it exits non-zero, pause instead: commit and push
@@ -85,17 +96,21 @@ the core text, these rules take precedence:
    `gates.py log "paused before clarify round <n>: session time budget"`, push,
    run `__SPECKIT_COMMAND_AGENTIC_PR__`, and end the session. Under **How to
    continue**, say: comment `@copilot continue` on the pull request.
-   - **Live**: follow the core procedure as written.
-   - **Async**: complete core steps 1-4 to build the prioritized queue (up to
-     five questions). If the queue is empty, run core step 9 to re-validate
-     the requirements checklist and go directly to step 4 without posting
-     questions or setting `awaiting=human`. Otherwise, instead of the
-     sequential questioning loop, write
-     **all** queued questions to `<FEATURE_DIR>/questions.md` using
-     `.specify/extensions/agentic/templates/questions-template.md`. Use
-     `gate: clarify`, `round: <clarify_rounds + 1>`, and `status: open`, and
-     follow the core question-writing rules (a `**Question:**` line, *Why it
-     matters*, `**Recommended:**`, and an options table). Then run
+   Complete core steps 1–4 for **all** candidates. Verify original sources
+   and run `decisions.py` after the full scan. Integrate applicable settled
+   decisions with citations, not new answers; if the spec changes, save,
+   push and rescan via steps 3–4 before asking. If nothing remains, run
+   core step 9 and go to step 4. Otherwise write the complete decision list
+   to `<FEATURE_DIR>/questions.md` with `gate: clarify`,
+   `round: <n>` and `status: open`. For new or changed prompts choose n
+   above both `clarify_rounds` and the highest published clarify round,
+   including open or superseded rounds. An unchanged presentation keeps
+   its number; use that number when recording its answers. Retain core question
+   quality, recommendations and alternatives. For a dependency error ask
+   for the missing prerequisite or correction first.
+   - **Live**: present the list and wait for one reply across any ready
+     groups. Return to step 1.
+   - **Async**: run
      `gates.py set awaiting=human`, run
      `gates.py log "clarify round <n>: <k> question(s) posted"`, commit and push, and
      run `__SPECKIT_COMMAND_AGENTIC_PR__` so the questions show on the pull
@@ -106,7 +121,8 @@ the core text, these rules take precedence:
    `gates.py log "clarify round <n>: <answered> answered, <deferred> deferred"`.
 
 4. **Re-scan.** Repeat core step 3 (coverage scan) and core step 4 (queue
-   generation) on the **updated** spec. Also count `[NEEDS CLARIFICATION`
+   generation) on the **updated** spec. Verify sources and run `decisions.py`
+   again on the full scan. Also count `[NEEDS CLARIFICATION`
    markers and ambiguity-related unchecked items in
    `<FEATURE_DIR>/checklists/requirements.md`.
    - If anything remains, start the next round (go to step 2). In live mode,
@@ -122,11 +138,6 @@ the core text, these rules take precedence:
    Then give the core Completion Report and state that the clarify gate is
    closed. Suggest `__SPECKIT_COMMAND_PLAN__`, or
    `__SPECKIT_COMMAND_AGENTIC_START__` to continue automatically.
-
-**Re-entry.** If the analyze loop finds requirement gaps and sends work back
-here, run the loop again. If the spec then changes materially, also set
-`plan=pending tasks=pending analyze=pending approval=pending`, and, if
-`implement` is not `pending`, `implement=pending converge=pending`.
 
 ---
 
