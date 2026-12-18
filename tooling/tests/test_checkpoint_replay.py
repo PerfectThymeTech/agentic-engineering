@@ -1019,7 +1019,8 @@ class RecordedFixture(unittest.TestCase):
         parent = repo.git("rev-parse", "HEAD")
         repo.git("push", "origin", "HEAD:main")
         self.write("gates.md", ledger_text().replace("approval: approved", "approval: approved\n"
-                   "approved_by: owner\nanalyze: passed\nclarify: passed\nplan: done\ntasks: done"))
+                   "approved_by: owner\nanalyze: passed\nclarify: passed\nplan: done\ntasks: done\n"
+                   "clarify_rounds: 2\nanalyze_passes: 3\naccepted_risks: 0"))
         repo.commit("docs(x): record approval Refs #42")
         repo.publish()
         self.head = head = repo.git("rev-parse", "HEAD")
@@ -1129,6 +1130,10 @@ class CommandTest(RecordedFixture):
             live = policy.Reading(unit, 1000, int(NOW.timestamp()), "7:1", True, scope)
             readings[name] = dict(unit=unit, needed=10, live=asdict(live))
         self.assertEqual(self.command("budget", "--event", "resume", code=0)["next"], "work")
+        status = self.command("status", code=0)
+        self.assertTrue(status["stop"])
+        self.assertNotEqual(status["next"], "work")
+        self.assertIn("context: 1000 tokens", status["details"]["capacity"])
         live = readings["context"]["live"]
         for changes, reason in ((dict(trusted=False), "unverified"), (dict(value=0), "exhausted"),
                                 (dict(observed_at=live["observed_at"] - 61), "stale"),
@@ -1138,12 +1143,18 @@ class CommandTest(RecordedFixture):
             self.assertEqual((result["publish"], result["next"]), ("none", "human"))
             self.assertIn("context capacity", result["reason"])
             self.assertIn(reason, result["reason"])
+            status = self.command("status", code=0)
+            self.assertEqual(status["reason"], result["reason"])
+            self.assertIn("context: " + ("0 tokens" if reason == "exhausted" else "unknown"),
+                          status["details"]["capacity"])
 
     def test_rejected_publication_and_stale_checks_cannot_admit_or_retry(self):
         tip = self.commit_tested_task()
         args = ("budget", "--event", "handoff", "--pending", tip)
         failed = self.command(*args, "--outcome", "failed")
         self.assertEqual((failed["publish"], failed["next"]), ("reconcile", "human"))
+        status = self.command("status", code=0)
+        self.assertEqual((status["reason"], status["publish"]), (failed["reason"], "none"))
         self.assertEqual(self.command(*args)["publish"], "reconcile")
         self.data["latest"]["ci.yml"]["attempt"] += 1
         stale = self.command(*args)
@@ -1185,6 +1196,94 @@ class CommandTest(RecordedFixture):
         self.assertEqual(self.command("budget", "--event", "resume")["publish"], "none")
         self.marker.unlink()
         self.assertTrue(self.command("progress")["stop"])
+
+    def test_read_only_status_and_simulated_pr_match_the_confirmed_checkpoint(self):
+        tip = self.commit_tested_task()
+        self.data["prs"][0]["body"] = "Author text\n<!-- sdd-status:start -->\nold\n<!-- sdd-status:end -->\nFooter"
+        save = self.command("budget", "--event", "handoff", "--pending", tip)
+        self.assertEqual(save["publish"], "due")
+
+        def snapshot():
+            return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in self.repo.work.parent.rglob("*") if p.is_file()}
+
+        before = snapshot()
+        status = self.command("status", code=0, record=False)
+        markdown = self.command("status", code=0, fmt="text", record=False).strip()
+        self.assertEqual(snapshot(), before)
+        self.assertEqual((status["publish"], status["next"], status["stop"]), ("none", "human", True))
+        for field in ("checkpoint", "reason", "actor", "details"):
+            self.assertEqual(status[field], save[field])
+        self.assertEqual((status["details"]["replay_bound"], status["details"]["restart_limit"]), (3, 16))
+        self.assertEqual(status["pr_body"], "Author text\n" + markdown + "\nFooter")
+        self.assertLess(markdown.index("| Field | Status |"), markdown.index("| Gate | State | Notes |"))
+        self.assertIn(f'| **Next** | {status["actor"]}: {status["reason"]} |', markdown)
+        self.assertIn("| **Tasks** | 0/2 |", markdown)
+        self.assertIn("| **Changes** | Feature artifacts only (1) |", markdown)
+        self.assertNotIn("1/2 tasks", markdown)
+        self.assertIn("✅ passed | 2 round(s)", markdown)
+        self.assertIn("3 pass(es)", markdown)
+        self.assertIn("Last published: none; remaining tasks: 2", markdown)
+        self.assertIn("at most 3 completed tasks; unfinished: no", markdown)
+        self.assertIn("Automatic restarts: 0/16", markdown)
+        self.assertIn("context: unknown", markdown)
+        self.assertIn(f"/blob/{self.head}/specs/042-x/tasks.md", markdown)
+        self.assertNotIn("continue`", markdown)
+
+    def test_status_does_not_store_a_merge_preview_on_unrelated_base_drift(self):
+        repo = self.repo
+        repo.git("switch", "-qc", "main", "origin/main")
+        (repo.work / "notes").write_text("unrelated")
+        repo.commit("docs(x): unrelated Refs #42")
+        repo.git("push", "origin", "main")
+        repo.git("switch", "-q", "feature")
+        self.data["prs"][0]["base"]["sha"] = repo.git("rev-parse", "main")
+        objects = repo.git("count-objects", "-v")
+        status = self.command("status", code=0)
+        self.assertIn("time capacity", status["reason"])
+        self.assertEqual(repo.git("count-objects", "-v"), objects)
+
+    def test_status_distinguishes_unknown_history_dirty_work_and_unverified_writer(self):
+        self.recording.unlink(missing_ok=True)
+        unknown = self.command("status", code=0, record=False)
+        self.assertIsNone(unknown["checkpoint"])
+        self.assertEqual(unknown["details"]["remaining"], "unknown")
+        self.data["jobs"] = []
+        result = self.command("status", code=0)
+        self.assertEqual(result["reason"], "writer not verified")
+        self.assertEqual(result["checkpoint"]["sha"], self.head)
+        self.assertEqual(result["details"]["published"], "none")
+        self.data["prs"][0]["head"]["sha"] = "0" * 40
+        self.write("unfinished", "local")
+        text = self.command("status", fmt="text", code=0)
+        self.assertIn("Last published: unknown; remaining tasks: unknown", text)
+        self.assertIn("unfinished: yes", text)
+        self.assertNotIn("0/2 tasks", text)
+        self.assertNotIn("/blob/", text)
+
+    def test_status_after_takeover_or_confirmation_never_admits_or_publishes(self):
+        tip = self.commit_tested_task()
+        self.repo.publish()
+        self.data["prs"][0]["head"]["sha"] = tip
+        for row in self.data["checks"]:
+            row["head"] = row["tested"] = row["check"]["sha"] = tip
+        self.data["comments"].append(dict(self.data["comments"][0], body="@copilot continue",
+                                          created_at="2023-11-14T22:15:00Z"))
+        status = self.command("status", code=0)
+        self.assertEqual((status["publish"], status["next"], status["stop"]), ("none", "human", True))
+        self.assertEqual(status["details"]["published"], "T001")
+        self.assertEqual(status["details"]["remaining"], "1")
+        self.assertNotIn("capacity", status["reason"])
+        self.assertEqual(list(self.repo.work.parent.glob("checkpoint-*.json")), [self.marker])
+
+    def test_untrusted_ledger_values_cannot_inject_a_status_marker(self):
+        path = self.feature / "gates.md"
+        self.write("gates.md", path.read_text().replace("approved_by: owner",
+                   "approved_by: other | @someone <!-- sdd-status:end -->").replace("clarify_rounds: 2", "clarify_rounds: 9"))
+        text = self.command("status", fmt="text", code=0)
+        self.assertIn("2 round(s)", text)
+        self.assertEqual(text.count("<!-- sdd-status:end -->"), 1)
+        self.assertNotIn("@someone", text)
+        self.assertIn("unfinished: yes", text)
 
 
 class ObservationTest(RecordedFixture):

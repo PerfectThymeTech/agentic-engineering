@@ -2,6 +2,7 @@
 
 import datetime as _dt
 import hashlib
+import html
 import json
 import os
 import re
@@ -13,7 +14,7 @@ from copy import deepcopy
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from tooling.ci import sdd_gates
+from tooling.ci import sdd_gates, status_block
 from tooling.ci.auto_continue import (
     NEEDS_INPUT_LABEL, RELAY_RE, _int, agent_sessions, handoff_key, manual_command, manual_resume,
     parse_ledger, relays, triage_busy_reason, waiting_reason,
@@ -225,16 +226,55 @@ def execution_details(checkpoint=None, capacity=None, usage=None, *, unfinished=
             published = "unknown"
     return {"published": published, "remaining": str(len(checkpoint.open)) if checkpoint else "unknown",
             "unfinished": {True: "yes", False: "no", None: "unknown"}[unfinished],
+            "replay_bound": policy.MAX_PENDING, "restart_limit": policy.MAX_RESTARTS,
             "restarts": str(consumed.restarts) if consumed else "unknown",
             "capacity": ", ".join(amounts) or "unknown"}
 
 
 def execution_rows(status: str, details: dict) -> str:
     rows = (f"| Checkpoint | 📌 | Last published: {details['published']}; remaining tasks: {details['remaining']}; "
-            f"replay: at most {policy.MAX_PENDING} completed tasks; unfinished: {details['unfinished']} |\n"
-            f"| Budget | ⏱️ | Automatic restarts: {details['restarts']}/{policy.MAX_RESTARTS}; "
+            f"replay: at most {details['replay_bound']} completed tasks; unfinished: {details['unfinished']} |\n"
+            f"| Budget | ⏱️ | Automatic restarts: {details['restarts']}/{details['restart_limit']}; "
             f"remaining capacity: {details['capacity']} |")
     return re.sub(r"^\| Converge loop \|.*$", lambda m: m[0] + "\n" + rows, status, count=1, flags=re.M)
+
+
+def status_report(feature, evidence, decision, repo):
+    """Render both views from the same observation, without running the work preflight."""
+    checkpoint = evidence["checkpoint"]
+    data = dict(evidence["ledger"]) if checkpoint else gates._read(feature / gates.LEDGER)[0]
+    data["feature"] = feature.name
+    if not re.fullmatch(r"@?[\w-]+", data.get("approved_by", "")):
+        data["approved_by"] = ""
+    schema = gates.SCHEMAS["sdd"]
+    for key, choices in schema["allowed"].items():
+        if data.get(key) not in choices:
+            data[key] = "unknown"
+    for key in schema["ints"] & data.keys():
+        if not data.get(key, "").isdigit():
+            data[key] = "unknown"
+    phase = gates.compute_phase(feature, data)
+    stage = "Converge" if phase == "implement" and data.get("implement") == "done" else phase.capitalize()
+    progress, note, links = "unknown", "published progress unknown", ""
+    if checkpoint:
+        done = len(checkpoint.completed)
+        progress = f"{done}/{done + len(checkpoint.open)}"
+        note = f"{progress} tasks" + (f"; next {checkpoint.open[0]}" if checkpoint.open else "")
+        if re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+            base = f"https://github.com/{repo}/blob/{checkpoint.sha}/specs/{feature.name}"
+            links = "\n\nArtifacts: " + " · ".join(
+                f"[{name[:-3]}]({base}/{name})" for name in status_block.FEATURE_FILES if (feature / name).is_file())
+    changes = status_block.change_scope(feature, evidence.get("paths") if checkpoint else None)
+    table = gates.render_status(feature, data).split("\n\n❓")[0]
+    table = re.sub(r"^(\| Implement \| [^|]+ \| ).*$", lambda m: m[1] + note + " |", table, flags=re.M)
+    action = html.escape(f'{decision["actor"]}: {decision["reason"]}').replace("|", "&#124;").replace("@", "&#64;")
+    block = (f"{status_block.START}\n### SDD status\n\n| Field | Status |\n| --- | --- |\n"
+             f"| **Stage** | {stage} |\n| **Tasks** | {progress} |\n| **Next** | {' '.join(action.split())} |\n"
+             f"| **Changes** | {changes} |\n\n<details open>\n<summary>Gate details</summary>\n\n"
+             f"{execution_rows(table, decision['details'])}\n\n"
+             f"</details>{links}\n{status_block.END}")
+    body = evidence["body"] if isinstance(evidence.get("body"), str) else ""
+    return dict(**decision, markdown=block, pr_body=status_block.replace_block(body, block) or body)
 
 
 def task_progress(feature: Path) -> dict:
@@ -245,12 +285,14 @@ def task_progress(feature: Path) -> dict:
     return result
 
 
-def _git(directory: Path, *args: str) -> str:
+def _git(directory: Path, *args: str, objects=None) -> str:
     if not GIT:
         raise OSError("Git is required for the offline fixture")
     env = {"PATH": str(Path(GIT).parent) + os.pathsep + os.defpath,
            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
            "GIT_ALLOW_PROTOCOL": "file", "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}
+    if objects:
+        env.update(GIT_OBJECT_DIRECTORY=objects, GIT_ALTERNATE_OBJECT_DIRECTORIES=str(directory / ".git/objects"))
     return subprocess.run([GIT, "--no-replace-objects", "--literal-pathspecs", *args], cwd=directory,
                           env=env, timeout=30, check=True, capture_output=True, encoding="utf-8").stdout.rstrip("\n")
 
@@ -280,11 +322,12 @@ def local_history(feature: Path, head: str) -> dict:
     return published_history(directory, head, commit, read)
 
 
-def _remote_tip(root: Path, branch: str) -> str:
+def _remote_tip(root: Path, branch: str, *, read_only=False) -> str:
     ref = f"refs/heads/{branch}"
     _git(root, "check-ref-format", ref)
     # Fetch objects without updating the checkout, tracking refs or another worker's FETCH_HEAD.
-    _git(root, "fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", ref)
+    if not read_only:
+        _git(root, "fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", ref)
     return _advertised_tip(root, ref)
 
 
@@ -427,13 +470,15 @@ def _recorded_resources(rows):
             for name, row in rows.items()}
 
 
-def observe(feature, read, *, caller, trusted, required, now, runtime=None):
+def observe(feature, read, *, caller, trusted, required, now, runtime=None, read_only=False):
     """Read a disposable fixture twice. Partial facts are for display, never authorization."""
     result = dict(state=None, checkpoint=None, reason="observation unavailable")
     try:
         feature = feature.resolve()
         root = fixture_root(feature)
         directory = feature.relative_to(root).as_posix()
+        result["unfinished"] = bool(_git(root, "status", "--porcelain=v1", "--untracked-files=all",
+                                         "--ignore-submodules=none"))
         data = deepcopy(read())
         if data["next_page"] is not None or len(data["prs"]) != 1:
             raise ValueError("incomplete or ambiguous observation")
@@ -446,13 +491,18 @@ def observe(feature, read, *, caller, trusted, required, now, runtime=None):
                 or not isinstance(pr["labels"], list)):
             raise ValueError("PR identity changed")
         local = _git(root, "rev-parse", "HEAD")
-        if _remote_tip(root, branch) != head["sha"]:
+        result["body"] = pr.get("body", "")
+        if _remote_tip(root, branch, read_only=read_only) != head["sha"]:
             raise ValueError("remote head changed")
         history = local_history(feature, head["sha"])
         done, opened, _ = _task_history(root, f"{directory}/tasks.md", history["approval"], head["sha"])
         result["checkpoint"] = policy.Checkpoint(head["sha"], done, opened)
-        if _remote_tip(root, base["ref"]) != base["sha"]:
+        result["ledger"] = history["ledger"]["data"]
+        if _remote_tip(root, base["ref"], read_only=read_only) != base["sha"]:
             raise ValueError("base revision changed")
+        if read_only:
+            paths = _git(root, "diff", "--name-only", "--no-renames", "-z", f'{base["sha"]}...{head["sha"]}', "--")
+            result["paths"] = paths.rstrip("\0").split("\0") if paths else []
         if any(RELAY_RE.search(c["body"]) and (not trusted(c) or c.get("updated_at", c["created_at"]) != c["created_at"])
                for c in data["comments"]):
             raise ValueError("unverified continuation")
@@ -461,7 +511,9 @@ def observe(feature, read, *, caller, trusted, required, now, runtime=None):
         evidence = execution_evidence(caller["repo"], pr, directory, data["runs"], data["comments"],
                                       trusted, now, history, runtime=runtime)
         state = evidence["state"]
+        result["usage"] = evidence["usage"]
         writer = _owner(data, caller, state)
+        result.update(capacity=state.capacity, writer=writer)
         if not all(type(data[key]) is bool for key in ("require_fresh", "final")):
             raise ValueError("freshness policy unknown")
         paths = dependency_paths(history["plan"])
@@ -475,7 +527,7 @@ def observe(feature, read, *, caller, trusted, required, now, runtime=None):
             raise ValueError(policy.decide(state).reason)
         _validate_checks(root, pr, data["checks"], required, data["latest"])
         pending = _pending_tasks(feature, history, local, data["local_checks"])
-        impact = result["base"] = inspect_base(feature, state, local)
+        impact = result["base"] = inspect_base(feature, state, local, read_only=read_only)
         if impact.sha != base["sha"] or impact.action not in ("skip", "recheck"):
             raise ValueError(impact.reason)
         if impact.recheck and not pending:
@@ -483,9 +535,10 @@ def observe(feature, read, *, caller, trusted, required, now, runtime=None):
         if (read() != data or local != _git(root, "rev-parse", "HEAD")
                 or branch != _git(root, "symbolic-ref", "--short", "HEAD")
                 or any(_advertised_tip(root, "refs/heads/" + ref["ref"]) != ref["sha"] for ref in (head, base))):
-            result["checkpoint"] = None
+            result.update(checkpoint=None, usage=None, capacity=None, writer=None)
             raise ValueError("observation changed")
-        if _git(root, "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"):
+        if result["unfinished"] or _git(root, "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"):
+            result["unfinished"] = True
             raise ValueError("unfinished work in checkout")
         key = (state.approval.revision, handoff_key(pr, {"id": caller["run"]}), caller["attempt"])
         result.update(evidence, pending=pending, reason="", handoff=key,
@@ -571,7 +624,7 @@ def inspect_checkpoint(feature: Path, state, batch):
         return policy.Recovery("stop", "checkpoint history unavailable or ambiguous")
 
 
-def inspect_base(feature: Path, state, head: str):
+def inspect_base(feature: Path, state, head: str, *, read_only=False):
     """Compare pinned revisions without merging into the worktree or trusting a cached tracking ref."""
     base = state.base
     if (base is None or not state.may_publish() or not isinstance(base.branch, str)
@@ -580,7 +633,7 @@ def inspect_base(feature: Path, state, head: str):
         return policy.BaseDecision("stop", "base evidence unavailable")
     try:
         root = Path(_git(feature, "rev-parse", "--show-toplevel"))
-        sha = _remote_tip(root, base.branch)
+        sha = _remote_tip(root, base.branch, read_only=read_only)
         checked = base.validated_revision
         _git(root, "merge-base", "--is-ancestor", checked, head)
         fork, = _git(root, "merge-base", "--all", head, sha).splitlines()
@@ -595,7 +648,9 @@ def inspect_base(feature: Path, state, head: str):
         conflict = False
         if sha != fork:
             try:
-                _git(root, "merge-tree", "--write-tree", head, sha)
+                # A merge preview otherwise deposits new objects in the observed checkout.
+                with tempfile.TemporaryDirectory() as objects:
+                    _git(root, "merge-tree", "--write-tree", head, sha, objects=objects)
             except subprocess.CalledProcessError as error:
                 if error.returncode != 1:
                     raise
@@ -640,6 +695,26 @@ def _read_timer(path: Path | None) -> dict:
     except (OSError, ImportError, ValueError, RecursionError):
         pass
     return {"invalid": True}
+
+
+def _feature_timer(path, feature):
+    identity = hashlib.sha256(os.fsencode(feature.resolve())).hexdigest()
+    timer = _read_timer(path)
+    return identity, timer if timer.get("feature") == identity else {}
+
+
+def status_decision(feature, state, runtime, budget):
+    """A timer may warn of a failed publication but can never authorize work or a save."""
+    _, timer = _feature_timer(_timer_path(runtime, state.writer.session), feature)
+    if timer.get("publish") == "reconcile":
+        state = replace(state, publish="reconcile")
+    decision = policy.decide(state)
+    if decision.publish == "reconcile":
+        return policy.Decision("none", "human", decision.reason, "human")
+    if decision.can_work:
+        reason = "shutdown reserve" if budget["stop"] else "work preflight required"
+        return policy.Decision("none", "handoff", reason, "agent")
+    return decision
 
 
 def _write_timer(path: Path | None, timer: dict) -> bool:
@@ -720,11 +795,8 @@ def preflight(args, session: str, budget: dict, execution, runtime: Path) -> dic
         return dict(stop=True, publish="none", next="human", actor="human", reason="execution evidence unavailable")
 
     path = _timer_path(runtime, session)
-    timer = _read_timer(path)
-    identity = hashlib.sha256(os.fsencode(feature.resolve())).hexdigest()
+    identity, timer = _feature_timer(path, feature)
     now = int(time.monotonic())
-    if timer.get("feature") != identity:
-        timer = {}
     batch = _pending_batch(args, timer, now)
     events = tuple(args.event)
     duration = args.duration_seconds

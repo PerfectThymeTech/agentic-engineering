@@ -54,12 +54,15 @@ def run(args):
             raise ValueError("fixture changed")
         return recording(root / "observation.json")
 
+    status = args.command == "status"
     evidence = candidate.observe(feature, read, caller=caller, required=config["required"],
                                  trusted=lambda c: c["user"]["login"] in config["trusted"],
-                                 now=datetime.fromtimestamp(now, timezone.utc))
+                                 now=datetime.fromtimestamp(now, timezone.utc), read_only=status)
     state, checkpoint = evidence["state"], evidence["checkpoint"]
     if state is None:
         result = blocked(evidence["reason"])
+    elif status:
+        result = dict(stop=True, **asdict(candidate.status_decision(feature, state, root, budget)))
     elif args.pending and tuple(args.pending) != evidence["pending"]:
         result = blocked("pending commits do not match the tested batch")
     elif "confirmed" in args.event and evidence["pending"]:
@@ -67,15 +70,20 @@ def run(args):
     else:
         args.pending = list(evidence["pending"])
         result = candidate.preflight(args, session, budget, state, root)
-        if "capacity" in result["reason"]:
-            result["reason"] += "; native evidence required (#228)"
+    if "capacity" in result["reason"]:
+        result["reason"] += "; native evidence required (#228)"
     result["checkpoint"] = asdict(checkpoint) if checkpoint else None
+    result["details"] = candidate.execution_details(
+        checkpoint, evidence.get("capacity"), evidence.get("usage"),
+        unfinished=evidence.get("unfinished"), writer=evidence.get("writer"))
+    if status:
+        return candidate.status_report(feature, evidence, result, caller["repo"])
     return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("command", choices=("progress", "budget"))
+    parser.add_argument("command", choices=("progress", "budget", "status"))
     parser.add_argument("--feature-dir", type=Path)
     parser.add_argument("--format", choices=("json", "text", "hook"), default="text")
     parser.add_argument("--event", action="append", default=[])
@@ -91,11 +99,13 @@ def main():
         result = run(args)
     except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError, OverflowError, SystemExit):
         result = blocked("invalid or unavailable checkpoint fixture")
-    if args.format == "text":
+    if args.format == "text" and "markdown" in result:
+        print(result["markdown"])
+    elif args.format == "text":
         print(" ".join(f"{key}={value}" for key, value in result.items()))
     else:
         print(json.dumps(result))
-    return int(result.get("stop", False))
+    return int(result.get("stop", False) and "markdown" not in result)
 
 
 if __name__ == "__main__":
