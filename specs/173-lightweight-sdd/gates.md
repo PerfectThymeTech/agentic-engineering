@@ -1,13 +1,13 @@
 ---
 feature: 173-lightweight-sdd
 issue: 173
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 1
+analyze: passed
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -53,3 +53,6 @@ on the human's behalf.
 - 2026-12-18 — Resumed pass 1; approval remains pending. Verified P173b at c5b8f40, published at https://github.com/PerfectThymeTech/agentic-engineering/blob/61b8b100b6f929d7d35d9a8885629eac9df55c2d/specs/173-lightweight-sdd/questions.md against @marvinbuss’s Q4 A and Q5 A reply https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7826579085.
 - 2026-12-18 — Reset tasks, analysis and approval for U1 and C1 design and task changes; requirements and clarification unchanged.
 - 2026-12-18 — tasks created or updated: P173b U1 → Q4 A specifies verified reassessment without rewriting approved artifacts (model, contract, T003/T008); C1 → Q5 A adds inline standard scope and missing-scope rejection to the same T003 push. IDs and checkboxes unchanged. Fresh analysis required.
+- 2026-12-18 — Analyze pass 2 started; approval reset to pending. Answered P173b and design: https://github.com/PerfectThymeTech/agentic-engineering/blob/6381eec876348214c4ad04c5e148e02f756387bb/specs/173-lightweight-sdd/questions.md
+- 2026-12-18 — analyze passed after 2 passes; waiting for approval. Scan {"revision":"6381eec876348214c4ad04c5e148e02f756387bb","pass":2,"finding_ids":[]}. U1 and C1 resolved; no reply issues or accepted risks. 12/12 requirements and success criteria, 24/24 constrained fields, 10/10 tasks mapped. No constitutional conflict identified; human constitutional review remains required before implementation.
+- 2026-12-18 — Q6: awaiting separate implementation approval for 6381eec after human constitutional review on PR #237. Checklist 16/16. No approval recorded.
