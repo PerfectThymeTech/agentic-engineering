@@ -817,7 +817,10 @@ def _writer(comment, permissions):
     _require(isinstance(access, dict), "Commenter permission unavailable")
     _require(all(user[k] == access["user"][k] for k in ("id", "login", "type")), "Commenter identity mismatch")
     roles = {access.get("permission"), access.get("role_name")}
-    return bool(roles & {"write", "maintain", "admin"}) and not roles & {"none", "read", "triage"}
+    writer = bool(roles & {"write", "maintain", "admin"})
+    non_writer = bool(roles & {"none", "read", "triage"})
+    _require(writer != non_writer, "Commenter permission unavailable or inconsistent")
+    return writer
 
 
 _DECISION = re.compile(r"(approve|Q1: B)(?: ([0-9a-f]{40}))?|Q1: A")
@@ -1030,6 +1033,25 @@ def _api(path, *options):
         raise ReviewRequired("Authenticated GitHub read failed or timed out") from exc
 
 
+def _permission(root, name, snapshot):
+    if not re.fullmatch(r"[a-zA-Z0-9-]{1,39}", name):
+        return None
+    try:
+        access = (snapshot["permissions"].get(name) if snapshot is not None else
+                  _api(f"{root}/collaborators/{name}/permission"))
+    except ReviewRequired:
+        return None
+    if not isinstance(access, dict) or not isinstance(access.get("user"), dict):
+        return None
+    user = access["user"]
+    if (user.get("login") != name or user.get("type") != "User" or type(user.get("id")) is not int
+            or user["id"] <= 0 or not isinstance(access.get("permission"), str)
+            or not isinstance(access.get("role_name"), (str, type(None)))):
+        return None
+    return {"permission": access["permission"], "role_name": access.get("role_name"),
+            "user": {k: user[k] for k in ("id", "login", "type")}}
+
+
 def collect(feature, repository, number, head, reply_id=None, *, snapshot=None):
     """Read GitHub directly for agents or consume only the workflow reader's snapshot in CI."""
     _feature_issue(feature)
@@ -1060,24 +1082,15 @@ def collect(feature, repository, number, head, reply_id=None, *, snapshot=None):
         _require(len(replies) == 1, "Missing or duplicate recorded reply")
         login = replies[0]["user"]["login"]
         _require(re.fullmatch(r"[a-zA-Z0-9-]{1,39}", login), "Invalid approval author")
-        # Read each commenter's actual permission once; an unavailable record is left out, never assumed.
-        permissions = {}
         logins = [login, *(c["user"]["login"] for c in comments
                            if c["user"]["type"] == "User" and c["body"].startswith("@copilot"))]
-        for name in dict.fromkeys(logins):
-            if name in permissions or not re.fullmatch(r"[a-zA-Z0-9-]{1,39}", name):
-                continue
-            access = (snapshot["permissions"].get(name) if snapshot is not None else
-                      _api(f"{root}/collaborators/{name}/permission"))
-            if access is None:
-                continue
-            permissions[name] = {k: access.get(k) for k in ("role_name", "permission")}
-            permissions[name]["user"] = {k: access["user"][k] for k in ("id", "login", "type")}
+        permissions = {name: _permission(root, name, snapshot) for name in dict.fromkeys(logins)}
         permission = permissions[login]
         live = snapshot["live"] if snapshot is not None else _api(pull)
         _check_pr(feature, repository, number, head, live)
         _require(live["comments"] == len(comments) and live.get("updated_at") == pr.get("updated_at"),
                  "PR changed during approval verification")
+        _require(permission is not None, "Approval author permission unavailable")
         return dict(repository=repository, number=number, head=head, complete=True, permission=permission,
                     permissions=permissions,
                     pr={"number": number, "body": live["body"], "head": {"sha": head, "repo": {"full_name": repository}}},

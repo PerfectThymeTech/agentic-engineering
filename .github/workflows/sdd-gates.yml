@@ -256,14 +256,22 @@ jobs:
           jq -r '[.[][] | select(.user.type == "User" and (.body | startswith("@copilot"))) |
                   .user.login] | unique[]' "${comments}" |
             while IFS= read -r login; do
-              [[ "$login" =~ ^[a-zA-Z0-9-]{1,39}$ ]] || exit 1
-              gh api "${root}/collaborators/${login}/permission" |
-                jq '{permission, role_name, user: (.user | {id, login, type})}'
+              # A missing role is unknown, not a denial. Keep later lookups
+              # and let the evaluator decide which commenters matter.
+              if [[ "$login" =~ ^[a-zA-Z0-9-]{1,39}$ ]] &&
+                 role="$(timeout 10s gh api "${root}/collaborators/${login}/permission" |
+                   jq -ec --arg login "$login" 'select(.user.login == $login and .user.type == "User" and
+                     (.user.id | type == "number") and (.permission | type == "string")) |
+                     {permission, role_name, user: (.user | {id, login, type})}')"; then
+                jq -n --arg key "$login" --argjson value "$role" '{key: $key, value: $value}'
+              else
+                jq -n --arg key "$login" '{key: $key, value: null}'
+              fi
             done > "${access}"
           gh api "${root}/pulls/${PR}" |
             jq -e --slurpfile before "${pr}" --slurpfile pages "${comments}" --slurpfile access "${access}" '
               def pull: {number, body, comments, updated_at, head: {sha: .head.sha, repo: {full_name: .head.repo.full_name}}};
-              {pr: ($before[0] | pull), pages: $pages[0], permissions: ($access | INDEX(.user.login)), live: pull}
+              {pr: ($before[0] | pull), pages: $pages[0], permissions: ($access | from_entries), live: pull}
             ' > "${evidence}"
 
       - name: Evaluate gates

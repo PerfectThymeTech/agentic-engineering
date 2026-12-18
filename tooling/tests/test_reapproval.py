@@ -114,6 +114,11 @@ class ApprovalHistory(ApprovalRepository):
     def verify(self, **changes):
         return approval.verified_design(FEATURE, **(self.evidence() | changes))
 
+    def later(self, minute, body, login="reviewer"):
+        time = f"2026-01-01T12:{minute:02d}:00Z"
+        user = dict(self.reply["user"], login=login, id=17 if login == "reviewer" else 30 + minute)
+        return dict(self.reply, id=200 + minute, body=body, user=user, created_at=time, updated_at=time)
+
     def notice(self):
         return dict(self.reply, id=99, user={"type": "Bot", "login": "github-actions[bot]", "id": 41898282},
                     created_at="2026-01-01T12:01:30Z", updated_at="2026-01-01T12:01:30Z",
@@ -191,11 +196,6 @@ class ApprovalHistoryTest(ApprovalHistory):
         ):
             with self.subTest(fields=fields), self.assertRaises(approval.ReviewRequired):
                 self.verify(comments=[dict(reply, **fields)])
-
-    def later(self, minute, body, login="reviewer"):
-        time = f"2026-01-01T12:{minute:02d}:00Z"
-        user = dict(self.reply["user"], login=login, id=17 if login == "reviewer" else 30 + minute)
-        return dict(self.reply, id=200 + minute, body=body, user=user, created_at=time, updated_at=time)
 
     def test_later_generic_answers_belong_to_later_questions(self):
         self.record_approval()
@@ -514,7 +514,7 @@ class ApprovalIntegrationTest(ApprovalHistory):
             return dedent(block.split("        run: |\n", 1)[1])
 
         runner = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        pr = dict(self.pr, comments=2, draft=True, labels=[], base={"repo": {"full_name": self.repository}})
+        pr = dict(self.pr, comments=4, draft=True, labels=[], base={"repo": {"full_name": self.repository}})
         (runner / "pr.json").write_text(json.dumps(pr))
         (runner / "paths").write_text(f"{FEATURE}/spec.md\n")
         ledger_script = Path(".specify/extensions/agentic/scripts/python/gates.py")
@@ -523,16 +523,21 @@ class ApprovalIntegrationTest(ApprovalHistory):
         env = dict(os.environ, PR="42", RUNNER_TEMP=str(runner), EVENT_BASE_SHA=self.design,
                    HARNESS=str(ROOT / "tooling/ci"), GITHUB_OUTPUT="outputs")
         env.pop("GH_TOKEN", None)
-        fake = """gh() {
+        fake = """timeout() { shift; "$@"; }
+        gh() {
           case "$*" in
             *--paginate*--slurp*issues/42/comments*) echo "$PAGES" ;;
+            *collaborators/absent/permission) echo '{"message":"Not Found"}'; return 1 ;;
+            *collaborators/malformed/permission) echo 'invalid' ;;
             *collaborators/reviewer/permission) echo "$ACCESS" ;;
             *pulls/42) cat "$RUNNER_TEMP/pr.json" ;;
             *) exit 1 ;;
           esac
         }
         """
-        pages = [[dict(self.reply, id=100, body="unrelated text")], [self.reply]]
+        pages = [[dict(self.reply, id=100, body="unrelated text"),
+                  self.later(1, "@copilot continue", "absent"),
+                  self.later(2, "@copilot continue", "malformed")], [self.reply]]
         queue = self.git("rev-parse", "HEAD")
         for candidate, history, paths, code, decision in (
                 (head, "", "", 0, "retained"), (queue, head, str(runner / "paths"), 1, "reopened")):
@@ -547,6 +552,10 @@ class ApprovalIntegrationTest(ApprovalHistory):
                 self.assertEqual(evidence.parent, runner)
                 self.assertEqual(evidence.stat().st_mode & 0o077, 0)
                 self.assertNotIn("unrelated text", evidence.read_text())
+                roles = json.loads(evidence.read_text())["permissions"]
+                self.assertIsNone(roles["absent"])
+                self.assertIsNone(roles["malformed"])
+                self.assertEqual(roles["reviewer"], self.permission)
                 result = subprocess.run(["bash", "-c", step("Evaluate gates")], env=dict(inputs, EVIDENCE=str(evidence)),
                                         capture_output=True, text=True)
                 self.assertEqual(result.returncode, code, result.stderr)
@@ -616,6 +625,22 @@ class ApprovalIntegrationTest(ApprovalHistory):
             self.assertEqual(approval.main(self.args), 1)
             self.assertIn("Approval: review required", out.getvalue())
             self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_permission_failure_is_unknown_only_for_that_user(self):
+        self.record_approval()
+        pr = dict(self.pr, comments=3)
+        reader = self.later(3, "@copilot withdraw", "reader")
+        access = dict(user=reader["user"], permission="read", role_name="read")
+        for missing in (approval.ReviewRequired("timeout"), {}, {"permission": "invalid"}):
+            for body in ("@copilot continue", "@copilot withdraw"):
+                comments = [[self.reply, self.later(2, body, "absent"), reader]]
+                with self.subTest(body=body, missing=missing), patch.object(
+                        approval, "_api", side_effect=[pr, comments, self.permission, missing, access, pr]):
+                    result = approval.collect(FEATURE, self.repository, self.number, self.candidate)
+                    self.assertIsNone(result["permissions"]["absent"])
+                    self.assertEqual(result["permissions"]["reader"], access)
+                    decision = approval.evaluate(FEATURE, **result)
+                    self.assertEqual(decision.decision, "retained" if body.endswith("continue") else "review required")
 
     def test_authenticated_collection_requires_complete_pages_and_stable_head(self):
         self.record_approval()
