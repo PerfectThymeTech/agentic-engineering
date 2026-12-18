@@ -23,7 +23,7 @@ Prove bounded selection and stable work identity independently of final sign-off
 - [X] T003 [US1] Add focused selection in `tooling/speckit/extensions/agentic/scripts/python/convergence.py` for open findings, changed inputs, transitive consumers, affected tests and regression risks (FR-002–003).
   Apply [data-model.md](data-model.md) Obligation relationships across revisions. Test shared uses, cycles, deleted inputs and reversions; force full coverage for missing history, broad or ambiguous reach.
   Check: `python3 -m unittest tooling.tests.test_convergence -v` (quickstart) selects exactly three keys for the local case, all bounded consumers once and the entire inventory on uncertainty.
-- [ ] T004 [US1] Route repairs by [data-model.md](data-model.md) Gap identity in `tooling/speckit/extensions/agentic/scripts/python/convergence.py` (FR-005, SC-003).
+- [X] T004 [US1] Route repairs by [data-model.md](data-model.md) Gap identity in `tooling/speckit/extensions/agentic/scripts/python/convergence.py` (FR-005, SC-003).
   Test recurrent, already open, ambiguous and genuinely new in-scope gaps; use existing task progress and approval comparison on temporary task lists.
   Check: `python3 -m unittest tooling.tests.test_convergence -v` (quickstart) confirms only the matching original or follow-up checkbox reopens, its phase resumes, repair restores the tick, ambiguity stops and new work alone receives fresh IDs above the maximum.
 

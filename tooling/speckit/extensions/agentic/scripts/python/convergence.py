@@ -20,6 +20,7 @@ SOURCES = {
     "constitution": r"constitution:\S+",
     "tests": r"test:\S+",
 }
+SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 
 
 class _Incomplete(ValueError):
@@ -61,7 +62,7 @@ def _snapshot(snapshot):
             raise ValueError("expected a full revision or content digest")
 
 
-def _inventory(sources, inventory, checks):
+def _source_keys(sources):
     _record(sources, SOURCES.keys(), "source")
     keys = set()
     for category, pattern in SOURCES.items():
@@ -69,6 +70,11 @@ def _inventory(sources, inventory, checks):
         if any(not re.fullmatch(pattern, key) for key in group):
             raise ValueError(f"invalid {category} key")
         keys.update(group)
+    return keys
+
+
+def _inventory(sources, inventory, checks):
+    keys = _source_keys(sources)
     _record(inventory, keys, "inventory")
     tests = set(sources["tests"])
     for key, item in inventory.items():
@@ -216,6 +222,65 @@ def select(request):
         except _Incomplete as exc:
             return _full(request, str(exc))
     return _full(request, f"{request['purpose']} comparison")
+
+
+def _by_gap(records, fields):
+    if not isinstance(records, list):
+        raise ValueError("expected gap records")
+    indexed = {}
+    for record in records:
+        _record(record, {"source", "outcome"} | fields, "gap")
+        _text(record["source"], "gap source")
+        _text(record["outcome"], "unmet outcome")
+        identity = (record["source"], record["outcome"])
+        if identity in indexed:
+            raise ValueError("duplicate gap identity")
+        indexed[identity] = record
+    return indexed
+
+
+def route_repairs(sources, gaps, matches, open_tasks):
+    """Plan checkbox changes without editing tasks. Only an explicit empty match means new work."""
+    keys = _source_keys(sources)
+    tasks = sources["tasks"]
+    known = set(tasks)
+    opened = _references(open_tasks, "open task")
+    if not opened <= known:
+        raise ValueError("unknown open task")
+    findings = _by_gap(gaps, {"severity", "evidence", "in_scope"})
+    for gap in findings.values():
+        _text(gap["evidence"], "gap evidence")
+        if gap["source"] not in keys or gap["severity"] not in SEVERITIES or type(gap["in_scope"]) is not bool:
+            raise ValueError("invalid gap")
+    candidates = {identity: _references(record["tasks"], "task match")
+                  for identity, record in _by_gap(matches, {"tasks"}).items()}
+
+    if any(not gap["in_scope"] for gap in gaps):
+        return {"action": "reopen_gates"}
+    if findings.keys() != candidates.keys() or any(
+        len(ids) > 1 or not ids <= known for ids in candidates.values()
+    ):
+        return {"action": "investigate"}
+    if not findings:
+        return {"action": "none"}
+
+    existing = set()
+    new = []
+    for identity, gap in findings.items():
+        if candidates[identity]:
+            existing.update(candidates[identity])
+        else:
+            new.append(gap)
+    principles = set(sources["constitution"])
+    new.sort(key=lambda gap: (gap["source"] not in principles, SEVERITIES.index(gap["severity"])))
+    maximum = max(int(task[1:]) for task in tasks)
+    return {
+        "action": "repair",
+        "reopen": [task for task in tasks if task in existing and task not in opened],
+        "keep_open": [task for task in tasks if task in existing and task in opened],
+        "append": [{"task": f"T{number:03d}", "source": gap["source"], "outcome": gap["outcome"]}
+                   for number, gap in enumerate(new, maximum + 1)],
+    }
 
 
 def _unique_object(pairs):

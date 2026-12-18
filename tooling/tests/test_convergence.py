@@ -8,6 +8,7 @@ import unittest
 from copy import deepcopy
 from pathlib import Path
 
+from tooling.ci import sdd_gates
 from tooling.speckit.extensions.agentic.scripts.python import convergence, gates
 
 
@@ -25,9 +26,11 @@ REPAIR_SNAPSHOTS = (
 TASKS = """\
 ## Phase 1: Export
 - [X] T001 Encode exports as UTF-8 per plan:encoding
+  Check: read exported bytes as UTF-8.
 - [X] T002 Preserve filenames per FR-002
 ## Phase 2: Convergence
 - [X] T003 Preserve non-ASCII filenames per US2/AC1
+  Check: round-trip a filename with accents.
 """
 
 
@@ -284,6 +287,99 @@ class FocusedSelectionTest(unittest.TestCase):
                 request = intermediate_request()
                 request["history"][0][field] = value
                 convergence.select(request)
+
+
+def gap(source, outcome, severity="HIGH"):
+    return {"source": source, "outcome": outcome, "severity": severity,
+            "in_scope": True, "evidence": "research.md#export-check"}
+
+
+def match(finding, *tasks):
+    return {"source": finding["source"], "outcome": finding["outcome"], "tasks": list(tasks)}
+
+
+class RepairRoutingTest(unittest.TestCase):
+    def setUp(self):
+        self.sources = initial_request()["sources"]
+        self.original = gap("plan:encoding", "utf8")
+        self.follow_up = gap("US2/AC1", "preserve-accents")
+
+    def test_reverted_original_and_follow_up_resume_their_own_phase(self):
+        for finding, task, phase in ((self.original, "T001", "Phase 1: Export"),
+                                     (self.follow_up, "T003", "Phase 2: Convergence")):
+            with self.subTest(task=task), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "tasks.md"
+                matches = [match(finding, task)]
+                result = convergence.route_repairs(self.sources, [finding], matches, [])
+                self.assertEqual(result, {"action": "repair", "reopen": [task], "keep_open": [], "append": []})
+                reopened, = result["reopen"]
+                path.write_text(TASKS.replace(f"[X] {reopened}", f"[ ] {reopened}"), encoding="utf-8")
+                text = path.read_text(encoding="utf-8")
+                self.assertEqual(sdd_gates._task_blocks(text), sdd_gates._task_blocks(TASKS))
+                progress = gates.task_progress(path.parent)
+                self.assertEqual((progress["phase"], progress["scope"], progress["done"]), (phase, [task], 2))
+
+                repeated = dict(finding, severity="MEDIUM", evidence="research.md#rerun")
+                result = convergence.route_repairs(self.sources, [repeated], matches, [task])
+                self.assertEqual(result, {"action": "repair", "reopen": [], "keep_open": [task], "append": []})
+                path.write_text(text.replace(f"[ ] {task}", f"[X] {task}"), encoding="utf-8")
+                self.assertEqual(path.read_text(encoding="utf-8"), TASKS)
+                self.assertEqual(gates.task_progress(path.parent)["done"], 3)
+
+    def test_only_new_outcomes_get_ids_above_maximum_in_severity_order(self):
+        self.sources["tasks"].insert(0, "T099")
+        low = gap("US2/AC1", "preserve-spaces", "LOW")
+        critical = gap("constitution:III", "check-export", "CRITICAL")
+        findings = [low, self.follow_up, critical]
+        matches = [match(self.follow_up, "T003"), match(critical), match(low)]
+        result = convergence.route_repairs(self.sources, findings, matches, [])
+        self.assertEqual(result["reopen"], ["T003"])
+        self.assertEqual(result["append"], [
+            {"task": "T100", "source": "constitution:III", "outcome": "check-export"},
+            {"task": "T101", "source": "US2/AC1", "outcome": "preserve-spaces"},
+        ])
+        self.sources["tasks"].extend(["T100", "T101"])
+        self.assertEqual(convergence.route_repairs(self.sources, [low], [match(low, "T101")], [])["reopen"],
+                         ["T101"])
+
+    def test_shared_task_reopens_once_and_no_gaps_create_no_work(self):
+        other = gap("FR-002", "preserve-accents")
+        findings = [other, self.follow_up]
+        result = convergence.route_repairs(self.sources, findings, [match(f, "T003") for f in findings], [])
+        self.assertEqual(result["reopen"], ["T003"])
+        self.assertEqual(result["append"], [])
+        self.assertEqual(convergence.route_repairs(self.sources, [], [], []), {"action": "none"})
+
+    def test_constitution_repairs_precede_other_critical_findings(self):
+        findings = [gap("FR-001", "format", "CRITICAL"), gap("constitution:III", "coverage", "CRITICAL")]
+        result = convergence.route_repairs(self.sources, findings, [match(f) for f in findings], [])
+        self.assertEqual([item["source"] for item in result["append"]], ["constitution:III", "FR-001"])
+
+    def test_ambiguous_missing_or_stale_matches_stop_all_repairs(self):
+        findings = [self.original, self.follow_up]
+        for candidates in ([], [match(self.follow_up, "T002", "T003")], [match(self.follow_up, "T999")],
+                           [match(gap("FR-002", "preserve-accents"), "T003")]):
+            with self.subTest(candidates=candidates):
+                matches = [match(self.original, "T001"), *candidates]
+                self.assertEqual(convergence.route_repairs(self.sources, findings, matches, []),
+                                 {"action": "investigate"})
+        findings.append(dict(gap("FR-002", "rename"), in_scope=False))
+        self.assertEqual(convergence.route_repairs(self.sources, findings, [], []), {"action": "reopen_gates"})
+
+    def test_invalid_repair_inputs_never_generate_work(self):
+        finding = self.original
+        for findings, matches, opened in (
+            ([finding, finding], [match(finding)], []),
+            ([finding], [match(finding), match(finding, "T001")], []),
+            ([finding], [match(finding, "T001", "T001")], []),
+            ([dict(finding, in_scope="false")], [], []),
+            ([dict(finding, severity="unknown")], [], []),
+            ([dict(finding, source="FR-999")], [], []),
+            ([dict(finding, outcome="")], [], []),
+            ([finding], [], ["T999"]),
+        ):
+            with self.subTest(findings=findings, matches=matches), self.assertRaises(ValueError):
+                convergence.route_repairs(self.sources, findings, matches, opened)
 
 
 def observe(formats, keys):
