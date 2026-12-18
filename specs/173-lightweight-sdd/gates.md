@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 2
 converge_gap_passes: 1
-review_rounds: 0
+review_rounds: 1
 updated: 2026-12-18
 ---
 
@@ -112,3 +112,4 @@ on the human's behalf.
 - 2026-12-18 — reassessment {"approval":"9e7e63e0602092ec517937083bc37afc54365681","changes":"Pass 2 final comparison: verified #173, original 567bcd9 rules, approved 9e7e63e design and full diff through 5bf42c5 plus ledger entries against refreshed main. No new scope, authority changes or missing evidence. Preserve all prior standard obligations, approval and shared gates.","scope":{"repair":false,"expected":"Scale evidence with risk without bypassing gates","source":null,"impact":{"internalOnly":{"value":"no","fact":"Maintainer workflow"},"intentChanged":{"value":"yes","fact":"Replace blanket artifact request"},"interaction":{"value":"no","fact":"Text in existing status, no new interaction; Q3 fixes presentation"},"interface":{"value":"yes","fact":"Add status JSON evidence and prospective checks"},"data":{"value":"yes","fact":"Structured scope and ledger observations"},"access":{"value":"no","fact":"Same permissions"},"security":{"value":"no","fact":"Local reads, unchanged trust boundaries"},"privacy":{"value":"no","fact":"No personal data added"},"breaking":{"value":"no","fact":"Additive status, preserve verified prior approvals"},"destructive":{"value":"no","fact":"No document deletion"},"irreversible":{"value":"no","fact":"Revertible commands and rules"}}},"excerpts":{"rationale":"Reject a label shortcut (no proof)","checks":"python3 -m unittest discover -s tooling/tests -v","acceptance scenarios":"the maintainer sees the lightweight track","compatibility":"No change to assessment output.","integrity":"Require failure for the expected reason before the matching pass","transition":"A pre-existing approval without a track retains its full obligations."},"snapshot":"snapshot:6b7c5ba9e1766376c08754a8582cf84b43f70f5c5c40a6b84fafd0e396382578"}
 - 2026-12-18 — Pass 2: checked 8 FRs, 4 SCs, 7 acceptance scenarios, 5 plan areas, T001–T011 and 7 constitutional principles. F1 closed; no remaining findings. Local rerun 1134 passed, 1 PowerShell skip. CI 50211966216 (including pinned PowerShell checks) and SDD gates 50211966213 passed on 5bf42c5. CodeQL: 0 alerts.
 - 2026-12-18 — converged after 2 pass(es); tests green
+- 2026-12-18 — review round 1: 2 applied, 0 rejected, 0 escalated
