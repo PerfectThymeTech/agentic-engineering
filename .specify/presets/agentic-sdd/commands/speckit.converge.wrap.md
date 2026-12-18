@@ -17,6 +17,16 @@ ledger history (`gates.py log`), the feature's `research.md` or the pull request
 Never direct evidence anywhere in `tasks.md`, including beside or under a task.
 Adding a note to an approved task reopens approval.
 
+Before every pass and before appending work read `gates.py status --format json`.
+Compare actual scope and `evidence.required` with the issue, approved design,
+diff and observations. Never append tasks solely for `evidence.omitted`.
+Verify the repair's first failing test and linked fix, including matching
+failure then pass in ledger history. Reopen affected gates for scope changes.
+Apply project validators to each appended task independently: keep required
+companions (a diagram and its index entry, citation and registration, setting
+and revalidation row) in the same push. Include the supported check and
+expected outcome. Do not invent a command or waive other checks.
+
 0. **Ingest pending answers.** If `<FEATURE_DIR>/questions.md` has
    `gate: converge` and `status: open`, read the human's direction from the
    user input or the triggering pull request comment. For example: `Q1: A`
@@ -47,7 +57,8 @@ Adding a note to an approved task reopens approval.
    Read `gates.py get converge_passes` and use the next total as `<n>` in
    step 3 or 4.
 3. **Converged.** Run the project's tests and linters, as defined by the
-   constitution and `plan.md`. If they pass, run
+   constitution and `plan.md`, and `gates.py check --through completion`.
+   Missing, stale or mismatched evidence blocks convergence. If all pass, run
    `gates.py set converge=converged implement=done awaiting=agent converge_passes=<n>` and
    `gates.py log "converged after <n> pass(es); tests green"`. Commit the
    final ledger and other convergence changes before the post-execution

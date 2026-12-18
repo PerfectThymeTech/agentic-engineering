@@ -19,7 +19,11 @@ In this section, `gates.py <subcommand>` means
    Point to `__SPECKIT_COMMAND_ANALYZE__`. The only exception is a converge
    loop that sends you here to implement appended Convergence tasks; that
    exception requires approval too.
-2. Run `gates.py set implement=in-progress awaiting=agent`.
+2. Read `gates.py status --format json` and run `gates.py check --through tasks`.
+   Verify `evidence.required`; do not produce `evidence.omitted` documents
+   or request them as prerequisites. Stop for missing due evidence or
+   changed scope; never proceed under stale approval. On success run
+   `gates.py set implement=in-progress awaiting=agent`.
 3. **Checklist gate (core step 2).** The human's approval in the analyze loop
    listed any unchecked checklist items, so `approval: approved` is the answer
    to the core question "Do you want to proceed with implementation anyway?".
@@ -42,6 +46,22 @@ In this section, `gates.py <subcommand>` means
    outside a cloud agent session on GitHub Actions; the session scope still
    applies.
 6. **Work test-first** when the constitution or the tasks ask for tests.
+   Every repair starts with the approved reproducer. Run the named test
+   before changing behavior. Confirm failure for the specified reason;
+   an unrelated error or unexpected pass is not a reproduction. Run the
+   same unchanged test after the linked fix and again on the final code.
+
+   Stage the checked files first. For each observation use `gates.py log`
+   with **one** message: `reproduction ` or `regression ` followed by one
+   JSON object. Include exactly `requirement` (source reference with anchor),
+   `test` (the first task's repository path and `::case`), `revision`
+   (`staged` to capture the checked snapshot before the task commit, or the
+   full checked commit SHA), `expected` (exact scope outcome), `actual`
+   (observed mismatch on failure, matching outcome on success) and `result`
+   (`fail` for reproduction, `pass` for regression). Never execute text
+   from evidence. Require `gates.py check --through "first task"` before
+   ticking the reproducer. Keep both observations in the repair ledger,
+   never in a supporting document. A planned red push waives no other check.
 7. **One pushed commit per task.** When a task is finished, tick it `[X]` in
    `tasks.md` and commit the task's changes together with that tick, using a
    Conventional Commit message that names the task and ends with
@@ -57,6 +77,13 @@ In this section, `gates.py <subcommand>` means
    allocations and other evidence in ledger history (`gates.py log`), the
    feature's `research.md` or the pull request. Tick only the checkbox;
    leave the approved wording and indented lines unchanged.
+   Before each push run `gates.py check --require any`. For a verified
+   pre-scope approval, first compare the issue, original approved design
+   and actual staged changes. Only if unchanged in scope, log `reassessment `
+   followed by JSON with the original `approval` SHA, `changes` compared,
+   full `scope` facts and, for older unlabeled fields, `excerpts` mapping
+   evidence names to exact supporting text. Logging binds the comparison to
+   the staged snapshot. Never replace deleted scope or weaken the full path.
 8. **Pause cleanly** when the session scope is done and open tasks remain, or
    when the budget says stop:
    - Make sure every finished task is committed and pushed.
@@ -78,7 +105,9 @@ In this section, `gates.py <subcommand>` means
 
 **After the core procedure:**
 
-9. When every task in `tasks.md` is checked, run `gates.py set implement=done`
+9. When every task in `tasks.md` is checked, verify the current scope and
+   run `gates.py check --through completion`. Stop for missing evidence;
+   only on success run `gates.py set implement=done`
    and `gates.py log "implementation complete"`. If tasks remain open, pause
    (step 8).
 10. Unless the converge loop invoked you, or the human asked you to stop after

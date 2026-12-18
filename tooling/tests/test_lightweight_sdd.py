@@ -317,6 +317,31 @@ class ScopeTest(ScopeHistory):
 
 
 class GenerationTest(ScopeHistory):
+    def test_installed_loops_consult_evidence_without_shortcutting_gates(self):
+        for command, core, gate in (
+                ("clarify", "Core clarify", "clarify=passed"),
+                ("tasks", "Core task generation", "tasks=done"),
+                ("analyze", "Core analyze", "approval=approved"),
+                ("implement", "Core implement", "implement=done"),
+                ("converge", "Core converge", "converge=converged")):
+            with self.subTest(command=command):
+                text = (ROOT / f".github/skills/speckit-{command}/SKILL.md").read_text()
+                before, _ = text.split("## " + core, 1)
+                self.assertIn("gates.py status --format json", " ".join(before.split()))
+                self.assertIn("evidence.omitted", before)
+                self.assertIn(gate, text)
+                if command == "clarify":
+                    self.assertIn("Visual decision:", before)
+                    self.assertIn("Never ask solely", before)
+                    self.assertLess(before.index("check --through clarify"), before.index(gate))
+                if command in ("implement", "converge"):
+                    self.assertIn("approval=approved", before)
+                    self.assertLess(before.index("check --through completion"), before.index(gate))
+                if command == "implement":
+                    for item in ("reproduction", "regression", "requirement", "test", "revision", "expected",
+                                 "actual", "result", "staged", "check --through \"first task\""):
+                        self.assertIn(item, before)
+
     def test_installed_commands_select_before_core_and_preserve_resets(self):
         def skill(name):
             return (ROOT / f".github/skills/speckit-{name}/SKILL.md").read_text(encoding="utf-8")
