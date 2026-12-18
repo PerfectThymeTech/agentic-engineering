@@ -2,17 +2,17 @@
 feature: 179-validation-tiers
 issue: 179
 awaiting: agent
-clarify: passed
+clarify: in-progress
 clarify_rounds: 2
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 2
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 3
 converge_gap_passes: 2
 review_rounds: 3
@@ -113,3 +113,4 @@ on the human's behalf.
 - 2026-12-18 — review round 1: 0 applied, 0 rejected, 2 escalated
 - 2026-12-18 — review round 2: 0 applied, 0 rejected, 1 escalated
 - 2026-12-18 — review round 3: 0 applied, 0 rejected, 2 escalated
+- 2026-12-18 — Reopened clarify through converge; cleared Q8 approval (527128a only) after [@marvinbuss design decisions](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7837625268) on 0140820. E4974826919 staged installation, E4974827019 mixed outcomes, E4974914217 explicit ownership, E4975040217 isolated confirmation and E4975131729 lifecycle identity. Retain completed history and open threads; no implementation or rollout authorization.
