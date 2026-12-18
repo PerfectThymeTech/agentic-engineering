@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 
+from tooling.ci import status_block
 from tooling.tests.test_gates import PASSED, gates, run
 
 
@@ -412,6 +413,33 @@ class StageTest(ScopeHistory):
         (self.feature / "plan.md").write_text(
             "Rationale: Python set instead of global state for batch isolation.\n"
             "Checks: python3 -m unittest in Linux CI.\nEvidence: " + json.dumps(inputs) + "\n")
+
+    def test_local_and_pr_summaries_name_only_due_gaps(self):
+        self.gates("set", "clarify=passed", "plan=done")
+        for name, scope in (("repair", self.scope("internalOnly")),
+                            ("interaction", self.scope("interaction", repair=False)),
+                            ("contract", self.scope("interface", repair=False)),
+                            ("escalation", self.scope("data", "irreversible"))):
+            with self.subTest(case=name):
+                expected = self.cases[name]
+                self.plan(self.classify(scope))
+                gaps = expected["due"]["plan"][3:]
+                if name == "interaction":
+                    gaps = ["visual decision", *gaps]
+                code, local = run("status", "--feature-dir", str(self.feature))
+                self.assertEqual(code, 0)
+                snapshot = json.loads(status_block.gate_status(self.feature, "--format", "json"))
+                details = snapshot["evidence"]
+                self.assertEqual(details["missing"], gaps)
+                summary = f"{expected['track']} — {details['reason']}; "
+                summary += "missing: " + ", ".join(gaps) if gaps else "none due"
+                self.assertIn(summary, local)
+                block = status_block.render(local, self.feature, "https://h/o/r/blob/abc", snapshot=snapshot)
+                top = block.split("<details")[0]
+                self.assertIn(f"| **Evidence** | {summary} |", top)
+                self.assertIn("| **Next** |", top)
+                self.assertEqual(block.count(summary), 1)
+                self.assertNotIn("contracts/", block)
 
     def test_prospective_stage_never_advances_a_gate(self):
         self.spec.write_text("# Count\n")

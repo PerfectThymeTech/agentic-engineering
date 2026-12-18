@@ -1014,9 +1014,14 @@ def render_status(feature_dir: Path, data: dict[str, str], body: str = "") -> st
     ]
     for gate, state, note in rows:
         out.append(f"| {gate} | {ICONS.get(state or '', '•')} {state} | {note} |")
+    if kind == "sdd":
+        decision = evidence(feature_dir, data, body)
+        gaps = "missing: " + ", ".join(decision["missing"]) if decision["missing"] else "none due"
+        out.append(f"| **Evidence** | {decision['track']} — {decision['reason']}; {gaps} | |")
     open_q = _open_questions(feature_dir)
     if open_q:
-        out += ["", f"❓ **{open_q} open question(s)** in `{feature_dir.as_posix()}/questions.md` — "
+        directory = f"specs/{feature_dir.name}" if kind == "sdd" else feature_dir.as_posix()
+        out += ["", f"❓ **{open_q} open question(s)** in `{directory}/questions.md` — "
                 "answer them in a PR comment that starts with `@copilot`."]
     paused = paused_entry(data, body) if kind == "sdd" else ""
     if paused:
