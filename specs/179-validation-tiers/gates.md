@@ -1,13 +1,13 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 1
+analyze: passed
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -57,3 +57,6 @@ on the human's behalf.
 - 2026-12-18 — clarify passed after 2 rounds; fresh scan of 6ef9ed7 found no remaining questions. Seven verified choices, no deferrals, 16/16 requirements checks unchanged.
 - 2026-12-18 — plan created or updated: Q5 preflight before native or tracked routing, Q6 diagnostic retry then Re-run all jobs, Q7 named entry proof plus full group execution. Constitution checked; no exception.
 - 2026-12-18 — tasks created or updated: T007–T009 cover P179c routing, partial versus full reruns and named queue entries. IDs and order unchanged.
+- 2026-12-18 — Started fresh analysis of 527128a after P179c remediation; approval remains pending, no prior approval carried forward.
+- 2026-12-18 — analyze passed after 2 passes; waiting for approval. Scan: {"revision":"527128a890bacaf64f95c604d226fc4051d4e862","pass":2,"finding_ids":[]}. Verified I1, I2 and U1 fixed in the design. All 13 requirements and success criteria mapped, 14 tasks, 0 accepted risks. [Answered P179c](https://github.com/PerfectThymeTech/agentic-engineering/blob/527128a890bacaf64f95c604d226fc4051d4e862/specs/179-validation-tiers/questions.md).
+- 2026-12-18 — Q8: waiting for separate implementation approval of design 527128a890bacaf64f95c604d226fc4051d4e862. Requirements checklist 16/16.
