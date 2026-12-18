@@ -1,0 +1,61 @@
+# Validation tiers: decisions and evidence
+
+## What can actually be focused?
+
+**Decision:** Use a modification to the regular file
+`tooling/repo/actions_latency.py` as the single example. Run
+`tooling.tests.test_actions_latency` alone or, for full Project checks,
+together with `tooling.tests.test_sdlc_duration`. Both exercise shipped
+reporting tools. The first module imports only the standard library;
+the second report uses its own `sdlc_github` reader. Changes to readers,
+tests, configuration, CI or other files never opt into the shortcut.
+
+**Evidence:** On the planning checkout, the two `unittest` selections in
+[quickstart](quickstart.md) passed 111 and 221 tests respectively. These
+are local observations, not pinned counts or runner-time measurements.
+[Harness checks](../../.github/workflows/ci.yml) already discovers both.
+The existing project step only echoes text. Replacing it adds real work;
+the comparison is between the new tiers, not a claim of savings over that
+placeholder or the consumer sample in #179.
+
+**Rejected:** Narrowing Harness checks would reduce duplication but
+contradicts Q1. An example application would impose maintenance on adopters
+and contradict Q2. A directory glob cannot establish dependency isolation.
+
+## Why separate readiness from ordinary pushes?
+
+**Decision:** Keep `ci.yml` as the sole reserved dispatch target. Route
+ordinary readiness on the PR event separately. Keep the tracked handoff in
+the existing serialized sweep, including manual readiness. Verify actual
+work independently of receiving a run ID.
+
+**Evidence:** [`_existing_ci` and `full_validation`](../../tooling/ci/readiness_github.py)
+consult runs of **that workflow**. Even a queued same-head PR run can
+prevent dispatch but cannot prove a start. `ReadinessStore` checks bot
+ownership, history and edits. `ready_handoff` checks the last transition,
+head and holds. [DispatchTest](../../tooling/tests/test_readiness.py) covers
+receipt loss, races and skipped jobs. See [Q4](spec.md#clarifications).
+
+**Rejected:** Adding an unconditional ready trigger to `ci.yml` competes
+with the receipt path even if jobs skip. Dispatching all PRs by branch
+doesn't cover forks and would require more write access. A reusable
+workflow call can prefix required job names. Use a separate ready-only
+entry with exact names for ordinary runs and parity tests against `ci.yml`
+rather than depending on a changed ruleset or duplicating consumer commands.
+
+## What can a reviewer trust?
+
+**Decision:** Keep machine decisions in CI. Render a bounded snapshot from
+run, attempt, job and checkout facts; display supplied workspace evidence
+separately. Use the existing status writer, not a second PR editor.
+
+**Evidence:** [`check_evidence`](../../tooling/ci/status_block.py) currently
+selects safe links by check name on the head; it does not prove coverage.
+[`_revision`](../../tooling/ci/ci_recovery_github.py) distinguishes the
+tested checkout from merge parents and workflow source. [#154](../154-review-evidence-decisions/contracts/triage.md)
+keeps local observations distinct. The [ruleset](../../tooling/repo/rulesets/main.json)
+requires all four contexts and an independent queue build.
+
+**Rejected:** Latest green by name or time can combine unrelated targets.
+Run titles alone are not checkout proof. Log scraping risks exposing private
+data. A cache, new provider or new permissions are unnecessary.

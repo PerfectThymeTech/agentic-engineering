@@ -1,0 +1,69 @@
+# Implementation Plan: Validation tiers
+
+**Branch**: `copilot/run-focused-draft-checks` | **Date**: 2026-12-18 | **Spec**: [#179](spec.md)
+
+## Summary
+
+Run a smaller set of real project tests only for a proven isolated draft.
+Preserve the other required checks, require fresh full work at readiness
+and in the queue, and show what actually ran in the existing PR status.
+The four [human decisions](spec.md#clarifications) govern the design.
+
+## Technical Context
+
+- **Runtime:** Python 3 standard library, Git and existing `gh` reads on
+  GitHub-hosted Ubuntu. Use the existing Actions framework and `unittest`;
+  no new service, dependency or consumer build definition.
+- **Storage:** Existing Actions metadata, Git objects, readiness record
+  and advisory PR status. No reusable result store.
+- **Scope:** One mapping, one PR or queue target per evaluation. Bound
+  reads to that target and fail closed on incomplete pagination. Compare
+  actual runner seconds, not workflow wall time or promised savings.
+- **Checks:** [Quickstart](quickstart.md) names targeted commands, the
+  Harness suite, pin check, ShellCheck, PowerShell analysis, actionlint
+  and lock validation. No separate application build in the template.
+
+## Constitution Check
+
+Before research and after design: no exception requested. I–II: #179 and
+two answered rounds precede design; analysis and explicit approval precede
+code. III: write failing assertions first within each implementation push.
+IV: one dedicated template-CI PR; no generated copies or other feature
+directories. V: keep required contexts, independent reviews, queue and human
+merge authority. VI: no privileged PR execution, new write grants or secrets;
+pin actions and test hostile inputs. VII: one fixed mapping and existing
+evidence sources; [research](research.md) records rejected alternatives.
+
+## Project Structure
+
+### Documentation (this feature)
+
+[Data model](data-model.md) · [CI and status contract](contracts/validation.md)
+· [Validation guide](quickstart.md) · [Tasks](tasks.md)
+
+### Source Code (repository root)
+
+1. **US1 — selection and execution (FR-001/002/005/009).**
+   `tooling/ci/validation.py` separates a pure selector from a fixed test
+   runner. Only a first-attempt, verified draft PR with an isolated edit
+   to `tooling/repo/actions_latency.py` can run just the latency suite.
+   The full selection also runs the delivery-duration suite. Never select
+   commands from paths. Start with full-only wiring in `.github/workflows/ci.yml`;
+   enable focusing only after readiness and final checks are in place.
+2. **US2 — lifecycle and enforcement (FR-003–006).**
+   Keep `ci.yml` for ordinary PR updates, pushes, dispatch and merge groups.
+   Add `.github/workflows/ci-ready.yml` only for `ready_for_review`, with
+   a read-only routing step and full jobs for ordinary PRs. Verify parity
+   of their substantive steps with `ci.yml`. Keep cloud dispatch ownership
+   in `tooling/ci/readiness_github.py`. The [contract](contracts/validation.md)
+   separates routing from proving the start and passing the final checks.
+   Never broaden #165 recovery, change required names or relax queue rules.
+3. **US3 — evidence (FR-006–008).**
+   `tooling/ci/validation_evidence.py` normalizes observed runs and
+   optional workspace reports. `tooling/ci/status_block.py` renders only
+   safe fields at the existing refresh points. A missing observation is
+   not a pass. Leave `sdd-gates.yml` enforcement and write authority alone.
+4. **Verification and rollout.** Put regression and parity tests under
+   `tooling/tests/`. Update `docs/setup.md` and `docs/process.md` for the
+   project entry point, status interpretation, rollback and safe comparison.
+   Roll back focusing by disabling the mapping, not by skipping a job.

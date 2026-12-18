@@ -4,7 +4,7 @@ issue: 179
 awaiting: agent
 clarify: passed
 clarify_rounds: 2
-plan: pending
+plan: done
 tasks: pending
 analyze: pending
 analyze_passes: 0
@@ -48,3 +48,4 @@ on the human's behalf.
 - 2026-12-18 — clarify round 2: 1 question(s) posted (P179b, spec 7b08f8e). Rescan confirmed Q1–Q3; Q4 asks whether a verified ready-event run can prove a tracked start under the #182 receipt rule. Start evidence is not final success.
 - 2026-12-18 — clarify round 2: 1 answered, 0 deferred. [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7826397456) chose Q4 A in [P179b](https://github.com/PerfectThymeTech/agentic-engineering/blob/09499012c238280c442483fa84737fb5574078eb/specs/179-validation-tiers/questions.md) for 7b08f8e. Updated US2, FR-004 and SC-003 to preserve receipt-only start verification. Later gates pending.
 - 2026-12-18 — clarify passed after 2 rounds; fresh scan of 23ceeb6 found no remaining questions, 4 verified human choices, no deferrals, 16/16 checklist items.
+- 2026-12-18 — plan created or updated: project-only mapping, full validation routes, receipt checks and evidence contract. Constitution checked before and after design; no exception.
