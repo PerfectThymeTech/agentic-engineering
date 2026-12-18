@@ -7,7 +7,7 @@
 Run a smaller set of real project tests only for a proven isolated draft.
 Preserve the other required checks, require fresh full work at readiness
 and in the queue, and show what actually ran in the existing PR status.
-The four [human decisions](spec.md#clarifications) govern the design.
+The [human decisions](spec.md#clarifications) govern the design.
 
 ## Technical Context
 
@@ -54,9 +54,18 @@ evidence sources; [research](research.md) records rejected alternatives.
    Keep `ci.yml` for ordinary PR updates, pushes, dispatch and merge groups.
    Add `.github/workflows/ci-ready.yml` only for `ready_for_review`, with
    a read-only routing step and full jobs for ordinary PRs. Verify parity
-   of their substantive steps with `ci.yml`. Keep cloud dispatch ownership
-   in `tooling/ci/readiness_github.py`. The [contract](contracts/validation.md)
-   separates routing from proving the start and passing the final checks.
+   of their substantive steps with `ci.yml`. Follow the [contract](contracts/validation.md):
+   - Check dispatch eligibility in `tooling/ci/readiness_github.py` before
+     claiming a manual handoff. A changed workflow can rule out dispatch;
+     use native full validation for proven untracked, unreserved cases
+     rather than requiring a maintainer to select the route (Q5).
+   - Keep partial retries diagnostic. Run the full project suite on a
+     project retry, not a duplicate Harness inside that job. Require
+     **Re-run all jobs** for a complete attempt (Q6).
+   - Verify the named queue entry's ready result and test each group SHA.
+     Rely on `ALLGREEN` for the other builds; the ref does not identify
+     every earlier entry in a combined commit (Q7).
+
    Never broaden #165 recovery, change required names or relax queue rules.
 3. **US3 — evidence (FR-006–008).**
    `tooling/ci/validation_evidence.py` normalizes observed runs and

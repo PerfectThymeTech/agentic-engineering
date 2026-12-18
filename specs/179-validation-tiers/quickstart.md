@@ -32,12 +32,20 @@ python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest
 3. Replay manual and automatic cloud readiness, ordinary and fork conversion,
    return to draft, re-ready, subsequent push, rerun and dispatch. Check
    [routing](contracts/validation.md), actual jobs and no duplicate request.
-   Drop the receipt: expect manual reconciliation and no substitute run.
-4. Substitute an older successful attempt, empty suite, skipped step,
+   Change `ci.yml` before manual conversion on a proven untracked PR with
+   no reservation: expect one native full run and no dispatch. Drop a
+   tracked receipt: expect manual reconciliation and no substitute run.
+4. Retry just Project checks, then retry failed jobs and dependents.
+   Verify both suites run whenever Project checks retry. Even with green
+   tests, a partial attempt must leave **Re-run all jobs** outstanding.
+   Rerun all jobs and verify only complete current work can pass.
+5. Substitute an older successful attempt, empty suite, skipped step,
    new base, different merge tree and different queue SHA. None may pass
-   for the current target. A valid queue run tests its own group and shows
-   the dependency-review exemption, not a new scan.
-5. Render the PR block with all environments and outcomes, a local pass
+   for the current target. Replay entries A and B with builds for A and
+   A+B. Each checks its named PR's ready result and tests its own group
+   SHA, showing the dependency-review exemption, not a new scan. Fail A:
+   a passing A+B cannot satisfy `ALLGREEN` alone.
+6. Render the PR block with all environments and outcomes, a local pass
    alongside remote cancellation, invalid links, private markers and
    unavailable inputs. Verify the summary and expanded details against the
    contract, preserved human text and no disclosure.

@@ -6,9 +6,10 @@
 | --- | --- |
 | Draft opened, reopened or synchronized, attempt 1 | `ci.yml`: focused only if every eligibility check succeeds; otherwise full |
 | Opened or reopened ready, subsequent ready pushes | `ci.yml`: full on the current candidate merge |
-| Ready without a push, ordinary PR including fork | `ci-ready.yml`: full on the current candidate merge |
+| Ready without a push, ordinary PR including fork or confirmed untracked and dispatch-ineligible PR | `ci-ready.yml`: full on the current candidate merge |
 | Ready without a push, tracked cloud PR | Existing sweep reserves and dispatches `ci.yml` once against the head. No competing validation in `ci-ready.yml`. |
-| Required rerun, recovery or manual dispatch | Full, never rely on the original draft flag. Preserve the unique open PR and branch/head checks for dispatch. |
+| Re-run all jobs, recovery dispatch or manual dispatch | Full, never rely on the original draft flag. Preserve the unique open PR and branch/head checks for dispatch. |
+| Retry one job or failed jobs, including recovery retries | Diagnostic only. Whenever Project checks retry, execute both suites. Require **Re-run all jobs** for final success. |
 | Default branch push or `merge_group: checks_requested` | Full against the actual push or queue commit. Keep the existing dependency-review applicability rules. |
 
 1. Run selection from the trusted base before importing any PR code. Fetch
@@ -38,11 +39,15 @@
 4. Use the trusted base's read-only checks for the cloud route: active
    automation, same repository, default base, eligible cloud feature,
    verified bot tracking history or a confirmed manual handoff owned by
-   the sweep. Coordinate ownership with the serialized sweep for manual
-   transitions before a record exists. Recheck the exact event and head.
-   Inconsistent tracking requires manual reconciliation, never a second
-   request. Untracked PRs outside the handoff run full native validation,
-   including with automation off. No new dispatch authority.
+   the sweep. Before either route claims an untracked manual transition,
+   apply the same read-only [dispatch eligibility check](../../../tooling/ci/readiness_github.py#L684-L697)
+   against the exact event, head and base. If the reviewed workflow differs
+   from the PR's `ci.yml`, dispatch is ineligible. With confirmed absence
+   of tracking and reservations, run full native validation instead.
+   The serialized sweep must not dispatch for that event. Recheck ownership
+   before acting. A failed read, inconsistent tracking or uncertain request
+   requires manual reconciliation, never native substitution or a second
+   request. Ordinary untracked PRs still run full with automation off.
 5. For tracked starts verify the persisted reservation, returned run ID,
    trusted workflow, event, head/base, latest attempt, actual executing
    steps of all three jobs and fresh ready SDD gates as in #182. Never
@@ -52,12 +57,18 @@
    attempts. Require the substantive Harness and applicable dependency jobs
    in the same CI attempt before `Project checks` can report final success;
    use an always-evaluated project job and verify dependency job IDs and
-   attempts, not just inherited conclusions. An incomplete partial rerun
-   must request a full rerun. `SDD gates` remains independently required.
-   Require a fresh full ready result for the PR before accepting queue
-   validation; independently execute the suite on each group commit.
-   Never treat green draft contexts, advisory text or queue exemptions
-   as evidence of full work.
+   attempts, not just inherited conclusions. On a partial retry, execute
+   the full project suite if scheduled **before** rejecting incomplete
+   coverage. Report actual results and **Re-run all jobs** as outstanding
+   even if every retried job succeeded. Do not expand automatic recovery.
+   `SDD gates` remains independently required.
+7. Resolve the entry named by the [queue ref](../../../.github/workflows/sdd-gates.yml#L146-L155).
+   Verify that PR's fresh full ready result against its own target. Separately
+   run full applicable work on the exact group commit and base, even when
+   the commit includes earlier entries. Fail closed on ambiguous identity
+   or missing proof. [ALLGREEN](../../../tooling/repo/rulesets/main.json#L57-L65)
+   requires every entry's build to pass; do not infer an entire member list
+   or substitute a different entry's success.
 
 ## Evidence and presentation
 
@@ -67,8 +78,8 @@ checkout assertion validating `HEAD`, its tree and parents against the
 event. Cross-check immutable Git objects, workflow source and the attempt's
 actual steps; never trust a title alone. Use distinct fixed completion
 steps after successful suite execution for observed coverage. If proof
-is missing show the gap. For queue evidence verify group membership and
-the exact queued SHA, not merely a matching PR number. Re-read current
+is missing show the gap. Bind queue evidence to the named entry, group
+ref, base and exact queued SHA, not merely a matching PR number. Re-read current
 identity before publishing. Never use the status renderer to authorize CI.
 
 At each existing managed status refresh, keep the stage and human action,
