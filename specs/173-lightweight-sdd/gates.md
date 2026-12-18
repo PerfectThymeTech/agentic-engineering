@@ -1,7 +1,7 @@
 ---
 feature: 173-lightweight-sdd
 issue: 173
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -129,3 +129,4 @@ on the human's behalf.
 - 2026-12-18 — Analyze pass 3 at 50907f4: 8 FRs and 4 SCs mapped to 14 tasks, no unmapped tasks or constitutional conflicts; one HIGH partial-coverage finding C2 (FR-005, US3.6, SC-003) posted as P173c Q7. T009 and the final steps require agent reassessment but do not enforce fresh proof for scoped non-repairs at merge. No risks accepted. Implementation approval, implementation and convergence remain pending.
 - 2026-12-18 — Resume: compared issue #173, its linked rules at 567bcd9, Q6 approved design at 6381eec and grant 9e7e63e, current feature artifacts and the full 69-path diff against beb46bd including the working tree. Prior review-driven design resets already leave approval, implementation and convergence pending; Q7 adds snapshot-bound completion proof within FR-005 and SC-003 without reducing the approved standard evidence floor. Final code and generated-copy review remains due after fresh approval.
 - 2026-12-18 — Analyze P173c Q7: @marvinbuss selected A at https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7840321081. The frozen scan and presentation at 50907f4 resolve C2 by adding the completion contract and T015; fresh analysis and separate approval remain required.
+- 2026-12-18 — Paused before the next analyze pass: Q7 is integrated, but the separate maintainer design decision at https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7840239477 requires inclusion before approval. This session was authorized to act on the Q7 mention only; request an explicit @copilot instruction for that decision before changing the design or requesting approval. Review thread E4976293743 remains open.
