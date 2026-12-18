@@ -11,6 +11,18 @@
 **Input**: [Issue #183](https://github.com/PerfectThymeTech/agentic-engineering/issues/183):
 reduce repeated checks after a narrow fix without weakening final verification.
 
+## Clarifications
+
+### Session 2026-12-18
+
+[P183a at 73333cb](https://github.com/PerfectThymeTech/agentic-engineering/blob/73333cb71a98071ee407d0fee8b1b88ce6a7b630/specs/183-focused-convergence/questions.md)
+on spec `84378b3`, [answered by @marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/235#issuecomment-7826263823):
+
+- Q1 (FR-004): What comes first? → A: Pass summary before findings, even when clean.
+- Q2 (FR-005): How does a reverted fix return to work? → A: Reopen only the existing checkbox and check it again after repair.
+- Q3 (FR-002–003): How are known, limited shared changes checked? → A: Focus on all affected uses, dependents and tests, open gaps and likely regressions.
+- Q4 (SC-001): Which count must fall? → A: Total obligation checks across identical repairs, including initial and final passes.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Recheck a narrow fix (Priority: P1)
@@ -32,7 +44,7 @@ previously passing dependent and an unrelated obligation.
    rechecks open findings, changed behavior, dependents, affected tests and
    regression risks, but skips the unrelated obligation.
 3. **Given** a fix is reverted, **When** its obligation is rechecked, **Then**
-   the same gap blocks completion under its existing task ID, even if checked.
+   the same gap blocks completion and its existing checkbox reopens until repaired.
 
 ---
 
@@ -74,8 +86,8 @@ change and loss of the original comparison evidence, separately.
 1. **Given** only a verified ledger progress update, **When** work resumes,
    **Then** that update alone requires no full recheck and supplies no new proof.
 2. **Given** a shared dependency changes, **When** its consumers are traced,
-   **Then** all affected obligations and tests are included; if the reach is
-   broad or uncertain, the report explains the full comparison.
+   **Then** known, limited impact gets a focused check of every affected use;
+   for broad or uncertain impact the report explains the full comparison.
 3. **Given** no verifiable baseline, **When** work resumes, **Then** a full
    comparison replaces guesswork. If approval itself cannot be verified,
    work stops for human review instead.
@@ -101,20 +113,24 @@ change and loss of the original comparison evidence, separately.
   findings, changes since the last verified comparison, directly and indirectly
   affected obligations, relevant tests and likely regressions. Explain the
   connections and account for intervening changes across sessions, including
-  reversions. Earlier results are context only.
+  reversions. A shared change with known, limited reach stays focused and
+  includes every affected use. Earlier results are context only.
 - **FR-003**: A missing or unverifiable baseline, broad change or uncertain
   impact MUST trigger a full pass. Only proven bookkeeping with no effect on
   obligations, behavior or checks may be disregarded when selecting coverage.
   It cannot cancel outstanding checks or the final pass.
-- **FR-004**: The existing report MUST identify pass type and reason, compared
-  revisions and inputs, rechecked and omitted coverage, resolved and open gaps,
-  task IDs and next action. Distinguish checks actually run from prior context,
+- **FR-004**: The existing report MUST lead with a summary before the findings
+  table, even when clean: pass type and reason, compared revisions and inputs,
+  coverage changes (rechecked and omitted), resolved and open gaps, task IDs
+  and next action. Distinguish checks actually run from prior context,
   with scope, environment, head, tested tree/base, run and attempt where
   applicable, outcome, evidence reference and remaining work. Keep failed,
   skipped, cancelled, pending and unavailable results distinct.
 - **FR-005**: Preserve task IDs, wording and order. Match recurring gaps by
-  obligation and unmet outcome, not wording. A recurrence MUST return to repair
-  without a duplicate task. Append only genuinely new in-scope gaps with fresh
+  obligation and unmet outcome, not wording. For a recurrence, reopen only the
+  existing original or follow-up task's checkbox, keep it open until repaired
+  and verified, then check it again. Never duplicate that task.
+  Append only genuinely new in-scope gaps with fresh
   IDs and traceable expected outcomes. Record observations in ledger history,
   feature research or the pull request, never in the task list. Exclude secrets
   and private logs.
@@ -148,12 +164,14 @@ change and loss of the original comparison evidence, separately.
 
 ### Measurable Outcomes
 
-- **SC-001**: On identical localized repairs, count obligation checks per pass
-  and in total against the full-every-time sequence. Intermediate checks repeat
-  strictly fewer unaffected obligations, with no missed known dependents and
-  identical whole-feature coverage at the start and finish.
-- **SC-002**: Every shared-dependency consumer is covered or the comparison
-  expands to full. In each resume scenario a maintainer can identify what was
+- **SC-001**: Compare the same sequence of multiple localized repairs against
+  full checks after every repair. Count obligation checks per pass. The total
+  across **all** passes, including initial and final comparisons, must be
+  strictly lower. Repeat fewer unaffected checks without missing known
+  dependents or reducing whole-feature coverage at the start or finish.
+- **SC-002**: A bounded shared change gets focused coverage of every affected
+  consumer; broad or uncertain impact gets full coverage. In each resume
+  scenario a maintainer can identify what was
   rechecked, why, what remains and the next action from the report alone.
 - **SC-003**: Reverting either an original or follow-up repair blocks completion
   with zero duplicate IDs or tasks. Five unsuccessful passes split across

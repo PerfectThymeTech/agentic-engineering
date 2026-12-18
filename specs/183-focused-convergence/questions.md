@@ -2,18 +2,16 @@
 feature: 183-focused-convergence
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P183a
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-**P183a** — Reply on [PR #235](https://github.com/PerfectThymeTech/agentic-engineering/pull/235)
-with the presentation ID and any ready choices. To select all recommendations:
-`@copilot P183a Q1: A, Q2: A, Q3: A, Q4: A`. Omitted questions stay open.
-This is not approval to implement.
+**P183a** — [@marvinbuss answered Q1–Q4 with A](https://github.com/PerfectThymeTech/agentic-engineering/pull/235#issuecomment-7826263823).
+See [clarifications](spec.md#session-2026-12-18). This is not approval to implement.
 
-## Ready
+## Settled
 
 ## Q1: Report layout
 
@@ -70,7 +68,7 @@ Why it matters: A focused pass can add work immediately before full verification
 ## Round record
 
 Each question is independent, with no prerequisites, prior decisions, findings
-or replies. Q1–Q3 cover the [functional requirements](spec.md#functional-requirements);
+or replies at publication. Q1–Q3 cover the [functional requirements](spec.md#functional-requirements);
 Q4 covers [measurable outcomes](spec.md#measurable-outcomes). All options
 require full verification on the final inputs.
 
