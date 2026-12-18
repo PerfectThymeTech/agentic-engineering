@@ -98,3 +98,4 @@ on the human's behalf.
 - 2026-12-18 — resumed: T015
 - 2026-12-18 — implement session: T015–T017 (Phase 7: Convergence)
 - 2026-12-18 — T015: two regressions accepted stale pre-reopen proof before the fix. All 53 validation and evidence tests now pass, including fresh same-head work. Action pins and pinned actionlint passed.
+- 2026-12-18 — T016: two retry regressions failed in seven cases before enforcing current native routing. All 93 validation, evidence and status tests now pass, including ordinary three-job CI and partial retry coverage. Action pins and pinned actionlint passed.

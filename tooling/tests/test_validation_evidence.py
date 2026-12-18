@@ -121,7 +121,7 @@ class EvidenceTest(unittest.TestCase):
         self.target = evidence.Target(9, 7, "topic", "b" * 40, "a" * 40, "c" * 40, "d" * 40,
                                       "pull_request", 42)
         self.run = dict(id=11, run_attempt=2, repository={"id": 9}, workflow_id=4, created_at="2026-12-18T11:00:00Z",
-                        path=evidence.READY, event="pull_request", head_sha=self.target.head,
+                        path=evidence.CI, event="pull_request", head_sha=self.target.head,
                         head_branch="topic", pull_requests=[{"number": 7}],
                         display_title=f"sdd-ci-merge-{self.target.commit}", status="completed",
                         conclusion="success")
@@ -239,6 +239,29 @@ class EvidenceTest(unittest.TestCase):
         self.assertIn("readiness", project.remaining)
         steps.pop(4)
         self.assertEqual(self.checks()[-1].outcome, "unavailable")
+
+    @patch("readiness_github.ReadinessStore.existing", return_value=None)
+    def test_native_ready_retry_requires_current_routing_for_status_and_queue(self, store):
+        self.assertTrue(self.observe().passed)
+        self.run["path"] = evidence.READY
+        required = self.jobs
+        step = dict(name="Check readiness ownership", status="completed", conclusion="success")
+        route = dict(required[0], name=evidence.ROUTE, id=4, steps=[step])
+        for routing in ([], [dict(route, run_attempt=1)], [dict(route, id=3)], [route, route],
+                        [dict(route, conclusion="skipped")], [dict(route, steps=[dict(step, conclusion="skipped")])]):
+            with self.subTest(routing=routing):
+                self.jobs = routing + required
+                self.total = len(self.jobs)
+                self.assertFalse(self.observe().passed)
+                project = evidence.for_pr(self.api, self.pr())[-1]
+                self.assertEqual(project.scope, ("latency", "duration"))
+                self.assertEqual(project.remaining, "Re-run all jobs")
+                with self.assertRaises(ValueError):
+                    evidence.require_ready(self.api, self.pr(), 42)
+        self.jobs = [route, *required]
+        self.total = len(self.jobs)
+        self.assertTrue(evidence.require_ready(self.api, self.pr(), 42).passed)
+        self.assertEqual(self.checks()[-1].remaining, "none")
 
     def test_partial_retry_never_borrows_old_jobs_or_hides_completed_suites(self):
         self.jobs = self.jobs[-1:]

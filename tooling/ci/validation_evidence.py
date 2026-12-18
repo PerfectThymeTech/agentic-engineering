@@ -130,7 +130,7 @@ def _job(jobs, name, run):
 
 
 def _step(job, name, *, started=False):
-    steps = [s for s in job["steps"] if s["name"] == name]
+    steps = [s for s in (job.get("steps") or []) if s["name"] == name]
     if len(steps) != 1:
         return False
     step = steps[0]
@@ -146,6 +146,14 @@ def _success(job):
 
 
 def prerequisites(run, jobs):
+    if run["path"] == READY:
+        try:
+            route = _job(jobs, ROUTE, run)
+            if (not _success(route) or not _step(route, "Check readiness ownership")
+                    or sum(j["id"] == route["id"] for j in jobs) != 1):
+                return False
+        except (KeyError, TypeError, ValueError):
+            return False
     harness, dependency = (_job(jobs, n, run) for n in (HARNESS, DEPENDENCY))
     if harness["id"] == dependency["id"]:
         raise ValueError("Conflicting job IDs")
@@ -246,11 +254,11 @@ def _observations(target, run, jobs):
     found = {n: _job(jobs, n, run) for n in names if any(j["name"] == n for j in jobs)}
     if len({j["id"] for j in found.values()}) != len(found):
         raise ValueError("Conflicting job IDs")
-    found = {name: dict(job, steps=job.get("steps") or []) for name, job in found.items()}
     project = found.get(PROJECT, {"steps": []})
+    steps = project.get("steps") or []
     marker = f"Validation target {target.binding}"
     bound = _step(project, "Verify project checkout") and _step(project, marker)
-    stale = any(s["name"].startswith("Validation target ") and s["name"] != marker for s in project["steps"])
+    stale = any(s["name"].startswith("Validation target ") and s["name"] != marker for s in steps)
     current = bound and not stale
     freshness = "stale" if stale else "current" if current else "unavailable"
     environment = {"pull_request": "candidate-merge", "workflow_dispatch": "pr-head",
@@ -258,10 +266,10 @@ def _observations(target, run, jobs):
     applicable = target.event in ("pull_request", "workflow_dispatch")
     focused = (current and target.draft and run["path"] == CI and target.event == "pull_request"
                and run["run_attempt"] == 1 and _step(project, "Build and test")
-               and [_outcome(s) for s in project["steps"] if s["name"] == "Duration suite completed"] == ["skipped"])
+               and [_outcome(s) for s in steps if s["name"] == "Duration suite completed"] == ["skipped"])
     suites = tuple(s for s in SUITES if current and _step(project, "Build and test")
                    and _step(project, f"{s.title()} suite completed"))
-    complete = (current and len(found) == len(names) and prerequisites(run, found.values())
+    complete = (current and len(found) == len(names) and prerequisites(run, jobs)
                 and suites == SUITES and _step(project, "Confirm current validation target")
                 and _success(project) and _success(run))
     pending = _outcome(run) == "pending"

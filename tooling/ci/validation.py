@@ -285,12 +285,14 @@ def current_target(api, run, created):
 
 
 def require_attempt(api, run, head):
-    from validation_evidence import prerequisites
+    from validation_evidence import CI, READY, prerequisites
 
     run_id, attempt = _id(run["run_id"]), _id(run["run_attempt"])
     try:
         jobs = api.pages(f"actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs")
-        if prerequisites(dict(id=run_id, run_attempt=attempt, head_sha=head, event=run["event_name"]), jobs):
+        native = run["event_name"] == "pull_request" and run["event"]["action"] == "ready_for_review"
+        if prerequisites(dict(id=run_id, run_attempt=attempt, head_sha=head, event=run["event_name"],
+                              path=READY if native else CI), jobs):
             return
     except (KeyError, TypeError, ValueError):
         pass
@@ -331,7 +333,7 @@ def _controls(policy, sha, directory):
             Path(directory, Path(path).name).write_bytes(_git("show", f"{policy}:{path}"))
     if "tooling/ci/validation.py" not in paths:
         for name, digest in {
-            "validation_evidence.py": "0a2f411fb9b264cbeda16561a1ccf0809cbcdb94931aa1a17fe47312cead8fe7",
+            "validation_evidence.py": "9a2228d45a6a886bb0effd09157d388b28475afb066d2c80734826ed6d2ff682",
             "readiness_github.py": "8a59e6821d24452a2ae7efa3b8b5a870082b6672b3c04fb2fb65c48793985b82",
         }.items():
             data = _git("show", f"{sha}:tooling/ci/{name}")

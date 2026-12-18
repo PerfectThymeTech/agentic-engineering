@@ -463,6 +463,17 @@ class LifecycleTest(ValidationFixture):
             with self.assertRaisesRegex(ValueError, "Re-run all jobs"):
                 validation.require_attempt(self.api, run, self.head)
         self.api.pages.return_value = jobs
+        with self.assertRaisesRegex(ValueError, "Re-run all jobs"):
+            validation.require_attempt(self.api, run, self.head)
+        ordinary = dict(run, event=dict(run["event"], action="synchronize"))
+        validation.require_attempt(self.api, ordinary, self.head)
+        route = dict(jobs[0], name="Determine validation owner", id=3,
+                     steps=[dict(name="Check readiness ownership", status="completed", conclusion="success")])
+        for invalid in (dict(route, run_attempt=1), dict(route, steps=[]), dict(route, conclusion="skipped")):
+            self.api.pages.return_value = [invalid, *jobs]
+            with self.assertRaisesRegex(ValueError, "Re-run all jobs"):
+                validation.require_attempt(self.api, run, self.head)
+        self.api.pages.return_value = [route, *jobs]
         validation.require_attempt(self.api, run, self.head)
         self.api.pages.assert_called_with("actions/runs/102/attempts/2/jobs", "jobs")
 
