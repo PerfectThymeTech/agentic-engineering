@@ -374,6 +374,39 @@ class LifecycleTest(ValidationFixture):
     def target(self, run):
         return validation.current_target(self.api, run, self.created)
 
+    def test_prepared_draft_rechecks_live_state_and_scope_before_success(self):
+        live = deepcopy(self.draft["event"]["pull_request"])
+        self.api.request.return_value = live
+        self.api.pages.return_value = []
+        binding, tier = validation.prepare(self.api, self.draft, self.created)
+        self.assertEqual(tier, "focused")
+        validation.confirm(self.api, self.draft, self.created, binding, tier)
+        with patch.object(validation, "MAPPING", {}):
+            self.assertEqual(validation.prepare(self.api, self.draft, self.created), (binding, "full"))
+            with self.assertRaises(ValueError):
+                validation.confirm(self.api, self.draft, self.created, binding, tier)
+        live["draft"] = False
+        self.api.pages.return_value = [self.transition]
+        for previous in ("focused", "full"):
+            with self.assertRaises(ValueError):
+                validation.confirm(self.api, self.draft, self.created, binding, previous)
+        with patch("readiness_github.ready_route", return_value="native"):
+            ready, tier = validation.prepare(self.api, self.ready, self.created)
+            self.assertNotEqual(ready, binding)
+            self.assertEqual(tier, "full")
+
+    def test_draft_retry_and_delayed_completion_after_redraft(self):
+        self.api.request.return_value = self.draft["event"]["pull_request"]
+        self.api.pages.return_value = []
+        binding, tier = validation.prepare(self.api, self.draft, self.created)
+        retry = dict(self.draft, run_attempt=2)
+        self.assertEqual(validation.prepare(self.api, retry, self.created), (binding, "full"))
+        self.api.pages.return_value = [self.transition, dict(event="converted_to_draft", id=46,
+                                                            created_at="2026-12-18T01:02:00Z")]
+        self.assertEqual(validation.prepare(self.api, retry, self.created), ("unconfirmed", "full"))
+        with self.assertRaises(ValueError):
+            validation.confirm(self.api, self.draft, self.created, binding, tier)
+
     def test_synchronize_binds_the_actual_candidate_not_the_webhook_merge_hint(self):
         run = deepcopy(self.ready)
         run["event"]["action"] = "synchronize"
@@ -475,7 +508,7 @@ class ProjectWorkflowTest(ValidationFixture):
         super().setUp()
         self.temp = Path(self.enterContext(TemporaryDirectory()))
 
-    def step(self, name, run):
+    def step(self, name, run, **extra):
         event = run["event"]
         pr = event.get("pull_request", {})
         group = event.get("merge_group", {})
@@ -485,6 +518,7 @@ class ProjectWorkflowTest(ValidationFixture):
             "BASE_SHA": pr["base"]["sha"] if pr else group.get("base_sha", ""),
             "HEAD_SHA": pr["head"]["sha"] if pr else group.get("head_sha", ""),
             "QUEUE_REF": group.get("head_ref", ""), "DEFAULT_BRANCH": "main",
+            **extra,
         }
         script = run_script(step_block(self.project, name))
         return subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=self.repo,
@@ -504,7 +538,29 @@ class ProjectWorkflowTest(ValidationFixture):
         self.assertIn(" full", step_block(self.project, "Build and test"))
         for marker in ("Latency suite completed", "Duration suite completed"):
             self.assertGreater(self.project.index(f"- name: {marker}"), self.project.index("- name: Build and test"))
-            self.assertNotIn("if:", step_block(self.project, marker))
+        self.assertNotIn("if:", step_block(self.project, "Latency suite completed"))
+        self.assertIn("if: steps.target.outputs.tier != 'focused'", step_block(self.project, "Duration suite completed"))
+        self.assertIn("github.event.pull_request.draft", CI.split("concurrency:")[1].split("jobs:")[0])
+        for name in ("Harness checks", "Dependency review"):
+            self.assertNotIn("focused", job_block(name))
+
+    def test_workflow_build_runs_only_the_selected_suites(self):
+        self.git("checkout", "-q", "topic")
+        tests = self.repo / "tooling/tests"
+        tests.mkdir()
+        for module in ("test_actions_latency", "test_sdlc_duration"):
+            (tests / f"{module}.py").write_text(
+                "import unittest\nclass Test(unittest.TestCase):\n    def test_ok(self): pass\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "suite fixture")
+        run = pr_run(106, "opened", self.base, self.git("rev-parse", "HEAD"), self.merge_topic(self.base))
+        self.assertEqual(self.step("Verify project checkout", run).returncode, 0)
+        for tier in ("focused", "full", "unknown"):
+            result = self.step("Build and test", run, TIER=tier)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("latency: 1 tests passed", result.stdout)
+            self.assertEqual("duration: 1 tests passed" in result.stdout, tier != "focused")
+            self.assertEqual("deferred: duration" in result.stdout, tier == "focused")
 
     def test_assertion_rejects_stale_checkout_parents_and_dirty_files(self):
         verify = "Verify project checkout"

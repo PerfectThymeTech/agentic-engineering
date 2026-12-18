@@ -46,6 +46,7 @@ class Selection:
 
 
 FULL = Selection(tuple(SUITES), (), "full", "full-required")
+FOCUSED = Selection(("latency",), ("duration",), "focused", "isolated-latency")
 
 
 def _git(*args: str) -> bytes:
@@ -132,7 +133,7 @@ def select(run: dict, live: dict | None) -> Selection:
         # An independent exit-status check also rejects a diff cut at a record boundary.
         for revision in (head, commit):
             _git("diff", "--quiet", "--ignore-submodules=none", base, revision, "--", f":(exclude){LATENCY}")
-        return Selection((MAPPING[LATENCY],), ("duration",), "focused", "isolated-latency", target)
+        return replace(FOCUSED, target=target)
     except (KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError):
         return replace(FULL, reason="incomplete-inputs")
 
@@ -160,6 +161,8 @@ def worker(suite_id: str) -> int:
 def run_suites(selection: Selection) -> int:
     if not selection.suite_ids:
         return 1
+    if selection.deferred_ids:
+        print(f"deferred: {', '.join(selection.deferred_ids)}; full validation required at readiness")
     failed = False
     for suite_id in selection.suite_ids:
         # An early exit (even with status zero) is not a completed suite.
@@ -180,8 +183,6 @@ def validate(run: dict, live: dict | None) -> int:
     """Run the selected project work, without treating draft feedback as final."""
     selection = select(run, live)
     print(f"Project checks: {selection.tier} ({selection.reason})")
-    if selection.deferred_ids:
-        print(f"deferred: {', '.join(selection.deferred_ids)}; full validation required at readiness")
     status = run_suites(selection)
     try:
         if not _matches_checkout(run):
@@ -287,6 +288,32 @@ def require_attempt(api, run, head):
     raise ValueError("Incomplete validation attempt. Re-run all jobs")
 
 
+def prepare(api, run, created):
+    draft = run["event_name"] == "pull_request" and run["event"]["pull_request"]["draft"] is True
+    try:
+        target = current_target(api, run, created)
+        if draft and run["run_attempt"] == 1:
+            live = api.request([f"repos/{api.repo}/pulls/{target.number}"])
+            if (live["draft"] is not True or live["state"] != "open"
+                    or _pr_identity(live) != _pr_identity(run["event"]["pull_request"])):
+                raise ValueError("Draft changed during scope selection")
+            return target.binding, select(run, live).tier
+        return target.binding, "full"
+    except (ValueError, LookupError, TypeError, AttributeError):
+        # A delayed draft retry still runs the full suite for diagnosis.
+        # No result can pass without a verified binding at both boundaries.
+        if draft and _matches_checkout(run):
+            return "unconfirmed", "full"
+        raise
+
+
+def confirm(api, run, created, binding, tier):
+    current, selected = prepare(api, run, created)
+    if (current == "unconfirmed" or current != binding or tier not in ("focused", "full")
+            or tier == "focused" and selected != "focused"):
+        raise ValueError("Target or draft eligibility changed during validation")
+
+
 def _controls(policy, sha, directory):
     # Import siblings only from immutable base blobs, outside the tested working tree.
     paths = _git("ls-tree", "-r", "--name-only", policy, "tooling/ci").decode().splitlines()
@@ -334,17 +361,17 @@ def workflow(command):
                 or current["id"] != run["run_id"] or current["display_title"] != f"sdd-ci-merge-{sha}"):
             raise ValueError("Stale attempt")
         print("Checking immutable checkout", file=sys.stderr)
-        target = current_target(api, run, current["created_at"])
-        if current["head_sha"] != target.head:
+        head = event["pull_request"]["head"]["sha"] if kind == "pull_request" else sha
+        if current["head_sha"] != head:
             raise ValueError("Wrong run head")
         if command == "prepare":
-            print(f"binding={target.binding}")
+            binding, tier = prepare(api, run, current["created_at"])
+            print(f"binding={binding}\ntier={tier}")
             return
         print("Checking same-attempt prerequisite jobs", file=sys.stderr)
-        require_attempt(api, run, target.head)
-        if target.binding != env["EXPECTED_BINDING"]:
-            raise ValueError("Target changed during validation")
-        if kind == "workflow_dispatch" and env["DISPATCH_BASE"] != target.base:
+        require_attempt(api, run, head)
+        confirm(api, run, current["created_at"], env["EXPECTED_BINDING"], env["TIER"])
+        if kind == "workflow_dispatch" and env["DISPATCH_BASE"] != _git("rev-parse", policy).decode().strip():
             raise ValueError("Dispatch base changed")
 
 
@@ -357,6 +384,8 @@ if __name__ == "__main__":
         sys.exit(0)
     if sys.argv[1:] == ["full"]:
         sys.exit(run_suites(FULL))
+    if sys.argv[1:] == ["focused"]:
+        sys.exit(run_suites(FOCUSED))
     if len(sys.argv) == 3 and sys.argv[1] == "--worker" and sys.argv[2] in SUITES:
         sys.exit(worker(sys.argv[2]))
-    sys.exit("Usage: python3 -I tooling/ci/validation.py full")
+    sys.exit("Usage: python3 -I tooling/ci/validation.py full|focused")

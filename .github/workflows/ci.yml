@@ -211,7 +211,7 @@ jobs:
           else
             # First installation only: the base predates the full runner.
             git show "$GITHUB_SHA:tooling/ci/validation.py" > "$runner"
-            echo "998ff27845e359bf788c2b9d95a4c3c60ba66daf25721eb5381de5cce3a0014e  $runner" | sha256sum --check
+            echo "5765af13d90682265a0a72993d2c386929c8303d05f0702166bddbe518a966b8  $runner" | sha256sum --check
           fi
 
       - name: Bind validation target
@@ -226,9 +226,15 @@ jobs:
         run: test -n "$BINDING"
 
       - name: Build and test
+        env:
+          TIER: ${{ steps.target.outputs.tier }}
         run: |
           set -euo pipefail
-          python3 -I "$RUNNER_TEMP/validation.py" full
+          if [[ "${TIER:-}" == focused ]]; then
+            python3 -I "$RUNNER_TEMP/validation.py" focused
+          else
+            python3 -I "$RUNNER_TEMP/validation.py" full
+          fi
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
           changes="$(git status --porcelain --untracked-files=all)"
           [[ -z "$changes" ]]
@@ -237,11 +243,13 @@ jobs:
         run: echo "Latency suite passed"
 
       - name: Duration suite completed
+        if: steps.target.outputs.tier != 'focused'
         run: echo "Duration suite passed"
 
       - name: Confirm current validation target
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_BINDING: ${{ steps.target.outputs.binding }}
+          TIER: ${{ steps.target.outputs.tier }}
           DISPATCH_BASE: ${{ needs.dependency-review.outputs.base }}
         run: python3 -I -B "$RUNNER_TEMP/validation.py" confirm
