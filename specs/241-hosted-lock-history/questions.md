@@ -2,20 +2,20 @@
 feature: 241-hosted-lock-history
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P241a
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-**P241a** — Reply on [draft #247](https://github.com/PerfectThymeTech/agentic-engineering/pull/247)
-with `@copilot P241a Q1: A, Q2: B` (example only). Use A, B or `recommended`
-for each named choice. Omitted questions stay open. Neither answer changes
+**P241a** — [@marvinbuss answered Q1: A, Q2: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7849885476)
+on 2026-12-18. [Recorded in the specification](spec.md#session-2026-12-18).
+Neither answer changes
 trust, authorizes work or lifts the [#185 hold](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7838024897).
 
-## Ready
+## Settled
 
-## Q1: Incident recovery evidence
+### Q1: Incident recovery evidence — A
 
 **Question:** What must all five hosted readers show before a maintainer considers resuming #185? (FR-007)
 
@@ -35,7 +35,7 @@ seven sensitive boundaries and 19 reported starts. Local agreement does not
 prove hosted recovery. This choice determines whether a missing start that
 affects no decision still prevents declaring recovery.
 
-## Q2: Restoration feasibility
+### Q2: Restoration feasibility — A
 
 **Question:** What evidence should a maintainer require before considering a separate assessment of another source? (FR-004)
 
@@ -53,16 +53,6 @@ Scope: Entry to a separate assessment only. Compare versions, visibility
 and pagination first. The cause is unknown. This choice determines whether
 the assessment must wait for a confirmed cause; all corroboration requirements
 and separate approval still apply.
-
-## Blocked
-
-None.
-
-## Settled
-
-None. [Issue #241](https://github.com/PerfectThymeTech/agentic-engineering/issues/241)
-and the [hosted observations](spec.md#evidence-at-pr-185-head-e4da6d6a27fd785ac900f8a6c038a26613ab2869)
-provide context, not answers.
 
 ## Frozen presentation
 

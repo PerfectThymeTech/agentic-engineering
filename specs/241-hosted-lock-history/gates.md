@@ -1,9 +1,9 @@
 ---
 feature: 241-hosted-lock-history
 issue: 241
-awaiting: human
+awaiting: agent
 clarify: in-progress
-clarify_rounds: 0
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -44,3 +44,4 @@ on the human's behalf.
 ## History
 
 - 2026-12-18 — clarify round 1: 2 questions posted (P241a, spec 947a46c); tracking only, #185 hold remains in force
+- 2026-12-18 — clarify round 1: 2 answered, 0 deferred. [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7849885476) chose P241a Q1 A and Q2 A (spec 947a46c, presentation 5072ee2). Updated FR-004/007 and SC-002/004; no implementation or change to the #185 hold authorized.

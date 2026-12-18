@@ -39,6 +39,21 @@ permissions (write and read respectively). This describes configuration,
 not which events either job could see. The page counts do not establish
 that every continuation was followed.
 
+## Clarifications
+
+### Session 2026-12-18
+
+[@marvinbuss’s reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7849885476)
+to [P241a](https://github.com/PerfectThymeTech/agentic-engineering/blob/5072ee2a5bf8d964e8ce1d5d7e031351a73523b8/specs/241-hosted-lock-history/questions.md)
+on specification `947a46c`:
+
+- Q1 (A, FR-002/003/007, SC-001/002): What proves incident recovery? →
+  Each hosted reader must match all seven boundaries and all 19 incident
+  starts by event identity, actor identity and UTC time.
+- Q2 (A, FR-001/004–006): When may a separate assessment be considered? →
+  Document a reproducible hosted omission and why no permitted correction
+  restores the feed. A confirmed underlying cause is not required.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Locate the first affected decision (Priority: P1)
@@ -81,6 +96,9 @@ after lock acquisition and just before publication.
 2. **Given** no decision depends on a resolved thread's boundary, **when**
    reviews are evaluated, **then** no extra confirmation is required and
    open threads still block independently.
+3. **Given** all seven boundaries agree but one reader cannot verify a
+   start that affected no decision, **when** assessing recovery for #185,
+   **then** the hold remains in force.
 
 ---
 
@@ -127,9 +145,12 @@ wrong-PR and incomplete histories in a separate policy assessment.
   actionable counts, no-work claims, dispatch or publication. Preserve
   independent review, decision authority, other blockers and lock cleanup.
   Never retry triage to repair a read.
-- **FR-004**: Only if the original feed cannot be restored may a separate
-  human-reviewed trust-policy proposal assess corroboration. Require both
-  original reads to finish successfully and the PR timeline's lock starts
+- **FR-004**: Before considering a separate human-reviewed trust-policy
+  assessment, document a reproducible hosted omission and why no correction
+  permitted under FR-001 and FR-006 restores the original feed. The underlying
+  cause may remain unknown. This evidence does not authorize a fallback.
+  Corroboration requires both original reads to finish successfully
+  and the PR timeline's lock starts
   to be an exact, strictly shorter ordered subsequence of GraphQL's.
   Never union histories, vote, infer from current labels or run times,
   or switch sources automatically.
@@ -143,8 +164,11 @@ wrong-PR and incomplete histories in a separate policy assessment.
   no permission increases, new infrastructure or unbounded scans. The
   reported 82-page diagnostic is a feasibility concern, not a budget.
 - **FR-007**: Require separate explicit human approval for any trust change.
-  Before a maintainer can authorize #185 to resume, verify all five actual
-  hosted readers; neither local success nor policy approval lifts Q3.
+  Before a maintainer can authorize #185 to resume, each of the five actual
+  hosted readers in FR-003 must match all seven decision boundaries and
+  all 19 incident starts by event identity, actor identity and UTC time.
+  This incident check does not expand routine reads. Verification alone
+  never lifts the #185 hold.
 
 ### Key Entities
 
@@ -160,12 +184,15 @@ wrong-PR and incomplete histories in a separate policy assessment.
   affected reply, with five differing and two matching boundaries before
   restoration and seven matching boundaries in the complete control.
 - **SC-002**: All five stages agree on every applicable boundary and
-  pending instruction for equivalent complete evidence. No unchanged
-  case gains a new read or loses a blocker.
+  pending instruction for equivalent complete evidence. For #185, require
+  7/7 boundaries and 19/19 matching starts per hosted reader; equal counts
+  with a different event, actor or UTC time fail. Routine cases gain no
+  new read and lose no blocker.
 - **SC-003**: Every incomplete case stops visibly with zero downstream
   actions based on that read and no stranded lock.
-- **SC-004**: A maintainer can distinguish verified recovery from an
-  unproven or infeasible alternative using per-reader evidence. No
+- **SC-004**: Without both the hosted reproduction and the documented
+  limits of permitted corrections, a separate assessment remains blocked.
+  With both, an unknown cause alone does not block consideration. No
   assessment outcome alone changes trust or resumes #185.
 
 ## Assumptions
