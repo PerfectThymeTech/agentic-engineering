@@ -72,8 +72,9 @@ python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest
     new binding at the same timestamp: both accept it. Repeat for a tracked
     PR, another reopen during verification and incomplete timeline pages.
     No extra request or replacement of the original receipt is allowed.
-11. Compare both trusted driver inventories with all original cases, variants
-    and assertions, including negative and mock interaction checks. Omit,
+11. Compare the scope-bound inventories with all original cases, variants
+    and assertions. Require full Harness and independent Project coverage
+    except at the [two Q12 sites](contracts/validation.md#assertion-ownership-q12). Omit,
     duplicate or swap one assertion at equal total count. Exercise empty,
     skipped, interrupted and contradictory results, unobservable effects
     and claimed completion with zero exit and no work. None may pass.
@@ -84,6 +85,14 @@ python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest
     attempt, suite, inventory, driver revision and target. Check rejection
     in confirmation, status and queue. Recheck both mixed outcomes with
     only the independently proven sibling counted.
+13. Replay each Q12 site across variants. Vary only private reader state
+    or a mock-only `open` call while preserving external results. Harness
+    must catch each failure and prevent final success; Project must make
+    no claim about those internal facts. Fail a disclosure in returned
+    evidence or output and change an external request with Harness green:
+    each must fail independent Project proof. Reject removing a Harness
+    assertion, excluding an adjacent assertion, excluding a whole helper
+    or replaying proof under a different scope at the same total count.
 
 ## Paired measurements
 

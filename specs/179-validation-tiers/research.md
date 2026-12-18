@@ -76,22 +76,36 @@ of repairs.
 | E4976519737 | Q10: separate judging from the subject, then independently verify that execution. The [recorded probe](https://github.com/PerfectThymeTech/agentic-engineering/blob/c987730c1f8b4e195772fd989cca59bb4cd12ff1/specs/179-validation-tiers/questions.md) obtained a successful result with no test execution. | Moving the same claim to another descriptor, log, artifact or fresh job does not give it independent provenance. A smaller smoke suite would lose coverage. |
 | E4976373619 | Compare each workflow with the same mandatory behavior. Test compatible one-producer changes and incompatible changes separately. | Byte equality across producers prevents staged changes. Semantic equivalence alone cannot authenticate the producer of a particular result. |
 
-### What Q10 requires from the two suites
+### What Q10 and Q12 require from the two suites
 
 At `c987730`, [latency](../../tooling/tests/test_actions_latency.py) and
 [duration](../../tooling/tests/test_sdlc_duration.py) import the tested code
 into the process making assertions. The 111 and 110 test methods include
 parameterized inputs, negative cases, mock call expectations and absence of
 side effects. Matching those counts does not establish equivalence. The
-driver must own each expectation, including the observation of calls and
-non-calls at a controlled boundary. A subject reporting its own call history
-is not an independent observation. Keep the original Harness tests as well.
+driver must own each Project expectation, including the observation of
+requests and non-requests at a controlled boundary. A subject reporting
+its own call history is not an independent observation.
 
-The current base `beb46bd` has the tests, not independent drivers. A
+The [Q12 replays](https://github.com/PerfectThymeTech/agentic-engineering/blob/b738d2eb37d41f7b148d4422b471f0f94a087eb6/specs/179-validation-tiers/gates.md#history)
+found opposite internal verdicts for identical external results. A driver
+can check disclosed evidence but cannot reconstruct private reader fields
+from that evidence. A mock can receive a call without a disk operation
+or request to an external fixture. Independent feasibility review found
+no trusted runtime observer for these facts in the current environment.
+
+**Decision:** [Q12](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7845429240)
+keeps those two assertions mandatory in the original Harness runs. Exclude
+only their exact identities from independent Project evidence. Excluding
+whole helpers or all mock-related assertions would discard observable
+behavior. Counting subject reports or system activity as substitutes would
+claim evidence the driver does not have.
+
+Base `332def3` has the tests, not independent drivers. A
 trusted installation source is therefore a prerequisite, not something
 this revision claims exists. Stage the reviewed controls independently
-before using them. If isolation or any original assertion cannot be
-preserved, stop rather than count a weaker check.
+before using them. If isolation or any remaining Project assertion cannot
+be preserved, stop rather than widen Q12.
 
 ## Paired replay (2026-12-18)
 

@@ -50,11 +50,17 @@ evidence sources; [research](research.md) records rejected alternatives.
 1. **US1 — selection and execution (FR-001/002/005/009).**
    `tooling/ci/validation.py` separates a pure selector from a fixed test
    runner. `tooling/ci/validation_drivers.py` supplies separate latency
-   and duration drivers. Each owns the complete reviewed case inventory,
-   fixtures, assertions and terminal verdict. `validation.py` launches
+   and duration drivers. Keep a complete reviewed inventory with an
+   explicit [Q12 proof scope](contracts/validation.md#assertion-ownership-q12)
+   for every variant. Each driver owns its fixtures, all Project assertions
+   and the suite verdict. `validation.py` launches
    the candidate only as an isolated, unprivileged subject. The trusted
    process never imports candidate modules or accepts a reported pass.
-   Retain both original `unittest` modules in Harness. Only a first-attempt,
+   Retain both complete original `unittest` modules in mandatory Harness.
+   Only the private reader-state and mocked `open` non-call assertions
+   rely solely on Harness. Independently check disclosures, external
+   requests and every other applicable expectation in Project, including
+   those in the same helpers. Only a first-attempt,
    verified draft PR with an isolated edit
    to `tooling/repo/actions_latency.py` can run just the latency suite.
    The full selection also runs the delivery-duration suite. Never select
@@ -88,16 +94,18 @@ evidence sources; [research](research.md) records rejected alternatives.
      keep `Build and test` on execution. Update the tracked start reader
      to observe actual work, not the waiting confirmation. A separate
      read-only runner checks the trusted driver records, complete expected
-     assertion identities and exact preparation/execution jobs for this
-     attempt. GitHub job success alone proves no assertion ran.
+     Project assertion identities and exact preparation/execution jobs for
+     this attempt. Require the same attempt's full Harness too. Neither a
+     Project verdict nor a green job substitutes for missing obligations.
 
    Never broaden #165 recovery, change required names or relax queue rules.
 3. **US3 — evidence (FR-006–008).**
    `tooling/ci/validation_evidence.py` normalizes observed runs and
    optional workspace reports. `tooling/ci/status_block.py` renders only
    safe fields at the existing refresh points. Count each verified suite
-   independently of aggregate success. Only independently established
-   verdicts count. Preserve failure and missing work.
+   independently of aggregate success. Count only independently established
+   Project verdicts as Project coverage. Show Harness-only obligations
+   separately, preserving failure and missing work.
    Leave `sdd-gates.yml` enforcement and write authority alone.
 4. **Verification and rollout.** Put regression and parity tests under
    `tooling/tests/`. Update `docs/setup.md` and `docs/process.md` for the

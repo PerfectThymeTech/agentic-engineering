@@ -129,6 +129,34 @@ weaker guards, no-op replacements and unrecognized control changes even
 if both files match. A compatible edit never satisfies the separate
 exact source comparison for active ready proof.
 
+## Assertion ownership (Q12)
+
+Keep both original suites complete and mandatory in `Harness checks` in
+every tier and rollout stage. Exactly two assertion sites, including each
+invocation across variants, require Harness but **not** independent Project
+proof:
+
+| Suite and helper | Harness-only assertion | Still independently required in Project |
+| --- | --- | --- |
+| [Latency: `LiveHandoffTest.collect`](https://github.com/PerfectThymeTech/agentic-engineering/blob/b738d2eb37d41f7b148d4422b471f0f94a087eb6/tooling/tests/test_actions_latency.py#L939-L945) | `self.assertNotIn("PRIVATE", repr(vars(reader)))` | The adjacent `repr(evidence)` privacy check, disclosed results, requests and every other expectation |
+| [Duration: `CoverageTest.invoke`](https://github.com/PerfectThymeTech/agentic-engineering/blob/b738d2eb37d41f7b148d4422b471f0f94a087eb6/tooling/tests/test_sdlc_duration.py#L1300-L1324) | `local.assert_not_called()` for the `builtins.open` mock | Exit behavior, stdout/stderr privacy, externally visible request arguments, ordering, prohibited requests and every other expectation |
+
+Match reviewed assertion identities, not line numbers, text patterns,
+helper names alone or classes of mocks. No entire case or variant is
+exempt. Verify that the original assertions remain present and exercised
+in Harness. Reject a missing or moved obligation, a third exclusion, a
+scope supplied by the candidate or a Project record claiming either
+internal assertion. A missing, skipped or failed Harness cannot pass
+confirmation even if all independent Project verdicts succeed.
+
+Project judges only what it observes at the controlled boundary. Inspect
+returned evidence and output for disclosures and record actual requests
+at the driver-owned fixture, including arguments before responding.
+Absence of a request proves only absence at that boundary. Never infer
+private state or internal mock interactions from output, disk activity,
+broker traffic or self-reports. Do not generalize Q12 to other mock
+expectations; stop on any additional independent observation gap.
+
 ## Independent suite execution (Q10, E4976519737)
 
 1. **Trusted inventory.** For each suite load a reviewed, nonempty inventory
@@ -136,8 +164,8 @@ exact source comparison for active ready proof.
    parameterized variant and required assertion in `test_actions_latency`
    and `test_sdlc_duration` to a stable identity, fixture and expectation.
    Check the mapping in both directions against the reviewed suites; catch
-   drift even at equal counts. Keep the original Harness coverage. Do not
-   substitute CLI smoke tests or quietly omit in-process expectations.
+   drift even at equal counts. Bind Q12 scope for every assertion before
+   deriving the required Project set. Never substitute CLI smoke tests.
 2. **Separate the subject.** Run each driver outside a fresh OS isolation
    boundary for its subject. Inside it expose only the verified candidate
    tree read-only, the current input, a disposable scratch area and a
@@ -148,12 +176,12 @@ exact source comparison for active ready proof.
    the subject between suites. A subprocess sharing the runner's authority
    is not isolation. Fail closed if the boundary cannot be established.
 3. **Judge outside.** The driver chooses each input and evaluates all
-   assertions itself against bounded, typed observations. For instance,
+   Project assertions itself against bounded, typed observations. For instance,
    compare returned intervals with trusted expectations; serve mock
    requests from a driver-controlled fixture and observe calls, ordering
    and non-calls there. Never accept a reported assertion, call trace,
    count, exit code or verdict from the subject. Reject malformed,
-   unsolicited, duplicate, missing or timed-out responses. If an assertion
+   unsolicited, duplicate, missing or timed-out responses. If a Project assertion
    cannot be observed independently, stop and report the gap; do not
    weaken it. This proves evaluation of specified behavior, not arbitrary
    internal control flow in the candidate.
@@ -164,8 +192,8 @@ exact source comparison for active ready proof.
    `Suite proof` fields are defined in the [model](../data-model.md).
    Use a versioned digest of the canonical record in the step name, not
    raw observations. For success the verifier can independently reconstruct
-   the exact expected digest from trusted inventory, all-pass outcomes
-   and observed attempt identities. A digest alone authenticates nothing:
+   the exact expected digest from the scope-bound inventory, all-pass
+   Project outcomes and observed attempt identities. A digest alone authenticates nothing:
    require the authorized producer and exclusive driver output channel.
    A failure remains failed without a completion record. Never expose
    private fixture values or parse logs as proof.
@@ -204,7 +232,7 @@ exact source comparison for active ready proof.
   suite proof for each selected suite in that very job. Reject a green
   job without these records, duplicate records or a replay from any other
   job, run, attempt, suite, target or inventory. Check same-attempt
-  native routing where applicable, Harness and applicable Dependency work,
+  native routing where applicable, full Harness including Q12 and applicable Dependency work,
   and successful execution. Recompute the target and selection independently;
   reread lifecycle, attempt and live refs before success. Fail on missing,
   duplicate, skipped required, stale or conflicting work. Do not wait for
@@ -227,7 +255,9 @@ event. Cross-check immutable Git objects, workflow source and the attempt's
 actual steps; never trust a title alone. For E4974827019, verify each
 suite's own driver proof and execution step after verified checkout
 and binding, **without** requiring aggregate or sibling success. Never
-infer a suite pass from a green step or job alone. Distinguish failed,
+infer a suite pass from a green step or job alone. Identify the Q12
+obligations as Harness-only, never as Project work performed, deferred
+or skipped. Preserve the Harness result separately. Distinguish failed,
 cancelled, skipped, missing and deferred work; missing or conflicting
 markers prove nothing. Never borrow across attempts. Preserve failure
 even when confirmation or coverage is incomplete. For example, show

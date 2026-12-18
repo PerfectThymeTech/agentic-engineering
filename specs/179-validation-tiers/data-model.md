@@ -12,7 +12,13 @@ database. Never fill a missing value from another attempt.
 | Attempt | Workflow ID and path, run ID, positive attempt number, associated target and optional reserved run ID. Use the latest attempt of the current run for this event. An older run retried later cannot supersede a newer target. Conflicting identities are unavailable. |
 | Check | Fixed name, job ID, attempt, environment, actual suite IDs or verified steps, applicability, verified start flag, outcome, freshness, evidence link and remaining work. Optional start/end times and runner allocation support comparison. |
 | Project evidence | One prepared binding per target/run/attempt. Distinct preparation, execution and confirmation job IDs. For each selected suite: fixed suite ID, execution job ID, unique step and observed outcome. Confirmation's verified execution job ID and binding must match those observations. Required outcome and suite coverage are separate. |
-| Suite proof | Trusted driver revision, inventory digest, suite ID, prepared binding, run ID, attempt number, execution job ID, step identity, assertion digest and verdict. Inventory identifies ordered cases, variants and assertions with their expectations. Assertion digest covers the driver's actual ordered case/assertion identities and outcomes. Require a unique record for each selected suite. |
+| Suite proof | Trusted driver revision, inventory digest, suite ID, prepared binding, run ID, attempt number, execution job ID, step identity, assertion digest and verdict. The inventory digest binds all ordered cases, variants, assertion identities, expectations and proof scope. The assertion digest covers only the driver's actual ordered Project identities and outcomes. Require a unique record for each selected suite. |
+
+`Suite proof.proof scope` is `harness-only` for the two exact
+[Q12 sites](contracts/validation.md#assertion-ownership-q12) in every
+variant and `harness-and-project` otherwise. Scope is reviewed policy, not
+an observation, a skip or a selectable input. Unknown or changed mappings
+invalidate the binding. Tier selection never changes assertion ownership.
 
 Environments: `local`, `restored`, `pr-head`, `candidate-merge`, `queue`.
 Default-branch CI records its push target explicitly, never as a PR result.
@@ -30,8 +36,9 @@ inapplicable IDs and `unavailable` for missing facts.
 - Successful native routing permits native execution. Neither a failed
   route with an output nor a successful route without `native` does so.
 - A driver starts with a nonempty trusted inventory and no verdict. Only
-  exact, once-only coverage of that inventory with all assertions passing
-  yields a successful verdict. A failure is not erased by later missing
+  exact, once-only coverage of the selected Project assertions with all
+  passing yields a successful verdict. Full Harness remains separately
+  required in the same attempt. A failure is not erased by later missing
   observations. Missing verdicts, duplicate proof or conflicting identities
   earn no passing coverage. No subject-created field establishes these facts.
 - `pending` includes queued and running work. Keep a separate verified
