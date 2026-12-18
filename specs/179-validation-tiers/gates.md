@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 6
 accepted_risks: 0
@@ -165,3 +165,4 @@ on the human's behalf.
 - 2026-12-18 — Reopened clarify through converge; Q15 approval cleared. [@marvinbuss chose Q16 A and Q17 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7847588819) on [83fdf1f](https://github.com/PerfectThymeTech/agentic-engineering/blob/83fdf1fb33cd74006c4ed838010925793520a198/specs/179-validation-tiers/questions.md): add only the original caller input non-mutation assertion to the four Harness-only sites; treat queue suffix as opaque and bind the actual PR head and group separately. Design revision only.
 - 2026-12-18 — Clarify passed after 2 published rounds. Fresh spec scan 5569afad037a4a3f72c47d9fd97740c0030b0368: verified original sources, Q16 A and Q17 A; five exact Harness-only sites, separate queue identities, no new intent questions or deferrals. Checklist 16/16 unchanged. Check the feasibility of observation across the entire inventory in analysis.
 - 2026-12-18 — Plan revised for Q16 and Q17: five exact sites; opaque queue suffix, live entry and PR head distinct from base and group. Local audit reached all 862 assertion-prefixed call sites (857 direct, five helper invocations in source) across 221 original tests with no skips. See research.md for alias, capture and indirect fixture evidence. Constitution checked; no exception.
+- 2026-12-18 — Tasks updated: T021 inventories all observation paths and the fifth exact site, T022 covers opaque suffix and independently verified queue entry in execution and status, T024 reflects the five-site rule. T001-T020 unchanged.
