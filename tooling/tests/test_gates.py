@@ -119,6 +119,25 @@ class GatesLedgerTest(unittest.TestCase):
         lines += ["", "## Phase 3: Polish", "", f"- [ ] T{3 + open_in_phase_two:03d} Update the docs", ""]
         (self.dir / "tasks.md").write_text("\n".join(lines), encoding="utf-8")
 
+    def test_installed_gates_have_no_checkpoint_selector(self):
+        installed = ROOT / ".specify/extensions/agentic/scripts/python/gates.py"
+        self.assertEqual(installed.read_bytes(), GATES_PATH.read_bytes())
+        for feature in ("176-batch-sdd-pushes", "042-photo-albums"):
+            directory = self.dir.with_name(feature)
+            directory.mkdir(exist_ok=True)
+            (directory / "plan.md").write_text("Execution: checkpoints\n", encoding="utf-8")
+            (directory / "tasks.md").write_text("## First\n- [ ] T014 one\n## Second\n- [ ] T015 two\n")
+            env = {**os.environ, "SDD_EXECUTION": "checkpoints", "SDD_SESSION_START": str(int(time.time())),
+                   "COPILOT_AGENT_TIMEOUT_MIN": "59"}
+            for path in (installed, GATES_PATH):
+                with self.subTest(feature=feature, path=path):
+                    def invoke(command, *args):
+                        return subprocess.run([sys.executable, str(path), command, "--feature-dir", str(directory),
+                                               "--format", "json", *args], env=env, capture_output=True, text=True)
+                    self.assertEqual(json.loads(invoke("progress").stdout)["scope"], ["T014"])
+                    self.assertEqual(invoke("budget").returncode, 0)
+                    self.assertIn("unrecognized arguments", invoke("budget", "--event", "resume").stderr)
+
     def test_progress_names_one_phase_of_at_most_ten_tasks_as_the_session_scope(self):
         self.write_tasks()
         progress = json.loads(run("progress", "--feature-dir", str(self.dir), "--format", "json")[1])
