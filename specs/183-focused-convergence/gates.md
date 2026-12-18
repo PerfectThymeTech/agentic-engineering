@@ -58,3 +58,4 @@ on the human's behalf.
 - 2026-12-18 — resumed: T002
 - 2026-12-18 — implement session: T002–T002 (Phase 2: Foundational input checks)
 - 2026-12-18 — T002: 10 convergence and 24 related task/ledger tests passed. Initial CLI selection returned all 12 keys, no omissions, both tests and lint. Missing inventory and an unlinked test exited 2; malformed, duplicate and hostile input cases passed. Selection only, not convergence.
+- 2026-12-18 — paused after T002: Phase 2 done
