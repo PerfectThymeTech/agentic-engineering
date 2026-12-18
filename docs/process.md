@@ -373,8 +373,10 @@ finding doesn't resolve an open thread.
 
 - **Triage** acts first on clear in-scope fixes. Ambiguity, protected changes
   and the three-round limit require a maintainer. For a missing index, add
-  `sdd:re-triage`. For missing review evidence, follow the
-  [fresh-review procedure](setup.md#upgrading-required-spec-reviews).
+  `sdd:re-triage`. [Retry a failed start or restore review history](setup.md#upgrading-required-spec-reviews).
+  A fresh review can't replace missing evidence. If a legacy review can't
+  be reconciled, preserve every known finding and keep the PR blocked
+  until a maintainer restores the original authenticated evidence.
 - **Maintainer:** follow the handoff, make any manual fix on the original
   branch and use the current index code to request verification. Only a
   verified landed fix or an explicit, reasoned human dismissal clears the
@@ -1013,7 +1015,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | "No active feature found" | Run `/speckit-agentic-start <issue>`, or set `SPECIFY_FEATURE_DIRECTORY=specs/<feature>`. |
 | The session ended mid-task (Actions sessions stop at 59 minutes, setup steps included: the `timeout-minutes` in `copilot-setup-steps.yml`), or the status block shows ⏸️ **Paused** | Comment `@copilot continue` (with `SDD_AUTO_CONTINUE=on` the sweep does it, unless a 🔔 said it stopped). The agent pushes each task as it finishes and pauses before the limit, so the next session resumes from the ticked tasks; at most the task in progress is lost. |
 | The ledger looks wrong | Ask the agent to fix it with the human answers as evidence, or edit `gates.md` in the PR. The reviewers check it against the recorded answers. |
-| Spec-conformance review didn't run, or the check can't verify it | With structured enforcement, check **SDD triage sweep** and follow [fresh-review recovery](setup.md#upgrading-required-spec-reviews). Otherwise check the native reviewer run and use `sdd:re-review`. |
+| Spec-conformance review didn't run, or the check can't verify it | With structured enforcement, check **SDD triage sweep** and [distinguish a failed start from missing history](setup.md#upgrading-required-spec-reviews). Retry only with intact history. Without structured enforcement, check the native reviewer run and use `sdd:re-review`. |
 | `Review history incomplete`, or gates and triage disagree | [Compare the two reads](#comparing-review-history). Restore access and refresh the check on a stable PR head before acting on counts. |
 | `SDD gates` counts an escalated thread that I (or Copilot) resolved | Resolving a conversation isn't a decision. If still undecided, use **Review decisions** when eligible or expand the thread and reply with `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`. Triage carries out an apply or instructions there without unresolving it; the thread still blocks until triage acknowledges the decision. |
 | `SDD gates` says review threads are unresolved | Answer the escalated threads (`triage: apply` or `triage: reject <reason>`), or ask `triage: explain <question>` first. For threads that triage hasn't handled, add `sdd:re-triage`. |

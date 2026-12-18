@@ -145,7 +145,10 @@ Marking the pull request ready starts the same reviews as for features
   it also requires a [current spec review](process.md#required-spec-findings)
   of the assessment itself, not a feature spec. Accepting the verdict
   doesn't clear a body-only change request. Explicit MINOR advice doesn't
-  block. For an unverifiable review, [request a fresh one](setup.md#upgrading-required-spec-reviews).
+  block. [Retry a failed start](setup.md#upgrading-required-spec-reviews)
+  only if review history is intact. If a legacy review can't be reconciled,
+  preserve every known finding and keep the PR blocked until a maintainer
+  restores the original authenticated evidence.
 
 The pull request is titled `[#57] Assess: <title>` and its body references
 the idea (`Refs #57`). Cloud agent sessions also append `Fixes #57`, so GitHub

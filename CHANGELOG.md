@@ -17,7 +17,9 @@ and how to upgrade a repository created from the template.
   [Required findings](docs/process.md#required-spec-findings) block even
   without inline comments; mirrored findings count once. New heads can
   trigger paid reviews. [Upgrade and verify PR and queue checks](docs/setup.md#upgrading-required-spec-reviews)
-  before rollout; request fresh reviews for unverifiable legacy records (#175).
+  before rollout. A failed start can be retried, but irreconcilable legacy
+  history blocks until the original authenticated evidence is restored.
+  Preserve every known finding (#175).
 
 ### Added
 

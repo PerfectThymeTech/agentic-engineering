@@ -256,9 +256,15 @@ Offline replay and ordinary CI do **not** verify live GitHub enforcement.
    If the required attempt is missing or ambiguous, generate a fresh PR
    event (push an update if needed) or ask a maintainer to rebuild the
    queue entry. Don't substitute a manual workflow dispatch for the check.
-6. **Recover failed starts and incomplete review history.** A reservation
-   comment is a lookup aid, not proof of its contents. Before requesting a
-   fresh review, reconstruct the complete record from authenticated
+6. **Recover failed starts and incomplete review history.** If a review
+   failed to start, confirm in Actions that no attempt is still running
+   and that prior history is intact. An unblocked writer can then remove
+   and reapply `sdd:re-review`. Verify the new publication for the current
+   head in **SDD gates**. Don't retry an uncertain dispatch.
+
+   If history is incomplete, a reservation comment is a lookup aid, not
+   proof of its contents. Before requesting a fresh review, reconstruct
+   the complete record from authenticated
    publication receipts, source reviews, live mirror comments and verified
    dispositions. Bind every finding to the repository, PR, reviewed revision,
    request, workflow run and attempt. Match the exact current reservation to

@@ -595,7 +595,7 @@ off and follow the workflow and lock checks above.
   with manual recovery guidance while preserving legitimate first reviews,
   new heads and authorized retries. Verify the sweep and finding suites and
   record results in ledger history. (FR-007, US2/AC3, US2/AC6, T040; partial)
-- [ ] T043 [US3] Compare `CHANGELOG.md`, `docs/assessment.md` and
+- [X] T043 [US3] Compare `CHANGELOG.md`, `docs/assessment.md` and
   `docs/process.md` with the recovery procedure in `docs/setup.md`.
   Correct guidance that suggests a fresh review for unverifiable legacy
   history. Distinguish retrying a failed start from restoring original
