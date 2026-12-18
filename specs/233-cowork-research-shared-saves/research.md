@@ -41,3 +41,23 @@ trusted live binding. A transport archive alone is never the project record.
 - **Packaging**: `build_single` embeds role references and copies orchestrator
   companions. Use the existing companion files, not another large entry;
   verify actual archive sizes and the fallback reference count.
+
+## Review revision: evidence and limits (2026-12-18)
+
+[Maintainer direction](https://github.com/PerfectThymeTech/agentic-engineering/pull/240#issuecomment-7844427168)
+selects A for all three findings. The following is an inspection of
+`cabfb6a`, not a claim that the revised behavior is implemented.
+
+| Finding | Evidence at the review head | Decision and alternative rejected |
+| --- | --- | --- |
+| [E4978965034](https://github.com/PerfectThymeTech/agentic-engineering/pull/240#discussion_r4978965034) | `_write_commit` accumulates verified paths in memory and persists them in an exception handler. Abrupt process exit can skip that handler. Matching the original bytes cannot tell an untouched item from a written item that someone restored. | Checkpoint intent and verified progress under the shared lock. An unobserved outcome must not be retried from byte equality with the base. A caught-exception test alone cannot demonstrate crash safety. |
+| [E4978965095](https://github.com/PerfectThymeTech/agentic-engineering/pull/240#discussion_r4978965095) | `commit_cycle` stages an unlocked manifest. `_write_commit` checks the complete inventory after writing it. `_published` can use the private `expectedPublication` marker; the next participant does not have it. | Publish a locked pending state and verify while it is authoritative. Finalize only after proof. Do not depend on a subsequent repair write, a private warning or the writer staying alive. |
+| [E4978965222](https://github.com/PerfectThymeTech/agentic-engineering/pull/240#discussion_r4978965222) | `evaluate_readiness` rejects a stored OneDrive path, while `cmd_destination` also rejects a current OneDrive parent. [Microsoft Support](https://support.microsoft.com/en-us/sharepoint/sync/sync-sharepoint-and-teams-files-with-your-computer) documents both group-library shortcuts and device-specific sync. | Check the independently resolved group target and current operator evidence consistently. Folder naming is neither a grant nor an unconditional veto for organizational mappings. Personal, ambiguous and unverifiable locations remain ineligible. |
+
+Local durability uses the existing standard-library approach, with
+[`os.fsync`](https://docs.python.org/3/library/os.html#os.fsync) and
+[`os.replace`](https://docs.python.org/3/library/os.html#os.replace) for
+checkpoints. Their scope is local. Do not claim transactional behavior
+across files, sync order across devices or verified cloud publication.
+Tests must stop a child process without unwinding Python handlers and
+reopen from disk in a different process. No real library is required.

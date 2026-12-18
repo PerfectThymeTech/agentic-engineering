@@ -30,3 +30,112 @@
 
 Commands use existing JSON output, usage and error conventions. Changes
 are distributed in every packaged helper. No upload endpoint is added.
+
+## Review revision
+
+These requirements refine the Open and Commit contracts. They apply to
+direct local publication and to verified imported work, not to a new
+connector. See [state fields](../data-model.md#publication-state).
+
+### Authorization and shortcut classification
+
+1. Use the host's authorized folder resolution or a named operator's
+   independent check of the actual mapping (for example, open its online
+   location through the sync client). Check the exact site, library, folder
+   and original shared record ID against the selected local record. Do not
+   derive the expected values solely from the local copy. Retain only
+   non-secret verification evidence. If verification is unavailable, report
+   that limitation; never invent a binding.
+2. Normalize a resolved HTTPS group folder consistently. Reject personal
+   hosts (`-my` including supported sovereign domains), `/personal/`,
+   consumer OneDrive, opaque or signed links, unsafe aliases, ambiguous
+   roots and mismatched identities. A normal library shortcut is not
+   permission to follow symlinks, junctions or linked content.
+3. For `OneDrive - <organization>` mappings, require the canonical URL and
+   record ID to match fresh independent evidence, a real shared backend,
+   named passing R5/R6 evidence bound to that group record and current
+   read access. The same checks apply if an earlier operator's stored path
+   has a different layout. A string match or `--access write` alone is not
+   verification. The host/operator supplies current evidence; the offline
+   helper checks consistency, not tenant permissions.
+4. `destination` stays read-only. Report `read-only` for a verified reader;
+   offer `local-write-candidate` only with current write authorization,
+   filesystem writability, up-to-date sync, no recovery block and no
+   competing writer. Revalidate at each mutation; never require running
+   the picker first to enforce the checks. A copied folder, old attestation
+   or changed mapping cannot inherit the first operator's access. Invalid
+   mappings give a corrective action, not a new record. Personal test mode
+   remains clearly labeled and cannot be promoted through a shortcut.
+
+### Confirm once and checkpoint each item
+
+1. Keep draft-only input read-only and require the draft-time `baseDigest`
+   and `baseFilesDigest` for verified import. Show `cycle summary`, then
+   accept a separate named CP8 for that exact destination, build, base and
+   snapshot. Validate the immutable publication before any shared change.
+2. Under the existing exclusive local writer guard, persist and read back
+   the bound `partial-commit` lock before payload publication. Store progress
+   in that same shared lock, not solely in private work or an exception
+   handler. Use same-directory temporary writes, file flush and durable
+   synchronization, atomic replacement and read-back; sync the containing
+   directory where supported. If required process-crash safety cannot be
+   established, stop before the next write. This does not claim power-loss
+   or remote durability.
+3. For each ordered changed file, compare the current lock, frozen input
+   and original destination, including absence. Persist and verify intent
+   before dispatch, then recheck preconditions. Write once, read back and
+   compare exact bytes, persist and verify progress before the next item.
+   Do not automatically retry a write that might have reached storage.
+   A failed progress update, lost reply or process death must leave either
+   the previous valid guard or its successor, never an unlocked save.
+4. On restart validate the binding, original confirmer and operator, lock,
+   full inventory and recorded progress **before any further mutation**.
+   Verified and in-flight items must match the intended bytes; acknowledge
+   an exact in-flight match without rewriting it. Original bytes, absence,
+   a different value or an unreadable attempted item are not evidence of
+   non-delivery. Block for reconciliation. An unattempted item must still
+   match its original state; no blind acceptance of a matching new value.
+   Reject changed or missing recovery evidence, wrong owner, altered work,
+   foreign lock, unknown paths and inconsistent history. Never reconstruct
+   intent from the current diff. Do not repeat the original approval.
+
+### Shared verification and recovery
+
+1. Verify the payload before transitioning to `verification-pending`.
+   Persist this guarded manifest with the prior cycle still authoritative.
+   Re-read the pending manifest and every file against the frozen plan,
+   including unchanged files, expected additions and unexpected paths.
+   A mismatch or abrupt exit leaves all writers blocked. A pending record
+   is neither a published cycle nor a source for new design work.
+2. Only after successful verification and rechecking ownership, replace
+   the pending manifest atomically with the exact final manifest. It alone
+   advances the cycle and clears the lock. Read it back before reporting
+   `localVerified: true`; `cloudVerified` remains false. A lost terminal
+   reply is reconciled by rereading shared state: pending means verify again
+   without replaying payload; an exact verified terminal result is already
+   committed, not another write. Unknown final state means stop, never
+   assume success or roll back a potentially committed save.
+3. Read shared recovery state before interpreting cycle files or a private
+   marker. `destination`, `diagnose`, `cycle status` and lock status expose
+   the blocking phase and safe next action even without the original work.
+   Neither pending phase is writable by ordinary commands. Enforce this at
+   every shared write entry point, including start/resume, import, acquire,
+   takeover, forced release, discard, readiness updates and commands pointed
+   directly at the record. Do not allow a private path, lock age, legacy
+   build or missing local marker to bypass the block. Read-only inspection
+   must not write, claim completion or offer a new cycle.
+4. Only the exact confirmed recovery may advance progress. When that is
+   impossible, an authorized owner must isolate writers, reconcile the
+   shared location, preserve the evidence and restore the complete known
+   base from trusted backup, including removal of partial additions. Verify
+   identity, original inventory and prior committed cycle before restoring
+   the idle manifest last and resuming normal work. Record the owner,
+   action and outcome; no generic unlock, automatic deletion, rollback or
+   permission changes. A new save after restoration needs a fresh summary
+   and CP8. If the base or final outcome cannot be proved, stay blocked.
+
+Use existing refusal conventions (`EXIT_ONBOARDING` for an ineligible
+location, `EXIT_LOCKED` for blocked writers, `EXIT_PARTIAL` for uncertain
+publication). Keep diagnostic messages free of signed URLs, credentials,
+private paths and customer material. Shared controls are effective only
+against the same current record, not an offline or lagging replica.

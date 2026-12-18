@@ -2,12 +2,12 @@
 
 | Record | Fields and invariants |
 | --- | --- |
-| Destination | Reuse project ID, immutable record ID, canonical group folder reference, current cycle, lock and backend. Current mapping, operator capability and access evidence are session-specific. A previous operator's write attestation is not current access. |
+| Destination | Reuse project ID, immutable record ID, canonical group folder reference, current cycle, lock and backend. Current mapping, operator capability and access evidence are session-specific. A previous operator's write attestation is not current access. See the verified shortcut rules below. |
 | Research | Authorized `web-public` source (title, public URL, publisher) and linked evidence (claim, consultation date, applicable version or scope, conclusion, unknowns, conflicting references). Unavailable search yields a gap, not a fabricated source. |
 | Technical question | Distinguish technical-lead guidance from customer requirements and gate cards. Preserve existing six choices, question ID and answer events. Route customer gaps by owner, not to a second lead. |
 | Round | Cycle-local ordered boundaries, limit 5 by default (5-10), question membership and explicit actor/time for each continuation. A pending card survives restart. A stopped cycle cannot silently ask more. Existing unmarked cycles retain their legacy interpretation. |
 | Provisional brief | Explicit sparse discovery, actual brief and open owners, no target design, existing independent review evidence and generated pre-meeting pages. The committed status and next session identify the provisional state. |
-| Save | Bind reviewed draft, base, destination, one writer, named confirmation and staged inventory. Compare original and proposed bytes per path, distinguish absent files and keep the publication marker last. Partial retry accepts only the same confirmed snapshot and known file states. Local verification is not cloud verification. |
+| Save | Bind reviewed draft, base, destination, one writer, named confirmation and staged inventory. Compare original and proposed bytes per path and distinguish absence from an empty file. Shared progress, not file equality alone, determines which items have never been attempted. Local verification is not cloud verification. |
 
 Round transitions: active to pending question to answered or skipped; explain
 retains that question. A boundary waits for Continue or Stop. Continue starts
@@ -35,3 +35,37 @@ draft, overwrite an unrelated record, or modify historical cycles on upgrade.
 - `Save.base` and `Save.destination`: checked original revision and record;
   `Save.inventory`: exact per-path original and proposed state;
   `Save.confirmation`: named person bound to the reviewed snapshot.
+
+## Publication state
+
+The immutable publication, recoverable across process restarts, contains
+the original manifest and payload fingerprints, ordered changed paths,
+each original digest or explicit absence and expected digest, expected
+final manifest, build, record, base and target cycles, work ID, operator,
+confirmer and exact summary/snapshot binding. Keep private paths and
+markers out of shared payloads. Exclude the mutable lock from the payload
+digest; verify it separately. Never hash a manifest recursively into itself.
+
+| Logical field | Constraint |
+| --- | --- |
+| `Save.binding` | One immutable link between the shared lock and the above frozen publication, including the existing named CP8. A changed binding cannot authorize recovery. |
+| `Save.progress` | Stored in `state.lock` while publishing. Ordered verified count from zero through the number of changed payload items, plus either no in-flight item or exactly the next ordinal. Version the shape; reject gaps, regressions, unknown states and out-of-range positions. |
+| `Save.phase` | `partial-commit` while writing, `verification-pending` after the payload and before completion. Both retain owner, cycle, work ID and binding. Absent/clear only for normal idle or ordinary work locks; never infer completion solely from a missing flag. |
+| `Save.finality` | Only the verified final manifest identifies the new committed cycle, matching publication/work identity and one CP8, with no recovery lock. A pending cycle file alone is never authoritative. |
+| `Destination.mapping` | Current operation's independently verified link from the selected local mapping to the exact canonical group folder and expected record ID. Never a stored local path, signed link or a reusable permission token. |
+| `Destination.verification` | Passing R5 and R6 for the same group record plus current participant's independently checked capabilities. Missing, stale, contradictory or exception-only evidence never qualifies a shortcut. Read authority alone cannot produce a write candidate. |
+
+The following transitions are exhaustive for a confirmed local save:
+
+| State | Evidence required before advancing |
+| --- | --- |
+| Prepared to partial | Durable immutable publication and shared binding; zero verified, none in flight. |
+| Partial to intent | Verified prefix still exact, untouched suffix still original; atomically checkpoint the next ordinal before its write. |
+| Intent to verified | Read-back equals expected bytes; atomically increment verified count and clear in-flight. On recovery, never write that item again. |
+| All verified to verification pending | Entire changed set verified, no outstanding item, unchanged files and lock intact. Install the pending manifest with prior committed cycle retained. |
+| Pending to final | Fresh complete comparison, including pending control state and no unexpected files; final manifest is the last shared write. |
+| Ambiguous to blocked | Retain nonterminal shared state and evidence; no ordinary writer, reset or fast-forward. Owner restores a verified complete base or the original operation proves the exact intended result under the contract. |
+
+Old committed records remain readable. A legacy partial publication without
+the new evidence stays blocked for recovery with its original build or a
+verified owner restore; do not infer an empty journal or upgrade it in place.
