@@ -21,11 +21,12 @@ Why it matters: the required check must not pass while review history is
 incomplete, and the available evidence does not establish which round start
 is authoritative.
 
-The check was rerun on stable head `2f3eb5f` (run `50266284674`) and still
-reports `round starts disagree`: timeline coverage is 7 pages / 643 events /
-12 locks, while labels are 1 page / 67 events / 19 locks. The earlier stable
-head run `50261284309` reported the same reason. No source was found that
-permits reconstructing or choosing the missing history.
+The check was rerun on stable head `29c8e11` after merging `main` at
+`beb46bd` (run `50267489646`) and still reports `round starts disagree`:
+timeline coverage is 7 pages / 646 events / 12 locks, while labels are
+1 page / 67 events / 19 locks. Earlier stable-head runs `50266284674`
+(`2f3eb5f`) and `50261284309` (`a8e5c75`) reported the same reason. No
+source was found that permits reconstructing or choosing the missing history.
 
 **Recommended:** Option A. Keep the required check blocked until a maintainer
 restores or reconciles the original authenticated history, then rerun it on a
