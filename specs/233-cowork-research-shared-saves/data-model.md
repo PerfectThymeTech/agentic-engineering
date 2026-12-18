@@ -17,3 +17,21 @@ Review and confirmation remain independent of these transitions.
 Publication: private draft, checked handoff, imported work, reviewed summary,
 confirmed local commit or explicit partial/conflict. Never auto-promote a
 draft, overwrite an unrelated record, or modify historical cycles on upgrade.
+
+## Logical field constraints
+
+- `Destination.recordId`: immutable project record identity;
+  `Destination.sharepointRoot`: canonical group-owned folder for shared
+  access; `Destination.access`: current session capability, not inherited.
+- `Provisional.brief`: nonempty authored context;
+  `Provisional.eligibility`: sparse discovery without an actual design.
+- `Research.sourceId`: an authorized public reference for included evidence;
+  `Research.scope`: applicability and limitations; `Research.consulted`:
+  actual access date; `Research.conclusion`: supported, contradicted or
+  unresolved, never blanket deployment proof.
+- `TechnicalQuestion.audience`: technical lead or customer, separate from
+  approval cards; `Round.limit`: integer 5 through 10, default 5;
+  `Round.boundaries`: ordered explicit continuation history with actor and time.
+- `Save.base` and `Save.destination`: checked original revision and record;
+  `Save.inventory`: exact per-path original and proposed state;
+  `Save.confirmation`: named person bound to the reviewed snapshot.
