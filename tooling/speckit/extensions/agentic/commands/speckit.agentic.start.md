@@ -78,7 +78,8 @@ Decide once, at the start, and reuse the answer for every gate in this session:
 - **Live**: a human is in this conversation right now and can reply (IDE chat,
   Copilot CLI, the GitHub Copilot app, or a cloud session the human is steering
   live), or you have a tool that asks the user a question and waits for the
-  answer. Ask questions one at a time and wait.
+  answer. For clarify and analyze show all ready choices together and
+  wait for one named reply across groups. Otherwise ask one at a time.
 - **Async**: you were started by an issue assignment, an `@copilot` pull
   request comment, an Automation, or a headless run, and you cannot wait for a
   reply. Write the questions to `specs/<feature>/questions.md`, set
@@ -115,14 +116,25 @@ Decide once, at the start, and reuse the answer for every gate in this session:
      `gates.py log "resumed: <next task, round, or pass>"` and continue
      where it stopped (`gates.py progress` names the next tasks).
 
-4. **Ingest pending answers.** If `questions.md` has `status: open` and answers
+4. **Ingest pending answers.** For clarify and analyze, first read
+   `.specify/extensions/agentic/templates/questions-template.md`. Reload
+   partial answers, versioned decisions and any independent scan even
+   after a round was answered or superseded. Have the owning loop verify
+   original sources and reconcile before applying replies or reposting.
+   Match the reply's presentation ID to the frozen list and surface stale or
+   ambiguous replies; never infer an ID from the latest list.
+   Never advance on stale evidence, missing coverage or silence. Keep the
+   sole implementation approval outside decision reuse.
+
+   If `questions.md` has `status: open` and answers
    are available (live chat, or a pull request comment such as
-   `@copilot Q1: B, Q2: yes`), hand them to the command named by its `gate:`
+   `@copilot P42 Q1: B, Q2: yes` with its presentation ID), hand them to the command named by its `gate:`
    value: `__SPECKIT_COMMAND_CLARIFY__`, `__SPECKIT_COMMAND_ANALYZE__`,
    `__SPECKIT_COMMAND_IMPLEMENT__`, or `__SPECKIT_COMMAND_CONVERGE__`. Each of
-   these integrates the answers, marks the questions answered, and continues
-   its loop. If the questions are still open and nobody answered them, re-post
-   the "How to answer" instructions and stop.
+   these integrates valid answers, keeps omissions open and continues its
+   loop. With no reply, resume clarify or analyze to recheck the list; if
+   unchanged and still open, repeat the "How to answer" instructions and
+   stop. For other gates repeat those instructions and stop.
 
 5. **Advance through the pipeline.** Repeat until a stop condition applies:
 
