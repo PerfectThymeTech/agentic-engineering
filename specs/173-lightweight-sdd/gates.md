@@ -1,13 +1,13 @@
 ---
 feature: 173-lightweight-sdd
 issue: 173
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 3
+analyze: passed
+analyze_passes: 4
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -132,3 +132,4 @@ on the human's behalf.
 - 2026-12-18 — Paused before the next analyze pass: Q7 is integrated, but the separate maintainer design decision at https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7840239477 requires inclusion before approval. This session was authorized to act on the Q7 mention only; request an explicit @copilot instruction for that decision before changing the design or requesting approval. Review thread E4976293743 remains open.
 - 2026-12-18 — resume: compared issue #173, maintainer direction on PR #237, prior P173c Q7 A, current artifacts and full working-tree diff. Design scope is unchanged at standard evidence, but review requires safe file reads, strict substantive evidence, whole-file reproducer pinning, conservative reset repair, and fresh snapshot proof on every track. Integrating these approved design decisions before a new analysis pass.
 - 2026-12-18 — analyze remediation: integrated maintainer design decisions from PR #237 for safe regular-file source reads, substantive per-document validation, whole-file reproducer pinning, conservative malformed-metadata recovery, and P173c Q7 A fresh snapshot-bound completion proof on all tracks.
+- 2026-12-18 — analyze pass 4 at 84627f71a254d1c900bc8f4f0459338f724de8f5: 0 unresolved findings; 8 FRs and 4 SCs map to 19 tasks. Maintainer review decisions are integrated with test-first source/installed coverage. Waiting for separate implementation approval.
