@@ -30,7 +30,7 @@ changed-source PR in draft with matching guidance and one existing notice.
 **Independent test:** Repeat the timeline with unchanged sources, overlapping
 recovery and one disqualifying change at a time.
 
-- [ ] T004 [US2] Extend `tooling/tests/test_readiness.py` and `tooling/tests/test_sweep_replay.py` with the eligible control and duplicate, delayed and reordered events. Exercise a finish during publication, timeline lag, competing sessions and triage, changed head or round, closed or manually advanced PR, both holds, revoked approval, failed checks, disabled policy, uncertain writes, slow calls, timeout and subsequent normal recovery (FR-001–005, SC-002–004).
+- [X] T004 [US2] Extend `tooling/tests/test_readiness.py` and `tooling/tests/test_sweep_replay.py` with the eligible control and duplicate, delayed and reordered events. Exercise a finish during publication, timeline lag, competing sessions and triage, changed head or round, closed or manually advanced PR, both holds, revoked approval, failed checks, disabled policy, uncertain writes, slow calls, timeout and subsequent normal recovery (FR-001–005, SC-002–004).
   Check: `python3 -m unittest tooling.tests.test_readiness tooling.tests.test_sweep_replay -v` and `python3 -m unittest tooling.tests.test_continuation_wait tooling.tests.test_auto_continue -v` (quickstart.md) pass. Expect early stop on idle or a single 300-second cap, one eligible transition, no stale write, continuation or duplicate CI/review request, and no claim of a start without actual proof.
 
 ## Phase 4: Documentation and final validation

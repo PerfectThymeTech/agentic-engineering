@@ -60,3 +60,6 @@ on the human's behalf.
 - 2026-12-18 — implement session: T003 (Phase 2: Show the maintainer what changed)
 - 2026-12-18 — T003: 189 readiness and sweep, 114 status and notification, and 224 adjacent recovery, triage and continuation tests passed, as did action pins and pinned actionlint. Automatic +10s and manual replays both kept notice 90 and the draft, with one matching verified script line per surface after refresh and zero ready or CI calls. Unsafe enumeration showed only the verified directory; holds and unverified failures cleared the line.
 - 2026-12-18 — paused after T003: Phase 2 done
+- 2026-12-18 — resumed: T004 eligible and stale readiness replays
+- 2026-12-18 — implement session: T004 (Phase 3: Advance eligible drafts once)
+- 2026-12-18 — T004: 201 readiness and sweep tests and 46 continuation tests passed offline. Both queue orders produced one watch, one ready mutation, one CI dispatch and no review requests. Only the verified review showed started. Stale returns and lost responses caused no repeat writes. Idle at 299s passed, at 300s did not; a sweep at 150s did not extend the wait. Ordinary recovery advanced the expired draft once.

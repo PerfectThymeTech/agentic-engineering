@@ -23,6 +23,7 @@ from unittest.mock import patch
 
 from tooling.tests import test_ci_recovery_github as ci_tests
 from tooling.tests import test_continuation_wait as handoff_tests
+from tooling.tests import test_readiness as readiness_tests
 from tooling.tests import test_triage_decisions as decisions
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
@@ -363,6 +364,97 @@ def replay(admit=baseline, *, replace_pending=True, trigger=lambda event: True, 
             if second >= 0:
                 counts.effects.append((pr, f"relay {relay}"))
     return counts
+
+
+class ReadinessReplayTest(readiness_tests.SweepFixture):
+    """Replay both orders of admission to the PR queue with real ready and CI reservations."""
+
+    def setUp(self):
+        super().setUp()
+        self.dispatches = []
+        self.receipt = {"workflow_run_id": 41}
+        clock = self.enterContext(patch.object(readiness_tests.readiness_github, "datetime"))
+        clock.now.return_value.strftime.return_value = "2026-12-10T11:00:32Z"
+        self.enterContext(patch.object(self.api, "_revision", return_value=None))
+        self.queued = {
+            "id": 41, "workflow_id": 40, "path": ".github/workflows/ci.yml", "event": "workflow_dispatch",
+            "head_sha": self.pr["head"]["sha"], "head_branch": self.pr["head"]["ref"], "pull_requests": [],
+            "repository": self.pr["base"]["repo"], "head_repository": self.pr["head"]["repo"],
+            "created_at": "2026-12-10T11:00:31Z", "status": "queued", "conclusion": None,
+        }
+
+    def ready(self):
+        response = super().ready()
+        self.timeline[-1]["created_at"] = "2026-12-10T11:00:30Z"
+        return response
+
+    def request(self, args, *, timeout):
+        path = args[-1].removeprefix(f"repos/{readiness_tests.REPO}/").split("?")[0]
+        workflows = {"ci.yml": 40, "sdd-spec-review.lock.yml": 20, "sdd-gates.yml": 30}
+        filename = path.removeprefix("actions/workflows/")
+        if filename in workflows:
+            return json.dumps({"id": workflows[filename], "path": f".github/workflows/{filename}", "state": "active"})
+        if path == f"commits/{self.queued['head_sha']}/pulls":
+            return json.dumps([[self.pr]])
+        if (path == "actions/runs" and "head_sha=" in args[-1]
+                or path in {f"actions/workflows/{number}/runs" for number in workflows.values()}):
+            return json.dumps([{"total_count": 0, "workflow_runs": []}])
+        if args[1:4] == ["--method", "POST", f"repos/{readiness_tests.REPO}/actions/workflows/ci.yml/dispatches"]:
+            self.assertEqual(self.store.existing().attempts[-1].result, "reserved")
+            self.dispatches.append(args)
+            return json.dumps(self.receipt)
+        if path == "actions/runs/41":
+            return json.dumps(self.queued)
+        return super().request(args, timeout=timeout)
+
+    def replay(self, *, recovery_first):
+        self.start_watch()
+        self.sweep()
+        self.sweep()
+        self.assertEqual(len(self.watches), 1)
+        self.assertFalse(self.writes or self.dispatches)
+        self.finish_watch()
+        self.timeline.append(self.timeline[-1].copy())
+        self.assertTrue(self.observe())
+        if recovery_first:
+            self.sweep()
+        self.resume_watch()
+        self.assertFalse(self.pr["draft"])
+        self.assertIn("**Code review**: pending", self.pr["body"])
+        self.reviews.append({"id": 71, "commit_id": self.pr["head"]["sha"], "state": "COMMENTED",
+                             "submitted_at": "2026-12-10T11:00:31Z",
+                             "user": {"type": "Bot", "login": "copilot-pull-request-reviewer[bot]"}})
+        before = self.store.existing(), self.pr["body"]
+        self.resume_watch()
+        self.assertEqual((self.store.existing(), self.pr["body"]), before)
+        self.sweep()
+        self.assertEqual((len(self.watches), len(self.writes), len(self.dispatches)), (1, 1, 1))
+        self.assertEqual([c["id"] for c in self.comments], [90])
+        ready, ci = self.store.existing().attempts
+        self.assertEqual((ready.operation, ready.run_id, ready.result),
+                         ("ready", 12 if recovery_first else 501, "confirmed"))
+        self.assertEqual((ci.operation, ci.workflow_run_id), ("dispatch", self.receipt.get("workflow_run_id")))
+        for text in (self.pr["body"], self.comments[0]["body"]):
+            self.assertIn("**Ready**", text)
+            self.assertNotIn("author activity", text)
+            self.assertIn("**Code review**: started", text)
+            self.assertIn("#pullrequestreview-71", text)
+            self.assertIn("**Spec review**: pending", text)
+            if self.receipt:
+                self.assertIn("**Full validation**: pending", text)
+            else:
+                self.assertIn("**Full validation**: suppressed", text)
+                self.assertIn("Reconcile manually; do not resend", text)
+
+    def test_targeted_return_then_duplicate_and_recovery(self):
+        self.replay(recovery_first=False)
+
+    def test_recovery_overtakes_delayed_return(self):
+        self.replay(recovery_first=True)
+
+    def test_ordinary_recovery_cannot_resend_unconfirmed_ci_dispatch(self):
+        self.receipt = {}
+        self.replay(recovery_first=False)
 
 
 class SweepReplayTest(unittest.TestCase):

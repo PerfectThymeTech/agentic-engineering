@@ -1442,16 +1442,15 @@ class DispatchTest(HandoffFixture):
         self.assertEqual(len(self.dispatches), 1)
 
 
-class SweepTest(TrackingFixture):
+class SweepFixture(TrackingFixture):
     def setUp(self):
         super().setUp()
         self.pr["body"] += f"\n{status_block.START}\n### SDD status\n\nGate details\n{status_block.END}"
         self.timeline.append({"event": "committed", "sha": HEAD})
         self.summary = StringIO()
-        self.ci = self.enterContext(patch.object(readiness_github, "full_validation", return_value=None))
-        self.enterContext(patch.object(readiness_github, "_workflow_start", return_value=None))
         self.during_write = self.ready
         self.watches = []
+        self.reviews = []
 
     def request(self, args, *, timeout):
         if args[1:4] == ["--method", "POST", f"repos/{REPO}/actions/workflows/sdd-triage-sweep.yml/dispatches"]:
@@ -1462,7 +1461,7 @@ class SweepTest(TrackingFixture):
             self.pr["body"] = args[-1].removeprefix("body=")
             return json.dumps(self.pr)
         if args[-1].startswith(f"repos/{REPO}/pulls/7/reviews?"):
-            return "[[]]"
+            return json.dumps([self.reviews])
         if args[-1] == f"repos/{REPO}":
             return json.dumps({"id": 18, "default_branch": "main"})
         if args[-1] == f"repos/{REPO}/branches/main":
@@ -1481,6 +1480,37 @@ class SweepTest(TrackingFixture):
         self.store.open()
         self.agent.update(status="in_progress", conclusion=None, run_attempt=1)
         self.event("copilot_work_started")
+
+    def finish_watch(self):
+        self.agent.update(status="completed", conclusion="success", updated_at="2026-12-10T11:00:08Z")
+        self.event("copilot_work_finished")["created_at"] = "2026-12-10T11:00:10Z"
+
+    def observe(self, **changes):
+        import readiness_wait
+
+        inputs = self.watches[0]
+        output = self.root / "output"
+        output.unlink(missing_ok=True)
+        env = dict(GITHUB_REPOSITORY=REPO, GITHUB_SERVER_URL="https://github.com", DEFAULT_BRANCH="main",
+                   GITHUB_REF="refs/heads/main", GITHUB_SHA=BASE, CHECKOUT_SHA=BASE, GITHUB_RUN_ID="501",
+                   GITHUB_RUN_ATTEMPT="1", GITHUB_EVENT_NAME="workflow_dispatch", AGENTIC_WORKFLOWS="on",
+                   GH_TOKEN="test", GITHUB_OUTPUT=str(output), PR=inputs["pr"], READINESS=inputs["readiness"])
+        with patch.dict(os.environ, env | changes, clear=True), \
+                patch.object(readiness_wait, "_transport", return_value=self.request):
+            readiness_wait.main()
+        return output.exists() and "idle=true" in output.read_text().splitlines()
+
+    def resume_watch(self):
+        inputs = self.watches[0]
+        readiness_github.sweep(self.api, int(inputs["pr"]), root=self.root, branch="main", checkout_sha=BASE,
+                               run_id=501, run_attempt=1, summary=self.summary, readiness_key=inputs["readiness"])
+
+
+class SweepTest(SweepFixture):
+    def setUp(self):
+        super().setUp()
+        self.ci = self.enterContext(patch.object(readiness_github, "full_validation", return_value=None))
+        self.enterContext(patch.object(readiness_github, "_workflow_start", return_value=None))
 
     def late_finish(self):
         self.start_watch()
@@ -1504,8 +1534,7 @@ class SweepTest(TrackingFixture):
         self.sweep()
         for text in (self.pr["body"], self.comments[0]["body"]):
             self.assertIn("author activity", text)
-        self.agent.update(status="completed", conclusion="success", updated_at="2026-12-10T11:00:08Z")
-        self.event("copilot_work_finished")["created_at"] = "2026-12-10T11:00:10Z"
+        self.finish_watch()
         self.triage.append({"status": "completed", "pull_requests": [{"number": 8}]})
         self.check_reader.assert_not_called()
 
@@ -1557,26 +1586,6 @@ class SweepTest(TrackingFixture):
         self.assertEqual([c["id"] for c in self.comments], [90])
         self.assertFalse(self.writes)
 
-    def observe(self, **changes):
-        import readiness_wait
-
-        inputs = self.watches[0]
-        output = self.root / "output"
-        output.unlink(missing_ok=True)
-        env = dict(GITHUB_REPOSITORY=REPO, GITHUB_SERVER_URL="https://github.com", DEFAULT_BRANCH="main",
-                   GITHUB_REF="refs/heads/main", GITHUB_SHA=BASE, CHECKOUT_SHA=BASE, GITHUB_RUN_ID="501",
-                   GITHUB_RUN_ATTEMPT="1", GITHUB_EVENT_NAME="workflow_dispatch", AGENTIC_WORKFLOWS="on",
-                   GH_TOKEN="test", GITHUB_OUTPUT=str(output), PR=inputs["pr"], READINESS=inputs["readiness"])
-        with patch.dict(os.environ, env | changes, clear=True), \
-                patch.object(readiness_wait, "_transport", return_value=self.request):
-            readiness_wait.main()
-        return output.exists() and "idle=true" in output.read_text().splitlines()
-
-    def resume_watch(self):
-        inputs = self.watches[0]
-        readiness_github.sweep(self.api, int(inputs["pr"]), root=self.root, branch="main", checkout_sha=BASE,
-                               run_id=501, run_attempt=1, summary=self.summary, readiness_key=inputs["readiness"])
-
     def test_late_finish_without_push_or_scheduled_sweep(self):
         self.late_finish()
         self.assertEqual(len(self.watches), 1, "missing targeted readiness recheck")
@@ -1586,6 +1595,123 @@ class SweepTest(TrackingFixture):
         self.resume_watch()
         self.assert_manual_stop()
         self.assertEqual(len(self.watches), 1)
+
+    def test_author_finishes_while_activity_notice_is_being_published(self):
+        self.start_watch()
+
+        def finish(args, *, timeout):
+            response = self.request(args, timeout=timeout)
+            if args[1:4] == ["--method", "PATCH", f"repos/{REPO}/pulls/7"]:
+                self.finish_watch()
+            return response
+
+        with patch.object(self.api, "gh", finish):
+            self.sweep()
+        self.assertEqual(len(self.watches), 1)
+        self.assertFalse(self.writes)
+        with patch("time.sleep", side_effect=AssertionError("already idle")):
+            self.assertTrue(self.observe())
+        self.resume_watch()
+        self.assertEqual(len(self.writes), 1)
+
+    def idle_watch(self):
+        self.start_watch()
+        self.sweep()
+        self.finish_watch()
+        self.assertTrue(self.observe())
+
+    def test_new_writer_or_triage_invalidates_observation_and_queued_return(self):
+        self.idle_watch()
+        before = self.store.existing(), self.pr["body"]
+        for runs, writer in (
+                (self.agents, dict(self.agent, id=56, status="in_progress", created_at="2026-12-10T11:00:11Z")),
+                (self.triage, {"status": "queued", "display_title": "Triage PR #7"})):
+            with self.subTest(writer=writer), patch("time.sleep", side_effect=AssertionError("stale wait")):
+                runs.append(writer)
+                self.assertFalse(self.observe())
+                self.resume_watch()
+                runs.pop()
+                self.assertEqual((self.store.existing(), self.pr["body"]), before)
+        self.check_reader.assert_not_called()
+        self.assertFalse(self.writes)
+        self.ci.assert_not_called()
+
+    def test_closed_or_manually_advanced_draft_gets_no_delayed_prompt(self):
+        self.idle_watch()
+        before = self.calls.copy(), self.pr["body"]
+        with patch.dict(self.pr, state="closed"):
+            self.resume_watch()
+        self.event("ready_for_review")
+        self.resume_watch()
+        self.assertEqual((self.calls, self.pr["body"]), before)
+        self.assertFalse(self.writes)
+        self.ci.assert_not_called()
+
+    def test_late_return_preserves_current_hold_and_human_return_guidance(self):
+        self.idle_watch()
+        self.event("labeled")
+        self.sweep()
+        self.assertIn("sdd:hold-ready", self.pr["body"])
+        held = self.store.existing(), self.pr["body"]
+        self.resume_watch()
+        self.assertEqual((self.store.existing(), self.pr["body"]), held)
+        self.event("unlabeled")
+        self.event("ready_for_review")
+        self.event("convert_to_draft")
+        self.event("labeled")
+        self.event("unlabeled")
+        self.sweep()
+        before = self.store.existing()
+        self.resume_watch()
+        self.assertEqual(self.store.existing(), before)
+        for text in (self.pr["body"], self.comments[0]["body"]):
+            self.assertIn("returned to draft", text)
+        self.assertFalse(self.writes or before.attempts)
+        self.ci.assert_not_called()
+
+    def test_approval_revoked_after_idle_blocks_readiness(self):
+        self.idle_watch()
+        self.artifacts["gates"]["text"] = GATES.replace("approval: approved", "approval: pending")
+        self.resume_watch()
+        self.assertIn("check approval", self.summary.getvalue())
+        self.check_reader.assert_not_called()
+        self.assertFalse(self.writes or self.store.existing().attempts)
+
+    def test_disabled_policy_after_idle_requires_manual_action(self):
+        self.idle_watch()
+        self.policy.write_text('{"mode":"manual"}', encoding="utf-8")
+        self.resume_watch()
+        self.check_reader.assert_not_called()
+        self.assertIn("policy requires a manual handoff", self.pr["body"])
+        self.assertFalse(self.writes or self.store.existing().attempts)
+
+    def test_failed_final_check_releases_unsent_reservation_for_recovery(self):
+        self.idle_watch()
+        self.check_reader.side_effect = [self.checks, recovery.Pending("failed"), self.checks, self.checks]
+        self.resume_watch()
+        self.assertFalse(self.writes or self.store.existing().attempts)
+        self.assertIn("restore successful mandatory checks", self.pr["body"])
+        self.resume_watch()
+        self.assertEqual(self.check_reader.call_count, 2)
+        self.sweep()
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(len(self.watches), 1)
+
+    def test_lost_ready_response_is_not_retried_by_either_route(self):
+        self.idle_watch()
+
+        def lost():
+            raise TimeoutError
+
+        self.during_write = lost
+        self.resume_watch()
+        self.resume_watch()
+        self.sweep()
+        attempt, = self.store.existing().attempts
+        self.assertEqual((attempt.run_id, attempt.result), (501, "uncertain"))
+        self.assertEqual(len(self.writes), 1)
+        self.assertIn("do not repeat", self.pr["body"])
+        self.ci.assert_not_called()
 
     def test_no_watch_for_ambiguous_sessions_triage_or_requests(self):
         self.start_watch()
@@ -1668,11 +1794,55 @@ class SweepTest(TrackingFixture):
             self.assertEqual(delay, 30)
             seconds += delay
             self.assertLessEqual(seconds, 300)
+            if seconds == 150:
+                self.sweep()
+                self.assertEqual(len(self.watches), 1)
 
         with patch("time.monotonic", side_effect=lambda: seconds), patch("time.sleep", side_effect=advance):
             self.assertFalse(self.observe())
         self.assertEqual(seconds, 300)
         self.assertEqual(self.calls, calls)
+        self.assertFalse(self.writes)
+        self.sweep()
+        self.assertEqual(len(self.watches), 1)
+        self.agent.update(status="completed", conclusion="success")
+        self.event("copilot_work_finished")["created_at"] = "2026-12-10T11:05:01Z"
+        self.sweep()
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(len(self.watches), 1)
+
+    def test_slow_reads_must_confirm_idle_strictly_before_deadline(self):
+        self.start_watch()
+        self.sweep()
+        request = self.request
+
+        def slow(args, *, timeout):
+            nonlocal seconds
+            self.assertGreater(timeout, 0)
+            self.assertLessEqual(timeout, 300 - seconds)
+            if seconds >= 270:
+                if "actions/runs?" in args[-1]:
+                    seconds += 17
+                elif triage_sweep.TRIAGE_WORKFLOW in args[-1]:
+                    self.assertEqual(timeout, 13)
+                    seconds += last_read
+            return request(args, timeout=timeout)
+
+        def advance(delay):
+            nonlocal seconds
+            seconds += delay
+            self.assertLessEqual(seconds, 270)
+            if seconds == 270:
+                self.agent.update(status="completed", conclusion="success")
+                self.event("copilot_work_finished")["created_at"] = "2026-12-10T11:04:30Z"
+
+        for last_read in (12, 13):
+            seconds = 0
+            with self.subTest(last_read=last_read), patch.dict(self.agent), \
+                    patch.object(self, "timeline", self.timeline.copy()), patch.object(self, "request", slow), \
+                    patch("time.monotonic", side_effect=lambda: seconds), patch("time.sleep", side_effect=advance):
+                self.assertEqual(self.observe(), last_read == 12)
+                self.assertEqual(seconds, 287 + last_read)
         self.assertFalse(self.writes)
 
     def test_locked_return_rechecks_history_and_session_after_idle(self):
