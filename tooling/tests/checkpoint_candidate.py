@@ -184,9 +184,20 @@ def execution_evidence(repo, pr, directory, runs, comments, trusted, now, histor
             matched[str(following["id"])] = after
         if revisions.index(compared) > revisions.index(consumed):
             consumed = compared
+    if any("run_attempt" in r and (type(r["run_attempt"]) is not int or r["run_attempt"] <= 0) for r in active):
+        raise ValueError("session history incomplete")
     identities = {str(r["id"]): f'{r["id"]}:{r["run_attempt"]}' if "run_attempt" in r else str(r["id"])
                   for r in active}
-    usage = policy.Usage(scope, tuple(requests), tuple((identities[run], matched.get(run)) for run in starts), True)
+    # Every earlier attempt of a run was its own session; only the first can match a relay.
+    runs = []
+    for r in active:
+        run = str(r["id"])
+        if "run_attempt" not in r:
+            runs.append((run, matched.get(run)))
+            continue
+        runs.extend((f"{run}:{attempt}", matched.get(run) if attempt == 1 else None)
+                    for attempt in range(1, r["run_attempt"] + 1))
+    usage = policy.Usage(scope, tuple(requests), tuple(runs), True)
     capacity = _capacity(scope, usage, history["plan"], approval_body, now, runtime=runtime)
     writer = policy.Writer(head["ref"], identities[latest], "agent")
     progress = policy.progress(steps, history["issue"], approval, start, consumed)
@@ -433,12 +444,12 @@ def _pending_tasks(feature, history, tip, results):
             if len(rows) != 1 or rows[0]["check"] != check.check or rows[0]["result"] != check.result:
                 raise ValueError("local validation missing or failed")
     previous = history["steps"][-1]
-    for step in pending:
+    for index, step in enumerate(pending, len(history["steps"])):
         if (step.tasks != previous.tasks or len(step.checked) != len(previous.checked) + 1
                 or len(step.checks) != 1 or step.checks[0].task != step.checked[-1]
                 or step.checks[0].result != "pass" or not step.substantive
                 or _git(feature, "show", "-s", "--format=%P", step.sha) != previous.sha
-                or policy.progress((previous, step), history["issue"], previous.sha,
+                or policy.progress(steps[:index + 1], history["issue"], history["approval"],
                                    previous.sha, previous.sha) != "verified"):
             raise ValueError("unverified task commit")
         previous = step
@@ -461,15 +472,25 @@ def fixture_root(feature):
 
 def _recorded_resources(rows):
     """Decode the fixture's observations, never a computed capacity or policy decision."""
+    # A malformed reading stays present but untrusted, so it can neither authorize nor yield to a fallback.
+    unverified = policy.Reading("", 0, 0, None, False, None)
+
     def reading(row):
         if row is None:
             return None
-        return policy.Reading(**{**row, "scope": policy.ApprovalScope(**row["scope"])})
+        try:
+            return policy.Reading(**{**row, "scope": policy.ApprovalScope(**row["scope"])})
+        except (TypeError, KeyError, ValueError):
+            return unverified
 
-    return {name: policy.Resource(row["unit"], row.get("needed"), live=reading(row.get("live")),
-                                  spent=reading(row.get("spent")), remaining=reading(row.get("remaining")),
-                                  reserved=row.get("reserved", False))
-            for name, row in rows.items()}
+    def resource(row):
+        if not isinstance(row, dict):
+            return policy.Resource(None, None, live=unverified)
+        return policy.Resource(row.get("unit"), row.get("needed"), live=reading(row.get("live")),
+                               spent=reading(row.get("spent")), remaining=reading(row.get("remaining")),
+                               reserved=row.get("reserved", False))
+
+    return {name: resource(row) for name, row in rows.items()}
 
 
 def observe(feature, read, *, caller, trusted, required, now, runtime=None, read_only=False):

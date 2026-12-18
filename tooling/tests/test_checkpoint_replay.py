@@ -1483,3 +1483,51 @@ class ObservationTest(RecordedFixture):
         self.assertIsNone(result["state"])
         self.data["local_checks"] = checks
         self.assertEqual(self.observe()["progress"], "verified")
+
+    def test_every_attempt_of_a_run_consumes_its_own_session(self):
+        self.assertEqual(self.observe()["usage"].consumed(), (0, 1))
+        self.caller["attempt"] = self.data["runs"][0]["run_attempt"] = self.data["jobs"][0]["attempt"] = 2
+        usage = self.observe()["usage"]
+        self.assertEqual([run for run, _ in usage.runs], ["7:1", "7:2"])
+        self.assertEqual(usage.consumed(), (0, 2))
+
+    def test_closed_gap_keeps_the_next_tested_task_verifiable(self):
+        def step(done, rows, subject, extra=""):
+            self.write("tasks.md", tasks_text(done, 2) + extra)
+            self.write("research.md", "## Checks\n" + "".join(f"| {row} |\n" for row in rows))
+            (self.repo.work / "result.txt").write_text(subject)
+            self.repo.commit(subject)
+            return self.repo.git("rev-parse", "HEAD")
+
+        rows, local = [], []
+        for task in ("T001", "T002"):
+            rows.append(f"{task} | verify | ordered | in order | pass")
+            sha = step(int(task[-1]), rows, f"feat(x): add result ({task}) Refs #42")
+            local.append(dict(sha=sha, task=task, check="verify", result="pass"))
+        follow = "- [{}] T003 fix order per FR-001\n- [{}] T004 task\n"
+        rows.append("T003 | run | ordered | reversed | fail | FR-001")
+        sha = step(2, rows, "test(x): reproduce reversed order Refs #42", follow.format(" ", " "))
+        local.append(dict(sha=sha, task="T003", check="run", result="fail"))
+        rows.append("T003 | run | ordered | reversed | pass | FR-001")
+        head = step(2, rows, "fix(x): restore order (T003) Refs #42", follow.format("X", " "))
+        local.append(dict(sha=head, task="T003", check="run", result="pass"))
+        self.repo.publish()
+        self.data["prs"][0]["head"]["sha"] = head
+        for row in self.data["checks"]:
+            row["head"] = row["tested"] = row["check"]["sha"] = head
+        rows.append("T004 | verify | ordered | in order | pass")
+        tip = step(2, rows, "feat(x): add follow-up (T004) Refs #42", follow.format("X", "X"))
+        self.data["local_checks"] = local + [dict(sha=tip, task="T004", check="verify", result="pass")]
+        result = self.observe()
+        self.assertEqual(result["reason"], "")
+        self.assertEqual(result["pending"], (tip,))
+
+    def test_malformed_capacity_reading_is_unverified_without_blocking_a_save(self):
+        tip = self.commit_tested_task()
+        self.data["readings"] = dict(time=dict(unit="seconds", needed=10, live=dict(unit="seconds", value=500)),
+                                     context="malformed")
+        result = self.observe()
+        self.assertEqual((result["reason"], result["pending"]), ("", (tip,)))
+        self.assertEqual(result["state"].capacity.blocker(result["state"].scope, result["state"].writer,
+                                                          restart=False), "time capacity reading unverified")
+        self.assertFalse(policy.decide(result["state"]).can_work)
