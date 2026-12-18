@@ -84,7 +84,7 @@ answer starts at `medium` until a source confirms it (§11.2).
 | --- | --- |
 | `direct` (a direct answer) | `answered`, confidence `user-stated`, depth rises |
 | `partial` | Add one same-topic, same-level question for the missing part. `question follow-up --id Q-### --follow-up Q-###` makes that child the remaining dependency. Don't re-ask the parent |
-| `new-information` | A `user` evidence item cites the immutable answer event. The question stays `open`; a later correction does not replace the earlier attribution |
+| `new-information` | A `user` evidence item cites the immutable answer event. The question stays `open`; a later correction does not replace the earlier attribution. On a lead card in an active technical round, the same card stays pending (`asked`) and now shows the new fact, so the lead can answer, Skip or Explain without using another slot |
 | `assumption` ("probably…", "I think…") | Keep unknown unless the person explicitly chooses to record an assumption. Only then `--record-assumption --impact <low|medium|high>` creates `ASM-###` (`origin: user-free-text`) linked to the question. Either way the question stays `unknown-verify` |
 | `out-of-scope` | `obsolete`, with the person's words as the rationale |
 

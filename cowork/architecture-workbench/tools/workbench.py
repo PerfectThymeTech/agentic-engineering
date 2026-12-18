@@ -2015,6 +2015,15 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
                 "supersededBy": None, "conflictsWith": []}, cycle)
             question.setdefault("currentEvidence", []).append(evidence)
             result["created"].append(evidence)
+            if (_lead_question(question) and not from_request
+                    and (project.cycle_record(cycle) or {}).get("technicalRounds")):
+                # The same lead card stays pending, now showing the new fact, so the
+                # original question can still be answered without using another slot.
+                question.pop("presentationDigest", None)
+                result["card"] = render_card(project, question, "native")
+                question.update(status="asked", presentationDigest=_fingerprint(result["card"]))
+                result["message"] = ("Recorded the new information; the same card stays pending. "
+                                     "Show it again for an answer, Skip or Explain.")
         elif classification == "assumption":
             question["status"] = "unknown-verify"
             if record_assumption:

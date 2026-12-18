@@ -386,6 +386,23 @@ class TechnicalRounds(ProjectCase):
         self.assertEqual(self.command("next")["roundState"], "stopped")
         self.assertEqual(self.reload().item(qid)["status"], "unknown-verify")
 
+    def test_new_information_keeps_the_same_lead_card_pending(self):
+        qid = self.questions(1)[0]
+        self.command("start")
+        self.ask(qid)
+        result = self.command("answer", "--id", qid, "--by", self.lead, "--choice", "6",
+                              "--text", "We already run Azure API Management.", "--classification", "new-information")
+        self.assertEqual(result["status"], "asked")
+        self.assertIn("Azure API Management", result["card"]["message"])
+        self.assertEqual(self.command("next")["roundState"], "pending")
+        self.assertEqual(self.ask(qid), result["card"])
+        self.answer(qid)
+        self.assertEqual(self.command("next")["roundState"], "complete")
+        current = self.reload()
+        self.assertEqual(current.item(qid)["status"], "answered")
+        self.assertEqual(wb.question_budget(current)["roundAsked"], 1)
+        self.assertTrue(wb.lint_tree(current)["ok"], wb.lint_tree(current)["problems"])
+
     def test_customer_requirements_stay_off_lead_cards_and_vice_versa(self):
         need = self.add_question(title="Which residency restrictions apply?", audience="customer",
                                  verifyWith={"stakeholderRole": "Data protection officer", "targetMeeting": "TBD"})
