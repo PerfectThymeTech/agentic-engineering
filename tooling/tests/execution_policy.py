@@ -84,14 +84,15 @@ def compare_base(policy: BasePolicy, sha: str, head: str, *, current: bool, conf
     """A boundary requests a comparison, never an unconditional merge."""
     paths = policy.dependencies
     if (not isinstance(paths, tuple) or any(not _identifier(path) or "\\" in path
-                                           or set(path.split("/")) & {"", ".", ".."} for path in paths)
+                                           or set(path.removesuffix("/").split("/")) & {"", ".", ".."} for path in paths)
             or not all(type(value) is bool for value in (current, conflict, integrated,
                                                         policy.require_fresh, policy.final))
             or policy.dependency_change not in (None, "local", "shared")):
         return BaseDecision("stop", "base impact unknown", sha, head)
 
     def affected(changed):
-        return any(name == path or name.startswith(path + "/") for name in changed for path in paths)
+        return any(name == path or (path.endswith("/") and name.startswith(path))
+                   for name in changed for path in paths)
 
     if not current:
         for required, reason in ((conflict, "merge conflict"), (affected(upstream), "affected dependency"),

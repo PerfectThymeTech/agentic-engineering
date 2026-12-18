@@ -6,6 +6,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from copy import deepcopy
 from dataclasses import asdict, replace
 from pathlib import Path
 from unittest.mock import patch
@@ -442,7 +443,7 @@ class RecoveryTest(unittest.TestCase):
             resources[name] = replace(resource, bound=replace(resource.bound, scope=scope),
                                       spent=replace(resource.spent, scope=scope))
         capacity = replace(capacity, usage=replace(capacity.usage, scope=scope), **resources)
-        base = policy.BasePolicy("main", ("lib", "lockfile"), False, False, self.session.expected_head)
+        base = policy.BasePolicy("main", ("lib/", "lockfile"), False, False, self.session.expected_head)
         self.state = replace(self.state, capacity=capacity, base=base)
 
     def test_resume_cannot_bypass_reserve_or_open_a_new_batch_over_pending_work(self):
@@ -957,3 +958,202 @@ class EvidenceTest(unittest.TestCase):
                                           created_at=f"2026-12-10T11:{2*n+1:02d}:00Z"))
                 self.runs.append(dict(agent_run(7 + n, at=f"2026-12-10T11:{2*n+2:02d}:00Z"),
                                       head_sha=head, head_branch="copilot/x"))
+
+
+class ObservationTest(unittest.TestCase):
+    """Recorded responses are independent of the local caller and the approved Git objects."""
+
+    def setUp(self):
+        self.repo = repo = Replay(Path(self.enterContext(tempfile.TemporaryDirectory())))
+        self.feature = repo.work / "specs/042-x"
+        self.feature.mkdir(parents=True)
+        self.write("plan.md", "For #42 the approved dependency paths are `lib/` and `lockfile`. Read them.\n")
+        self.write("spec.md", "FR-001: Order results\n")
+        self.write("tasks.md", tasks_text(0, 2))
+        self.write("gates.md", ledger_text(approval="pending"))
+        self.write("research.md", "## Checks\n")
+        (repo.work / "lockfile").write_text("dependency\n")
+        repo.commit("docs(x): request approval Refs #42")
+        parent = repo.git("rev-parse", "HEAD")
+        repo.git("push", "origin", "HEAD:main")
+        self.write("gates.md", ledger_text().replace("approval: approved", "approval: approved\n"
+                   "approved_by: owner\nanalyze: passed\nclarify: passed\nplan: done\ntasks: done"))
+        repo.commit("docs(x): record approval Refs #42")
+        repo.publish()
+        self.head = head = repo.git("rev-parse", "HEAD")
+        self.caller = dict(repo="o/r", pr=14, branch="feature", actor="Copilot", run=7, attempt=1, job=9)
+        self.required = {"Harness": "ci.yml", "SDD gates": "sdd-gates.yml"}
+        self.data = dict(
+            prs=[dict(number=14, state="open", labels=[],
+                      head=dict(repo=dict(full_name="o/r"), ref="feature", sha=head),
+                      base=dict(repo=dict(full_name="o/r"), ref="main", sha=parent))],
+            runs=[dict(agent_run(7, status="in_progress", at="2023-11-14T22:12:00Z"),
+                       head_sha=parent, head_branch="feature", run_attempt=1, actor="Copilot",
+                       repo="o/r", pr=14)],
+            jobs=[dict(run=7, attempt=1, id=9, status="in_progress")],
+            comments=[dict(id=12, user=dict(login="owner", type="User"), body="@copilot approve " + parent,
+                           created_at="2023-11-14T22:13:00Z")],
+            latest={path: dict(run=i, attempt=1, suite=i+10) for i, path in enumerate(self.required.values(), 1)},
+            checks=[dict(name=name, workflow=path, repo="o/r", pr=14, head=head, tested=head,
+                         event="pull_request", branch="feature", run=i, attempt=1, suite=i+10,
+                         job=dict(id=i+20, run=i, attempt=1, name=name, check=i+30, status="completed",
+                                  conclusion="success"),
+                         check=dict(id=i+30, job=i+20, suite=i+10, app="github-actions", sha=head,
+                                    name=name, status="completed", conclusion="success"))
+                    for i, (name, path) in enumerate(self.required.items(), 1)],
+            local_checks=[], require_fresh=False, final=False, next_page=None)
+
+    def write(self, name, text):
+        (self.feature / name).write_text(text, encoding="utf-8")
+
+    def observe(self, data=None, *, reread=None):
+        records = iter((data or self.data, reread or data or self.data))
+        return candidate.observe(self.feature, lambda: next(records), caller=self.caller,
+                                 trusted=lambda c: c["user"]["login"] == "owner",
+                                 required=self.required, now=NOW)
+
+    def test_confirmed_checkpoint_and_corroborated_writer(self):
+        evidence = self.observe()
+        state = evidence["state"]
+        self.assertEqual(state.approval.revision, self.head)
+        self.assertTrue(state.owns() and state.validated and state.dependencies_ready)
+        self.assertEqual(state.writer.actor, "Copilot")
+        self.assertEqual(state.writer.session, "7:1")
+        self.assertIn((state.writer.session, None), evidence["usage"].runs)
+        self.assertEqual(self.observe()["handoff"], evidence["handoff"])
+        self.caller["attempt"] = self.data["runs"][0]["run_attempt"] = self.data["jobs"][0]["attempt"] = 2
+        self.assertNotEqual(self.observe()["handoff"], evidence["handoff"])
+        self.assertEqual(evidence["checkpoint"].open, ("T001", "T002"))
+        self.assertEqual(evidence["base"].action, "skip")
+        self.assertFalse(policy.decide(state).can_work)  # No capacity in this recording.
+
+    def test_partial_or_mixed_observation_never_authorizes(self):
+        for key, value in (("next_page", 2), ("runs", []), ("prs", self.data["prs"] * 2),
+                           ("jobs", []), ("comments", []), ("require_fresh", None)):
+            with self.subTest(key=key):
+                result = self.observe(dict(self.data, **{key: value}))
+                self.assertIsNone(result["state"])
+                self.assertTrue(result["reason"])
+        for key in ("head", "base"):
+            changed = deepcopy(self.data)
+            changed["prs"][0][key]["sha"] = "a" * 40
+            self.assertIsNone(self.observe(changed)["state"])
+            self.assertIsNone(self.observe(reread=changed)["state"])
+        changed = deepcopy(self.data)
+        changed["checks"][0]["attempt"] += 1
+        self.assertIsNone(self.observe(reread=changed)["state"])
+
+    def test_attempt_actor_or_owner_mismatch_keeps_confirmed_facts_only(self):
+        for change in (dict(run_attempt=2), dict(actor="other"), dict(status="completed"), dict(pr=15)):
+            data = deepcopy(self.data)
+            data["runs"][0].update(change)
+            with self.subTest(change=change):
+                result = self.observe(data)
+                self.assertIsNone(result["state"])
+                self.assertEqual(result["checkpoint"].sha, self.head)
+        data = deepcopy(self.data)
+        data["runs"].append(dict(data["runs"][0], id=8, head_sha=self.head))
+        self.assertIsNone(self.observe(data)["state"])
+        data = deepcopy(self.data)
+        data["comments"].append(dict(data["comments"][0], user={"login": "other"},
+                                     body="<!-- sdd-auto-continue:relay after=7 approval=1 session=1 -->"))
+        self.assertIsNone(self.observe(data)["state"])
+
+    def test_check_identity_latest_attempt_and_result(self):
+        for part, change in ((None, {"workflow": "other.yml"}), (None, {"pr": 3}), (None, {"attempt": 2}),
+                             ("job", {"run": 99}), ("job", {"check": 0}), ("check", {"suite": 3}),
+                             ("check", {"sha": "a"*40}), ("check", {"app": "untrusted"}),
+                             ("check", {"status": "queued"})):
+            data = deepcopy(self.data)
+            row = data["checks"][0]
+            (row[part] if part else row).update(change)
+            with self.subTest(change=change):
+                self.assertIsNone(self.observe(data)["state"])
+        self.assertIsNone(self.observe(dict(self.data, checks=self.data["checks"][:1]))["state"])
+        self.assertIsNone(self.observe(dict(self.data, checks=self.data["checks"] * 2))["state"])
+        data = deepcopy(self.data)
+        data["latest"]["ci.yml"]["attempt"] = 2
+        self.assertIsNone(self.observe(data)["state"])
+        row = self.data["checks"][0]
+        row["job"]["conclusion"] = row["check"]["conclusion"] = "failure"
+        self.assertEqual(self.observe()["reason"], "validation failed")
+
+    def test_merge_parents_must_be_current_base_then_head(self):
+        base = self.data["prs"][0]["base"]["sha"]
+        for parents in ((self.head, base), (base, self.head)):
+            merge = self.repo.git("commit-tree", "HEAD^{tree}", "-p", parents[0], "-p", parents[1], "-m", "CI")
+            row = self.data["checks"][0]
+            row["tested"] = row["check"]["sha"] = merge
+            self.assertEqual(self.observe()["state"] is not None, parents[0] == base)
+
+    def test_approved_dependencies_include_both_sides_of_rename(self):
+        repo = self.repo
+        repo.git("switch", "-qc", "main", "origin/main")
+        (repo.work / "notes").write_text("unrelated")
+        repo.commit("docs(x): unrelated Refs #42")
+        repo.git("push", "origin", "main")
+        repo.git("switch", "-q", "feature")
+        base = self.data["prs"][0]["base"]
+        base["sha"] = repo.git("rev-parse", "main")
+        self.assertTrue(self.observe()["state"].dependencies_ready)
+        repo.git("switch", "-q", "main")
+        repo.git("mv", "lockfile", "other")
+        repo.commit("feat(x): move dependency Refs #42")
+        repo.git("push", "origin", "main")
+        repo.git("switch", "-q", "feature")
+        base["sha"] = repo.git("rev-parse", "main")
+        self.assertEqual(self.observe()["base"].reason, "affected dependency")
+        self.assertIsNone(self.observe()["state"])
+        for text in ("", "approved dependency paths are `../lib`. ", "approved dependency paths are `lib/`, ???. "):
+            with self.assertRaises(ValueError):
+                candidate.dependency_paths(text)
+
+    def test_pending_task_needs_its_own_result_not_post_push_ci(self):
+        self.write("tasks.md", tasks_text(1, 2))
+        self.write("research.md", "## Checks\n| T001 | verify | ordered | in order | pass |\n")
+        (self.repo.work / "lib").mkdir()
+        (self.repo.work / "lib/result").write_text("first")
+        self.repo.commit("feat(x): add result (T001) Refs #42")
+        tip = self.repo.git("rev-parse", "HEAD")
+        for checks in ([], [dict(sha=self.head, task="T001", check="verify", result="pass")],
+                       [dict(sha=tip, task="T001", check="verify", result="fail")]):
+            self.assertIsNone(self.observe(dict(self.data, local_checks=checks))["state"])
+        self.data["local_checks"] = [dict(sha=tip, task="T001", check="verify", result="pass")]
+        observed = self.observe()
+        self.assertEqual(observed["checkpoint"].sha, self.head)
+        self.assertEqual(observed["state"].session.intended_tip, tip)
+        self.assertEqual(observed["pending"], (tip,))
+
+    def test_task_order_and_plan_drift_are_not_local_validation(self):
+        self.write("tasks.md", tasks_text(0, 2).replace("[ ] T002", "[X] T002"))
+        self.write("research.md", "## Checks\n| T002 | verify | ordered | in order | pass |\n")
+        (self.repo.work / "lockfile").write_text("changed")
+        self.repo.commit("feat(x): skip prerequisite (T002) Refs #42")
+        tip = self.repo.git("rev-parse", "HEAD")
+        self.data["local_checks"] = [dict(sha=tip, task="T002", check="verify", result="pass")]
+        self.assertEqual(self.observe()["reason"], "task prerequisites unknown")
+        self.write("plan.md", "For #42 the approved dependency paths are `unrelated`.\n")
+        self.repo.commit("docs(x): change scope Refs #42")
+        self.assertEqual(self.observe()["reason"], "approved scope changed")
+
+    def test_rejects_non_fixture_before_reading_remote(self):
+        self.repo.git("remote", "set-url", "origin", str(self.repo.work))
+        with patch.object(candidate, "_remote_tip") as fetch:
+            self.assertIsNone(self.observe()["state"])
+            fetch.assert_not_called()
+
+    def test_published_result_requires_corroboration_for_progress(self):
+        self.write("tasks.md", tasks_text(1, 2))
+        self.write("research.md", "## Checks\n| T001 | verify | ordered | in order | pass |\n")
+        (self.repo.work / "lockfile").write_text("tested")
+        self.repo.commit("feat(x): order result (T001) Refs #42")
+        self.repo.publish()
+        tip = self.repo.git("rev-parse", "HEAD")
+        self.data["prs"][0]["head"]["sha"] = tip
+        for row in self.data["checks"]:
+            row["head"] = row["tested"] = row["check"]["sha"] = tip
+        result = self.observe()
+        self.assertEqual(result["checkpoint"].completed, ("T001",))
+        self.assertIsNone(result["state"])
+        self.data["local_checks"] = [dict(sha=tip, task="T001", check="verify", result="pass")]
+        self.assertEqual(self.observe()["progress"], "verified")

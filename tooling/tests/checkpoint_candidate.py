@@ -9,12 +9,13 @@ import shutil
 import subprocess
 import tempfile
 import time
+from copy import deepcopy
 from dataclasses import asdict, replace
 from pathlib import Path
 
 from tooling.ci import sdd_gates
 from tooling.ci.auto_continue import (
-    NEEDS_INPUT_LABEL, RELAY_RE, _int, agent_sessions, manual_command, manual_resume,
+    NEEDS_INPUT_LABEL, RELAY_RE, _int, agent_sessions, handoff_key, manual_command, manual_resume,
     parse_ledger, relays, triage_busy_reason, waiting_reason,
 )
 from tooling.speckit.extensions.agentic.scripts.python import gates
@@ -75,7 +76,8 @@ def published_history(directory, head, commit, read):
                 raise ValueError("approved scope changed")
         before, lines = sdd_gates._task_blocks(prior["tasks.md"])
         after, others = sdd_gates._task_blocks(files["tasks.md"])
-        if any(after.get(k) != v for k, v in before.items()) or not set(lines) <= set(others):
+        if (any(after.get(k) != v for k, v in before.items()) or not set(lines) <= set(others)
+                or list(after)[:len(before)] != list(before)):
             raise ValueError("approved task changed")
         marks = TASK_ID.findall(files["tasks.md"])
         tasks = tuple(task for _, task in marks)
@@ -87,7 +89,7 @@ def published_history(directory, head, commit, read):
         if old.get("approval") != "approved":
             if old.get("approval") != "pending" or old.get("feature") != data["feature"]:
                 raise ValueError("unverified approval transition")
-            if old.get("issue") != data["issue"] or before != after:
+            if old.get("issue") != data["issue"] or prior["tasks.md"] != files["tasks.md"]:
                 raise ValueError("approval baseline mismatch")
             return dict(approval=sha, parent=parent, date=date, human=data["approved_by"].lstrip("@"), ledger=current,
                         issue=data["issue"], plan=files["plan.md"], steps=tuple(reversed(steps)))
@@ -179,9 +181,11 @@ def execution_evidence(repo, pr, directory, runs, comments, trusted, now, histor
             matched[str(following["id"])] = after
         if revisions.index(compared) > revisions.index(consumed):
             consumed = compared
-    usage = policy.Usage(scope, tuple(requests), tuple((run, matched.get(run)) for run in starts), True)
+    identities = {str(r["id"]): f'{r["id"]}:{r["run_attempt"]}' if "run_attempt" in r else str(r["id"])
+                  for r in active}
+    usage = policy.Usage(scope, tuple(requests), tuple((identities[run], matched.get(run)) for run in starts), True)
     capacity = _capacity(scope, usage, history["plan"], approvals[-1]["body"], now, runtime=runtime)
-    writer = policy.Writer(head["ref"], latest, "agent")
+    writer = policy.Writer(head["ref"], identities[latest], "agent")
     progress = policy.progress(steps, history["issue"], approval, start, consumed)
     if progress == "unknown":
         raise ValueError("invalid published evidence")
@@ -194,9 +198,10 @@ def execution_evidence(repo, pr, directory, runs, comments, trusted, now, histor
     data = history["ledger"]["data"]
     hold = data.get("awaiting") != "agent" or any(
         label.get("name") == NEEDS_INPUT_LABEL for label in pr.get("labels") or [])
-    state = policy.Execution(scope, scope, writer, writer, hold, history["ledger"]["questions_open"],
+    # History alone proves neither the caller's identity nor applicable check results.
+    state = policy.Execution(scope, scope, None, writer, hold, history["ledger"]["questions_open"],
                              _int(data.get("converge_gap_passes", "0")), bool(triage_busy_reason(pr)),
-                             True, True, not waiting_reason(history["ledger"]), data.get("converge") == "converged",
+                             False, False, not waiting_reason(history["ledger"]), data.get("converge") == "converged",
                              capacity, session=session)
     return dict(state=state, progress=progress, checkpoint=checkpoint, usage=usage, baseline=consumed)
 
@@ -299,6 +304,191 @@ def _advertised_tip(root: Path, ref: str) -> str:
         raise ValueError("ambiguous remote head")
     _git(root, "cat-file", "-e", f"{sha}^{{commit}}")
     return sha
+
+
+def dependency_paths(plan):
+    """Accept only the complete, literal path list in the approved plan."""
+    marker = "approved dependency paths are"
+    if plan.count(marker) != 1:
+        raise ValueError("dependency scope unknown")
+    text = plan.split(marker)[1].lstrip()
+    path = r"`([\w./-]+)`"
+    match = re.match(rf"{path}(?:(?:,\s+|\s+and\s+){path})*\.(?:\s|$)", text)
+    if not match:
+        raise ValueError("dependency scope unknown")
+    paths = re.findall(path, match[0])
+    if any(set(p.removesuffix("/").split("/")) & {"", ".", "..", ".git"} for p in paths):
+        raise ValueError("dependency scope unknown")
+    return tuple(paths)
+
+
+def _positive(*ids):
+    return all(type(value) is int and value > 0 for value in ids)
+
+
+def _owner(data, caller, state):
+    runs = agent_sessions(data["runs"])
+    active = [run for run in runs if run["status"] != "completed"]
+    if len(active) != 1 or active[0] != runs[-1]:
+        raise ValueError("writer ambiguous")
+    run = active[0]
+    jobs = [job for job in data["jobs"] if job["id"] == caller["job"]]
+    if (not _positive(caller["run"], caller["attempt"], caller["job"], caller["pr"])
+            or not _positive(run["id"], run["run_attempt"])
+            or run["status"] != "in_progress" or run["id"] != caller["run"]
+            or run["run_attempt"] != caller["attempt"] or run["head_branch"] != caller["branch"]
+            or any(run[k] != caller[k] for k in ("repo", "pr", "actor"))
+            or not isinstance(run["actor"], str) or not run["actor"].strip()
+            or len(jobs) != 1 or jobs[0]["status"] != "in_progress"
+            or jobs[0]["run"] != run["id"] or jobs[0]["attempt"] != run["run_attempt"]):
+        raise ValueError("writer not verified")
+    return replace(state.writer, actor=run["actor"])
+
+
+def _validate_checks(root, pr, records, required, latest):
+    """Join the latest recorded workflow attempts to their jobs and check runs."""
+    head, base = pr["head"], pr["base"]
+    if not required or len(records) != len(required) or {r["name"] for r in records} != set(required):
+        raise ValueError("missing or ambiguous checks")
+    jobs, checks = set(), set()
+    failed = False
+    for row in records:
+        job, check = row["job"], row["check"]
+        name, tested = row["name"], row["tested"]
+        attempt = latest[required[name]]
+        if (not _positive(row["run"], row["attempt"], row["suite"], job["id"], check["id"])
+                or row["workflow"] != required[name] or row["event"] != "pull_request"
+                or row["repo"] != head["repo"]["full_name"] or row["pr"] != pr["number"]
+                or row["branch"] != head["ref"] or row["head"] != head["sha"]
+                or any(attempt[key] != row[key] for key in ("run", "attempt", "suite"))
+                or job["run"] != row["run"] or job["attempt"] != row["attempt"]
+                or job["name"] != name or check["name"] != name or check["app"] != "github-actions"
+                or check["suite"] != row["suite"] or check["sha"] != tested
+                or job["id"] != check["job"] or job["check"] != check["id"]
+                or job["id"] in jobs or check["id"] in checks
+                or job["status"] != "completed" or check["status"] != "completed"
+                or job["conclusion"] != check["conclusion"] or job["conclusion"] not in ("success", "failure")):
+            raise ValueError("check evidence unknown")
+        if tested != head["sha"]:
+            if (not SHA.fullmatch(tested) or _git(root, "show", "-s", "--format=%P", tested).split()
+                    != [base["sha"], head["sha"]]):
+                raise ValueError("test merge mismatch")
+        jobs.add(job["id"])
+        checks.add(check["id"])
+        failed |= job["conclusion"] == "failure"
+    if failed:
+        raise ValueError("validation failed")
+
+
+def _pending_tasks(feature, history, tip, results):
+    """Local checks must attest each exact pending commit; post-push CI is separate."""
+    head = history["steps"][-1].sha
+    local = history if tip == head else local_history(feature, tip)
+    steps = local["steps"]
+    if steps[:len(history["steps"])] != history["steps"]:
+        raise ValueError("published history changed")
+    pending = steps[len(history["steps"]):]
+    if len(pending) > policy.MAX_PENDING:
+        raise ValueError("unverified local batch")
+    for step in steps:
+        if step.checked != step.tasks[:len(step.checked)]:
+            raise ValueError("task prerequisites unknown")
+        for check in step.checks:
+            rows = [r for r in results if r["sha"] == step.sha and r["task"] == check.task]
+            if len(rows) != 1 or rows[0]["check"] != check.check or rows[0]["result"] != check.result:
+                raise ValueError("local validation missing or failed")
+    previous = history["steps"][-1]
+    for step in pending:
+        if (step.tasks != previous.tasks or len(step.checked) != len(previous.checked) + 1
+                or len(step.checks) != 1 or step.checks[0].task != step.checked[-1]
+                or step.checks[0].result != "pass" or not step.substantive
+                or _git(feature, "show", "-s", "--format=%P", step.sha) != previous.sha
+                or policy.progress((previous, step), history["issue"], previous.sha,
+                                   previous.sha, previous.sha) != "verified"):
+            raise ValueError("unverified task commit")
+        previous = step
+    return tuple(step.sha for step in pending)
+
+
+def fixture_root(feature):
+    root = feature.resolve().parents[1]
+    remote = root.parent / "remote.git"
+    if (not root.is_relative_to(Path(tempfile.gettempdir()).resolve()) or root.name != "work"
+            or not (root / ".git").is_dir() or remote.is_symlink() or not remote.is_dir()
+            or Path(_git(root, "rev-parse", "--show-toplevel")).resolve() != root
+            or _git(root, "remote", "get-url", "--all", "origin") != str(remote)
+            or _git(remote, "rev-parse", "--is-bare-repository") != "true"):
+        raise ValueError("not an isolated checkpoint fixture")
+    return root
+
+
+def observe(feature, read, *, caller, trusted, required, now, runtime=None):
+    """Read a disposable fixture twice. Partial facts are for display, never authorization."""
+    result = dict(state=None, checkpoint=None, reason="observation unavailable")
+    try:
+        feature = feature.resolve()
+        root = fixture_root(feature)
+        directory = feature.relative_to(root).as_posix()
+        data = deepcopy(read())
+        if data["next_page"] is not None or len(data["prs"]) != 1:
+            raise ValueError("incomplete or ambiguous observation")
+        pr, = data["prs"]
+        head, base = pr["head"], pr["base"]
+        branch = _git(root, "symbolic-ref", "--short", "HEAD")
+        if (pr["state"] != "open" or pr["number"] != caller["pr"]
+                or any(ref["repo"]["full_name"] != caller["repo"] for ref in (head, base))
+                or head["ref"] != branch or branch != caller["branch"] or branch == base["ref"]
+                or not isinstance(pr["labels"], list)):
+            raise ValueError("PR identity changed")
+        local = _git(root, "rev-parse", "HEAD")
+        if _remote_tip(root, branch) != head["sha"]:
+            raise ValueError("remote head changed")
+        history = local_history(feature, head["sha"])
+        done, opened, _ = _task_history(root, f"{directory}/tasks.md", history["approval"], head["sha"])
+        result["checkpoint"] = policy.Checkpoint(head["sha"], done, opened)
+        if _remote_tip(root, base["ref"]) != base["sha"]:
+            raise ValueError("base revision changed")
+        if any(RELAY_RE.search(c["body"]) and (not trusted(c) or c.get("updated_at", c["created_at"]) != c["created_at"])
+               for c in data["comments"]):
+            raise ValueError("unverified continuation")
+        evidence = execution_evidence(caller["repo"], pr, directory, data["runs"], data["comments"],
+                                      trusted, now, history, runtime=runtime)
+        state = evidence["state"]
+        writer = _owner(data, caller, state)
+        if not all(type(data[key]) is bool for key in ("require_fresh", "final")):
+            raise ValueError("freshness policy unknown")
+        paths = dependency_paths(history["plan"])
+        base_policy = policy.BasePolicy(base["ref"], paths, data["require_fresh"], data["final"], head["sha"])
+        state = replace(state, writer=writer, owner=writer, base=base_policy,
+                        session=replace(state.session, intended_tip=local))
+        questions = feature / "questions.md"
+        if questions.exists() and gates._read(questions)[0].get("status") == "open":
+            state = replace(state, questions_open=True)
+        if not state.may_publish() or state.questions_open:
+            raise ValueError(policy.decide(state).reason)
+        _validate_checks(root, pr, data["checks"], required, data["latest"])
+        pending = _pending_tasks(feature, history, local, data["local_checks"])
+        impact = result["base"] = inspect_base(feature, state, local)
+        if impact.sha != base["sha"] or impact.action not in ("skip", "recheck"):
+            raise ValueError(impact.reason)
+        if impact.recheck and not pending:
+            raise ValueError("rerun affected checks")
+        if (read() != data or local != _git(root, "rev-parse", "HEAD")
+                or branch != _git(root, "symbolic-ref", "--short", "HEAD")
+                or any(_advertised_tip(root, "refs/heads/" + ref["ref"]) != ref["sha"] for ref in (head, base))):
+            result["checkpoint"] = None
+            raise ValueError("observation changed")
+        if _git(root, "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"):
+            raise ValueError("unfinished work in checkout")
+        key = (state.approval.revision, handoff_key(pr, {"id": caller["run"]}), caller["attempt"])
+        result.update(evidence, pending=pending, reason="", handoff=key,
+                      state=replace(state, validated=True, dependencies_ready=True,
+                                    base=replace(base_policy, validated_revision=local)))
+    except ValueError as error:
+        result["reason"] = str(error)
+    except (OSError, subprocess.SubprocessError, KeyError, TypeError, AttributeError, IndexError, StopIteration):
+        pass
+    return result
 
 
 def _task_history(root: Path, path: str, start: str, tip: str):
