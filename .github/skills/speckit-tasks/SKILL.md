@@ -17,6 +17,18 @@ Apply these rules during the core procedure below, **before** writing
 `tasks.md` or dispatching post-execution hooks. They take precedence over
 the core's optional-test and separate test task guidance.
 
+Before generation run `gates.py status --format json` and `gates.py check
+--through plan` (installed agentic script, `--feature-dir <FEATURE_DIR>`).
+Stop on missing due evidence. Cover `evidence.required`; never create a task
+just to supply `evidence.omitted`. Keep every required companion in the same
+push as its change, including for lightweight work.
+
+For every repair, put the first failing test before setup or fixes. Its
+checkbox line must say `Reproduce`, name the exact requirement anchor,
+stable test ID (`repo/path.ext::case`), expected failure and the linked fix
+task ID. The later fix reruns that same test. Plan both observations in
+ledger history (`gates.py log`), never as task text or a new research file.
+
 1. **Find the checks that apply.** When loading the design, read the
    constitution, `spec.md`, `plan.md`, relevant quickstart and project
    instructions, and the `Project checks` job in `.github/workflows/ci.yml`
@@ -284,7 +296,9 @@ Every task MUST strictly follow this format:
 
 ## Agentic SDD: ledger update
 
-After `tasks.md` is written successfully:
+After `tasks.md` is written, run `gates.py check --through tasks` before
+post-execution hooks. Correct gaps before marking tasks done; always apply
+the resets below to changed work.
 
 1. Run
    `python3 .specify/extensions/agentic/scripts/python/gates.py set --feature-dir <FEATURE_DIR> tasks=done`

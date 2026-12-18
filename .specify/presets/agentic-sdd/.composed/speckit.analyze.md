@@ -82,6 +82,15 @@ take precedence:
    Otherwise run core steps 1-6. Include the following read-only check in
    **every** pass, during detection (core step 4) before severity and reporting:
 
+   - **Check stage evidence.** Run `gates.py status --format json` and
+     `gates.py check --through tasks`. Compare `evidence.required` against
+     actual scope, source authority and design substance, including the
+     cumulative impacts. Flag missing due items and unsupported omissions;
+     justified `evidence.omitted` items are not findings. For repairs verify
+     the first failing test, linked fix and planned matching ledger results.
+     The observed results are not yet due before implementation. Never
+     require a research file to store them. Resolve gaps through this human
+     loop before requesting separate approval.
    - **Establish the evidence.** Read the constitution, feature design,
      relevant project instructions and the `Project checks` job in
      `.github/workflows/ci.yml` or its equivalent. Trace relevant local
@@ -208,7 +217,9 @@ take precedence:
    different fix. Set `escalation` even when IDs changed. Require a new
    human resolution, not another application of the failed fix.
 
-6. **Approval.** On resumption with an existing approval prompt, skip
+6. **Approval.** Recheck `gates.py check --through tasks` before requesting
+   or recording approval. On failure return to analysis, not approval.
+   On resumption with an existing approval prompt, skip
    publication and validate the prompt and reply below. For a new prompt,
    only when a fresh pass reports no unresolved findings, count the
    unchecked items in every file under `<FEATURE_DIR>/checklists/`. Then ask:

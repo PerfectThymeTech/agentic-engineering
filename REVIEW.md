@@ -36,6 +36,39 @@ Copilot code review, and the spec-conformance reviewer agent.
   deviates, the plan must be updated in the same pull request with a reason.
 - Constitution violations are always blocking.
 
+### Evidence by scope
+
+Compare the issue, `sdd-scope`, plan, ledger and full diff, including
+follow-ups. Check the status summary against what is due at this stage.
+Flag missing evidence or placeholders, not justified omissions. A bug
+label, small diff or green check doesn't establish scope.
+
+Every track needs the expected outcome, justified plan and checks, tasks,
+ledger and all human and quality gates. For repairs, verify the exact
+requirement at the cited revision and at HEAD: an approved spec or a
+binding versioned contract or manual. Check the first task's failed
+reproduction and linked fix against the passing regression in ledger
+history: same test and requirement, checked revisions, expected mismatch
+then success. An unrelated failure doesn't count.
+
+| Scope | Review evidence |
+| --- | --- |
+| Lightweight | Only an internal repair restoring one verified requirement with unchanged intent and no other impact may omit research, data model, quickstart, contracts and diagrams. |
+| Standard | Otherwise require substantive research, data model and quickstart. Add every applicable row below. |
+| Interaction | Human visual decision, flow, layout, reading order and accessible use. Group any required diagram and index entry in the same task and commit. Don't demand a diagram for nonvisual work. |
+| Interface | Populated contract and caller compatibility, even for a backward-compatible addition. |
+| Data | Model covering integrity and transition. |
+| Changed intent | Revised requirements and acceptance scenarios. |
+| High-risk | Access, security or privacy changes, breaking contracts, destructive writes or irreversible changes require standard evidence plus impact, rollout, success and failure checks and rollback or recovery. |
+
+Never downgrade obligations from a prior approval. If it predates scope
+records, verify the original design and current reassessment and retain
+at least standard evidence. Unknown or conflicting scope retains all
+plausible obligations; refer unresolved intent to a human. Flag any
+material change without renewed human decisions at the affected gates,
+including required constitutional review.
+Check all validator-required companions together in one task and push.
+
 ## Tone
 
 Be specific: cite the file and line, the requirement ID (`FR-###`, `SC-###`),

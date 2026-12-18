@@ -687,6 +687,15 @@ class ConvergenceWrapperTest(unittest.TestCase):
         for term in ("ledger history", "`research.md`", "pull request", "Never direct evidence anywhere in `tasks.md`"):
             self.assertIn(term, self.rules)
 
+    def test_implementation_handoff_does_not_require_future_convergence_proof(self):
+        self.assertNotIn("check --through completion", self.implement)
+        self.assertLess(self.implement.index("check --through implementation"),
+                        self.implement.index("set implement=done"))
+        order = ["Only `next=eligible`", "final-reassessment", "check --through completion",
+                 "set converge=converged"]
+        positions = [self.rules.index(step) for step in order]
+        self.assertEqual(positions, sorted(positions))
+
     def test_mixed_changes_reset_the_affected_design_gates_not_the_counters(self):
         self.assertIn("original human approval", self.rules)
         self.assertIn("approved_commit", self.rules)

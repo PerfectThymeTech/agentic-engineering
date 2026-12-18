@@ -755,6 +755,8 @@ class DivertedNoticeTest(unittest.TestCase):
         self.assertEqual(self.run_ready(draft_at_post=False), [])
 
     def test_merge_ready_runs_the_ledgers_merge_check(self):
+        from tooling.tests.test_gates import commit_design, final_proof, standard_design
+
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp) / "specs" / "003-x"
             d.mkdir(parents=True)
@@ -767,10 +769,12 @@ class DivertedNoticeTest(unittest.TestCase):
                           "approved_by=@octocat", "implement=done", "converge=converged", "awaiting=none"]
                 subprocess.run([sys.executable, str(GATES), "set", "--feature-dir", str(d), *passed],
                                check=True, capture_output=True)
-                (d / "spec.md").write_text("# Spec\n", encoding="utf-8")
+                standard_design(d)
                 (d / "tasks.md").write_text("- [ ] T001 Build it\n", encoding="utf-8")
+                commit_design(d)
                 self.assertFalse(notify.merge_ready(str(d)), "an unchecked task")
                 (d / "tasks.md").write_text("- [x] T001 Build it\n", encoding="utf-8")
+                final_proof(d)
                 self.assertTrue(notify.merge_ready(str(d)))
 
 
@@ -1339,10 +1343,14 @@ and record lower-severity findings as risks.
             return json.loads(out.getvalue())
         return writes
 
+    def gate_details(self, directory):
+        return "\n".join(line for line in status_block.gate_status(directory).strip().splitlines()
+                         if not line.startswith("| **Evidence** |"))
+
     def test_new_feature_and_bug_proposals_use_scoped_titles_and_squash_boundaries(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = self.ledger(tmp, questions="")
-            ledger = status_block.gate_status(d).strip()
+            ledger = self.gate_details(d)
             (d / "spec.md").write_text("# Feature Specification: Keep albums private\n\n# Not the title\n",
                                        encoding="utf-8")
             env = {"GITHUB_REPOSITORY": "o/r", "BASE_SHA": "f" * 40}
@@ -1363,6 +1371,7 @@ and record lower-severity findings as risks.
                     self.assertIn("### SDD status\n\n| Field | Status |\n| --- | --- |\n"
                                   "| **Stage** | Clarify |\n| **Tasks** | No tasks listed |\n"
                                   "| **Next** | Agent continues the current stage |\n| **Changes** |", body)
+                    self.assertIn("| **Evidence** | high-risk — Missing, malformed or duplicate sdd-scope; none due |", body)
                     self.assertIn(f"<details open>\n<summary>Gate details</summary>\n\n{ledger}\n\n"
                                   "</details>\n\nRevision:", body)
                     self.assertEqual(body.count("| Gate | State | Notes |"), 1)
@@ -1421,7 +1430,8 @@ and record lower-severity findings as risks.
                 self.assertEqual(body.count("| Field | Status |"), 1)
                 self.assertEqual(body.count("| Gate | State | Notes |"), 1)
                 self.assertNotIn("<details>", body)
-                self.assertIn("| **Changes** | No changed paths |\n\n<details open>", body)
+                self.assertRegex(body, r"\| \*\*Changes\*\* \| No changed paths \|\n"
+                                       r"\| \*\*Evidence\*\* \| .+ \|\n\n<details open>")
                 self.assertIn("</details>\n\nRevision:", body)
 
     def test_refresh_migrates_bullets_once_and_updates_continuation_in_place(self):
@@ -1546,10 +1556,11 @@ and record lower-severity findings as risks.
             self.assertIn("### SDD status\n\n| Field | Status |\n| --- | --- |\n"
                           "| **Stage** | Clarify · round 2 |\n| **Tasks** | 1/2 |\n"
                           "| **Next** | Ask agent to republish the decision list |\n"
-                          "| **Changes** | Feature artifacts only (1) |\n\n<details open>\n"
-                          "<summary>Gate details</summary>\n\n", body)
+                          "| **Changes** | Feature artifacts only (1) |\n"
+                          "| **Evidence** | high-risk — Missing, malformed or duplicate sdd-scope; missing: spec, scope,", body)
+            self.assertIn("\n\n<details open>\n<summary>Gate details</summary>\n\n", body)
             details, supporting = body.split("\n\n</details>\n\n")
-            self.assertTrue(details.endswith(status_block.gate_status(d).strip()))
+            self.assertTrue(details.endswith(self.gate_details(d)))
             self.assertTrue(supporting.startswith("Revision:"))
             self.assertLess(supporting.index("Checks unavailable"), supporting.index("Artifacts:"))
             self.assertLess(supporting.index("Artifacts:"), supporting.index("**Q1**"))
@@ -1559,6 +1570,37 @@ and record lower-severity findings as risks.
             for text in ("[link](", "@all", "Closes #23", "<b>"):
                 self.assertNotIn(text, body)
             self.assertTrue(body.endswith("- [x] Author checklist"))
+
+    def test_evidence_links_stay_in_gate_details_at_checked_head(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, self.QUESTIONS.replace("status: open", "status: open\npresentation_id: P42"))
+            (d / "contracts").mkdir()
+            (d / "contracts/result.md").write_text("Compatibility: Existing fields retained.")
+            (d / "research.md").write_text("Considered two options.")
+            body, = self.refresh(d)
+            base = f"https://github.com/o/r/blob/{self.CHECKED_OUT_SHA}/specs/003-x"
+            top, rest = body.split("<details open>")
+            details, after = rest.split("</details>")
+            self.assertIn("| **Next** | Answer 1 open question |", top)
+            self.assertIn("P42 Q1:", after)
+            self.assertIn(f"{base}/questions.md", after)
+            self.assertNotIn(tmp, body)
+            for name in ("contracts/result.md", "research.md"):
+                self.assertIn(f"({base}/{name})", details)
+            self.assertNotIn("quickstart.md", body)
+            self.assertNotIn("data-model.md", body)
+
+    def test_evidence_text_cannot_add_rows_mentions_or_markup(self):
+        hostile = "<b> | @all\n| [click](https://bad.invalid) `code` **bold** #42"
+        snapshot = {"kind": "sdd", "phase": "plan",
+                    "evidence": {"track": "standard", "reason": hostile, "missing": [hostile]}}
+        summary = status_block.feature_summary(Path("specs/003-x"), snapshot, [], "", "")
+        row, = [line for line in summary.splitlines() if "**Evidence**" in line]
+        self.assertEqual(row.count("|"), 3)
+        self.assertEqual(row.count("click"), 2)
+        self.assertEqual(row.count("&#35;42"), 2)
+        for token in ("@all", "<b>", "[click]", "`code`", "**bold**", " #42"):
+            self.assertNotIn(token, summary)
 
     def test_progress_and_next_action_follow_ledger_and_continuation(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1690,6 +1732,7 @@ and record lower-severity findings as risks.
                 tracked.assert_not_called()
             self.assertTrue(body.startswith("Refs #3\n"))
             self.assertIn("**Assessment**", body)
+            self.assertNotIn("**Evidence**", body)
             self.assertNotIn("| Field | Status |", body)
             self.assertNotIn("Gate details", body)
             self.assertNotIn("Closes", body)

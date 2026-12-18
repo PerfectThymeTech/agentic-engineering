@@ -49,6 +49,33 @@ PASSED = [
 ]
 
 
+def standard_design(directory):
+    impact = {key: {"value": "no", "fact": f"No change to {key} in the reporting tool"}
+              for key in gates.IMPACTS}
+    scope = {"repair": False, "expected": "Report the count", "source": None, "impact": impact}
+    (directory / "spec.md").write_text(f"# Count\n```sdd-scope\n{json.dumps(scope)}\n```\n")
+    decision = gates.classify_scope(directory)
+    inputs = {key: decision[key] for key in ("track", "reason", "required")}
+    (directory / "plan.md").write_text("Rationale: Use Python to reuse existing counting code.\n"
+                                       "Checks: Run unittest.\nEvidence: " + json.dumps(inputs) + "\n")
+    for name in ("research", "data-model", "quickstart"):
+        (directory / f"{name}.md").write_text("Count unique items in the report.\n")
+
+
+def commit_design(directory):
+    commit = ("-c", "user.name=Fixture", "-c", "user.email=t@example.com",
+              "commit", "--no-gpg-sign", "-qm", "Approve design")
+    for args in (("init", "-q"), ("add", "specs"), commit):
+        subprocess.run(["git", *args], cwd=directory.parent.parent, check=True, capture_output=True)
+
+
+def final_proof(directory):
+    args = ("--feature-dir", str(directory))
+    run("set", *args, "implement=done", "converge=in-progress")
+    run("log", *args, 'final-reassessment {"type":"full","changes":"Checked the implemented count and tests."}')
+    run("set", *args, "converge=converged", "converge_passes=1")
+
+
 def run(*argv):
     out = StringIO()
     with redirect_stdout(out):
@@ -98,17 +125,21 @@ class GatesLedgerTest(unittest.TestCase):
         self.assertEqual(self.phase()["label"], "sdd:approval")
 
     def test_merge_check_requires_every_gate_and_clean_artifacts(self):
+        standard_design(self.dir)
         (self.dir / "tasks.md").write_text("- [x] T001 done\n- [ ] T002 open\n", encoding="utf-8")
         run("set", "--feature-dir", str(self.dir), *PASSED)
+        self.assertIn("approval history", run("check", "--feature-dir", str(self.dir))[1])
+        commit_design(self.dir)
         code, output = run("check", "--feature-dir", str(self.dir), "--require", "merge")
         self.assertEqual(code, 1)
         self.assertIn("T002", output)
 
-        (self.dir / "tasks.md").write_text("- [x] T001 done\n- [x] T002 done\n", encoding="utf-8")
+        (self.dir / "tasks.md").write_text("- [x] T001 done\n- [x] T002 open\n", encoding="utf-8")
         (self.dir / "questions.md").write_text("---\nstatus: open\n---\n## Q1: x\n", encoding="utf-8")
         self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 1)
 
         (self.dir / "questions.md").write_text("---\nstatus: answered\n---\n## Q1: x\n", encoding="utf-8")
+        final_proof(self.dir)
         self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 0)
         self.assertEqual(run("get", "--feature-dir", str(self.dir), "approved_by")[1].strip(), "octocat")
 
@@ -344,6 +375,37 @@ class GatesLedgerTest(unittest.TestCase):
             breadcrumbs = (runtime / "budget-hook.log").read_text(encoding="utf-8").splitlines()
         self.assertEqual([re.search(r"start=(\w+)", line).group(1) for line in breadcrumbs], ["env", "file"])
 
+    def test_plan_requires_more_than_structural_labels_or_table_headers(self):
+        standard_design(self.dir)
+        (self.dir / "research.md").write_text("# Options\n- **Decision**:\n- Rationale:\n")
+        table = "| Field | Type |\n| :--- | ---: |\n"
+        (self.dir / "data-model.md").write_text(table)
+        args = ("check", "--feature-dir", str(self.dir), "--through", "plan")
+        code, output = run(*args)
+        self.assertEqual(code, 1, output)
+        for item in ("research", "data model"):
+            self.assertIn(f"missing evidence: {item}", output)
+        (self.dir / "research.md").write_text("Decision: Keep IDs local.\nRationale: Avoid cross-batch state.")
+        (self.dir / "data-model.md").write_text(table + "| count | integer |\n")
+        self.assertEqual(run(*args)[0], 0)
+
+    def test_invalid_metadata_reapproval_without_correction_stays_blocked(self):
+        standard_design(self.dir)
+        (self.dir / "tasks.md").write_text("- [ ] T001 Count once.\n")
+        (self.dir / "plan.md").write_text("Evidence: {}\n")
+        feature = ("--feature-dir", str(self.dir))
+        run("set", *feature, *PASSED[:-3])
+        commit_design(self.dir)
+        run("set", *feature, "clarify=pending", "plan=pending", "tasks=pending", "analyze=pending",
+            "approval=pending", "approved_by=")
+        commit_design(self.dir)
+        run("set", *feature, *PASSED[:-3])
+        commit_design(self.dir)
+        code, output = run("check", *feature)
+        self.assertEqual(code, 1)
+        self.assertIn("invalid Evidence:", output)
+        self.assertIn("clarify=pending", output)
+
     def test_converge_limit_survives_pauses_until_the_human_answers(self):
         feature = ("--feature-dir", str(self.dir))
         ledger = self.dir / "gates.md"
@@ -385,6 +447,29 @@ class GatesLedgerTest(unittest.TestCase):
         run("log", "--feature-dir", str(self.dir), "resumed: T003")
         self.assertNotIn("Paused", run("status", "--feature-dir", str(self.dir))[1])
 
+    def test_first_handoff_and_subsequent_final_snapshot_checks(self):
+        standard_design(self.dir)
+        (self.dir / "tasks.md").write_text("- [x] T001 Count\n")
+        args = ("--feature-dir", str(self.dir))
+        run("set", *args, *PASSED[:-3], "implement=in-progress")
+        commit_design(self.dir)
+        self.assertEqual(run("check", *args, "--through", "implementation")[0], 0)
+        run("set", *args, "implement=done")
+        self.assertEqual(run("check", *args)[0], 0)
+        run("set", *args, "converge=in-progress")
+        run("log", *args, 'reassessment {"changes":"Initial comparison"}')
+        self.assertEqual(run("check", *args)[0], 0)
+        self.assertIn("missing evidence: current scope", run("check", *args, "--through", "completion")[1])
+        with self.assertRaises(SystemExit):
+            run("log", *args, 'final-reassessment {"type":"focused","changes":"Checked one item"}')
+        run("log", *args, 'final-reassessment {"type":"full","changes":"Rechecked all inputs"}')
+        self.assertEqual(run("check", *args, "--through", "completion")[0], 0)
+        run("set", *args, "converge=converged", "converge_passes=1")
+        self.assertEqual(run("check", *args, "--require", "merge")[0], 0)
+        (self.dir.parent.parent / "change.py").write_text("changed = True\n")
+        self.assertIn("current scope", run("check", *args, "--through", "implementation")[1])
+        self.assertIn("current scope", run("check", *args, "--require", "merge")[1])
+
     def test_merge_check_rejects_unresolved_clarification_markers(self):
         (self.dir / "tasks.md").write_text("- [x] T001 done\n", encoding="utf-8")
         (self.dir / "spec.md").write_text("FR-001 [NEEDS CLARIFICATION: auth?]\n", encoding="utf-8")
@@ -404,6 +489,26 @@ class SddGatesTest(unittest.TestCase):
         (self.feature / "spec.md").write_text("# Spec\n", encoding="utf-8")
         subprocess.run([sys.executable, str(target / "gates.py"), "init", "--feature-dir", str(self.feature)],
                        check=True, capture_output=True)
+
+    def test_current_authority_cannot_be_a_symlink_or_escape_the_checkout(self):
+        paths = ["specs/007-login/spec.md"]
+        outside = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for name in ("gates.md", "spec.md"):
+            with self.subTest(name=name):
+                path = self.feature / name
+                target = outside / name
+                path.rename(target)
+                path.symlink_to(target)
+                try:
+                    self.assertFalse(sdd_gates.evaluate(paths, draft=True, exempt=False)["ok"])
+                    self.assertIn("regular", " ".join(sdd_gates.approval_drift(self.feature.as_posix())))
+                finally:
+                    path.unlink()
+                    target.rename(path)
+        self.assertTrue(sdd_gates.evaluate(paths, draft=True, exempt=False)["ok"])
+        self.feature.rename(outside / "login")
+        self.feature.symlink_to(outside / "login", target_is_directory=True)
+        self.assertFalse(sdd_gates.evaluate(paths, draft=True, exempt=False)["ok"])
 
     def test_behavior_change_without_spec_fails_unless_exempt(self):
         self.assertFalse(sdd_gates.evaluate(["src/app.py"], draft=False, exempt=False)["ok"])
@@ -438,8 +543,8 @@ class SddGatesTest(unittest.TestCase):
     def test_unreadable_gate_metadata_cannot_confirm_issue_ownership(self):
         read = sdd_gates.run_gates
 
-        def without_metadata(command, *args):
-            return (1, "unavailable") if command == "get" else read(command, *args)
+        def without_metadata(command, *args, **kwargs):
+            return (1, "unavailable") if command == "get" else read(command, *args, **kwargs)
 
         with patch.object(sdd_gates, "run_gates", side_effect=without_metadata):
             result = sdd_gates.evaluate(["specs/007-login/spec.md"], draft=True, exempt=False)
@@ -458,11 +563,74 @@ class SddGatesTest(unittest.TestCase):
         # The queued commit also contains specs/008-other from an entry ahead.
         Path("specs/008-other").mkdir()
         Path("pr-files.txt").write_text("src/app.py\nspecs/007-login/spec.md\n\n", encoding="utf-8")
-        env = {"BASE_SHA": "no-such-base", "HEAD_SHA": "no-such-head", "IS_DRAFT": "true", "EXEMPT": "false",
+        env = {"GITHUB_EVENT_NAME": "pull_request", "BASE_SHA": "no-such-base", "HEAD_SHA": "no-such-head",
+               "IS_DRAFT": "true", "EXEMPT": "false",
                "PR_BODY": "Closes #7", "CHANGED_FILES": "pr-files.txt", "GITHUB_OUTPUT": "out.txt"}
         with patch.dict(os.environ, env), redirect_stdout(StringIO()):
             self.assertEqual(sdd_gates.main(), 0)
         self.assertIn("label=sdd:clarify", Path("out.txt").read_text(encoding="utf-8"))
+
+    def test_queue_requires_verified_membership_and_exact_combined_tree(self):
+        def git(*args):
+            return subprocess.check_output(["git", *args], text=True).strip()
+
+        def commit(message):
+            git("add", "-A")
+            git("commit", "-qm", message)
+            return git("rev-parse", "HEAD")
+
+        git("init", "-q")
+        git("config", "user.name", "Fixture")
+        git("config", "user.email", "fixture@example.com")
+        git("config", "commit.gpgsign", "false")
+        Path("old").write_text("original\n")
+        base = commit("base")
+        git("mv", "old", "new")
+        first = commit("rename")
+        git("checkout", "-q", "--detach", base)
+        Path("other").write_text("second\n")
+        second = commit("independent")
+        git("mv", "old", "new")
+        group = commit("combined")
+
+        def entry(number, head, combined):
+            return {"position": number, "headCommit": {"oid": combined}, "pullRequest": {
+                "number": number, "headRefOid": head, "baseRefOid": base, "baseRefName": "main"}}
+
+        one, two = entry(1, first, first), entry(2, second, group)
+        def verify(entries):
+            return sdd_gates.queue_members(entries, base, group, "main", 2, second)
+
+        self.assertCountEqual(verify([one, two])[first], ["old", "new"])
+        for entries in ([], [two], [one], [one, one, two], [one, entry(2, first, group)],
+                        [one, entry(2, second, first)], [one, dict(two, position=3)]):
+            with self.subTest(entries=entries), self.assertRaises(ValueError):
+                verify(entries)
+        with self.assertRaises(ValueError):
+            sdd_gates.queue_members([one, two], first, group, "main", 2, second)
+        Path("unknown").write_text("not in either member\n")
+        bad = commit("unexpected combined change")
+        with self.assertRaises(ValueError):
+            sdd_gates.queue_members([one, entry(2, second, bad)], base, bad, "main", 2, second)
+        git("checkout", "-q", "--detach", base)
+        git("rm", "-q", "old")
+        deleted = commit("remove rename source")
+        git("checkout", "-q", "--detach", group)
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            sdd_gates.queue_members([one, entry(2, deleted, group)], base, group, "main", 2, deleted)
+
+    def test_earlier_exemption_only_skips_its_own_ledger_after_attribution(self):
+        env = {"GITHUB_EVENT_NAME": "merge_group", "HEAD_SHA": "c" * 40, "BASE_SHA": "b" * 40,
+               "QUEUE_ENTRIES": "entries.json", "QUEUE_PR": "2", "QUEUE_BASE_REF": "main",
+               "APPROVAL_HISTORY": "a" * 40, "EXEMPT": "false", "IS_DRAFT": "false"}
+        for labels, expected in ((["sdd:exempt"], 0), ([], 1)):
+            earlier = {"headRefOid": "d" * 40, "labels": {"nodes": [{"name": name} for name in labels]}}
+            Path("entries.json").write_text(json.dumps([{"pullRequest": earlier}]))
+            members = {"d" * 40: ["specs/007-login/spec.md"], "a" * 40: ["docs/new.md"]}
+            with patch.dict(os.environ, env, clear=True), redirect_stdout(StringIO()), \
+                    patch.object(sdd_gates, "queue_members", return_value=members) as verify:
+                self.assertEqual(sdd_gates.main(), expected)
+                verify.assert_called_once()
 
     def test_existing_feature_must_be_closed_by_the_pull_request(self):
         paths = ["src/app.py", "specs/007-login/spec.md"]

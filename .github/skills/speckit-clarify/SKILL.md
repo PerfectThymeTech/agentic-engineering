@@ -24,6 +24,12 @@ the core text, these rules take precedence:
   and reconciliation protocol. Groups of five are for display only. Override
   the core queue, sequential questioning, validation and total question
   limits; never hide the rest of the queue or defer because of a quota.
+- **Scope coverage.** On every scan read `gates.py status --format json`.
+  Verify the cited statement, authority and impact facts. Compare
+  `evidence.required` with the issue, observed failure and expected outcome.
+  Never ask solely about `evidence.omitted` or for a track choice. Keep all
+  material questions, including conflicting intent or unknown impacts, open
+  for the human. Update `sdd-scope` with verified answers before rescanning.
 - **The human answers.** Never answer your own questions and never assume an
   answer to keep going. `yes`, `recommended`, or `suggested` accepts your
   recommendation.
@@ -45,7 +51,9 @@ the core text, these rules take precedence:
   When the issue's *Expected visuals or UX* section describes the visuals,
   ask to confirm that reading, with it as the **Recommended** option and
   structural alternatives as the other options; don't treat the description
-  as already confirmed. This question can't be deferred.
+  as already confirmed. This question can't be deferred. For interaction
+  evidence also put `Visual decision: <answer and decision ID>` on its own
+  line in the spec, tracing the actual human answer and reading order.
 
 ### Interaction mode
 
@@ -133,7 +141,9 @@ the core text, these rules take precedence:
    - If nothing remains (all categories are Clear, or Outstanding items were
      explicitly deferred as low impact), close the gate.
 
-5. **Close the gate.** Run `gates.py set clarify=passed awaiting=agent` and
+5. **Close the gate.** Run `gates.py check --through clarify`. On failure,
+   correct structural errors or reopen the material questions and rescan.
+   Only on success run `gates.py set clarify=passed awaiting=agent` and
    `gates.py log "clarify passed after <n> round(s); fresh scan found no remaining questions"`.
    Then give the core Completion Report and state that the clarify gate is
    closed. Suggest `/speckit-plan`, or
