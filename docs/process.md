@@ -346,7 +346,8 @@ the ledger.
 - `identical`: unchanged bytes or LF/CRLF conversion, without trimming.
 - In standalone ordinary paragraphs of the spec, plan or data model only:
   `soft-wrap` exchanges one
-  interword space and one soft newline; `apostrophe` exchanges `'` and `’`
+  interword space and one soft newline in a complete sentence ending in
+  `.`, `!` or `?`; `apostrophe` exchanges `'` and `’`
   between letters; `quote-pair` exchanges matched straight and curly double
   quotes around unchanged multiword prose (`“keep records”`). Single-word
   quotes and statement-like text such as SQL need review. Both sides must
@@ -355,7 +356,9 @@ the ledger.
   sentence case for multiword prose, and no splits between a number and
   its calendar unit. Ambiguous cases need review. No generic
   normalization of commands, code, identifiers, tables, measurements,
-  examples, Markdown structure, meaningful spacing or contracts.
+  examples, Markdown structure, meaningful spacing or contracts. Content
+  under a heading or label naming a shell or language (for example
+  PowerShell, Bash, CLI, SQL or YAML) is literal, like an example.
 - `task-tick`: change only a real task's checkbox. Preserve its position,
   wording and attached lines. `convergence` covers only the exact
   [follow-up format](#7-implement-and-converge).

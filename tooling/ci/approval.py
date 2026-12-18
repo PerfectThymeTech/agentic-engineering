@@ -186,6 +186,11 @@ class _Block(NamedTuple):
     protected: bool
 
 
+# Shell, command and language names introduce literal content just like an "Example" label.
+_LITERAL_LABEL = (r"\b(?:examples?|commands?|samples?|output|input|code|powershell|pwsh|bash|zsh|sh|shell|cmd"
+                  r"|cli|terminal|console|scripts?|sql|ya?ml|json|toml|xml|python|javascript|typescript)\b")
+
+
 def _blocks(text):
     """Keep blank runs (including EOF) and carry literal context across them."""
     fence = None
@@ -213,7 +218,7 @@ def _blocks(text):
             if heading and len(heading[1]) <= example:
                 example = 0
             label = line.strip(" *_:")
-            if re.search(r"\b(?:examples?|commands?|samples?|output|input|code)\b", label, re.I) and (
+            if re.search(_LITERAL_LABEL, label, re.I) and (
                     heading or line.rstrip(" *_").endswith(":") or " " not in label):
                 example = example or (len(heading[1]) if heading else 6)
                 protected = True
@@ -283,6 +288,9 @@ def _paragraph_changes(old, new):
     if any(a[0][0] != b[0][0] for a, b in zip(before, after)) and not _quoted_prose(left, before):
         return [("ambiguous", "Quoted span is not unambiguous multiword prose")]
     if any((a == "\n") != (b == "\n") for a, b in zip(old, new)):
+        # A fragment without terminal punctuation may be a command split into two.
+        if not all(re.search(r"[.!?][\"”]?$", text) for text in (old, new)):
+            return [("ambiguous", "Soft wrap outside a complete prose sentence")]
         rules.append(("soft-wrap", "Interword space ↔ soft newline"))
     if any(a != b and a in "'’" for a, b in zip(old, new)):
         rules.append(("apostrophe", "Straight ↔ curly apostrophe within a word"))

@@ -414,6 +414,7 @@ class ApprovalIntegrationTest(ApprovalHistory):
         rows = [
             ("research.md", "External evidence", "retained", None, None),
             ("plan.md", self.plan.replace("Keep records", "Keep\nrecords"), "retained", None, "soft-wrap"),
+            ("plan.md", self.plan + "\n# PowerShell\n\nCopy source destination\n", "reopened", "tasks", "structure"),
             ("plan.md", self.plan.replace("don't", "don’t"), "retained", None, "apostrophe"),
             ("plan.md", self.plan.replace('"keep records"', '“keep records”'), "retained", None, "quote-pair"),
             ("plan.md", self.plan.replace("records for 30", "records\nfor 90"), "reopened", "tasks", "material"),
@@ -1142,6 +1143,21 @@ class ProseComparisonTest(unittest.TestCase):
             for old, new in ((plain, changed), (changed, plain)):
                 with self.subTest(old=old, new=new):
                     self.assertTrue(any(not d.allowed for d in self.compare(old, new)))
+
+    def test_soft_wrap_needs_a_complete_sentence_outside_shell_contexts(self):
+        for heading in ("# PowerShell", "## Bash", "### SQL", "Shell:", "**CLI:**", "# Terminal"):
+            old = f"{heading}\n\nCopy source destination.\n"
+            with self.subTest(heading=heading):
+                self.assertEqual([d.rule for d in self.compare(old, old.replace("source ", "source\n"))],
+                                 ["protected"])
+        for old in ("Copy source destination", "Copy source destination;", "Keep records for 30 days"):
+            new = old.replace(" ", "\n", 1)
+            for before, after in ((old, new), (new, old)):
+                with self.subTest(old=before, new=after):
+                    self.assertEqual([d.rule for d in self.compare(before, after)], ["ambiguous"])
+        for old in ("Keep records for 30 days.", "Do you keep records?", 'We say "keep records".'):
+            with self.subTest(old=old):
+                self.assertEqual([d.rule for d in self.compare(old, old.replace(" ", "\n", 1))], ["soft-wrap"])
 
     def test_combined_typography_and_wrap_still_pinpoint_a_changed_limit(self):
         changes = self.compare("We don't retain records for 30 days.", "We don’t retain\nrecords for 90 days.")
