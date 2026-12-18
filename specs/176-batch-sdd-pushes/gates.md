@@ -11,10 +11,10 @@ analyze_passes: 6
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
-converge: pending
-converge_passes: 0
-converge_gap_passes: 0
+implement: in-progress
+converge: in-progress
+converge_passes: 1
+converge_gap_passes: 1
 review_rounds: 0
 updated: 2026-12-18
 ---
@@ -129,3 +129,4 @@ on the human's behalf.
 - 2026-12-18 — implement session: T019 (Phase 9: Guidance and validation)
 - 2026-12-18 — T019: 243 ordinary and 90 offline tests passed; full harness 1,187 passed with CI fixtures. Disposable sync matched 26 skills and 11 hashes. The paired replay retained 18 task commits, reduced pushes from 24 to 10 and sessions from 5 to 1. See research.md for validation, limitations and #228 prerequisites.
 - 2026-12-18 — implementation complete
+- 2026-12-18 — converge pass 1 at ab7b710: two HIGH partial gaps from the offline CommandTest fixture. T020 (FR-011): approval of a different SHA mentioning the expected parent later returned publish=due instead of blocking a save. T021 (FR-004/012): with verified readings, standalone commit, handoff, reserve and completion returned exit 0, next=work instead of requiring fresh work preflight. No live effects.
