@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: pending
-converge_passes: 0
+converge: converged
+converge_passes: 1
 converge_gap_passes: 0
 review_rounds: 0
 updated: 2026-12-18
@@ -68,3 +68,7 @@ on the human's behalf.
 - 2026-12-18 — implement session: T005 (Phase 4: Documentation and final validation)
 - 2026-12-18 — T005: 201 readiness/sweep and 46 continuation tests passed. All 1,267 harness tests passed after supplying the pinned dependency-review action and PSScriptAnalyzer 1.24.0 fixtures. Action pins and pinned actionlint passed. Automatic and manual changed-source replays matched the guide: one verified script line, notice 90, no promotion. Eligible replay advanced once; only the evidenced review showed started. Confirmed PR-number-only default-branch recovery. No live rollout.
 - 2026-12-18 — implementation complete
+- 2026-12-18 — Convergence evidence v1, pass 1 (initial full): head 0ef4d8812a74e94c04960f8dab1a57ede1e579cd, base 332def3d0abc6ca9b5dc65502214f13660e79b31, approval 6787b968283571916a62d29529158f783af4128d on 1a824c5, no drift. Tested tree 2dc75e88c0a11bf872e0d81700a28345e3dfed14 = head with only converge set to in-progress. Inputs: feature spec/plan/tasks and constitution blobs, tooling/ci, tooling/tests and workflow trees, plus docs/setup.md. Remeasured unchanged.
+- 2026-12-18 — Inventory v1: checked 36/36, omitted none. Constitution I–VII → FR-001–005 → US1/AC1–2, US2/AC1–2, SC-001–004 and plan:reserve, observe, publish, recovery → T001–T005. All non-test keys use all inputs and feed all checks. Each test key uses tests, implementation and config and maps to its namesake check. Full local results (no remote run/attempt): readiness-sweep 201, continuation 46, harness 1267 passed; pins 18 files, actionlint 914e7df on 8 workflows, ShellCheck 0.9.0 and PSScriptAnalyzer 1.24.0 passed (one existing resolve-feature.ps1 warning). Python 3.12.3, Go 1.26.11, PowerShell 7.6.10, Node 24.22.1; dependency review fixture bbc44d1.
+- 2026-12-18 — Pass 1: automatic +10s and manual rechecks kept the draft and notice 90 with matching verified script details. Both queue orders advanced the eligible control once with one CI dispatch. Stale or uncertain signals caused no repeat writes. Idle accepted at 299s, rejected at 300s; ordinary recovery remained available. No gaps, open tasks or repairs; next=eligible.
+- 2026-12-18 — converged after 1 pass(es); tests green
