@@ -185,6 +185,8 @@
               "result": { "type": "string", "enum": ["pass", "fail", "exception"] },
               "by": { "type": "string" },
               "at": { "$ref": "common.schema.json#/$defs/dateTime" },
+              "recordId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+              "sharepointRoot": { "type": "string", "description": "Canonical group folder verified for R5 or R6." },
               "note": { "type": "string" }
             }
           }

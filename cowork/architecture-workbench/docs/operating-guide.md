@@ -65,15 +65,42 @@ Read the latest brief and open items first." No previous chat is required.
 The first line should identify the exact destination, access and current
 cycle. Never create a new project to replace an unreadable one.
 
-With a verified synced Team library, run this read-only check from the
-Workbench directory (use your own mapping, not your colleague's):
+With a synced Team library, use the sync client's **View online** or an
+authorized host resolution. Compare the actual site, library, folder,
+record ID and committed cycle online. Confirm current sync and your own
+access. Do not copy these facts from the local record alone. An existing
+shortcut under `OneDrive - <organization>` is eligible only with the
+same independent checks and named R5/R6 passes bound to that group folder
+and record. Never use a personal site, a filesystem link or a copied tree.
 
-```text
-python tools/workbench.py destination --root "<local Architecture>" --sharepoint-url "https://example.sharepoint.com/sites/design/Documents/Example/Architecture" --record-id "<known record ID>"
+Keep the following verification JSON privately outside sync, the record,
+work and transfer folders. Replace **all** example values with verified
+facts; times are UTC and the window is at most one hour. Use `read` or
+`write`, and `open-online` or `host-resolution`. Never put a token or
+sharing link here. This is an operator attestation, not a permission grant.
+
+```json
+{
+  "operator": "Example Operator", "method": "open-online", "access": "read",
+  "observedAt": "2026-01-01T09:00:00Z", "validUntil": "2026-01-01T09:30:00Z",
+  "localRoot": "C:\\Example\\Team library\\Architecture", "syncCurrent": true,
+  "sharepointRoot": "https://example.sharepoint.com/sites/design/Documents/Example/Architecture",
+  "recordId": "0123456789abcdef0123456789abcdef", "currentCycle": "C000"
+}
 ```
 
-Omit the ID when not yet known; verify the returned identity and current
-cycle against the shared folder. Resolve picker links in the host first;
+Append `--mapping-evidence "<private-file>"` to the shared-record examples
+in this guide, including readiness, lock, cycle, import and recovery commands.
+Recheck the mapping on every resume, change of participant or cycle, and
+after any change to access or sync. Discard stale evidence immediately.
+Run this read-only check first:
+
+```text
+python tools/workbench.py destination --root "<local Architecture>" --sharepoint-url "https://example.sharepoint.com/sites/design/Documents/Example/Architecture" --record-id "<known record ID>" --mapping-evidence "<private-file>"
+```
+
+If you cannot independently verify the ID, stop and contact the owner.
+Resolve picker links in the host first;
 don't store sharing tokens. The result lists the pages to read. Open the
 brief and backlog before asking for missing information. A personal or
 local test record is not a shared project. If the helper cannot see the
@@ -86,6 +113,13 @@ writer before starting. A lock, mismatch or incomplete folder needs the
 owner's attention, not a new initialization or permission change.
 
 ## Start a project
+
+Initialize a shared project through the original group library, not a
+shortcut. Once C000 is synced, verify it online. Use the named verifier's
+write evidence on the original library with `readiness --root RECORD
+--attest R5=pass --attest R6=pass --by "Operator Name" --write
+--mapping-evidence FILE`. Repeat there for older unbound attestations.
+An offline helper can check consistency, not authenticate an attestation.
 
 Use only an empty new folder. For an existing record use `diagnose --root
 <record>` and `cycle status --record <record>` without writing. If files are

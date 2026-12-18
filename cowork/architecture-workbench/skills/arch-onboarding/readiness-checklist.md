@@ -5,13 +5,21 @@ the manifest (design §10.2). Checks a script can't see (group ownership,
 write permission, collaborator access) need an attestation from the platform
 or the person: `--attest R5=pass --attest R6=pass --attest R7=exception:"<note>" --by "<name>"`.
 
+On the original library, verify the synced folder online, then bind R5/R6
+to the canonical URL and record ID with `readiness --write --by "<name>"
+--attest R5=pass --attest R6=pass --mapping-evidence <private-file> --root
+<record>`. Use the current operator's private verification file described
+in `workbench.py destination --help`. Do not upload it, derive it from
+the local manifest alone or use it after access, mapping or sync changes.
+Never bootstrap a shortcut by attesting through the shortcut itself.
+
 | # | Check | Required | Passes when | On failure |
 | --- | --- | --- | --- | --- |
 | R1 | Project name, customer, initiative, unique slug | Yes | All set; slug is lowercase and hyphenated | Ask again; `not-ready` |
 | R2 | Classification (sensitivity) | Yes | `project.classification` set | Block until set |
 | R3 | Primary owner | Yes | `people.primaryOwner` set | Block |
 | R4 | Secondary owner | Should | `people.secondaryOwner` set | Exception, plus risk RSK "single owner" |
-| R5 | Group-owned SharePoint location | Yes | Attested `pass` for a Team site library | Block. A personal OneDrive URL (`-my.sharepoint.com`, `/personal/`) or a synced personal OneDrive folder (`OneDrive` or `OneDrive - <org>`) fails for a real project. A **test record** (`project.testRecord: true`, set by `init --test-record` or a `local` backend) in a local folder or personal OneDrive is an exception: never a system of record, and START-HERE and current-status carry a "Test record" banner |
+| R5 | Group-owned SharePoint location | Yes | Named pass for this library and record. `OneDrive - <org>` can contain a verified group shortcut; the path alone proves nothing | Block personal (`-my`, `/personal/`, consumer OneDrive), linked or ambiguous folders. A local or personal **test record** has a banner and is never a system of record |
 | R6 | Write permission for the person | Yes | Attested `pass`, or a writable folder for a local backend or a test record | Block |
 | R7 | Collaborators have access | Should | Attested `pass` | Exception listing who is missing |
 | R8 | Workspace and project verified | Should | Named attestation with evidence for this Workspace and record ID, not just a label | Exception: START-HERE.md is the entry point |

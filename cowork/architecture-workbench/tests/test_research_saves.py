@@ -1,6 +1,8 @@
 """Synthetic coverage for opening and continuing a shared Workbench record."""
 
+import datetime as dt
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -11,6 +13,15 @@ from support import ProjectCase, deliver_review, forward, review_and_pack, wb
 
 
 FOLDER = "https://example.sharepoint.com/sites/design/Shared%20Documents/Example/Architecture"
+
+
+def mapping_evidence(path, root, identity, user, access="write", **changes):
+    now = wb.now_utc()
+    wb.write_json(path, {"operator": user, "method": "open-online", "access": access, "syncCurrent": True,
+                         "observedAt": wb.iso(now), "validUntil": wb.iso(now + dt.timedelta(hours=1)),
+                         "localRoot": str(root.resolve()), "sharepointRoot": FOLDER, "recordId": identity,
+                         "currentCycle": "C000", **changes})
+    return path
 
 
 def crash_commit(case, record, work, operator, boundary, item=0):
@@ -440,14 +451,98 @@ class Destinations(ProjectCase):
         manifest["locations"].update(backend="onedrive-sync", sharepointRoot=FOLDER,
                                      localPath=r"C:\OtherOperator\Example\Design")
         manifest["onboarding"]["attestations"].update(
-            {key: {"by": "First Operator", "result": "pass"} for key in ("R5", "R6")})
+            {key: {"by": "First Operator", "result": "pass", "at": wb.iso(wb.now_utc()),
+                   "recordId": self.identity, "sharepointRoot": FOLDER} for key in ("R5", "R6")})
         self.project.save_manifest(manifest)
+        self.project.mapping_evidence = mapping_evidence(self.tmp / "original.json", self.root, self.identity,
+                                                         "First Operator")
+
+    def shortcut(self):
+        code, status = self.cli("readiness", "--root", str(self.root), "--attest", "R5=pass",
+                                "--attest", "R6=pass", "--by", "First Operator", "--write",
+                                "--mapping-evidence", str(self.project.mapping_evidence))
+        self.assertEqual(code, 0, status)
+        mapping = self.copy_tree("OneDrive - Example/Group Library/Architecture")
+        return mapping, mapping_evidence(self.tmp / "mapping.json", mapping, self.identity, "Second Operator")
+
+    def test_verified_group_shortcut_requires_current_access_and_bound_attestations(self):
+        mapping, proof = self.shortcut()
+        args = ["destination", "--root", str(mapping), "--record-id", self.identity, "--sharepoint-url", FOLDER,
+                "--access", "write", "--mapping-evidence", str(proof)]
+        code, status = self.cli(*args)
+        self.assertEqual(code, 0, status)
+        self.assertEqual(status["access"], "local-write-candidate")
+        self.assertNotIn(str(mapping), str(status))
+        self.assertEqual(self.cli("readiness", "--root", str(mapping), "--mapping-evidence", str(proof))[0], 0)
+        work = self.tmp / "private"
+        start = ["cycle", "start", "--record", str(mapping), "--work", str(work), "--user", "Second Operator"]
+        self.assertNotEqual(self.cli(*start)[0], 0)
+        mapping_evidence(proof, mapping, self.identity, "Second Operator", "read")
+        self.assertEqual(self.cli(*args)[1]["access"], "read-only")
+        self.assertNotEqual(self.cli(*start, "--mapping-evidence", str(proof))[0], 0)
+        self.assertFalse(work.exists())
+        mapping_evidence(proof, mapping, self.identity, "Second Operator")
+        self.assertEqual(self.cli(*start, "--mapping-evidence", str(proof))[0], 0)
+        mapping_evidence(proof, mapping, self.identity, "Second Operator", "read")
+        self.assertNotEqual(self.cli(*start, "--resume", "--mapping-evidence", str(proof))[0], 0)
+        self.assertNotEqual(self.cli("lock", "release", "--record", str(mapping), "--user", "Second Operator",
+                                     "--force", "--mapping-evidence", str(proof))[0], 0)
+        self.assertEqual(wb.lock_status(wb.Project(mapping))["heldBy"], "Second Operator")
+
+    def test_shortcut_rejects_stale_copied_foreign_and_unbound_evidence(self):
+        mapping, proof = self.shortcut()
+        record = wb.Project(mapping)
+        args = ["destination", "--root", str(mapping), "--record-id", self.identity, "--sharepoint-url", FOLDER,
+                "--access", "write"]
+        original = wb.read_json(proof)
+        self.assertNotEqual(self.cli(*args)[0], 0)
+        for difference in ({"syncCurrent": False}, {"currentCycle": "C019"}, {"localRoot": str(self.root)},
+                           {"sharepointRoot": FOLDER + "-other"}, {"recordId": "0" * 32}, {"operator": "user"},
+                           {"method": "guess"}, {"access": "none"}, {"validUntil": "2020-01-01T00:00:00Z"}):
+            with self.subTest(difference=difference):
+                wb.write_json(proof, {**original, **difference})
+                self.assertNotEqual(self.cli(*args, "--mapping-evidence", str(proof))[0], 0)
+        wb.write_json(proof, original)
+        manifest = record.require_manifest()
+        for key in ("R5", "R6"):
+            for attr, value in (("result", "exception"), ("by", "unknown"), ("recordId", "0" * 32),
+                                ("sharepointRoot", FOLDER + "-other")):
+                changed = record.require_manifest()
+                changed["onboarding"]["attestations"][key][attr] = value
+                wb.write_json(record.path(wb.MANIFEST), changed)
+                self.assertNotEqual(self.cli(*args, "--mapping-evidence", str(proof))[0], 0)
+                wb.write_json(record.path(wb.MANIFEST), manifest)
+        self.assertFalse(wb.lock_status(record)["heldBy"])
+
+    def test_personal_or_unverified_paths_cannot_be_written_by_skipping_the_picker(self):
+        for folder in ("OneDrive", "OneDrive - Personal", "OneDrive - Example"):
+            root = self.copy_tree(folder + "/Untrusted/Architecture")
+            before = wb._snapshot(wb.Project(root), "C000")
+            for args in (("readiness", "--root", str(root), "--write"),
+                         ("lock", "acquire", "--record", str(root), "--user", "Test Operator"),
+                         ("render", "all", "--root", str(root))):
+                self.assertNotEqual(self.cli(*args)[0], 0)
+            self.assertEqual(wb._snapshot(wb.Project(root), "C000"), before)
+
+    def test_linked_content_or_wrong_operator_blocks_verified_mapping(self):
+        root, proof = self.shortcut()
+        record = wb.Project(root, proof)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.acquire_lock(record, "Other Operator")
+        os.link(record.path(wb.BRIEF), root / "alias.md")
+        self.assertNotEqual(self.cli("destination", "--root", str(root), "--mapping-evidence", str(proof))[0], 0)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.acquire_lock(record, "Second Operator")
+        self.assertIsNone(wb.lock_status(record)["heldBy"])
 
     def test_new_participant_reads_context_without_inheriting_writer_access(self):
         mapping = self.copy_tree("Second mapping")
         before = wb.Project(mapping).path(wb.MANIFEST).read_bytes()
         args = ["destination", "--root", str(mapping), "--record-id", self.identity,
                 "--sharepoint-url", FOLDER.replace("%20", " ")]
+        self.assertNotEqual(self.cli(*args, "--mapping-evidence", str(self.project.mapping_evidence))[0], 0)
+        proof = mapping_evidence(self.tmp / "other.json", mapping, self.identity, "Second Operator")
+        args += ["--mapping-evidence", str(proof)]
         code, status = self.cli(*args)
         self.assertEqual(code, 0, status)
         self.assertEqual(status["access"], "read-only")
@@ -466,14 +561,16 @@ class Destinations(ProjectCase):
                             (self.root, ["--record-id", "0" * 32]),
                             (self.root, ["--sharepoint-url", FOLDER + "-other"]),
                             (self.root, ["--sharepoint-url", FOLDER + "?key=private-value"])]:
-            code, result = self.cli("destination", "--root", str(path), *extra)
+            code, result = self.cli("destination", "--root", str(path), *extra, "--mapping-evidence",
+                                    str(self.project.mapping_evidence))
             self.assertNotEqual(code, 0, result)
             self.assertNotIn("private-value", str(result))
         self.assertFalse(missing.exists())
         self.assertFalse((self.root.parent / wb.MANIFEST).exists())
 
     def test_locked_or_unconfirmed_mapping_is_not_a_write_choice(self):
-        args = ["destination", "--root", str(self.root), "--access", "write"]
+        args = ["destination", "--root", str(self.root), "--access", "write",
+                "--mapping-evidence", str(self.project.mapping_evidence)]
         self.assertEqual(self.cli(*args)[1]["access"], "read-only")
         self.start_cycle("First Operator")
         code, result = self.cli(*args, "--sharepoint-url", FOLDER)
@@ -484,12 +581,15 @@ class Destinations(ProjectCase):
     def test_personal_or_ambiguous_url_is_not_a_shared_project(self):
         manifest = self.project.require_manifest()
         for url in ("https://example-my.sharepoint.com/personal/user/Documents/Architecture",
+                    "https://example-my.sharepoint.us/sites/design/Documents/Architecture",
+                    "https://example.sharepoint.com/%70ersonal/user/Documents/Architecture",
                     "https://example.sharepoint.com/sites/design", FOLDER + "?key=private-value",
                     FOLDER + "/%2e%2e", "https://example.sharepoint.com/:f:/s/design/ref",
                     FOLDER.replace("sharepoint.com", "sharepoint.com.example.org")):
             manifest["locations"]["sharepointRoot"] = url
-            self.project.save_manifest(manifest)
-            code, result = self.cli("destination", "--root", str(self.root), "--access", "write")
+            wb.write_json(self.project.path(wb.MANIFEST), manifest)
+            code, result = self.cli("destination", "--root", str(self.root), "--access", "write",
+                                    "--mapping-evidence", str(self.project.mapping_evidence))
             self.assertNotEqual(code, 0, result)
             self.assertNotIn("private-value", str(result))
 
@@ -823,13 +923,19 @@ class ProvisionalBrief(ProjectCase):
                                 "--primary-owner", "First Operator", "--secondary-owner", "Second Operator",
                                 "--no-material-yet", "--backend", "onedrive-sync", "--sharepoint-url", FOLDER)
         self.assertEqual(code, 0, result)
+        self.identity = wb.Project(self.root).require_manifest()["project"]["recordId"]
+        proof = mapping_evidence(self.tmp / "primary.json", self.root, self.identity, "First Operator")
         code, result = self.cli("readiness", "--root", str(self.root), "--by", "First Operator",
-                                "--attest", "R5=pass", "--attest", "R6=pass", "--write")
+                                "--attest", "R5=pass", "--attest", "R6=pass", "--write",
+                                "--mapping-evidence", str(proof))
         self.assertEqual(code, 0, result)
         self.reload()
+        self.project.mapping_evidence = proof
         self.shared = wb.Project(self.copy_tree("idle-team-folder"))
+        self.shared.mapping_evidence = mapping_evidence(self.tmp / "shared.json", self.shared.root, self.identity,
+                                                        "First Operator")
         self.work = work = self.start_cycle("First Operator")
-        self.args = ["--record", str(self.root), "--work", str(work.root)]
+        self.args = ["--record", str(self.root), "--work", str(work.root), "--mapping-evidence", str(proof)]
         source = wb.add_item_with_rules(work, "SRC", {"type": "user", "title": "Initial brief", "status": "proposed"})
         wb.record_approval(work, "CP1", "First Operator", "included as requested", [source["id"]],
                            "explicit-request", self.statement)
@@ -850,7 +956,8 @@ class ProvisionalBrief(ProjectCase):
 
     def test_integrated_research_rounds_transfer_and_reopen(self):
         work, lead = self.work, "First Operator"
-        code, location = self.cli("destination", "--root", str(self.shared.root), "--sharepoint-url", FOLDER)
+        code, location = self.cli("destination", "--root", str(self.shared.root), "--sharepoint-url", FOLDER,
+                                  "--mapping-evidence", str(self.shared.mapping_evidence))
         self.assertEqual((code, location["currentCycle"], location["access"]), (0, "C000", "read-only"))
         code, query = self.cli("research", "--root", str(work.root), "--product", "Microsoft Graph",
                                "--capability", "JSON batching limits")
@@ -911,13 +1018,15 @@ class ProvisionalBrief(ProjectCase):
         self.assertEqual(confirmed["clarification"]["stopReason"], "person-stopped")
         saved = wb.commit_cycle(self.shared, pc, lead)
         self.assertEqual((saved["localVerified"], saved["cloudVerified"], saved["order"][-1]), (True, False, wb.MANIFEST))
-        mapping = self.tmp / "second-mapping"
+        mapping = self.tmp / "OneDrive - Example" / "Team library" / "Architecture"
         shutil.copytree(self.shared.root, mapping)
+        proof = mapping_evidence(self.tmp / "second.json", mapping, self.identity, "Second Operator",
+                                 currentCycle="C001")
         code, status = self.cli("destination", "--root", str(mapping), "--record-id", location["recordId"],
-                                "--sharepoint-url", FOLDER, "--access", "write")
+                                "--sharepoint-url", FOLDER, "--access", "write", "--mapping-evidence", str(proof))
         self.assertEqual((code, status["currentCycle"], status["access"]), (0, "C001", "local-write-candidate"))
         resumed = wb.Project(self.tmp / "second-work")
-        wb.start_cycle(wb.Project(mapping), resumed, "Second Operator", None, False, False, False)
+        wb.start_cycle(wb.Project(mapping, proof), resumed, "Second Operator", None, False, False, False)
         self.assertEqual(resumed.open_cycle(), "C002")
         brief = resumed.path(wb.BRIEF).read_text("utf-8")
         for text in (self.statement, url, "Tenant access remains unverified.", "Provisional discovery"):
@@ -951,13 +1060,16 @@ class ProvisionalBrief(ProjectCase):
         result = wb.commit_cycle(self.project, self.work, "First Operator")
         self.assertEqual(result["order"][-1], wb.MANIFEST)
         mapping = self.copy_tree("another mapping")
+        proof = mapping_evidence(self.tmp / "another.json", mapping, self.identity, "Second Operator",
+                                 currentCycle="C001")
         code, status = self.cli("destination", "--root", str(mapping), "--sharepoint-url", FOLDER,
-                                "--record-id", self.project.require_manifest()["project"]["recordId"])
+                                "--record-id", self.project.require_manifest()["project"]["recordId"],
+                                "--mapping-evidence", str(proof))
         self.assertEqual(code, 0, status)
         self.assertEqual(status["currentCycle"], "C001")
         self.assertEqual(status["provisionalEvidence"], "EVD-001")
         resumed = wb.Project(self.tmp / "second")
-        wb.start_cycle(wb.Project(mapping), resumed, "Second Operator", None, False, False, False)
+        wb.start_cycle(wb.Project(mapping, proof), resumed, "Second Operator", None, False, False, False)
         self.assertEqual(resumed.open_cycle(), "C002")
         self.assertIn(self.statement, resumed.path(wb.BRIEF).read_text("utf-8"))
         self.assertIn("Provisional", resumed.path(wb.CURRENT_STATUS).read_text("utf-8"))

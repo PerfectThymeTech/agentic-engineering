@@ -87,10 +87,16 @@ Only proceed below for a verified empty, writable new destination.
    SharePoint (natively or the SharePoint MCP server). If you can't check it,
    ask the person to confirm and record the attestation. For a test folder,
    add `--test-record` in step 4; never for a customer project.
+   Initialize through the original Team library, not a shortcut. For an
+   existing `OneDrive - <organization>` shortcut, use the independent
+   mapping and access checks in `readiness-checklist.md` before reopening.
 4. **Create the tree.**
    `workbench.py init --root "<...>/{project}/Architecture" --name "<name>" --customer "<customer>" --initiative "<initiative>" --classification "<label>" --primary-owner "<name>" [--secondary-owner ...] [--decider ...] [--sharepoint-url <url>] [--backend sharepoint|onedrive-sync|local] [--test-record] [--workspace "<name>"] [--next-meeting-date YYYY-MM-DD --next-meeting-title "<title>"]`.
    It refuses to overwrite an existing manifest. The `templates/` files show
    what it writes. A `local` backend is always a test record.
+   For a shared record, verify C000 online after sync. Include
+   `--mapping-evidence <private-file>` on every subsequent helper command
+   against this record. Bind R5 and R6 with a named verifier before reuse.
 5. **Workspace (R8).** A name is intended only. After actual verification
    record `readiness --attest "R8=pass:<evidence>" --by "<verifier>" --write`
    against the matching record. Never infer linkage from an example name.

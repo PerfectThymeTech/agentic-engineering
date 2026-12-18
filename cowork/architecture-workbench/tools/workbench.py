@@ -644,8 +644,9 @@ def validate_item(item: dict, register_path: str | None = None) -> list[str]:
 class Project:
     """One Architecture tree (the record or a working copy)."""
 
-    def __init__(self, root: str | Path):
+    def __init__(self, root: str | Path, mapping_evidence: Path | None = None):
         self.root = Path(root)
+        self.mapping_evidence = mapping_evidence
         self._registers: dict[str, dict] = {}
 
     def path(self, rel: str) -> Path:
@@ -672,8 +673,8 @@ class Project:
             raise WorkbenchError("project manifest is invalid: run onboarding or fix it", EXIT_ONBOARDING, errors)
         return data
 
-    def save_manifest(self, data: dict) -> None:
-        _guard_record(self)
+    def save_manifest(self, data: dict, *, onboarding: bool = False) -> None:
+        _guard_record(self, writing=True, onboarding=onboarding)
         write_json(self.path(MANIFEST), data)
 
     # Registers ------------------------------------------------------------
@@ -692,7 +693,7 @@ class Project:
         return self._registers[rel]
 
     def save_register(self, rel: str) -> None:
-        _guard_record(self)
+        _guard_record(self, writing=True)
         write_json(self.path(rel), self.register(rel))
 
     def items(self, prefix: str) -> list[dict]:
@@ -730,7 +731,7 @@ class Project:
         return data if isinstance(data, dict) else None
 
     def save_cycle_record(self, record: dict) -> None:
-        _guard_record(self)
+        _guard_record(self, writing=True)
         write_json(self.path(f"11-Cycle-History/{record['id']}/cycle.json"), record)
 
     def open_cycle(self) -> str | None:
@@ -4880,9 +4881,7 @@ PERSONAL_ONEDRIVE_RE = re.compile(r"(^|[\\/])OneDrive( - [^\\/]+)?([\\/]|$)", re
 
 
 def is_personal_onedrive_path(path: str) -> bool:
-    """A local path inside the personal OneDrive sync folder (for example
-    C:\\Users\\me\\OneDrive - Contoso\\...). Synced Team site libraries live under
-    a folder named after the organization instead."""
+    """A sync path, not proof of either personal or group ownership."""
     return bool(path and PERSONAL_ONEDRIVE_RE.search(path))
 
 
@@ -4900,6 +4899,89 @@ def _folder_url(value: str) -> str:
             or parts[-1].lower().endswith(".aspx")):
         raise WorkbenchError("resolve the link to an exact HTTPS library folder without query or fragment", EXIT_USAGE)
     return "https://" + url.netloc.lower() + "/" + "/".join(quote(part, safe="") for part in parts)
+
+
+def _group_folder(value: str) -> str:
+    folder = _folder_url(value)
+    url = urlsplit(folder)
+    if (url.netloc.split(".")[0].endswith("-my") or "/personal/" in unquote(url.path).casefold()
+            or re.search(r"%25[0-9a-f]{2}", folder, re.I)):
+        raise WorkbenchError("select the original group-owned library folder", EXIT_ONBOARDING)
+    return folder
+
+
+def _check_mapping_path(root: Path) -> bool:
+    """Reject filesystem aliases; an organizational sync shortcut is a normal directory."""
+    path = root.absolute()
+    parts = [p for p in path.parts if PERSONAL_ONEDRIVE_RE.fullmatch(p)]
+    consumer = os.environ.get("OneDriveConsumer")
+    if (any(p.is_symlink() or getattr(p, "is_junction", lambda: False)() for p in (path, *path.parents))
+            or ".." in path.parts or len(parts) > 1
+            or (consumer and path.is_relative_to(Path(consumer).resolve()))
+            or (parts and (parts[0].casefold().strip() in ("onedrive", "onedrive - personal", "onedrive -")
+                           or parts[0] == path.name))):
+        raise WorkbenchError("select a regular group library folder, not personal storage or a link", EXIT_ONBOARDING)
+    return bool(parts)
+
+
+def _mapping_access(project: Project, manifest: dict, *, user: str | None = None, write: bool = False,
+                    onboarding: bool = False, inspect_tree: bool = False) -> str:
+    """Check independently supplied session evidence, never infer tenant rights from local bytes."""
+    if manifest["project"].get("testRecord"):
+        return "test"
+    error = "verify the original group mapping, current sync and access with the owner; supply --mapping-evidence"
+    try:
+        shortcut = _check_mapping_path(project.root)
+        folder = _group_folder(manifest["locations"]["sharepointRoot"])
+        proof = project.mapping_evidence
+        if (manifest["locations"].get("backend") not in ("sharepoint", "onedrive-sync")
+                or project.exists(WORK_MARKER) or not proof or proof.is_symlink()
+                or proof.resolve().is_relative_to(project.root.resolve()) or _in_sync_folder(proof.resolve())
+                or not proof.is_file() or proof.stat().st_nlink != 1):
+            raise WorkbenchError(error, EXIT_ONBOARDING)
+        evidence = read_json(proof)
+        if not isinstance(evidence, dict):
+            raise WorkbenchError(error, EXIT_ONBOARDING)
+        now = now_utc()
+        observed, expires = (_dt.datetime.fromisoformat(evidence[k].replace("Z", "+00:00"))
+                             for k in ("observedAt", "validUntil"))
+        operator = evidence["operator"]
+        identity = _identity(manifest)["recordId"]
+        if (not is_named_person(operator) or (user is not None and user != operator)
+                or not observed <= now < expires <= observed + _dt.timedelta(hours=1)
+                or evidence["method"] not in ("open-online", "host-resolution")
+                or evidence["syncCurrent"] is not True or evidence["access"] not in ("read", "write")
+                or evidence["localRoot"] != str(project.root.resolve())
+                or _group_folder(evidence["sharepointRoot"]) != folder or evidence["recordId"] != identity
+                or evidence["currentCycle"] != manifest["state"]["currentCycle"]):
+            raise WorkbenchError(error, EXIT_ONBOARDING)
+        if shortcut or not onboarding:
+            for key in ("R5", "R6"):
+                att = manifest["onboarding"]["attestations"][key]
+                if (att["result"] != "pass" or not is_named_person(att["by"]) or parse_ts(att["at"]) > now
+                        or att["recordId"] != identity or att["sharepointRoot"] != folder):
+                    raise WorkbenchError(error, EXIT_ONBOARDING)
+        if inspect_tree:
+            _check_unlinked_tree(project.root)
+    except (WorkbenchError, OSError, ValueError, TypeError, AttributeError, KeyError, OverflowError) as exc:
+        raise WorkbenchError(error, EXIT_ONBOARDING) from exc
+    if evidence["access"] == "write" and os.access(project.root, os.W_OK):
+        return "write"
+    if write:
+        raise WorkbenchError("read-only mapping; verify current write access before saving", EXIT_ONBOARDING)
+    return "read"
+
+
+def _check_unlinked_tree(root: Path) -> None:
+    pending = [root]
+    while pending:
+        for path in pending.pop().iterdir():
+            if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
+                raise WorkbenchError("linked content in the selected folder", EXIT_ONBOARDING)
+            if path.is_dir():
+                pending.append(path)
+            elif not path.is_file() or path.stat().st_nlink != 1:
+                raise WorkbenchError("expected an ordinary file in the selected folder", EXIT_ONBOARDING)
 
 
 def evaluate_readiness(project: Project, manifest: dict) -> dict:
@@ -4924,13 +5006,22 @@ def evaluate_readiness(project: Project, manifest: dict) -> dict:
     url = locations.get("sharepointRoot") or ""
     backend = locations.get("backend") or "sharepoint"
     test_record = bool(info.get("testRecord"))
-    personal = bool(re.search(r"-my\.sharepoint\.com|/personal/", url, re.IGNORECASE)) or \
-        is_personal_onedrive_path(locations.get("localPath") or "")
+    personal = bool(re.search(r"-my\.sharepoint\.|/personal/", unquote(url), re.IGNORECASE))
+    mapping_problem = None
+    if not test_record and not project.exists(WORK_MARKER):
+        try:
+            _mapping_access(project, manifest)
+        except WorkbenchError as exc:
+            mapping_problem = str(exc)
+    if test_record and is_personal_onedrive_path(str(project.root)):
+        personal = True
     if personal and test_record:
         add("R5", "exception", "test record in personal OneDrive: not a system of record")
     elif personal:
         add("R5", "fail", "personal OneDrive can't be the system of record; use the engagement's Team site "
             "(or mark the project a test record with --test-record)")
+    elif mapping_problem:
+        add("R5", "fail", mapping_problem)
     elif backend == "local":
         add("R5", "exception", "local test record: not a system of record")
     elif attest.get("R5", {}).get("result") == "pass":
@@ -5030,6 +5121,11 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
     folder_url = _folder_url(args.sharepoint_url) if args.sharepoint_url else root.resolve().as_uri()
     build = build_info()
     test_record = bool(getattr(args, "test_record", False)) or backend == "local"
+    if not test_record:
+        _group_folder(folder_url)
+        if _check_mapping_path(root):
+            raise WorkbenchError("initialize through the original group library, then verify its shortcut",
+                                 EXIT_ONBOARDING)
     for folder in FOLDERS:
         project.path(folder).mkdir(parents=True, exist_ok=True)
     stamp = iso(now_utc())
@@ -5074,12 +5170,10 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
     errors = schemas().validate(manifest, "project-manifest")
     if errors:
         raise WorkbenchError("the manifest doesn't match its schema", EXIT_USAGE, errors)
-    project.save_manifest(manifest)
     readiness = evaluate_readiness(project, manifest)
     manifest["state"]["readiness"] = readiness["readiness"]
     manifest["onboarding"]["readinessChecks"] = readiness["checks"]
     manifest["onboarding"]["evaluatedAt"] = stamp
-    project.save_manifest(manifest)
     c000 = {"id": "C000", "startedAt": stamp, "committedAt": stamp, "startedBy": args.primary_owner,
             "mode": "onboarding", "trigger": "project onboarding", "inputs": {"newSources": [], "openFindings": []},
             "skillsRun": [{"skill": "arch-onboarding", "version": manifest["skillVersions"].get(
@@ -5090,6 +5184,7 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
             "buildId": manifest["buildId"],
             "commit": {"status": "committed", "writtenFiles": 0, "errors": [], "attempts": 1}}
     project.save_cycle_record(c000)
+    project.save_manifest(manifest)
     write_text(project.path("11-Cycle-History/C000/cycle-summary.md"),
                f"# Cycle C000 summary – {today()}\n**Mode:** onboarding · **Maturity:** – → M0\n\n"
                "## What changed\n- Project onboarded: folder tree, empty registers, manifest.\n\n"
@@ -5351,10 +5446,15 @@ def _recovery_state(manifest: dict) -> dict | None:
                     "Do not start another writer, discard, take over or force release."}
 
 
-def _guard_record(project: Project, manifest: dict | None = None) -> None:
-    recovery = _recovery_state(manifest if manifest is not None else project.manifest() or {})
+def _guard_record(project: Project, manifest: dict | None = None, *, writing: bool = False,
+                  onboarding: bool = False) -> None:
+    manifest = manifest if manifest is not None else project.manifest() or {}
+    recovery = _recovery_state(manifest)
     if recovery:
         raise WorkbenchError(f"{recovery['state']}: {recovery['next']}", EXIT_LOCKED, recovery)
+    if writing and manifest and not manifest["project"].get("testRecord"):
+        if not project.exists(WORK_MARKER) or _in_sync_folder(project.root.resolve()):
+            _mapping_access(project, manifest, write=True, onboarding=onboarding, inspect_tree=True)
 
 
 def lock_status(record: Project) -> dict:
@@ -5432,6 +5532,7 @@ def _acquire_lock(record: Project, user: str, take_over: bool, cycle: str | None
         raise WorkbenchError("the lock is held by a named person", EXIT_USAGE)
     manifest = record.require_manifest()
     _guard_record(record, manifest)
+    _mapping_access(record, manifest, user=user, write=True, inspect_tree=True)
     status = lock_status(record)
     holder = status["heldBy"]
     previous = dict(manifest["state"].get("lock") or {})
@@ -5463,6 +5564,7 @@ def release_lock(record: Project, user: str, force: bool = False) -> dict:
 def _release_lock(record: Project, user: str, force: bool = False) -> dict:
     manifest = record.require_manifest()
     _guard_record(record, manifest)
+    _mapping_access(record, manifest, user=user, write=True, inspect_tree=True)
     lock = manifest["state"].get("lock") or {}
     if lock.get("heldBy") and lock["heldBy"] != user and not force:
         raise WorkbenchError(f"{lock['heldBy']} holds the lock, not {user}", EXIT_LOCKED)
@@ -5721,6 +5823,7 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
                 resume: bool, discard: bool) -> dict:
     _check_work_location(record, work)
     record_manifest = _ready(record)
+    _mapping_access(record, record_manifest, user=user, write=True, inspect_tree=True)
     pending = work.open_cycle() if work.root.is_dir() else None
     if pending:
         if _published(record, work, pending) and not discard:
@@ -5785,6 +5888,7 @@ def discard_cycle(record: Project, work: Project, user: str) -> dict:
 
 def _discard_cycle(record: Project, work: Project, user: str) -> dict:
     _guard_record(record)
+    _mapping_access(record, record.require_manifest(), user=user, write=True, inspect_tree=True)
     _check_work_location(record, work)
     pending = work.open_cycle() if work.root.is_dir() else None
     if pending:
@@ -5947,6 +6051,7 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
     optimistic lock checks: the record is still at the draft's base cycle and
     nobody else holds the lock. `cycle summary` (CP8) and `cycle commit` follow."""
     _guard_record(record)
+    _mapping_access(record, record.require_manifest(), user=user, write=not preview, inspect_tree=True)
     if (before_review and not preview) or (preview and isolated):
         raise WorkbenchError("use preflight --before-review only for an outstanding review", EXIT_USAGE)
     draft = resolve_draft(record, Path(draft))
@@ -6433,7 +6538,7 @@ def _check_timeline(record: Project, work: Project, entry: dict, *, before_revie
 
 def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool = False,
                before_review: bool = False) -> dict:
-    record, work = Project(record.root), Project(work.root)
+    record, work = Project(record.root, record.mapping_evidence), Project(work.root)
     base = _ready(record)
     check = validate_tree(work)
     if not check["ok"]:
@@ -6692,7 +6797,7 @@ def _preserve_adr(record: Project, work: Project, original: dict, updated: dict)
 
 def summarize_cycle(record: Project, work: Project) -> dict:
     """What CP8 shows before the commit: changed artifacts, new IDs, status changes."""
-    record, work = Project(record.root), Project(work.root)
+    record, work = Project(record.root, record.mapping_evidence), Project(work.root)
     _check_work_belongs(record, work)
     cycle = work.open_cycle()
     if not cycle:
@@ -6778,6 +6883,9 @@ def _checkpoint_publication(record: Project, work: Project, marker: dict, contro
     guard = copy.deepcopy(control)
     phase = "verification-pending" if verifying else "partial-commit"
     guard["state"]["lock"].update(flag=phase, progress=_journal_progress(marker["lockedManifest"], step, phase))
+    if schemas().validate(guard, "project-manifest"):
+        raise WorkbenchError("invalid publication checkpoint", EXIT_PARTIAL)
+    _mapping_access(record, guard, user=guard["state"]["lock"]["heldBy"], write=True)
     data = dump_json(guard).encode("utf-8")
     (writer or _durable_replace)(record.path(MANIFEST), data)
     if record.path(MANIFEST).read_bytes() != data:
@@ -6811,7 +6919,7 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
     failure at any step can be retried and the working copy is never discarded
     silently."""
     writer = writer or _durable_replace
-    record, work = Project(record.root), Project(work.root)
+    record, work = Project(record.root, record.mapping_evidence), Project(work.root)
     _check_work_location(record, work)
     cycle = work.open_cycle()
     if _published(record, work, cycle):
@@ -6825,6 +6933,7 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
     _compatible_build(entry)
     lock = lock_status(record)
     holder = entry.get("lockHolder") or entry.get("startedBy")
+    _mapping_access(record, record.require_manifest(), user=holder, write=True, inspect_tree=True)
     if lock["heldBy"] != holder or lock["cycle"] != cycle:
         raise WorkbenchError(f"the record's lock is held by {lock['heldBy'] or 'nobody'} for "
                              f"{lock['cycle'] or 'no cycle'}, not by {holder} for {cycle}. Resume the cycle "
@@ -6982,6 +7091,8 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
 
 def _write_verified(record: Project, work: Project, rel: str, before: dict, expected: dict, writer,
                     warnings: list[str]) -> None:
+    manifest = record.require_manifest()
+    _mapping_access(record, manifest, user=manifest["state"]["lock"]["heldBy"], write=True)
     target = record.path(rel)
     data = work.path(rel).read_bytes()
     if hashlib.sha256(data).hexdigest() != expected[rel]:
@@ -7287,7 +7398,7 @@ def _load_input(value: str) -> object:
 
 
 def _project(args: argparse.Namespace) -> Project:
-    return Project(Path(args.root))
+    return Project(args.root, args.mapping_evidence)
 
 
 def cmd_init(args: argparse.Namespace) -> int:
@@ -7303,6 +7414,7 @@ def cmd_destination(args: argparse.Namespace) -> int:
         if recovery:
             emit(recovery)
             return EXIT_OK
+        capability = _mapping_access(project, manifest, inspect_tree=True)
         identity = _identity(manifest)
         current = manifest["state"]["currentCycle"]
         entry = project.cycle_record(current) or {}
@@ -7315,15 +7427,15 @@ def cmd_destination(args: argparse.Namespace) -> int:
         readiness = evaluate_readiness(project, manifest)
         lock = lock_status(project)
     except (WorkbenchError, OSError, UnicodeError) as exc:
-        raise WorkbenchError("cannot open a complete record; verify the exact Architecture folder and use "
+        raise WorkbenchError("cannot open a complete record; verify the exact Architecture folder, "
+                             "--mapping-evidence and R5/R6; use "
                              "diagnose or recover from backup, never reinitialize", EXIT_ONBOARDING) from exc
     if args.record_id is not None and args.record_id != identity["recordId"]:
         raise WorkbenchError("record identity mismatch; reopen the original shared folder", EXIT_LOCKED)
     test = manifest["project"].get("testRecord", False)
     locations = manifest["locations"]
     folder = None if test else _folder_url(locations["sharepointRoot"])
-    if not test and (locations.get("backend") == "local" or any(c["id"] == "R5" for c in readiness["blocking"])
-                     or is_personal_onedrive_path(str(project.root.resolve()))):
+    if not test and any(c["id"] == "R5" for c in readiness["blocking"]):
         raise WorkbenchError("verify the group-owned library; personal folders are for tests only", EXIT_ONBOARDING)
     if args.sharepoint_url is not None and _folder_url(args.sharepoint_url) != folder:
         raise WorkbenchError("folder mismatch; verify the selected shared location", EXIT_LOCKED)
@@ -7335,7 +7447,7 @@ def cmd_destination(args: argparse.Namespace) -> int:
     elif not test and (not args.sharepoint_url or not any(c["id"] == "R6" and c["result"] == "pass"
                                                           for c in readiness["checks"])):
         action = "Match the current mapping to the original shared folder before writing."
-    elif args.access != "write" or not os.access(project.root, os.W_OK):
+    elif args.access != "write" or capability == "read" or not os.access(project.root, os.W_OK):
         action = "Read the saved context; use private output only if requested."
     else:
         access = "local-write-candidate"
@@ -7372,6 +7484,8 @@ def _readiness(project: Project, args: argparse.Namespace) -> int:
         raise WorkbenchError("no manifest", EXIT_ONBOARDING)
     if args.write:
         _guard_record(project, manifest)
+    _mapping_access(project, manifest, user=args.by or None, write=args.write,
+                    onboarding=bool(args.attest), inspect_tree=True)
     attestations = manifest.setdefault("onboarding", {}).setdefault("attestations", {})
     for pair in args.attest or []:
         check, _, value = pair.partition("=")
@@ -7379,6 +7493,11 @@ def _readiness(project: Project, args: argparse.Namespace) -> int:
         if check not in ("R5", "R6", "R7", "R8") or result not in ("pass", "fail", "exception"):
             raise WorkbenchError("attest R5, R6, R7 or R8 as pass, fail, or exception[:note]", EXIT_USAGE)
         attestations[check] = {"result": result, "by": args.by or "unknown", "at": iso(now_utc()), "note": note}
+        if check in ("R5", "R6") and result == "pass" and not manifest["project"].get("testRecord"):
+            if not is_named_person(args.by):
+                raise WorkbenchError("R5/R6 require a named verifier", EXIT_ONBOARDING)
+            attestations[check].update(recordId=_identity(manifest)["recordId"],
+                                       sharepointRoot=_group_folder(manifest["locations"]["sharepointRoot"]))
         if check == "R8" and result == "pass":
             if not (is_named_person(args.by) and note.strip() and manifest["locations"].get("workspace")):
                 raise WorkbenchError("R8 needs the intended workspace, named verifier and evidence of the association")
@@ -7395,7 +7514,7 @@ def _readiness(project: Project, args: argparse.Namespace) -> int:
         manifest["state"]["readiness"] = result["readiness"]
         manifest["onboarding"]["readinessChecks"] = result["checks"]
         manifest["onboarding"]["evaluatedAt"] = iso(now_utc())
-        project.save_manifest(manifest)
+        project.save_manifest(manifest, onboarding=bool(args.attest))
         single = next((c for c in result["checks"] if c["id"] == "R4" and c["result"] == "exception"), None)
         if single and not any("single owner" in r.get("description", "").lower() for r in project.items("RSK")):
             result["risk"] = _add_item(project, "RSK", {
@@ -7604,7 +7723,7 @@ def cmd_review(args: argparse.Namespace) -> int:
         return EXIT_OK
     if args.write:
         emit(write_review(project, args.scope, args.trigger, args.version, args.no_longer_detected or None,
-                          rechecked=args.rechecked, base=Project(args.record) if args.record else None))
+                          rechecked=args.rechecked, base=Project(args.record, args.mapping_evidence) if args.record else None))
     else:
         emit(review_outcome(project))
     return EXIT_OK
@@ -7659,7 +7778,7 @@ def cmd_approve(args: argparse.Namespace) -> int:
 
 
 def cmd_lock(args: argparse.Namespace) -> int:
-    record = Project(Path(args.record))
+    record = Project(args.record, args.mapping_evidence)
     if args.action == "status":
         emit(lock_status(record))
     elif args.action == "acquire":
@@ -8144,6 +8263,7 @@ def reconcile_base(record: Project, backup: Project, owner: str) -> dict:
     _check_work_location(record, backup)
     guard = _digest(record.path(MANIFEST))
     current = record.require_manifest()
+    _mapping_access(record, current, user=owner, write=True, inspect_tree=True)
     lock = current["state"]["lock"]
     if (lock.get("flag") not in RECOVERY_PHASES or not lock.get("progress")
             or not lock.get("workId") or not lock.get("cycle") or not lock.get("heldBy")):
@@ -8176,7 +8296,7 @@ def reconcile_base(record: Project, backup: Project, owner: str) -> dict:
 
 
 def cmd_cycle(args: argparse.Namespace) -> int:
-    record = Project(Path(args.record))
+    record = Project(args.record, args.mapping_evidence)
     if args.before_review and args.action != "preflight":
         raise WorkbenchError("--before-review is only for cycle preflight", EXIT_USAGE)
     if args.action == "reconcile":
@@ -8191,6 +8311,7 @@ def cmd_cycle(args: argparse.Namespace) -> int:
             return EXIT_OK
         if recovery:
             raise WorkbenchError(recovery["next"], EXIT_LOCKED, recovery)
+        _mapping_access(record, record.require_manifest(), user=args.user or None, inspect_tree=True)
     if args.draft_only:
         if args.action != "start" or args.take_over or args.resume or args.discard:
             raise WorkbenchError("draft-only is a read-only start, not a lock, resume or commit", EXIT_USAGE)
@@ -8318,6 +8439,8 @@ def build_parser() -> argparse.ArgumentParser:
         p = sub.add_parser(name, **kwargs)
         if root:
             p.add_argument("--root", required=True, help="the Architecture folder (record or working copy)")
+            if name != "init":
+                p.add_argument("--mapping-evidence", type=Path, help="private current group mapping verification JSON")
         p.set_defaults(func=func)
         return p
 
@@ -8357,7 +8480,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="a test record (for example in personal OneDrive): R5 becomes an exception and every "
                         "status page carries a test banner")
 
-    p = command("destination", cmd_destination, help="open the selected record read-only and check its identity")
+    p = command("destination", cmd_destination, help="open the selected record read-only and check its identity",
+                epilog="Shared records: independently check the online folder and access. Supply a private JSON "
+                       "object outside sync and work: operator (name), method (open-online or host-resolution), "
+                       "access (read or write), syncCurrent (true), observedAt and validUntil (UTC timestamps, "
+                       "at most one hour apart), localRoot (absolute path), sharepointRoot (canonical folder URL), "
+                       "recordId and currentCycle. Refresh on change or resume. Never include credentials.")
     p.add_argument("--record-id", help="expected immutable record ID when known")
     p.add_argument("--sharepoint-url", help="resolved shared folder for the current mapping")
     p.add_argument("--access", choices=["read", "write"], default="read",
@@ -8483,6 +8611,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--quote", help="explicit-request: the person's own words")
 
     p = sub.add_parser("lock", help="the project lock in the record's manifest")
+    p.add_argument("--mapping-evidence", type=Path, help="private current group mapping verification JSON")
     p.add_argument("action", choices=["acquire", "release", "status"])
     p.add_argument("--record", required=True)
     p.add_argument("--user", default="")
@@ -8491,6 +8620,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_lock)
 
     p = sub.add_parser("cycle", help="start, summarize, commit, discard, or import a cycle drafted in Cowork")
+    p.add_argument("--mapping-evidence", type=Path, help="private current group mapping verification JSON")
     p.add_argument("action", choices=["start", "status", "summary", "delta", "commit", "discard", "import", "stage",
                                       "preflight", "provisional", "handoff", "reconcile"])
     p.add_argument("--backup", help="reconcile: trusted idle record backup after owner restoration")
@@ -8528,7 +8658,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         if getattr(args, "root", None) and args.command not in ("destination", "diagnose", "init", "readiness"):
-            _guard_record(_project(args))
+            project = _project(args)
+            _guard_record(project, writing=True)
         return args.func(args)
     except WorkbenchError as exc:
         payload = {"error": str(exc)}
