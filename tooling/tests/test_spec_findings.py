@@ -827,7 +827,8 @@ class CollectionTest(unittest.TestCase):
         self.reviews.append(source["review"])
         self.comments.extend(source["threads"])
 
-    def collect(self, recovery_request=None, *, carried=False, unreserved=False, **options):
+    def collect(self, recovery_request=None, *, carried=False, unreserved=False, snapshot=False, **options):
+        timeline = options.get("timeline", ())
         def origin(path):
             if path == "actions/workflows/sdd-spec-review.lock.yml":
                 return {"id": 42}
@@ -855,10 +856,14 @@ class CollectionTest(unittest.TestCase):
                 patch.object(spec_findings, "scheduling_record", return_value=(123, self.request)), \
                 patch.object(spec_findings, "verify_run") as verify, \
                 patch.object(spec_findings, "artifact", side_effect=read_artifact):
-            result = (spec_findings.collect_history(spec_findings.live_target(self.pr, 42)) if unreserved
-                      else spec_findings.collect_carried(self.request) if carried
+            result = (sweep.review_snapshot(self.pr, [], timeline, lambda _: True,
+                                            recovery_request=recovery_request,
+                                            for_replacement=options.get("for_replacement", False)) if snapshot
+                      else spec_findings.collect_history(spec_findings.live_target(self.pr, 42)) if unreserved
+                      else spec_findings.collect_carried(self.request, timeline) if carried
                       else spec_findings.collect(self.pr, recovery_request=recovery_request, **options))
-            self.assertTrue(verify.called)
+            if not snapshot or not result.get("history_incomplete"):
+                self.assertTrue(verify.called)
             return result
 
     def test_intact_prior_review_never_satisfies_a_new_head(self):
@@ -882,6 +887,57 @@ class CollectionTest(unittest.TestCase):
             retained, self.request["target"], self.request["request_id"])
         with self.assertRaises(spec_findings.InvalidReview):
             self.collect(recovery_request)
+
+    def test_reserved_collection_detects_a_review_missing_from_the_reviews_response(self):
+        self.add_review(81, [CHANGE])
+        review = self.reviews[0]
+        timeline = [{"event": "reviewed", "id": review["id"],
+                     "user": {"login": spec_findings.BOT}, "body": review["body"]}]
+        self.reviews.clear()
+        recovery_request = dict(target=self.request["target"], request_id=self.request["request_id"],
+                                state="dispatched", open={})
+
+        calls = [
+            lambda: self.collect(snapshot=True, timeline=timeline),
+            lambda: self.collect(snapshot=True, for_replacement=True, timeline=timeline),
+            lambda: self.collect(recovery_request, snapshot=True, timeline=timeline),
+        ]
+        for read in calls:
+            with self.subTest(read=read):
+                self.assertTrue(read()["history_incomplete"])
+
+    def test_pending_replacement_reports_lost_carried_receipt_until_restored(self):
+        self.add_review(81, [CHANGE])
+        record = persisted(self.collect())["outstanding_record"]
+        self.request.update(heads=[HEAD], retry=0, outstanding_record=record, link_record=record,
+                            open=spec_findings.outstanding_open(record),
+                            link_open=spec_findings.outstanding_open(record))
+        target = dict(self.request["target"], head="e" * 40)
+        self.request = spec_findings.new_request(target, self.request, "b" * 40, "writer", 0, {})
+        self.pr["head"]["sha"] = target["head"]
+        receipt = self.artifacts[1081, "receipt"]
+        del self.artifacts[1081, "receipt"]
+
+        blocked = self.collect(snapshot=True)
+        self.assertTrue(blocked["history_incomplete"])
+        self.assertEqual(blocked.get("missing_evidence"), "publication")
+        for checked_head in (target["head"], "f" * 40):
+            with self.subTest(checked_head=checked_head):
+                is_blocked, summary = spec_findings.evaluate(
+                    json.dumps(blocked), repository_id="42", pr="17", head=checked_head,
+                    branch="feature/login", pr_url=PR_URL)
+                self.assertTrue(is_blocked)
+                self.assertIn(checked_head, summary[0])
+                self.assertIn("restore original authenticated", "\n".join(summary))
+                self.assertNotIn("Independent review pending", "\n".join(summary))
+
+        self.artifacts[1081, "receipt"] = receipt
+        restored = self.collect(snapshot=True)
+        self.assertTrue(restored["pending"])
+        self.assertNotIn("history_incomplete", restored)
+        with self.assertRaisesRegex(spec_findings.PendingReview, "Independent review pending"):
+            spec_findings.evaluate(json.dumps(restored), repository_id="42", pr="17", head=target["head"],
+                                   branch="feature/login", pr_url=PR_URL)
 
     def test_collect_pinned_publisher_reference_on_current_and_prior_reviews(self):
         self.add_review(80, [CHANGE])

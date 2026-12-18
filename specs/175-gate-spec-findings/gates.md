@@ -11,7 +11,7 @@ analyze_passes: 12
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 18
 converge_gap_passes: 4
@@ -257,3 +257,5 @@ on the human's behalf.
 - 2026-12-18 — paused in converge after pass 18: Phase 21 complete; resume T054 in a fresh session. Verified a86596a on PR #185 branch with main da21287 included.
 - 2026-12-18 — review round 5: 7 applied, 0 rejected, 6 escalated; at the round limit, verified the landed T020/T023/T031 fixes for 7 maintainer decisions at 5dd1e98 (1261/1263 local tests, 2 CI-only prerequisites); bounded-reread lock regeneration awaits a pinned-compiler check on the exact head; 5 undecided Copilot findings escalated (triage round limit reached)
 - 2026-12-18 — implement session: T054 (Phase 22: Convergence)
+- 2026-12-18 — T054: pending checks now revalidate carried publication history, distinguish missing receipts from ordinary waiting, and preserve PR/queue targets until final history verification; reserved, replacement, and recovery reads retain timeline coverage. Verified with 398 gates, sweep, and finding tests, including recorded-revision closure recovery.
+- 2026-12-18 — implementation complete

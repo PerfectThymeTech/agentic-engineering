@@ -1321,7 +1321,7 @@ def collect(pr: dict, *, recovery_request: dict | None = None, for_replacement: 
     if recovery_request is not None:
         if recovery_request.get("target") != target or {"outstanding_record", "link_record"} & recovery_request.keys():
             raise InvalidReview("Invalid recovery reservation")
-        return _collect_reserved(target, recovery_request)
+        return _collect_reserved(target, recovery_request, timeline=timeline)
     try:
         _, request = scheduling_record(target["pr"])
     except (ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError) as exc:
@@ -1340,13 +1340,13 @@ def collect(pr: dict, *, recovery_request: dict | None = None, for_replacement: 
         # Replay only for IncompleteHistory diagnostics. Never return stale evidence.
         if (prior == dict(target, head=prior.get("head")) and re.fullmatch("[0-9a-f]{40}", prior["head"])
                 and request["state"] == "dispatched"):
-            snapshot = _collect_reserved(prior, request, for_replacement=True)
+            snapshot = _collect_reserved(prior, request, for_replacement=True, timeline=timeline)
             if any(request.get(key, {}).get("closures") for key in ("link_record", "outstanding_record")):
                 if read_prior_dispositions is not None:
                     read_prior_dispositions(snapshot)
                 validate_outstanding_closures(snapshot)
         raise InvalidReview("Stale review reservation")
-    return _collect_reserved(target, request, for_replacement=for_replacement)
+    return _collect_reserved(target, request, for_replacement=for_replacement, timeline=timeline)
 
 
 @contextmanager
@@ -1398,7 +1398,7 @@ def _read_publications(target: dict, request: dict | None, *, for_replacement: b
         elif unreserved:
             raise IncompleteHistory()
     if missing_sources:
-        raise IncompleteHistory()
+        raise IncompleteHistory("publication")
 
     for covered in coverage:
         with _retained_evidence(True, "publication"):
@@ -1500,7 +1500,7 @@ def _read_publications(target: dict, request: dict | None, *, for_replacement: b
         for row in covered.values():
             receipts = [meta for meta in artifacts if meta["name"] == f"sdd-receipt-{run_id}-{row['attempt']}"]
             if len(receipts) != 1 or receipts[0].get("expired") is not False:
-                raise IncompleteHistory()
+                raise IncompleteHistory("publication")
         if not manifests or len(expired_manifests) == len(manifests):
             if not covered or {row["review"] for row in covered.values()} != {review["id"] for review in runs[run_id]}:
                 raise IncompleteHistory()
@@ -1600,10 +1600,15 @@ def collect_history(target: dict, request: dict | None = None, *, timeline=()) -
     return snapshot
 
 
-def _collect_reserved(target: dict, request: dict, *, for_replacement: bool = False) -> dict:
+def _collect_reserved(target: dict, request: dict, *, for_replacement: bool = False, timeline=()) -> dict:
     if request["state"] == "pending":
+        if "outstanding_record" in request or "link_record" in request or request.get("open"):
+            try:
+                collect_carried(request, timeline)
+            except KeyError as exc:
+                raise IncompleteHistory() from exc
         return dict(same_repo=True, complete=False, pending=True, target=target, request_id=request["request_id"])
-    active, history, roots = _read_publications(target, request, for_replacement=for_replacement)
+    active, history, roots = _read_publications(target, request, for_replacement=for_replacement, timeline=timeline)
     if len(active) != 1:
         raise InvalidReview("Expected a complete current review")
     ref = "refs/heads/" + os.environ["DEFAULT_BRANCH"]

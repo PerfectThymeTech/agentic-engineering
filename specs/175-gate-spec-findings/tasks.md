@@ -715,7 +715,7 @@ off and follow the workflow and lock checks above.
 
 ## Phase 22: Convergence
 
-- [ ] T054 [US3] First replay loss and restoration of a carried receipt
+- [X] T054 [US3] First replay loss and restoration of a carried receipt
   while a replacement is pending, across sweeps and both PR and queue
   summaries in `tooling/tests/test_spec_findings.py` and
   `tooling/tests/test_sweep_replay.py`. In `tooling/ci/spec_findings.py`

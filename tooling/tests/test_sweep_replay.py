@@ -1285,13 +1285,16 @@ class CoordinatorTest(unittest.TestCase):
         def expire_and_fail():
             self.assertEqual(self.request["state"], "pending")
             self.receipts[0]["expired"] = True
+            self.snapshot = dict(self.snapshot, history_incomplete=True, missing_evidence="publication")
             self.observe_failure()
 
         self.after_sleep = expire_and_fail
         result = self.tick(read_snapshot=lambda *args, **opts: source if opts.get("for_replacement") else self.snapshot)
-        self.assertIn("restore original authenticated", result)
+        self.assertIn("Waiting for completed SDD gates attempts", result)
         self.assertFalse(self.calls)
         self.assertCountEqual(self.reruns, ["72", "71"])
+        self.assertIn("restore original authenticated", self.tick())
+        self.assertFalse(self.calls)
         pending = deepcopy(self.request)
         self.assertEqual(pending["open"], reviews.outstanding_open(record))
         self.receipts.clear()
@@ -1308,6 +1311,13 @@ class CoordinatorTest(unittest.TestCase):
         with patch.dict(self.request, outstanding_record=omitted, link_record=omitted, open={}, link_open={}):
             self.assertIn("restore original authenticated", self.tick())
             self.assertFalse(self.calls)
+
+        self.snapshot.pop("history_incomplete")
+        self.snapshot.pop("missing_evidence")
+        self.assertIn("Waiting for completed SDD gates attempts", self.tick())
+        self.assertCountEqual(self.reruns, ["72", "71"])
+        self.assertFalse(self.calls)
+        self.observe_failure()
         self.assertIn("Dispatched", self.tick())
         self.tick()
         self.assertEqual(len(self.calls), 1)
