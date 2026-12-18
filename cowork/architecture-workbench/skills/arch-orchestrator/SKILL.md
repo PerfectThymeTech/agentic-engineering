@@ -229,9 +229,8 @@ in every summary. Personal OneDrive is for tests only.
     `workbench.py cycle commit --record <record> --work <work> --confirmed-by "<name>"`.
     The record's manifest is written last and releases the lock in the same
     write.
-    - Exit 5 (partial commit): list the failed files, keep the lock flagged,
-      and retry (the command retries each write three times).
-    - Success: report the summary and links (step 11).
+    - Exit 5: preserve work, reconcile per `commit-modes.md`; no blind retry.
+    - Success: report verified local commit, not cloud sync, with links.
 
 After **every** sub-skill, save its result envelope as JSON and run
 `workbench.py envelope check --root <work> <file> --record` even on private
@@ -293,7 +292,7 @@ ID, the mode, and what you want from it.
 | Failure | What you do |
 | --- | --- |
 | A source is unreachable | `arch-context` logs `lastError` in `sources.json`; continue and mention it |
-| A record write fails | The commit retries 3 times, then reports a partial commit; the lock stays flagged |
+| A record write fails | Stop on drift. Retry only unchanged local writes; reconcile uncertain results first |
 | Schema validation fails | Don't write; show the error; offer to regenerate |
 | A sub-skill returns `failed` | Stop that branch, record it, offer retry or skip |
 | The person leaves mid-cycle | Nothing is committed; the next start offers resume or discard |
@@ -308,7 +307,7 @@ ID, the mode, and what you want from it.
 
 Use the four parts of "What the person sees", then add:
 
-- **Status:** committed, or **drafted, pending: not committed** with the
+- **Status:** committed locally (cloud sync unverified), or **drafted, pending: not committed** with the
   exact draft folder (manual: stage; verified: import and summary). Say "test
   record" for a test record.
 - **Questions:** the `question budget` statement, word for word.

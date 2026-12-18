@@ -173,6 +173,48 @@ check indicates a verified pending draft. Match its `draftDigest`,
 `baseDigest` and `buildId` at import. Receipt integrity does not establish
 independence. A failed check is not permission to edit history or approvals.
 
+### One reviewed transfer, one local commit
+
+When direct work is unavailable but the helper can read an idle base and
+the reviewed private cycle, generate a single transfer outside sync. Use
+an exact private mirror for the producing cycle, not a lock on the shared
+record. From the Workbench directory:
+
+```text
+python tools/workbench.py cycle handoff --record BASE --work REVIEWED_WORK --draft NEW_FOLDER --user "Operator Name"
+```
+
+Send the folder once through an authorized channel. This is **pending**,
+not a cloud upload or an approval. Compare the cycle, build, base and draft
+digests with the sender's result on the receiving PC. Use a fully synced,
+authorized library as RECORD and fresh private work outside sync as WORK:
+
+```text
+python tools/workbench.py cycle preflight --record RECORD --draft NEW_FOLDER --user "Operator Name"
+python tools/workbench.py cycle import --record RECORD --draft NEW_FOLDER --work WORK --user "Operator Name"
+python tools/workbench.py cycle summary --record RECORD --work WORK
+```
+
+Stop if any result differs. Show the exact summary. **Only after a separate
+named confirmation**, run `cycle commit --record RECORD --work WORK
+--confirmed-by "Confirmer Name"`. This is one commit, not a prompt per file.
+Cowork's optional **Approve All** only covers intended, independent pending
+actions; never treat it as CP8. See [batching limits](platform-verification.md#grouping-writes-and-approvals-checked-2026-12-18).
+
+The helper checks each item's original state, reads back written bytes,
+rechecks the local inventory before advancing the manifest and verifies the
+final result. `localVerified: true` is **not** cloud confirmation:
+`cloudVerified` remains false. Wait for sync and confirm the shared revision
+independently. This is not an atomic or distributed transaction.
+
+On a partial result, keep the original work and its `wb-publish-*` sibling.
+Check `cycle status`, the affected files and the shared location. Retry only
+the same snapshot and confirmer if the state is known; already verified
+items must still match. Unexpected changes or an advanced marker without
+verified contents require owner reconciliation, never automatic replay.
+
+### Preparing the reviewed work
+
 **Refresh the working draft, not the base.** Use `render handoff --root WORK`
 before review and after any answer, route, settlement or meeting change.
 The helper updates delimited sections of the brief, option pages, proposed

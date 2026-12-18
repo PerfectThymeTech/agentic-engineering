@@ -10,6 +10,109 @@ from support import ProjectCase, deliver_review, review_and_pack, wb
 FOLDER = "https://example.sharepoint.com/sites/design/Shared%20Documents/Example/Architecture"
 
 
+class LocalVerification(ProjectCase):
+    operator = "Test Operator"
+
+    def setUp(self):
+        super().setUp()
+        self.work = self.start_cycle(self.operator)
+        review_and_pack(self.work)
+
+    def test_local_commit_verifies_every_item_without_claiming_sync(self):
+        result = wb.commit_cycle(self.project, self.work, self.operator)
+        self.assertTrue(result["localVerified"])
+        self.assertFalse(result["cloudVerified"])
+        self.assertGreaterEqual(len(result["order"]), 3)
+        self.assertEqual(result["order"][-1], wb.MANIFEST)
+        self.assertEqual(result["verifiedFiles"], len(result["order"]))
+        self.assertEqual(sum(a["checkpoint"] == "CP8" for a in self.project.cycle_record("C001")["approvals"]), 1)
+
+    def test_concurrent_edit_to_nonregister_before_confirmation_is_preserved(self):
+        wb.write_text(self.project.path(wb.BRIEF), "another operator")
+        with self.assertRaises(wb.WorkbenchError):
+            wb.commit_cycle(self.project, self.work, self.operator)
+        self.assertEqual(self.project.path(wb.BRIEF).read_text("utf-8"), "another operator")
+        self.assertEqual(self.project.require_manifest()["state"]["currentCycle"], "C000")
+        self.assertIsNone(wb.lock_status(self.project)["flag"])
+
+    def test_later_target_changes_mid_commit_and_stays_protected_on_retry(self):
+        target = self.project.path(wb.CURRENT_STATUS)
+
+        def intervene(path, data):
+            wb._write_bytes(path, data)
+            if path == self.project.path(wb.BRIEF):
+                wb.write_text(target, "concurrent change")
+
+        with self.assertRaises(wb.WorkbenchError) as failed:
+            wb.commit_cycle(self.project, self.work, self.operator, intervene)
+        self.assertEqual(failed.exception.code, wb.EXIT_PARTIAL)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.commit_cycle(self.project, self.work, self.operator)
+        self.assertEqual(target.read_text("utf-8"), "concurrent change")
+        self.assertEqual(self.project.require_manifest()["state"]["currentCycle"], "C000")
+
+    def test_wrong_readback_blocks_marker_and_is_not_overwritten_by_retry(self):
+        written = []
+
+        def corrupt(path, data):
+            written.append(path)
+            wb._write_bytes(path, b"wrong bytes")
+
+        with self.assertRaises(wb.WorkbenchError) as failed:
+            wb.commit_cycle(self.project, self.work, self.operator, corrupt)
+        self.assertEqual(failed.exception.code, wb.EXIT_PARTIAL)
+        self.assertEqual(len(written), 1)
+        self.assertNotIn(self.project.path(wb.MANIFEST), written)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.commit_cycle(self.project, self.work, self.operator)
+        self.assertEqual(written[0].read_bytes(), b"wrong bytes")
+        self.assertEqual(self.project.require_manifest()["state"]["currentCycle"], "C000")
+
+    def test_already_verified_item_changes_before_marker(self):
+        first = []
+
+        def change_earlier(path, data):
+            wb._write_bytes(path, data)
+            if not first:
+                first.append(path)
+            if path == self.project.path(wb.CURRENT_STATUS):
+                wb.write_text(first[0], "later edit")
+
+        with self.assertRaises(wb.WorkbenchError):
+            wb.commit_cycle(self.project, self.work, self.operator, change_earlier)
+        self.assertEqual(self.project.require_manifest()["state"]["currentCycle"], "C000")
+        self.assertEqual(first[0].read_text("utf-8"), "later edit")
+
+    def test_change_during_manifest_write_is_not_reported_as_success_on_restart(self):
+        def change_after_marker(path, data):
+            wb._write_bytes(path, data)
+            if path == self.project.path(wb.MANIFEST):
+                wb.write_text(self.project.path(wb.BRIEF), "late conflicting edit")
+
+        with self.assertRaisesRegex(wb.WorkbenchError, "inventory"):
+            wb.commit_cycle(self.project, self.work, self.operator, change_after_marker)
+        with self.assertRaisesRegex(wb.WorkbenchError, "reconcile"):
+            wb.commit_cycle(self.project, self.work, self.operator)
+        self.assertEqual(self.project.path(wb.BRIEF).read_text("utf-8"), "late conflicting edit")
+
+    def test_retry_cannot_replay_a_verified_file_reverted_by_someone_else(self):
+        first = self.project.path(wb.BRIEF)
+        old = first.read_bytes()
+
+        def fail_status(path, data):
+            if path == self.project.path(wb.CURRENT_STATUS):
+                raise OSError("unavailable")
+            wb._write_bytes(path, data)
+
+        with self.assertRaises(wb.WorkbenchError):
+            wb.commit_cycle(self.project, self.work, self.operator, fail_status)
+        self.assertNotEqual(first.read_bytes(), old)
+        first.write_bytes(old)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.commit_cycle(self.project, self.work, self.operator)
+        self.assertEqual(first.read_bytes(), old)
+
+
 class ReviewedHandoff(ProjectCase):
     operator = "Test Operator"
 

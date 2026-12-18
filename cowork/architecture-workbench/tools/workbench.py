@@ -5588,7 +5588,8 @@ def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: st
             shutil.copytree(record.root, staged.root, ignore=_ignore_copy)
             write_json(staged.root / WORK_MARKER, {"record": str(record.root.resolve()), **_identity(manifest),
                        "cycle": cycle, "baseCycle": manifest["state"]["currentCycle"], "workId": work_id,
-                       "work": str(work.root.resolve()), "createdAt": iso(now_utc())})
+                       "work": str(work.root.resolve()), "createdAt": iso(now_utc()),
+                       "baseFilesDigest": _fingerprint(_local_files(staged))})
             yield staged
             if preview:
                 return
@@ -5654,16 +5655,23 @@ def _published(record: Project, work: Project, cycle: str | None) -> bool:
         return False
     marker = read_json(work.path(WORK_MARKER))
     entry = record.cycle_record(cycle) or {}
-    return bool(marker.get("workId") and marker["workId"] == entry.get("publishedWorkId")
+    published = bool(marker.get("workId") and marker["workId"] == entry.get("publishedWorkId")
                 and marker.get("record") == str(record.root.resolve()) and marker.get("work") == str(work.root.resolve())
                 and marker.get("cycle") == cycle and marker.get("baseCycle") == entry.get("baseCycle")
                 and marker.get("recordId") == entry.get("recordId") == manifest["project"].get("recordId")
                 and entry.get("commit", {}).get("status") == "committed")
+    if (published and manifest["state"]["currentCycle"] == cycle and marker.get("expectedPublication")
+            and marker["expectedPublication"] != _fingerprint({**_local_files(record), MANIFEST: _digest(record.path(MANIFEST))})):
+        raise WorkbenchError("manifest advanced but local verification failed; reconcile with the owner, do not republish",
+                             EXIT_PARTIAL)
+    return published
 
 
 def _published_result(cycle: str) -> dict:
     return {"status": "committed", "cycle": cycle, "alreadyCommitted": True, "writtenFiles": 0,
-            "message": f"{cycle} is already committed. No publication or confirmation was repeated.",
+            "cloudVerified": False,
+            "message": f"{cycle} is already committed locally. No publication or confirmation was repeated. "
+                       "Cloud sync remains unverified.",
             "next": "Keep the stale working copy for comparison. Use a fresh work folder for the next cycle."}
 
 
@@ -5723,6 +5731,7 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
         "legacyRecommendations": _legacy_recommendations(record),
         "commit": {"status": "pending", "writtenFiles": 0, "errors": [], "attempts": 0}}
     with _stage(record, work, user, take_over, cycle) as staged:
+        record_entry["baseFilesDigest"] = read_json(staged.root / WORK_MARKER)["baseFilesDigest"]
         staged.save_cycle_record(record_entry)
     return {"cycle": cycle, "resumed": False, "work": str(work.root), "record": str(record.root),
             "baselineChecks": baseline, **mode}
@@ -5762,6 +5771,26 @@ def _digest(path: Path) -> str:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _local_files(project: Project) -> dict[str, str]:
+    """Hash local payload files. The manifest has a separate transient lock and write guard."""
+    files = {}
+    pending = [project.root]
+    while pending:
+        for path in pending.pop().iterdir():
+            if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
+                raise WorkbenchError("linked path in local publication", EXIT_LOCKED)
+            rel = path.relative_to(project.root).as_posix()
+            if rel in (MANIFEST, WORK_MARKER, ".workbench-preview") or path.name.endswith(".tmp-workbench"):
+                continue
+            if path.is_dir():
+                pending.append(path)
+            elif path.is_file() and path.stat().st_nlink == 1:
+                files[rel] = _digest(path)
+            else:
+                raise WorkbenchError(f"{rel}: expected a regular local file", EXIT_LOCKED)
+    return files
 
 
 DRAFT_SKIP = (MANIFEST, START_HERE, CURRENT_STATUS, CYCLE_LOG)
@@ -5986,6 +6015,7 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
         if skipped or entry["handoffDigest"] != _handoff_digest(entry, fingerprints):
             raise WorkbenchError("the reviewed handoff changed; request the original complete folder")
     entry = {**entry, "id": cycle, "baseCycle": base, "lockHolder": user}
+    entry.setdefault("baseFilesDigest", read_json(work.root / WORK_MARKER)["baseFilesDigest"])
     if isolated:
         entry.setdefault("baseDigest", _base_digest(record))
     entry["startMode"] = select_mode(record)["mode"]
@@ -6364,8 +6394,11 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     _compatible_build(entry)
     if (entry.get("baseDigest") != _base_digest(record)
             or any(entry.get(k) != v for k, v in _identity(base).items())
-            or _identity(manifest) != _identity(base)):
+            or _identity(manifest) != _identity(base)
+            or any(manifest["locations"].get(k) != base["locations"].get(k) for k in ("backend", "sharepointRoot"))):
         raise WorkbenchError("working cycle identity or base changed; check the original record", EXIT_LOCKED)
+    if entry.get("baseFilesDigest") and entry["baseFilesDigest"] != _fingerprint(_local_files(record)):
+        raise WorkbenchError("base files changed; reconcile the original record before continuing", EXIT_LOCKED)
     if entry.get("legacyRecommendations", {}) != _legacy_recommendations(record):
         raise WorkbenchError("legacy recommendation history must match the original record")
     if (entry.get("baseCycle") != base["state"]["currentCycle"] or manifest["state"]["currentCycle"] != entry["baseCycle"]
@@ -6620,6 +6653,8 @@ def summarize_cycle(record: Project, work: Project) -> dict:
     marker = read_json(work.root / WORK_MARKER)
     if record.require_manifest()["state"]["lock"].get("workId") != marker["workId"]:
         raise WorkbenchError("resume to acquire the lock and recheck the base before CP8", EXIT_LOCKED)
+    if marker.get("baseFilesDigest") != record_entry.get("baseFilesDigest"):
+        raise WorkbenchError("restore the original local base before showing the summary", EXIT_LOCKED)
     new_ids = sorted(work.all_ids() - record.all_ids(), key=lambda x: (prefix_of(x), id_number(x)))
     status_changes = []
     for identifier in sorted(work.all_ids() & record.all_ids(), key=lambda x: (prefix_of(x), id_number(x))):
@@ -6719,8 +6754,7 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
         prepared = staged.cycle_record(cycle)
         if prepared["approvals"][-1]["by"] != confirmed_by:
             raise WorkbenchError("retry with the original confirmer", EXIT_LOCKED)
-        prepared["commit"]["attempts"] = entry["commit"]["attempts"] + 1
-        return _write_commit(record, staged, cycle, prepared, writer, work)
+        return _write_commit(record, staged, cycle, prepared, writer, work, retry=True)
     marker = read_json(work.root / WORK_MARKER)
     stamp = iso(now_utc())
     attempts = int(entry.get("commit", {}).get("attempts", 0)) + 1
@@ -6799,13 +6833,26 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
         entry["artifactsChanged"] = sorted(set(entry.get("artifactsChanged", [])) | set(
             sorted(work.all_ids() - record.all_ids())) | {Path(f).stem for f in groups["artifacts"]})
         entry["commit"]["writtenFiles"] = len(files)
+        entry["commit"]["status"] = "committed"
         work.save_cycle_record(entry)
+        before = _local_files(record)
+        expected = _local_files(work)
+        expected[MANIFEST] = _digest(work.path(MANIFEST))
         data = record.require_manifest()
         if (data["state"]["lock"] != bound or data["state"]["currentCycle"] != current
+                or _base_digest(record) != entry["baseDigest"]
+                or _fingerprint(before) != marker.get("baseFilesDigest")
+                or not before.keys() <= expected.keys()
                 or _snapshot(original, cycle) != marker["shownSnapshot"]):
             raise WorkbenchError("record or work changed before writing; check the original cycle", EXIT_LOCKED)
         data["state"]["lock"].update(flag="partial-commit", snapshot=marker["shownSnapshot"],
-                                     publication=publication.name, publicationDigest=_snapshot(work, cycle))
+                                     publication=publication.name, publicationDigest=_snapshot(work, cycle),
+                                     inventoryDigest=_fingerprint([before, expected]))
+        marker["expectedPublication"] = _fingerprint(expected)
+        write_json(original.path(WORK_MARKER), marker)
+        marker["publicationBase"] = before
+        marker["lockedManifest"] = hashlib.sha256(dump_json(data).encode("utf-8")).hexdigest()
+        write_json(work.path(WORK_MARKER), marker)
         record.save_manifest(data)
     except (WorkbenchError, OSError) as exc:
         if work is not original and publication.is_dir():
@@ -6820,74 +6867,97 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
     return _write_commit(record, work, cycle, entry, writer, original)
 
 
-def _write_commit(record: Project, work: Project, cycle: str, entry: dict, writer, original: Project) -> dict:
-    attempts = entry["commit"]["attempts"]
-    maturity = entry["maturityAfter"]
-    # The record's copy of cycle.json says committed; the working copy says so only after success.
-    cycle_rel = f"11-Cycle-History/{cycle}/cycle.json"
-    committed_entry = json.loads(json.dumps(entry))
-    committed_entry["commit"]["status"] = "committed"
-    files = changed_files(record, work)
-    # On retry both trees can hold the same partial cycle.json. It must still be finalized.
-    if cycle_rel not in files:
-        files.append(cycle_rel)
-    committed_entry["commit"]["writtenFiles"] = len(files)
-    committed_bytes = dump_json(committed_entry).encode("utf-8")
-    groups = commit_groups(files, cycle)
-    written, failed, order, warnings = [], [], [], []
-    for group in ("artifacts", "registers", "cycle", "status", "manifest"):
-        if group == "manifest" and failed:
-            break
-        for rel in groups[group]:
-            data = committed_bytes if rel == cycle_rel else work.path(rel).read_bytes()
-            if rel.startswith("10-Demonstrations/") and "/media/" in rel:
-                demo = next((d for d in work.items("DEM") if rel in d.get("media", [])), None)
-                if not demo or not demo_gate(work, demo, "publish")["allowed"]:
-                    failed.append({"path": rel, "error": "CP7b no longer matches the final assets"})
-                    continue
-            for attempt in range(1, MAX_WRITE_ATTEMPTS + 1):
-                try:
-                    writer(record.path(rel), data)
-                    written.append(rel)
-                    order.append(rel)
-                    break
-                except Exception as exc:  # any write failure counts; the commit marker isn't written after one
-                    if rel == MANIFEST and _published(record, original, cycle):
-                        written.append(rel)
-                        order.append(rel)
-                        warnings.append(f"Manifest was published despite a writer error: {exc}")
-                        break
-                    if attempt == MAX_WRITE_ATTEMPTS:
-                        failed.append({"path": rel, "error": str(exc)})
-    committed = not failed and MANIFEST in written
-    if committed:
-        final = record.require_manifest()
-        committed = final["state"]["currentCycle"] == cycle
-    if not committed:
-        entry["commit"] = {"status": "partial", "writtenFiles": len(written), "attempts": attempts,
-                           "errors": [f"{f['path']}: {f['error']}" for f in failed]}
-        pending = original.cycle_record(cycle)
-        pending["commit"] = entry["commit"]
-        original.save_cycle_record(pending)
+def _write_verified(record: Project, work: Project, rel: str, before: dict, expected: dict, writer,
+                    warnings: list[str]) -> None:
+    target = record.path(rel)
+    data = work.path(rel).read_bytes()
+    if hashlib.sha256(data).hexdigest() != expected[rel]:
+        raise WorkbenchError(f"{rel}: staged bytes changed")
+    if rel.startswith("10-Demonstrations/") and "/media/" in rel:
+        demo = next((d for d in work.items("DEM") if rel in d.get("media", [])), None)
+        if not demo or not demo_gate(work, demo, "publish")["allowed"]:
+            raise WorkbenchError("CP7b no longer matches the final assets")
+    for attempt in range(1, MAX_WRITE_ATTEMPTS + 1):
+        if (not target.resolve().is_relative_to(record.root.resolve()) or target.is_symlink()
+                or (target.exists() and target.stat().st_nlink != 1)
+                or (_digest(target) if target.exists() else None) != before.get(rel)
+                or _digest(record.path(MANIFEST)) != before[MANIFEST]):
+            raise WorkbenchError(f"{rel}: destination or lock changed before write")
         try:
-            write_json(record.path(cycle_rel), entry)
+            writer(target, data)
         except OSError as exc:
-            failed.append({"path": cycle_rel, "error": str(exc)})
-        raise WorkbenchError(f"partial commit of {cycle}: {len(failed)} file(s) failed; the lock stays flagged. "
-                             "Retry `cycle commit`.", EXIT_PARTIAL, {"written": written, "failed": failed})
+            observed = _digest(target) if target.is_file() else None
+            if observed == expected[rel]:
+                warnings.append(f"{rel}: verified local bytes despite a writer error: {exc}")
+            elif observed == before.get(rel) and attempt < MAX_WRITE_ATTEMPTS:
+                continue
+            else:
+                raise
+        if _digest(target) != expected[rel]:
+            raise WorkbenchError(f"{rel}: local read-back mismatch")
+        return
+
+
+def _write_commit(record: Project, work: Project, cycle: str, entry: dict, writer, original: Project,
+                  *, retry: bool = False) -> dict:
+    """Reconcile known bytes only. Never overwrite an unknown state, even on retry."""
+    written, warnings = [], []
+    pending = original.cycle_record(cycle)
+    verified = set(pending["commit"].get("verified", [])) if retry else set()
+    rel = MANIFEST
+    try:
+        marker = read_json(work.path(WORK_MARKER))
+        before = marker.get("publicationBase")
+        expected = _local_files(work)
+        expected[MANIFEST] = _digest(work.path(MANIFEST))
+        lock = record.require_manifest()["state"]["lock"]
+        if (not isinstance(before, dict) or lock.get("inventoryDigest") != _fingerprint([before, expected])
+                or _digest(record.path(MANIFEST)) != marker.get("lockedManifest")):
+            raise WorkbenchError("publication inventory or lock changed")
+        before[MANIFEST] = marker["lockedManifest"]
+        actual = _local_files(record)
+        actual[MANIFEST] = marker["lockedManifest"]
+        if actual.keys() - expected.keys():
+            raise WorkbenchError("unexpected files in the destination")
+        for rel, digest in expected.items():
+            if rel in verified and actual.get(rel) != digest:
+                raise WorkbenchError(f"{rel}: a verified item changed after partial publication")
+            if actual.get(rel) != before.get(rel) and not (retry and actual.get(rel) == digest):
+                raise WorkbenchError(f"{rel}: destination changed since the reviewed base")
+        files = sorted(rel for rel in expected if expected[rel] != before.get(rel))
+        for group in commit_groups(files, cycle).values():
+            for rel in group:
+                if rel == MANIFEST and _local_files(record) != {k: v for k, v in expected.items() if k != MANIFEST}:
+                    raise WorkbenchError("incomplete or changed local inventory before the manifest")
+                if retry and actual.get(rel) == expected[rel]:
+                    verified.add(rel)
+                    continue
+                _write_verified(record, work, rel, before, expected, writer, warnings)
+                written.append(rel)
+                verified.add(rel)
+        if {**_local_files(record), MANIFEST: _digest(record.path(MANIFEST))} != expected:
+            raise WorkbenchError("final local inventory changed; reconcile before any further action")
+    except (OSError, WorkbenchError) as exc:
+        pending["commit"] = {"status": "partial", "writtenFiles": len(verified), "verified": sorted(verified),
+                             "attempts": pending["commit"].get("attempts", 0) + 1, "errors": [str(exc)]}
+        original.save_cycle_record(pending)
+        raise WorkbenchError(f"partial commit of {cycle}: {exc}. Preserve the snapshot and reconcile the record "
+                             "before retrying.", EXIT_PARTIAL, {"written": written,
+                             "failed": [{"path": rel, "error": str(exc)}], "cloudVerified": False}) from exc
     try:
         for rel in (MANIFEST, START_HERE, CURRENT_STATUS, BACKLOG, CYCLE_LOG, ICON_VERSION,
                     f"11-Cycle-History/{cycle}/cycle-summary.md", f"11-Cycle-History/{cycle}/delta.md"):
             _write_bytes(original.path(rel), work.path(rel).read_bytes())
-        original.save_cycle_record(committed_entry)
+        original.save_cycle_record(entry)
         shutil.rmtree(work.root)
     except OSError as exc:
         warnings.append(f"{cycle} committed; local refresh or cleanup failed: {exc}. Do not republish. "
                         f"Keep {original.root} and {work.root} for comparison and use a fresh work folder next time.")
     links = [START_HERE, f"11-Cycle-History/{cycle}/cycle-summary.md", BACKLOG]
-    return {"status": "committed", "cycle": cycle, "writtenFiles": len(written), "order": order, "warnings": warnings,
-            "maturity": maturity, "links": [record.path(rel).as_posix() for rel in links],
-            "message": f"Cycle {cycle} committed. The record's manifest was written last."}
+    return {"status": "committed", "cycle": cycle, "writtenFiles": len(written), "order": written, "warnings": warnings,
+            "localVerified": True, "cloudVerified": False, "verifiedFiles": len(files),
+            "maturity": entry["maturityAfter"], "links": [record.path(rel).as_posix() for rel in links],
+            "message": f"Cycle {cycle} committed and verified locally, manifest last. Cloud sync is unverified."}
 
 
 def _generated_summary(work: Project, entry: dict) -> str:

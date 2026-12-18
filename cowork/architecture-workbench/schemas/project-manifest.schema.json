@@ -126,6 +126,7 @@
             "heldBy": { "type": ["string", "null"] },
             "workId": { "type": ["string", "null"] },
             "snapshot": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "inventoryDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
             "since": { "$ref": "common.schema.json#/$defs/dateTime" },
             "cycle": { "anyOf": [{ "$ref": "common.schema.json#/$defs/cycleId" }, { "type": "null" }] },
             "flag": { "type": ["string", "null"], "enum": ["partial-commit", null] }

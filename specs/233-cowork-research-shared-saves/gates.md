@@ -66,3 +66,4 @@ on the human's behalf.
 - 2026-12-18 — resumed: T006 reviewed handoff
 - 2026-12-18 — implement session: T006-T007 (Phase 6: Reduce save friction)
 - 2026-12-18 — T006: reproduced three missing-command failures. All 19 focused cases and three existing draft and staging cases pass. Verified one synthetic private folder via real preflight/import, checksum mismatch refusal and no CP8 transfer. Schema self-check and skill lint passed.
+- 2026-12-18 — T007: reproduced five local validation failures before implementation. All 282 Workbench tests passed including changed targets, incorrect read-back, reversion after partial save, marker-last, interrupted confirmation and mediated rehearsals. Both layouts, schema self-check and skill lint passed. Local results explicitly distinguish cloudVerified false; real sync and Cowork approvals were not exercised.

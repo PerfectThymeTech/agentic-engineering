@@ -129,9 +129,22 @@ cycle as the draft's `baseCycle`, and stops at CP8. On the person's PC, with
 the library synced through the OneDrive client, `workbench.py cycle import`
 checks that nobody committed since the base cycle and nobody holds the lock,
 builds a working copy, and `cycle commit` writes it in protocol order,
-manifest last. The lock is optimistic in this mode: concurrent work is caught
-at import and commit. When Cowork can write the record **and** run the
-helper, it commits directly with no manual step.
+manifest last. These checks do not provide distributed locking. When Cowork
+can write the record **and** run the helper, it can commit locally after
+the named person's separate confirmation.
+
+### Grouping writes and approvals (checked 2026-12-18)
+
+| Documented support | What it means here |
+| --- | --- |
+| [SharePoint REST batching](https://learn.microsoft.com/en-us/sharepoint/dev/sp-add-ins/make-batch-requests-with-the-rest-apis) explicitly excludes multi-file upload and change sets do not guarantee rollback. | Do not use SharePoint `$batch` for the record. |
+| [Microsoft Graph JSON batching](https://learn.microsoft.com/en-us/graph/json-batching) groups up to 20 subrequests with individual outcomes. [Upload content](https://learn.microsoft.com/en-us/graph/api/driveitem-put-content?view=graph-rest-1.0) addresses one item. | This is not evidence of an authenticated Cowork batch-upload action, one permission prompt, or atomic publication. No such binding exists here. |
+| [Cowork Approve All](https://learn.microsoft.com/en-us/copilot/cowork/use-cowork#approve-actions) groups already pending approvals. | Use only when shown and every pending action is intended and independent. Never bypass prompts or combine the completion marker with payload writes. CP8 is separate. |
+| [Sync SharePoint files with OneDrive](https://support.microsoft.com/en-us/sharepoint/sync/sync-sharepoint-and-teams-files-with-your-computer) supports local edits even offline. | Prefer one reviewed folder transfer and one local commit to the authorized mapping. Local byte verification cannot prove remote contents, ordering or sync. |
+
+Actual grouping, identity, write access, synchronization and current cloud
+revision require separate tenant checks. No cloud save is inferred from a
+successful local command.
 
 **Tenant check:** ask Cowork to create `test.md` and `test.json` in a scratch
 folder of the test library, **not** in a project record (Cowork can't delete

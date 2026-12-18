@@ -62,6 +62,15 @@ separate metadata lookup or successful upload cannot verify a cycle.
 
 ### Choose a mode
 
+Prefer a confirmed local commit on a verified synced library over per-file
+connector requests. SharePoint REST `$batch` does not support uploading
+multiple files. Graph JSON batching is not a Cowork upload connector or
+one approval. Never invent a batch call. If Cowork actually shows **Approve
+All**, the person may use it only after checking that every pending action
+belongs to this intended operation and is safe to run independently.
+Do not queue unrelated actions, dependent writes or the manifest together.
+Never suppress prompts, approve for the person or count grouping as CP8.
+
 You, the orchestrator, decide the commit mode once per cycle, before you
 start the cycle (`SKILL.md`, step 2), and tell the person which one applies.
 
@@ -207,9 +216,16 @@ write the record:
    PC summary and explicitly confirmed, they separately run
    `cycle commit --record "<record>" --work "<work>" --confirmed-by "<real name>"`.
    Changes invalidate the summary. Never supply CP8 in the draft or a command batch.
-6. The cycle is committed only when `cycle commit` succeeded on the PC. Until
-   then, say "drafted, pending: not committed" in every summary.
-   Exit 5: retry only the identical commit with the same confirmer and
+6. Until `cycle commit` succeeds, say "drafted, pending: not committed".
+   `localVerified: true` means each file was checked, the manifest went last
+   and the final local inventory matched. Report **Committed locally; cloud
+   sync unverified**. Wait for sync, check conflicts and independently
+   confirm the destination and shared revision before another writer starts.
+   Neither handoff verification nor local read-back verifies cloud contents.
+   Exit 5: stop and reconcile. Never overwrite an unexpected edit, missing
+   verified item or unknown result. If the manifest advanced but verification
+   failed, do not republish. For an unchanged partial snapshot retry only
+   the identical commit with the same confirmer and
    work path. Don't regenerate the delta, change files, discard, take over,
    or start another cycle. If recovery is impossible, the owner restores
    the entire pre-cycle record from backup/version history before clearing
