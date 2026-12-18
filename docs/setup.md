@@ -479,6 +479,40 @@ dispatch to appear. These figures are not production savings: neither
 runner setup nor queue latency, billing, agent execution or service outages
 are simulated. Faster allocation cannot be inferred from fewer jobs.
 
+### Project validation tiers
+
+Install `ci.yml` and `ci-ready.yml` together. Keep their shared job steps,
+action pins and timeouts in sync. Only `Project checks` can narrow;
+`Harness checks`, `Dependency review` and the separate `SDD gates` retain
+their required roles. Do not add a path filter or skip a required context.
+
+| Event | Validation target and work |
+| --- | --- |
+| Draft opened, reopened or synchronized | `ci.yml` tests the candidate merge. Only attempt 1 of a confirmed draft with one regular-file edit to `tooling/repo/actions_latency.py` can run latency alone. |
+| Opened or reopened ready, or pushed while ready | `ci.yml` runs both latency and duration on the current candidate merge. |
+| Ready for review, even at the same head | `ci-ready.yml` checks ownership first. Ordinary PRs, including forks, run both suites on the candidate. For eligible cloud features the sweep reserves one `ci.yml` dispatch on the PR head instead. |
+| Dispatch or rerun | Full project suite. Dispatch requires a unique open PR at the branch head. A partial retry is diagnostic; select **Re-run all jobs** for a complete attempt. |
+| Push to `main` or merge group | Full project suite on the actual push or group commit. The dependency job does not repeat a PR scan. Each queue build also needs current ready proof for its named entry. |
+
+An untracked cloud PR with no reservation and a confirmed `ci.yml`
+change that prevents dispatch uses native readiness CI. Unreadable or
+disputed tracking is not proof of absence. For a missing receipt, follow
+[manual recovery](#cloud-draft-readiness); never send a second request.
+
+**Adoption and rollback.** Consumer repositories own their job definitions,
+fixed suites and path policy. Start with full validation. Enable a mapping
+only after comparing an isolated draft and its ready run on the same tree
+in a disposable repository. Check suite completion and sum allocated job
+seconds, including routing and overlapping jobs, not queue wait. Report
+cancellations separately and leave unknown timings incomplete.
+
+Shared changes, renames, policy edits and uncertain scope fall back to full
+work. An unverifiable checkout cannot pass. To return to full-only, set
+`MAPPING = {}` in the reviewed `tooling/ci/validation.py` on the base branch,
+update the selector expectations to require both suites, and verify a new
+isolated draft. Keep both workflows, completion markers, required checks
+and queue rules. This is separate from disabling automatic promotion.
+
 ### Cloud draft readiness
 
 With `AGENTIC_WORKFLOWS=on`, the default-branch **SDD triage sweep** handles
@@ -819,13 +853,16 @@ on a failure, rerun the named module with `python3 -m unittest`.
 `Project checks` verifies the checkout and runs the base revision's
 controller against the candidate, without persisted checkout credentials.
 On first installation, when the base lacks the controller, the workflow
-checks the initial runner's SHA-256 instead. If changing the runner during
-that installation, review the change and update the bootstrap checksum
-with `sha256sum tooling/ci/validation.py` in the same push.
+checks the initial runner's SHA-256 instead. During that installation,
+review any changes to `validation_evidence.py` or `readiness_github.py`
+and update their SHA-256 pins in `validation.py` first. Then use
+`sha256sum tooling/ci/validation.py` to update the runner pin in `ci.yml`
+and both pins in `ci-ready.yml` in the same push.
 
 Keep the `Project checks` job and `Build and test` step names. Customize
 the fixed suites in the shared runner, not in PR text. Keep the full entry
 independent of path selection and match completion steps to the work done.
+See [Project validation tiers](#project-validation-tiers) for rollout and rollback.
 For each command your `Project checks` job runs
 (`.github/workflows/ci.yml`), add its name to `tools.bash` in
 `.github/workflows/sdd-review-triage.md`, for example `"npm:*"`,
@@ -1898,7 +1935,7 @@ with the steps below.
    `gh extension install github/gh-aw --pin <tag>`), run
    `gh aw compile --validate`, and commit the regenerated `*.lock.yml` files
    and `.github/aw/actions-lock.json`.
-3. In `.github/workflows/ci.yml`, update `GH_AW_VERSION` and the
+3. In `.github/workflows/ci.yml` and `.github/workflows/ci-ready.yml`, update `GH_AW_VERSION` and the
    `github/gh-aw/actions/setup-cli` pin to the same release
    (`gh api repos/github/gh-aw/commits/<tag> --jq .sha`). `Harness checks`
    recompiles with that version and fails if a lock file differs.
