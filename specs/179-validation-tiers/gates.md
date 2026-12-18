@@ -1,13 +1,13 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 7
+analyze: passed
+analyze_passes: 8
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -172,3 +172,6 @@ on the human's behalf.
 - 2026-12-18 — Clarify passed after 2 published rounds; fresh scan of df32f5dedc1e6499793d4366100600892812b27e verified Q18 A and prior obligations across both suites. No remaining questions or deferrals; requirements checklist 16/16 unchanged.
 - 2026-12-18 — Plan updated for P179d Q18 A. Mapped all 439 latency and 413 duration non-exempt direct sites to observable behavior classes. Harness retains exact in-memory checks; gaps block and surface by expectation and point. Constitution checked; no new exceptions or permissions.
 - 2026-12-18 — Tasks updated: T021 checks every counterpart and blocks on unmapped obligations; T024 reports missing points without raw capture data. T001-T020 unchanged.
+- 2026-12-18 — Started independent analysis pass 8 of 4fe4052ac3d42b147c83bec69cb5ebcf182eeca5. [Answered P179d](https://github.com/PerfectThymeTech/agentic-engineering/blob/53c75262e938bb55cf4fddb0d20e2731098bf544/specs/179-validation-tiers/questions.md) directs O1 remediation only; approval remains pending.
+- 2026-12-18 — Analyze passed after 8 passes; waiting for approval. Scan: {"revision":"4fe4052ac3d42b147c83bec69cb5ebcf182eeca5","pass":8,"finding_ids":[]}. O1 resolved per P179d A: complete behavioral counterpart map plus blocking unavailable cases, not exact heap claims. Original local replay with in-memory observation counters passed 221 tests (298 subtest exits), reaching all 857 direct sites: 439 latency + 413 duration mapped, five exact Harness-only. No unmapped design sites, no accepted risks; this is not isolated runtime verification. All 13 FR/SC covered, 16/16 checklist items.
+- 2026-12-18 — Q19: request separate approval for local T021-T025 at the head publishing this prompt. Compare design 4fe4052ac3d42b147c83bec69cb5ebcf182eeca5; no implementation, activation, installation, permission change or merge authorized by Q18.
