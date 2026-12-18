@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: in-progress
-converge_passes: 2
+converge: converged
+converge_passes: 3
 converge_gap_passes: 2
 review_rounds: 0
 updated: 2026-12-18
@@ -108,3 +108,5 @@ on the human's behalf.
 - 2026-12-18 — T018: isolated first-install queue proof raised ModuleNotFoundError before moving lifecycle checks into the pinned evidence reader. All 56 controller and evidence tests passed, including fresh and stale proof. Action pins and pinned actionlint passed.
 - 2026-12-18 — T019: reproduced stale dispatch 10 masking candidate 11 and a same-second reopen during proof. All 238 targeted tests passed with pinned Harness fixtures; status and queue now select the fresh candidate, reject partial work and preserve receipt-only starts. Pinned actionlint and action pins passed.
 - 2026-12-18 — implementation complete
+- 2026-12-18 — Convergence pass 3: no remaining gaps across FR-001–009, SC-001–004, 10 scenarios and T001–T019. Local Harness discovery on d6687de passed 1166 tests without skips using the pinned dependency-review distribution and PSScriptAnalyzer 1.24.0. Focused/full CLI: 111/221 tests. Pins, actionlint and ShellCheck passed. PowerShell analysis: one warning, no errors. Pinned gh-aw validated all five locks with two warnings and no drift. Remote readiness and queue checks remain independent.
+- 2026-12-18 — converged after 3 pass(es); tests green
