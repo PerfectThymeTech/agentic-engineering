@@ -4,7 +4,7 @@ import json
 import shutil
 from unittest.mock import patch
 
-from support import ProjectCase, deliver_review, review_and_pack, wb
+from support import ProjectCase, deliver_review, forward, review_and_pack, wb
 
 
 FOLDER = "https://example.sharepoint.com/sites/design/Shared%20Documents/Example/Architecture"
@@ -484,6 +484,7 @@ class ProvisionalBrief(ProjectCase):
                                 "--attest", "R5=pass", "--attest", "R6=pass", "--write")
         self.assertEqual(code, 0, result)
         self.reload()
+        self.shared = wb.Project(self.copy_tree("idle-team-folder"))
         self.work = work = self.start_cycle("First Operator")
         self.args = ["--record", str(self.root), "--work", str(work.root)]
         source = wb.add_item_with_rules(work, "SRC", {"type": "user", "title": "Initial brief", "status": "proposed"})
@@ -503,6 +504,91 @@ class ProvisionalBrief(ProjectCase):
         self.assertEqual(code, 0, result)
         self.assertEqual(result["status"], "pending")
         self.work = wb.Project(self.work.root)
+
+    def test_integrated_research_rounds_transfer_and_reopen(self):
+        work, lead = self.work, "First Operator"
+        code, location = self.cli("destination", "--root", str(self.shared.root), "--sharepoint-url", FOLDER)
+        self.assertEqual((code, location["currentCycle"], location["access"]), (0, "C000", "read-only"))
+        code, query = self.cli("research", "--root", str(work.root), "--product", "Microsoft Graph",
+                               "--capability", "JSON batching limits")
+        self.assertEqual((code, query["query"], query["searched"]), (0, "Microsoft Graph JSON batching limits", False))
+        url = "https://learn.microsoft.com/en-us/graph/json-batching"
+        source = wb.add_item_with_rules(work, "SRC", {"type": "web-public", "title": "Graph JSON batching",
+                                                     "location": url, "status": "proposed"})["id"]
+        wb.record_approval(work, "CP1", lead, "include", [source])
+        work.item(source).update(status="included", includedBy={"by": lead, "at": wb.iso(wb.now_utc()), "cycle": "C001"})
+        work.save_register(wb.PREFIX_REGISTER["SRC"])
+        evidence = wb.add_item_with_rules(work, "EVD", {
+            "sourceId": source, "sourceType": "web-public", "sourceDate": "2025-02-26",
+            "statement": "One batch supports up to 20 requests.", "statementType": "fact",
+            "topics": ["TOP-integration"], "confidence": "medium", "freshness": "current",
+            "research": {"publisher": "Microsoft", "consulted": wb.today(), "scope": "Microsoft Graph v1.0 JSON",
+                         "conclusion": "supported", "limitations": "Tenant access remains unverified."}})["id"]
+        envelope = {"skill": "arch-research", "version": wb.VERSION, "cycle": "C001", "status": "ok",
+                    "summary": f"Check the batch limit in {evidence}; tenant access remains unverified.",
+                    "writes": [{"path": wb.PREFIX_REGISTER["EVD"], "op": "update"}],
+                    "stateChanges": [{"entity": evidence, "op": "create"}], "routes": [], "userPrompts": [],
+                    "errors": [], "warnings": []}
+        wb.record_envelope(work, envelope, wb.check_envelope(work, envelope))
+        questions = []
+        for topic in ("orders", "updates", "alerts", "exports", "search", "imports", "reports"):
+            questions.append(wb.add_item_with_rules(work, "Q", {
+                "topic": "TOP-integration", "depthLevel": "L0", "audience": "technical-lead",
+                "title": f"Which integration pattern fits {topic}?", "whyItMatters": "Select the delivery model.",
+                "forward": forward("Queue", "Events", "Direct call")})["id"])
+        customer = wb.add_item_with_rules(work, "Q", {
+            "topic": "TOP-data", "depthLevel": "L0", "audience": "customer",
+            "title": "Where can data be stored?", "whyItMatters": "Determine allowed regions.",
+            "verifyWith": {"stakeholderRole": "Data protection officer", "targetMeeting": "TBD"},
+            "forward": forward("National", "Regional", "Global")})["id"]
+        wb.technical_round(work, "start", lead, None)
+        for qid in questions[:5]:
+            wb.mark_asked(work, qid)
+            wb.apply_answer(work, qid, 2, None, lead)
+        resume = wb.start_cycle(self.project, work, lead, None, False, True, False)
+        self.assertEqual(resume["phase"], "round-decision")
+        summary = wb.round_summary(work, location["access"])
+        self.assertEqual((summary["destination"], summary["decision"]["options"]), (FOLDER, ["Stop", "Continue"]))
+        wb.technical_round(work, "continue", lead, None)
+        wb.mark_asked(work, questions[5])
+        wb.apply_answer(work, questions[5], None, None, lead)
+        wb.stop_clarification(work, "person-stopped", lead)
+        self.prepare()
+        deliver_review(self.work, prepare=False)
+        wb.render_handoff(self.work)
+        output = self.tmp / "one-transfer"
+        sent = wb.prepare_handoff(self.shared, self.work, output, lead)
+        pc = wb.Project(self.tmp / "pc")
+        preview = wb.import_draft(self.shared, output, pc, lead, preview=True)
+        imported = wb.import_draft(self.shared, output, pc, lead)
+        for key in ("cycle", "buildId", "baseDigest", "draftDigest"):
+            self.assertEqual((preview[key], imported[key]), (sent[key], sent[key]))
+        confirmed = wb.summarize_cycle(self.shared, pc)
+        self.assertEqual(confirmed["questions"]["asked"], 6)
+        self.assertEqual(confirmed["clarification"]["stopReason"], "person-stopped")
+        saved = wb.commit_cycle(self.shared, pc, lead)
+        self.assertEqual((saved["localVerified"], saved["cloudVerified"], saved["order"][-1]), (True, False, wb.MANIFEST))
+        mapping = self.tmp / "second-mapping"
+        shutil.copytree(self.shared.root, mapping)
+        code, status = self.cli("destination", "--root", str(mapping), "--record-id", location["recordId"],
+                                "--sharepoint-url", FOLDER, "--access", "write")
+        self.assertEqual((code, status["currentCycle"], status["access"]), (0, "C001", "local-write-candidate"))
+        resumed = wb.Project(self.tmp / "second-work")
+        wb.start_cycle(wb.Project(mapping), resumed, "Second Operator", None, False, False, False)
+        self.assertEqual(resumed.open_cycle(), "C002")
+        brief = resumed.path(wb.BRIEF).read_text("utf-8")
+        for text in (self.statement, url, "Tenant access remains unverified.", "Provisional discovery"):
+            self.assertIn(text, brief)
+        previous = resumed.cycle_record("C001")
+        self.assertEqual(sum(a["checkpoint"] == "CP8" for a in previous["approvals"]), 1)
+        self.assertEqual(previous["technicalRounds"]["boundaries"][0]["after"], 5)
+        self.assertEqual(resumed.item(questions[0])["answer"]["text"], "Queue")
+        self.assertEqual(resumed.item(questions[5])["status"], "unknown-verify")
+        self.assertEqual(resumed.item(questions[6])["status"], "open")
+        sheet = resumed.path(previous["nextMeetingPack"] + "/question-sheet.md").read_text("utf-8")
+        self.assertIn(customer, sheet)
+        self.assertNotIn(questions[6], sheet)
+        self.assertFalse(resumed.items("SPK") or resumed.items("DIA") or resumed.items("DP"))
 
     def test_sparse_commit_and_second_operator_resume_without_fake_design(self):
         self.assertFalse(wb.check_diagrams(self.work)["ok"])

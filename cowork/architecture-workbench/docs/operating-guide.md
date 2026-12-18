@@ -1,8 +1,49 @@
-# Operating guide
+# Cowork Architecture Design Workbench 2.0.0: operating guide
 
-How a person runs the Architecture Design Workbench on a real project. For
-the approach and local setup, see the repository guide
-[`docs/architecture-workbench.md`](../../../docs/architecture-workbench.md).
+## Start here
+
+**Choose one layout for an authorized evaluation.** The easiest option is
+`arch-workbench-single-2.0.0.zip`. It has one `SKILL.md` at the root and
+all 13 roles inside. Where Cowork supports separate skills, extract the
+**role packages** collection once and use the 13 individual `arch-*.zip`
+files instead. The outer collection is not a skill. Do not load both layouts
+or replace an active cycle's build. Package selection does not grant file
+access, enable web search or connect an account.
+
+For a separately authorized installation, use Cowork's **Plugins > Add >
+Upload** if available in your environment. Select the single ZIP or the
+individual role ZIPs, not a transport archive. Start a new conversation.
+This guide uses `tools/workbench.py` for the repository helper. For PC
+commands from an extracted skill, use `python scripts/workbench.py` instead.
+Keep its schema bundle and companion files together. Run `build-info` to
+check the candidate version, 13 roles and content ID against the reviewed
+export. Never run an unknown helper from a project folder.
+
+**Example prompt for an existing project** (attach its exact folder first):
+
+> Continue architecture discovery from this shared Architecture folder.
+> Use the existing answers. I'm the technical lead. Check published product
+> limits before recommending a spike. Ask me up to five technical questions
+> at a time, one card at a time, and wait for Stop or Continue. Keep customer
+> requirements on the meeting sheet. Prepare the reviewed brief for my
+> separate save confirmation.
+
+**Example for a first meeting:** “We want to shorten the time spent routing
+requests.” Start with a new empty shared folder, provide the necessary
+ownership and sensitivity details, and save a provisional brief. In the
+synthetic walkthrough, the lead checked the [Microsoft Graph batch
+limit](https://learn.microsoft.com/en-us/graph/json-batching). The published
+20-request limit did **not** establish tenant access. After five answers the
+lead resumed at the round decision, chose Continue, skipped one technical
+question and stopped. The lead kept the unresolved integration pattern;
+the customer received the data-residency question. One reviewed folder
+went through preflight and import, followed by a separate named local
+commit. A second operator reopened the same record and continued at C002
+without a transcript, target design or dummy diagram.
+
+That walkthrough used local test folders, simulated human responses and
+review receipts. It did not exercise live search, UI controls, remote
+reviewer independence, permissions, installation or sync.
 
 ## Roles
 
@@ -76,6 +117,25 @@ pages. Follow the usual independent review, refresh `render handoff --root
 commit. A colleague opens the original shared folder after sync, reads the
 provisional brief and checks pending items before continuing. Saving the
 brief does not accept a design or prove remote sync.
+
+## Check product fit before an experiment
+
+For a technical gap, ask `arch-research` to check current Microsoft Learn
+or the responsible publisher's documentation. Use a public product name
+and capability, never a pasted request, private link or customer name.
+`research --root WORK --product "Microsoft Graph" --capability "JSON batching limits"`
+checks the proposed terms offline. It does **not** search or certify the
+text as safe. The host must support approved public search in isolation.
+Source inclusion still requires CP1. If unavailable, use an already
+authorized reference or keep a named gap rather than inventing a citation.
+
+Expect the claim, source title and URL, publisher, consultation date,
+scope, trade-off and remaining uncertainty. Tell the lead which Microsoft
+product best fits the known constraints and what would change that advice.
+For example, compare queued commands in Azure Service Bus with notifications
+in Azure Event Grid **after** checking current service support. Ask the
+customer about delivery guarantees, not which service to buy. Only a
+material unanswered behavior warrants proposing an approved experiment.
 
 ## Agent-mediated saves
 
@@ -199,7 +259,9 @@ Stop if any result differs. Show the exact summary. **Only after a separate
 named confirmation**, run `cycle commit --record RECORD --work WORK
 --confirmed-by "Confirmer Name"`. This is one commit, not a prompt per file.
 Cowork's optional **Approve All** only covers intended, independent pending
-actions; never treat it as CP8. See [batching limits](platform-verification.md#grouping-writes-and-approvals-checked-2026-12-18).
+actions; never treat it as CP8. [SharePoint REST](https://learn.microsoft.com/en-us/sharepoint/dev/sp-add-ins/make-batch-requests-with-the-rest-apis)
+rules out multi-file uploads in one batch. [Graph batching](https://learn.microsoft.com/en-us/graph/json-batching)
+does not guarantee [Cowork approval grouping](https://learn.microsoft.com/en-us/copilot/cowork/use-cowork#approve-actions).
 
 The helper checks each item's original state, reads back written bytes,
 rechecks the local inventory before advancing the manifest and verifies the
@@ -325,9 +387,9 @@ there are no remaining gaps. Saving still needs separate confirmation.
 | Meeting pack | Agenda, question sheet, slide outline | Reorder if needed |
 | Commit (CP8) | Changed artifacts, new IDs, findings resolved by re-review, maturity before → after | Confirm in Cowork (direct mode), or run `cycle import`, `cycle summary`, and `cycle commit` on your PC (draft mode) |
 
-"I don't know yet" is always fine. It never becomes an assumption: it goes
-to the verification backlog for the right stakeholder, and the next meeting
-pack asks it. If someone takes it on, defer it to them with a date.
+"I don't know yet" never becomes an assumption. The verification backlog
+keeps the owner. Only customer questions go on the meeting sheet. If
+someone takes a question on, defer it to them with a date.
 Checkpoint questions (which sources to include, a blocking finding's
 disposition, a demo) are for you, not the customer: they never appear on the
 question sheet, and an unanswered one waits in `current-status.md`.
@@ -343,8 +405,10 @@ gate requires `question reopen` before a new answer. Silence leaves the
 original card pending. Explain returns the same native `card`; resume
 returns `nativeCard`. Repeats and gates never spend information slots.
 
-Which commit mode applies depends on your tenant: see
-[`docs/architecture-workbench.md`](../../../docs/architecture-workbench.md#which-manual-step-applies).
+Use a direct local commit only with a verified writable mapping and helper
+access. Otherwise use the [reviewed transfer](#one-reviewed-transfer-one-local-commit)
+or stage an unverified draft for fresh review. Output-only and explicitly
+mediated requests retain their own stricter rules.
 
 ## After the meeting
 

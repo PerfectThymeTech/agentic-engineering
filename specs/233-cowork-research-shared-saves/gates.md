@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -68,3 +68,7 @@ on the human's behalf.
 - 2026-12-18 — T006: reproduced three missing-command failures. All 19 focused cases and three existing draft and staging cases pass. Verified one synthetic private folder via real preflight/import, checksum mismatch refusal and no CP8 transfer. Schema self-check and skill lint passed.
 - 2026-12-18 — T007: reproduced five local validation failures before implementation. All 282 Workbench tests passed including changed targets, incorrect read-back, reversion after partial save, marker-last, interrupted confirmation and mediated rehearsals. Both layouts, schema self-check and skill lint passed. Local results explicitly distinguish cloudVerified false; real sync and Cowork approvals were not exercised.
 - 2026-12-18 — paused after T007: Phase 6 done; resume T008 integrated validation and distribution. No human input pending.
+- 2026-12-18 — resumed: T008 combined validation and delivery
+- 2026-12-18 — implement session: T008 (Phase 7: Cross-cutting verification and distribution)
+- 2026-12-18 — T008: 27 focused checks and all 283 Workbench tests passed, including C000-C002 with a second operator and the one-folder transfer. Schema self-check and skill lint passed. Both extracted layouts repeated the integrated journey. All 14 installable packages match source, schema bundle and build ID 784c5ee4cb8661c87dcdfc525e34194375d80561e0ddfa5201b33bc79f691ae3. Single ZIP, 13-ZIP collection and guide delivered in-session. Synthetic only; live search, picker, reviewer independence and sync remain unverified.
+- 2026-12-18 — implementation complete

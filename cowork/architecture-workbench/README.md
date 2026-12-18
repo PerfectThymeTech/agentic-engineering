@@ -15,6 +15,15 @@ next customer meeting. SharePoint is the system of record. A commit requires
 a separate named confirmation, manifest last. Explicit output-only work
 never modifies the record or requests that confirmation.
 
+**Try the full workflow.** Attach a colleague's existing Architecture
+folder or select an empty group-owned destination. Start with “We want to
+shorten the time spent routing requests.” Check cited product limits,
+answer one card at a time as technical lead, and stop or continue after
+five questions. Unknown customer requirements stay on the meeting sheet.
+An independently reviewed provisional brief needs no invented design.
+Transfer one reviewed folder if necessary, then confirm the exact summary.
+Local verification is not proof of cloud sync. See the [operating guide](docs/operating-guide.md#start-here).
+
 **Agent-mediated saves are opt-in and not enabled for publication.**
 `python tools/workbench.py mediated check` reports missing guarantees without
 touching a record. A separate sample comparison can check bytes, not prove
@@ -77,7 +86,7 @@ root with `python3` (or `python`).
 
 | Tool | Use |
 | --- | --- |
-| `tools/workbench.py` | The deterministic rules: `init`, `readiness`, `validate`, `lint`, `next-id`, `add`, `assess`, `depth`, `question` (`add`, `next`, `budget`, `stop`, `card` with `--format native`, `answer`, `defer`), `option`, `adr`, `route`, `review`, `finding` (`dispose`, `settle`), `envelope`, `gate`, `approve`, `lock`, `cycle` (`start`, `status`, `summary`, `delta`, `commit`, `discard`, `import`), `diagrams sync`, `render`. Run `--help` on any command |
+| `tools/workbench.py` | The deterministic rules: `destination`, `init`, `readiness`, `validate`, `lint`, `next-id`, `add`, `assess`, `research`, `depth`, `question` (`add`, `start`, `next`, `budget`, `summary`, `continue`, `stop`, `card` with `--format native`, `answer`, `defer`), `option`, `adr`, `route`, `review`, `finding` (`dispose`, `settle`), `envelope`, `gate`, `approve`, `lock`, `cycle` (`start`, `status`, `provisional`, `handoff`, `preflight`, `stage`, `import`, `summary`, `delta`, `commit`, `discard`), `diagrams sync`, `render`. Run `--help` on any command |
 | `tools/validate-schemas.py` | `--root <Architecture>` validates a project; `--self-check` checks the schemas |
 | `tools/lint-artifacts.py` | `--root <Architecture>` lints a project; `--skills` checks the skills against the Agent Skills format and Cowork limits |
 | `tools/render-diagrams.sh` | Renders Mermaid and draw.io sources to SVG and PNG (`MMDC`, `DRAWIO` override the renderers) |

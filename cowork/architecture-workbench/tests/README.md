@@ -11,6 +11,29 @@ Three layers, from fully deterministic to human-judged:
 Run every command from the repository root. Everything uses the Python 3
 standard library only.
 
+## Combined Cowork journey
+
+```text
+python -m unittest discover -s cowork/architecture-workbench/tests -p test_research_saves.py -v
+```
+
+`ProvisionalBrief.test_integrated_research_rounds_transfer_and_reopen`
+starts with one sentence in an isolated synthetic project. It checks
+public query terms locally, registers a cited Microsoft Graph capability
+after source inclusion, resumes after five lead answers, continues and
+skips one card, and stops with separate technical and customer gaps.
+It prepares the provisional pack without adding fixture diagrams, simulates
+the independent review delivery, preflights and imports one reviewed
+transfer, confirms a real local commit and opens the record at a second
+mapping as another participant. The test checks the previous answers,
+provenance, backlog and customer sheet in C002.
+
+The surrounding cases reject changed payloads, incorrect bytes, stale or
+unapproved writes and replay after conflicting edits. They do not test
+actual cloud sync, tenant privileges, live web access or native rendering.
+For the observed interaction use Script C in
+[`execution-first.test.md`](contract-tests/execution-first.test.md).
+
 For a **pending** handoff, use the idle golden test base and exact output:
 
 ```text

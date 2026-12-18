@@ -55,7 +55,7 @@ including rejection of an intervening change.
 
 ## Phase 7: Cross-cutting verification and distribution
 
-- [ ] T008 Exercise the complete combined journey in `tests/test_research_saves.py` and update `tests/README.md`, `README.md`, `CHANGELOG.md`, `docs/operating-guide.md` and repository-root `docs/architecture-workbench.md` with the tested example and limits (FR-001 through FR-012). Run all [quickstart](quickstart.md) commands and extracted helper checks: synthetic second participant recovers the provisional context, all tests, schemas and lint pass, and 13 individual installable archives plus the fallback have matching build identity. Deliver session artifacts only; no installation or live operations.
+- [X] T008 Exercise the complete combined journey in `tests/test_research_saves.py` and update `tests/README.md`, `README.md`, `CHANGELOG.md`, `docs/operating-guide.md` and repository-root `docs/architecture-workbench.md` with the tested example and limits (FR-001 through FR-012). Run all [quickstart](quickstart.md) commands and extracted helper checks: synthetic second participant recovers the provisional context, all tests, schemas and lint pass, and 13 individual installable archives plus the fallback have matching build identity. Deliver session artifacts only; no installation or live operations.
 
 ## Dependencies and delivery
 
