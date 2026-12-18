@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -67,3 +67,4 @@ on the human's behalf.
 - 2026-12-18 — resumed: T005 documentation and final validation
 - 2026-12-18 — implement session: T005 (Phase 4: Documentation and final validation)
 - 2026-12-18 — T005: 201 readiness/sweep and 46 continuation tests passed. All 1,267 harness tests passed after supplying the pinned dependency-review action and PSScriptAnalyzer 1.24.0 fixtures. Action pins and pinned actionlint passed. Automatic and manual changed-source replays matched the guide: one verified script line, notice 90, no promotion. Eligible replay advanced once; only the evidenced review showed started. Confirmed PR-number-only default-branch recovery. No live rollout.
+- 2026-12-18 — implementation complete
