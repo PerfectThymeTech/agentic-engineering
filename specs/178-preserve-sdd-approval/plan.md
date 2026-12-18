@@ -2,7 +2,7 @@
 
 **Branch**: `copilot/feature-preserve-sdd-approval` | **Date**: 2026-12-17 | **Spec**: [spec.md](spec.md)
 
-**Input**: #178 and [the five decisions](spec.md#clarifications) on PR #224.
+**Input**: #178 and [the clarification and review decisions](spec.md#clarifications) on PR #224.
 
 ## Summary
 
@@ -10,6 +10,45 @@ Compare the actual candidate against the human-approved design. Authenticate
 the request and answer first. Report all affected artifacts and return the
 earliest required reset. Agents apply the result; CI verifies independently.
 Retention never records a new approval or turns a failing check green.
+
+### Review revision, 2026-12-18
+
+This revision requires a fresh question and human answer. The original
+approval below is historical. Keep completed work and counters; resume
+implementation and convergence only after renewed approval. Do not
+grandfather this PR when the revised evidence checks take effect.
+
+For this revision, push D and R separately. Before starting T012, use
+authenticated session reads to verify the new request, reply and subsequent
+recording against the revised contract as well as the existing guard. The
+old guard alone cannot prove server timing. If proof is delayed, wait for
+fresh evidence; if it cannot be established, stop for human review. Do not
+implement the new collector to bootstrap its own authorization.
+
+1. **Preserve the decision inputs.** In `.github/workflows/sdd-gates.yml`
+   capture the candidate commit, ledger and approval evidence before any
+   candidate-controlled helper, including review counting. Use trusted
+   workflow logic and a verifier from an independently trusted revision,
+   never the candidate-selected harness as its own authority. Keep the
+   original evaluation immutable; check ledger integrity after each helper
+   and before returning a result. Preserve separate thread and readiness
+   checks. See [ledger integrity](contracts/approval.md#ledger-integrity).
+2. **Collect and verify.** Extend the workflow reader and agent reads
+   together. `tooling/ci/approval.py` binds authenticated publication
+   and recording to the originating PR and commits. Verify role evidence
+   per relevant human, leave unavailable roles unknown, and ignore edited
+   settlements. `tooling/ci/sdd_gates.py` consumes the same evidence
+   without credentials. Use the [decision window](contracts/approval.md#publication-and-recording)
+   for both new and existing approvals, including before and after recording.
+3. **Compare and explain.** Validate task identity independently on both
+   sides before any shortcut. Apply the prose grammar to both versions;
+   ambiguity never qualifies. In `tooling/ci/status_block.py` link to the
+   exact verified question rather than guessing a reply. Keep the existing
+   notifier, gate status, non-approval prompts and author text intact.
+4. **Prove each change.** Use the shared fixtures and the updated
+   [quickstart](quickstart.md#review-rechecks). Check the actual hosted
+   reader and evaluator on the new head, separating independent failures.
+   No new permissions, live activation, merge or automatic thread closure.
 
 ### First approval on PR #224
 
@@ -104,3 +143,8 @@ defines inputs, allowed changes, outputs and common fixtures. Use
   Require the fixed source-bound form.
 - Separate prompt and CI algorithms drift. A second store, migration or
   cached check adds state without proving the person's intent.
+- Git dates, unchecked timeline timestamps and delayed check starts do
+  not prove either publication boundary. A later edit cannot prove the
+  earlier contents of a comment. A missing role proves neither denial nor
+  authority. Checking only the post-execution ledger loses the original
+  claim. See [review evidence](research.md#review-evidence-2026-12-18).

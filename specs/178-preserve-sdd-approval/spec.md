@@ -24,6 +24,17 @@ every change to what was approved.
 - Q: How should the report read? → A: Lead with decision, approved revision and next action; show locations, changes and rules below. Separate validation.
 - Q: Which typography qualifies? → A: Only within-word apostrophes and matching double-quote pairs around unchanged text in unambiguous ordinary prose. Exclude commands, code, identifiers, measurements and other protected or ambiguous content.
 
+### Session 2026-12-18
+
+[Review decisions](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7837625030)
+and [additional decisions](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7838024971)
+from the maintainer refine the same feature, not its implementation approval.
+
+- Q: Which decisions count? → A: Prove both request publication and approval recording from authenticated GitHub evidence. Ignore edited commands as settlements. Missing proof of timing or relevant authority requires review, not a collector failure.
+- Q: What must stay intact? → A: Check the original ledger before candidate execution and require review if it changes. Validate all recognized task IDs on both sides, including nested lines.
+- Q: How should reviewers respond? → A: Link to the exact approval question and its instructions rather than suggesting a short reply that may not apply.
+- Q: Can command-like sentences qualify as prose? → A: No. Require review for ambiguous imperatives, even when only typography changes.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Retain the original decision (Priority: P1)
@@ -38,7 +49,7 @@ and inspect the decision before and after a second reflow.
 
 **Acceptance Scenarios**:
 
-1. **Given** “Keep records for 30 days.” in ordinary prose, **when** a reviewer
+1. **Given** “We keep records for 30 days.” in ordinary prose, **when** a reviewer
    replaces the space after “records” with a soft line break, **then** the
    comparison names the original revision and the prose wrapping rule, retains
    approval and requests no new decision.
@@ -79,6 +90,11 @@ removed negation. Check each result against the original decision.
 5. **Given** two plausible requests or an unverifiable author, **when** the
    ledger claims approval, **then** neither the ledger nor a matching name
    suffices. Require review before relying on the decision.
+6. **Given** a writer's objection before recording, **when** the author
+   backdates the recording, **then** the objection still blocks. Only a
+   proven answer to a distinct later question is unrelated.
+7. **Given** an approved ledger, **when** candidate code changes it to
+   pending, **then** require review, even if all other checks succeed.
 
 ---
 
@@ -113,6 +129,8 @@ approved outcome and adding an unrelated outcome under the same reference.
   mark in `12"` or changing quotes in a command never qualifies.
 - A missing artifact, conflicting approval records, duplicate task IDs or an
   uncertain prose boundary must never produce a retained decision.
+- Changing `Copy user's file.` to `Copy user’s file.` requires review;
+  capitalization and a period do not establish ordinary prose.
 - A harmless spec edit cannot mask a changed plan constraint. Multiple
   material changes require all affected gates to reopen.
 
@@ -125,7 +143,10 @@ approved outcome and adding an unrelated outcome under the same reference.
   Never substitute the latest text, a previous comparison or a merge-group
   snapshot. Only a new human approval may establish a new baseline.
   Match the explicit human reply to exactly one approval request naming
-  that revision. Require review if attribution or linkage is uncertain.
+  that revision. Verify both publication and recording independently of
+  author-controlled dates. Edited commands cannot settle competing requests.
+  Explicit withdrawals remain effective after recording. Require review
+  if attribution, timing or linkage is uncertain.
   Include the specification, plan, tasks, data model and every feature
   contract, including additions, removals and renames.
 - **FR-002**: Retain that approval automatically only if every difference is
@@ -139,12 +160,14 @@ approved outcome and adding an unrelated outcome under the same reference.
   measurements, semantic examples or meaningful whitespace. Treat changes to intent,
   negations, limits, requirements, constraints, contracts, risks and acceptance
   criteria as material, including within otherwise editorial changes.
+  Require review for ambiguous imperatives rather than normalizing them.
 - **FR-004**: Allow task completion ticks and only proven in-scope convergence
   additions. An added task, phase heading or cited requirement alone is not
   proof. Protect task identity, meaning, order and attached instructions.
   Require a fixed instruction to complete, correct or test one exact
   approved obligation with its source and no additional scope. Send other
-  wording for review.
+  wording for review. Require unique task IDs across every recognized
+  task line on each side, even on unchanged or tick-only lists.
 - **FR-005**: For material changes reopen clarification and later gates for
   a changed specification or expanded scope, task generation and later gates
   for changes to the plan or its design outputs (contracts and data model),
@@ -154,14 +177,18 @@ approved outcome and adding an unrelated outcome under the same reference.
 - **FR-006**: Require human review if provenance is missing, a comparison is
   ambiguous or a difference is not covered. Never create, restore or extend
   an approval by inference. Independent checks must block even if the agent
-  failed to reset the ledger.
+  failed to reset the ledger. Missing permission evidence must reach
+  evaluation as unknown, not stop collection or imply a role.
 - **FR-007**: Lead with the decision, approved revision (or why unavailable)
   and next human action, including when none is needed. Below, show each
   affected artifact and location, relevant change and exact rule or reason.
-  Show current validation separately from approval.
+  Show current validation separately from approval. For an open approval,
+  direct reviewers to the exact question and its applicable instructions.
 - **FR-008**: Generated commands, agent reset decisions, pull request checks
   and merge-group checks must apply the same deterministic rules to the same
   positive and negative cases, evaluating the actual candidate in each context.
+  Evaluate approval against the original ledger before any candidate code
+  runs. Require review if the ledger changes afterward.
 - **FR-009**: Retention must not waive constitutional duties, current checks,
   independent reviews or human merge. Keep observed evidence in ledger history,
   feature research or the pull request, never as notes in approved tasks.

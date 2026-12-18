@@ -59,7 +59,40 @@ added export requirement under the same source and a reordered task list.
 - [X] T011 Document the allowlist, exact approval and recovery steps, separate validation and a mixed-edit report in `docs/process.md`. Check generated `speckit-*` skills and `.specify/integrations/copilot.manifest.json` after Spec Kit sync, without hand-editing generated files (FR-007–009).
   Check: follow [quickstart.md](quickstart.md) and the committed-byte comparison in `tooling/speckit/presets/agentic-sdd/README.md`. Expect matching hashes, generated guard instructions, the documented retained and blocked reports and all existing CI checks green.
 
+## Phase 7: Review revision — US1 and US2 (P1)
+
+Start only after a new verified human approval for this revision. Keep
+T001–T011 as history, not proof of the corrections. For each task write
+failing tests first and restore green in that push. Use the shared
+[fixture oracle](contracts/approval.md#shared-fixture-oracle) across agent,
+PR and queue. Run the [quickstart](quickstart.md#review-rechecks) pin and
+workflow lint checks on each workflow change.
+
+- [ ] T012 [US1] In `tooling/ci/status_block.py` and `tooling/tests/test_pr_state.py`, link pending approval to the verified question and instructions at R instead of a generic short reply (FR-007, SC-004).
+  Check: `python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest` reports a stable R link after later pushes, no guessed command or link on uncertainty, and unchanged non-approval prompts and author text.
+- [ ] T013 [US2] In `tooling/ci/approval.py` and `tooling/tests/test_reapproval.py`, use one standalone command grammar and the unedited, uniquely linked writer rule for competing settlements. Bind each answer to its own request (FR-001, FR-006).
+  Check: `python3 -m unittest tooling.tests.test_reapproval` reports that an earlier comment edited after the short answer, a third request's SHA and conditional approval naming B cannot settle B; a valid standalone answer for B settles only B.
+- [ ] T014 [US1] In `tooling/ci/approval.py` and `tooling/tests/test_reapproval.py`, classify ambiguous imperative or command-like text before typography and soft-wrap exceptions. Align positive examples in `docs/process.md` with declarative US1 prose (FR-002, FR-003, SC-001, SC-002).
+  Check: `python3 -m unittest tooling.tests.test_reapproval` reports review for apostrophe or wrap changes to `Copy user's file.`, exact treatment for commands and retention for declarative controls including the revised story 1 sentence.
+- [ ] T015 [US2] In `.github/workflows/sdd-gates.yml`, `tooling/ci/approval.py`, `tooling/ci/sdd_gates.py`, `tooling/tests/test_gates.py` and `tooling/tests/test_reapproval.py`, implement [data-model.md](data-model.md#inputs) `Authority.account_id`, `Authority.login` and `Authority.state` in both readers and the evaluator (FR-001, FR-006, FR-008).
+  Check: `python3 -m unittest tooling.tests.test_reapproval tooling.tests.test_gates.GateScriptsSourceTest` reports handoff after a 404, timeout or malformed lookup, continued collection of valid roles and review for missing relevant authority. Unrelated discussion and confirmed non-writers do not decide.
+- [ ] T016 [US2] In `.github/workflows/sdd-gates.yml`, `tooling/ci/sdd_gates.py`, `tooling/ci/approval.py`, `tooling/tests/test_gates.py` and `tooling/tests/test_reapproval.py`, enforce [data-model.md](data-model.md#inputs) `Ledger.revision`, `Ledger.path`, `Ledger.mode` and `Ledger.bytes` before candidate execution and verify integrity after each helper and at handoff (FR-006, FR-008, FR-009, SC-003).
+  Check: `python3 -m unittest tooling.tests.test_reapproval tooling.tests.test_gates.GateScriptsSourceTest tooling.tests.test_gates.SddGatesTest` reports original-claim evaluation first, then review for replacement, removal, inconsistent helper results or approved-to-pending mutation. Unchanged ledgers preserve draft, assessment, exemption, readiness and review gates; no credential reaches the evaluator.
+
+## Phase 8: Review revision — US3 (P2)
+
+- [ ] T017 [US3] In `tooling/ci/approval.py` and `tooling/tests/test_reapproval.py`, enforce [data-model.md](data-model.md#inputs) `Task.ID` independently on D and the full candidate using the gate-recognized grammar before identical, tick and append shortcuts (FR-004, FR-005, SC-002).
+  Check: `python3 -m unittest tooling.tests.test_reapproval tooling.tests.test_convergence` reports no retention for top-level, nested or cross-phase duplicates on either side, including identical and tick-only input. Unique real ticks, reopenings and exact appends retain approval.
+
+## Phase 9: Review revision — decision window and hosted validation
+
+- [ ] T018 Implement [data-model.md](data-model.md#inputs) `Boundary.kind`, `Boundary.event_id`, `Boundary.push_id`, `Boundary.repository_id`, `Boundary.ref`, `Boundary.before`, `Boundary.head` and `Boundary.time` under the [decision window contract](contracts/approval.md#publication-and-recording) in `.github/workflows/sdd-gates.yml`, `tooling/ci/approval.py` and `tooling/ci/sdd_gates.py` together. Update `tooling/tests/test_reapproval.py`, `tooling/tests/test_gates.py` and `docs/process.md` with both boundaries, the pre-recording distinction and recovery (FR-001, FR-006–009, SC-003, SC-004).
+  Check: run the quickstart focused suite and review rechecks. Expect equivalent decisions despite backdating, pre-recording disputes and later withdrawals blocking, only proven distinct later answers ignored, and review on missing, tied, conflicting, stale or unverified boundary evidence. Verify real evidence for this PR before relying on retention. Record same-head hosted reader, evaluator, CI and independent blockers in the ledger or PR; stop for human review if proof is unavailable.
+
 ## Dependencies and delivery
+
+After renewed approval, run T012 through T018 in order. T018 consumes
+both snapshot changes and completes the shared verification matrix.
 
 T001 → T002 → T003 → US1 (T004–T005) → US2 (T006) → US3 (T007) →
 T008 → T009 → T010 → T011. US1 is the first demonstrable comparison,

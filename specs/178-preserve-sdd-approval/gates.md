@@ -6,19 +6,19 @@ clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: passed
+analyze: in-progress
 analyze_passes: 2
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 2
 converge_gap_passes: 0
 review_rounds: 13
 updated: 2026-12-18
-approval_reply: 7811328855
-approval_request: dd0225f061c03a7afbb1b318e125b8efbaa018c8
+approval_reply:
+approval_request:
 ---
 
 # Gate ledger: 178-preserve-sdd-approval
@@ -103,3 +103,8 @@ on the human's behalf.
 - 2026-12-18 — review round 11: 0 applied, 0 rejected, 2 escalated (triage round limit reached)
 - 2026-12-18 — review round 12: 0 applied, 0 rejected, 1 escalated (triage round limit reached)
 - 2026-12-18 — review round 13: 0 applied, 1 rejected, 1 escalated
+- 2026-12-18 — Design changed since e414061e5ba9320af0b25edc53e3e17d8f428da8; reopened clarify and downstream gates.
+- 2026-12-18 — Clarification reopened after review. Verified @marvinbuss decisions on PR #224: https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7837625030 and https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7838024971. Both timing boundaries, authority gaps, settlements, task identity, exact instructions, ledger integrity and imperatives. These decisions supersede no unrelated answers and grant no implementation approval.
+- 2026-12-18 — Clarify passed: prior round 1 answers and explicit review decisions integrated, fresh scan found no remaining questions or deferrals. Requirements checklist 16/16 unchanged. Prior approval round 2 remains historical only (reply 7811328855).
+- 2026-12-18 — Plan and evidence contract revised for the seven maintainer decisions. No new permissions or deployment. At 3355ca4 Spec Kit sync and CI passed; SDD gates 50278119107 retained the earlier design and blocked on 11 escalations, not collection.
+- 2026-12-18 — Regenerated tasks after the review reset: T001–T011 unchanged, T012–T018 open. T013 covers the standalone-command case in discussion 4976311972 under the earlier verified per-request decision https://github.com/PerfectThymeTech/agentic-engineering/pull/224#discussion_r4970596809. Prior pass 2 and its approval are superseded; no work resumes without a new decision.

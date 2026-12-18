@@ -15,7 +15,8 @@ the spec, plan, tasks, data model and contracts. No self-referential SHA.
 2. Obtain complete authenticated PR comment records. Accept an unedited,
    explicit, standalone `@copilot approve` or `@copilot Q1: A` only after
    one unedited `github-actions[bot]` approval notice uniquely linking the
-   same PR, feature, pass, R and D. Publish these links visibly in the
+   same PR, feature, pass, R and D, and only if the question permits a
+   short answer. Publish these links visibly in the
    existing waiting notice; deduplicate by request, not by current head.
    Alternatively `@copilot approve <full R>` directly identifies the exact
    published question without relying on a notice. Never infer a link by
@@ -32,6 +33,102 @@ For [PR #224's first approval](../plan.md#first-approval-on-pr-224), use
 only the direct form. Publish R before asking the human to name it. Verify
 the request and reply before recording the transition; on later checks
 also verify the recorded references against the original evidence.
+
+### Publication and recording
+
+Let **C** be the commit that first records the active approval transition,
+not the latest commit that repeats it. Use Git only to identify D, R, C,
+their contents and first-parent order. Resolve two distinct boundaries:
+
+1. Publication is the verified GitHub ref update that exposed R on this
+   PR. Recording is the verified update that exposed C on the same PR.
+   Require authenticated, server-generated push records from the originating
+   repository, not the merge queue. Match the live PR number, repository
+   ID and head ref, the PR's lifetime, event type, unique event and push
+   IDs, the exact before and after SHAs, and the associated transition
+   in PR history. For these separate pushes the after SHA must equal R or
+   C respectively and the before SHA its parent. Verify the intervening
+   chain and reject replay, ref reuse, force pushes or conflicting records.
+   Paginate up to the service's accessible event limit; stop earlier only
+   on a verified end of results. Never use a partial first page as proof.
+2. Use the repository events endpoint with bounded pagination under the
+   existing job deadline. Verify that the source covers the relevant
+   interval and establishes the transition time and ordering; never use
+   page order, a generic timestamp or the absence of a competing event
+   as proof. If event semantics, visibility, coverage or identity cannot
+   be established, report `review required` with the missing boundary.
+   The same applies to delayed, expired, truncated, ambiguous or tied
+   evidence. No fallback to Git dates, timeline `committed` entries,
+   unchecked timeline times, check creation, run start or local time.
+3. Before recording, verify publication, the unedited reply strictly after
+   publication, all intervening decisions and an unchanged live head.
+   A pending request has no C: do not invent an upper bound or claim
+   retention. Publish the recording separately, then verify both boundaries
+   **before any implementation** and on each subsequent check. Require
+   publication strictly before the answer and the answer strictly before
+   recording. Recheck the head and comment inventory after all reads.
+   If proof is missing, stop for review; obtain a new verifiable decision
+   when the original cannot be established.
+4. A writer's objection in that window blocks even if C is backdated.
+   Ignore a later generic Q1 answer only with affirmative evidence it
+   belongs to a distinct subsequent question (its verified publication,
+   identity and answer linkage, for example a verified later question
+   and an unedited reply explicitly naming its presentation). Time alone
+   is not linkage. Explicit
+   withdrawals, revocations, rejections and requests for changes remain
+   effective after recording. Never discard a dispute as a settlement.
+
+### Authority, settlements and instructions
+
+Read identities and permissions once per distinct relevant human per
+evaluation. Project each lookup into the snapshot, including an explicit
+unknown for unavailable evidence. A 404, denial, timeout, malformed or
+incomplete response must not abort the permission loop, discard other
+records or grant/deny authority. Continue to the evaluator; match user ID,
+login and account type. Only verified write, maintain or admin access
+counts. Ignore bots, unrelated discussion and verified non-writers.
+If an approval, competing decision or possible dispute depends on unknown
+authority, require review. An empty map is not proof of any user's role.
+
+Track competing notices by their own request. A settlement must itself
+be authenticated, unedited (`created_at == updated_at`), after that
+notice and strictly before the short answer being assessed. Ignore edited
+commands as settlements even when their creation time precedes that answer.
+A command naming a third request cannot settle B. Apply the same complete,
+unconditional standalone grammar to settlements as to the current answer.
+In the [conditional-command regression](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#discussion_r4976311972),
+`@copilot approve <B> only if the scope is reduced` leaves B open. An
+otherwise valid standalone `@copilot approve <B>` settles only B. A SHA
+substring is never consent. Require a unique linkage
+for a short settlement too; unresolved competition prevents short approval.
+Do not weaken direct-reply, dispute or withdrawal checks.
+
+For a pending approval show a repository and revision-pinned link to
+`<feature>/questions.md` at the verified R, with the applicable instructions
+and full R available to the reviewer. Never substitute D, a mutable branch,
+the latest head or a generic short approval command. If R cannot be
+verified, explain what is missing and offer no guessed command or link.
+Preserve all other decision-list and status behavior.
+
+### Ledger integrity
+
+Before any candidate execution, resolve ownership and capture the exact
+ledger from the immutable candidate commit with trusted code. For a queue,
+use the PR's changed paths and PR history but the queued ledger and design.
+Verify the checked-out file against that snapshot without following links.
+Consume the private reader input once, outside the checkout. Evaluate the
+original claim and design without credentials **before** any candidate
+helper runs. Keep that result independent of later mutable files and
+subprocess outputs. Do not let a candidate select the trusted verifier or
+supply its own evidence. Unavailable trusted inputs require review.
+
+After each candidate invocation and before final reporting, compare the
+ledger identity, type, mode and bytes to the original and confirm the
+candidate revision. A rewrite, replacement, deletion, unreadable file or
+disagreement with the reported approval state requires review. A helper
+returning pending cannot downgrade an original approval claim or clear
+an earlier failure. Preserve normal draft, exemption, assessment, review,
+readiness and CI checks. Never publish a success from a disputed snapshot.
 
 ## Comparison
 
@@ -59,6 +156,23 @@ semantic examples, structured contracts and task instructions as exact,
 not prose. Do not guess when a boundary or a quote is ambiguous. Compare
 every remaining token, including numbers, units, negation and punctuation.
 Never strip comments, sort tasks, rewrite files or stop after a safe hunk.
+
+Require affirmative evidence of ordinary complete prose on both sides.
+Treat a bare imperative or command-like sentence of uncertain intent as
+ambiguous (`review required`), including typography-only and wrap-only
+changes. A terminal period, capitalization, or absence from a verb list
+does not prove prose. Explicit commands remain exact. Use declarative
+sentences for positive fixtures, including “We keep records for 30 days.”
+This does not change the exact syntax of approved task instructions.
+
+Before equality, tick recognition or append handling, independently scan
+D and the entire candidate using the gate's task-line recognition (including
+indentation, checked and unchecked lines and nested tasks). Require unique,
+unambiguous IDs across phases and a one-to-one interpretation by the
+comparator. Reject duplicates even on identical inputs, a tick-only edit
+or removal of a baseline duplicate. Never collapse by ID before counting.
+Ambiguity blocks retention; a separately established material change still
+applies the earliest reset.
 
 ### Appended work
 
@@ -131,3 +245,9 @@ agent mutations and absence of CI writes separately.
 | Duplicate, moved, removed or edited task, changed continuation, evidence in task, fake reference, extra scope or altered earlier append | Block; scope expansion reopens clarification |
 | Missing/edited/conflicting reply, stale request, incomplete history, wrong head, invalid object, duplicate keys, unavailable API | Review, no inferred approval |
 | Pending, withdrawn, valid fresh reapproval, queue-only material change, unrelated failed check or unresolved review | No restoration; only fresh approval advances D; no bypass |
+| Backdate either Git commit, place a writer objection between reply and C, supply only timeline dates, omit either boundary, tie events, replay a push or change ref | Git dates never affect the decision; objections block and insufficient proof requires review |
+| Proven distinct later Q1, ambiguous later Q1, explicit later withdrawal, prior comment edited to settle B after the short answer | Ignore only proven unrelated answers; do not settle B by edit or retain a disputed approval |
+| Permission 404, unavailable or mismatched author, valid unrelated commenter, verified non-writer | Finish collection; unknown relevant authority requires review, unrelated discussion cannot decide |
+| Duplicate recognized ID on either or both sides, nested or cross-phase, unchanged or tick-only | No retention; unique real ticks still pass |
+| `Copy user's file.` with curly apostrophe or reflow; declarative prose with the same typography | Review ambiguous imperative; retain only proven prose |
+| Helper changes approved to pending, deletes or replaces ledger, or reports inconsistent metadata | Original decision precedes execution; integrity failure blocks PR and queue |

@@ -30,7 +30,7 @@ run `python3 tooling/ci/approval.py --feature-dir specs/NNN-slug --pr NUMBER`
 with the real feature path and PR number, without `--apply`. Inspect
 `git diff` before and after: the comparison must not edit files.
 
-1. Wrap the ordinary sentence from story 1. Expect retained, the original
+1. Wrap “We keep records for 30 days.” from story 1. Expect retained, the original
    revision, no approval action, and `soft-wrap` with file and line.
 2. Also change `30` to `90`. Expect a nonzero result, both values, the
    location and a request to revisit the specification. Remove access to
@@ -38,6 +38,30 @@ with the real feature path and PR number, without `--apply`. Inspect
 3. In the PR and queue job summaries check that the decision and next step
    precede details, validation is separate and unrelated failing checks or
    unresolved reviews remain blocking. No merge is needed.
+
+## Review rechecks
+
+Use the focused commands above plus
+`python3 -m unittest tooling.tests.test_gates.GateScriptsSourceTest tooling.tests.test_convergence -v`.
+Exercise both workflow steps in a disposable checkout with synthetic
+paginated reads. Run the [fixture oracle](contracts/approval.md#shared-fixture-oracle)
+through agent, PR and squash queue. Include a valid direct answer with
+both server events, then change only Git dates: the result must not change.
+Remove one boundary at a time and expect an actionable review reason.
+Before recording, expect verification of publication only, not retention.
+
+Use a harmless helper fixture to rewrite a disposable ledger from approved
+to pending. Assert the initial approval decision was made first and the
+change blocks even on a draft. Simulate a failed permission read followed
+by a valid one: require a complete reader handoff and review on an unknown
+decisive role. Inspect the status block for the exact question at R after
+an unrelated push; no short approval shortcut. Check ordinary prompts too.
+
+After implementation inspect hosted CI and SDD gates for the **same
+current head**. Record the head and run links, collection result, evaluator
+decision and separate review/validation blockers in the ledger or PR.
+Do not infer a pass from a skipped, stale or absent run. Use synthetic
+queue coverage without enqueuing, changing permissions or activating services.
 
 ## Existing CI
 
