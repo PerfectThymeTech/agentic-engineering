@@ -137,7 +137,9 @@ def execution_evidence(repo, pr, directory, runs, comments, trusted, now, histor
     approvals = [c for c in comments if re.match(r"^@copilot\s+approve\b", c.get("body", ""), re.I)
                  and trusted(c) and c["user"]["login"].lower() == human.lower()
                  and c["created_at"] <= history["date"] and c.get("updated_at", c["created_at"]) == c["created_at"]]
-    if not approvals or not re.search(rf"\b{parent}\b", approvals[-1]["body"]):
+    approval_body = approvals[-1]["body"] if approvals else ""
+    if (not re.match(rf"@copilot[ \t]+approve[ \t]+{parent}(?=\s|$)", approval_body, re.I)
+            or len(re.findall(r"\b[0-9a-f]{40}\b", approval_body, re.I)) != 1):
         raise ValueError("unverified human approval")
     scope = policy.ApprovalScope(repo, int(pr["number"]), directory.split("/")[1], human, parent, approval)
     revisions = [s.sha for s in steps]
@@ -185,7 +187,7 @@ def execution_evidence(repo, pr, directory, runs, comments, trusted, now, histor
     identities = {str(r["id"]): f'{r["id"]}:{r["run_attempt"]}' if "run_attempt" in r else str(r["id"])
                   for r in active}
     usage = policy.Usage(scope, tuple(requests), tuple((identities[run], matched.get(run)) for run in starts), True)
-    capacity = _capacity(scope, usage, history["plan"], approvals[-1]["body"], now, runtime=runtime)
+    capacity = _capacity(scope, usage, history["plan"], approval_body, now, runtime=runtime)
     writer = policy.Writer(head["ref"], identities[latest], "agent")
     progress = policy.progress(steps, history["issue"], approval, start, consumed)
     if progress == "unknown":

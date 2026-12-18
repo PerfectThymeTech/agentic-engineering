@@ -1123,12 +1123,32 @@ class CommandTest(RecordedFixture):
         self.assertEqual(self.command(*save, tip)["publish"], "none")
         self.assertEqual(self.command("budget", "--event", "resume")["next"], "human")
 
-    def test_recorded_session_readings_are_not_reused_after_a_change(self):
+    def fund_session(self):
         scope = policy.ApprovalScope("o/r", 14, "042-x", "owner", self.data["prs"][0]["base"]["sha"], self.head)
         readings = self.data["readings"] = {}
         for name, unit in (("time", "seconds"), ("context", "tokens"), ("cost", "credits")):
             live = policy.Reading(unit, 1000, int(NOW.timestamp()), "7:1", True, scope)
             readings[name] = dict(unit=unit, needed=10, live=asdict(live))
+        return readings
+
+    def test_approval_must_name_only_the_reviewed_revision(self):
+        self.fund_session()
+        comment = self.data["comments"][0]
+        parent = self.data["prs"][0]["base"]["sha"]
+        wrong = "a" * 40
+        self.commit_tested_task()
+        for argument in (f"{wrong} instead of {parent}", f"{parent} or {wrong}", f"see {parent}", f"\n{parent}"):
+            with self.subTest(argument=argument):
+                comment["body"] = "@copilot approve " + argument
+                for result in (self.command("budget", "--event", "before", "--duration-seconds", "60"),
+                               self.command("budget", "--event", "commit", "--event", "handoff"),
+                               self.command("status", code=0)):
+                    self.assertEqual((result["publish"], result["next"]), ("none", "human"))
+                    self.assertEqual(result["reason"], "unverified human approval")
+                    self.assertEqual(result["checkpoint"]["sha"], self.head)
+
+    def test_recorded_session_readings_are_not_reused_after_a_change(self):
+        readings = self.fund_session()
         self.assertEqual(self.command("budget", "--event", "resume", code=0)["next"], "work")
         status = self.command("status", code=0)
         self.assertTrue(status["stop"])
