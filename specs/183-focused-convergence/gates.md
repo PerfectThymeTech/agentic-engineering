@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -73,3 +73,7 @@ on the human's behalf.
 - 2026-12-18 — implement session: T007–T007 (Phase 5: US3 — Resume and explain the pass)
 - 2026-12-18 — T007: 40 convergence tests and 35 task, ledger and reapproval tests passed. Temporary ledgers retained a pending final across a budget pause, blocked the fifth recurring gap before repair and retained the lifetime count on explicit restart. Installed CLI returned next=final and ineligible for 3/12, eligible only on full fixture coverage with three green checks. No feature convergence pass run.
 - 2026-12-18 — paused after T007: Phase 5 done
+- 2026-12-18 — resumed: T008
+- 2026-12-18 — implement session: T008–T008 (Phase 6: Documentation and validation)
+- 2026-12-18 — T008: stage 7 updated. Spec Kit integration upgrade regenerated two stale hashes; both match committed skill bytes, both rendered wrappers precede the core, installed helper identical. Quickstart 1–5: 64 targeted tests passed; resumed CLI fixture checked 3/12, then full 12/12 reopened T003 for the hidden regression. With complete pinned prerequisites all 1,136 tests passed. ShellCheck, PowerShell (warnings only), pins, actionlint, five workflow locks and whitespace passed locally. Feature convergence and required CI remain separate.
+- 2026-12-18 — implementation complete

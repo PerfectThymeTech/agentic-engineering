@@ -47,7 +47,7 @@ Verify the user-facing loop on restart, including a pause before final verificat
 
 ## Phase 6: Documentation and validation
 
-- [ ] T008 Update stage 7 in `docs/process.md` for pass selection, evidence, reopened checkboxes and final validation. Verify Spec Kit sync output against `tooling/speckit/` sources; do not hand-edit generated files.
+- [X] T008 Update stage 7 in `docs/process.md` for pass selection, evidence, reopened checkboxes and final validation. Verify Spec Kit sync output against `tooling/speckit/` sources; do not hand-edit generated files.
   Check: follow [quickstart](quickstart.md) scenarios 1–5, including generated helper parity, composed command precedence and manifest hashes. Run `python3 -m unittest discover -s tooling/tests -v` with Harness CI prerequisites (plan) and `git diff --check`; expect green checks, accurate report ordering and no whitespace errors. Record results and any outstanding checks in the PR.
 
 ## Dependencies and implementation strategy
