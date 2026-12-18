@@ -177,8 +177,8 @@ After `plan.md` is written successfully:
 1. Run
    `python3 .specify/extensions/agentic/scripts/python/gates.py set --feature-dir <FEATURE_DIR> plan=done`
    (use `python` if `python3` is unavailable).
-2. If the plan changed, set `tasks=pending analyze=pending approval=pending
-   approved_by=` even if analysis is still in progress. If `implement` is not
+2. If the plan or its design outputs changed, set `tasks=pending analyze=pending approval=pending
+   approved_by= approval_request= approval_reply=` even if analysis is still in progress. If `implement` is not
    `pending`, also set `implement=pending converge=pending`, so the changed
    plan is implemented and converged again. If `questions.md` has open
    analyze questions, mark them `status: superseded` and record that the plan

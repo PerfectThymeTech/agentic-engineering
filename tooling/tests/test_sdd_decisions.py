@@ -1253,8 +1253,9 @@ class RestartReplayTest(unittest.TestCase):
                 ledger["analyze"] = state
                 phase = gates.compute_phase(self.directory, ledger)
                 block = status_block.render("", self.directory, "https://example.org/blob/abc1235",
-                                            snapshot={"kind": "sdd", "phase": phase})
-                self.assertEqual("@copilot approve" in block, state == "passed")
+                                            snapshot={"kind": "sdd", "phase": phase}, request_sha="b" * 40)
+                self.assertEqual("@copilot approve " + "b" * 40 in block, state == "passed")
+                self.assertNotIn("`@copilot approve`", block)
                 self.assertNotEqual(phase, "implement")
 
 
@@ -1319,7 +1320,7 @@ class LoopContractTest(unittest.TestCase):
         inventory = text.index("finding_ids", text.index("2. **Run a pass"))
         self.assertLess(inventory, text.index("decisions.py", text.index("2. **Run a pass")))
         for term in ("50", "read-only", "reappeared after remediation", "HIGH", "CRITICAL",
-                     "## Qn: Implementation approval", "approved_by=<login>", "approval=pending",
+                     "## Q1: Approve implementation", "approved_by=<login>", "approval=pending",
                      "clarify=pending", "implement=pending converge=pending"):
             self.assertIn(term, text)
         self.assertNotIn("Ignore findings already", text)

@@ -22,10 +22,8 @@
 # ledger is checked in the queued commit. A squash queue commit has no feature
 # history, so the approval baseline (re-approval check) comes from the pull
 # request's head commit.
-# The gate scripts (tooling/ci) come from the default branch, so a harness fix
-# reaches every open pull request at once; the ledger, specs, and gates.py come
-# from the checked-out commit. A pull request that changes tooling/ci runs its
-# own scripts, and the merge queue runs the queued commit's.
+# The existing mandatory gate runs from the default branch. Installing
+# the staged verifier does not enable it.
 name: SDD gates
 
 on:
@@ -69,68 +67,29 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
           fetch-depth: 0
-          # The gates run code from the checked-out commit (also queued pull
-          # requests from forks); don't leave this job's write token in .git.
+          # Do not leave credentials in the candidate checkout.
           persist-credentials: false
 
       - name: Pick the gate scripts
-        # A pull request's runs used its own copy of tooling/ci, so harness
-        # fixes reached it only after its branch was updated (#63). Use the
-        # default branch's copy instead (fetch-depth 0 fetched it), unless the
-        # pull request changes tooling/ci itself: then use the copy from the
-        # commit this workflow file comes from (github.sha: the merge commit
-        # for pull request events, the head for dispatched runs), so the
-        # workflow and its scripts always match, also on a branch whose own
-        # scripts predate this workflow. The merge queue's commit already
-        # contains the default branch. Scripts keep accepting the arguments
-        # that older copies of this workflow pass.
+        # Pin once, including for harness changes, dispatches and queue entries.
+        # The candidate's own scripts are exercised separately by CI.
         id: harness
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          dir="tooling/ci"
-          revision="$(git rev-parse HEAD)"
           base="refs/remotes/origin/${DEFAULT_BRANCH}"
-          extract() { # extract REF: tooling/ci at REF into the runner's temp directory
-            revision="$(git rev-parse "${1}^{commit}")"
-            rm -rf "${RUNNER_TEMP}/harness" && mkdir -p "${RUNNER_TEMP}/harness"
-            git archive "${revision}" tooling/ci | tar -x -C "${RUNNER_TEMP}/harness"
-            dir="${RUNNER_TEMP}/harness/tooling/ci"
-          }
-          if [ "${GITHUB_EVENT_NAME}" = "merge_group" ]; then
-            echo "Merge queue: the queued commit's scripts."
-          elif ! git rev-parse -q --verify "${base}^{commit}" >/dev/null; then
-            echo "::warning::${base} isn't available; using the pull request's own gate scripts."
-          elif ! git diff --quiet "$(git merge-base "${base}" HEAD)" HEAD -- tooling/ci; then
-            if [ "${GITHUB_SHA}" = "$(git rev-parse HEAD)" ]; then
-              echo "This pull request changes tooling/ci: its own gate scripts run."
-            else
-              if ! git cat-file -e "${GITHUB_SHA}^{commit}" 2>/dev/null; then
-                # The merge commit isn't on a branch. The token is passed
-                # through the environment, so it isn't stored in .git.
-                basic="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
-                echo "::add-mask::${basic}"
-                GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL:-https://github.com}/.extraheader" \
-                  GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${basic}" \
-                  git fetch --no-tags --quiet origin "${GITHUB_SHA}" || true
-              fi
-              if git cat-file -e "${GITHUB_SHA}^{commit}" 2>/dev/null; then
-                extract "${GITHUB_SHA}"
-                echo "This pull request changes tooling/ci: gate scripts from the merge commit ${GITHUB_SHA:0:7}, which this workflow comes from."
-              else
-                # Fail closed: the pull request's own scripts may predate this
-                # workflow's arguments and misread them.
-                echo "::error::Can't load the merge commit ${GITHUB_SHA} for this pull request's gate scripts. Rerun the check."
-                exit 1
-              fi
-            fi
-          else
-            extract "${base}"
-            echo "Gate scripts from ${DEFAULT_BRANCH} at $(git rev-parse --short "${base}")."
+          if ! revision="$(git rev-parse -q --verify "${base}^{commit}")"; then
+            echo "::error::Approval: review required. Trusted default branch unavailable."
+            exit 1
           fi
-          echo "dir=${dir}" >> "${GITHUB_OUTPUT}"
+          trusted="$(mktemp -d "${RUNNER_TEMP}/harness.XXXXXXXX")"
+          git archive "${revision}" tooling/ci .specify/extensions/agentic/scripts/python/gates.py |
+            tar -x -C "${trusted}"
+          # Older trusted harnesses load the ledger CLI relative to the
+          # checkout. Pin that code too, not the candidate ledger or design.
+          git restore --source="${revision}" --worktree -- .specify/extensions/agentic/scripts/python
+          echo "dir=${trusted}/tooling/ci" >> "${GITHUB_OUTPUT}"
           echo "sha=${revision}" >> "${GITHUB_OUTPUT}"
 
       - name: Load the pull request${{ github.event_name == 'workflow_dispatch' && format(' (run {0}, PR {1})', github.run_id, inputs.pr) || '' }}
@@ -152,9 +111,17 @@ jobs:
               exit 1
             fi
           fi
-          echo "number=${pr}" >> "${GITHUB_OUTPUT}"
+          [[ "$pr" =~ ^[1-9][0-9]*$ ]] || exit 1
           # Live state, so a dispatched or queued run sees the labels and body as they are now.
           gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" > "${RUNNER_TEMP}/pr.json"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            live="$(jq -er '.head.sha' "${RUNNER_TEMP}/pr.json")"
+            if [ "${GITHUB_SHA}" != "${live}" ] || [ "$(git rev-parse HEAD)" != "${live}" ]; then
+              echo "::error::Dispatch revision does not match the live PR head. Rerun on the current PR branch."
+              exit 1
+            fi
+          fi
+          echo "number=${pr}" >> "${GITHUB_OUTPUT}"
           jq -r '"same_repo=\(.head.repo.full_name == .base.repo.full_name)"' "${RUNNER_TEMP}/pr.json" >> "${GITHUB_OUTPUT}"
           if [ -n "${QUEUE_REF}" ]; then
             # The queue's commit also contains the entries ahead of this one, so
@@ -228,11 +195,11 @@ jobs:
           TRIAGE_RUNNING="$(jq -r '[.labels[].name] | index("sdd:review-triage") != null' "${pr}")"
           PR_BODY="$(jq -r '.body // ""' "${pr}")"
           export BASE_SHA IS_DRAFT EXEMPT TRIAGE_RUNNING PR_BODY
-          python3 "${HARNESS}/sdd_gates.py"
+          python3 -I "${HARNESS}/sdd_gates.py"
 
       - name: Sync phase and needs-input labels
         # Not in the merge queue: the pull request's own runs keep its labels.
-        if: always() && steps.eval.outcome != 'skipped' && steps.pr.outputs.same_repo == 'true' && github.event_name != 'merge_group'
+        if: always() && steps.eval.outputs.needs_input != '' && steps.pr.outputs.same_repo == 'true' && github.event_name != 'merge_group'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -300,7 +267,7 @@ jobs:
         # reviews once the pull request is ready (tooling/ci/notify.py,
         # docs/setup.md#notifications). Both read the live state on every run,
         # so a run that a later event cancels loses nothing. Not in the queue.
-        if: always() && steps.eval.outcome != 'skipped' && steps.pr.outputs.same_repo == 'true' && github.event_name != 'merge_group'
+        if: always() && steps.eval.outputs.needs_input != '' && steps.pr.outputs.same_repo == 'true' && github.event_name != 'merge_group'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -310,6 +277,7 @@ jobs:
           AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
           AWAITING_HUMAN: ${{ steps.eval.outputs.awaiting_human }}
           WAITING_ROUND: ${{ steps.eval.outputs.waiting_round }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           ESCALATED_IDS: ${{ steps.threads.outputs.escalated_ids }}
           BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
           # The ready step reads PHASE and LEDGER_DIR from the environment

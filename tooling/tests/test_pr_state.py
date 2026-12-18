@@ -1097,13 +1097,14 @@ class StatusBlockTest(unittest.TestCase):
             (d / "questions.md").write_text(questions, encoding="utf-8")
         return d
 
-    def decisions(self, body, phase="clarify", gate="clarify"):
+    def decisions(self, body, phase="clarify", gate="clarify", request_sha=""):
         questions = (self.QUESTIONS.split("# Open questions")[0].replace("analyze", gate)
                      .replace("status: open", "status: open\npresentation_id: P42") + body)
         with tempfile.TemporaryDirectory() as tmp:
             d = self.ledger(tmp, questions)
             return status_block.render("Gate table", d, "https://h/o/r/blob/abc1234",
-                                       snapshot={"kind": "sdd", "phase": phase, "awaiting": "human"})
+                                       snapshot={"kind": "sdd", "phase": phase, "awaiting": "human"},
+                                       request_sha=request_sha)
 
     def test_decision_reply_example_includes_presentation_id(self):
         questions = (self.QUESTIONS.replace("gate: analyze", "gate: clarify\npresentation_id: p-42")
@@ -1175,19 +1176,50 @@ class StatusBlockTest(unittest.TestCase):
         self.assertNotIn("**Q18**", block)
         self.assertIn("`@copilot P42 Q12: <answer>, Q18: <answer>`", block)
         approval = self.decisions("## Q17: Implementation approval\n**Question:** " + "x" * 15000,
-                                  "approval", "analyze")
-        self.assertIn("[Full approval question](", approval)
+                                  "approval", "analyze", request_sha="b" * 40)
+        self.assertIn("[exact approval question](", approval)
+        self.assertIn("/blob/" + "b" * 40, approval)
         self.assertNotIn("Answer in one", approval)
         self.assertLess(len(approval), 3000)
 
+    def test_approval_link_stays_on_the_verified_question_after_another_push(self):
+        from tooling.tests.test_reapproval import ApprovalHistory, FEATURE
+
+        history = ApprovalHistory()
+        history.setUp()
+        self.addCleanup(history.doCleanups)
+        history.write("research.md", "Later notes")
+        head = history.revision("notes", 2)
+        with patch.object(status_block, "continuation_note", return_value=""), \
+                patch.object(status_block, "gate_status", return_value="Gate table"), \
+                patch.dict(os.environ, GITHUB_SERVER_URL="https://github.com"):
+            def render(revision):
+                return status_block.build_block(Path(FEATURE), {"kind": "sdd", "phase": "approval"},
+                                                history.repository, revision, history.design,
+                                                number="42", offline=True)
+            block = render(head)
+            self.assertIn(f"/blob/{history.request}/{FEATURE}/questions.md", block)
+            self.assertNotIn(f"/blob/{head}/{FEATURE}/questions.md", block)
+            self.assertIn(f"`@copilot approve {history.request}`", block)
+            with patch.dict(sys.modules, {"approval": None}):
+                unavailable = render(head)
+                self.assertIn("could not be verified", unavailable)
+                self.assertNotIn("@copilot approve", unavailable)
+            history.write("questions.md", history.question + "Other terms\n")
+            invalid = render(history.revision("changed question", 3))
+            self.assertNotIn("@copilot approve", invalid)
+            self.assertNotIn("/questions.md)", invalid)
+            self.assertIn("could not be verified", invalid)
+
     def test_approval_instruction_requires_the_sole_approval_prompt_and_phase(self):
-        for heading in ("Implementation approval", "Approval to implement", "Approval",
+        for heading in ("Implementation approval", "Approve implementation", "Approval to implement", "Approval",
                         "Do you approve the spec, plan, and tasks for implementation?"):
             body = f"## Q17: {heading}\n\n**Question:** Do you approve the design for implementation?\n"
             block = self.decisions(body, "approval", "analyze")
             self.assertIn("Maintainer: approve or request changes", block)
             self.assertIn("**Q17**: Do you approve", block)
-            self.assertIn("`@copilot approve`", block)
+            self.assertIn("could not be verified", block)
+            self.assertNotIn("@copilot approve", block)
             self.assertNotIn("Answer in one", block)
             self.assertNotIn("open question", block)
             early = self.decisions(body, "analyze", "analyze")
@@ -1207,7 +1239,8 @@ class StatusBlockTest(unittest.TestCase):
                             "clarify=passed", "plan=done", "tasks=done", "analyze=passed",
                             "awaiting=human"], check=True, capture_output=True)
             body, = self.refresh(d)
-            self.assertIn("`@copilot approve`", body)
+            self.assertIn("could not be verified", body)
+            self.assertNotIn("@copilot approve", body)
             self.assertNotIn("open question(s)", body)
             self.assertIn("<details open>", body)
             self.assertIn("| Approval to implement |", body)

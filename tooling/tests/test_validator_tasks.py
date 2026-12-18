@@ -6,7 +6,8 @@ import unittest
 from pathlib import Path
 
 from tooling.tests.test_agent_rules import IMPLEMENTATION_EVIDENCE
-from tooling.tests.test_gates import gates, sdd_gates
+from tooling.ci.approval import Artifact, TaskPlan
+from tooling.tests.test_gates import gates
 
 
 PRESET = Path(__file__).resolve().parents[1] / "speckit/presets/agentic-sdd"
@@ -20,6 +21,34 @@ def wrapper(command):
     source = (PRESET / entry.split('file: "', 1)[1].split('"', 1)[0]).read_text(encoding="utf-8")
     before, after = source.split("{CORE_TEMPLATE}")
     return before, after
+
+
+class ApprovalGuidanceTest(unittest.TestCase):
+    def test_no_live_command_activates_the_staged_verifier(self):
+        for command in ("specify", "clarify", "plan", "tasks", "analyze", "implement", "converge"):
+            with self.subTest(command=command):
+                source, = (PRESET / "commands").glob(f"speckit.{command}.*.md")
+                installed = PRESET.parents[3] / f".github/skills/speckit-{command}/SKILL.md"
+                for path in (source, installed):
+                    text = path.read_text(encoding="utf-8")
+                    self.assertNotIn("tooling/ci/approval.py", text)
+                    self.assertNotIn("tooling.ci.approval", text)
+
+    def test_analysis_publishes_before_verifying_and_recording(self):
+        text = " ".join(wrapper("analyze")[0].split())
+        question = text.index("Approve the spec, plan, tasks, data model and contracts at <D>?")
+        verify = text.index("verify the unedited standalone reply")
+        self.assertLess(question, verify)
+        self.assertLess(verify, text.index("gates.py set approval=approved"))
+        for term in ("@copilot approve <R>", "approval_request=<R>", "approval_reply=<id>",
+                     "PR <owner/repo>#<PR>, issue #<issue>, <FEATURE_DIR>, pass <n>"):
+            self.assertIn(term, text)
+
+    def test_convergence_preserves_existing_drift_check_before_handoff(self):
+        text = " ".join(wrapper("converge")[0].split())
+        for term in ("approved_commit", "approval_drift", "human review", "before every pass"):
+            self.assertIn(term, text)
+        self.assertIn("before each task", " ".join(wrapper("implement")[0].split()))
 
 
 class TaskGenerationTest(unittest.TestCase):
@@ -62,12 +91,11 @@ class TaskGenerationTest(unittest.TestCase):
             progress = gates.task_progress(path.parent)
             self.assertEqual((progress["total"], progress["done"], progress["scope"]), (3, 1, ["T012"]))
 
-        def approved_lines(text):
-            return sdd_gates._task_blocks(text)[0]["T012"]
-
-        self.assertEqual(approved_lines(example), approved_lines(example.replace("[ ]", "[X]")))
-        self.assertNotEqual(approved_lines(example), approved_lines(task))
-        self.assertNotEqual(approved_lines(example), approved_lines(example.replace("make diagrams", "echo ok")))
+        plan = TaskPlan({"spec.md": Artifact("spec.md", "100644", b""),
+                         "tasks.md": Artifact("tasks.md", "100644", example.encode())})
+        self.assertEqual([d.rule for d in plan.compare(example.replace("[ ]", "[X]"))[0]], ["task-tick"])
+        for changed in (task, example.replace("make diagrams", "echo ok")):
+            self.assertTrue(any(not d.allowed for d in plan.compare(changed)[0]))
 
 
 class TaskImplementationTest(unittest.TestCase):

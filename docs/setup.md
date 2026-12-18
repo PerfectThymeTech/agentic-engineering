@@ -1905,7 +1905,7 @@ review triage picks one of two named models with its own fixed rules
 | How clarify, analyze, implement, or converge behave | `tooling/speckit/presets/agentic-sdd/commands/` | Push a branch. **Spec Kit sync** regenerates `.github/skills/` on it. |
 | Agentic commands, ledger, or feature resolver | `tooling/speckit/extensions/agentic/` | Same as above. `python3 -m unittest discover -s tooling/tests` runs the tests. |
 | Commit and branch behavior | `tooling/speckit/config/git-config.yml` | Same as above |
-| Merge gating rules | `tooling/ci/sdd_gates.py` | The CI unit tests cover it. `SDD gates` runs `tooling/ci` from the default branch (a pull request that changes `tooling/ci` runs the copy in its merge commit, which also holds the workflow file that runs), so a merged fix reaches every open pull request at once. Keep the scripts accepting the arguments that older copies of `sdd-gates.yml` pass |
+| Merge gating rules | `tooling/ci/sdd_gates.py` | `SDD gates` pins the default branch's harness for PRs and queue entries and runs the existing no-argument gate. Missing mandatory code blocks; a candidate cannot authorize itself. Dispatch on the current PR head branch and retry if it moved. Keep the scripts compatible with older workflows. |
 | What happens when an assessment merges | `tooling/ci/assess_outcome.py`, `.github/workflows/assess-outcome.yml` | The CI unit tests cover it; rerun the workflow with a PR number to test |
 | A workflow or action version | `.github/workflows/*.yml`: pin to the release's commit SHA (`gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`) and add a `# vX.Y.Z` comment | `Harness checks` rejects tags; Dependabot keeps pins current |
 | Agent personas | `.github/agents/*.agent.md` | Take effect after merge to the default branch. The review workflows import `spec-reviewer` and `review-triager` at run time from the pull request's base commit (the default branch for dispatched runs), so a pull request can't rewrite its own reviewer and no recompile is needed |
@@ -1913,3 +1913,20 @@ review triage picks one of two named models with its own fixed rules
 
 Don't edit `.specify/` or `.github/skills/speckit-*` by hand. The next sync
 overwrites them.
+
+### Staged approval verification
+
+The no-argument `sdd_gates.py` command is the mandatory installation
+path. It checks approval drift without importing the staged verifier.
+CI exercises the proposed reader and `--approval-stdin` evaluator only
+in isolated tests under `tooling/tests/fixtures/approval/`. No setting,
+file detection or merge activates those steps. A missing mandatory
+harness fails the check; there is no candidate fallback.
+
+Activation requires a **separate reviewed change** after the complete
+verifier and evaluator are on trusted `main`. Independently verify the
+workflow definition that actually runs, including its trigger, selected
+revision, credentialed reader, evaluator invocation and required result
+for that head. Pinning Python or checking a job name does not establish
+trust in candidate-controlled workflow steps. Missing wiring provenance
+blocks activation. A passing installation check is not retention evidence.

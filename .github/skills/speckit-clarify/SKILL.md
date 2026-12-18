@@ -68,7 +68,7 @@ the core text, these rules take precedence:
    - Run `gates.py init`, then `gates.py set clarify=in-progress awaiting=agent`.
    - On **every** entry path (direct, resumed or sent back by analysis),
      before pushing a changed spec, log why and run
-     `gates.py set plan=pending tasks=pending analyze=pending approval=pending approved_by=`.
+     `gates.py set plan=pending tasks=pending analyze=pending approval=pending approved_by= approval_request= approval_reply=`.
      If implementation started, also set `implement=pending converge=pending`.
      Supersede obsolete analyze prompts. Keep clarification in progress
      until the updated spec passes a fresh scan.

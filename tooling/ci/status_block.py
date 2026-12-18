@@ -33,7 +33,7 @@ import sdd_gates  # noqa: E402
 if TYPE_CHECKING:
     from readiness import Holds, ReadyHandoff, Start
 
-GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
+GATES = Path(__file__).resolve().parents[2] / ".specify/extensions/agentic/scripts/python/gates.py"
 START, END = "<!-- sdd-status:start -->", "<!-- sdd-status:end -->"
 HANDOFF_START, HANDOFF_END = "<!-- sdd-handoff:start -->", "<!-- sdd-handoff:end -->"
 REFS = "<!-- sdd-refs -->"
@@ -42,7 +42,7 @@ BLOCK_RE = re.compile(r"^" + re.escape(START) + r"\r?\n.*?^" + re.escape(END) + 
 FRONT_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?", re.S)
 QUESTION_RE = re.compile(r"## (Q\d+):[ \t]*(\S.*?)\s*")
 QUESTION_FIELD_RE = re.compile(r"\*\*(Question|Recommended):\*\*(.*)", re.S)
-APPROVAL_TOPICS = {"approval", "approval to implement", "implementation approval",
+APPROVAL_TOPICS = {"approval", "approval to implement", "implementation approval", "approve implementation",
                    "do you approve the spec, plan, and tasks for implementation?"}
 TEST_PATH = re.compile(r"(?:^|/)(?:tests?/|test_[^/]+$|[^/]+[._](?:test|spec)\.[^/]+$)", re.I)
 QUESTION_ESCAPES = {ord(c): f"&#{ord(c)};" for c in r"\[]`@#/*_~"}
@@ -104,7 +104,7 @@ def open_questions(ledger_dir: Path) -> tuple[dict[str, str], list[tuple[str, st
 
 
 def decision_list(questions: list[tuple[str, str]], gate: str, url: str, approval: bool,
-                  presentation_id: str = "") -> list[str]:
+                  presentation_id: str = "", request_sha: str = "") -> list[str]:
     lines = []
     size = 5 if gate == "clarify" else 10
     for index, (number, summary) in enumerate(questions):
@@ -114,10 +114,12 @@ def decision_list(questions: list[tuple[str, str]], gate: str, url: str, approva
             lines += ["", f"**Ready {label}**", ""]
         lines.append(f"- **{number}**: {summary}")
     if len("\n".join(lines)) > MAX_QUESTION_CHARS:
-        lines = [f"[Full approval question]({url})" if approval else
-                 "The questions are too long to display here. See the complete record below."]
+        lines = [] if approval else ["The questions are too long to display here. See the complete record below."]
     if approval:
-        return lines + ["", "Comment `@copilot approve` to start implementation or describe the requested changes."]
+        if not request_sha:
+            return lines + ["", "The approval question could not be verified. Ask a maintainer to check the request."]
+        return lines + ["", f"Review the [exact approval question]({url}). "
+                        f"Comment `@copilot approve {request_sha}` or describe the requested changes."]
     lines += ["", f"[Full decision list]({url}) · Ready, blocked and settled choices with sources."]
     if questions:
         if presentation_id:
@@ -264,13 +266,11 @@ def check_evidence(server: str, repo: str, head: str, *, offline: bool = False) 
 
 def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict | None = None,
            paths: list[str] | None = None, note: str = "", pr_url: str = "", evidence: str = "",
-           legacy: bool = False, handoff: notify.Handoff | None = None) -> str:
+           legacy: bool = False, handoff: notify.Handoff | None = None, request_sha: str = "") -> str:
     """The whole block, markers included. Links are absolute: relative links in a
     pull request description resolve against the pull request's page."""
     files = ASSESSMENT_FILES if (ledger_dir / "intake.md").exists() else FEATURE_FILES
     base = f"{blob_base}/{quote(ledger_dir.as_posix(), safe='/:')}"
-    links = [f"[{name[:-3]}]({base}/{name})"
-             for name in files if (ledger_dir / name).exists()]
     metadata, questions = open_questions(ledger_dir)
     lines = [START, "<!-- SDD gates rewrites this block from the ledger on every run. -->", "### SDD status", ""]
     feature = snapshot is not None and snapshot["kind"] == "sdd"
@@ -278,6 +278,11 @@ def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict |
     approval_ids = metadata.get("approval", "").split()
     approval = (feature and snapshot["phase"] == "approval" and not metadata.get("blocked") and len(questions) == 1
                 and approval_ids == [questions[0][0]])
+    links = [f"[{name[:-3]}]({base}/{name})" for name in files
+             if (ledger_dir / name).exists() and not (approval and name == "questions.md")]
+    question_base = base
+    if approval and request_sha:
+        question_base = f"{blob_base.rsplit('/', 1)[0]}/{request_sha}/{quote(ledger_dir.as_posix(), safe='/:')}"
     if feature and approval_ids and not approval:
         questions = [(number, text) for number, text in questions if number not in approval_ids]
     if feature:
@@ -297,8 +302,8 @@ def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict |
     if links:
         lines += ["", "Artifacts: " + " · ".join(links)]
     if feature and gate in ("clarify", "analyze"):
-        lines += [""] + decision_list(questions, gate, f"{base}/questions.md", approval,
-                                      metadata.get("presentation_id", ""))
+        lines += [""] + decision_list(questions, gate, f"{question_base}/questions.md", approval,
+                                      metadata.get("presentation_id", ""), request_sha)
         if approval_ids and not approval:
             lines += ["", "Implementation approval must be requested separately after clean analysis."]
     elif questions:
@@ -555,12 +560,17 @@ def build_block(ledger_dir: Path, snapshot: dict, repo: str, head_sha: str, base
     note = continuation_note(repo, number, ledger_dir, head_sha) if number else ""
     status_md = auto_continue.apply_note(gate_status(ledger_dir), note)
     paths, evidence = None, ""
+    request_sha = ""
     if snapshot["kind"] == "sdd":
         paths = changed_paths(base_sha, head_sha)
         evidence = check_evidence(server, repo, head_sha, offline=offline)
+        if number and snapshot["phase"] == "approval":
+            request = notify.approval_question(ledger_dir, repo, number, head_sha)
+            if request:
+                request_sha = request.question
     block = render(status_md, ledger_dir, f"{server}/{repo}/blob/{head_sha}", snapshot=snapshot,
                    paths=paths, note=note, pr_url=f"{server}/{repo}/pull/{number}" if number else "",
-                   evidence=evidence, legacy=legacy, handoff=handoff)
+                   evidence=evidence, legacy=legacy, handoff=handoff, request_sha=request_sha)
     if not status_region(block) or REFS in block or sdd_gates.closing_issues(block):
         raise ValueError("the generated block contains conflicting metadata")
     return block

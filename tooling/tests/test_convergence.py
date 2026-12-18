@@ -9,7 +9,7 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
 
-from tooling.ci import sdd_gates
+from tooling.ci.approval import Artifact, TaskPlan
 from tooling.speckit.extensions.agentic.scripts.python import convergence, gates
 from tooling.tests.test_gates import run as run_gate
 from tooling.tests.test_validator_tasks import wrapper
@@ -340,7 +340,11 @@ class RepairRoutingTest(unittest.TestCase):
                 reopened, = result["reopen"]
                 path.write_text(TASKS.replace(f"[X] {reopened}", f"[ ] {reopened}"), encoding="utf-8")
                 text = path.read_text(encoding="utf-8")
-                self.assertEqual(sdd_gates._task_blocks(text), sdd_gates._task_blocks(TASKS))
+                approved = TaskPlan({"spec.md": Artifact("spec.md", "100644", b""),
+                                     "tasks.md": Artifact("tasks.md", "100644", TASKS.encode())})
+                changes, appended = approved.compare(text)
+                self.assertEqual([change.rule for change in changes], ["task-tick"])
+                self.assertFalse(appended)
                 progress = gates.task_progress(path.parent)
                 self.assertEqual((progress["phase"], progress["scope"], progress["done"]), (phase, [task], 2))
 

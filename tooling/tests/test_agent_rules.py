@@ -129,6 +129,16 @@ class AgentRulesTest(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertIn(rule, text)
 
+    def test_installation_does_not_activate_staged_retention(self):
+        rules = part("sdd-developer")
+        start = read("tooling/speckit/extensions/agentic/commands/speckit.agentic.start.md")
+        for text in (rules, flat(start)):
+            self.assertNotIn("tooling/ci/approval.py", text)
+            self.assertIn("approval_drift", text)
+            self.assertIn("human", text)
+        for term in ("before each task", "approval_request", "approval_reply", "contracts", "data-model.md"):
+            self.assertIn(term, rules)
+
     def test_rules_carry_the_assessors_essentials(self):
         text = part("idea-assessor")
         for rule in (

@@ -50,7 +50,7 @@ parallel, because the GitHub issue number becomes the feature number.
    to resume with `__SPECKIT_COMMAND_AGENTIC_START__ <ISSUE_NUMBER>`.
    Before rewriting an existing spec, initialize its ledger if necessary, then
    set `clarify=pending plan=pending tasks=pending analyze=pending
-   approval=pending approved_by= implement=pending converge=pending
+   approval=pending approved_by= approval_request= approval_reply= implement=pending converge=pending
    awaiting=agent` with `gates.py set`, and log that the rewrite invalidated
    the gates. Preserve the history and round counts. If `questions.md` has
    `status: open`, mark it `status: superseded` and record that the rewrite

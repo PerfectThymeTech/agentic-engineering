@@ -122,12 +122,19 @@ Decide once, at the start, and reuse the answer for every gate in this session:
      `gates.py log "resumed: <next task, round, or pass>"` and continue
      where it stopped (`gates.py progress` names the next tasks).
 
+   On resume with `approval=approved`, verify the original human decision
+   and current design under trusted SDD. Use the existing `approved_commit`
+   and `approval_drift` rules in `tooling/ci/sdd_gates.py` and the reset
+   rules in `.github/copilot-instructions.md`. Stop on uncertainty or
+   missing evidence. Never treat a continuation as approval or use the
+   staged verifier to authorize work.
+
 4. **Ingest pending answers.** For clarify and analyze, first read
    `.specify/extensions/agentic/templates/questions-template.md`. Reload
    partial answers, versioned decisions and any independent scan even
    after a round was answered or superseded. Have the owning loop verify
    original sources and reconcile before applying replies or reposting.
-   Match the reply's presentation ID to the frozen list and surface stale or
+   For decision lists match the reply's presentation ID and surface stale or
    ambiguous replies; never infer an ID from the latest list.
    Never advance on stale evidence, missing coverage or silence. Keep the
    sole implementation approval outside decision reuse.

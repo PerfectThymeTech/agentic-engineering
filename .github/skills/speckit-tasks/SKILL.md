@@ -292,7 +292,7 @@ After `tasks.md` is written successfully:
 2. Check whether `<FEATURE_DIR>/questions.md` has both `gate: analyze` and
    `status: open` in its front matter. If there are open analyze questions,
    the ledger shows `analyze=in-progress` or `analyze=passed`, or the ledger
-   shows `approval=approved`, set `analyze=pending approval=pending approved_by=`
+   shows `approval=approved`, set `analyze=pending approval=pending approved_by= approval_request= approval_reply=`
    so analysis and approval run again on the new task list. Open analyze
    questions trigger this reset even if `analyze=pending` after a previous
    task rewrite. Mark those open analyze questions `status: superseded` and

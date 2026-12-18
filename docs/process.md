@@ -234,17 +234,11 @@ own only if the project or feature explicitly requires that separate step.
 Name the expected failure and the task that makes the check pass. A test
 that confirms invalid input is rejected should itself pass.
 
-If the plan or tasks change after you
-approved them, the ledger resets the analyze gate and the approval, so you
-always approve what actually gets built. `SDD gates` enforces this: while the
-ledger says `approved`, it fails when `spec.md` or `plan.md` changed (or was
-added or deleted), or a task was removed or reworded (including the indented
-lines under it), since the commit that recorded your approval. It
-compares against the history of `gates.md`; adding or removing quotes around
-`approved` does not change which commit recorded the approval. Ticking tasks
-off and adding new tasks (which converge does) don't count. The agent then
-reopens analyze, approval, implement, and converge, asks you to approve
-again, and implements and converges the changed design.
+After approval, `SDD gates` checks for changes to `spec.md`, `plan.md`
+and existing tasks since the commit that recorded approval. Ticking
+tasks and adding tasks don't count as changes to existing instructions;
+removing a task or rewriting its indented check does. A new task ID
+alone doesn't prove scope. See [what keeps approval](#what-keeps-approval).
 
 For large features, `/speckit-github-taskstoissues` turns independent task
 groups into sub-issues. Each sub-issue can go to a different person or agent.
@@ -293,12 +287,111 @@ replacement or changed premise the agent retains the history and rechecks
 only affected choices and their dependents. A material spec change goes
 back through clarification before planning.
 
-The loop ends with a separate approval question for the exact clean design.
-Answer `@copilot approve` (or choose that prompt's approval option using
-its actual ID) to start implementation, or describe the
-changes you want. On GitHub.com, choose **GPT-6.3 Astra** and **High** in the
-comment box's model picker before you send the approval, so implementation
-runs at high effort. The 🔔 notification for the approval says so too.
+The loop ends with a separate approval question, not a reusable decision.
+Review the linked design **D**
+(spec, plan, tasks, data model and contracts). **R** is the commit directly
+on D that publishes the question and updates only the question and ledger.
+Check the repository, PR, issue, feature and analysis pass. To request
+changes, reply `@copilot Q1: B` and describe them. To approve, post a **new
+standalone comment on that PR**, replacing `<R>` with the full 40-character
+question commit, not D or the latest head:
+
+```text
+@copilot approve <R>
+```
+
+On GitHub.com, choose **GPT-6.3 Astra** and **High** in the comment box's
+model picker before sending. For a question allowing short answers,
+`@copilot approve` or `@copilot Q1: A` works only after one unedited
+`github-actions[bot]` notice identifying that exact request and design.
+If a notice for another request came before your reply, the short form is
+ambiguous: approve with the full R instead. An earlier answer settles that
+other request only when it names that request's full question commit, or
+when that request was the only notice open at the time.
+An approval that explicitly requires R always needs the full command.
+
+Only comments from people with write, maintain or admin permission count
+as competing answers or disputes. Verify each relevant commenter's actual
+repository permission, and a missing permission record requires review.
+Treat a later generic answer as unrelated only when it can be linked
+to a different open question. An explicit
+`withdraw`, `revoke`, `reject` or `request changes`, or a reply naming this R,
+still disputes it.
+
+Before recording the login, R and comment ID, the agent verifies the
+unedited reply, account and write access against live GitHub records.
+Check that the actual request and design match and no later decision
+disputes the answer. The status link and notice identify the question;
+neither grants approval. A continuation, ledger entry, latest PR
+description or successful build is not an approval.
+
+Approval retention isn't supported for pull requests from forks: they stay
+on the [manual review path](../CONTRIBUTING.md).
+
+### What keeps approval
+
+**Live checks.** The mandatory workflow runs trusted `sdd_gates.py` without
+arguments. `approved_commit` and `approval_drift` use the PR's approval
+history even when checking a queued tree. Drafts still need a valid ledger
+and pass the drift check; ready PRs also need completed gates and reviews.
+An agent verifies the original decision independently and reopens affected
+gates on design changes. CI never edits the ledger.
+
+**Staged verifier, not live enforcement.** Installation alone does not
+change these rules. CI exercises the new reader and explicit
+`--approval-stdin` evaluator in isolated fixtures with simulated evidence.
+They compare against D, never using a successful mandatory check as proof.
+Missing or ambiguous evidence blocks retention. Test working-tree checks
+in a disposable WSL, Linux or macOS checkout, not on native Windows.
+The following rules and reports describe that staged comparison only.
+
+- `identical`: unchanged bytes or LF/CRLF conversion, without trimming.
+- In standalone ordinary paragraphs of the spec, plan or data model only:
+  `soft-wrap` exchanges one
+  interword space and one soft newline in a complete sentence ending in
+  `.`, `!` or `?`; `apostrophe` exchanges `'` and `’`
+  between letters; `quote-pair` exchanges matched straight and curly double
+  quotes around unchanged multiword prose (`“keep records”`). Single-word
+  quotes and statement-like text such as SQL need review. Both sides must
+  qualify. The grammar is
+  deliberately narrow: ASCII words, single spaces or soft breaks,
+  complete sentences with an explicit subject cue (such as “We” or
+  “The”), and no splits between a number and its calendar unit. Bare
+  imperatives such as “Copy user's file.” need review even if only the
+  apostrophe or wrapping changes. No generic
+  normalization of commands, code, identifiers, tables, measurements,
+  examples, Markdown structure, meaningful spacing or contracts. Content
+  under a heading or label naming a shell or language (for example
+  PowerShell, Bash, CLI, SQL or YAML) is literal, like an example.
+- `task-tick`: change only a real task's checkbox. Preserve its position,
+  wording and attached lines. `convergence` covers only the exact
+  [follow-up format](#7-implement-and-converge).
+
+For example, wrapping “We keep records for 30 days.” after “records” reports
+`Approval: retained`, D, `No new approval needed. Continue normal checks.`
+and `soft-wrap`. Changing the limit during the same edit instead reports
+(revision link abbreviated):
+
+```text
+Approval: reopened
+Approved revision: D
+Next action: Revisit the specification and obtain fresh approval after analysis.
+Earliest gate: clarify
+- spec.md (old L3 → new L3-L4): material — 30 → 90
+Current validation: not evaluated
+```
+
+For **reopened**, restart at the earliest affected gate: clarification for
+specification or scope changes, task generation for plan, data model or
+contract changes, analysis for task changes. The agent clears active
+approval references and resets downstream work, preserving history.
+Reverting the edit cannot restore approval. **Not approved** goes through
+analysis. For **review required**, stop: restore full history and authenticated
+reads, resolve ambiguous changes with a maintainer, then recheck the live
+head. If the original decision cannot be proved, return to analysis and
+publish a new question; don't edit an old answer or copy ledger fields.
+Retention never waives current tests, review findings, independent reviews
+or the maintainer's merge decision.
 
 ## 7. Implement and converge
 
@@ -353,6 +446,23 @@ task's checkbox, resumes its original phase and checks it again after
 verifying the repair. Only genuinely new in-scope gaps get new IDs in a
 new phase. A clean pass leaves `tasks.md` untouched. Changes to approved
 intent reopen the affected human gates before more work starts.
+
+The staged comparison tests a stricter format for new gaps. Its fixtures
+append the next `## Phase N: Convergence` section
+at the end, preserving earlier sections. Each new line uses the next ID,
+`Complete`, `Correct` or `Test`, one unique `FR-###` or `SC-###`,
+the exact approved obligation, then the single linked approved task's
+`Check:` and expected outcome verbatim, all from D. The approved task
+must end in a single reference such as `(FR-003)` or `per FR-003`,
+optionally followed by a period. It must have exactly one indented check
+with an explicit outcome (`; expect …` or ` reports …`). For example:
+
+```text
+- [ ] T014 Test FR-003: Keep records for 30 days. Check: Inspect the retention setting; expect 30 days.
+```
+
+No extra text or continuations. Missing or ambiguous links require human
+review. An expanded obligation requires fresh approval.
 
 After five nonconverging passes across sessions, the agent stops and asks
 you how to proceed. Pauses don't reset the
@@ -851,9 +961,10 @@ update the ledger with `gates.py` and never on the human's behalf.
 | --- | --- | --- |
 | `awaiting` | `human`, `agent`, `none` | Every command; `human` means open questions |
 | `clarify` | `pending`, `in-progress`, `passed` | The clarify loop, after a clean scan |
-| `plan`, `tasks` | `pending`, `done` | Plan and tasks (reset when they change after approval) |
+| `plan`, `tasks` | `pending`, `done` | Plan and tasks (reset according to the [affected design](#what-keeps-approval)) |
 | `analyze` | `pending`, `in-progress`, `passed` | The analyze loop, after a clean pass |
-| `approval`, `approved_by` | `pending`, `approved`; the approver's login | The human's approval answer. `SDD gates` fails when `spec.md`, `plan.md`, or an existing task changed after the commit that set `approved` |
+| `approval`, `approved_by` | `pending`, `approved`; the approver's login | The human decision, verified against the [approved design](#what-keeps-approval) |
+| `approval_request`, `approval_reply` | Full question commit SHA and PR comment ID | References for verification, not proof of permission or approval |
 | `implement`, `converge` | `pending` … `done`; `converged` | Implement and the converge loop |
 | `clarify_rounds`, `analyze_passes`, `converge_passes`, `accepted_risks` | counts | The loops |
 | `converge_gap_passes` | Nonconverging passes across sessions since the last explicit converge decision | The converge loop |

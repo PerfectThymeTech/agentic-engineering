@@ -35,6 +35,10 @@ In this section, `gates.py <subcommand>` means
    design before starting work. On exit 1, an open converge question or
    design drift, return to `/speckit-converge` for the human gate
    or drift reset before any repair. Stop on other errors.
+   On entry, before each task, after design edits and before handoff, verify
+   the original human decision and apply the existing `approval_drift`
+   rules from trusted `tooling/ci/sdd_gates.py`. On drift reopen the
+   affected gates; if evidence is uncertain stop for human review.
 2. Run `gates.py set implement=in-progress awaiting=agent`.
 3. **Checklist gate (core step 2).** The human's approval in the analyze loop
    listed any unchecked checklist items, so `approval: approved` is the answer
