@@ -302,11 +302,12 @@ class Bound:
 @dataclass(frozen=True)
 class Resource:
     unit: str
-    needed: int
+    needed: int | None
     live: Reading | None = None
     bound: Bound | None = None
     spent: Reading | None = None
     reserved: bool = False  # The current session was admitted against this bound.
+    remaining: Reading | None = None  # Approval balance after usage, before outstanding reservations.
 
 
 @dataclass(frozen=True)
@@ -315,15 +316,56 @@ class Capacity:
     now: int
     max_age: int
     reserve_seconds: int
-    time: Resource
-    context: Resource
-    cost: Resource
+    time: Resource | None
+    context: Resource | None
+    cost: Resource | None
 
-    def _fresh(self, reading: Reading | None, unit: str, session: str | None) -> bool:
-        return (isinstance(reading, Reading) and reading.trusted is True and reading.scope == self.usage.scope
-                and reading.session == session and reading.unit == unit
-                and _quantity(reading.value) and _quantity(reading.observed_at)
-                and 0 <= self.now - reading.observed_at <= self.max_age)
+    def _reading_error(self, reading, unit, session):
+        if (not isinstance(reading, Reading) or reading.trusted is not True or reading.scope != self.usage.scope
+                or reading.session != session or reading.unit != unit or not _quantity(reading.value)):
+            return "unverified"
+        if not _quantity(reading.observed_at) or reading.observed_at > self.now:
+            return "timestamp invalid"
+        return "stale" if self.now - reading.observed_at > self.max_age else ""
+
+    def available(self, resource, writer, consumed, *, restart):
+        """One source of remaining amounts for the decision and the read-only status."""
+        unit = resource.unit
+        session = writer.session if writer else None
+        live = resource.live
+        if live is not None:
+            error = self._reading_error(live, unit, None if restart else session)
+            if error:
+                return None, "reading " + error
+            if not live.value or restart or resource.reserved is False:
+                return live.value, ""
+
+        bound = resource.bound
+        if (not isinstance(bound, Bound) or bound.scope != self.usage.scope or bound.unit != unit
+                or not _quantity(bound.per_session) or not bound.per_session or not _quantity(bound.total)):
+            return None, "reading unavailable; approved bound missing or invalid"
+        if session is None:
+            return None, "usage unverified"
+        for field, reading in (("usage", resource.spent), ("allowance", resource.remaining)):
+            error = self._reading_error(reading, unit, session)
+            if error:
+                return None, field + " " + error
+        spent, balance = resource.spent.value, resource.remaining.value
+        if spent > bound.per_session or balance + spent > bound.total:
+            return None, "allowance inconsistent"
+        if (consumed.sessions + int(restart)) * bound.per_session > bound.total:
+            return None, "allowance insufficient"
+        # A matched request is already represented by its run. Hold the rest
+        # once, and protect this run's unused reservation before a successor.
+        outstanding = consumed.sessions - len({run for run, _ in self.usage.runs})
+        balance -= outstanding * bound.per_session
+        current = bound.per_session - spent
+        if restart:
+            if balance - current < bound.per_session:
+                return None, "allowance insufficient"
+            return bound.per_session, ""
+        remaining = min(balance, current)
+        return max(0, min(remaining, live.value) if live else remaining), ""
 
     def blocker(self, scope: ApprovalScope, writer: Writer, *, restart: bool) -> str:
         if not all(map(_quantity, (self.now, self.max_age, self.reserve_seconds))):
@@ -335,36 +377,20 @@ class Capacity:
         if restart and consumed.restarts >= MAX_RESTARTS:
             return "automatic restart limit reached"
 
-        session = None if restart else writer.session
         for name, resource in (("time", self.time), ("context", self.context), ("cost", self.cost)):
-            if (not isinstance(resource, Resource) or not _identifier(resource.unit) or not _quantity(resource.needed)
-                    or (name == "time" and resource.unit != "seconds")):
+            if not isinstance(resource, Resource):
+                return f"{name} capacity reading unavailable; approved bound missing"
+            if not _identifier(resource.unit) or (name == "time" and resource.unit != "seconds"):
+                return f"{name} capacity unit unknown"
+            if not _quantity(resource.needed):
                 return f"{name} capacity requirement unknown"
             needed = resource.needed + (self.reserve_seconds if name == "time" else 0)
-            live = resource.live
-            if live is not None:
-                if not self._fresh(live, resource.unit, session):
-                    return f"{name} capacity reading invalid or stale"
-                if live.value <= 0 or live.value < needed:
-                    return f"{name} capacity insufficient"
-                if restart or resource.reserved is False:
-                    continue
-
-            bound = resource.bound
-            if (not isinstance(bound, Bound) or bound.scope != scope or bound.unit != resource.unit
-                    or not _quantity(bound.per_session) or not bound.per_session
-                    or not _quantity(bound.total)):
-                return f"{name} capacity bound missing or invalid"
-            # The local run is already charged. A new request reserves a full
-            # additional session even if the first action needs less.
-            if (consumed.sessions + int(restart)) * bound.per_session > bound.total:
-                return f"{name} capacity allowance insufficient"
-            remaining = bound.per_session
-            if not restart:
-                if resource.spent is None or not self._fresh(resource.spent, resource.unit, session):
-                    return f"{name} capacity usage unverified"
-                remaining -= resource.spent.value
-            if remaining <= 0 or remaining < needed:
+            remaining, error = self.available(resource, writer, consumed, restart=restart)
+            if error:
+                return f"{name} capacity {error}"
+            if not remaining:
+                return f"{name} capacity exhausted"
+            if remaining < needed:
                 return f"{name} capacity insufficient"
         return ""
 
@@ -456,6 +482,7 @@ class Decision:
     next: Literal["work", "handoff", "human", "complete"]
     reason: str
     actor: str
+    model_eligible: bool = False
 
     @property
     def can_work(self) -> bool:
@@ -515,4 +542,5 @@ def decide(state: Execution, *, handoff: Handoff | None = None) -> Decision:
     if handoff.progress != "verified":
         return stop({"stall": "no progress", "oscillation": "repeated state"}.get(
             handoff.progress, "progress unverified"))
-    return Decision("none", "handoff", "automatic continuation eligible", "relay")
+    return Decision("none", "human", "checkpoint restart requires #228 and separate approval",
+                    "human", model_eligible=True)

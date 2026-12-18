@@ -441,7 +441,8 @@ class RecoveryTest(unittest.TestCase):
         for name in ("time", "context", "cost"):
             resource = getattr(capacity, name)
             resources[name] = replace(resource, bound=replace(resource.bound, scope=scope),
-                                      spent=replace(resource.spent, scope=scope))
+                                      spent=replace(resource.spent, scope=scope),
+                                      remaining=replace(resource.remaining, scope=scope))
         capacity = replace(capacity, usage=replace(capacity.usage, scope=scope), **resources)
         base = policy.BasePolicy("main", ("lib/", "lockfile"), False, False, self.session.expected_head)
         self.state = replace(self.state, capacity=capacity, base=base)
@@ -641,7 +642,8 @@ class TimerTest(unittest.TestCase):
         for name in ("time", "cost", "context"):
             resource = getattr(capacity, name)
             resources[name] = replace(resource, bound=replace(resource.bound, scope=scope),
-                                      spent=replace(resource.spent, scope=scope))
+                                      spent=replace(resource.spent, scope=scope),
+                                      remaining=replace(resource.remaining, scope=scope))
         capacity = replace(capacity, usage=replace(capacity.usage, scope=scope), **resources)
         return replace(READY, scope=scope, approval=scope, capacity=capacity)
 
@@ -816,7 +818,7 @@ class EvidenceTest(unittest.TestCase):
         }
 
 
-    def snapshot(self):
+    def snapshot(self, runtime=None):
         def commit(sha):
             index = list(self.files).index(sha)
             names = {f"{self.directory}/{name}" for name in self.files[sha]}
@@ -833,7 +835,7 @@ class EvidenceTest(unittest.TestCase):
 
         history = candidate.published_history(self.directory, self.pr["head"]["sha"], commit, read)
         return candidate.execution_evidence("o/r", self.pr, self.directory, self.runs, self.comments,
-                                            lambda c: c["user"]["login"] == "owner", NOW, history)
+                                            lambda c: c["user"]["login"] == "owner", NOW, history, runtime=runtime)
 
     def test_pins_history_to_real_transition_and_counts_legacy_requests_after_takeover(self):
         evidence = self.snapshot()
@@ -841,7 +843,7 @@ class EvidenceTest(unittest.TestCase):
         state = evidence["state"]
         self.assertEqual(state.approval.revision, self.approved)
         self.assertEqual(state.capacity.usage.consumed(), (0, 1))
-        self.assertEqual(state.capacity.blocker(state.scope, state.writer, restart=True), "")
+        self.assertIn("requirement unknown", state.capacity.blocker(state.scope, state.writer, restart=True))
         self.assertEqual(asdict(evidence["checkpoint"])["completed"], ("T001",))
         self.runs.append(dict(agent_run(8, at="2026-12-10T11:35:00Z"), head_sha=self.completed, head_branch="copilot/x"))
         self.assertEqual(self.snapshot()["progress"], "stall")
@@ -872,7 +874,7 @@ class EvidenceTest(unittest.TestCase):
         self.files[self.completed]["research.md"] = "## Checks\n"
         evidence = self.snapshot()
         self.assertEqual(evidence["progress"], "stall")
-        self.assertIsNone(evidence["state"].capacity)
+        self.assertIsNone(evidence["state"].capacity.time)
         self.files[self.head] = {"tasks.md": tasks_text(1, 2) + "- [ ] T003 fix per FR-099\n",
                                  "research.md": "## Checks\n| T003 | run | expected | missing | fail | FR-099 |\n"}
         with self.assertRaises(ValueError):
@@ -883,6 +885,36 @@ class EvidenceTest(unittest.TestCase):
         self.comments[0]["updated_at"] = "2026-12-10T11:02:00Z"
         with self.assertRaises(ValueError):
             self.snapshot()
+
+    def test_approved_limits_alone_do_not_establish_demand_or_allowance(self):
+        evidence = self.snapshot()
+        state = evidence["state"]
+        self.assertIsNone(state.capacity.time.needed)
+        self.assertIn("time capacity requirement unknown", state.capacity.blocker(state.scope, state.writer, restart=True))
+        details = candidate.execution_details(evidence["checkpoint"], state.capacity, evidence["usage"])
+        self.assertEqual(details["capacity"], "time: unknown, context: unknown, cost: unknown")
+
+    def test_partial_readings_retain_confirmed_values_without_synthetic_bounds(self):
+        evidence = self.snapshot()
+        scope, usage = evidence["state"].scope, evidence["usage"]
+        reading = policy.Reading("seconds", 800, int(NOW.timestamp()), "7", True, scope)
+        runtime = {"time": policy.Resource("seconds", 80, live=reading),
+                   "cost": policy.Resource("credits", 1, bound=policy.Bound(scope, "credits", 5, 100))}
+        cap = candidate._capacity(scope, usage, "", "", NOW, runtime=runtime)
+        writer = evidence["state"].writer
+        self.assertIn("context", cap.blocker(scope, writer, restart=False))
+        self.assertIsNone(cap.cost.bound)
+        details = candidate.execution_details(evidence["checkpoint"], cap, usage, writer=writer)
+        self.assertEqual(details["capacity"], "time: 800 seconds, context: unknown, cost: unknown")
+
+    def test_ambiguous_approved_limits_cannot_supply_fallback(self):
+        state = self.snapshot()["state"]
+        limit = '"cost":["credits",1,2]'
+        for plan in (f'SDD capacity: {{{limit},{limit}}}', f'SDD capacity: {{{limit}}}\n' * 2,
+                     'SDD capacity: {'):
+            with self.subTest(plan=plan):
+                cap = candidate._capacity(state.scope, state.capacity.usage, plan, "", NOW)
+                self.assertIsNone(cap.cost)
 
     def test_history_matches_pinned_local_reader(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -950,7 +982,16 @@ class EvidenceTest(unittest.TestCase):
             self.assertEqual(evidence["progress"], "verified")
             state = evidence["state"]
             reason = state.capacity.blocker(state.scope, state.writer, restart=True)
-            self.assertEqual(reason, "automatic restart limit reached" if n == 17 else "")
+            self.assertEqual(reason, "automatic restart limit reached" if n == 17 else "time capacity requirement unknown")
+            runtime = {}
+            for name in ("time", "context", "cost"):
+                bound = getattr(state.capacity, name).bound
+                spent = policy.Reading(bound.unit, 0, int(NOW.timestamp()), state.writer.session, True, state.scope)
+                runtime[name] = policy.Resource(bound.unit, 10, spent=spent,
+                                                remaining=replace(spent, value=bound.total - (n - 1) * bound.per_session))
+            funded = self.snapshot(runtime)["state"]
+            self.assertEqual(funded.capacity.blocker(funded.scope, funded.writer, restart=True),
+                             "automatic restart limit reached" if n == 17 else "")
             if n < 17:
                 body = (f"<!-- sdd-auto-continue:relay after={6+n} approval=1 session={n} "
                         f"tasks={n} passes=0 approved={self.approved} head={head} -->")

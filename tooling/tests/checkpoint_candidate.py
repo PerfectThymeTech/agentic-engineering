@@ -101,28 +101,28 @@ def published_history(directory, head, commit, read):
 
 def _capacity(scope, usage, plan, approval_body, now, *, runtime=None):
     """Fallback amounts come only from the approved version, never the current PR description."""
+    def unique_limits(pairs):
+        limits = dict(pairs)
+        if len(limits) != len(pairs):
+            raise ValueError("ambiguous resource limits")
+        return limits
+
     rows = re.findall(r"^SDD capacity: (.+)$", plan + "\n" + approval_body, re.M)
-    if len(rows) > 1 or (rows and len(rows[0]) > 1024):
-        raise ValueError("ambiguous resource limits")
-    bounds = json.loads(rows[0]) if rows else {}
+    try:
+        bounds = json.loads(rows[0], object_pairs_hook=unique_limits) if len(rows) == 1 and len(rows[0]) <= 1024 else {}
+    except ValueError:
+        bounds = {}
     resources = {}
     if not isinstance(bounds, dict) or set(bounds) - {"time", "context", "cost"}:
-        raise ValueError("invalid resource limits")
+        bounds = {}
     for name in ("time", "context", "cost"):
         resource = (runtime or {}).get(name)
-        if name in bounds:
-            if not isinstance(bounds[name], list) or len(bounds[name]) != 3:
-                raise ValueError("invalid resource bound")
-            unit, maximum, total = bounds[name]
-            bound = policy.Bound(scope, unit, maximum, total)
-            if resource is None:
-                resource = policy.Resource(unit, 1, bound=bound)
-            else:
-                resource = policy.Resource(resource.unit, resource.needed, resource.live, bound,
-                                           resource.spent, resource.reserved)
-        if resource is None:
-            return None
-        resources[name] = resource
+        limits = bounds.get(name)
+        bound = policy.Bound(scope, *limits) if isinstance(limits, list) and len(limits) == 3 else None
+        if isinstance(resource, policy.Resource):
+            resources[name] = replace(resource, bound=bound)
+        else:
+            resources[name] = policy.Resource(bound.unit, None, bound=bound) if bound else None
     return policy.Capacity(usage, int(now.timestamp()), 60, 12 * 60, **resources)
 
 
@@ -215,18 +215,8 @@ def execution_details(checkpoint=None, capacity=None, usage=None, *, unfinished=
             resource = getattr(capacity, name)
             value = None
             if resource and isinstance(resource.unit, str) and re.fullmatch(r"[A-Za-z][\w.-]{0,31}", resource.unit):
-                unit, bound = resource.unit, resource.bound
-                session = writer.session if writer else None
-                if resource.live is not None:
-                    if capacity._fresh(resource.live, unit, session):
-                        value = resource.live.value
-                elif (bound and bound.scope == usage.scope and bound.unit == unit
-                      and type(bound.per_session) is int and bound.per_session > 0
-                      and type(bound.total) is int and bound.total >= 0):
-                    if writer is None:
-                        value = max(0, bound.total - consumed.sessions * bound.per_session)
-                    elif capacity._fresh(resource.spent, unit, session):
-                        value = max(0, bound.per_session - resource.spent.value)
+                unit = resource.unit
+                value, _ = capacity.available(resource, writer, consumed, restart=writer is None)
             amounts.append(f"{name}: {value} {unit}" if value is not None else f"{name}: unknown")
     published = "unknown"
     if checkpoint is not None:
