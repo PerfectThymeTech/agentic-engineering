@@ -10,7 +10,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from tooling.ci import validation
 from tooling.tests.test_supply_chain import CI, job_block, run_script, step_block
@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RUNNER = ROOT / "tooling/ci/validation.py"
 LATENCY = "tooling/repo/actions_latency.py"
 PR_REF = "refs/pull/7/merge"
+sys.path.insert(0, str(ROOT / "tooling/ci"))
 
 
 class SuiteRunnerTest(unittest.TestCase):
@@ -359,6 +360,71 @@ class PairedExecutionTest(ValidationFixture):
             self.assertIn("duration failed", err)
 
 
+class LifecycleTest(ValidationFixture):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(chdir(self.repo))
+        self.api = Mock(repo="org/project")
+        self.pr = self.ready["event"]["pull_request"]
+        self.api.request.return_value = self.pr
+        self.transition = dict(event="ready_for_review", id=45, created_at="2026-12-18T01:00:00Z")
+        self.api.pages.return_value = [self.transition]
+        self.created = "2026-12-18T01:00:01Z"
+
+    def target(self, run):
+        return validation.current_target(self.api, run, self.created)
+
+    def test_open_reopen_synchronize_and_native_ready(self):
+        with patch("readiness_github.ready_route", return_value="native") as route:
+            for action in ("opened", "reopened", "synchronize", "ready_for_review"):
+                run = deepcopy(self.ready)
+                run["event"]["action"] = action
+                self.assertEqual(self.target(run).ready_event, 45)
+                self.assertEqual(validation.select(run, self.pr).tier, "full")
+            route.assert_called_once()
+            route.return_value = "sweep"
+            with self.assertRaises(ValueError):
+                self.target(self.ready)
+            route.return_value = "native"
+            self.api.pages.return_value.append(dict(self.transition, id=46, created_at="2026-12-18T01:01:00Z"))
+            with self.assertRaises(ValueError):
+                self.target(self.ready)
+            self.created = "2026-12-18T01:01:01Z"
+            self.assertEqual(self.target(self.ready).ready_event, 46)
+            self.api.request.return_value = self.updated["event"]["pull_request"]
+            with self.assertRaises(ValueError):
+                self.target(self.ready)
+
+    def test_dispatch_is_unique_and_main_is_not_a_pr(self):
+        self.git("checkout", "-q", "--detach", self.head)
+        self.git("update-ref", "refs/remotes/origin/main", self.base)
+        run = dict(self.ready, event_name="workflow_dispatch", event={}, sha=self.head, ref="refs/heads/topic")
+        self.api.pages.side_effect = [[self.pr], [self.transition]]
+        self.assertEqual(self.target(run).commit, self.head)
+        self.api.pages.side_effect = [[self.pr, self.pr]]
+        with self.assertRaises(ValueError):
+            self.target(run)
+        push = self.target(dict(run, event_name="push", ref="refs/heads/main"))
+        self.assertEqual((push.number, push.commit), (0, self.head))
+
+    def test_partial_retries_must_rerun_all_jobs(self):
+        run = dict(self.ready, run_attempt=2)
+        jobs = [dict(name=name, id=i, run_id=102, run_attempt=2, head_sha=self.head,
+                     status="completed", conclusion="success",
+                     steps=[dict(name=s, status="completed", conclusion="success") for s in steps])
+                for i, (name, steps) in enumerate([
+                    ("Harness checks", ["Unit tests (gate ledger, SDD gates, action pins, agent rules)",
+                                        "Check that agentic workflow lock files are up to date"]),
+                    ("Dependency review", ["Review dependency changes"])], 1)]
+        for subset in ([], jobs[:1], jobs[1:], [jobs[0], dict(jobs[1], run_attempt=1)]):
+            self.api.pages.return_value = subset
+            with self.assertRaisesRegex(ValueError, "Re-run all jobs"):
+                validation.require_attempt(self.api, run, self.head)
+        self.api.pages.return_value = jobs
+        validation.require_attempt(self.api, run, self.head)
+        self.api.pages.assert_called_with("actions/runs/102/attempts/2/jobs", "jobs")
+
+
 class ProjectWorkflowTest(ValidationFixture):
     project = job_block("Project checks")
 
@@ -386,7 +452,11 @@ class ProjectWorkflowTest(ValidationFixture):
         checkout = step_block(self.project, "Check out")
         self.assertIn("persist-credentials: false", checkout)
         self.assertIn("fetch-depth: 0", checkout)
-        self.assertNotIn("github.token", self.project)
+        self.assertNotIn("github.token", step_block(self.project, "Build and test"))
+        self.assertIn("if: always()", self.project)
+        self.assertIn("needs: [harness, dependency-review]", self.project)
+        self.assertLess(self.project.index("Duration suite completed"),
+                        self.project.index("Confirm current validation target"))
         self.assertNotIn("continue-on-error", self.project)
         self.assertIn(" full", step_block(self.project, "Build and test"))
         for marker in ("Latency suite completed", "Duration suite completed"):

@@ -20,8 +20,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.draft && github.run_attempt == 1 && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event.pull_request.draft == true && github.run_attempt == 1 }}
 
 jobs:
   harness:
@@ -110,6 +110,8 @@ jobs:
 
   dependency-review:
     name: Dependency review
+    outputs:
+      base: ${{ steps.dispatch-refs.outputs.base_ref }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -125,7 +127,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          prs="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls")"
+          prs="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" | jq 'add')"
           pr="$(jq -c --arg sha "${GITHUB_SHA}" '[.[] | select(.state == "open" and .head.sha == $sha)] | if length == 1 then .[0] else empty end' <<<"${prs}")"
           if [[ -z "${pr}" ]]; then
             echo "::error::workflow_dispatch must target exactly one open pull request at this commit."
@@ -154,6 +156,17 @@ jobs:
 
   project:
     name: Project checks
+    needs: [harness, dependency-review]
+    if: always()
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+    env:
+      AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+      SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
+      BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -198,8 +211,19 @@ jobs:
           else
             # First installation only: the base predates the full runner.
             git show "$GITHUB_SHA:tooling/ci/validation.py" > "$runner"
-            echo "1b3584d58b3dacb8de4aee8004189ba8aa9441932c7164cb62bce4508a5684f4  $runner" | sha256sum --check
+            echo "11eae381ba71ff382890fc85e26475571709597f74b6c854d4d13860acfa0864  $runner" | sha256sum --check
           fi
+
+      - name: Bind validation target
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -B "$RUNNER_TEMP/validation.py" prepare >> "$GITHUB_OUTPUT"
+
+      - name: Validation target ${{ steps.target.outputs.binding }}
+        env:
+          BINDING: ${{ steps.target.outputs.binding }}
+        run: test -n "$BINDING"
 
       - name: Build and test
         run: |
@@ -214,3 +238,10 @@ jobs:
 
       - name: Duration suite completed
         run: echo "Duration suite passed"
+
+      - name: Confirm current validation target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_BINDING: ${{ steps.target.outputs.binding }}
+          DISPATCH_BASE: ${{ needs.dependency-review.outputs.base }}
+        run: python3 -I -B "$RUNNER_TEMP/validation.py" confirm

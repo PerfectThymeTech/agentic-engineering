@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 
 
@@ -190,7 +191,145 @@ def validate(run: dict, live: dict | None) -> int:
     return status
 
 
+def transition(api, number, draft, created):
+    from ci_recovery import _timestamp
+
+    latest = None
+    for item in api.pages(f"issues/{number}/timeline"):
+        if item["event"] in ("ready_for_review", "converted_to_draft", "convert_to_draft", "reopened"):
+            if _timestamp(item["created_at"]) > _timestamp(created):
+                raise ValueError("Superseded validation event")
+            if item["event"] != "reopened":
+                latest = item
+    if latest and (latest["event"] == "ready_for_review") == draft:
+        raise ValueError("Inconsistent readiness history")
+    return _id(latest["id"]) if latest else None
+
+
+def current_target(api, run, created):
+    from readiness_github import ready_route
+    from validation_evidence import Target as RemoteTarget
+
+    event, kind, sha = run["event"], run["event_name"], run["sha"]
+    repo = _id(run["repository_id"])
+    default = event.get("repository", {}).get("default_branch", "main")
+    if not _matches_checkout(run):
+        raise ValueError("Wrong checkout")
+    tree = _git("rev-parse", "HEAD^{tree}").decode().strip()
+    if kind == "push" and run["ref"] == f"refs/heads/{default}":
+        return RemoteTarget(repo, 0, default, sha, sha, sha, tree, kind, None)
+    if kind == "merge_group":
+        group = event["merge_group"]
+        if run["ref"] != group["head_ref"] or sha != group["head_sha"]:
+            raise ValueError("Wrong merge group")
+        return RemoteTarget(repo, 0, run["ref"], sha, group["base_sha"], sha, tree, kind, None)
+    if kind == "pull_request":
+        number = _id(event["number"])
+        expected = dict(event["pull_request"], merge_commit_sha=sha)
+        if run["ref"] != f"refs/pull/{number}/merge":
+            raise ValueError("Wrong PR ref")
+    elif kind == "workflow_dispatch":
+        expected, = [p for p in api.pages(f"commits/{sha}/pulls")
+                     if p["state"] == "open" and p["head"]["sha"] == sha]
+        number = _id(expected["number"])
+        if (run["ref"] != f"refs/heads/{expected['head']['ref']}" or expected["head"]["repo"]["id"] != repo
+                or expected["base"]["ref"] != default
+                or _git("rev-parse", f"refs/remotes/origin/{default}").decode().strip() != expected["base"]["sha"]):
+            raise ValueError("Unverified dispatch")
+    else:
+        raise ValueError("Unsupported validation event")
+    live = api.request([f"repos/{api.repo}/pulls/{number}"])
+    if (live["state"] != "open" or type(live["draft"]) is not bool
+            or expected["draft"] is not live["draft"] or _pr_identity(live) != _pr_identity(expected)
+            or live["number"] != number or live["base"]["repo"]["id"] != repo
+            or any(live[k]["ref"] != expected[k]["ref"] for k in ("head", "base"))):
+        raise ValueError("PR changed during validation")
+    ready = transition(api, number, live["draft"], created)
+    if kind == "pull_request" and event["action"] == "ready_for_review":
+        if not ready or ready_route(api, expected, default, os.getenv("AGENTIC_WORKFLOWS") == "on") != "native":
+            raise ValueError("Native validation does not own this transition")
+    return RemoteTarget(repo, number, live["head"]["ref"], live["head"]["sha"], live["base"]["sha"],
+                        sha, tree, kind, ready, live["draft"])
+
+
+def require_attempt(api, run, head):
+    from validation_evidence import prerequisites
+
+    run_id, attempt = _id(run["run_id"]), _id(run["run_attempt"])
+    try:
+        jobs = api.pages(f"actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs")
+        if prerequisites(dict(id=run_id, run_attempt=attempt, head_sha=head, event=run["event_name"]), jobs):
+            return
+    except (KeyError, TypeError, ValueError):
+        pass
+    raise ValueError("Incomplete validation attempt. Re-run all jobs")
+
+
+def _controls(policy, sha, directory):
+    # Import siblings only from immutable base blobs, outside the tested working tree.
+    paths = _git("ls-tree", "-r", "--name-only", policy, "tooling/ci").decode().splitlines()
+    for path in paths:
+        if re.fullmatch(r"tooling/ci/\w+\.py", path):
+            Path(directory, Path(path).name).write_bytes(_git("show", f"{policy}:{path}"))
+    if "tooling/ci/validation.py" not in paths:
+        for name, digest in {
+            "validation_evidence.py": "60f1f04be56da87c3e8be426db80e6ea95f3bbfa6ee12b9123a16e32704b54b2",
+            "readiness_github.py": "8a59e6821d24452a2ae7efa3b8b5a870082b6672b3c04fb2fb65c48793985b82",
+        }.items():
+            data = _git("show", f"{sha}:tooling/ci/{name}")
+            if hashlib.sha256(data).hexdigest() != digest:
+                raise ValueError("Unexpected bootstrap policy")
+            Path(directory, name).write_bytes(data)
+    sys.path.insert(0, directory)
+
+
+def workflow(command):
+    env = os.environ
+    event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
+    sha, kind = env["GITHUB_SHA"], env["GITHUB_EVENT_NAME"]
+    if kind == "pull_request" and not event["pull_request"].get("merge_commit_sha"):
+        event["pull_request"]["merge_commit_sha"] = sha
+    run = dict(event=event, event_name=kind, sha=sha, ref=env["GITHUB_REF"],
+               repository_id=int(env["GITHUB_REPOSITORY_ID"]), run_id=int(env["GITHUB_RUN_ID"]),
+               run_attempt=int(env["GITHUB_RUN_ATTEMPT"]))
+    default = event["repository"]["default_branch"]
+    policy = {"pull_request": event.get("pull_request", {}).get("base", {}).get("sha"),
+              "workflow_dispatch": f"refs/remotes/origin/{default}", "push": sha,
+              "merge_group": event.get("merge_group", {}).get("base_sha")}[kind]
+    with TemporaryDirectory() as directory:
+        _controls(_git("rev-parse", "--verify", f"{policy}^{{commit}}").decode().strip(), sha, directory)
+        import readiness_github as ready
+
+        api = ready.GitHub(env["GITHUB_REPOSITORY"], ready._transport(env["GH_TOKEN"]), ready.triage_sweep,
+                           blocked_users=env.get("BLOCKED_USERS", ""))
+        if command == "route":
+            owner = ready.ready_route(api, event["pull_request"], default, env.get("AGENTIC_WORKFLOWS") == "on")
+            print(f"owner={owner}")
+            return
+        current = api.request([f"repos/{api.repo}/actions/runs/{run['run_id']}"])
+        if (current["run_attempt"] != run["run_attempt"] or current["event"] != kind
+                or current["id"] != run["run_id"] or current["display_title"] != f"sdd-ci-merge-{sha}"):
+            raise ValueError("Stale attempt")
+        target = current_target(api, run, current["created_at"])
+        if current["head_sha"] != target.head:
+            raise ValueError("Wrong run head")
+        if command == "prepare":
+            print(f"binding={target.binding}")
+            return
+        require_attempt(api, run, target.head)
+        if target.binding != env["EXPECTED_BINDING"]:
+            raise ValueError("Target changed during validation")
+        if kind == "workflow_dispatch" and env["DISPATCH_BASE"] != target.base:
+            raise ValueError("Dispatch base changed")
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] in (["route"], ["prepare"], ["confirm"]):
+        try:
+            workflow(sys.argv[1])
+        except (ValueError, LookupError, TypeError, AttributeError, OSError, subprocess.SubprocessError):
+            sys.exit("Validation incomplete. Reconcile readiness or Re-run all jobs for a current complete attempt.")
+        sys.exit(0)
     if sys.argv[1:] == ["full"]:
         sys.exit(run_suites(FULL))
     if len(sys.argv) == 3 and sys.argv[1] == "--worker" and sys.argv[2] in SUITES:

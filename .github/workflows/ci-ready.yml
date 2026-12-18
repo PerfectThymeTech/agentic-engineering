@@ -1,0 +1,279 @@
+# Keep this event out of ci.yml: even a skipped CI run can suppress a reserved dispatch.
+name: CI readiness
+run-name: sdd-ci-merge-${{ github.sha }}
+
+on:
+  pull_request:
+    types: [ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-ready-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  route:
+    name: Determine validation owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      owner: ${{ steps.route.outputs.owner }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check readiness ownership
+        id: route
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+          SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
+          BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+        run: |
+          set -euo pipefail
+          runner="$RUNNER_TEMP/validation.py"
+          if git cat-file -e "$BASE_SHA:tooling/ci/validation.py" 2>/dev/null; then
+            git show "$BASE_SHA:tooling/ci/validation.py" > "$runner"
+          else
+            git show "$GITHUB_SHA:tooling/ci/validation.py" > "$runner"
+            echo "11eae381ba71ff382890fc85e26475571709597f74b6c854d4d13860acfa0864  $runner" | sha256sum --check
+          fi
+          python3 -I -B "$RUNNER_TEMP/validation.py" route >> "$GITHUB_OUTPUT"
+
+  harness:
+    name: ${{ needs.route.outputs.owner == 'native' && 'Harness checks' || 'Routed harness' }}
+    needs: route
+    if: needs.route.outputs.owner == 'native'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # actionlint, pinned to the commit of its v1.7.12 release tag.
+      ACTIONLINT_REF: 914e7df21a07ef503a81201c76d2b11c789d3fca # v1.7.12
+      # gh-aw CLI that compiles .github/workflows/*.md into *.lock.yml. Keep it
+      # in step with the setup-cli action pin below.
+      GH_AW_VERSION: v1.4.8
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install PSScriptAnalyzer
+        shell: pwsh
+        run: Install-Module -Name PSScriptAnalyzer -RequiredVersion 1.24.0 -Scope CurrentUser -Force -Repository PSGallery
+
+      - name: Check out dependency review action for tests
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: actions/dependency-review-action
+          ref: bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+          path: .test-dependency-review-action
+          persist-credentials: false
+
+      # Includes the drift check that keeps the SDD agents' rules in one place
+      # (tooling/tests/test_agent_rules.py).
+      - name: Unit tests (gate ledger, SDD gates, action pins, agent rules)
+        env:
+          DEPENDENCY_REVIEW_ACTION: .test-dependency-review-action/dist/index.js
+        run: python3 -m unittest discover -s tooling/tests -v
+
+      - name: ShellCheck harness scripts
+        run: shellcheck tooling/speckit/extensions/agentic/scripts/bash/*.sh tooling/repo/*.sh
+
+      - name: Lint PowerShell scripts
+        # Generated upstream scripts under .specify/ are excluded; errors fail,
+        # warnings are only reported.
+        shell: pwsh
+        run: |
+          Import-Module PSScriptAnalyzer -RequiredVersion 1.24.0
+          $results = @(Invoke-ScriptAnalyzer -Path tooling -Recurse -Severity Error,Warning)
+          foreach ($r in $results) {
+            $level = if ($r.Severity -eq 'Error') { 'error' } else { 'warning' }
+            Write-Host "::$level file=$($r.ScriptPath),line=$($r.Line)::$($r.RuleName): $($r.Message)"
+          }
+          if (@($results | Where-Object Severity -eq 'Error').Count -gt 0) { exit 1 }
+
+      - name: Check that actions are pinned to commit SHAs
+        run: python3 tooling/ci/check_action_pins.py
+
+      - name: Set up Go (for actionlint)
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Lint workflows
+        # Compiled agentic workflow locks (*.lock.yml) use Actions syntax that
+        # this actionlint release doesn't know yet; the next step validates them.
+        run: |
+          files=()
+          for f in .github/workflows/*.yml; do
+            case "${f}" in *.lock.yml) ;; *) files+=("${f}") ;; esac
+          done
+          go run "github.com/rhysd/actionlint/cmd/actionlint@${ACTIONLINT_REF}" -color "${files[@]}"
+
+      - name: Install the gh-aw CLI
+        uses: github/gh-aw/actions/setup-cli@3b881d0d905b233d6051ea3db0b5b96578eb94f5 # v1.4.10
+        with:
+          version: ${{ env.GH_AW_VERSION }}
+
+      - name: Check that agentic workflow lock files are up to date
+        run: |
+          gh aw compile --validate --no-check-update
+          if [ -n "$(git status --porcelain -- .github/workflows .github/aw)" ]; then
+            git status --short -- .github/workflows .github/aw
+            git --no-pager diff --stat -- .github/workflows .github/aw
+            echo "::error::Agentic workflow lock files are out of date. Run 'gh aw compile' with gh-aw ${GH_AW_VERSION} and commit the result."
+            exit 1
+          fi
+
+  dependency-review:
+    name: ${{ needs.route.outputs.owner == 'native' && 'Dependency review' || 'Routed dependencies' }}
+    needs: route
+    if: needs.route.outputs.owner == 'native'
+    outputs:
+      base: ${{ steps.dispatch-refs.outputs.base_ref }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Resolve workflow-dispatch pull request refs
+        id: dispatch-refs
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prs="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" | jq 'add')"
+          pr="$(jq -c --arg sha "${GITHUB_SHA}" '[.[] | select(.state == "open" and .head.sha == $sha)] | if length == 1 then .[0] else empty end' <<<"${prs}")"
+          if [[ -z "${pr}" ]]; then
+            echo "::error::workflow_dispatch must target exactly one open pull request at this commit."
+            exit 1
+          fi
+          base_sha="$(jq -r '.base.sha' <<<"${pr}")"
+          head_sha="$(jq -r '.head.sha' <<<"${pr}")"
+          if [[ -z "${base_sha}" || "${base_sha}" == "null" || "${head_sha}" != "${GITHUB_SHA}" ]]; then
+            echo "::error::The selected pull request does not match the dispatched commit."
+            exit 1
+          fi
+          echo "base_ref=${base_sha}" >>"${GITHUB_OUTPUT}"
+          echo "head_ref=${head_sha}" >>"${GITHUB_OUTPUT}"
+
+      # On merge_group commits the pull request was already reviewed, so the job
+      # reports success without re-running the review. Dispatches use validated
+      # pull request refs because workflow_dispatch has no pull request context.
+      - name: Review dependency changes
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          base-ref: ${{ steps.dispatch-refs.outputs.base_ref }}
+          head-ref: ${{ steps.dispatch-refs.outputs.head_ref }}
+          fail-on-severity: high
+          fail-on-scopes: runtime, development, unknown
+
+  project:
+    name: ${{ needs.route.outputs.owner != 'sweep' && 'Project checks' || 'Routed project' }}
+    needs: [route, harness, dependency-review]
+    if: always() && needs.route.outputs.owner != 'sweep'
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+    env:
+      AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+      SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
+      BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify project checkout
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(git write-tree)" == "$(git rev-parse 'HEAD^{tree}')" ]]
+          changes="$(git status --porcelain --untracked-files=all --ignored)"
+          [[ -z "$changes" ]]
+          policy="$BASE_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            [[ "$(git show -s --format=%P HEAD)" == "$BASE_SHA $HEAD_SHA" ]]
+          elif [[ "$GITHUB_EVENT_NAME" == merge_group ]]; then
+            [[ "$GITHUB_REF" == "$QUEUE_REF" && "$GITHUB_SHA" == "$HEAD_SHA" ]]
+            git merge-base --is-ancestor "$BASE_SHA" HEAD
+          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            policy="refs/remotes/origin/$DEFAULT_BRANCH"
+          elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            policy="$GITHUB_SHA"
+          else
+            exit 1
+          fi
+
+          # Never import the candidate's controller in place of the base's.
+          policy="$(git rev-parse --verify "$policy^{commit}")"
+          runner="$RUNNER_TEMP/validation.py"
+          if git cat-file -e "$policy:tooling/ci/validation.py" 2>/dev/null; then
+            git show "$policy:tooling/ci/validation.py" > "$runner"
+          else
+            # First installation only: the base predates the full runner.
+            git show "$GITHUB_SHA:tooling/ci/validation.py" > "$runner"
+            echo "11eae381ba71ff382890fc85e26475571709597f74b6c854d4d13860acfa0864  $runner" | sha256sum --check
+          fi
+
+      - name: Bind validation target
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -B "$RUNNER_TEMP/validation.py" prepare >> "$GITHUB_OUTPUT"
+
+      - name: Validation target ${{ steps.target.outputs.binding }}
+        env:
+          BINDING: ${{ steps.target.outputs.binding }}
+        run: test -n "$BINDING"
+
+      - name: Build and test
+        run: |
+          set -euo pipefail
+          python3 -I "$RUNNER_TEMP/validation.py" full
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          changes="$(git status --porcelain --untracked-files=all)"
+          [[ -z "$changes" ]]
+
+      - name: Latency suite completed
+        run: echo "Latency suite passed"
+
+      - name: Duration suite completed
+        run: echo "Duration suite passed"
+
+      - name: Confirm current validation target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_BINDING: ${{ steps.target.outputs.binding }}
+          DISPATCH_BASE: ${{ needs.dependency-review.outputs.base }}
+        run: python3 -I -B "$RUNNER_TEMP/validation.py" confirm

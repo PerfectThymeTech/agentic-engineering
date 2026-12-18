@@ -33,6 +33,24 @@ def run_script(step):
 
 
 class DependencyReviewTests(unittest.TestCase):
+    def test_ready_only_workflow_routes_before_required_contexts_and_keeps_parity(self):
+        ready = (ROOT / ".github/workflows/ci-ready.yml").read_text(encoding="utf-8")
+        self.assertIn("types: [ready_for_review]", ready)
+        self.assertNotIn("ready_for_review", CI)
+        self.assertIn("group: ci-ready-", ready)
+        self.assertIn("github.event.pull_request.draft", CI)
+        self.assertIn("validation.py\" route", ready)
+        self.assertNotIn(": write", ready)
+        for name, key in (("Harness checks", "harness"), ("Dependency review", "dependency-review"),
+                          ("Project checks", "project")):
+            job = ready.split(f"\n  {key}:\n")[1]
+            header, steps = job.split("    steps:\n", 1)
+            self.assertIn(f"&& '{name}' ||", header)
+            self.assertIn("needs.route.outputs.owner", header)
+            self.assertIn("timeout-minutes:", header)
+            self.assertEqual(re.split(r"^  [\w-]+:", steps, flags=re.M)[0].strip(),
+                             job_block(name).split("    steps:\n")[1].strip())
+
     def test_ruleset_requires_check(self):
         rules = json.loads(RULESET.read_text(encoding="utf-8"))["rules"]
         checks = next(r for r in rules if r["type"] == "required_status_checks")
