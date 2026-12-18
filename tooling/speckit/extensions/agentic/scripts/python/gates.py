@@ -314,11 +314,17 @@ def _historical_document(root: Path, revision: str, name: str) -> str:
     return _local_git(root, "cat-file", "blob", f"{revision}:{name}")
 
 
+def _unquote(value: str) -> str:
+    """Match _parse_ledger, which accepts single- or double-quoted values."""
+    value = value.strip()
+    return value[1:-1] if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'" else value
+
+
 def _has_approval(text: str) -> bool:
     front = FRONT_RE.match(text)
-    if not front or re.findall(r"(?m)^approval:[ \t]*(.*)$", front[1]) != ["approved"]:
+    if not front or [_unquote(v) for v in re.findall(r"(?m)^approval:[ \t]*(.*)$", front[1])] != ["approved"]:
         return False
-    approvers = re.findall(r"(?m)^approved_by:[ \t]*(.*)$", front[1])
+    approvers = [_unquote(v) for v in re.findall(r"(?m)^approved_by:[ \t]*(.*)$", front[1])]
     return (len(approvers) == 1 and _substantive(approvers[0])
             and re.fullmatch(r"@?[a-zA-Z0-9-]+", approvers[0]) is not None)
 

@@ -305,6 +305,17 @@ class ScopeTest(ScopeHistory):
                                    authority=f"Binding {kind} for all batches", revision=self.commit(kind))
                 self.assertEqual(self.classify(self.scope("internalOnly"))["track"], "lightweight")
 
+    def test_quoted_source_approval_is_accepted(self):
+        ledger = self.root / "specs/001-count/gates.md"
+        for quote in ('"', "'"):
+            with self.subTest(quote=quote):
+                ledger.write_text(f"---\napproval: {quote}approved{quote}\napproved_by: {quote}fixture{quote}\n---\n")
+                self.source["revision"] = self.commit(f"Quoted approval {quote}")
+                self.assertEqual(self.classify(self.scope("internalOnly"))["track"], "lightweight")
+        ledger.write_text("---\napproval: \"approved\"\napproval: approved\napproved_by: fixture\n---\n")
+        self.source["revision"] = self.commit("Duplicate approval")
+        self.assertNotEqual(self.classify(self.scope("internalOnly"))["track"], "lightweight")
+
     def test_repeated_calculation_is_read_only(self):
         self.gates("init")
         expected = self.classify(self.scope("internalOnly"))
