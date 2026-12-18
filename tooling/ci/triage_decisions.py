@@ -14,7 +14,9 @@ from urllib.parse import quote
 MARK = "<!-- sdd-review-decisions:v1 "
 HEADER = re.compile(re.escape(MARK) + r"([0-9a-f]{16})(?: ([1-9]\d*) ([0-9T:Z-]+))?( refresh)? -->\n")
 LIMIT = 60000  # Leave room under GitHub's limit, even with non-ASCII excerpts.
-COMMAND = re.compile(r"triage: (apply|resolve|reject)((?: E[1-9][0-9]*){1,30}) @([0-9a-f]{12})(?: -- ([^\r\n]+))?")
+FINDING = r"R[1-9][0-9]*F[1-9][0-9]*"
+COMMAND = re.compile(rf"triage: (apply|resolve|reject)((?: (?:E[1-9][0-9]*|{FINDING})){{1,30}}) "
+                     r"@([0-9a-f]{12})(?: -- ([^\r\n]+))?")
 HANDOFF = re.compile(r"^Handoff (E[1-9][0-9]*): \[decision\]\((https://[^()\s]+#(?:discussion_r|issuecomment-)[0-9]+)\)"
                      r" on `([a-zA-Z0-9_./%~-]+)` at `([0-9a-f]{40})`$", re.M)
 
@@ -78,6 +80,13 @@ def parse(c: dict) -> Response | None:
 def audit_line(url: str, key: str, selected: Response) -> str:
     return (f"Decision {key}: {selected.action} by `{selected.login}` "
             f"([source]({url}#issuecomment-{selected.id}))")
+
+
+def publication_safe_reason(reason: str) -> str:
+    """Use the same canonical publisher rendering as review records and mirrors."""
+    import spec_findings
+
+    return spec_findings.publication_safe_text(reason)
 
 
 def recheck_line(root: int, source: str) -> str:
@@ -163,6 +172,81 @@ def check_inline_outputs(guards: list[dict], items: list[dict], *, grouped: tupl
             check_resolution(key, answer, closures, guard["resolved"])
 
 
+def finding_prefix(view: View, key: str) -> str:
+    link = view.findings[key]["sources"][-1]
+    source = audit_line(view.url, key, view.response) if view.response else "triage"
+    return f"Finding {key}: [review]({link}) · `{view.branch}` at `{view.head}` · {source} · "
+
+
+def check_findings(view: View, keys: list[str], items: list[dict], limit: bool) -> dict:
+    """Commit to keyed lines before safe outputs. Publication and landing are checked separately."""
+    summaries = [i for i in items if i["type"] == "add_comment"]
+    pushes = [i for i in items if i["type"] == "push_to_pull_request_branch"]
+    if len(summaries) != 1 or len(pushes) > 1 or "### Review triage: round" not in summaries[0]["body"]:
+        raise ValueError("Expected one triage round summary.")
+    summary = summaries[0]
+    lines = [line for line in summary["body"].splitlines() if line.startswith("Finding R")]
+    if len(lines) != len(keys) or not 1 <= len(keys) <= 30:
+        raise ValueError("Expected one audit per selected finding.")
+    action = view.response.action if view.response else "review"
+    if pushes and (action in ("resolve", "reject") or (not view.response and limit)
+                   or not pushes[0].get("output_id") or summary.get("depends-on") != pushes[0]["output_id"]):
+        raise ValueError("A verification-only round cannot push; a fix must land before its audit.")
+    if not view.response:
+        check_inline_outputs([], items, grouped=tuple((str(t["comments"][0]["databaseId"]), t["id"])
+                                                     for key in keys for t in view.mirrors[key]))
+    outcomes = {}
+    for key in keys:
+        prefix = finding_prefix(view, key)
+        matches = [line for line in lines if line.startswith(prefix)]
+        if len(matches) != 1:
+            raise ValueError(f"{key} needs one linked summary entry.")
+        line = matches[0]
+        text = line[len(prefix):]
+        row = view.findings[key]
+        identity = {k: row[k] for k in ("sources", "roots", "review_id", "item")}
+        encoded = json.dumps(identity, sort_keys=True, separators=(",", ":"))
+        result = {"digest": hashlib.sha256(line.encode()).hexdigest(), "review_id": row["review_id"],
+                  "finding": hashlib.sha256(encoded.encode()).hexdigest()}
+        if action == "reject":
+            if text != "Not applied: " + publication_safe_reason(view.response.reason):
+                raise ValueError("Dismissal requires the original reason.")
+            result["action"] = "dismissed"
+            result["reason_digest"] = hashlib.sha256(view.response.reason.encode()).hexdigest()
+        elif re.fullmatch(r"Escalated: \S.+; Maintainer: \S.+; Verify: \S.+", text):
+            result["action"] = "escalated"
+        else:
+            proof = re.fullmatch(r"Applied in `([0-9a-f]{40})`\. Evidence: passed "
+                                 r"(at `[0-9a-f]{12}`|on matching patch): (\S.+)", text)
+            protected = re.search(r"(?:^|[\s`])(?:\.github/|\.agents/|AGENTS\.md\b|\.specify/assessments/)",
+                                  row["item"].get("location", ""))
+            if (not proof or (not view.response and (limit or protected))
+                    or not re.fullmatch(r"(?:\S.+; unaffected by restored files: \S.+|"
+                                        r"https://\S+/actions/runs/\d+/job/\d+; verifies: \S.+)", proof[3])
+                    or (pushes and (proof[1] == view.head or proof[2] != "on matching patch"))
+                    or (not pushes and (proof[1] != view.head or proof[2] != f"at `{view.head[:12]}`"))):
+                raise ValueError(f"{key} needs relevant passing evidence or an original-branch handoff.")
+            result.update(action="fixed", commit=proof[1], pushed=bool(pushes))
+        for thread in view.mirrors[key]:
+            root = thread["comments"][0]["databaseId"]
+            replies = [i for i in items if i["type"] == "reply_to_pull_request_review_comment"
+                       and str(i.get("comment_id")) == str(root)]
+            resolves = [i for i in items if i["type"] == "resolve_pull_request_review_thread"
+                        and i.get("thread_id") == thread["id"]]
+            if len(replies) != 1 or len(resolves) > 1 or line not in replies[0]["body"].splitlines():
+                raise ValueError(f"{key} needs a matching audit in the real thread.")
+            if result["action"] == "escalated":
+                if resolves or not replies[0]["body"].startswith("🙋 **Escalated:**"):
+                    raise ValueError("An escalation cannot resolve its mirror.")
+            else:
+                check_completion(key, "reject" if action == "reject" else "apply", view.head,
+                                 replies[0], pushes, resolves, thread["isResolved"])
+        outcomes[key] = result
+    if pushes and not any(r["action"] == "fixed" for r in outcomes.values()):
+        raise ValueError("An escalation-only round cannot push.")
+    return outcomes
+
+
 def check_outputs(view: View, selected: Response, items: list[dict], guards: list[dict] | None = None) -> None:
     """Require a source-linked safe-output reply before resolving any grouped thread."""
     replies = [i for i in items if i["type"] == "reply_to_pull_request_review_comment"]
@@ -172,7 +256,8 @@ def check_outputs(view: View, selected: Response, items: list[dict], guards: lis
         raise ValueError("Round exceeds the review safe-output limit.")
     if selected.action == "resolve" and (pushes or guards):
         raise ValueError("Grouped resolve verifies the existing head; it cannot share edits or push.")
-    targets = tuple((key[1:], view.entries[key][0]["id"]) for key in selected.ids)
+    targets = tuple((str(t["comments"][0]["databaseId"]), t["id"]) for key in selected.ids
+                    for t in (view.mirrors[key] if key in view.findings else [view.entries[key][0]]))
     check_inline_outputs(guards or [], items, grouped=targets)
     for key, (thread, _, pending) in view.entries.items():
         answers = [i for i in replies if str(i.get("comment_id")) == key[1:]]
@@ -211,7 +296,8 @@ def index_comments(timeline: list[dict]) -> list[dict]:
 
 
 class View:
-    def __init__(self, repo: str, pr: dict, timeline: list[dict], entries: list[tuple]):
+    def __init__(self, repo: str, pr: dict, timeline: list[dict], entries: list[tuple],
+                 findings: dict | None = None, threads: list[dict] | None = None):
         self.repo, self.number, self.head = repo, pr["number"], pr["head"]["sha"]
         self.branch = quote(pr["head"].get("ref") or "")
         self.url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/pull/{self.number}"
@@ -240,8 +326,33 @@ class View:
             self.entries[key] = (thread, escalation, decision)
             if not decision:
                 self.selectable.add(key)
-        context = json.dumps([repo, self.number, self.head, pr["head"].get("ref"), self.entries],
-                             sort_keys=True, separators=(",", ":"))
+        self.findings = {}
+        self.mirrors = {}
+        by_root = {t["comments"][0].get("databaseId"): t for t in threads or []}
+        used = set()
+        for key, row in (findings or {}).items():
+            if row["item"]["intent"] != "change":
+                continue
+            self.findings[key] = row
+            self.mirrors[key] = []
+            self.selectable.add(key)
+            for root in row["roots"]:
+                alias = f"E{root}"
+                if root in used or root not in by_root:
+                    self.complete = False
+                    continue
+                used.add(root)
+                self.mirrors[key].append(by_root[root])
+                if alias in self.entries and alias not in self.selectable:
+                    self.selectable.discard(key)
+                self.selectable.discard(alias)
+                self.entries.pop(alias, None)
+        data = [repo, self.number, self.head, pr["head"].get("ref"), self.entries]
+        if self.findings:
+            projection = {key: {field: row[field] for field in ("item", "sources", "roots", "review_id", "handoff")
+                                if field in row} for key, row in self.findings.items()}
+            data.extend([projection, self.mirrors])
+        context = json.dumps(data, sort_keys=True, separators=(",", ":"))
         self.digest = hashlib.sha256(context.encode()).hexdigest()
         if len(self.render().encode()) > LIMIT:
             self.complete = False
@@ -275,6 +386,7 @@ class View:
                 latest = c
         winner = parse(latest) if latest else None
         if (not winner or winner.code != self.code or not self.selectable.issuperset(winner.ids)
+                or sum(max(1, len(self.mirrors.get(k, []))) for k in winner.ids) > 30
                 or (self.claim and (self.claim != winner.id or self.issued < self.index["created_at"]
                                    or winner.created > self.index["updated_at"]))):
             return None
@@ -293,7 +405,7 @@ class View:
     def render(self) -> str:
         claim = f" {self.claim} {self.issued}" if self.claim else ""
         lines = [f"{MARK}{self.nonce}{claim}{' refresh' if self.notice else ''} -->", "### Review decisions",
-                 f"**{len(self.entries)} outstanding** · head `{self.head[:7]}`"]
+                 f"**{len(self.entries) + len(self.findings)} outstanding** · head `{self.head[:7]}`"]
         if not self.complete:
             return "\n".join(lines[:2] + ["Incomplete or oversized index. Use inline replies."])
         if self.claim:
@@ -305,6 +417,17 @@ class View:
             if self.notice:
                 lines.append("Previous selection no longer applies. Review the current entries and use the new code.")
         claimed = set(self.response.ids) if self.response else set()
+        for key, row in sorted(self.findings.items()):
+            item = row["item"]
+            links = " ".join(f"[inline]({self.url}#discussion_r{root})" for root in row["roots"])
+            state = "Next: triage"
+            if row.get("handoff"):
+                state = f"[handoff]({self.url}#issuecomment-{row['handoff']}) · Next: maintainer"
+            if key in claimed:
+                state = f"{self.response.action} requested · Next: triage"
+            location = item.get("location") or item["requirement"]
+            lines += ["", f"**[{key}]({row['sources'][-1]})** · {item['severity']} · {state} {links}".rstrip(),
+                      "- " + excerpt(f"Finding: {location} — {item['rationale']}", "Finding")]
 
         def triage_next(key):
             return key in claimed or self.entries[key][2] not in ("", "resolution pending", "handoff")

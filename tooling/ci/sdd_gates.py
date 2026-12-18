@@ -28,7 +28,9 @@ Environment: BASE_SHA, HEAD_SHA, IS_DRAFT ("true"/"false"), EXEMPT
 TRIAGE_RUNNING ("true"/"false"), optional CHANGED_FILES (a file listing the
 pull request's own changed paths, one per line, used instead of
 ``git diff BASE_SHA...HEAD_SHA``; the merge queue sets it), optional
-GITHUB_STEP_SUMMARY and GITHUB_OUTPUT.
+GITHUB_STEP_SUMMARY and GITHUB_OUTPUT. When AGENTIC_WORKFLOWS=on and SDD_SPEC_FINDINGS=on, ready
+non-exempt SDD PRs use the collector's SPEC_REVIEW_SNAPSHOT file, PR,
+GITHUB_REPOSITORY, GITHUB_REPOSITORY_ID and HEAD_SHA.
 """
 
 from __future__ import annotations
@@ -41,6 +43,8 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Callable, Optional
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
 CLOSING_RE = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)")
@@ -365,6 +369,35 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
     return result
 
 
+def snapshot_review(head: str, handoffs: list[str]) -> tuple[bool, list[str]]:
+    import spec_findings
+
+    try:
+        with open(os.environ["SPEC_REVIEW_SNAPSHOT"], encoding="utf-8") as f:
+            raw = f.read(1_048_577)
+        if len(raw) > 1_048_576:
+            raise spec_findings.InvalidReview("Oversized review snapshot")
+        pr = os.environ["PR"]
+        server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
+        return spec_findings.evaluate(
+            raw, repository_id=os.environ["GITHUB_REPOSITORY_ID"], pr=pr, head=head,
+            branch=os.environ.get("REVIEW_BRANCH") or os.environ.get("GITHUB_HEAD_REF", ""),
+            unresolved=int(os.environ.get("UNRESOLVED_THREADS") or 0), handoffs=handoffs,
+            pr_url=f"{server}/{os.environ['GITHUB_REPOSITORY']}/pull/{pr}",
+        )
+    except spec_findings.PendingReview as exc:
+        revision = head if re.fullmatch("[0-9a-f]{40}", head) else "unknown"
+        return True, [f"1 blocker at `{revision}`: {exc}. Wait for the sweep. If it cannot verify "
+                      "the failed checks, request a fresh PR event or a maintainer queue rebuild.", ""]
+    except spec_findings.InvalidReview as exc:
+        reason = str(exc)
+    except (OSError, KeyError, ValueError, RecursionError):
+        reason = "Missing or malformed review evidence"
+    revision = f"`{head}`" if re.fullmatch(r"[0-9a-f]{40}", head) else "an unknown revision"
+    return True, [f"1 blocker at {revision}: {reason}. Add `sdd:re-review` and confirm a fresh "
+                  "review for the current head, then recheck SDD gates.", ""]
+
+
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -381,7 +414,17 @@ def main() -> int:
                       references=referenced_issues(os.environ.get("PR_BODY", "")),
                       approval_history=os.environ.get("APPROVAL_HISTORY") or "HEAD")
 
-    summary = ["## SDD gates", "", "✅ Passed" if result["ok"] else "❌ Failed", ""]
+    review = []
+    if (os.environ.get("AGENTIC_WORKFLOWS") == "on" and os.environ.get("SDD_SPEC_FINDINGS") == "on"
+            and not draft and not exempt and (result["features"] or result["assessments"])):
+        handoffs = []
+        blocked, review = snapshot_review(os.environ.get("APPROVAL_HISTORY") or head, handoffs)
+        if blocked:
+            result["ok"] = False
+        if handoffs:
+            result["needs_input"] = True
+
+    summary = ["## SDD gates", "", "✅ Passed" if result["ok"] else "❌ Failed", "", *review]
     if result["status_md"]:
         summary += [result["status_md"], ""]
     summary += [m + "\n" for m in result["messages"]]

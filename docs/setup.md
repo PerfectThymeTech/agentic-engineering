@@ -195,17 +195,15 @@ and `SDD gates` already enforces resolved review threads. Consider turning on
 *Require review from Code Owners* once you have more than one maintainer: the
 admin bypass keeps a single owner able to merge.
 
-The review triage workflow pushes fixes to the pull request branch with
-`GITHUB_TOKEN`. GitHub doesn't start workflows for those pushes, so the
-triage's `finish` job dispatches `SDD gates` and `CI` on the pull request's
-head branch (`workflow_dispatch` is the one event `GITHUB_TOKEN` may start).
-The checks attach to the head commit. No extra token is needed. The triage's
-`lock` job also runs `SDD gates` right after adding the `sdd:review-triage`
-label. It verifies the run returned by GitHub and waits for that run before
-starting the agent. A dispatch receipt doesn't prove that a previous green
-check was withdrawn. A pull request branch created before this change lacks the
-`workflow_dispatch` triggers; update the branch, or rerun the checks from the
-pull request.
+Review triage pushes with `GH_AW_AGENT_TOKEN`, falling back to `GITHUB_TOKEN`.
+The fallback can leave checks unstarted. The finish job can dispatch CI,
+but a dispatched run on the head is **not** proof that the required PR
+check changed. For [required spec findings](process.md#required-spec-findings),
+the reviewer and triage explicitly wake the default-branch sweep. It
+refreshes stale `SDD gates` attempts on the PR and any active queue entry,
+even when a bot write triggers no follow-up event. The queue checks the
+participating PR's reviewed head against live membership; it never requests
+a paid review of the combined commit.
 
 When one agentic workflow starts another (the spec-conformance review starts
 the triage, and the triage restarts the spec review after fixing its
@@ -214,6 +212,96 @@ commit, and the person who started the first run. gh-aw checks out the pull
 request for a dispatched run only on behalf of a person with write access. If
 no person can be named, the workflow comments instead and asks you to add
 `sdd:re-triage` or `sdd:re-review`.
+
+### Upgrading required spec reviews
+
+These instructions apply to the complete opt-in version of #175 only.
+Offline replay and ordinary CI do **not** verify live GitHub enforcement.
+
+1. **Install with `SDD_SPEC_FINDINGS` unset or `off`.** Keep
+   `AGENTIC_WORKFLOWS` unchanged. With automation enabled, ready and
+   re-review events still start the independent reviewer. Copilot review,
+   thread triage, notices and existing PR and queue checks still apply.
+   Body-only findings need human follow-up in this mode. Review and merge
+   the reader, gate, sweep, triage, publisher and compiled locks together
+   through the ordinary process. No separate bootstrap PR, exemption,
+   new permissions, secrets or ruleset changes are needed.
+2. **Prepare the transition after merge.** Hold merges and new queue
+   entries. Drain old runs and queue work; inventory open PRs, reviews,
+   unresolved items and their evidence. Update open branches from the
+   default branch. Confirm the trusted helpers, workflow definitions and
+   matching compiled locks are installed. A PR-only lock edit won't
+   exercise a reserved review. If anything is missing, stop here.
+3. **Opt in separately.** With `AGENTIC_WORKFLOWS=on`, a maintainer sets
+   the Actions repository variable `SDD_SPEC_FINDINGS` to literal `on`
+   last. This can start paid reviews for eligible heads. The variable
+   alone neither starts automation nor replaces existing green checks.
+   Generate fresh PR events for open branches and require fresh queue
+   checks for rebuilt entries. Don't rely on rerunning old workflow code.
+4. **Verify before resuming merges.** Compare the actual required
+   `SDD gates` results in the merge box with the review and sweep runs.
+   Record run IDs, attempts, times and reviewed and checked SHAs. There must
+   be no pass before publication. Before a replacement review starts, the
+   PR and each active queue check must have **completed with failure** for
+   the same pending reservation, with no competing success. A queued rerun,
+   unrelated failure or successful dispatch isn't enough. Ask a maintainer
+   for queue evidence; never enqueue or merge just to test. Confirm
+   two body-only changes still block without another event, one disposition
+   leaves one blocker, and only the last can clear the review requirement.
+   **Stop rollout** if these transitions or receipts can't be verified, or
+   if extra permissions would be needed.
+5. **Reconcile existing PRs.** Check **Actions → SDD triage sweep** for the
+   PR number and latest head. A ready eligible head gets one automatic
+   request; don't repeat a paid run just because an event was delayed.
+   If the required attempt is missing or ambiguous, generate a fresh PR
+   event (push an update if needed) or ask a maintainer to rebuild the
+   queue entry. Don't substitute a manual workflow dispatch for the check.
+6. **Recover failed starts and incomplete review history.** If a review
+   failed to start, confirm in Actions that no attempt is still running
+   and that prior history is intact. An unblocked writer can then remove
+   and reapply `sdd:re-review`. Verify the new publication for the current
+   head in **SDD gates**. Don't retry an uncertain dispatch.
+
+   If history is incomplete, a reservation comment is a lookup aid, not
+   proof of its contents. Before requesting a fresh review, reconstruct
+   the complete record from authenticated
+   publication receipts, source reviews, live mirror comments and verified
+   dispositions. Bind every finding to the repository, PR, reviewed revision,
+   request, workflow run and attempt. Match the exact current reservation to
+   that reconstruction; do not trust bot authorship, an editor, a timestamp
+   or a recomputable digest as proof of an edit. Revalidate each mirror root
+   and rendered-content digest against the live comment, and each closure
+   against its decision source, authorized actor and raw-reason digest.
+   Persist the reconstructed record under the per-PR coordinator, read it
+   back, and verify it before re-review. Keep the existing 65,000-byte limit:
+   never truncate an oversized record.
+
+   If a manifest has expired but its authenticated receipt survives, verify
+   that receipt against the source review and the publishing run and attempt.
+   If both the original verified receipt and authenticated reservation are
+   unavailable, remain blocked until original authenticated evidence is
+   restored. Do not substitute #154 triage, a maintainer assertion, an
+   editable bot comment, a digest, a clean review or a new request. An
+   alternative provenance mechanism is deferred.
+
+   For an irreconcilable legacy review, keep the PR blocked and preserve
+   every known finding. Ask a maintainer to restore the original authenticated
+   publication evidence and verify the complete history as above. A fresh
+   review, bot identity, timestamps or a complete-looking or empty listing
+   cannot replace missing history. The evidence may never have existed or
+   may be impossible to restore. In that case the PR stays blocked.
+   This recovery procedure does not activate enforcement or change settings.
+   Use `sdd:re-triage` for a missing decision index, not to replace a review.
+7. **Roll back without losing findings.** Hold merges and queue entries
+   first. Drain in-flight reviews and triage. Reconcile each open ID with
+   its review, decision and evidence; keep affected PRs in draft if any
+   remain unresolved. Preserve reviews, comments, artifacts and links.
+   Set only `SDD_SPEC_FINDINGS=off` and refresh branches and checks as
+   above. Legacy checks don't enforce body-only changes: a green result
+   isn't a dismissal. Keep those PRs out of the queue until verified fixes
+   or authorized, reasoned dismissals are accounted for. If evidence is
+   uncertain, restore compatible components and repeat activation and
+   reconciliation before proceeding. Don't use rollback to clear a blocker.
 
 ### Tag ruleset and immutable releases
 
@@ -662,6 +750,9 @@ done
 ```
 
 ## Turn on the agentic workflows
+
+Before enabling automation on an existing repository, follow
+[Upgrading required spec reviews](#upgrading-required-spec-reviews).
 
 The workflows ship turned off. Each one checks the repository variable
 `AGENTIC_WORKFLOWS` and skips every event unless it's `on`. Until then, the
@@ -1629,8 +1720,9 @@ These settings have no API (or only a read API), so set them in the web UI:
    With the limit on, GitHub refuses **Request changes** from
    `github-actions[bot]` ("without explicit repository access"). On #39 that
    cost a whole spec-conformance review with its inline comments, so the
-   review no longer requests changes. Their inline threads still block the
-   merge until they're resolved. This repository keeps the limit off.
+   review no longer requests changes through GitHub's review state. Inline
+   threads and [required body findings](process.md#required-spec-findings)
+   still block through `SDD gates`. This repository keeps the limit off.
 9. **Cap Copilot's review effort at Balanced.** Settings → Copilot → Code
    review → *Maximum review effort* → **Balanced**. Keep the default effort
    **Adaptive** (`setup-repo.sh` sets it). Without a cap, Adaptive can pick

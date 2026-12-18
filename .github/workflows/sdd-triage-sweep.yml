@@ -336,6 +336,7 @@ jobs:
           sparse-checkout: |
             tooling/ci
             .github/CODEOWNERS
+            .github/workflows/sdd-*
             .github/sdd-readiness.json
           sparse-checkout-cone-mode: false
 
@@ -361,11 +362,29 @@ jobs:
           REQUESTED_AT: ${{ inputs.requested_at }}
         run: python3 tooling/ci/readiness_github.py
 
+      # Gate completions cover ready, push and label events. Reviewer and
+      # triage finish jobs explicitly wake this same writer for bot activity.
+      - name: Coordinate independent review and required checks
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && !inputs.handoff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ matrix.pr }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+          SDD_SPEC_FINDINGS: ${{ vars.SDD_SPEC_FINDINGS }}
+          BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+        run: |
+          if [[ "$AGENTIC_WORKFLOWS" == on && "$SDD_SPEC_FINDINGS" == on ]]; then
+            python3 tooling/ci/triage_sweep.py --coordinate-review
+          fi
+
       - name: Dispatch review triage where Copilot threads or triage replies wait
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ matrix.pr }}
           HANDOFF: ${{ inputs.handoff }}
+          AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+          SDD_SPEC_FINDINGS: ${{ vars.SDD_SPEC_FINDINGS }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           # Like the triage's pre-check: a blocked person's `triage:` reply never counts.
           BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}

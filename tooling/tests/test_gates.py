@@ -516,13 +516,158 @@ class GateScriptsSourceTest(unittest.TestCase):
 
     WORKFLOW = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
 
+    def test_gate_stamps_the_checked_target_and_rechecks_after_notifications(self):
+        group = self.WORKFLOW.split("concurrency:", 1)[1].split("jobs:", 1)[0]
+        for value in ("merge_group.head_ref", "merge_group.head_sha", "pull_request.head.sha"):
+            self.assertIn(value, group)
+        self.assertIn("sdd-evaluation-${{ github.run_id }}-${{ github.run_attempt }}", self.WORKFLOW)
+        self.assertIn('spec_findings.py" stamp', self.WORKFLOW)
+        final = self.WORKFLOW.split("- name: Notify the people", 1)[1]
+        self.assertIn('spec_findings.py" verify', final)
+        self.assertIn('triage_sweep.py" --count-review-threads', final)
+        self.assertIn("steps.threads.outputs.review_harness", final)
+        self.assertIn("steps.eval.outcome == 'success'", final)
+
+    def test_review_collection_uses_trusted_default_branch_and_passes_snapshot_to_gate(self):
+        count = self.WORKFLOW.split("- name: Count review threads", 1)[1].split("- name: Evaluate gates", 1)[0]
+        self.assertIn("refs/remotes/origin/${DEFAULT_BRANCH}", count)
+        self.assertIn("SPEC_REVIEW_SNAPSHOT", count)
+        self.assertIn("vars.AGENTIC_WORKFLOWS", count)
+        gate = self.WORKFLOW.split("- name: Evaluate gates", 1)[1].split("- name: Sync phase", 1)[0]
+        self.assertIn("SPEC_REVIEW_SNAPSHOT", gate)
+        self.assertIn("steps.pr.outputs.number", gate)
+        self.assertNotIn("GH_TOKEN:", gate)
+
+    def test_ready_pr_cannot_supply_missing_default_branch_reader(self):
+        step = self.WORKFLOW.split("- name: Count review threads", 1)[1].split("- name: Evaluate gates", 1)[0]
+        script = step.split("        run: |\n", 1)[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            harness = root / "tooling/ci"
+            harness.mkdir(parents=True)
+            (harness / "triage_sweep.py").write_text(
+                "import os\nassert 'SPEC_REVIEW_SNAPSHOT' not in os.environ\n"
+                "with open(os.environ['GITHUB_OUTPUT'], 'a') as f: print('escalated_ids=', file=f)\n")
+            (root / ".github/workflows").mkdir(parents=True)
+            (root / ".github/workflows/sdd-gates.yml").write_text("# pre-install d9373d3\n")
+            subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
+            subprocess.run(["git", "add", "tooling", ".github"], cwd=tmp, check=True)
+            tree = subprocess.check_output(["git", "write-tree"], cwd=tmp, text=True).strip()
+            subprocess.run(["git", "update-ref", "refs/remotes/origin/main", tree], cwd=tmp, check=True)
+            (harness / "spec_findings.py").write_text("raise SystemExit('unexpected PR reader')\n")
+            pr = dict(draft=False, labels=[], base={"repo": {"id": 42}}, head={"repo": {"id": 42}})
+            (root / "pr.json").write_text(json.dumps(pr))
+            (root / "paths").write_text("specs/014-feature/spec.md\ntooling/ci/spec_findings.py\n")
+            env = dict(os.environ, DEFAULT_BRANCH="main", AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS="on", CHANGED_FILES="paths",
+                       RUNNER_TEMP=".", HARNESS="tooling/ci", GITHUB_OUTPUT="out.txt")
+            for queue in ("", "refs/heads/gh-readonly-queue/main/pr-14-" + "a" * 40):
+                for flag in ("", "off", "on"):
+                    with self.subTest(queue=queue, flag=flag):
+                        shutil.rmtree(root / "review-gate", ignore_errors=True)
+                        out = root / "out.txt"
+                        out.unlink(missing_ok=True)
+                        result = subprocess.run(["bash", "-c", script], cwd=tmp, text=True, capture_output=True,
+                                                env=dict(env, QUEUE_REF=queue, SDD_SPEC_FINDINGS=flag))
+                        if flag == "on":
+                            self.assertEqual(result.returncode, 1, result.stderr)
+                            self.assertIn("Install the trusted review reader on the default branch", result.stdout)
+                            self.assertFalse(out.exists())
+                        else:
+                            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                            self.assertEqual(out.read_text(), "escalated_ids=\n")
+
     def test_every_gate_script_runs_from_the_picked_directory(self):
-        calls = re.findall(r"python3 (\S+)", self.WORKFLOW)
+        calls = re.findall(r"python3 (?:-I )?(\S+)", self.WORKFLOW)
         self.assertTrue(calls)
         for call in calls:
             with self.subTest(call=call):
                 self.assertTrue(call.startswith('"${HARNESS}/'), call)
         self.assertEqual(self.WORKFLOW.count("HARNESS: ${{ steps.harness.outputs.dir }}"), 4)
+
+    def test_active_gate_rejects_pre_opt_in_reader_even_if_it_exits_zero(self):
+        step = self.WORKFLOW.split("- name: Count review threads", 1)[1].split("- name: Evaluate gates", 1)[0]
+        script = step.split("        run: |\n", 1)[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            harness = root / "tooling/ci"
+            harness.mkdir(parents=True)
+            (harness / "spec_findings.py").write_text("# old reader ignores new commands\n")
+            (harness / "triage_sweep.py").write_text(
+                "import os\nwith open(os.environ['GITHUB_OUTPUT'], 'a') as f: print('escalated_ids=', file=f)\n")
+            (root / ".github/workflows").mkdir(parents=True)
+            (root / ".github/workflows/sdd-gates.yml").write_text(self.WORKFLOW)
+            for command in (["init", "-q"], ["add", "."], ["-c", "user.name=fixture", "-c",
+                            "user.email=test@example.com", "commit", "-qm", "old reader"],
+                            ["update-ref", "refs/remotes/origin/main", "HEAD"]):
+                subprocess.run(["git", *command], cwd=root, check=True)
+            head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+            (harness / "spec_findings.py").write_bytes((ROOT / "tooling/ci/spec_findings.py").read_bytes())
+            (root / "paths").write_text("specs/014-feature/spec.md\n")
+            (root / "pr.json").write_text(json.dumps(dict(draft=False, labels=[], base={"repo": {"id": 42}},
+                                                        head={"repo": {"id": 42}, "sha": head})))
+            for queue in ("", "refs/heads/gh-readonly-queue/main/pr-14-" + "a" * 40):
+                with self.subTest(queue=queue):
+                    shutil.rmtree(root / "review-gate", ignore_errors=True)
+                    env = dict(os.environ, DEFAULT_BRANCH="main", AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS="on",
+                               HEAD_SHA=head, CHANGED_FILES="paths", RUNNER_TEMP=".", QUEUE_REF=queue,
+                               HARNESS="tooling/ci", GITHUB_OUTPUT="out.txt")
+                    result = subprocess.run(["bash", "-c", script], cwd=root, env=env, text=True, capture_output=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("default branch", result.stdout + result.stderr)
+                    self.assertFalse((root / "out.txt").exists())
+
+    def test_active_installation_matches_both_pr_and_checked_gate_definitions(self):
+        step = self.WORKFLOW.split("- name: Count review threads", 1)[1].split("- name: Evaluate gates", 1)[0]
+        script = step.split("        run: |\n", 1)[1].split('python3 "${HARNESS}/triage_sweep.py"', 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def git(*args):
+                subprocess.run(["git", *args], cwd=root, check=True)
+
+            def fixture_commit(ref):
+                output = subprocess.check_output(["git", "rev-parse", "--verify", ref + "^{commit}"],
+                                                 cwd=root, text=True)
+                sha = output.removesuffix("\n")
+                if not re.fullmatch(r"[0-9a-f]{40}", sha):
+                    self.fail("Expected one full Git commit ID from the fixture repository")
+                return sha
+
+            git("init", "-q")
+            git("config", "user.name", "fixture")
+            git("config", "user.email", "test@example.com")
+            for directory in ("tooling/ci", ".github/workflows"):
+                shutil.copytree(ROOT / directory, root / directory, ignore=shutil.ignore_patterns("__pycache__"))
+            git("add", ".")
+            git("commit", "-qm", "trusted")
+            trusted, other = "refs/remotes/origin/main", "HEAD"
+            git("update-ref", trusted, "HEAD")
+            (root / ".github/workflows/sdd-gates.yml").write_text("# incompatible gate\n")
+            git("commit", "-qam", "incompatible")
+            (root / "tooling/ci/spec_findings.py").write_text("raise SystemExit('PR reader')\n")
+            (root / "paths").write_text("specs/014-feature/spec.md\n")
+            for pr_ref, checked_ref, queued in ((trusted, trusted, False), (trusted, trusted, True),
+                                                (other, other, False), (trusted, other, True), (other, trusted, True)):
+                with self.subTest(head=pr_ref, checked=checked_ref, queued=queued):
+                    shutil.rmtree(root / "review-gate", ignore_errors=True)
+                    (root / "out").write_text("")
+                    head = fixture_commit(pr_ref)
+                    checked = fixture_commit(checked_ref)
+                    pr = {"draft": False, "labels": [], "base": {"repo": {"id": 42}},
+                          "head": {"repo": {"id": 42}, "sha": head}}
+                    (root / "pr.json").write_text(json.dumps(pr))
+                    env = dict(os.environ, DEFAULT_BRANCH="main", AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS="on",
+                               HEAD_SHA=checked, CHANGED_FILES="paths", RUNNER_TEMP=".", HARNESS="tooling/ci",
+                               QUEUE_REF="refs/heads/gh-readonly-queue/main/pr-14-"+head if queued else "",
+                               GITHUB_OUTPUT="out")
+                    result = subprocess.run(["bash", "-c", script], cwd=root, env=env, text=True, capture_output=True)
+                    if pr_ref == checked_ref == trusted:
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                        self.assertIn(f"trusted_revision={head}", (root / "out").read_text())
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn("Update the PR", result.stdout)
+                        self.assertFalse((root / "out").read_text())
 
     def pick(self, event="pull_request", change_ci=False, has_base=True, from_merge=True):
         """Runs the step in a temporary repository: main changed gate.py after the feature branched; the
@@ -2088,6 +2233,89 @@ class ModelDocsTest(unittest.TestCase):
                                      job)
 
 
+class SpecPublicationWorkflowTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "node isn't installed")
+    def test_review_pre_activation_matches_the_actual_reservation(self):
+        lock = (ROOT / ".github/workflows/sdd-spec-review.lock.yml").read_text()
+        guard = lock.split("\n  pre_activation:\n")[1].split("id: same_repo\n", 1)[1]
+        script = guard.split("script: |\n", 1)[1].split("\n      - name:", 1)[0]
+        harness = r"""
+const head = {repo:{id:42}, sha:"a".repeat(40), ref:"topic"};
+const pr = {head, base:{repo:{id:42}}, state:"open", draft:false, labels:[], changed_files:1};
+const inputs = {item_number:"14", request_id:"id", review_head:head.sha,
+                aw_context:JSON.stringify({actor:"owner",pr_head_sha:head.sha})};
+const context = {payload:{repository:{default_branch:"main"}, inputs}, eventName:"workflow_dispatch",
+                 actor:"github-actions[bot]", ref:"refs/heads/main", runId:91, sha:"base"};
+const request = {target:{pr:14, repository_id:42, head:head.sha, branch:"topic"},
+                 run_id:91, run_attempt:1, revision:"base", request_id:"id", actor:"owner", state:"dispatched"};
+const github = {rest:{pulls:{get:async()=>({data:pr}), listFiles:"files"},issues:{listComments:"comments"}},
+                paginate:async kind=>kind==="files" ? [{filename:".specify/assessments/014-idea/gates.md"}] :
+                  [{user:{login:"github-actions[bot]"},body:"<!-- sdd-spec-request-v1 -->\n"+JSON.stringify(request)}]};
+const core = {notice:()=>{}, setOutput:(name,value)=>console.log(value)};
+async function test() {
+%s
+}
+(async()=>{
+  process.env.GITHUB_RUN_ATTEMPT = "1";
+  process.env.AGENTIC_WORKFLOWS = "on";
+  process.env.SDD_SPEC_FINDINGS = "on";
+  await test();
+  context.runId = 92; await test();
+  context.runId = 91; request.state = "pending"; await test();
+  request.state = "dispatched"; head.sha = "b".repeat(40); await test();
+  context.eventName = "pull_request"; context.payload.pull_request = {number:14}; delete context.payload.inputs;
+  await test();
+  for (const flag of ["off", "", "ON", " on"]) {
+    process.env.SDD_SPEC_FINDINGS = flag;
+    await test();
+  }
+  context.eventName = "workflow_dispatch"; context.payload.inputs = inputs; await test();
+  delete context.payload.inputs; context.eventName = "pull_request";
+  process.env.SDD_SPEC_FINDINGS = "on";
+  pr.labels = [{name:"sdd:exempt"}]; await test();
+  head.repo.id = 43; await test();
+})();
+""" % script
+        result = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.splitlines(), ["true", "false", "false", "false", "false",
+                                                      "true", "true", "true", "true", "false", "true", "false"])
+
+    def test_only_reserved_attempts_activate_and_bot_finishes_wake_the_sweep(self):
+        workflows = ROOT / ".github/workflows"
+        prompt = (workflows / "sdd-spec-review.md").read_text().split("# SDD spec-conformance review\n", 1)[1]
+        for instruction in ("route.txt", "For `native`", "stop without another review", "add_reviewer",
+                            "create_pull_request_review_comment", "Only for `reserved`", "sdd-review-v1"):
+            self.assertIn(instruction, prompt)
+        sweep = (workflows / "sdd-triage-sweep.yml").read_text().split("\n  sweep:\n")[1]
+        self.assertIn("sdd-triage-sweep-pr-${{ matrix.pr }}", sweep)
+        self.assertIn("--coordinate-review", sweep)
+        self.assertNotIn("checks: read", sweep)
+        for name in ("sdd-review-triage", "sdd-spec-review"):
+            lock = (workflows / f"{name}.lock.yml").read_text()
+            self.assertIn("gh workflow run sdd-triage-sweep.yml", lock)
+            if name == "sdd-review-triage":
+                self.assertLess(lock.index("The serialized sweep refreshes"),
+                                lock.index("gh workflow run sdd-spec-review.lock.yml"))
+        guard = lock.split("\n  pre_activation:\n")[1].split("\n  review_guard:\n")[0]
+        for field in ("request_id", "run_id", "run_attempt", "review_head", "sdd-spec-request-v1", "head.sha"):
+            self.assertIn(field, guard)
+
+    def test_manifest_precedes_safe_outputs_and_receipt_follows_readback(self):
+        lock = (ROOT / ".github/workflows/sdd-spec-review.lock.yml").read_text(encoding="utf-8")
+        job = lock.split("\n  safe_outputs:\n", 1)[1].split("\n  start_triage:\n", 1)[0]
+        before, writes = job.split("- name: Process Safe Outputs", 1)
+        self.assertLess(before.index("id: setup-agent-output-env"), before.index("Validate spec proposal"))
+        self.assertLess(before.index("Validate spec proposal"), before.index("Upload spec manifest"))
+        self.assertIn("steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT", before)
+        self.assertIn("sdd-manifest-${{ github.run_id }}-${{ github.run_attempt }}", before)
+        self.assertNotIn("overwrite: true", before)
+        self.assertIn("github-token: ${{ secrets.GITHUB_TOKEN }}", writes)
+        finish = lock.split("\n  start_triage:\n", 1)[1]
+        self.assertLess(finish.index("Verify spec publication"), finish.index("Upload spec receipt"))
+        self.assertIn("sdd-receipt-${{ github.run_id }}-${{ github.run_attempt }}", finish)
+        self.assertIn("Start the SDD review triage", finish)
+
+
 class TriageWorkflowTest(unittest.TestCase):
     """The deterministic steps inline in .github/workflows/sdd-review-triage.md."""
 
@@ -2657,11 +2885,20 @@ esac
                          "true")
 
     def test_isolated_decision_scripts_have_all_local_imports(self):
-        bundles = re.findall(r"for file in (triage_sweep\.py [^;]+); do", self.WORKFLOW)
+        bundles = re.findall(r"files=\(triage_sweep\.py .*?fi\n\s+for file in", self.WORKFLOW, re.S)
         self.assertEqual(len(bundles), 2, "preparation and publication both use isolated helpers")
-        for files in bundles:
-            with self.subTest(files=files), tempfile.TemporaryDirectory() as tmp:
-                for filename in files.split():
+        for bundle in bundles:
+            script = 'set -eu\n' + bundle.rsplit("for file in", 1)[0] + 'echo "${files[@]}"'
+            for flag, context in [("", ""), ("off", "{}"), ("on", "{}")]:
+                env = dict(os.environ, AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS=flag, FINDING_CONTEXT=context)
+                result = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+                if flag == "off":
+                    self.assertNotEqual(result.returncode, 0)
+                    continue
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual("spec_findings.py" in result.stdout.split(), bool(context))
+            with self.subTest(bundle=bundle), tempfile.TemporaryDirectory() as tmp:
+                for filename in bundle.split("(", 1)[1].split(")", 1)[0].split():
                     shutil.copyfile(ROOT / "tooling/ci" / filename, Path(tmp, filename))
                 result = subprocess.run([sys.executable, "-I", "-c",
                                          "import sys; sys.path.insert(0, sys.argv[1]); import triage_sweep", tmp],
@@ -2678,6 +2915,23 @@ esac
         self.assertIn("--verify-decisions", guard)
         self.assertNotIn("continue-on-error: true", guard)
         self.assertNotIn("if: always()", writes.split("uses:", 1)[0])
+
+    def test_threadless_spec_dispatch_requires_a_guarded_strong_round(self):
+        payload = {"inputs": {"item_number": "14", "finding_context": "{}"}}
+        with patch.dict(os.environ, AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS="off"):
+            self.assertEqual(self.precheck("workflow_dispatch", payload)["needs_triage"], "false")
+        with patch.dict(os.environ, AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS="on", FINDING_CONTEXT="{}"):
+            self.assertEqual(self.precheck("workflow_dispatch", payload)["needs_triage"], "true")
+            data = self.snapshot([], rounds=3, evidence={"head": "a"*40, "branch": "feature"})
+        self.assertEqual(self.outputs["run_agent"], "true")
+        self.assertEqual(self.outputs["tier"], "strong")
+        self.assertTrue(data["round_limit_reached"])
+        self.assertFalse(data["unresolved_threads"])
+        lock = (ROOT / ".github/workflows/sdd-review-triage.lock.yml").read_text()
+        before = lock.split("\n  safe_outputs:\n")[1].split("- name: Process Safe Outputs")[0]
+        self.assertIn("inputs.finding_context", before)
+        self.assertLess(before.index("--verify-decisions"), before.index("Upload finding audit"))
+        self.assertIn("sdd-disposition-${{ github.run_id }}-${{ github.run_attempt }}", before)
 
     def test_only_a_verified_receipt_for_this_handoff_recheck_prevents_replay(self):
         url = "https://github.com/octo/repo/pull/14#discussion_r"
@@ -3054,7 +3308,7 @@ esac
         self.assertIn('if [ "${SNAPSHOT_ATTEMPT}" != "${GITHUB_RUN_ATTEMPT}" ]; then', frontmatter)
         self.assertIn("      attempt: ${{ github.run_attempt }}\n", jobs.split("  lock:\n", 1)[1].split("    steps:", 1)[0])
         self.assertIn("  safe_outputs:\n    needs: [lock]\n    if: needs.lock.outputs.attempt == github.run_attempt && "
-                      "((!inputs.decision_id && !needs.lock.outputs.inline_guards) || needs.agent.result == 'success')\n", jobs)
+                      "((!inputs.decision_id && !inputs.finding_context && !needs.lock.outputs.inline_guards) || needs.agent.result == 'success')\n", jobs)
         partial = jobs.split("      - name: Fail a partial rerun visibly\n", 1)[1]
         self.assertIn('if [ -n "${SNAPSHOT_ATTEMPT}" ] && [ "${SNAPSHOT_ATTEMPT}" != "${GITHUB_RUN_ATTEMPT}" ]; then', partial)
         # A failed snapshot (or cancelled lock job) still releases the lock label.
@@ -3062,21 +3316,24 @@ esac
         lock = (ROOT / ".github/workflows/sdd-review-triage.lock.yml").read_text(encoding="utf-8")
         self.assertIn(f"COPILOT_MODEL: ${{{{ needs.lock.outputs.model || '{tiers['strong']}' }}}}\n", lock)
         self.assertIn(f"COPILOT_MODEL: {tiers['strong']}\n", lock)
-    def finish(self, current_head, failed_run=True, pushed=False, agent_token="true", pr_runs="0", safe_outputs="success"):
+    def finish(self, current_head, failed_run=True, pushed=False, agent_token="true", pr_runs="0", owned=False,
+               retry=False, findings="on", safe_outputs="success"):
         """Runs the finish job's step with a fake `gh`; returns the `gh` calls it made."""
         bash, jq = shutil.which("bash"), shutil.which("jq")
         if not bash or not jq:
             self.skipTest("bash or jq isn't installed")
         script = self.block("      - name: Release the lock and rerun checks\n        run: |\n",
-                            "\n      - name: Name the model tier in the round summary", 10)
+                            "\n      - name: Reconcile review requests and check results", 10)
         self.assertNotIn("${{", script)
         old = "a" * 40
         fake = r'''#!/usr/bin/env bash
 echo "$*" >> "$GH_LOG"
 case "$*" in
   "pr edit"*|"run rerun"*|"workflow run"*) ;;
-  "pr view 14 --repo octo/repo --json state,headRefName,headRefOid,labels")
-    echo '{"state":"OPEN","headRefName":"feature","headRefOid":"'"$OLD_HEAD"'","labels":[]}' ;;
+  "api --paginate repos/octo/repo/pulls/14/files?"*) [ "$OWNED" = 1 ] && echo "specs/014-example/spec.md" || echo "README.md" ;;
+  "pr view 14 --repo octo/repo --json state,headRefName,headRefOid,labels,isDraft")
+    echo '{"state":"OPEN","isDraft":false,"headRefName":"feature","headRefOid":"'"$OLD_HEAD"'","labels":'"$LABELS"'}' ;;
+  "api --paginate repos/octo/repo/issues/14/events "*) echo 'github-actions[bot]' ;;
   "pr view 14 --repo octo/repo --json headRefOid --jq .headRefOid")
     [ "$CURRENT_HEAD" = fail ] && exit 1
     [ "$CURRENT_HEAD" = none ] && { echo; exit 0; }
@@ -3104,7 +3361,8 @@ esac
                        FAILED_RUN="1" if failed_run else "0",
                        GITHUB_REPOSITORY="octo/repo", PUSHED_SHA=old if pushed else "", SAFE_OUTPUTS_RESULT=safe_outputs,
                        RUN_URL="u", AGENT_TOKEN_SET=agent_token, PR_RUNS=pr_runs,
-                       DEFAULT_BRANCH="main", EVENT_ACTOR="owner", AW_CONTEXT="")
+                       EVENT_ACTOR="writer", AW_CONTEXT="", LABELS='[{"name":"sdd:re-review"}]' if retry else "[]",
+                       DEFAULT_BRANCH="main", AGENTIC_WORKFLOWS="on", SDD_SPEC_FINDINGS=findings, OWNED="1" if owned else "0")
             subprocess.run([bash, "-c", f'chmod +x bin/gh bin/sleep && bash step.sh'], cwd=tmp, env=env, check=True,
                            capture_output=True, text=True, encoding="utf-8")
             return log.read_text(encoding="utf-8").splitlines()
@@ -3116,6 +3374,14 @@ esac
         self.assertIn("if: always() && needs.lock.result != 'skipped'", self.WORKFLOW)
 
     def test_finish_reruns_failed_gates_but_stops_when_the_head_moves(self):
+        for flag in ("", "off", "ON"):
+            calls = self.finish(current_head=None, owned=True, retry=True, findings=flag)
+            self.assertIn("run rerun 111 --repo octo/repo", calls)
+            self.assertTrue(any(c.startswith("workflow run sdd-spec-review.lock.yml") for c in calls))
+        self.assertFalse(any(c.startswith(("run rerun", "workflow run"))
+                             for c in self.finish(current_head=None, owned=True, retry=True)))
+        self.assertTrue(any(c.startswith("workflow run sdd-spec-review.lock.yml")
+                            for c in self.finish(current_head=None, retry=True)))
         calls = self.finish(current_head=None)
         self.assertIn("run rerun 111 --repo octo/repo", calls)
         self.assertFalse(any(c.startswith("workflow run sdd-gates") for c in calls), "a rerun replaces the dispatch")
@@ -3240,7 +3506,8 @@ github.paginate.iterator = async function* (fn, args) {
   for (let i = 0; i < events.length || i === 0; i += args.per_page)
     yield {data: events.slice(i, i + args.per_page)};
 };
-const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { owner: "octo", repo: "repo" } };
+const context = { eventName: fixtures.event, payload: fixtures.payload, actor: "github-actions[bot]",
+                  repo: { owner: "octo", repo: "repo" } };
 (async () => {
 %s
 })().then(() => console.log(JSON.stringify(out)));

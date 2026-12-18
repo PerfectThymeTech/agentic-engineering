@@ -55,7 +55,7 @@ permissions:
 concurrency:
   # Queue builds get their own group (the queue branch), so they never cancel
   # a pull request's run or each other.
-  group: sdd-gates-${{ github.event.merge_group.head_ref || github.event.pull_request.number || inputs.pr }}
+  group: sdd-gates-${{ github.event.merge_group.head_ref || github.event.pull_request.number || inputs.pr }}-${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -198,10 +198,58 @@ jobs:
           PR: ${{ steps.pr.outputs.number }}
           BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
           HARNESS: ${{ steps.harness.outputs.dir }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+          SDD_SPEC_FINDINGS: ${{ vars.SDD_SPEC_FINDINGS }}
+          CHANGED_FILES: ${{ steps.pr.outputs.changed_files }}
+          EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
           HARNESS_SHA: ${{ steps.harness.outputs.sha }}
         run: |
           set -euo pipefail
+          pr="${RUNNER_TEMP}/pr.json"
+          if [[ "$AGENTIC_WORKFLOWS" == on && "${SDD_SPEC_FINDINGS:-}" == on ]] && jq -e '
+            .draft == false and .head.repo.id == .base.repo.id and
+            ([.labels[].name] | index("sdd:exempt") == null)' "$pr" >/dev/null; then
+            if [[ -z "$CHANGED_FILES" ]]; then
+              CHANGED_FILES="$RUNNER_TEMP/review-paths"
+              base="${EVENT_BASE_SHA:-$(jq -er .base.sha "$pr")}"
+              git diff --name-only "$base...HEAD" > "$CHANGED_FILES"
+            fi
+            if grep -Eq '^(specs|\.specify/assessments)/[^/]+/' "$CHANGED_FILES"; then
+              # Never verify review provenance with a validator supplied by the PR.
+              trusted="$RUNNER_TEMP/review-gate"
+              mkdir "$trusted"
+              incompatible() {
+                echo "::error::Restore compatible structured review components on the default branch. Update the PR, request sdd:re-review and rebuild any queue entry."
+                exit 1
+              }
+              revision="$(git rev-parse --verify "refs/remotes/origin/${DEFAULT_BRANCH}")" || incompatible
+              git archive "$revision" tooling/ci .github/workflows | tar -x -C "$trusted" || incompatible
+              HARNESS="$trusted/tooling/ci"
+              if [[ ! -f "$HARNESS/spec_findings.py" ]]; then
+                echo "::error::Install the trusted review reader on the default branch before requesting sdd:re-review."
+                exit 1
+              fi
+              protocol="$(python3 -I "${HARNESS}/spec_findings.py" installation)" || incompatible
+              [[ "$protocol" == sdd-spec-findings-v1 ]] || incompatible
+              gate=.github/workflows/sdd-gates.yml
+              expected="$(git rev-parse --verify "$revision:$gate")" || incompatible
+              for checked in "$HEAD_SHA" "$(jq -r .head.sha "$pr")"; do
+                [[ "$checked" =~ ^[0-9a-f]{40}$ ]] || incompatible
+                [[ "$(git rev-parse --verify "$checked:$gate")" == "$expected" ]] || incompatible
+              done
+              export TRUSTED_REVISION="$revision"
+              echo "trusted_revision=$revision" >> "$GITHUB_OUTPUT"
+              export SPEC_REVIEW_SNAPSHOT="$RUNNER_TEMP/spec-review.json"
+              echo "review_harness=$HARNESS" >> "$GITHUB_OUTPUT"
+            fi
+          fi
           python3 "${HARNESS}/triage_sweep.py" --count-review-threads
+          if [[ -n "${SPEC_REVIEW_SNAPSHOT:-}" ]]; then
+            python3 "${HARNESS}/spec_findings.py" stamp
+          fi
           # Fail closed if the scripts didn't write the counts (a copy that
           # predates --count-review-threads ignores it).
           if ! grep -q '^escalated_ids=' "${GITHUB_OUTPUT}"; then
@@ -219,6 +267,10 @@ jobs:
           CHANGED_FILES: ${{ steps.pr.outputs.changed_files }}
           HARNESS: ${{ steps.harness.outputs.dir }}
           APPROVAL_HISTORY: ${{ steps.pr.outputs.approval_history }}
+          PR: ${{ steps.pr.outputs.number }}
+          REVIEW_HARNESS: ${{ steps.threads.outputs.review_harness }}
+          AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+          SDD_SPEC_FINDINGS: ${{ vars.SDD_SPEC_FINDINGS }}
         run: |
           set -euo pipefail
           pr="${RUNNER_TEMP}/pr.json"
@@ -227,8 +279,29 @@ jobs:
           EXEMPT="$(jq -r '[.labels[].name] | index("sdd:exempt") != null' "${pr}")"
           TRIAGE_RUNNING="$(jq -r '[.labels[].name] | index("sdd:review-triage") != null' "${pr}")"
           PR_BODY="$(jq -r '.body // ""' "${pr}")"
+          if [[ -n "$REVIEW_HARNESS" ]]; then
+            [[ "$AGENTIC_WORKFLOWS" == on && "${SDD_SPEC_FINDINGS:-}" == on ]] || exit 1
+            export SPEC_REVIEW_SNAPSHOT="$RUNNER_TEMP/spec-review.json"
+            HARNESS="$REVIEW_HARNESS"
+            REVIEW_BRANCH="$(jq -er .head.ref "$pr")"
+            export REVIEW_BRANCH
+          elif [[ "$AGENTIC_WORKFLOWS" == on && "${SDD_SPEC_FINDINGS:-}" == on ]] &&
+               jq -e '.head.repo.id != null and .head.repo.id != .base.repo.id' "$pr" >/dev/null; then
+            export SPEC_REVIEW_SNAPSHOT="$RUNNER_TEMP/spec-review.json"
+            echo '{"same_repo":false}' > "$SPEC_REVIEW_SNAPSHOT"
+          fi
           export BASE_SHA IS_DRAFT EXEMPT TRIAGE_RUNNING PR_BODY
           python3 "${HARNESS}/sdd_gates.py"
+
+      - name: Record gate evaluation
+        if: >-
+          !cancelled() && steps.threads.outputs.review_harness != '' &&
+          (steps.eval.outcome == 'success' || steps.eval.outcome == 'failure')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sdd-evaluation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evaluation.json
+          if-no-files-found: ignore
 
       - name: Sync phase and needs-input labels
         # Not in the merge queue: the pull request's own runs keep its labels.
@@ -327,3 +400,25 @@ jobs:
           if [ "${AWAITING_HUMAN}" = "true" ]; then waiting+=(--awaiting-human); fi
           python3 "${HARNESS}/notify.py" waiting --number "${PR}" --label sdd:needs-input "${waiting[@]}" "${who[@]}"
           python3 "${HARNESS}/notify.py" ready --number "${PR}" "${who[@]}"
+
+      - name: Confirm the review is still current
+        if: success() && steps.eval.outcome == 'success' && steps.threads.outputs.review_harness != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HARNESS: ${{ steps.threads.outputs.review_harness }}
+          TRUSTED_REVISION: ${{ steps.threads.outputs.trusted_revision }}
+          AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+          SDD_SPEC_FINDINGS: ${{ vars.SDD_SPEC_FINDINGS }}
+          PR: ${{ steps.pr.outputs.number }}
+          BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+          SPEC_REVIEW_SNAPSHOT: ${{ runner.temp }}/spec-review.json
+        run: |
+          set -euo pipefail
+          pr="$RUNNER_TEMP/pr.json"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" > "$pr"
+          jq -e '[.labels[].name] | index("sdd:review-triage") == null' "$pr" >/dev/null
+          python3 "${HARNESS}/triage_sweep.py" --count-review-threads
+          python3 "${HARNESS}/spec_findings.py" verify

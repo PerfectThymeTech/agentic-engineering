@@ -76,6 +76,7 @@ to list the run.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -117,8 +118,8 @@ MAX_FAILED_DISPATCHES = 3
 # (`triage: explain <question>` asks for more detail).
 # Reserve ID lists even with a malformed or missing code. Capture the verb on the same
 # eligible line so a pasted group cannot change a later explanation into an apply.
-DECISION = re.compile(r"^[ \t]*triage:(?![ \t]*(?:apply|resolve|reject)[ \t]+(?:E[0-9]+\b|all\b|\*)"
-                      r"(?:[^\r\n]*@|[ \t]*(?:[-,;.*]|E[0-9]+\b|\r?$)))[ \t]*(\w*)", re.I | re.M)
+DECISION = re.compile(r"^[ \t]*triage:(?![ \t]*(?:apply|resolve|reject)[ \t]+(?:E[0-9]+\b|R[0-9]+F[0-9]+\b|all\b|\*)"
+                      r"(?:[^\r\n]*@|[ \t]*(?:[-,;.*]|E[0-9]+\b|R[0-9]+F[0-9]+\b|\r?$)))[ \t]*(\w*)", re.I | re.M)
 # Triage runs created this long before a pending reply may still be going.
 ACTIVE_RUN_WINDOW = timedelta(hours=3)
 # --wait-review: how long to wait for a requested Copilot review, and how often to look.
@@ -528,7 +529,8 @@ def copilot_plan(pr: dict, timeline: list[dict], load_threads: Callable[[], list
     return "ask", f"{pending} Copilot thread(s) wait for triage; nobody with write access to act for", ""
 
 
-def dispatch_command(repo: str, ref: str, number: int, head_sha: str, actor: str, decision_id: int | None = None) -> list[str]:
+def dispatch_command(repo: str, ref: str, number: int, head_sha: str, actor: str, decision_id: int | None = None,
+                     finding_context: str = "") -> list[str]:
     # gh-aw reads item_number in aw_context as a string.
     context = {"item_type": "pull_request", "item_number": str(number), "repo": repo, "pr_head_sha": head_sha,
                "trigger_label": "sdd:re-triage", "actor": actor}
@@ -536,6 +538,8 @@ def dispatch_command(repo: str, ref: str, number: int, head_sha: str, actor: str
                "-f", f"item_number={number}", "-f", f"aw_context={json.dumps(context, separators=(',', ':'))}"]
     if decision_id:
         command += ["-f", f"decision_id={decision_id}"]
+    if finding_context:
+        command += ["-f", f"finding_context={finding_context}"]
     return command
 
 
@@ -742,7 +746,7 @@ def with_group_history(repo: str, number: int, threads: list[dict], timeline: li
 
 
 def decision_view(repo: str, pr: dict, threads: list[dict], decides: Callable[[str], bool],
-                  timeline: list[dict]) -> triage_decisions.View:
+                  timeline: list[dict], findings: dict | None = None) -> triage_decisions.View:
     locks = lock_times(timeline)
     entries = []
     for thread in threads:
@@ -767,7 +771,7 @@ def decision_view(repo: str, pr: dict, threads: list[dict], decides: Callable[[s
             if source and (reply := verified_recheck(thread["comments"], source)):
                 entries.append((dict(thread, completed_action="apply", completed_reply=reply["databaseId"]),
                                 escalation, "resolution pending"))
-    return triage_decisions.View(repo, pr, timeline, entries)
+    return triage_decisions.View(repo, pr, timeline, entries, findings, threads)
 
 
 def refresh_index(view: triage_decisions.View, dry_run: bool) -> None:
@@ -776,7 +780,7 @@ def refresh_index(view: triage_decisions.View, dry_run: bool) -> None:
         if view.index["body"] == body:
             return
         method, endpoint = "PATCH", f"issues/comments/{view.index['id']}"
-    elif view.entries or not view.complete:
+    elif view.entries or view.findings or not view.complete:
         method, endpoint = "POST", f"issues/{view.number}/comments"
     else:
         return
@@ -879,37 +883,185 @@ def validate_group(view: triage_decisions.View, timeline: list[dict], decides: C
         return
     if snapshot["evidence"]["head"] != view.head:
         raise ValueError("The grouped decision does not match the checkout.")
-    for key in selected.ids:
-        live = view.entries[key][0]
+    def bind_thread(live, key, group):
         rows = snapshot["resolved_threads" if live["isResolved"] else "unresolved_threads"]
         row = next((t for t in rows if t["thread_id"] == live["id"]), None)
         if (not row or row["reply_to_comment_id"] != live["comments"][0]["databaseId"]
                 or [c["comment_id"] for c in row["comments"]] != [c["databaseId"] for c in live["comments"]]
                 or any(a["readable"] and a["body"] != b["body"] for a, b in zip(row["comments"], live["comments"]))):
             raise ValueError("The grouped decision does not match the locked review threads.")
-        row.update(needs_action=True, explain_only=False, decision=selected.action,
-                   grouped={"entry": key, "author": selected.login, "reason": selected.reason,
-                            "audit": triage_decisions.audit_line(view.url, key, selected),
-                            "url": f"{view.url}#issuecomment-{selected.id}"})
+        row.update(needs_action=True, explain_only=False, decision=selected.action, grouped=group)
         row["handoff_line"] = triage_decisions.Handoff(key, row["grouped"]["url"], view.branch, view.head).line()
+
+    for key in selected.ids:
+        group = {"entry": key, "author": selected.login, "reason": selected.reason,
+                 "audit": triage_decisions.audit_line(view.url, key, selected),
+                 "url": f"{view.url}#issuecomment-{selected.id}"}
+        if key in view.findings:
+            snapshot.setdefault("findings", {})[key] = dict(view.findings[key], grouped=group,
+                                                            decision=selected.action)
+            for live in view.mirrors[key]:
+                bind_thread(live, key, group)
+        else:
+            bind_thread(view.entries[key][0], key, group)
     snapshot["resolved_threads"] = [t for t in snapshot["resolved_threads"] if t["needs_action"]]
     snapshot["explain_only"] = False
 
 
+def finding_context(view: triage_decisions.View, snapshot: dict, automatic: list[str]) -> str:
+    """Pass only locators and hashes from the artifact-reading sweep to the read-only agent."""
+    import spec_findings as reviews
+
+    publications = {entry["review"]["id"]: [entry["attempt"]["run_id"], entry["attempt"]["run_attempt"],
+                                           entry["review"]["commit_id"], reviews.digest(entry["review"]["body"])]
+                    for entry in [snapshot, *snapshot["history"]]}
+    context = dict(request=snapshot["request_id"], publications=publications, digest=view.digest,
+                   completions=snapshot.get("mirror_completions", []),
+                   handoffs={k: row["handoff"] for k, row in view.findings.items() if "handoff" in row},
+                   roots={k: row["roots"] for k, row in view.findings.items()}, automatic=automatic)
+    encoded = json.dumps(context, separators=(",", ":"))
+    if len(encoded) > 60000:
+        raise ValueError("Review context too large; request a maintainer review.")
+    return encoded
+
+
+def live_findings(repo: str, pr: dict, context: dict) -> dict:
+    """Neither the agent nor safe outputs can read Actions artifacts. Re-read the exact bot publications."""
+    import spec_findings as reviews
+
+    env = os.environ
+    target = reviews.live_target(pr, int(env["GITHUB_REPOSITORY_ID"]))
+    request = reviews.reservation(target)
+    if (env["GITHUB_ACTOR"] != reviews.BOT or env["GITHUB_RUN_ATTEMPT"] != "1"
+            or env["GITHUB_EVENT_NAME"] != "workflow_dispatch" or env["GITHUB_REF"] != "refs/heads/" + env["TRUSTED_BRANCH"]
+            or request["request_id"] != context["request"] or request["state"] != "dispatched"):
+        raise ValueError("Stale finding dispatch.")
+    base = f"{env['GITHUB_SERVER_URL']}/{repo}"
+    rows = {}
+    published = {r["id"]: r for r in reviews.entries(f"pulls/{pr['number']}/reviews")}
+    # Read retained records in the same order as reviews.reconcile() so carried sources match.
+    for retained in (request.get("link_record"), request.get("outstanding_record")):
+        if retained is None:
+            continue
+        reviews.validate_outstanding_record(retained, target, request["request_id"])
+        for saved in retained["findings"]:
+            key, rid = saved["id"], saved["source_review_id"]
+            if key not in context["roots"] or str(rid) in context["publications"]:
+                continue
+            sources = [entry for entry in retained.get("coverage", [])
+                       if entry["review"] == rid and entry["sha256"] == saved["receipt"]["sha256"]]
+            review = published.get(rid)
+            if len(sources) != 1 or not review:
+                raise ValueError("Retained finding source is unavailable.")
+            source = sources[0]
+            body = reviews.published_body(review, f"{base}/actions/runs/{source['run']}", source["attempt"])
+            record = reviews.parse_record(body) if body else {}
+            if (not body or review.get("commit_id") != saved["source_target"]["head"]
+                    or review.get("html_url") != saved["source_url"]
+                    or reviews.digest(record) != source["sha256"] or saved["item"] not in record["findings"]
+                    or key != saved["item"].get("prior_id", f"R{rid}{saved['item']['id']}")):
+                raise ValueError("Retained finding source changed since dispatch.")
+            row = rows.setdefault(key, dict(sources=[], roots=context["roots"][key]))
+            if saved["source_url"] not in row["sources"]:
+                row["sources"].append(saved["source_url"])
+            row.update(item=saved["item"], review_id=rid)
+            if key in context["handoffs"]:
+                rows[key]["handoff"] = context["handoffs"][key]
+    for rid in sorted(context["publications"], key=int):
+        run, attempt, head, expected = context["publications"][rid]
+        review = published[int(rid)]
+        body = reviews.published_body(review, f"{base}/actions/runs/{run}", attempt)
+        if (not body or reviews.digest(body) != expected or review["commit_id"] != head
+                or review["html_url"] != f"{base}/pull/{pr['number']}#pullrequestreview-{rid}"):
+            raise ValueError("Review changed since dispatch.")
+        for item in reviews.parse_record(body)["findings"]:
+            key = item.get("prior_id", f"R{rid}{item['id']}")
+            if key in context["roots"] and item["intent"] == "change":
+                row = rows.setdefault(key, dict(sources=[], roots=context["roots"][key]))
+                row.update(item=item, review_id=int(rid))
+                if review["html_url"] not in row["sources"]:
+                    row["sources"].append(review["html_url"])
+                if key in context["handoffs"]:
+                    row["handoff"] = context["handoffs"][key]
+    return rows
+
+
+def mirror_completion(thread: dict, reply: dict, summary: dict, selected: triage_decisions.Response) -> dict:
+    import spec_findings as reviews
+
+    root = thread["comments"][0]
+    return dict(root=root["databaseId"], reply=reply["databaseId"], summary=summary["id"], source=selected.id,
+                digest=reviews.digest([selected, root.get("body"), reply["body"], summary["body"]]))
+
+
+def restore_mirror_completions(context: dict, threads: list, timeline: list, decides: Callable) -> None:
+    """Recheck the artifact-reading sweep's commitments before rebuilding the mixed selection."""
+    import spec_findings as reviews
+
+    comments = {c["id"]: c for c in timeline if c.get("event") == "commented" and c.get("id")}
+    by_root = {t["comments"][0]["databaseId"]: t for t in threads}
+    for proof in context.get("completions", []):
+        thread = by_root.get(proof["root"])
+        selected = triage_decisions.parse(comments.get(proof["source"], {}))
+        summary = comments.get(proof["summary"])
+        replies = [c for c in thread["comments"][1:] if c["databaseId"] == proof["reply"]] if thread else []
+        if (not selected or not decides(selected.login) or not original_response(timeline, selected)
+                or not summary or summary.get("minimized") or summary["user"]["login"] != reviews.BOT
+                or len(replies) != 1 or not is_triage_reply(replies[0])
+                or replies[0].get("lastEditedAt") or replies[0].get("isMinimized")
+                or mirror_completion(thread, replies[0], summary, selected) != proof):
+            raise ValueError("Mirror disposition changed after dispatch.")
+        thread.update(grouped_completed=selected.created, completed_action=selected.action,
+                      completed_reply=proof["reply"])
+
+
+def prepare_findings(view: triage_decisions.View, keys: list[str], snapshot: dict) -> None:
+    if snapshot["evidence"]["head"] != view.head:
+        raise ValueError("The finding checkout changed.")
+    selected = set()
+    for key in keys:
+        row = snapshot.setdefault("findings", {}).setdefault(key, dict(view.findings[key], decision="review"))
+        row["audit_prefix"] = triage_decisions.finding_prefix(view, key)
+        row["original_branch"] = view.branch
+        selected.update(row["roots"])
+    for thread in snapshot["unresolved_threads"] + snapshot["resolved_threads"]:
+        if "grouped" not in thread:
+            thread["needs_action"] = thread["reply_to_comment_id"] in selected
+    snapshot["explain_only"] = False
+
+
+def findings_enabled() -> bool:
+    return os.environ.get("AGENTIC_WORKFLOWS") == "on" and os.environ.get("SDD_SPEC_FINDINGS") == "on"
+
+
 def validate_live_decisions(repo: str, number: int, decides: Callable[[str], bool]) -> None:
     locator = os.environ.get("DECISION_ID")
+    if os.environ.get("FINDING_CONTEXT") and not findings_enabled():
+        raise ValueError("Structured finding triage is inactive; request a fresh round after activation.")
+    context = json.loads(os.environ.get("FINDING_CONTEXT") or "null")
     guards = json.loads(os.environ.get("INLINE_GUARDS") or "[]")
     pr = select_prs(repo, str(number), "")[0]
     if (pr["state"] != "open" or pr["draft"] or pr["head"]["repo"]["full_name"] != repo
-            or LOCK_LABEL not in {label["name"] for label in pr["labels"]} or not (locator or guards)
+            or LOCK_LABEL not in {label["name"] for label in pr["labels"]} or not (locator or guards or context)
             or (locator and os.environ["GITHUB_RUN_ATTEMPT"] != "1")):
         raise ValueError("Decisions require the original locked round on an open same-repository PR.")
     timeline, threads = verified_review_history(repo, number, decides, head=pr["head"].get("sha") or "")
     path = Path(os.environ["THREADS_JSON"]) if "--prepare-group" in sys.argv else None
     snapshot = json.loads(path.read_text(encoding="utf-8")) if path else None
+    if locator or context:
+        findings = live_findings(repo, pr, context) if context else None
+        if context:
+            restore_mirror_completions(context, threads, timeline, decides)
+        view = decision_view(repo, pr, threads, decides, timeline, findings)
     if locator:
-        view = decision_view(repo, pr, threads, decides, timeline)
         validate_group(view, timeline, decides, int(locator), snapshot)
+    if context:
+        keys = [k for k in view.response.ids if k in findings] if locator else context["automatic"]
+        if (not view.complete or context["digest"] != view.digest or (not locator and
+                (not keys or view.claim or view.choose(timeline, decides) or not view.selectable.issuperset(keys)))):
+            raise ValueError("The finding selection changed after dispatch.")
+        if path:
+            prepare_findings(view, keys, snapshot)
     if path:
         path.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
         return
@@ -933,8 +1085,16 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
             raise ValueError("The inline decision changed before publication.")
     if locator:
         triage_decisions.check_outputs(view, view.response, items, guards)
-    else:
+    elif not context:
         triage_decisions.check_inline_outputs(guards, items)
+    if context:
+        import spec_findings as reviews
+
+        results = triage_decisions.check_findings(view, keys, items, os.environ["ROUND_LIMIT"] != "false") if keys else {}
+        manifest = dict(target=reviews.live_target(pr, int(os.environ["GITHUB_REPOSITORY_ID"])),
+                        request=context["request"], snapshot=view.digest, code=view.code, nonce=view.nonce,
+                        source=int(locator) if locator else None, response=reviews.digest(view.response), results=results)
+        (Path(os.environ["RUNNER_TEMP"]) / "disposition.json").write_text(json.dumps(manifest), encoding="utf-8")
 
 
 def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool],
@@ -946,9 +1106,9 @@ def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool],
     return [t for t in threads if t.get("isResolved") and pending_escalation(t, decides, list(locks))]
 
 
-def review_thread_counts(threads: list[dict], decides: Callable[[str], bool],
-                         locks: list[str] = ()) -> tuple[int, list[str]]:
-    """SDD gates' counts: (threads that block the merge, IDs of the escalated ones, which wait on a person).
+def blocking_threads(threads: list[dict], decides: Callable[[str], bool],
+                     locks: list[str] = ()) -> tuple[list[dict], list[str]]:
+    """SDD gates' blocking threads and IDs of the escalated ones, which wait on a person.
     An escalation resolved without a decision still counts as both: unresolved and escalated. A resolved
     thread with a decision that triage still has to carry out (awaited_decision) blocks too (#109)."""
     locks = list(locks)
@@ -957,7 +1117,253 @@ def review_thread_counts(threads: list[dict], decides: Callable[[str], bool],
     awaiting = [t for t in threads if t.get("isResolved") and t not in undecided
                 and awaited_decision(t, decides, locks)]
     escalated = [t["id"] for t in open_threads if pending_escalation(t, decides, locks)] + [t["id"] for t in undecided]
-    return len(open_threads) + len(undecided) + len(awaiting), sorted(escalated)
+    return open_threads + undecided + awaiting, sorted(escalated)
+
+
+def review_thread_counts(threads: list[dict], decides: Callable[[str], bool],
+                         locks: list[str] = ()) -> tuple[int, list[str]]:
+    blocking, escalated = blocking_threads(threads, decides, locks)
+    return len(blocking), escalated
+
+
+def audit_run(body: str, base: str) -> int | None:
+    """Only a final workflow footer with first-attempt execution metadata identifies a summary."""
+    return _audit_run(body, base, allow_missing_execution=False)
+
+
+def _audit_run(body: str, base: str, *, allow_missing_execution: bool) -> int | None:
+    footer = body.rpartition("<!-- gh-aw-agentic-workflow:")[2]
+    marker, separator, suffix = footer.partition("-->")
+    run = re.search(r",\s*run:\s*" + re.escape(base) + r"/actions/runs/([1-9][0-9]*)\s*(?:,|$)", marker)
+    execution = re.fullmatch(r"\s*<!-- gh-aw-execution:\s*(\{.*\})\s*-->\s*", suffix)
+    if not separator or not run or not TRIAGE_FOOTER.search(marker):
+        return None
+    if not execution:
+        return int(run[1]) if allow_missing_execution and not suffix.strip() else None
+    try:
+        metadata = json.loads(execution[1])
+    except (ValueError, TypeError):
+        return None
+    if (str(metadata.get("run_attempt")) == "1" and str(metadata.get("run_id", run[1])) == run[1]
+            and metadata.get("publishing_job", {}).get("key", "safe_outputs") == "safe_outputs"):
+        return int(run[1])
+    return None
+
+
+def inline_audit_run(comment: dict, base: str) -> int | None:
+    """Allow footer-only inline mirrors only when the workflow-bot reply is original."""
+    if (comment.get("lastEditedAt") or comment.get("isMinimized")
+            or not is_triage_reply(comment)):
+        return None
+    return _audit_run(comment.get("body") or "", base, allow_missing_execution=True)
+
+
+def verified_fix(result: dict, landing: dict, head: str, detail: str) -> bool:
+    """Never inherit a check from the pre-push head or from a synthetic merge checkout."""
+    import spec_findings as reviews
+
+    if result["commit"] != head or landing["pushed"] != (head if result["pushed"] else ""):
+        return False
+    start = landing["start"]
+    if result["pushed"] != (head != start["head"]):
+        return False
+    tested = "on matching patch" if result["pushed"] else f"at `{head[:12]}`"
+    prefix = f"Applied in `{head}`. Evidence: passed {tested}: "
+    if not detail.startswith(prefix):
+        return False
+    proof = detail[len(prefix):]
+    if re.fullmatch(r"\S.+; unaffected by restored files: \S.+", proof):
+        return True
+    url, _, reason = proof.partition("; verifies: ")
+    base = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
+    match = re.fullmatch(re.escape(base) + r"/actions/runs/(\d+)/job/(\d+)", url)
+    if not match or not reason.strip() or result["pushed"]:
+        return False
+    for check in start["checks"]:
+        if (check["url"] == url and check["result"] == "success" and check["checkout"] == "head"
+                and check["tested"] == head and check["name"] != "SDD gates"):
+            run = reviews.api(f"actions/runs/{match[1]}")
+            job = reviews.api(f"actions/jobs/{match[2]}")
+            return (run["run_attempt"] == job["run_attempt"] == check["attempt"]
+                    and job["run_id"] == run["id"] == int(match[1]) and job["id"] == int(match[2])
+                    and job["head_sha"] == run["head_sha"] == head and job["conclusion"] == "success")
+    return False
+
+
+def read_dispositions(snapshot: dict, timeline: list[dict], threads: list[dict], decides: Callable) -> None:
+    """Derive credit per published ID, never from the mutable index or a thread's resolution."""
+    import spec_findings as reviews
+    import zipfile
+
+    target = snapshot["target"]
+    base = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
+    url = f"{base}/pull/{target['pr']}"
+    snapshot["dispositions"] = []
+    snapshot["verified_closures"] = []
+    snapshot["mirror_completions"] = []
+    prior_versions = {}
+    findings, _ = reviews.reconcile(snapshot, url, prior_versions=prior_versions)
+    sources = {entry["attempt"]["request_id"]: entry for entry in [snapshot, *snapshot["history"]]}
+    by_root = {t["comments"][0]["databaseId"]: t for t in threads}
+    comments = {c["id"]: c for c in timeline if c.get("event") == "commented" and c.get("id")}
+    summaries = {}
+    for c in comments.values():
+        body = c.get("body") or ""
+        if ((c.get("user") or {}).get("login") == reviews.BOT and "### Review triage: round" in body
+                and "\nFinding R" in body and (run := audit_run(body, base))):
+            summaries.setdefault(run, []).append(c)
+
+    outcomes = {}
+    for run, copies in sorted(summaries.items()):
+        if len(copies) != 1:
+            continue
+        summary = copies[0]
+        try:
+            audit, landing = reviews.audit_artifacts(run, target)
+            entry = sources[audit["request"]]
+            start = landing["start"]
+            code = hashlib.sha256((audit["nonce"] + audit["snapshot"]).encode()).hexdigest()[:12]
+            if (entry["target"] != audit["target"] or entry["target"]["branch"] != start["branch"]
+                    or start["branch"] != target["branch"] or start["head"] != entry["target"]["head"]
+                    or code != audit["code"] or summary.get("minimized")):
+                continue
+            selected = None
+            if audit["source"] is not None:
+                selected = triage_decisions.parse(comments[audit["source"]])
+                if (not selected or selected.code != code or selected.created >= summary["created_at"]
+                        or not decides(selected.login) or not original_response(timeline, selected)):
+                    continue
+            if reviews.digest(selected) != audit["response"]:
+                continue
+            for key, result in audit["results"].items():
+                row = findings.get(key)
+                if (not row or row["item"]["intent"] != "change" or (selected and key not in selected.ids)
+                        or result["review_id"] > entry["review"]["id"]):
+                    continue
+                historical = result["review_id"] != row["review_id"]
+                if historical:
+                    version = prior_versions.get((key, result["review_id"]))
+                    if not version or result["action"] != "fixed":
+                        continue
+                    next_review, expected, roots = version
+                    if entry["review"]["id"] >= next_review:
+                        continue
+                else:
+                    expected, roots = reviews.finding_digest(row), row["roots"]
+                if result["finding"] != expected:
+                    continue
+                lines = [s for s in summary["body"].splitlines() if s.startswith(f"Finding {key}: ")]
+                if len(lines) != 1 or hashlib.sha256(lines[0].encode()).hexdigest() != result["digest"]:
+                    continue
+                line = lines[0]
+                action = result["action"]
+                detail = line.split(" · ", 3)[-1]
+                outcome = dict(id=key, finding=result["finding"], run=run, summary=summary["id"],
+                               time=summary["created_at"], action=action, detail=detail)
+                if action == "dismissed":
+                    reason_digest = hashlib.sha256(selected.reason.encode()).hexdigest() if selected else ""
+                    if (not selected or selected.action != "reject" or landing["pushed"]
+                            or result.get("reason_digest") != reason_digest
+                            or detail != "Not applied: " + triage_decisions.publication_safe_reason(selected.reason)):
+                        continue
+                    outcome.update(source=selected.id, actor=selected.login, reason_digest=reason_digest)
+                elif action == "fixed":
+                    if not verified_fix(result, landing, result["commit"], detail):
+                        outcome["action"] = "escalated"
+                    else:
+                        outcome["commit"] = result["commit"]
+                elif action != "escalated":
+                    continue
+                mirrors = []
+                for root in roots:
+                    replies = [c for c in by_root.get(root, {}).get("comments", [])[1:]
+                               if is_triage_reply(c) and not c.get("lastEditedAt") and not c.get("isMinimized")
+                               and inline_audit_run(c, base) == run
+                               and c["body"].splitlines().count(line) == 1
+                               and len([entry for entry in c["body"].splitlines()
+                                        if entry.startswith("Finding R")]) == 1]
+                    if len(replies) != 1:
+                        outcome["action"] = "escalated"
+                        break
+                    mirrors.append((by_root[root], replies[0]))
+                if outcome["action"] != "escalated":
+                    snapshot["verified_closures"].append(outcome)
+                if historical:
+                    continue
+                if outcome["action"] == "fixed" and outcome["commit"] != target["head"]:
+                    outcome = dict(outcome, action="escalated")
+                    del outcome["commit"]
+                if selected and outcome["action"] != "escalated":
+                    for thread, reply in mirrors:
+                        snapshot["mirror_completions"].append(mirror_completion(thread, reply, summary, selected))
+                        thread.update(grouped_completed=selected.created, completed_action=selected.action,
+                                      completed_reply=reply["databaseId"])
+                outcomes[key] = outcome
+        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile):
+            # Missing or expired evidence reopens the item. Never treat a
+            # failed read as successful publication or repeat a branch push.
+            continue
+    snapshot["dispositions"] = [outcomes[k] for k in sorted(outcomes)]
+
+
+def review_snapshot(pr: dict, threads: list[dict], timeline: list[dict], decides: Callable,
+                    recovery_request: dict | None = None, *, for_replacement: bool = False) -> dict:
+    # Only the trusted gate harness includes this module, not the isolated triage bundles.
+    import spec_findings
+    import zipfile
+
+    try:
+        if for_replacement:
+            snapshot = spec_findings.collect(pr, for_replacement=True, timeline=timeline)
+        elif recovery_request is not None:
+            snapshot = spec_findings.collect(pr, recovery_request=recovery_request, timeline=timeline)
+        else:
+            def read_prior_dispositions(prior):
+                # Historical mirror completions must not update current threads.
+                read_dispositions(prior, timeline, [dict(t) for t in threads], decides)
+
+            snapshot = spec_findings.collect(pr, timeline=timeline, read_prior_dispositions=read_prior_dispositions)
+        if snapshot.get("complete"):
+            read_dispositions(snapshot, timeline, threads, decides)
+            spec_findings.validate_outstanding_closures(snapshot)
+        blocking, escalated = blocking_threads(threads, decides, lock_times(timeline))
+        snapshot["blocking_roots"] = [t["comments"][0]["databaseId"] for t in blocking]
+        waiting = set(escalated)
+        snapshot["escalated_roots"] = [t["comments"][0]["databaseId"] for t in blocking if t["id"] in waiting]
+        indexes = triage_decisions.index_comments(timeline)
+        if len(indexes) == 1:
+            snapshot["index_url"] = indexes[0].get("html_url")
+    except spec_findings.IncompleteHistory as exc:
+        snapshot = {"same_repo": True, "complete": False, "history_incomplete": True}
+        if exc.missing:
+            snapshot["missing_evidence"] = exc.missing
+    except (ValueError, KeyError, IndexError, AttributeError, TypeError, OSError, RecursionError,
+            subprocess.SubprocessError, zipfile.BadZipFile):
+        # Still run the ledger and render the gate's recovery instructions.
+        snapshot = {"same_repo": True, "complete": False}
+    snapshot["triage_running"] = any(label["name"] == "sdd:review-triage" for label in pr["labels"])
+    return snapshot
+
+
+def live_review_snapshot(repo: str, pr: dict, timeline: list[dict], decides: Callable,
+                         recovery_request: dict | None = None, *, for_replacement: bool = False) -> dict:
+    number = pr["number"]
+    threads = with_group_history(repo, number, fetch_threads(repo, number), timeline, decides)
+    return review_snapshot(pr, threads, timeline, decides, recovery_request, for_replacement=for_replacement)
+
+
+def finding_batch(repo: str, pr: dict, timeline: list[dict], threads: list[dict], decides: Callable):
+    import spec_findings as reviews
+
+    if not any(c.get("event") == "commented" and (c.get("body") or "").startswith(reviews.REQUEST_MARKER)
+               and (c.get("user") or {}).get("login") == reviews.BOT for c in timeline):
+        return {}, {}
+    snapshot = review_snapshot(pr, threads, timeline, decides)
+    if not snapshot.get("complete"):
+        return {}, {}
+    url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{pr['number']}"
+    findings, _ = reviews.reconcile(snapshot, url)
+    return snapshot, {k: row for k, row in findings.items() if row["item"]["intent"] == "change"}
 
 
 def gates_stale(pr: dict, threads: list[dict], decides: Callable[[str], bool], locks: list[str]) -> bool:
@@ -966,6 +1372,484 @@ def gates_stale(pr: dict, threads: list[dict], decides: Callable[[str], bool], l
     when Copilot resolves a thread) or a dispatch was lost. Checked on every sweep."""
     labels = {label.get("name") for label in pr.get("labels") or []}
     return NEEDS_INPUT not in labels and bool(review_thread_counts(threads, decides, locks)[1])
+
+
+def refresh_review_gate(repo: str, request: dict, run: dict, expected: str, save: Callable) -> None:
+    """Persist before POST. A lost response must not cause an endless rerun loop."""
+    key = str(run["id"])
+    prior = request["refresh"].get(key, {})
+    if prior.get("digest") == expected and (
+            run["conclusion"] != "success" or run["run_attempt"] <= prior["attempt"]):
+        return
+    refresh = {**request["refresh"], key: {"digest": expected, "attempt": run["run_attempt"]}}
+    save(dict(request, refresh=refresh))
+    request["refresh"] = refresh
+    run_gh(["run", "rerun", key, "--repo", repo], False)
+
+
+def dispatch_reserved(repo: str, ref: str, request: dict, save: Callable, send: Callable) -> None:
+    if request["state"] != "pending":
+        return
+    target = request["target"]
+    context = dict(item_type="pull_request", item_number=str(target["pr"]), repo=repo, pr_head_sha=target["head"],
+                   trigger_label="sdd:re-review", actor=request["actor"])
+    request["state"] = "sending"
+    save(request)
+    response = send(["api", f"repos/{repo}/actions/workflows/sdd-spec-review.lock.yml/dispatches",
+                     "-H", "X-GitHub-Api-Version: 2026-03-10", "-f", f"ref={ref}",
+                     "-f", f"inputs[item_number]={target['pr']}", "-f", f"inputs[review_head]={target['head']}",
+                     "-f", f"inputs[request_id]={request['request_id']}",
+                     "-f", f"inputs[aw_context]={json.dumps(context, separators=(',', ':'))}"])
+    run_id = json.loads(response)["workflow_run_id"]
+    if type(run_id) is not int or run_id <= 0:
+        raise ValueError("Missing dispatch identity")
+    request.update(state="dispatched", run_id=run_id, run_attempt=1)
+    save(request)
+
+
+def save_reservation(number: int, comment: int | None, request: dict) -> int:
+    import spec_findings as reviews
+
+    path = f"comments/{comment}" if comment else f"{number}/comments"
+    body = reviews.REQUEST_MARKER + json.dumps(request, sort_keys=True, separators=(",", ":"))
+    if len(body) > 65000:
+        raise reviews.InvalidReview("Review reservation too large")
+    result = gh_text(["api", "--method", "PATCH" if comment else "POST",
+                      f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{path}", "-f", "body=" + body], timeout=30)
+    return json.loads(result)["id"]
+
+
+def review_checks(pr: dict, request: dict) -> list:
+    import spec_findings as reviews
+    import zipfile
+
+    targets = reviews.check_targets(pr, request["target"])
+    if request["state"] == "pending" and request.get("check_targets") != targets:
+        raise reviews.InvalidReview("Reserved SDD gates targets missing or changed")
+    workflow = reviews.api("actions/workflows/sdd-gates.yml")["id"]
+    checks = []
+    for checked in targets:
+        run = None
+        try:
+            run = reviews.current_gate(checked, workflow)
+            stamp = reviews.check_evaluation(run) if run else None
+        except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile):
+            # A selected success can still be invalidated without its evaluation.
+            stamp = None
+        checks.append((checked, run, stamp))
+    return checks
+
+
+def refresh_blocked_successes(repo: str, pr: dict, target: dict, revision: str, comments: list[dict]) -> None:
+    """An absent or unusable reservation cannot support a green gate."""
+    import spec_findings as reviews
+
+    workflow = reviews.api("actions/workflows/sdd-gates.yml")["id"]
+    targets = reviews.check_targets(pr, target)
+    incomplete = False
+    for checked in targets:
+        try:
+            run = reviews.current_gate(checked, workflow)
+            if not run or run["conclusion"] != "success":
+                continue
+            live = reviews.api(f"pulls/{target['pr']}")
+            if (reviews.check_targets(live, target) != targets
+                    or reviews.reservation_comments(target["pr"]) != comments):
+                raise reviews.InvalidReview("Review targets or reservation changed")
+            reviews.require_current(revision)
+            if reviews.current_gate(checked, workflow) != run:
+                raise reviews.InvalidReview("Required attempt changed")
+            run_gh(["run", "rerun", str(run["id"]), "--repo", repo], False)
+        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
+            incomplete = True  # A missing PR run must not leave a known queue success untouched.
+    if incomplete:
+        raise reviews.InvalidReview("Cannot refresh all required checks")
+
+
+def trusted_gate_definitions(checks: list, revision: str) -> bool:
+    """A PR-supplied workflow must not manufacture admission evidence."""
+    import spec_findings as reviews
+
+    blobs = set()
+    for sha in [revision, *(run["head_sha"] for _, run, _ in checks)]:
+        blob = reviews.api(f"contents/.github/workflows/sdd-gates.yml?ref={sha}")
+        if blob["type"] != "file" or not re.fullmatch("[0-9a-f]{40}", blob["sha"]):
+            return False
+        blobs.add(blob["sha"])
+    return len(blobs) == 1
+
+
+def trusted_checkout() -> str:
+    import spec_findings as reviews
+
+    root = Path(__file__).resolve().parents[2]
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    reviews.require_installation(root)
+    reviews.require_current(revision)
+    return revision
+
+
+def review_authority(pr: dict, timeline: list[dict], decides: Callable) -> tuple[str, int]:
+    retry = 0
+    people = []
+    if any(label["name"] == "sdd:re-review" for label in pr["labels"]):
+        events = [e for e in timeline if e.get("event") == "labeled" and e["label"]["name"] == "sdd:re-review"]
+        if events and _is_person(events[-1]["actor"]) and decides(events[-1]["actor"]["login"]):
+            people.append(events[-1]["actor"]["login"])
+            retry = int(events[-1]["id"])
+    people.extend(e["actor"]["login"] for e in reversed(timeline)
+                  if e.get("event") == "ready_for_review" and _is_person(e.get("actor")))
+    people.extend(candidates(pr, timeline))
+    return next((login for login in dict.fromkeys(people) if decides(login)), ""), retry
+
+
+def outstanding_record_from_snapshot(reviews, snapshot: dict, target: dict, request_id: str,
+                                     previous: dict | None, known_open: dict, pr_url: str,
+                                     source_target: dict | None = None) -> dict:
+    expected_source = source_target or (previous["target"] if previous else target)
+    if (snapshot.get("complete") is not True or snapshot.get("target") != expected_source
+            or snapshot.get("request_id") != snapshot.get("attempt", {}).get("request_id")):
+        raise reviews.InvalidReview("Cannot confirm complete review history")
+    findings, partial = reviews.reconcile(snapshot, pr_url)
+    if partial:
+        raise reviews.InvalidReview("Cannot reconcile a partial publication")
+    if previous:
+        reviews.validate_outstanding_record(previous, previous["target"], previous["request_id"])
+    validation_snapshot = dict(snapshot)
+    if previous and "outstanding_record" not in validation_snapshot:
+        validation_snapshot["outstanding_record"] = previous
+    reviews.validate_outstanding_closures(validation_snapshot)
+    closures = {reviews.digest(row): row for row in reviews.verified_closures(snapshot)}
+    record = reviews.make_outstanding_record(
+        target, request_id, previous.get("sha256") if previous else None, findings,
+        reviews.publication_coverage(snapshot, previous), [closures[key] for key in sorted(closures)])
+    current_open = reviews.outstanding_open(record)
+    dispositions = {item["id"] for item in snapshot.get("dispositions", [])
+                    if isinstance(item, dict) and item.get("action") in ("fixed", "dismissed")}
+    for key, expected in known_open.items():
+        if current_open.get(key) != expected and key not in dispositions:
+            raise reviews.InvalidReview("Verified history does not cover every previously open finding")
+    if previous and previous.get("target") == target and previous.get("request_id") == request_id:
+        reviews.validate_outstanding_record(previous, target, request_id)
+        if all(previous[field] == record[field] for field in ("findings", "coverage", "closures")):
+            return previous
+    return record
+
+
+def retry_after_lost_request(targets: list[dict], timeline: list[dict], retry: int, published: set[str]) -> bool:
+    """An unpublished request may still be running, even if its reservation disappeared."""
+    import spec_findings as reviews
+
+    evidence = [reviews.prior_gate_evidence(target, published) for target in targets]
+    pending = [_ordered_time(created, "") for _, requests in evidence for created in requests]
+    if pending and not retry:
+        return False
+    # A dispatch needs a PR gate first. If all stamps disappeared, search
+    # from the earliest matching PR run, not its most recent rerun.
+    pr_starts, _ = evidence[0]
+    starts = pending or [_ordered_time(created, "") for created in pr_starts]
+    # Dispatch runs use the default branch, not the PR head. Do not guess the
+    # owner of an overlapping bot run when the reservation-to-run link is lost.
+    path = "actions/workflows/sdd-spec-review.lock.yml/runs?event=workflow_dispatch"
+    if starts:
+        path += f"&created={quote('>=' + min(starts))}"
+    runs = reviews.entries(path, "workflow_runs")
+    bots = [run for run in runs if run["actor"]["login"] == reviews.BOT]
+    if any(run["status"] != "completed" for run in bots):
+        return False
+    if not pending and not bots:
+        return True
+    if not retry:
+        return all(reviews.reviewed_other_target(run, targets[0]) for run in bots)
+    event, = (e for e in timeline if e.get("event") == "labeled" and e.get("id") == retry)
+    requested = _ordered_time(event["created_at"], "")
+    return (all(created < requested for created in pending)
+            and all(_ordered_time(run["updated_at"], "") < requested for run in bots))
+
+
+def coordinate_review(repo: str, number: int, decides: Callable) -> str:
+    """Run only under the default-branch sweep's per-PR writer lock."""
+    if not findings_enabled():
+        return "Structured spec review off."
+    import spec_findings as reviews
+    import zipfile
+
+    recovery = ("Cannot confirm required checks. Request a fresh PR event or a maintainer queue rebuild; "
+                "remove and reapply sdd:re-review for deliberate recovery.")
+    try:
+        pr = reviews.api(f"pulls/{number}")
+        repo_id = int(os.environ["GITHUB_REPOSITORY_ID"])
+        try:
+            target = reviews.live_target(pr, repo_id)
+        except reviews.InvalidReview:
+            return "Outside automated review scope."
+        history_recovery = f"Review history recovery at {target['head']}: {reviews.HISTORY_RECOVERY}"
+        files = reviews.entries(f"pulls/{number}/files")
+        if len(files) != pr["changed_files"] or target["pr"] != number:
+            return recovery
+        if not any(re.match(r"^(specs|\.specify/assessments)/[^/]+/", f.get(k, ""))
+                   for f in files for k in ("filename", "previous_filename")):
+            return "No owned review paths."
+        timeline = fetch_timeline(repo, number)
+        actor, retry = review_authority(pr, timeline, decides)
+        ref = os.environ["DEFAULT_BRANCH"]
+        revision = trusted_checkout()
+        comments = reviews.reservation_comments(number)
+
+        def blocked(reason):
+            try:
+                refresh_blocked_successes(repo, pr, target, revision, comments)
+            except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
+                return f"{reason} Request a fresh PR event or a maintainer queue rebuild."
+            return reason
+
+        try:
+            comment, previous = reviews.parse_reservation(comments, validate_history=False)
+            if previous and any(previous["target"][key] != target[key] for key in ("repository_id", "pr")):
+                raise reviews.InvalidReview("Foreign reservation")
+        except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+            return blocked(history_recovery)
+
+        if not actor and (not previous or previous["target"] != target):
+            return blocked("No unblocked writer. A maintainer with write access must add sdd:re-review.")
+
+        def save(record):
+            nonlocal comment
+            live = reviews.api(f"pulls/{number}")
+            if reviews.live_target(live, repo_id) != target:
+                raise reviews.InvalidReview("Review target changed")
+            comment = save_reservation(number, comment, record)
+            if reviews.scheduling_record(number) != (comment, record):
+                raise reviews.InvalidReview("Unconfirmed reservation")
+
+        def replay(history, events, record=None):
+            threads = with_group_history(repo, number, fetch_threads(repo, number), events, decides)
+            read_dispositions(history, events, threads, decides)
+            url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{number}"
+            binding = record or history
+            return outstanding_record_from_snapshot(
+                reviews, history, binding["target"], binding["request_id"], record,
+                reviews.outstanding_open(record) if record else {}, url, history["target"])
+
+        if previous:
+            try:
+                reviews.validate_reservation_history(previous)
+            except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+                original = previous
+                previous = {key: value for key, value in previous.items()
+                            if key not in ("outstanding_record", "link_record")}
+                prior = previous["target"]
+                old_pr = dict(pr, head=dict(pr["head"], ref=prior["branch"], sha=prior["head"]))
+                url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{number}"
+                try:
+                    snapshot = live_review_snapshot(repo, old_pr, timeline, decides, recovery_request=previous)
+                    restored = outstanding_record_from_snapshot(
+                        reviews, snapshot, prior, previous["request_id"], None, previous["open"], url, prior)
+                    if reviews.scheduling_record(number, validate_history=False) != (comment, original):
+                        raise reviews.InvalidReview("Reservation changed during history restoration")
+                    previous["outstanding_record"] = restored
+                    previous["open"] = reviews.outstanding_open(restored)
+                    save(previous)
+                except (ValueError, TypeError, KeyError, AttributeError, IndexError, RecursionError,
+                        OSError, PermissionUnavailable, subprocess.SubprocessError, zipfile.BadZipFile):
+                    return blocked(history_recovery)
+
+        request = reviews.new_request(target, previous, revision, actor, retry, {})
+        published = set()
+        if previous is None:
+            try:
+                history = reviews.collect_history(target, timeline=timeline)
+                if history is not None:
+                    restored = replay(history, timeline)
+                    publications = [*history["history"], history]
+                    heads = [entry["target"]["head"] for entry in publications]
+                    published = {entry["attempt"]["request_id"] for entry in publications if entry["target"] == target}
+                    if target["head"] in heads:
+                        # Only an explicit retry after the latest publication can repeat a reviewed head.
+                        position = next((i for i, event in enumerate(timeline)
+                                         if event.get("event") == "reviewed"
+                                         and event.get("id") == history["review"]["id"]), None)
+                        if not retry or position is None or not any(
+                                event.get("event") == "labeled" and event.get("id") == retry
+                                for event in timeline[position + 1:]):
+                            return blocked("Already reviewed. Remove and reapply sdd:re-review for deliberate recovery.")
+                    request["heads"] = list(dict.fromkeys([*heads, target["head"]]))
+                    request["outstanding_record"] = reviews.carry_outstanding_record(
+                        restored, target, request["request_id"])
+                    request["open"] = reviews.outstanding_open(restored)
+            except (ValueError, KeyError, TypeError, IndexError, AttributeError, OSError, PermissionUnavailable,
+                    RecursionError, subprocess.SubprocessError, zipfile.BadZipFile):
+                return blocked(history_recovery)
+        if request and previous:
+            prior = previous["target"]
+            old_pr = dict(pr, head=dict(pr["head"], ref=prior["branch"], sha=prior["head"]))
+            snapshot = live_review_snapshot(repo, old_pr, timeline, decides, for_replacement=True)
+            covered = any(row["run"] == previous.get("run_id") and row["attempt"] == previous.get("run_attempt")
+                          for row in previous.get("outstanding_record", {}).get("coverage", []))
+            if covered and not snapshot.get("complete") and not snapshot.get("history_incomplete"):
+                return blocked(history_recovery)
+            if snapshot.get("history_incomplete"):
+                # Keep the existing reservation and refresh its stale checks, not the review.
+                if prior != target or previous["state"] != "dispatched":
+                    return blocked(history_recovery)
+                request = None
+            elif snapshot.get("complete"):
+                url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{number}"
+                try:
+                    record = outstanding_record_from_snapshot(
+                        reviews, snapshot, target, request["request_id"],
+                        request.get("outstanding_record"), previous.get("open", {}), url, prior)
+                except reviews.InvalidReview:
+                    if covered:
+                        return blocked(history_recovery)
+                    if "outstanding_record" not in request:
+                        return recovery
+                else:
+                    request["outstanding_record"] = record
+                    request["open"] = reviews.outstanding_open(record)
+            elif "outstanding_record" not in request:
+                return recovery
+        if request:
+            request["link_open"] = dict(request["open"])
+            if "outstanding_record" in request:
+                request["link_record"] = request["outstanding_record"]
+            request["check_targets"] = reviews.check_targets(pr, target)
+            if not previous or target["head"] not in previous["heads"]:
+                try:
+                    eligible = retry_after_lost_request(request["check_targets"], timeline, retry, published)
+                except (ValueError, KeyError, TypeError, AttributeError, RecursionError, OSError,
+                        subprocess.SubprocessError, zipfile.BadZipFile):
+                    eligible = False
+                if not eligible:
+                    return blocked("Cannot exclude a prior independent review. Verify its outcome, then remove and "
+                                   "reapply sdd:re-review for deliberate recovery.")
+                if reviews.check_targets(reviews.api(f"pulls/{number}"), target) != request["check_targets"]:
+                    return recovery
+            if reviews.scheduling_record(number) != (comment, previous):
+                return recovery
+            save(request)
+        else:
+            request = previous
+        if request["target"] != target or request["state"] == "sending":
+            return recovery
+
+        deadline = time.monotonic() + DISPATCH_VISIBLE_SECONDS
+        pending = request["state"] == "pending"
+        publication_unavailable = False
+        if not pending:
+            while True:
+                try:
+                    status = reviews.api(f"actions/runs/{request['run_id']}")["status"]
+                except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
+                    publication_unavailable = True
+                    break
+                if status == "completed":
+                    break
+                if time.monotonic() >= deadline:
+                    return "Review still active; the next sweep will reconcile."
+                time.sleep(DISPATCH_POLL_SECONDS)
+        if publication_unavailable:
+            # A failed lookup can invalidate successes, never attest to a publication.
+            snapshot = {"same_repo": True, "complete": False, "history_incomplete": True, "missing_evidence": "run"}
+        else:
+            snapshot = live_review_snapshot(repo, pr, timeline, decides)
+        persisted = False
+        if snapshot.get("history_incomplete"):
+            diagnostic = reviews.IncompleteHistory.diagnostic(snapshot.get("missing_evidence", ""))
+            history_recovery = f"Review history recovery at {target['head']}: {diagnostic}"
+            recovery = history_recovery
+        if not pending and snapshot.get("complete") and snapshot.get("request_id") == request["request_id"]:
+            url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/pull/{number}"
+            try:
+                record = outstanding_record_from_snapshot(
+                    reviews, snapshot, target, request["request_id"], request.get("outstanding_record"),
+                    request.get("open", {}), url)
+            except reviews.InvalidReview as exc:
+                recovery = f"{exc}. {recovery}"
+            else:
+                if request.get("outstanding_record") != record:
+                    updated = dict(request, outstanding_record=record, open=reviews.outstanding_open(record))
+                    save(updated)
+                    request = updated
+                snapshot = dict(snapshot, outstanding_record=record)
+                persisted = True
+        expected = reviews.digest(snapshot)
+        while True:
+            checks = review_checks(pr, request)
+            stale = not checks
+            unavailable = []
+            for checked, run, stamp in checks:
+                if publication_unavailable and run and run["conclusion"] != "success":
+                    continue
+                if not isinstance(stamp, dict):
+                    unavailable.append("queue" if "queue_sha" in checked else "PR")
+                    if run is None or run["conclusion"] != "success":
+                        continue
+                elif pending:
+                    prior = request["refresh"].get(str(run["id"]), {})
+                    if (reviews.pending_failure(run, stamp, checked, request)
+                            and stamp.get("digest") == expected
+                            and run["run_attempt"] > prior.get("attempt", 0)):
+                        continue
+                elif not publication_unavailable and stamp == reviews.evaluation(
+                        checked, request, run["id"], run["run_attempt"], snapshot):
+                    continue
+                stale = True
+
+                def save_refresh(record):
+                    live = reviews.api(f"pulls/{number}")
+                    if (reviews.check_targets(live, target) != [item[0] for item in checks]
+                            or reviews.scheduling_record(number) != (comment, request)
+                            or reviews.current_gate(checked, run["workflow_id"]) != run):
+                        raise reviews.InvalidReview("Required targets or attempt changed")
+                    reviews.require_current(revision)
+                    save(record)
+
+                refresh_review_gate(repo, request, run, expected, save_refresh)
+            if not stale and not unavailable:
+                break
+            if time.monotonic() >= deadline or (checks and not pending and not unavailable):
+                if unavailable:
+                    if snapshot.get("history_incomplete"):
+                        recovery += " Request a fresh PR event or a maintainer queue rebuild."
+                    return f"Unavailable SDD gates attempts ({', '.join(unavailable)}). " + recovery
+                return "Waiting for completed SDD gates attempts. If they do not appear: " + recovery
+            time.sleep(DISPATCH_POLL_SECONDS)
+            pr = reviews.api(f"pulls/{number}")
+        if snapshot.get("history_incomplete"):
+            return history_recovery
+        if not pending:
+            return "Review checks current." if persisted else recovery
+
+        # A new queue entry, competing attempt, or changed permission invalidates admission.
+        if not trusted_gate_definitions(checks, revision):
+            return "Update the reviewed gate workflow from the default branch. " + recovery
+        # Pending gate snapshots deliberately contain no publication evidence.
+        # Rebuild the carried record after polling, including on a resumed sweep.
+        try:
+            timeline = fetch_timeline(repo, number)
+            carried = reviews.collect_carried(request, timeline)
+            if carried is not None:
+                record = request["outstanding_record"]
+                if replay(carried, timeline, record) != record:
+                    return history_recovery
+        except (ValueError, KeyError, TypeError, IndexError, AttributeError, OSError, PermissionUnavailable,
+                RecursionError, subprocess.SubprocessError, zipfile.BadZipFile):
+            return history_recovery
+        live = reviews.api(f"pulls/{number}")
+        if (reviews.live_target(live, repo_id) != target or request["revision"] != revision
+                or not decides(request["actor"]) or reviews.scheduling_record(number) != (comment, request)
+                or live_review_snapshot(repo, live, timeline, decides) != snapshot
+                or review_checks(live, request) != checks):
+            return recovery
+        reviews.require_current(revision)
+        dispatch_reserved(repo, ref, request, save, lambda args: gh_text(args, timeout=30))
+        return "Dispatched the reserved independent review."
+    except reviews.InvalidReview as exc:
+        return f"{exc}. {recovery}"
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError, OSError, PermissionUnavailable,
+            subprocess.SubprocessError, zipfile.BadZipFile):
+        return "Review evidence or Actions access unavailable. " + recovery
 
 
 def refresh_gates(repo: str, pr: dict, dry_run: bool) -> None:
@@ -1379,6 +2263,20 @@ def _main() -> int:
     dry_run = os.environ.get("DRY_RUN", "") in ("1", "true")
     has_write = decision_checker(repo)
 
+    if "--coordinate-review" in sys.argv:
+        if not only or only != raw_pr or dry_run or os.environ.get("GITHUB_REF") != "refs/heads/" + os.environ["DEFAULT_BRANCH"]:
+            return 1
+        def current_writer(login):
+            # A fresh checker per lookup keeps the blocklist and reads the current permission.
+            return decision_checker(repo)(login)
+
+        result = coordinate_review(repo, int(only), current_writer)
+        print(f"PR #{only}: {result}")
+        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(summary, "a", encoding="utf-8") as fh:
+                fh.write(f"### Independent review for #{only}\n\n{result}\n")
+        return 0
+
     if "--prepare-group" in sys.argv or "--verify-decisions" in sys.argv:
         validate_live_decisions(repo, int(only), has_write)
         return 0
@@ -1390,6 +2288,10 @@ def _main() -> int:
             print("::error::--count-review-threads needs PR.")
             return 1
         timeline, checked = verified_review_history(repo, int(only), has_write)
+        if findings_enabled() and (path := os.environ.get("SPEC_REVIEW_SNAPSHOT")):
+            pr = json.loads((Path(os.environ["RUNNER_TEMP"]) / "pr.json").read_text(encoding="utf-8"))
+            snapshot = review_snapshot(pr, checked, timeline, has_write)
+            Path(path).write_text(json.dumps(snapshot), encoding="utf-8")
         unresolved, escalated = review_thread_counts(checked, has_write, lock_times(timeline))
         write_output(f"unresolved={unresolved}")
         write_output(f"escalated={len(escalated)}")
@@ -1411,6 +2313,7 @@ def _main() -> int:
         number = int(pr["number"])
         action, reason, actor = "skip", precheck(pr), ""
         grouped = None
+        context = ""
         waiting_for_input = False
         if not reason:
             try:
@@ -1433,12 +2336,18 @@ def _main() -> int:
                 print(f"::warning::PR #{number}: couldn't rerun SDD gates: "
                       f"{(getattr(err, 'stderr', None) or '').strip() or err}")
             indexes = triage_decisions.index_comments(timeline)
+            review, findings = {}, {}
+            if findings_enabled():
+                review, findings = finding_batch(repo, pr, timeline, threads, has_write)
             if len(indexes) > 1:
                 print(f"::warning::PR #{number}: multiple decision indexes; use inline replies until reconciled.")
-            elif indexes or any(
+            elif indexes and not findings_enabled() and re.search(r"^\*\*\[" + triage_decisions.FINDING + r"\]",
+                                                                 indexes[0]["body"], re.M):
+                print(f"PR #{number}: preserving the finding index while inactive; use inline thread replies.")
+            elif findings or indexes or any(
                     is_triage_reply(c) and ESCALATION.match(c.get("body") or "")
                     for t in threads for c in t["comments"][1:]):
-                view = decision_view(repo, pr, threads, has_write, timeline)
+                view = decision_view(repo, pr, threads, has_write, timeline, findings)
                 # Maintaining an existing index can itself write to the PR.
                 if blocker := target_blocker(repo, pr):
                     print(f"PR #{number}: skip: {blocker}.")
@@ -1454,6 +2363,29 @@ def _main() -> int:
                     continue
                 if grouped:
                     action, reason, actor = "dispatch", f"grouped response {grouped.id}", grouped.login
+                    if findings:
+                        context = finding_context(view, review, [])
+                elif findings and view.complete and not view.claim and action != "dispatch":
+                    submitted = review["review"]["submitted_at"]
+                    retries = [e["created_at"] for e in timeline if e.get("event") == "labeled"
+                               and e["label"]["name"] == "sdd:re-triage" and _is_person(e.get("actor"))
+                               and has_write(e["actor"]["login"])]
+                    since = max([submitted, *retries])
+                    batch, capacity = [], 30
+                    for key in sorted(view.selectable.intersection(findings)):
+                        if findings[key].get("handoff") or any(
+                                awaited_decision(t, has_write, lock_times(timeline)) for t in view.mirrors[key]):
+                            continue
+                        capacity -= max(1, len(view.mirrors[key]))
+                        if capacity < 0:
+                            break
+                        batch.append(key)
+                    runs = [r for r in load_runs() if "triage: findings PR #" in r.get("display_title", "")]
+                    if batch and not dispatched_since(runs, number, since, "the spec review"):
+                        writer, _ = review_authority(pr, timeline, has_write)
+                        if writer:
+                            context = finding_context(view, review, batch)
+                            action, reason, actor = "dispatch", "required spec findings", writer
             if start_waiter:
                 try:
                     requested = needs_waiter(timeline, number, lambda since: fetch_sweep_runs(repo, since),
@@ -1489,7 +2421,7 @@ def _main() -> int:
             blocker = publication_blocker(repo, pr, snapshot)
             # Grouped responses have their own one-use claim. A completed
             # dispatch for another decision is not evidence of that claim.
-            if not blocker and snapshot and not grouped:
+            if not blocker and snapshot and not grouped and not context:
                 # A newly visible dispatch may already cover this decision, but a
                 # completed run before the decision must not suppress a later one.
                 decided_at, _ = pending_decision(threads, timeline, has_write)
@@ -1503,9 +2435,12 @@ def _main() -> int:
         if action == "dispatch":
             # A blocked dispatch leaves the original response selectable. Once
             # we attempt dispatch, the claim must survive even a lost receipt.
+            if context:
+                trusted_checkout()
             if grouped:
                 refresh_index(view, dry_run)
-            run_gh(dispatch_command(repo, ref, number, pr["head"]["sha"], actor, grouped.id if grouped else None), dry_run)
+            run_gh(dispatch_command(repo, ref, number, pr["head"]["sha"], actor,
+                                    grouped.id if grouped else None, context), dry_run)
             # Hold this pull request's slot until the run is listed: the next queued sweep job for it reads
             # the same list and would otherwise start triage again (#99 got two runs 9 seconds apart).
             if not dry_run and not wait_until_dispatched(lambda: fetch_dispatched_triage_runs(repo, since),
