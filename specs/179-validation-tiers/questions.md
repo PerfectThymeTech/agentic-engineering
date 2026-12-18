@@ -1,42 +1,36 @@
 ---
 feature: 179-validation-tiers
-gate: analyze
-round: 5
-status: answered
+gate: implement
+round: 6
+status: open
 revision: ff38cbeece07c7e8d3940cc4ea7cc8e9626ceb53
 ---
 
-## Q11: Implementation approval
+## Q12: Independent observation of private state and mock-only calls
 
-**Question:** Do you approve the spec, plan, and tasks for implementation?
+**Question:** What independently trusted observation mechanism should T021
+use for assertions about state and calls inside the isolated Python process?
 
-Why it matters: Approval starts T021–T025. T020 is complete. The earlier
-approval does not cover this revision. All seven threads remain open for
-verification.
+The [approved contract](contracts/validation.md#independent-suite-execution-q10-e4976519737)
+requires a stop when an assertion cannot be observed independently. The
+current external observations do not distinguish these cases:
 
-Review the [revised spec, plan, contract and tasks](https://github.com/PerfectThymeTech/agentic-engineering/tree/ff38cbeece07c7e8d3940cc4ea7cc8e9626ceb53/specs/179-validation-tiers).
-Analysis pass 4 found no unresolved design findings. All 16 checklist items
-pass. The [Q10 decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7841258837)
-requires independent drivers for every assertion in both suites and fresh
-confirmation of the exact execution. Compatible workflow differences may
-not weaken checks. Full-only installation requires independently trusted
-base controls. Approval does not authorize rollout or permission changes.
+- [Latency](https://github.com/PerfectThymeTech/agentic-engineering/blob/35ce5d1351d1a032a3268b0675887c827d978d8b/tooling/tests/test_actions_latency.py#L939-L945)
+  checks the private fields of the actual reader after `add_to`. A synthetic
+  extra field changed the privacy verdict without changing the return,
+  evidence, output or requests. A self-reported snapshot is not an
+  independent inspection of that object.
+- [Duration](https://github.com/PerfectThymeTech/agentic-engineering/blob/35ce5d1351d1a032a3268b0675887c827d978d8b/tooling/tests/test_sdlc_duration.py#L1300-L1308)
+  checks that the mocked `open` was never called. A call to the mock alone
+  changes that verdict without a file operation, output change or request.
+  Checking for disk activity alone would weaken the assertion.
 
-| Option | Description |
-| --- | --- |
-| A | Approve: start implementation |
-| B | Request changes (describe them) |
+Please identify or commission an independent assessment of a concrete
+observer for both cases. It must preserve the assertions without trusting
+checkout reports, importing checkout code in the judge or adding permissions.
+Keep full-only installation and all checks. A change to the approved design
+requires renewed analysis and approval before implementation.
 
-On [PR #234](https://github.com/PerfectThymeTech/agentic-engineering/pull/234),
-verify that the **Revision** in SDD status is still the head that published
-Q11 and that only this prompt and the ledger differ from `ff38cbe`.
-Comment `@copilot approve` separately to approve that head, or request
-changes in a comment starting with `@copilot`. If the head changes, recheck
-the design before accepting any answer.
-
-**Answer:** [@marvinbuss chose Q11 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7844428049)
-for local implementation of T021–T025 at published head
-`4a8c4bf72bfcb33ecb4554ed884257522c46f53c`, design
-`ff38cbeece07c7e8d3940cc4ea7cc8e9626ceb53`. No base installation,
-activation, permission changes or merge. Keep all seven threads open
-until independently verified.
+Reply on [PR #234](https://github.com/PerfectThymeTech/agentic-engineering/pull/234)
+with `Q12: <direction>` for the local writer. [Q11 approval](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7844428049)
+is recorded for the unchanged design; this is not another approval request.

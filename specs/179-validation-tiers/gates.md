@@ -1,7 +1,7 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -11,7 +11,7 @@ analyze_passes: 4
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 3
 converge_gap_passes: 2
@@ -135,3 +135,7 @@ on the human's behalf.
 - 2026-12-18 — Analyze passed after 4 passes; waiting for approval. Scan: {"revision":"ff38cbeece07c7e8d3940cc4ea7cc8e9626ceb53","pass":4,"finding_ids":[]}. Verified Q1-Q7, Q10 and seven review decisions against the design. All 9 FRs and 4 SCs mapped, 25 tasks, 0 unmapped, 0 unresolved findings or accepted risks. Model citations and checklist 16/16 verified. No claim of implementation or live validation.
 - 2026-12-18 — Q11: separate implementation approval needed for T021-T025 at the head publishing this prompt. Recheck the design against ff38cbeece07c7e8d3940cc4ea7cc8e9626ceb53. No staging of trusted controls, rollout, permission change, review resolution or merge authorized.
 - 2026-12-18 — Approved for local implementation by [@marvinbuss, Q11 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7844428049), T021-T025 at 4a8c4bf72bfcb33ecb4554ed884257522c46f53c. Design ff38cbeece07c7e8d3940cc4ea7cc8e9626ceb53 unchanged after merging main 332def3; requirements checklist 16/16. No installation of base controls, activation, permission changes or merge. Seven threads remain open for individual verification.
+- 2026-12-18 — Implement session: T021-T025 (Phase 9: Review revision). Verified T020 on merged main 332def3: all four local ownership, routing and parity regressions passed. No competing writer or change to the approved design.
+- 2026-12-18 — T021 stopped per contracts/validation.md:156-158. All 221 original latency/duration tests passed locally. A temporary SuiteRunnerTest substituting a successful subprocess result and count only for each worker reproduced a false full pass without assertions (expected failure). Removed the temporary failing test rather than push a red task or weaken the gate.
+- 2026-12-18 — Q12 open: LiveHandoffTest.collect (test_actions_latency.py:944) with a synthetic private field after add_to produced the same return, evidence, stdout, stderr and fixture requests but reversed its reader-state assertion. CoverageTest.invoke (test_sdlc_duration.py:1300-1307) with one synthetic mock-only open produced the same exit, output and requests but reversed assert_not_called. A child-supplied snapshot or call trace cannot establish those facts independently. T021-T025 unchecked. Requested independent T020 recheck and observer feasibility review; no thread resolution, staging or activation.
+- 2026-12-18 — T020 recheck extended: both ready-job guard and parity tests plus all DispatchTest cases passed locally (25 tests). [Maintainer-requested independent recheck](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50324488838) targets 35ce5d1.
