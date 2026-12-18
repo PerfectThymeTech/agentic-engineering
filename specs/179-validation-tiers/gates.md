@@ -1,8 +1,8 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: agent
-clarify: pending
+awaiting: human
+clarify: in-progress
 clarify_rounds: 0
 plan: pending
 tasks: pending
@@ -42,3 +42,5 @@ on the human's behalf.
 <!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
 
 ## History
+
+- 2026-12-18 — clarify round 1: 3 question(s) posted (P179a, spec b0da223): draft scope, template project validation and PR status layout.
