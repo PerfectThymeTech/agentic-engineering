@@ -109,6 +109,7 @@ class DecideTest(unittest.TestCase):
     def test_stops_at_the_cap_per_approval(self):
         runs = [run(n, at=f"2026-12-10T1{n % 10}:00:00Z") for n in range(1, 10)]
         earlier = [relay(n, n, tasks=n) for n in range(1, 9)]
+        self.assertEqual(self.decide(led=ledger(done=12), runs=runs[:-1], earlier=earlier[:-1])["session"], 8)
         decision = self.decide(led=ledger(done=12), runs=runs, earlier=earlier)
         self.assertEqual((decision["action"], decision["key"]), ("stop", "cap-1"))
         # A new approval starts a new count.
