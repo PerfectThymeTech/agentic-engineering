@@ -1355,6 +1355,43 @@ class CoordinatorTest(unittest.TestCase):
         self.assertIn("current", self.tick(read_snapshot=lambda *args: restored))
         return restored
 
+    def unavailable_publication(self, path):
+        if path == "actions/runs/91":
+            raise subprocess.CalledProcessError(1, "gh api")
+        return CoordinatorTest.api(self, path)
+
+    def test_unavailable_publication_refreshes_verified_successes_once(self):
+        restored = self.lose_verified_history()
+        with patch.object(self, "api", self.unavailable_publication):
+            for _ in range(2):
+                result = self.tick()
+                self.assertCountEqual(self.reruns, ["70", "71"])
+                self.assertIn("restore original authenticated", result)
+                self.assertEqual(self.request["outstanding_record"], restored["outstanding_record"])
+            self.observe_failure()
+            self.tick()
+        self.assertCountEqual(self.reruns, ["70", "71"])
+        self.assertFalse(self.calls)
+
+    def test_unavailable_publication_skips_ambiguous_attempt_and_changed_reservation(self):
+        self.lose_verified_history()
+        self.competing.append(dict(self.runs["a"*40], id=72))
+        with patch.object(self, "api", self.unavailable_publication):
+            self.tick()
+            self.assertEqual(self.reruns, ["71"])
+            self.competing.clear()
+
+            def replace_request(path, key=""):
+                if path.endswith("a"*40):
+                    self.request["retry"] = 99
+                return CoordinatorTest.entries(self, path, key)
+
+            with patch.object(self, "entries", replace_request):
+                self.tick()
+        self.assertEqual(self.request["retry"], 99)
+        self.assertEqual(self.reruns, ["71"])
+        self.assertFalse(self.calls)
+
     def test_history_loss_refreshes_identifiable_success_despite_unreadable_evaluation(self):
         for run_id in (70, 71):
             with self.subTest(run_id=run_id):

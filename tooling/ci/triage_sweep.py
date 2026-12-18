@@ -1381,8 +1381,9 @@ def refresh_review_gate(repo: str, request: dict, run: dict, expected: str, save
     if prior.get("digest") == expected and (
             run["conclusion"] != "success" or run["run_attempt"] <= prior["attempt"]):
         return
-    request["refresh"][key] = {"digest": expected, "attempt": run["run_attempt"]}
-    save(request)
+    refresh = {**request["refresh"], key: {"digest": expected, "attempt": run["run_attempt"]}}
+    save(dict(request, refresh=refresh))
+    request["refresh"] = refresh
     run_gh(["run", "rerun", key, "--repo", repo], False)
 
 
@@ -1734,15 +1735,25 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
 
         deadline = time.monotonic() + DISPATCH_VISIBLE_SECONDS
         pending = request["state"] == "pending"
+        publication_unavailable = False
         if not pending:
             while True:
-                publication = reviews.api(f"actions/runs/{request['run_id']}")
-                if publication["status"] == "completed":
+                try:
+                    status = reviews.api(f"actions/runs/{request['run_id']}")["status"]
+                except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
+                    publication_unavailable = True
+                    break
+                if status == "completed":
                     break
                 if time.monotonic() >= deadline:
                     return "Review still active; the next sweep will reconcile."
                 time.sleep(DISPATCH_POLL_SECONDS)
-        snapshot = live_review_snapshot(repo, pr, timeline, decides)
+        if publication_unavailable:
+            # A failed lookup can invalidate successes, never attest to a publication.
+            snapshot = {"same_repo": True, "complete": False, "history_incomplete": True}
+            history_recovery = "Publishing run unavailable. " + history_recovery
+        else:
+            snapshot = live_review_snapshot(repo, pr, timeline, decides)
         persisted = False
         if snapshot.get("history_incomplete"):
             recovery = history_recovery
@@ -1767,6 +1778,8 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
             stale = not checks
             unavailable = []
             for checked, run, stamp in checks:
+                if publication_unavailable and run and run["conclusion"] != "success":
+                    continue
                 if not isinstance(stamp, dict):
                     unavailable.append("queue" if "queue_sha" in checked else "PR")
                     if run is None or run["conclusion"] != "success":
@@ -1777,15 +1790,18 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
                             and stamp.get("digest") == expected
                             and run["run_attempt"] > prior.get("attempt", 0)):
                         continue
-                elif stamp == reviews.evaluation(checked, request, run["id"], run["run_attempt"], snapshot):
+                elif not publication_unavailable and stamp == reviews.evaluation(
+                        checked, request, run["id"], run["run_attempt"], snapshot):
                     continue
                 stale = True
 
                 def save_refresh(record):
                     live = reviews.api(f"pulls/{number}")
                     if (reviews.check_targets(live, target) != [item[0] for item in checks]
+                            or reviews.scheduling_record(number) != (comment, request)
                             or reviews.current_gate(checked, run["workflow_id"]) != run):
                         raise reviews.InvalidReview("Required targets or attempt changed")
+                    reviews.require_current(revision)
                     save(record)
 
                 refresh_review_gate(repo, request, run, expected, save_refresh)

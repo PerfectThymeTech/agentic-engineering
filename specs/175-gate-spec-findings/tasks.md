@@ -693,7 +693,7 @@ off and follow the workflow and lock checks above.
 
 ## Phase 21: Convergence
 
-- [ ] T052 [US2] CRITICAL: First replay a failed publishing-run lookup
+- [X] T052 [US2] CRITICAL: First replay a failed publishing-run lookup
   after verified PR and queue successes in `tooling/tests/test_sweep_replay.py`.
   In `tooling/ci/triage_sweep.py`, refresh each independently identified
   stale success even when the dispatched review run cannot be read.
