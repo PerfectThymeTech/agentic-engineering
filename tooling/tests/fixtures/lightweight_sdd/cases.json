@@ -23,7 +23,7 @@
       "tasks": ["tasks"],
       "completion": ["current scope"]
     },
-    "omitted": ["contract", "diagram"]
+    "omitted": ["contract"]
   },
   "contract": {
     "issue": "Add an optional count to the shared result. Existing callers ignore unknown fields; removing it is safe.",

@@ -468,8 +468,11 @@ def _classify(feature_dir: Path, scope: dict, *, prior: bool = False,
 
     due = _obligations(track, possible, approved_repair or repair is not False)
     required = [item for stage in due.values() for item in stage]
+    # The human visual decision may require a diagram, so interaction work never waives one.
+    undecided = {"diagram"} if "interaction" in possible else set()
     return {"track": track, "reason": reason, "due": due, "required": required,
-            "omitted": [item for item in DESIGNS if item not in required], "problems": problems}
+            "omitted": [item for item in DESIGNS if item not in required and item not in undecided],
+            "problems": problems}
 
 
 def _obligations(track: str, possible: set[str], repair: bool) -> dict[str, list[str]]:

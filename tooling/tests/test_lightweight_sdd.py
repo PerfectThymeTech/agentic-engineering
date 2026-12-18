@@ -285,6 +285,16 @@ class ScopeTest(ScopeHistory):
                 self.assertCountEqual(result["omitted"], expected["omitted"])
                 self.assertCountEqual(result["required"], sum(expected["due"].values(), []))
 
+    def test_interaction_leaves_diagram_to_the_visual_decision(self):
+        unknown = self.scope(repair=False)
+        unknown["impact"]["interaction"]["value"] = "unknown"
+        for name, scope in (("yes", self.scope("interaction", repair=False)), ("unknown", unknown)):
+            with self.subTest(interaction=name):
+                result = self.classify(scope)
+                self.assertNotIn("diagram", result["omitted"])
+                self.assertNotIn("diagram", result["required"])
+        self.assertIn("diagram", self.classify(self.scope("interface", repair=False))["omitted"])
+
     def test_binding_versioned_manual_and_contract(self):
         for kind in ("manual", "contract"):
             with self.subTest(kind=kind):
