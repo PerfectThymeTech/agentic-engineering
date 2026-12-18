@@ -43,14 +43,16 @@ or disputed evidence cannot clear a check.
 ## Completion proof
 
 For every track, require a final reassessment entry in the existing ledger
-recorded during convergence after the implementation changes being checked.
+recorded for final convergence after the implementation changes being checked.
 Bind it to the checked code snapshot, not an initial scope record or an old
 approval. Local and CI completion checks must reject missing, stale or
 unverifiable proof and accept refreshed proof only after reassessment.
 The snapshot excludes the feature's own evidence directory to avoid a
 self-referential ledger commit; validate the actual feature documents and
 cited authority independently. Unstaged or untracked code cannot be omitted.
-Apply the queue rules below to member and combined snapshots separately.
+In a queue, verify each member's proof against its own snapshot and validate
+the combined tree independently as below. Unrelated entries do not require a
+new ledger proof for the synthetic combined snapshot.
 
 ## Queue evidence
 
