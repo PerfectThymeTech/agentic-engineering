@@ -1,8 +1,8 @@
 ---
 feature: 220-conflict-runner-starts
 issue: 220
-awaiting: agent
-clarify: pending
+awaiting: human
+clarify: in-progress
 clarify_rounds: 0
 plan: pending
 tasks: pending
@@ -44,3 +44,4 @@ on the human's behalf.
 ## History
 
 - 2026-12-18 — Evidence check: #211 delivered #202. Recorded main 4/4/4 and copilot 3/3/3 modeled starts (original/#202/bounded proposal); no eligible baseline start avoided. 66 focused tests passed. See research.md. No workflow change, trial or activation.
+- 2026-12-18 — clarify round 1: 1 question posted (P220a Q1, evidence scope at 02855c9). Stop before implementation; no eligible start avoided.
