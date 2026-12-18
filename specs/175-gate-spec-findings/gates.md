@@ -1,7 +1,7 @@
 ---
 feature: 175-gate-spec-findings
 issue: 175
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -13,8 +13,8 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: in-progress
-converge_passes: 18
-converge_gap_passes: 4
+converge_passes: 19
+converge_gap_passes: 5
 review_rounds: 5
 updated: 2026-12-18
 ---
@@ -259,3 +259,5 @@ on the human's behalf.
 - 2026-12-18 — implement session: T054 (Phase 22: Convergence)
 - 2026-12-18 — T054: pending checks now revalidate carried publication history, distinguish missing receipts from ordinary waiting, and preserve PR/queue targets until final history verification; reserved, replacement, and recovery reads retain timeline coverage. Verified with 398 gates, sweep, and finding tests, including recorded-revision closure recovery.
 - 2026-12-18 — implementation complete
+- 2026-12-18 — Convergence pass 19: reviewed FR-001–FR-011, SC-001–SC-005, the approved plan, constitution and all 54 completed tasks; no additional implementation gap found. The 398 targeted tests passed; CodeQL found no alerts. Hosted CI run 50266284814 passed all jobs. The local full suite ran 1,265 tests and two setup-dependent supply-chain tests failed because this sandbox lacks the CI-provided dependency-action checkout and PSScriptAnalyzer.
+- 2026-12-18 — Convergence remains blocked: SDD gates run 50266284674 on stable head 2f3eb5f failed closed with review history incomplete: round starts disagree (timeline 7 pages/643 events/12 locks; labels 1 page/67 events/19 locks). The same blocker appeared on stable head a8e5c75 in run 50261284309. Do not bypass; awaiting human direction and authenticated history restoration.

@@ -1,9 +1,40 @@
 ---
 feature: 175-gate-spec-findings
 gate: converge
-round: 14
-status: answered
+round: 19
+status: open
 ---
+
+# Open questions: converge round 19
+
+Answer from any device by commenting on the pull request with `@copilot Q3:`
+and your direction. Keep `SDD gates` blocked until its authenticated review
+history can be reconciled; do not bypass or replace the missing history.
+
+## Q3: How should the persistent review-history blocker be resolved?
+
+**Question:** Can you provide or restore an authenticated source that reconciles
+the `SDD gates` review-history disagreement, or direct a different safe next
+step? (FR-005, SC-004)
+
+Why it matters: the required check must not pass while review history is
+incomplete, and the available evidence does not establish which round start
+is authoritative.
+
+The check was rerun on stable head `2f3eb5f` (run `50266284674`) and still
+reports `round starts disagree`: timeline coverage is 7 pages / 643 events /
+12 locks, while labels are 1 page / 67 events / 19 locks. The earlier stable
+head run `50261284309` reported the same reason. No source was found that
+permits reconstructing or choosing the missing history.
+
+**Recommended:** Option A. Keep the required check blocked until a maintainer
+restores or reconciles the original authenticated history, then rerun it on a
+stable head.
+
+| Option | Description |
+| --- | --- |
+| A | Restore or reconcile authenticated history without bypassing the required check, then request a fresh check. |
+| B | Provide a different evidence-backed recovery direction that preserves the fail-closed requirement. |
 
 # Convergence round 14
 
