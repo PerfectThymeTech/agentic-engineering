@@ -1040,6 +1040,71 @@ class SizeDecisionTest(unittest.TestCase):
                 self.assertFalse(view["settled"])
                 self.assertIn("remediation", view["ready"][0]["escalation"])
 
+    def next_scan(self, data, settled, revision, number):
+        settled = dict(deepcopy(settled), presented=dict(gate="analyze", revision=data["revision"],
+                                                         status="settled"))
+        retired = [old for old in data["previous"] if old["presented"]["status"] == "superseded"]
+        data.update(previous=retired + [settled], revision=revision, replies=[])
+        data.pop("presentation", None)
+        data["scan"].update({"revision": revision, "pass": number})
+        item = data["candidates"][0]
+        item.pop("escalation", None)
+        item.update(premises=list(settled["premises"]))
+        item["findings"][0].update({"revision": revision, "pass": number})
+        item["evidence"] = []
+        for source in deepcopy(settled["evidence"]):
+            source["verification"] = dict(at=revision, kind="feature-answer", constitution="compatible",
+                                          **{k: source[k] for k in ("revision", "answer", "author", "source",
+                                                                    "scope", "premises", "supersedes")
+                                             if k in source})
+            item["evidence"].append(source)
+        return decisions.reconcile(data)
+
+    def test_keep_after_failed_trim_is_reused_on_the_next_verified_scan(self):
+        data = self.rescan("C")
+        item = data["candidates"][0]
+        failed = decisions.reconcile(dict(deepcopy(data), candidates=[dict(item, evidence=[])]))
+        self.assertIn("remediation", failed["ready"][0]["escalation"])
+        item["escalation"] = failed["ready"][0]["escalation"]
+        keep = item["evidence"][0]
+        keep.update(answer="Keep one PR with #176 checkpoints", source=SOURCE + "9", supersedes=SOURCE)
+        keep["verification"].update(answer=keep["answer"], source=keep["source"], supersedes=SOURCE)
+        settled, = decisions.reconcile(data)["settled"]
+        self.assertNotIn("escalation", settled)
+        view = self.next_scan(data, settled, "fed4321", 4)
+        self.assertEqual(view["ready"], [])
+        self.assertEqual(view["dispositions"]["SIZE"]["status"], "settled")
+        self.assertEqual(view["settled"][0]["evidence"][0]["source"], SOURCE + "9")
+
+    def test_reconfirmed_keep_after_dependency_change_is_reused_on_the_next_verified_scan(self):
+        data = self.rescan()
+        old, = decisions.reconcile(data)["settled"]
+        data["previous"] = [dict(old, presented=dict(gate="analyze", revision=data["revision"],
+                                                     status="settled"))]
+        item = data["candidates"][0]
+        item.update(evidence=[], premises=["limits: total", "B now consumes A output"])
+        data["scan"]["pass"] = item["findings"][0]["pass"] = 4
+        changed = decisions.reconcile(data)
+        self.assertNotIn("escalation", changed["ready"][0])
+        data["previous"] = changed["superseded"]
+        data.pop("presentation")
+        present(data)
+        data["replies"] = [reply({"Q1": "B"}, gate="analyze", revision=data["revision"])]
+        settled, = decisions.reconcile(data)["settled"]
+        view = self.next_scan(data, settled, "fed4321", 5)
+        self.assertEqual(view["ready"], [])
+        self.assertEqual(view["dispositions"]["SIZE"]["status"], "settled")
+
+    def test_trim_that_fails_again_after_a_keep_still_escalates(self):
+        data = self.rescan()
+        old, = decisions.reconcile(data)["settled"]
+        old["evidence"][0]["answer"] = "Trim scope"
+        data["previous"] = [dict(old, presented=dict(gate="analyze", revision=data["revision"],
+                                                     status="settled"))]
+        data["candidates"][0]["evidence"] = []
+        data["scan"]["pass"] = data["candidates"][0]["findings"][0]["pass"] = 4
+        self.assertIn("remediation", decisions.reconcile(data)["ready"][0]["escalation"])
+
 
 class RestartReplayTest(unittest.TestCase):
     def setUp(self):
