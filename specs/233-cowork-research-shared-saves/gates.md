@@ -1,13 +1,13 @@
 ---
 feature: 233-cowork-research-shared-saves
 issue: 233
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 1
+analyze: passed
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -83,3 +83,4 @@ on the human's behalf.
 - 2026-12-18 — clarify passed after 2 rounds; fresh scan found no remaining questions, 16/16 checklist items pass. Approval is pending for the new scope.
 - 2026-12-18 — plan created or updated: durable ordered intent and verified prefix, shared pending manifest then final completion, consistent verified group mapping. Design and synthetic acceptance matrix only.
 - 2026-12-18 — tasks created or updated: appended Phase 8 T009-T012 for durable recovery, shared verification, trusted shortcuts and integrated acceptance; all T001-T008 history retained.
+- 2026-12-18 — analyze passed after 2 passes; waiting for fresh implementation approval. Revised pass: 15 requirements, 8 success criteria, 17 scenarios, 22 constrained fields and 12 tasks mapped. No unresolved design findings or checklist items. Existing application issues E4978965034/E4978965095/E4978965222 remain open, not verified or resolved.

@@ -1,15 +1,41 @@
 ---
 feature: 233-cowork-research-shared-saves
 gate: analyze
-round: 1
-status: answered
+round: 2
+status: open
 ---
 
-# Clarification and implementation approval
+# Revised Cowork design: implementation approval
 
-## Q1: Shared destination and round summary
+## Q1: Approval for Phase 8
 
-**Question:** What should a participant see first when opening a project and deciding whether to continue after a technical round?
+**Question:** Do you approve the revised specification, plan and tasks T009-T012 for implementation?
+
+Why it matters: This replaces the earlier recovery and shortcut rules.
+Each write will require durable intent, every participant will see the
+verification block, and only independently verified group shortcuts will
+qualify. The same save still needs just one named confirmation.
+
+**Recommended:** Option A. The [specification](spec.md#clarifications),
+[plan](plan.md#revised-publication-and-location-decisions),
+[contract](contracts/workbench.md#review-revision) and [tasks](tasks.md#phase-8-review-revision---safe-shared-publication-and-reopening)
+implement the three selected design choices in one bounded phase.
+
+| Option | Effect |
+| --- | --- |
+| A | Approve implementation of T009-T012 and synthetic verification only. |
+| B | Request specific design changes; implementation remains blocked. |
+
+**How to answer:** A maintainer can comment `@copilot approve` on
+[PR #240](https://github.com/PerfectThymeTech/agentic-engineering/pull/240)
+or explicitly approve the revised Phase 8 design in a live session.
+To request changes, describe them instead. This does not authorize live
+data access, installation, permissions changes, pilot updates, rollout,
+thread closure or merge.
+
+## History: shared destination and round summary
+
+**Original question:** What should a participant see first when opening a project and deciding whether to continue after a technical round?
 
 Why it matters: The participant needs to distinguish the shared record from
 a private draft and understand what another round would resolve.
@@ -30,7 +56,7 @@ authorize implementation or publication.
 
 ## Original implementation approval (superseded for the revision)
 
-**Question:** Do you approve the spec, plan, and tasks for implementation?
+**Original question:** Do you approve the spec, plan, and tasks for implementation?
 
 **Answer:** A, approve implementation. No live uploads, installation,
 permission changes, rollout or merge.
