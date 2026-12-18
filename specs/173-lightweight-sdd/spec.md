@@ -1,0 +1,163 @@
+# Feature Specification: Scale SDD evidence with repair risk
+
+**Feature Branch**: `copilot/lightweight-sdd-default`
+
+**Issue**: #173
+
+**Created**: 2026-12-18
+
+**Status**: Draft
+
+**Input**: Maintainers restoring one documented behavior should spend time
+proving the regression and its fix, not filling in unrelated designs.
+Reviewers still need to see why the evidence is sufficient.
+
+## User Scenarios & Testing
+
+### User Story 1 - Restore one documented behavior (Priority: P1)
+
+A maintainer fixes an internal calculation that counts the same item twice,
+contrary to a linked requirement to count each item once.
+
+**Why this priority**: This demonstrates savings without losing the link
+between intent, failure and fix.
+
+**Independent Test**: Follow that repair from intake through final review
+without choosing a track by hand. Compare it with the same full-flow repair.
+
+**Acceptance Scenarios**:
+
+1. **Given** the requirement and bounded internal scope, **when** work
+   starts, **then** the maintainer sees the lightweight track, its reason
+   and a short spec with the expected count, not requests for unrelated designs.
+2. **Given** approval, **when** the first task demonstrates two instead of
+   one and the fix makes the same test pass, **then** a reviewer can trace
+   both results to the requirement without editing the original feature.
+3. **Given** a bug label and a one-line change, **when** the requirement
+   cannot be verified, **then** lightweight work is not allowed.
+
+### User Story 2 - See why more evidence is needed (Priority: P2)
+
+A reviewer distinguishes a justified omission from a missing design.
+
+**Why this priority**: Less paperwork must not hide changes to what users
+see or what other systems rely on.
+
+**Independent Test**: Check an interaction and a contract change with and
+without the required designs.
+
+**Acceptance Scenarios**:
+
+1. **Given** changed keyboard navigation, **when** classified, **then**
+   the full path requires interaction and accessibility evidence, including
+   a human decision on layout and reading order.
+2. **Given** a shared result format change, **when** the contract is missing,
+   **then** status and review name it and validation blocks completion.
+   Adding an empty contract does not clear the gap.
+
+### User Story 3 - Catch a change in risk (Priority: P2)
+
+A maintainer discovers the repair requires rewriting stored records rather
+than correcting an internal calculation.
+
+**Why this priority**: The earlier approval did not cover the new impact.
+
+**Independent Test**: Introduce the rewrite after approval, once before a
+restart and once just before completion without restarting.
+
+**Acceptance Scenarios**:
+
+1. **Given** this new scope, **when** either check runs, **then** work stops
+   for the affected decisions, the reviewer sees the new evidence needs,
+   and the earlier approval cannot authorize the rewrite.
+2. **Given** approved full work, **when** the remaining diff shrinks,
+   **then** its obligations and decision history remain intact.
+
+### Edge Cases
+
+- An inaccessible or conflicting reference is not proof of unchanged intent.
+- A change affecting both data and an interface needs both designs.
+- A follow-up task can expand scope even if its description calls it a fix.
+
+## Requirements
+
+### Functional Requirements
+
+- **FR-001**: Automatically select the lightest justified track. Lightweight
+  requires a verifiable link to one existing requirement, unchanged intent,
+  a bounded internal repair and no standard or high-risk trigger. Neither
+  labels nor change size qualify it.
+  [NEEDS CLARIFICATION: Which sources qualify as a documented requirement?]
+- **FR-002**: Keep the repair's expected and observed behavior, requirement
+  link, plan, tasks, decisions and gate ledger in its own feature directory.
+  The first task must reproduce the failure with a test and identify the
+  follow-up fix. Record actual failing and passing results for that test in
+  the ledger, not in approved task text. Do not generate or demand placeholder
+  research, contracts, data models, quickstarts or diagrams.
+- **FR-003**: Use the existing full path for other work. Standard evidence
+  must cover every applicable impact: visible interaction → intended flow,
+  layout and accessible use; new or changed interface → contract and caller
+  compatibility; data change → model, integrity and transition; changed
+  intent → revised requirements and acceptance scenarios. Preserve applicable
+  visual clarification, accessibility and indexing rules. Nonvisual work
+  gains no diagram requirement.
+- **FR-004**: High risk requires the full path plus impact, rollout, checks
+  for success or failure and rollback or recovery evidence. Apply the
+  strictest relevant track. When evidence conflicts or is incomplete, retain
+  all plausible obligations and surface unresolved intent for human decision.
+  [NEEDS CLARIFICATION: Which impacts require high-risk rollout evidence?]
+- **FR-005**: Reassess the issue, approved scope and actual changes on every
+  resume and before completion, including follow-ups. Record the reason for
+  escalation. Reopen clarification and downstream gates for changed intent
+  or requirements; reopen tasks, analysis and approval for a changed plan.
+  Invalidate affected implementation and convergence results. Never continue
+  material changes under stale approval or retroactively reduce approved
+  obligations, including work without a recorded track.
+- **FR-006**: Generation, validation, reviewer guidance, documentation and
+  status must agree on what is required, legitimately omitted and missing
+  at each stage. Show the track, reason and outstanding evidence in the
+  existing status view.
+  [NEEDS CLARIFICATION: What should readers see first and where should evidence detail appear?]
+- **FR-007**: Preserve one issue, directory, branch and pull request. Group
+  validator-required companion changes in the same verifiable task per
+  [#156](https://github.com/PerfectThymeTech/agentic-engineering/issues/156),
+  including any required diagram and index entry. Distinguish the planned
+  failing reproduction from unrelated failures.
+- **FR-008**: Obtain required constitutional review before changing
+  obligations. No track bypasses clarification, analysis, explicit approval,
+  test-first acceptance, convergence, required CI, independent reviews,
+  queue checks or human merge.
+
+### Key Entities
+
+- **Track decision**: scope, supporting facts, applicable triggers and
+  resulting obligations for this feature, including prior approved scope.
+- **Evidence**: a requirement, design or observed result tied to the change
+  and the stage at which a reviewer needs it.
+
+## Success Criteria
+
+### Measurable Outcomes
+
+- **SC-001**: For identical repair inputs and answers, report side-by-side
+  counts of feature files and distinct clarification questions through
+  completion against the pre-change full flow. Lightweight produces fewer
+  files, zero placeholders and no questions solely about omitted artifacts.
+- **SC-002**: In all four cases (internal repair, visible interaction,
+  changed contract, increased risk), compare generated evidence, validation,
+  independent review expectations and status against the same expected list.
+  No justified omission blocks work; no missing required item passes its
+  due stage. Reviewers can identify the reason and next action from status.
+- **SC-003**: Both escalation checks in story 3 stop stale work before it
+  advances. Repeating either check with unchanged approved scope causes
+  neither a downgrade nor a new request for the same decision.
+- **SC-004**: The end-to-end repair links the original requirement to a
+  failing and then passing test and satisfies every existing gate. Removing
+  either result prevents completion; a label alone never changes this outcome.
+
+## Assumptions
+
+- Deliver the repair path first. Larger changes reuse the full flow, not a
+  second legacy policy. Adopter migration is out of scope.
+- The current constitution governs this work. Any necessary amendment
+  requires its own review under the existing governance process.
