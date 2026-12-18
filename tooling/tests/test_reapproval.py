@@ -250,6 +250,26 @@ class ApprovalHistoryTest(ApprovalHistory):
         self.assertEqual(self.verify(comments=[notice, dict(self.reply, body="@copilot approve"), later]),
                          self.design)
 
+    def test_answer_naming_one_competing_request_does_not_settle_another(self):
+        self.record_approval()
+
+        def competing(question, minute, second):
+            time = f"2026-01-01T11:{minute:02d}:{second:02d}Z"
+            return dict(self.notice(), id=90 + second, created_at=time, updated_at=time,
+                        body=f"Approval: {self.repository}#{self.number} {FEATURE} pass 2\n"
+                             f"Question: {question}\nDesign: {question}")
+
+        b, c = "b" * 40, "c" * 40
+        notices = [competing(b, 58, 0), competing(c, 58, 30)]
+        answer_c = dict(self.later(0, f"@copilot approve {c}"), created_at="2026-01-01T11:59:00Z",
+                        updated_at="2026-01-01T11:59:00Z")
+        answer_b = dict(answer_c, id=199, body=f"@copilot Q1: B {b}")
+        short = dict(self.reply, body="@copilot approve")
+        with self.assertRaisesRegex(approval.ReviewRequired, "another approval request"):
+            self.verify(comments=[*notices, answer_c, self.notice(), short])
+        self.assertEqual(self.verify(comments=[*notices, answer_c, answer_b, self.notice(), short]), self.design)
+        self.assertEqual(self.verify(comments=[*notices, answer_c, self.notice(), self.reply]), self.design)
+
     def test_fork_pull_requests_stay_on_manual_review(self):
         self.record_approval()
         fork = dict(self.pr, head=dict(self.pr["head"], repo={"full_name": "contributor/project"}))

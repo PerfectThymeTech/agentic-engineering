@@ -792,7 +792,7 @@ def _created(comment):
 
 
 _NOTICE = re.compile(r"Approval: [\w.-]+/[\w.-]+#[0-9]+ \S+ pass [0-9]+\n"
-                     r"Question: [0-9a-f]{40}\nDesign: [0-9a-f]{40}")
+                     r"Question: ([0-9a-f]{40})\nDesign: [0-9a-f]{40}")
 _NOTIFIER = {"login": "github-actions[bot]", "type": "Bot", "id": 41898282}
 
 
@@ -829,7 +829,9 @@ def _verify_comments(request, ledger, recorded, comments, permission, permission
                      "Ambiguous or edited approval notice")
             notices.append(_created(comment))
         elif all(user[k] == v for k, v in _NOTIFIER.items()) and any(map(_NOTICE.fullmatch, body.split("\n\n"))):
-            others.append(_created(comment))
+            # Keep each competing request's own question so only an answer naming it can settle it.
+            asked = {match[1] for match in map(_NOTICE.fullmatch, body.split("\n\n")) if match}
+            others.append((_created(comment), asked.pop() if len(asked) == 1 else None))
         # The GitHub model picker qualifies the mention, not the command.
         command = re.fullmatch(r"@copilot(?:\+[a-z0-9.-]+:[a-z]+)? (.+)", body, re.S)
         if command:
@@ -876,11 +878,28 @@ def _verify_comments(request, ledger, recorded, comments, permission, permission
         _require(not request.direct_only and len(notices) == 1 and request.published < notices[0] < replied,
                  "Short reply requires a unique preceding approval notice")
         # Another request still unanswered at the reply makes a short answer ambiguous, even after a history
-        # rollback. An earlier writer's answer settles that request: its own check then sees two answers.
-        _require(all(time >= replied or any(
-            time < _created(comment) < replied and re.match(r"(?:approve|Q1: [AB])\b", command, re.I)
-            and _writer(comment, permissions) for comment, command in commands) for time in others),
-            "Short reply could answer another approval request; approve the full question commit")
+        # rollback. A writer's answer settles a competing request only when it names that request's question,
+        # or when it is a short answer and that request was the only unsettled notice at the time.
+        _require(_settled(others, notices, commands, replied, permissions),
+                 "Short reply could answer another approval request; approve the full question commit")
+
+
+def _settled(others, notices, commands, replied, permissions):
+    pending = [(time, question) for time, question in others if time < replied]
+    if any(question is None for _, question in pending):
+        return False
+    answers = sorted(((_created(comment), command) for comment, command in commands
+                      if _created(comment) < replied and re.match(r"(?:approve|Q1: [AB])\b", command, re.I)
+                      and _writer(comment, permissions)), key=lambda item: item[0])
+    for created, command in answers:
+        named = set(re.findall(r"\b[0-9a-f]{40}\b", command))
+        open_before = [item for item in pending if item[0] < created]
+        if named:
+            if len(named) == 1:
+                pending = [item for item in pending if not (item[0] < created and item[1] in named)]
+        elif len(open_before) == 1 and not any(time < created for time in notices):
+            pending.remove(open_before[0])
+    return not pending
 
 
 def _check_pr(feature, repository, number, head, pr):

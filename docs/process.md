@@ -303,7 +303,9 @@ model picker before sending. For a question allowing short answers,
 `@copilot approve` or `@copilot Q1: A` works only after one unedited
 `github-actions[bot]` notice identifying that exact request and design.
 If a notice for another request came before your reply, the short form is
-ambiguous: approve with the full R instead.
+ambiguous: approve with the full R instead. An earlier answer settles that
+other request only when it names that request's full question commit, or
+when that request was the only notice open at the time.
 An approval that explicitly requires R always needs the full command.
 
 Only comments from people with write, maintain or admin permission count
