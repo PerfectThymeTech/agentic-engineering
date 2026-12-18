@@ -1,0 +1,73 @@
+# Tasks: Validation tiers
+
+Use the [spec](spec.md), [plan](plan.md), [contract](contracts/validation.md)
+and [quickstart](quickstart.md). Paths are from the repository root. Write
+each regression first, demonstrate the failure, then ship the passing change
+and task tick together. Record observations only in ledger history,
+[research](research.md) or the PR. All checks below are from the quickstart;
+for workflow edits also run its Harness pin check and pinned actionlint.
+
+## Phase 1: Setup — reproducible targets
+
+- [ ] T001 Build temporary Git and Actions fixtures in `tooling/tests/test_validation.py` for an isolated latency edit, a two-parent candidate, a different base and a distinct queue commit. Assert the fixture preserves the same input tree across draft and ready runs and exposes mismatched parents.
+  Check: `python3 -m unittest tooling.tests.test_validation` verifies the fixture identities without network access.
+
+## Phase 2: Foundation — full work by default
+
+- [ ] T002 Test the fixed suite runner first in `tooling/tests/test_validation.py`, then implement it in `tooling/ci/validation.py` per [data-model.md](data-model.md) `Selection.suite IDs` and `Selection.deferred IDs`. Keep a full entry independent of mapping availability. Exercise both shipped suites and inject a failing test, skipped suite, empty discovery, load error and interrupted completion.
+  Check: `python3 -m unittest tooling.tests.test_validation` rejects each incomplete run and proves full includes the mapped tests (FR-005).
+- [ ] T003 Test workflow execution in `tooling/tests/test_validation.py`, then replace only the placeholder in `.github/workflows/ci.yml` with full work through `tooling/ci/validation.py`. Preserve required job and step names, use non-persisted credentials and isolate trusted control from test execution. Include checkout assertions, fixed revision and suite completion markers per contract. Update the project customization instructions in `docs/setup.md` with the shared entry point.
+  Check: `python3 -m unittest tooling.tests.test_validation tooling.tests.test_readiness tooling.tests.test_supply_chain` confirms full execution, unchanged start signals and dependency semantics.
+
+## Phase 3: US1 — targeted draft feedback (P1)
+
+Independently replay the same isolated edit with and without another file.
+Exercise the runner directly; production remains full-only until US2.
+
+- [ ] T004 [US1] Add selection tests in `tooling/tests/test_validation.py`, then implement the trusted base selector and sole latency mapping in `tooling/ci/validation.py` per [data-model.md](data-model.md) `Target.repository ID`, `Target.PR number`, `Target.event/action`, `Target.draft flag`, `Target.head SHA`, `Target.base SHA`, `Target.checkout kind`, `Target.tested commit`, `Target.tree SHA`, `Target.policy revision`, `Target.input digest`, `Selection.tier` and `Selection.reason code`. Verify immutable parents and both complete diffs before narrowing. Test renames, deletion, mode changes, symlinks, missing mapping, empty/truncated inputs, policy, shared and unknown paths and hostile text (FR-001/002).
+  Check: `python3 -m unittest tooling.tests.test_validation` selects only the isolated draft; every uncertain case runs full without executing supplied text (SC-002).
+- [ ] T005 [US1] Test and connect selector to runner in `tooling/tests/test_validation.py` and `tooling/ci/validation.py`. Exercise actual mapped and full work on the paired fixture, including failures in mapped and deferred tests. Report deferred work even on draft success (FR-001/005).
+  Check: `python3 -m unittest tooling.tests.test_validation` proves a nonempty strict subset, mapped failures in both tiers and deferred failures in full only (SC-001).
+
+## Phase 4: US2 — fresh final validation (P1)
+
+Replay readiness twice without a push, then a new head, rerun and queue
+group. Require actual full execution independently of status rendering.
+
+- [ ] T006 [US2] Test target matching first in `tooling/tests/test_validation_evidence.py`, then implement read-only run and job verification in `tooling/ci/validation_evidence.py` per [data-model.md](data-model.md) `Target.readiness event ID`, `Target.merge-group ref`, `Attempt.workflow ID`, `Attempt.path`, `Attempt.run ID`, `Attempt.attempt number`, `Attempt.target`, `Attempt.reserved run ID`, `Check.name`, `Check.job ID`, `Check.attempt`, `Check.actual suite IDs`, `Check.verified steps`, `Check.applicability`, `Check.verified start flag` and `Check.freshness`. Verify workflow source, event, immutable checkout, complete pages, actual work and current attempt; distinguish started from passed (FR-005/006).
+  Check: `python3 -m unittest tooling.tests.test_validation_evidence` rejects title-only, stale, partial, mixed-attempt, changed-input, wrong-tree and no-op proof.
+- [ ] T007 [US2] Exercise automatic and manual handoffs in `tooling/tests/test_readiness.py` before adding read-only routing in `tooling/ci/readiness_github.py`. Bind ownership to verified tracking and live event, including manual conversion before tracking, holds, disputes and automation off. Retain reserved dispatch, exact receipt and actual job checks, separate ready gates and no repeat on uncertainty (FR-003/004).
+  Check: `python3 -m unittest tooling.tests.test_readiness` proves at most one request per transition, no substitution, no start on setup alone and manual reconciliation for lost receipts.
+- [ ] T008 [US2] Test the event matrix and workflow parity in `tooling/tests/test_validation.py` and `tooling/tests/test_supply_chain.py`, then wire `.github/workflows/ci-ready.yml`, `.github/workflows/ci.yml` and `tooling/ci/validation.py` per contract. Route ordinary and fork readiness to full jobs, tracked readiness to the existing owner without skipped required contexts. Separate concurrency, recheck live identity and enforce same-attempt substantive prerequisites in the always-evaluated project job. Cover open/reopen, re-ready, later pushes, required reruns, dispatch and main; preserve independent gates, review and recovery (FR-003–006).
+  Check: `python3 -m unittest tooling.tests.test_validation tooling.tests.test_readiness tooling.tests.test_supply_chain` verifies exact contexts and parity, full-only final routes and rejection of stale or incomplete reruns.
+- [ ] T009 [US2] Test single and multi-member merge groups first in `tooling/tests/test_validation.py` and `tooling/tests/test_validation_evidence.py`. Enforce each member's fresh full ready proof and independent group execution in `tooling/ci/validation.py`, `tooling/ci/validation_evidence.py` and `.github/workflows/ci.yml`. Verify actual group membership, base and SHA, preserving the dependency exemption (FR-003–006).
+  Check: `python3 -m unittest tooling.tests.test_validation tooling.tests.test_validation_evidence` rejects a missing member result or different group tree; only current full group work passes (SC-003).
+- [ ] T010 [US2] Add conversion-race regressions in `tooling/tests/test_validation.py` before enabling the US1 path in `.github/workflows/ci.yml` and `tooling/ci/validation.py`. Verify live draft eligibility before selection and again before success. Exercise a delayed draft after readiness, fallback with missing scope, full draft followed by readiness and a rerun of a draft attempt.
+  Check: `python3 -m unittest tooling.tests.test_validation tooling.tests.test_readiness` proves draft work cannot cancel, replace or satisfy full work and only Project checks can narrow (SC-001–003).
+
+## Phase 5: US3 — visible evidence (P2)
+
+Render workspace success beside remote cancellation and missing data.
+Verify the summary without expanding the individual checks.
+
+- [ ] T011 [US3] Test observations in `tooling/tests/test_validation_evidence.py`, then normalize remote and bounded advisory ledger input in `tooling/ci/validation_evidence.py` per [data-model.md](data-model.md) `Check.environment`, `Check.outcome`, `Check.evidence link` and `Check.remaining work`. Include all five environments, six outcomes, stale and exempt work, missing fields and malicious or oversized records. Never infer remote success from a workspace (FR-006–008).
+  Check: `python3 -m unittest tooling.tests.test_validation_evidence` distinguishes failure from missing coverage and rejects unsafe values, arbitrary links and cross-attempt borrowing.
+- [ ] T012 [US3] Extend `tooling/tests/test_pr_state.py` StatusBlockTest before integrating `tooling/ci/validation_evidence.py` into `tooling/ci/status_block.py` at existing refresh points. Recheck identity, preserve human text and gate actions, show the compact linked summary and expandable per-check contract, and degrade explicitly on offline, missing or partial reads (FR-007/008).
+  Check: `python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest` verifies coverage, revision, safe links and outstanding work in both views without private markers or logs (SC-004).
+
+## Phase 6: Comparison and rollout
+
+- [ ] T013 Test paired job accounting in `tooling/tests/test_validation_evidence.py` before implementing in `tooling/ci/validation_evidence.py` per [data-model.md](data-model.md) `Check.start/end times` and `Check.runner allocation`. Replay the same isolated change per quickstart and record job lists, suites, runner seconds and delta in `specs/179-validation-tiers/research.md`. Separate simulated from observed measurements, cancellations and missing data (FR-009).
+  Check: `python3 -m unittest tooling.tests.test_validation_evidence` sums allocated parallel time including routing, excludes queue wait and refuses incomplete or mismatched comparisons (SC-001).
+- [ ] T014 Document routing, consumer ownership, evidence limits, full reruns, receipt reconciliation and full-only rollback in `docs/setup.md` and `docs/process.md`. Replay `specs/179-validation-tiers/quickstart.md` and record results and hosted limitations in ledger history.
+  Check: `python3 -m unittest discover -s tooling/tests -v` and quickstart final checks pass in the Harness environment; manually compare all event rows and status examples with the contract.
+
+## Dependencies and delivery
+
+T001 → T002 → T003 → US1 → US2 → US3 → comparison and rollout. Follow
+task order within phases. The first demonstrable subset is US1 in isolation;
+the smallest deployable increment includes US2. Do not release without US3
+and the comparison. No parallel pushes: tasks share fixtures, workflows or
+verification code. Independent checks can run together: mapped and full
+suite replays for US1, ordinary and tracked routing fixtures for US2,
+and offline and remote status examples for US3.
