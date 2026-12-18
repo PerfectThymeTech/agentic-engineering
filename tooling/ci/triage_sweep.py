@@ -1522,11 +1522,12 @@ def outstanding_record_from_snapshot(reviews, snapshot: dict, target: dict, requ
     return record
 
 
-def retry_after_lost_request(target: dict, timeline: list[dict], retry: int, published: set[str]) -> bool:
+def retry_after_lost_request(targets: list[dict], timeline: list[dict], retry: int, published: set[str]) -> bool:
     """An unpublished request may still be running, even if its reservation disappeared."""
     import spec_findings as reviews
 
-    pending = [_ordered_time(created, "") for created in reviews.unpublished_requests(target, published)]
+    pending = [_ordered_time(created, "") for target in targets
+               for created in reviews.unpublished_requests(target, published)]
     if not pending:
         return True
     if not retry:
@@ -1657,16 +1658,6 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
             except (ValueError, KeyError, TypeError, IndexError, AttributeError, OSError, PermissionUnavailable,
                     RecursionError, subprocess.SubprocessError, zipfile.BadZipFile):
                 return blocked(history_recovery)
-            if reviews.scheduling_record(number) != (comment, previous):
-                return recovery
-        if request and (not previous or target["head"] not in previous["heads"]):
-            try:
-                eligible = retry_after_lost_request(target, timeline, retry, published)
-            except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile):
-                eligible = False
-            if not eligible:
-                return blocked("Cannot exclude a prior independent review. Verify its outcome, then remove and "
-                               "reapply sdd:re-review for deliberate recovery.")
         if request and previous:
             prior = previous["target"]
             old_pr = dict(pr, head=dict(pr["head"], ref=prior["branch"], sha=prior["head"]))
@@ -1701,6 +1692,19 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
             if "outstanding_record" in request:
                 request["link_record"] = request["outstanding_record"]
             request["check_targets"] = reviews.check_targets(pr, target)
+            if not previous or target["head"] not in previous["heads"]:
+                try:
+                    eligible = retry_after_lost_request(request["check_targets"], timeline, retry, published)
+                except (ValueError, KeyError, TypeError, AttributeError, RecursionError, OSError,
+                        subprocess.SubprocessError, zipfile.BadZipFile):
+                    eligible = False
+                if not eligible:
+                    return blocked("Cannot exclude a prior independent review. Verify its outcome, then remove and "
+                                   "reapply sdd:re-review for deliberate recovery.")
+                if reviews.check_targets(reviews.api(f"pulls/{number}"), target) != request["check_targets"]:
+                    return recovery
+            if reviews.scheduling_record(number) != (comment, previous):
+                return recovery
             save(request)
         else:
             request = previous

@@ -585,7 +585,7 @@ off and follow the workflow and lock checks above.
   actionable, preserve known findings and avoid dispatch or repeated
   reruns of unchanged failures. Verify the sweep and finding suites and
   record results in ledger history. (FR-005, FR-006, US2/AC2, T039; partial)
-- [ ] T042 [US2] First replay loss of the reservation and PR evaluation
+- [X] T042 [US2] First replay loss of the reservation and PR evaluation
   after dispatch with a surviving active queue evaluation in
   `tooling/tests/test_sweep_replay.py`. In `tooling/ci/spec_findings.py`
   and `tooling/ci/triage_sweep.py`, reconcile prior requests across the

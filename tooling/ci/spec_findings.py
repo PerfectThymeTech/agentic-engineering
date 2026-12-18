@@ -1130,7 +1130,9 @@ def reserved_attempt(request: dict, run_id: int, attempt: int) -> bool:
             and request["run_attempt"] == attempt == 1)
 
 
-def _pr_gate(target: dict, run: dict) -> bool:
+def _gate_event(target: dict, run: dict) -> bool:
+    if "queue_sha" in target:
+        return run["event"] == "merge_group" and run["head_branch"] == target["queue_ref"]
     return (run["event"] in ("pull_request", "pull_request_review")
             and run["head_branch"] == target["branch"]
             and [p["number"] for p in run["pull_requests"]] == [target["pr"]])
@@ -1138,18 +1140,13 @@ def _pr_gate(target: dict, run: dict) -> bool:
 
 def required_run(target: dict, runs: list[dict], workflow_id: int) -> dict | None:
     """Select by run number, not delivery or rerun time. None means wait."""
-    queue = "queue_sha" in target
     matching, other = [], []
     for run in runs:
         if (run["head_sha"] != target.get("queue_sha", target["head"])
                 or run["repository"]["id"] != target["repository_id"]
                 or run["workflow_id"] != workflow_id or run["path"] != ".github/workflows/sdd-gates.yml"):
             continue
-        if queue:
-            if run["head_branch"] != target["queue_ref"] or run["event"] != "merge_group":
-                other.append(run)
-                continue
-        elif not _pr_gate(target, run):
+        if not _gate_event(target, run):
             other.append(run)
             continue
         if not all(_positive(run[k]) for k in ("id", "run_number", "run_attempt")):
@@ -1174,14 +1171,15 @@ def current_gate(target: dict, workflow_id: int) -> dict | None:
 
 
 def unpublished_requests(target: dict, published: set[str]) -> list[str]:
-    """Every dispatch needs a pending PR evaluation. Use even superseded attempts only as a veto."""
+    """Use even superseded evaluations of this PR or active queue target only as a veto."""
     workflow = api("actions/workflows/sdd-gates.yml")["id"]
-    runs = entries(f"actions/workflows/sdd-gates.yml/runs?head_sha={target['head']}", "workflow_runs")
+    sha = target.get("queue_sha", target["head"])
+    runs = entries(f"actions/workflows/sdd-gates.yml/runs?head_sha={sha}", "workflow_runs")
     requests = []
     for run in runs:
-        if (run["head_sha"] != target["head"] or run["repository"]["id"] != target["repository_id"]
+        if (run["head_sha"] != sha or run["repository"]["id"] != target["repository_id"]
                 or run["workflow_id"] != workflow or run["path"] != ".github/workflows/sdd-gates.yml"
-                or not _pr_gate(target, run)):
+                or not _gate_event(target, run)):
             continue
         run_id = run["id"]
         if not _positive(run_id) or not _positive(run["run_attempt"]):

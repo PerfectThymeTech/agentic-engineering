@@ -929,6 +929,82 @@ class CoordinatorTest(unittest.TestCase):
         self.assertIn("Dispatched", self.tick())
         self.assertEqual(len(self.calls), 2)
 
+    def test_queue_evaluation_alone_prevents_duplicate_review_after_reservation_loss(self):
+        self.add_queue()
+        self.runs["f"*40]["pull_requests"] = []
+        self.after_sleep = self.observe_failure
+        self.assertIn("Dispatched", self.tick())
+        self.request = None
+        del self.evaluations[70, 2]
+        self.after_sleep = self.observe_failure
+        self.assertIn("sdd:re-review", self.tick())
+        self.assertIsNone(self.request)
+        self.assertEqual(len(self.calls), 1)
+        self.runs["f"*40]["run_attempt"] += 1
+        self.assertIn("sdd:re-review", self.tick())
+        self.pr["labels"] = [{"name": "sdd:re-review"}]
+        retry = dict(event="labeled", id=477, label=self.pr["labels"][0], actor=self.pr["user"],
+                     created_at="2026-01-01T00:00:01Z")
+        self.assertIn("sdd:re-review", self.tick([retry]))
+        self.assertIsNone(self.request)
+        retry.update(id=478, created_at="2026-01-01T00:00:02Z")
+        self.after_sleep = None
+        self.tick([retry])
+        self.assertEqual(len(self.calls), 1)
+        self.observe_failure()
+        self.assertIn("Dispatched", self.tick([retry]))
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("inputs[review_head]=" + "a"*40, self.calls[-1])
+
+    def test_ambiguous_queue_evaluation_blocks_even_a_retry(self):
+        self.add_queue()
+        self.after_sleep = self.observe_failure
+        self.tick()
+        self.request = None
+        del self.evaluations[70, 2]
+        self.pr["labels"] = [{"name": "sdd:re-review"}]
+        retry = dict(event="labeled", id=477, label=self.pr["labels"][0], actor=self.pr["user"],
+                     created_at="2026-01-01T00:00:02Z")
+        stamp = self.evaluations[71, 2]
+        for change in (dict(queue_entry="2"), dict(queue_ref="other"), dict(queue_sha="a"*40),
+                       dict(head="f"*40), dict(pr=15), dict(repository_id=43)):
+            with self.subTest(change=change), patch.dict(stamp, target=dict(stamp["target"], **change)):
+                self.assertIn("sdd:re-review", self.tick([retry]))
+                self.assertIsNone(self.request)
+        with patch.dict(stamp, run_attempt=1):
+            self.assertIn("sdd:re-review", self.tick([retry]))
+            self.assertIsNone(self.request)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_queue_change_during_prior_request_lookup_does_not_reserve(self):
+        self.add_queue()
+        original = self.entries
+
+        def change_queue(path, key=""):
+            if path == "actions/runs/70/artifacts":
+                self.queue = dict(self.queue, queue_entry="replacement")
+            return original(path, key)
+
+        with patch.object(self, "entries", change_queue):
+            self.assertIn("queue rebuild", self.tick())
+        self.assertIsNone(self.request)
+        self.assertFalse(self.calls)
+
+    def test_reservation_appearing_during_queue_lookup_is_preserved(self):
+        self.add_queue()
+        original = self.entries
+        prior = reviews.new_request(reviews.live_target(self.pr, 42), None, self.revision, "writer", 0, {})
+
+        def restore_request(path, key=""):
+            if path == "actions/runs/71/artifacts":
+                self.request = deepcopy(prior)
+            return original(path, key)
+
+        with patch.object(self, "entries", restore_request):
+            self.assertIn("fresh PR event", self.tick())
+        self.assertEqual(self.request, prior)
+        self.assertFalse(self.calls)
+
     def test_lost_reservation_requires_new_retry_after_unpublished_attempt_finishes(self):
         self.after_sleep = self.observe_failure
         self.tick()
@@ -979,7 +1055,7 @@ class CoordinatorTest(unittest.TestCase):
         run = dict(status="in_progress", actor={"login": reviews.BOT})
         with patch.object(reviews, "api", self.api), patch.object(reviews, "artifact", side_effect=stamps), \
                 patch.object(reviews, "entries", side_effect=[list(self.runs.values()), artifacts, [run]]) as listing:
-            self.assertFalse(triage_sweep.retry_after_lost_request(target, [retry], 477, set()))
+            self.assertFalse(triage_sweep.retry_after_lost_request([target], [retry], 477, set()))
             self.assertIn("created=%3E%3D2026-01-01T00%3A00%3A01Z", listing.call_args.args[0])
 
     def test_missing_reservation_refreshes_stale_successes_without_dispatch(self):

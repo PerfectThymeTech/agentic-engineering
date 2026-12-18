@@ -216,3 +216,4 @@ on the human's behalf.
 - 2026-12-18 — resumed: T041 after convergence pass 13
 - 2026-12-18 — implement session: T041–T043 (Phase 17: Convergence)
 - 2026-12-18 — T041: reproduced zero reruns after damaged history with no receipt and misleading retry guidance for malformed comments. Real comment parsing now exercises PR 70 and queue 71 refresh, including incomplete restoration, changed comments, unchanged failures and retained R81F1. No paid dispatch. All 172 sweep and finding tests passed.
+- 2026-12-18 — T042: reproduced duplicate dispatch when only evaluation 71/2 survived, and replacement of a restored reservation during lookup. Active queue attempts now veto repeats alongside PR attempts. Replays rejected conflicting membership, ref, queue SHA, repository, PR, reviewed head, attempt and stale retry; a fresh authorized retry waited for both failures and dispatched once on the PR SHA. All 176 sweep and finding tests passed.
