@@ -2,17 +2,15 @@
 feature: 173-lightweight-sdd
 gate: analyze
 round: 1
-status: open
+status: answered
 presentation_id: P173b
 ---
 
 # Analysis pass 1 · P173b
 
-Reply on [PR #237](https://github.com/PerfectThymeTech/agentic-engineering/pull/237)
-with `@copilot P173b Q4: A, Q5: A` for the recommendations, or change either
-choice. Name any ready IDs with a letter, `recommended` or your own fix
-(up to ten words each). Omitted items stay open. Both findings require
-remediation and a fresh pass; this is not implementation approval.
+[@marvinbuss answered P173b](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7826579085)
+on 2026-12-18: Q4 A (U1, prior approvals) and Q5 A (C1, inline sync fixture).
+These are remediation decisions, not implementation approval.
 
 ### Analysis scan
 
@@ -20,7 +18,7 @@ remediation and a fresh pass; this is not implementation approval.
 {"revision":"c5b8f40d5e5f6ead7567d346f64db9766073597a","pass":1,"finding_ids":["U1","C1"]}
 ```
 
-## Ready
+## Originally ready
 
 ## Q4: Existing approvals
 

@@ -52,3 +52,19 @@
    **including individual evidence items**, not just a track rank. Retain
    that floor across resets and reapproval. Do not infer a downgrade from
    fewer changed files, deletion of the scope record or a smaller final diff.
+
+## Approvals that predate scope records
+
+At each reassessment, verify the original approval and inspect the spec and
+plan at that revision in PR history (the PR head, not a queue squash).
+Only use this procedure if the approved design had no scope record and
+history confirms none was removed. Absence in today's checkout is not proof.
+
+Derive the same scope facts from the approved design, issue and actual diff.
+Log the approval revision, compared changes, facts and supporting reasons
+with `gates.py log`. Recheck them against current work rather than trusting
+an old entry. If scope is provably unchanged, retain approval without editing
+the approved spec or plan. Apply the same evaluator with at least the full
+standard evidence set, all prior obligations and any higher-risk requirements.
+If scope changed or cannot be verified (including missing history, conflicting
+facts or a removed record), stop and reopen the affected gates as in step 4.

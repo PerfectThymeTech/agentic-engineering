@@ -22,9 +22,14 @@ stage before marking it done, and never creates placeholders for omissions.
 `check --require any` enforces evidence for claimed stages, not future stages;
 `--require merge` checks all due evidence in addition to existing requirements.
 Missing evidence must not prevent recording pending state or viewing status.
-For a pre-existing feature without facts, retain full handling, flag unknown
-scope for reassessment before further work, never grant an omission. No
-parallel validator for old work.
+By `clarify=passed`, a missing required scope fails `check --require any`.
+Only a [verified approval predating scope records](../data-model.md#approvals-that-predate-scope-records)
+can supply those facts through a current ledger reassessment instead of
+the spec. Check the approval revision and compared changes before using
+the entry. Report missing or stale evidence until rechecked. This changes
+the source of facts, not the checks: retain the full minimum, never select
+lightweight, and reopen affected gates for changed or unverifiable scope.
+A deleted record cannot be replaced by a ledger entry.
 
 Check structure and nonempty content, not just filenames. Reject duplicate
 or malformed scope, placeholder-only sections, unsafe paths, symlink escapes
