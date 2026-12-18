@@ -325,11 +325,34 @@ when project CI has another name or fails. If the wait times out or
 verification fails, check the [recovery steps](setup.md#automatic-continuation)
 before requesting a manual resume. Scheduled sweeps are best effort.
 
-Then `/speckit-converge` compares the code with the spec, plan, and tasks.
-It appends a new phase for in-scope gaps without changing earlier tasks or
-reopening approval. These follow-ups use the same evidence destinations as
-in stage 5. The agent implements them and repeats the check. A clean pass
-leaves `tasks.md` untouched and reports `Converged`.
+Once all tasks are checked, `/speckit-converge` verifies the original
+approval and checks the time budget before each pass.
+
+- **First pass:** Compare the implementation and tests with every requirement,
+  acceptance and success criterion, plan decision, original and follow-up
+  task, and applicable constitutional rule.
+- **After a repair:** Recheck open gaps, changed inputs (including reversions),
+  direct and indirect dependents, affected tests and likely regressions.
+  A shared change stays focused if every affected use is known and limited.
+  A missing baseline, broad change or uncertain impact requires a full pass.
+  Proven bookkeeping alone doesn't widen the check or clear pending work.
+- **Before `Converged`:** A clean focused pass always leads to a fresh full
+  comparison, even across a pause. Any full pass can finish if it covers the
+  whole feature on unchanged final inputs, all tasks are complete, no gaps
+  remain and every applicable test and linter passes. Missing evidence
+  keeps verification open. Local checks don't replace required CI.
+
+The report starts with the pass type and reason, compared revisions and
+inputs, what was rechecked or omitted, resolved and open gaps with task IDs,
+and the next action. Findings and check results follow. Earlier results are
+context, not proof. Ledger history records the pass and links to any detailed
+evidence in feature research or the pull request, never in `tasks.md`.
+
+If the same outcome fails again, the agent reopens only the matching
+task's checkbox, resumes its original phase and checks it again after
+verifying the repair. Only genuinely new in-scope gaps get new IDs in a
+new phase. A clean pass leaves `tasks.md` untouched. Changes to approved
+intent reopen the affected human gates before more work starts.
 
 After five nonconverging passes across sessions, the agent stops and asks
 you how to proceed. Pauses don't reset the
