@@ -1,19 +1,48 @@
 ---
 feature: 241-hosted-lock-history
 gate: clarify
-round: 1
-status: answered
-presentation_id: P241a
+round: 2
+status: open
+presentation_id: P241b
 ---
 
-# Answered questions: clarify round 1
+# Open questions: clarify round 2
+
+**P241b** — Reply on [draft #247](https://github.com/PerfectThymeTech/agentic-engineering/pull/247)
+with `@copilot P241b Q3: A` or `@copilot P241b Q3: B`.
+This question is for #241, not the separate hold decision on #185.
+
+## Ready
+
+## Q3: Incident reference
+
+**Question:** If the original replay record is unavailable, what may establish the expected 19 starts and seven boundaries for #185? (FR-007)
+
+Why it matters: The hosted logs give counts, not the individual comparisons needed to check all five readers.
+
+**Recommended:** Option A — Preserves exact comparisons without depending on retention of a particular replay file.
+
+| Option | Description |
+| --- | --- |
+| A | Allow a maintainer-verified reconstruction from original events and replies with traceable evidence for every start and boundary. Block if any detail is uncertain. |
+| B | Require the original replay record. Without it, leave recovery unverified. |
+
+Depends on: Q1. Covers: [FR-007](spec.md#functional-requirements),
+[SC-001/002](spec.md#measurable-outcomes) and [evidence availability](spec.md#assumptions).
+This decides what may serve as the sanitized incident reference, not a
+runtime evidence source. Neither choice replaces verification on the
+five hosted readers, permits inference or authorizes resumption.
+
+## Blocked
+
+None.
+
+## Settled
 
 **P241a** — [@marvinbuss answered Q1: A, Q2: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7849885476)
 on 2026-12-18. [Recorded in the specification](spec.md#session-2026-12-18).
 Neither answer changes
 trust, authorizes work or lifts the [#185 hold](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7838024897).
-
-## Settled
 
 ### Q1: Incident recovery evidence — A
 
@@ -54,10 +83,24 @@ and pagination first. The cause is unknown. This choice determines whether
 the assessment must wait for a confirmed cause; all corroboration requirements
 and separate approval still apply.
 
-## Frozen presentation
+## Frozen presentation: P241b
 
-The options and recommendations above belong to [this specification revision](https://github.com/PerfectThymeTech/agentic-engineering/blob/947a46cbec9d63a7df6bf7f4d4612095ab768503/specs/241-hosted-lock-history/spec.md).
-Both choices have no prior evidence, findings or prerequisites.
+The [round 2 specification](https://github.com/PerfectThymeTech/agentic-engineering/blob/c3f77136a934a782fa9934a2f8a6b52e7dc06696/specs/241-hosted-lock-history/spec.md)
+incorporates both round 1 answers. Q3 has no prior evidence or findings.
+
+```json
+{
+  "presentation": {"gate":"clarify","revision":"c3f77136a934a782fa9934a2f8a6b52e7dc06696","presentation_id":"P241b","ready_ids":["Q3"],"prior_ids":["P241a"]},
+  "choices": [
+    {"id":"Q3","decision":"Incident reference provenance","presented":{"gate":"clarify","revision":"c3f77136a934a782fa9934a2f8a6b52e7dc06696","presentation_id":"P241b","status":"ready"}}
+  ]
+}
+```
+
+## Frozen presentation: P241a (answered)
+
+The [round 1 options](https://github.com/PerfectThymeTech/agentic-engineering/blob/5072ee2a5bf8d964e8ce1d5d7e031351a73523b8/specs/241-hosted-lock-history/questions.md)
+were presented against specification `947a46c` with no prior evidence, findings or prerequisites.
 
 ```json
 {
