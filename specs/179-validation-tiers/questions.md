@@ -2,16 +2,15 @@
 feature: 179-validation-tiers
 gate: analyze
 round: 1
-status: open
+status: answered
 presentation_id: P179c
 ---
 
 # Analysis pass 1 · P179c
 
-Reply on [PR #234](https://github.com/PerfectThymeTech/agentic-engineering/pull/234)
-with `@copilot P179c Q5: A, Q6: A, Q7: A` for the recommendations.
-Name any ready choices; omitted ones stay open. Each also accepts a custom
-resolution of up to ten words. All three findings require a fix.
+[@marvinbuss answered Q5: A, Q6: A, Q7: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7826718770)
+for `a0941cb`. These answers direct fixes for I1, I2 and U1, not risk
+acceptance or implementation approval.
 
 ### Analysis scan
 
@@ -19,7 +18,7 @@ resolution of up to ten words. All three findings require a fix.
 {"revision":"a0941cbb10cac6ae40344f9b79e9a1e242139669","pass":1,"finding_ids":["I1","I2","U1"]}
 ```
 
-## Ready
+## Original choices
 
 ## Q5: Manual CI change ownership
 

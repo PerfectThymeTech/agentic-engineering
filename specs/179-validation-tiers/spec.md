@@ -25,6 +25,14 @@ for specification `b0da223`:
 - Q3 (FR-007/008, SC-004): What should reviewers see first? → A: Summarize tier, tested revision, coverage, evidence links and remaining work. Expand for individual checks.
 - Q4 (FR-003/004/006, SC-003): What proves full validation started on a tracked cloud PR? → A: Verify the reserved dispatch receipt and actual jobs; avoid a competing ready-event run. [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7826397456), [P179b](https://github.com/PerfectThymeTech/agentic-engineering/blob/09499012c238280c442483fa84737fb5574078eb/specs/179-validation-tiers/questions.md) for `7b08f8e`.
 
+[@marvinbuss's analysis answers](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7826718770)
+to [P179c](https://github.com/PerfectThymeTech/agentic-engineering/blob/5b9680d94662886e4c59f4d05a1fdfcdf31f22c7/specs/179-validation-tiers/questions.md)
+for `a0941cb`:
+
+- Q5 (I1, FR-003/004): Who validates an untracked PR ineligible for dispatch? → A: Check eligibility first. Use ordinary full validation at readiness when no reservation or uncertainty exists.
+- Q6 (I2, FR-003/005/006): Can a partial retry count as final? → A: No. A project retry runs the full project suite, but final success requires **Re-run all jobs**.
+- Q7 (U1, FR-004–006): Which ready result does each queue build verify? → A: Its named entry's. Every build must pass full validation on its own group revision.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Get targeted draft feedback (Priority: P1)
@@ -68,14 +76,19 @@ previously deferred check, then rerun and test a distinct queue candidate.
    prevents merge. Returning to draft and marking ready again repeats the rule.
 2. **Given** a ready PR, **When** its head changes or a required check is
    rerun, **Then** draft shortcuts are unavailable. A late success from an
-   older attempt cannot override the current result.
+   older attempt cannot override the current result. Retrying just Project
+   checks runs the full project suite but leaves a full rerun outstanding.
 3. **Given** the same head, **When** the base or candidate merge changes or
    a queue run starts, **Then** prior results cannot satisfy validation for
-   the new target. Queue checks report against the actual queued revision.
+   the new target. Each queue build verifies its named PR's fresh full
+   ready result and tests its actual queued revision. Every build must pass.
 4. **Given** a tracked cloud PR marked ready manually or automatically,
    **When** its reserved request has no verifiable receipt, **Then** even a
    passing run on the same head cannot confirm the start. Report the need
    for manual reconciliation without requesting another run.
+5. **Given** a cloud PR that changes the CI workflow, **When** a person
+   marks it ready and it is demonstrably untracked, unreserved and
+   ineligible for dispatch, **Then** ordinary full validation runs once.
 
 ---
 
@@ -122,11 +135,17 @@ head, candidate merge and queue results for the same change.
 - **FR-003**: Run full applicable validation on opening or reopening ready,
   every transition to ready, each subsequent ready head change, required
   reruns, recovery dispatches, default-branch pushes and every merge group.
-  A full draft fallback does not waive validation at readiness.
+  A full draft fallback does not waive validation at readiness. A partial
+  retry is diagnostic, not a required full rerun. If Project checks retry,
+  run the full project suite. After a partial retry, require **Re-run all
+  jobs** before final success; never borrow results from earlier attempts.
 - **FR-004**: Preserve `Harness checks`, `Dependency review`, `Project checks`
   and `SDD gates`, their required purposes, branch protections, independent
   reviews and queue rules. Preserve mandatory pre-ready checks and the
-  existing readiness handoff. For tracked cloud PRs use only the reserved
+  existing readiness handoff. Check dispatch eligibility before assigning
+  ownership. Use ordinary full validation for a confirmed untracked,
+  dispatch-ineligible PR with no reservation or uncertainty.
+  For tracked cloud PRs use only the reserved
   dispatch at readiness, not a competing ready-event run. Confirm a start
   only after verifying the receipt's exact run, current attempt and actual
   jobs against FR-006. Never repeat an uncertain request or substitute
@@ -174,8 +193,9 @@ head, candidate merge and queue results for the same change.
   and the difference, without assuming savings.
 - **SC-002**: Every uncertain or shared case in FR-002 selects full validation;
   no instruction in untrusted input changes the work performed.
-- **SC-003**: Every event in FR-003 requires full coverage. Zero draft-only,
-  stale, wrong-tree, superseded or empty results satisfy a final check.
+- **SC-003**: Every required full run in FR-003 executes all applicable work.
+  Zero partial, draft-only, stale, wrong-tree, superseded or empty results
+  satisfy a final check. Each queue entry needs its own successful build.
   Each tracked readiness transition produces at most one request; neither
   a receipt alone nor an unrelated run proves a start.
 - **SC-004**: For all five environments and all six outcomes, a reviewer can
