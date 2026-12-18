@@ -121,9 +121,29 @@ Decide once, at the start, and reuse the answer for every gate in this session:
    `evidence.required` and `evidence.omitted` for the recorded scope;
    `missing` lists only items already due. Do not ask for a track, infer
    one from a bug label, generate placeholders or remove existing documents.
-   Check the facts against the issue and actual changes. Route unresolved
-   intent through clarification; never advance on missing evidence or
-   reduce previously approved obligations. All tracks follow the same gates.
+   All tracks follow the same gates.
+
+   **Reassess scope on every resume**, before applying answers or advancing
+   even a completed ledger. Compare the current issue, linked authority
+   (original text, revision and binding status), approved design in PR
+   history, current artifacts and full diff including uncommitted work.
+   Check proposed follow-ups too. Combine all applicable impacts with
+   every approved evidence item, not just the highest track. Record the
+   comparison and any escalation reason with `gates.py log`. For a verified
+   pre-scope approval use the implementation command's staged `reassessment`
+   record; retain at least full evidence without editing unchanged designs.
+
+   Stop stale work. Record changed requirements or impacts in `spec.md`
+   including `sdd-scope`. For changed or unverifiable scope (including
+   conflicting authority, missing history or deleted scope), use `gates.py set`
+   with `clarify=pending plan=pending tasks=pending analyze=pending approval=pending approved_by= implement=pending converge=pending`.
+   For a plan change alone start the reset at `tasks=pending`; for removed
+   or reworded tasks start at `analyze=pending`. Push the reset, restore
+   missing evidence and resume from the first affected gate. Recheck prior
+   answers for applicability; require fresh human approval before further
+   implementation. Unchanged facts, ticks and in-scope additions alone
+   neither reset gates nor repeat decisions. Run `gates.py check --require any`
+   before advancing; never waive missing due evidence.
 
 4. **Ingest pending answers.** For clarify and analyze, first read
    `.specify/extensions/agentic/templates/questions-template.md`. Reload

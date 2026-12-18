@@ -185,6 +185,14 @@ approve, merge or enqueue the PR as part of a repair.
   closes only with human answers.
 - Implement only after the ledger shows `approval: approved`. Converge until
   the result is `Converged`.
+- On every resume, direct entry to implement or converge, before adding
+  or starting follow-ups and before declaring either stage complete, compare
+  the issue, linked authority and approved design in PR history with current
+  artifacts and the full diff including uncommitted changes. Retain every
+  approved obligation plus all new impacts. Record the comparison and any
+  escalation reason with `gates.py log` per `/speckit-agentic-start` step 3.
+  Stop for changed or unverifiable scope: reopen `clarify=pending` and all
+  later gates. Recheck affected decisions and require fresh human approval.
 - Changing an approved design reopens its gates. Use
   `gates.py set --feature-dir <dir> ...` and log the reason with
   `gates.py log`:
@@ -192,10 +200,12 @@ approve, merge or enqueue the PR as part of a repair.
     `pending` (with `approved_by=`).
   - A `plan.md` change sets `tasks`, `analyze`, and `approval` to `pending`
     and clears `approved_by`.
-  - Removing or rewording a task sets `analyze` and `approval` to `pending`.
+  - Removing or rewording a task sets `analyze` and `approval` to `pending`
+    and clears `approved_by`.
   - After implementation started, also set
     `implement=pending converge=pending`.
-  - Ticking off or adding tasks reopens nothing. `SDD gates` fails otherwise.
+  - With unchanged scope, ticks and in-scope additions alone reopen nothing
+    and do not repeat decisions. `SDD gates` fails otherwise.
 - Never put implementation evidence in `tasks.md`, even if an approved task
   asks for notes beside or under it. Do the work and record observed results,
   allocations and other evidence in ledger history (`gates.py log`), the

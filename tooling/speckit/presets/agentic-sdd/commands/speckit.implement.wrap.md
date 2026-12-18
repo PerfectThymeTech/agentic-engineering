@@ -19,7 +19,16 @@ In this section, `gates.py <subcommand>` means
    Point to `__SPECKIT_COMMAND_ANALYZE__`. The only exception is a converge
    loop that sends you here to implement appended Convergence tasks; that
    exception requires approval too.
-2. Read `gates.py status --format json` and run `gates.py check --through tasks`.
+2. **Reassess scope** on direct entry and before each task, including
+   appended Convergence work. Compare the issue, linked authority, approved
+   design in PR history and actual diff including uncommitted changes and
+   the proposed task. Keep every prior and newly applicable obligation.
+   Record the comparison with `gates.py log` (step 7 for pre-scope approvals).
+   If scope changed or cannot be verified, stop, log why and reopen the
+   affected gates per `__SPECKIT_COMMAND_AGENTIC_START__` step 3 before
+   proceeding. An added task is not proof of unchanged scope.
+
+   Read `gates.py status --format json` and run `gates.py check --through tasks`.
    Verify `evidence.required`; do not produce `evidence.omitted` documents
    or request them as prerequisites. Stop for missing due evidence or
    changed scope; never proceed under stale approval. On success run
@@ -105,7 +114,8 @@ In this section, `gates.py <subcommand>` means
 
 **After the core procedure:**
 
-9. When every task in `tasks.md` is checked, verify the current scope and
+9. When every task in `tasks.md` is checked, reassess scope against the
+   final diff as in step 2, even without a restart. Only then
    run `gates.py check --through completion`. Stop for missing evidence;
    only on success run `gates.py set implement=done`
    and `gates.py log "implementation complete"`. If tasks remain open, pause

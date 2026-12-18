@@ -319,6 +319,33 @@ class ScopeTest(ScopeHistory):
 
 
 class GenerationTest(ScopeHistory):
+    def test_reassessment_precedes_resume_direct_work_and_completion(self):
+        def instructions(name):
+            text = (ROOT / f".github/skills/speckit-{name}/SKILL.md").read_text(encoding="utf-8")
+            return " ".join(text.split())
+
+        start = instructions("agentic-start").split("4. **Ingest pending answers.**")[0]
+        shared = (ROOT / ".github/copilot-instructions.md").read_text(encoding="utf-8")
+        shared = " ".join(shared.split("<!-- sdd-agents:start -->")[1].split("### Assessing an idea")[0].split())
+        for text in (start, shared):
+            for rule in ("issue", "authority", "uncommitted", "approved", "gates.py log", "clarify=pending",
+                         "approved_by=", "in-scope", "unchanged"):
+                self.assertIn(rule, text)
+        for name, work, finish in (("implement", "set implement=in-progress", "9. When every task"),
+                                   ("converge", "set converge=in-progress", "3. **Converged.**")):
+            with self.subTest(name=name):
+                text = instructions(name)
+                before, after = text.split(work, 1)
+                for rule in ("issue", "authority", "uncommitted", "gates.py log", "reopen", "agentic-start"):
+                    self.assertIn(rule, before)
+                final = after.split(finish, 1)[1].split("check --through completion", 1)[0]
+                self.assertIn("reassess", final.lower())
+                if name == "converge":
+                    self.assertIn("before appending", before)
+                    self.assertIn("reassess", after.split("4. **Tasks appended.**")[1].split("/speckit-implement")[0])
+                else:
+                    self.assertIn("before each task", before.lower())
+
     def test_installed_loops_consult_evidence_without_shortcutting_gates(self):
         for command, core, gate in (
                 ("clarify", "Core clarify", "clarify=passed"),
@@ -604,6 +631,28 @@ class StageTest(ScopeHistory):
         self.gates("set", "clarify=pending", "plan=pending", "tasks=pending", "analyze=pending", "approved_by=")
         self.check()
         self.check("--through", "plan", missing="recovery")
+
+    def test_repeated_checks_and_follow_up_with_concurrent_impacts(self):
+        self.plan(self.classify(self.scope("internalOnly")))
+        tasks = self.feature / "tasks.md"
+        tasks.write_text("- [ ] T001 Reproduce FR-001 before T002.\n- [ ] T002 Fix.\n")
+        self.gates("set", *PASSED[:-3])
+        self.commit("Approve internal repair")
+        ledger = self.feature / "gates.md"
+        original = ledger.read_bytes()
+        tasks.write_text(tasks.read_text() + "\n## Phase 2: Convergence\n- [ ] T003 Check empty batches.\n")
+        for _ in range(2):
+            self.check("--through", "tasks")
+            self.assertEqual(self.evidence()["track"], "lightweight")
+        self.assertEqual(ledger.read_bytes(), original)
+
+        self.classify(self.scope("data", "interface", "irreversible"))
+        for stage in ("tasks", "completion"):
+            self.check("--through", stage, missing="clarify=pending")
+            decision = self.evidence()
+            self.assertEqual(decision["track"], "high-risk")
+            self.assertTrue({"contract", "compatibility", "data model", "integrity", "rollout", "recovery"}
+                            .issubset(decision["missing"]))
 
     def test_approval_evidence_is_checked_against_the_original_decision(self):
         self.plan(self.classify(self.scope("internalOnly")))

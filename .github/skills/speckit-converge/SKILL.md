@@ -31,11 +31,19 @@ ledger history (`gates.py log`), the feature's `research.md` or the pull request
 Never direct evidence anywhere in `tasks.md`, including beside or under a task.
 Adding a note to an approved task reopens approval.
 
-Before every pass and before appending work read `gates.py status --format json`.
-Compare actual scope and `evidence.required` with the issue, approved design,
-diff and observations. Never append tasks solely for `evidence.omitted`.
+**Reassess scope** on direct entry, before every pass and before appending
+work. Compare the issue, linked authority, approved design in PR history,
+observations and actual diff including uncommitted changes. Include proposed
+follow-ups and retain all prior and newly applicable evidence. Record the
+comparison with `gates.py log` (for pre-scope approvals use the implementation
+command's staged `reassessment`). If scope changed or cannot be verified,
+stop, log why and reopen the affected gates per `/speckit-agentic-start`
+step 3. Never rely on approval of the original tasks alone.
+
+Read `gates.py status --format json` and check `evidence.required`.
+Never append tasks solely for `evidence.omitted`.
 Verify the repair's first failing test and linked fix, including matching
-failure then pass in ledger history. Reopen affected gates for scope changes.
+failure then pass in ledger history.
 Apply project validators to each appended task independently: keep required
 companions (a diagram and its index entry, citation and registration, setting
 and revalidation row) in the same push. Include the supported check and
@@ -71,14 +79,17 @@ expected outcome. Do not invent a command or waive other checks.
    Read `gates.py get converge_passes` and use the next total as `<n>` in
    step 3 or 4.
 3. **Converged.** Run the project's tests and linters, as defined by the
-   constitution and `plan.md`, and `gates.py check --through completion`.
+   constitution and `plan.md`. Reassess scope against the final diff as
+   above, even without a restart, then run `gates.py check --through completion`.
    Missing, stale or mismatched evidence blocks convergence. If all pass, run
    `gates.py set converge=converged implement=done awaiting=agent converge_passes=<n>` and
    `gates.py log "converged after <n> pass(es); tests green"`. Commit the
    final ledger and other convergence changes before the post-execution
    hooks, which refresh the pull request and mark it ready. If tests fail,
    treat each failure like an appended task (step 4).
-4. **Tasks appended.** Read `gates.py get converge_gap_passes` (defaults to
+4. **Tasks appended.** Before handing off, reassess the actual additions as
+   above and run `gates.py check --through tasks`. Only in-scope additions
+   retain approval. Read `gates.py get converge_gap_passes` (defaults to
    zero on older ledgers) and use the next count as `<g>`. Run
    `gates.py set converge=in-progress implement=in-progress converge_passes=<n> converge_gap_passes=<g>`
    and check `gates.py converge-limit` again as in step 2. On exit 1, go
