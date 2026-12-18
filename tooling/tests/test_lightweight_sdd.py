@@ -392,6 +392,43 @@ class GenerationTest(ScopeHistory):
         self.assertIn("missing evidence: contract", output)
 
 
+class ReviewTest(unittest.TestCase):
+    def test_review_rules_distinguish_allowed_omissions_from_missing_design(self):
+        cases = fixture("cases.json")
+        rules = (ROOT / "REVIEW.md").read_text().split("## SDD pull requests")[1].split("## Tone")[0]
+        rows = {}
+        for line in rules.splitlines():
+            if line.startswith("| "):
+                trigger, evidence = line.strip("|").split("|")
+                rows[trigger.strip().lower()] = evidence.lower()
+
+        repair = rows["lightweight"]
+        self.assertIn("may omit", repair)
+        for name in cases["repair"]["omitted"]:
+            self.assertIn(name, repair)
+        for name, trigger in (("interaction", "interaction"), ("contract", "interface"),
+                              ("escalation", "high-risk")):
+            with self.subTest(case=name):
+                design = rows["standard"] + rows[trigger]
+                if name == "escalation":
+                    design += rows["data"]
+                for item in cases[name]["due"]["plan"][3:]:
+                    self.assertIn(item, design)
+        self.assertIn("visual decision", rows["interaction"])
+        self.assertIn("index", rows["interaction"])
+        self.assertIn("acceptance scenarios", rows["changed intent"])
+        for rule in ("approved spec", "binding", "manual", "failed reproduction", "passing regression",
+                     "missing evidence", "never downgrade", "prior approval", "irreversible"):
+            self.assertIn(rule, " ".join(rules.lower().split()))
+
+    def test_independent_workflow_checks_sources_not_just_status(self):
+        workflow = (ROOT / ".github/workflows/sdd-spec-review.md").read_text()
+        review = " ".join(workflow.split("# SDD spec-conformance review")[1].lower().split())
+        for rule in ("base branch", "review.md", "full diff", "sdd-scope", "cited revision",
+                     "authority", "omitted", "missing", "stale approval", "never execute"):
+            self.assertIn(rule, review)
+
+
 class StageTest(ScopeHistory):
     def setUp(self):
         super().setUp()

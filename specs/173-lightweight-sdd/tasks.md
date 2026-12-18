@@ -52,7 +52,7 @@ needed, stop for the governance process in the plan.
 
 - [X] T006 [US2] Test and render the same evidence in `A/scripts/python/gates.py`, `tooling/ci/status_block.py`, `tooling/tests/test_pr_state.py` and `tooling/tests/test_lightweight_sdd.py` (FR-006). Preserve Next, open choices, author content and assessment output.
   Check: fixture check shows track, reason and named gaps or “none due” together without expanding details; links resolve at the checked revision in gate details. Hostile text cannot inject markup, rows or mentions.
-- [ ] T007 [US2] Test independent reviewer expectations in `tooling/tests/test_lightweight_sdd.py`, then align `REVIEW.md` and `.github/workflows/sdd-spec-review.md` with the contract, source verification, full diff, visual/accessibility and index rules. Regenerate `.github/workflows/sdd-spec-review.lock.yml` in the same push (FR-003–004, FR-006–008).
+- [X] T007 [US2] Test independent reviewer expectations in `tooling/tests/test_lightweight_sdd.py`, then align `REVIEW.md` and `.github/workflows/sdd-spec-review.md` with the contract, source verification, full diff, visual/accessibility and index rules. Regenerate `.github/workflows/sdd-spec-review.lock.yml` in the same push (FR-003–004, FR-006–008).
   Check: fixture check distinguishes an allowed omission from a missing design or unsafe downgrade. Per CI, `gh aw compile --validate --no-check-update` yields no further workflow drift and `python3 tooling/ci/check_action_pins.py` passes. Keep independent review and permissions unchanged.
 
 ## Phase 5: US3 — Reassess changed scope (P2)
