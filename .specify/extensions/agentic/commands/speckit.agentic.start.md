@@ -116,6 +116,15 @@ Decide once, at the start, and reuse the answer for every gate in this session:
      `gates.py log "resumed: <next task, round, or pass>"` and continue
      where it stopped (`gates.py progress` names the next tasks).
 
+   **Use the shared evidence decision.** Before generating artifacts, read
+   `gates.py status --feature-dir <FEATURE_DIR> --format json`. Follow
+   `evidence.required` and `evidence.omitted` for the recorded scope;
+   `missing` lists only items already due. Do not ask for a track, infer
+   one from a bug label, generate placeholders or remove existing documents.
+   Check the facts against the issue and actual changes. Route unresolved
+   intent through clarification; never advance on missing evidence or
+   reduce previously approved obligations. All tracks follow the same gates.
+
 4. **Ingest pending answers.** For clarify and analyze, first read
    `.specify/extensions/agentic/templates/questions-template.md`. Reload
    partial answers, versioned decisions and any independent scan even

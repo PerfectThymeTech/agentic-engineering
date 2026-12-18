@@ -316,6 +316,56 @@ class ScopeTest(ScopeHistory):
         self.assertNotEqual(self.classify(self.scope("internalOnly"))["track"], "lightweight")
 
 
+class GenerationTest(ScopeHistory):
+    def test_installed_commands_select_before_core_and_preserve_resets(self):
+        def skill(name):
+            return (ROOT / f".github/skills/speckit-{name}/SKILL.md").read_text(encoding="utf-8")
+
+        self.assertIn("evidence.required", skill("agentic-start"))
+        specify = skill("specify").split("## Pre-Execution Checks")[0]
+        for field in ("sdd-scope", "repair", "expected", "source", "impact", *gates.IMPACTS):
+            self.assertIn(field, specify)
+        plan = skill("plan")
+        before, core = plan.split("## Core plan procedure")
+        core, after = core.split("## Agentic SDD: ledger update")
+        self.assertIn("setup-plan.sh", core)
+        for rule in ("status --format json", "lightweight", "standard", "high-risk", "Constitution Check",
+                     "Rationale:", "Checks:", "Evidence:", "do not create", "do not delete"):
+            self.assertIn(rule, " ".join(before.split()))
+        self.assertLess(after.index("--through plan"), after.index("plan=done"))
+        self.assertIn("tasks=pending analyze=pending approval=pending", after)
+        self.assertIn("implement=pending converge=pending", after)
+
+    def test_installed_selection_accepts_short_plan_for_each_source_only(self):
+        self.gates("init")
+        self.gates("set", "clarify=passed")
+        for kind in ("spec", "manual", "contract"):
+            with self.subTest(kind=kind):
+                if kind != "spec":
+                    path = self.root / f"{kind}.md"
+                    path.write_text("# Counting\nCount one ID once.\n")
+                    self.git("add", path.name)
+                    self.source.update(kind=kind, reference=f"{path.name}#counting", revision=self.commit(kind))
+                self.classify(self.scope("internalOnly"))
+                cli = ROOT / ".specify/extensions/agentic/scripts/python/gates.py"
+                decision = json.loads(self.command(sys.executable, cli, "status", "--format", "json",
+                                                   "--feature-dir", self.feature))["evidence"]
+                self.assertEqual(decision["track"], "lightweight")
+                inputs = {key: decision[key] for key in ("track", "reason", "required")}
+                (self.feature / "plan.md").write_text("Rationale: A local set avoids shared state.\n"
+                                                       "Checks: Run unittest.\nEvidence: " + json.dumps(inputs))
+                self.gates("check", "--through", "plan")
+                self.assertEqual({p.name for p in self.feature.iterdir()}, {"spec.md", "plan.md", "gates.md"})
+        authored = self.feature / "research.md"
+        authored.write_text("Existing notes on batch counts.\n")
+        self.gates("check", "--through", "plan")
+        self.assertEqual(authored.read_text(), "Existing notes on batch counts.\n")
+        self.classify(self.scope("interface", repair=False))
+        code, output = run("check", "--feature-dir", str(self.feature), "--through", "plan")
+        self.assertEqual(code, 1)
+        self.assertIn("missing evidence: contract", output)
+
+
 class StageTest(ScopeHistory):
     def setUp(self):
         super().setUp()

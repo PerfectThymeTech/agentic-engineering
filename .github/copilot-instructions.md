@@ -162,10 +162,19 @@ approve, merge or enqueue the PR as part of a repair.
 
 #### Non-negotiables
 
-- This repository explicitly requests every Spec Kit artifact, by path, in
-  every SDD session: create and update `specs/<NNN>-<slug>/spec.md`,
-  `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, `contracts/`,
-  `tasks.md`, `questions.md`, `checklists/`, and `gates.md` without asking.
+- This repository explicitly requests the applicable artifacts in every
+  SDD session: `specs/<NNN>-<slug>/spec.md`, `plan.md`, `tasks.md` and `gates.md`,
+  plus `questions.md` and `checklists/` as the decision and quality rules
+  require. Create and update them without asking. Derive scope from facts;
+  consult `gates.py status --format json --feature-dir <dir>` before generating
+  supporting documents. Never choose by label, diff size or preference.
+  For a proven lightweight repair, keep the exact requirement link, expected
+  outcome, justified plan and checks, first failing test, linked fix and
+  regression evidence in the ledger; no placeholder designs. For standard
+  and high-risk work include `research.md`, `data-model.md` and `quickstart.md`,
+  `contracts/` for interfaces and all applicable visual, accessibility,
+  index, compatibility, transition, rollout and recovery evidence.
+  Unknowns retain plausible obligations. No track waives a gate.
   They're the feature's deliverables, not notes. Only the human gates wait
   for a person: clarify questions, analyze findings, approval to implement,
   and an open converge question (a budget or phase pause isn't a gate; the
