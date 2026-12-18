@@ -1521,6 +1521,28 @@ def outstanding_record_from_snapshot(reviews, snapshot: dict, target: dict, requ
     return record
 
 
+def retry_after_lost_request(target: dict, timeline: list[dict], retry: int, published: set[str]) -> bool:
+    """An unpublished request may still be running, even if its reservation disappeared."""
+    import spec_findings as reviews
+
+    pending = [_ordered_time(created, "") for created in reviews.unpublished_requests(target, published)]
+    if not pending:
+        return True
+    if not retry:
+        return False
+    event, = (e for e in timeline if e.get("event") == "labeled" and e.get("id") == retry)
+    requested = _ordered_time(event["created_at"], "")
+    if requested <= max(pending):
+        return False
+    # Dispatch runs use the default branch, not the PR head. Do not guess the
+    # owner of an overlapping bot run when the reservation-to-run link is lost.
+    runs = reviews.entries("actions/workflows/sdd-spec-review.lock.yml/runs?event=workflow_dispatch"
+                           f"&created={quote('>=' + min(pending))}", "workflow_runs")
+    return all(run["actor"]["login"] != reviews.BOT or
+               (run["status"] == "completed" and _ordered_time(run["updated_at"], "") < requested)
+               for run in runs)
+
+
 def coordinate_review(repo: str, number: int, decides: Callable) -> str:
     """Run only under the default-branch sweep's per-PR writer lock."""
     if not findings_enabled():
@@ -1560,6 +1582,7 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
 
         if not actor and (not previous or previous["target"] != target):
             return blocked("No unblocked writer. A maintainer with write access must add sdd:re-review.")
+
         def save(record):
             nonlocal comment
             live = reviews.api(f"pulls/{number}")
@@ -1600,20 +1623,23 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
                 save(previous)
 
         request = reviews.new_request(target, previous, revision, actor, retry, {})
+        published = set()
         if previous is None:
             try:
                 history = reviews.collect_history(target, timeline=timeline)
                 if history is not None:
                     restored = replay(history, timeline)
-                    heads = [entry["target"]["head"] for entry in [*history["history"], history]]
+                    publications = [*history["history"], history]
+                    heads = [entry["target"]["head"] for entry in publications]
+                    published = {entry["attempt"]["request_id"] for entry in publications if entry["target"] == target}
                     if target["head"] in heads:
                         # Only an explicit retry after the latest publication can repeat a reviewed head.
-                        published = next((i for i, event in enumerate(timeline)
-                                          if event.get("event") == "reviewed"
-                                          and event.get("id") == history["review"]["id"]), None)
-                        if not retry or published is None or not any(
+                        position = next((i for i, event in enumerate(timeline)
+                                         if event.get("event") == "reviewed"
+                                         and event.get("id") == history["review"]["id"]), None)
+                        if not retry or position is None or not any(
                                 event.get("event") == "labeled" and event.get("id") == retry
-                                for event in timeline[published + 1:]):
+                                for event in timeline[position + 1:]):
                             return blocked("Already reviewed. Remove and reapply sdd:re-review for deliberate recovery.")
                     request["heads"] = list(dict.fromkeys([*heads, target["head"]]))
                     request["outstanding_record"] = reviews.carry_outstanding_record(
@@ -1624,6 +1650,14 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
                 return blocked(history_recovery)
             if reviews.scheduling_record(number) != (comment, previous):
                 return recovery
+        if request and (not previous or target["head"] not in previous["heads"]):
+            try:
+                eligible = retry_after_lost_request(target, timeline, retry, published)
+            except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile):
+                eligible = False
+            if not eligible:
+                return blocked("Cannot exclude a prior independent review. Verify its outcome, then remove and "
+                               "reapply sdd:re-review for deliberate recovery.")
         if request and previous:
             prior = previous["target"]
             old_pr = dict(pr, head=dict(pr["head"], ref=prior["branch"], sha=prior["head"]))

@@ -501,6 +501,8 @@ class CoordinatorTest(unittest.TestCase):
         self.runs = {}
         self.competing = []
         self.stamps = {}
+        self.evaluations = {}
+        self.dispatches = []
         self.snapshot = {"complete": False, "same_repo": True}
         self.publication = None
         self.receipts = []
@@ -528,6 +530,7 @@ class CoordinatorTest(unittest.TestCase):
             target = self.queue if run["event"] == "merge_group" else self.request["target"]
             self.stamps[run["id"]] = reviews.evaluation(target, self.request, run["id"], run["run_attempt"],
                                                         self.snapshot)
+            self.evaluations[run["id"], run["run_attempt"]] = self.stamps[run["id"]]
 
     def api(self, path):
         if path == "pulls/14":
@@ -559,6 +562,11 @@ class CoordinatorTest(unittest.TestCase):
         if path.startswith("actions/workflows/sdd-gates.yml/runs?head_sha="):
             sha = path.split("=")[1]
             return [run for run in [*self.runs.values(), *self.competing] if run["head_sha"] == sha]
+        if path.startswith("actions/workflows/sdd-spec-review.lock.yml/runs?"):
+            return self.dispatches
+        if match := re.fullmatch(r"actions/runs/(\d+)/artifacts", path):
+            return [dict(name=f"sdd-evaluation-{run}-{attempt}", created_at="2026-01-01T00:00:01Z")
+                    for run, attempt in self.evaluations if run == int(match[1])]
         self.fail(path)
 
     def tick(self, timeline=(), authorized=True, lose_write=False, read_snapshot=None):
@@ -579,7 +587,8 @@ class CoordinatorTest(unittest.TestCase):
 
         with patch.object(reviews, "api", self.api), patch.object(reviews, "entries", self.entries), \
                 patch.object(reviews, "verify_run"), \
-                patch.object(reviews, "artifact", side_effect=lambda *args: self.publication["receipt"]), \
+                patch.object(reviews, "artifact", side_effect=lambda run, attempt, kind, artifacts:
+                             self.evaluations[run, attempt] if kind == "evaluation" else self.publication["receipt"]), \
                 patch.object(triage_sweep, "fetch_threads", return_value=[]), \
                 patch.object(subprocess, "check_output", return_value=self.checkout), \
                 patch.object(reviews, "active_queue", side_effect=lambda *args: self.queue), \
@@ -851,6 +860,77 @@ class CoordinatorTest(unittest.TestCase):
                 self.tick(events)
                 self.assertEqual(len(self.calls), 1)
 
+    def test_lost_reservation_after_dispatch_does_not_repeat_unpublished_review(self):
+        self.after_sleep = self.observe_failure
+        self.assertIn("Dispatched", self.tick())
+        self.request = None
+        self.after_sleep = self.observe_failure
+        self.assertIn("sdd:re-review", self.tick())
+        self.assertIsNone(self.request)
+        self.assertEqual(len(self.calls), 1)
+        # A later gate attempt without a reservation cannot erase an earlier request.
+        self.runs["a"*40]["run_attempt"] += 1
+        self.stamps.clear()
+        self.assertIn("sdd:re-review", self.tick())
+        self.assertEqual(len(self.calls), 1)
+        self.pr["head"]["sha"] = "e"*40
+        self.new_run("e"*40, 72)
+        self.assertIn("Dispatched", self.tick())
+        self.assertEqual(len(self.calls), 2)
+
+    def test_lost_reservation_requires_new_retry_after_unpublished_attempt_finishes(self):
+        self.after_sleep = self.observe_failure
+        self.tick()
+        self.request = None
+        self.pr["labels"] = [{"name": "sdd:re-review"}]
+        retry = dict(event="labeled", id=477, label=self.pr["labels"][0], actor=self.pr["user"],
+                     created_at="2026-01-01T00:00:00Z")
+        self.assertIn("sdd:re-review", self.tick([retry]))
+        retry.update(id=478, created_at="2026-01-01T00:00:02Z")
+        run = dict(id=91, status="in_progress", actor={"login": reviews.BOT}, updated_at=retry["created_at"])
+        self.dispatches.append(run)
+        self.assertIn("sdd:re-review", self.tick([retry]))
+        run.update(status="completed", conclusion="failure")
+        self.assertIn("sdd:re-review", self.tick([retry]))
+        self.assertIsNone(self.request)
+        retry.update(id=479, created_at="2026-01-01T00:00:03Z")
+        self.add_queue()
+        self.tick([retry])
+        self.assertEqual(len(self.calls), 1)
+        self.observe_failure()
+        self.assertIn("Dispatched", self.tick([retry]))
+        self.assertEqual(len(self.calls), 2)
+
+    def test_lost_reservation_blocks_ambiguous_attempt_but_not_another_pr(self):
+        self.after_sleep = self.observe_failure
+        self.tick()
+        self.request = None
+        with patch.dict(self.stamps[70], pending="false"):
+            self.assertIn("sdd:re-review", self.tick())
+            self.assertIsNone(self.request)
+        self.stamps[70]["target"]["pr"] = 99
+        self.assertIn("sdd:re-review", self.tick())
+        self.assertIsNone(self.request)
+        self.runs["a"*40]["pull_requests"] = [{"number": 99}]
+        self.competing.append(dict(self.runs["a"*40], id=72, run_number=72, pull_requests=[{"number": 14}]))
+        self.tick()
+        self.assertEqual(self.request["state"], "pending")
+        self.assertEqual(len(self.calls), 1)
+
+    def test_lost_reservation_checks_all_overlapping_attempts(self):
+        retry = dict(event="labeled", id=477, created_at="2026-01-01T00:00:05Z")
+        target = reviews.live_target(self.pr, 42)
+        self.runs[target["head"]]["run_attempt"] = 2
+        artifacts = [dict(name=f"sdd-evaluation-70-{i}", created_at=f"2026-01-01T00:00:0{second}Z")
+                     for i, second in ((1, 1), (2, 3))]
+        stamps = [reviews.evaluation(target, dict(state="pending", request_id="b"*32), 70, i, {})
+                  for i in (1, 2)]
+        run = dict(status="in_progress", actor={"login": reviews.BOT})
+        with patch.object(reviews, "api", self.api), patch.object(reviews, "artifact", side_effect=stamps), \
+                patch.object(reviews, "entries", side_effect=[list(self.runs.values()), artifacts, [run]]) as listing:
+            self.assertFalse(triage_sweep.retry_after_lost_request(target, [retry], 477, set()))
+            self.assertIn("created=%3E%3D2026-01-01T00%3A00%3A01Z", listing.call_args.args[0])
+
     def test_missing_reservation_refreshes_stale_successes_without_dispatch(self):
         source = self.finding_snapshot(clean=True)
         source["attempt"]["revision"] = self.revision
@@ -950,6 +1030,8 @@ class CoordinatorTest(unittest.TestCase):
         source["attempt"]["revision"] = self.revision
         self.publish(source)
         events, (audit, landing) = triage_round(source, "R81F1", "fixed", repo="octo/repo")
+        self.evaluations[70, 1] = reviews.evaluation(
+            source["target"], dict(state="pending", request_id=source["request_id"]), 70, 1, {})
         reviewed = dict(event="reviewed", id=81, user=source["review"]["user"])
         self.pr["labels"] = [{"name": "sdd:re-review"}]
         retry = dict(event="labeled", id=477, label=self.pr["labels"][0], actor=self.pr["user"])

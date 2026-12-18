@@ -1115,6 +1115,12 @@ def reserved_attempt(request: dict, run_id: int, attempt: int) -> bool:
             and request["run_attempt"] == attempt == 1)
 
 
+def _pr_gate(target: dict, run: dict) -> bool:
+    return (run["event"] in ("pull_request", "pull_request_review")
+            and run["head_branch"] == target["branch"]
+            and [p["number"] for p in run["pull_requests"]] == [target["pr"]])
+
+
 def required_run(target: dict, runs: list[dict], workflow_id: int) -> dict | None:
     """Select by run number, not delivery or rerun time. None means wait."""
     queue = "queue_sha" in target
@@ -1128,9 +1134,7 @@ def required_run(target: dict, runs: list[dict], workflow_id: int) -> dict | Non
             if run["head_branch"] != target["queue_ref"] or run["event"] != "merge_group":
                 other.append(run)
                 continue
-        elif run["event"] not in ("pull_request", "pull_request_review") or (
-                run["head_branch"] != target["branch"]
-                or [p["number"] for p in run["pull_requests"]] != [target["pr"]]):
+        elif not _pr_gate(target, run):
             other.append(run)
             continue
         if not all(_positive(run[k]) for k in ("id", "run_number", "run_attempt")):
@@ -1152,6 +1156,37 @@ def current_gate(target: dict, workflow_id: int) -> dict | None:
     sha = target.get("queue_sha", target["head"])
     runs = entries(f"actions/workflows/sdd-gates.yml/runs?head_sha={sha}", "workflow_runs")
     return required_run(target, runs, workflow_id)
+
+
+def unpublished_requests(target: dict, published: set[str]) -> list[str]:
+    """Every dispatch needs a pending PR evaluation. Use even superseded attempts only as a veto."""
+    workflow = api("actions/workflows/sdd-gates.yml")["id"]
+    runs = entries(f"actions/workflows/sdd-gates.yml/runs?head_sha={target['head']}", "workflow_runs")
+    requests = []
+    for run in runs:
+        if (run["head_sha"] != target["head"] or run["repository"]["id"] != target["repository_id"]
+                or run["workflow_id"] != workflow or run["path"] != ".github/workflows/sdd-gates.yml"
+                or not _pr_gate(target, run)):
+            continue
+        run_id = run["id"]
+        if not _positive(run_id) or not _positive(run["run_attempt"]):
+            raise InvalidReview("Invalid prior gate run")
+        artifacts = entries(f"actions/runs/{run_id}/artifacts", "artifacts")
+        for meta in artifacts:
+            match = re.fullmatch(rf"sdd-evaluation-{run_id}-([1-9][0-9]*)", meta["name"])
+            if not match:
+                continue
+            attempt = int(match[1])
+            stamp = artifact(run_id, attempt, "evaluation", artifacts)
+            if (attempt > run["run_attempt"] or stamp["target"] != target
+                    or not _positive(stamp["run_id"]) or stamp["run_id"] != run_id
+                    or not _positive(stamp["run_attempt"]) or stamp["run_attempt"] != attempt
+                    or type(stamp["pending"]) is not bool
+                    or not re.fullmatch("[0-9a-f]{32}", stamp["request_id"])):
+                raise InvalidReview("Conflicting prior gate evaluation")
+            if stamp["request_id"] not in published:
+                requests.append(meta["created_at"])
+    return requests
 
 
 def evaluation(target: dict, request: dict, run_id: int, attempt: int, snapshot: dict) -> dict:

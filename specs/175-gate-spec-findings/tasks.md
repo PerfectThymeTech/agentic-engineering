@@ -563,7 +563,7 @@ off and follow the workflow and lock checks above.
   review, infer a disposition or repeatedly rerun unchanged failures.
   Run the sweep and finding suites and record results in ledger history.
   (FR-005, FR-006, US2/AC2, T007, T008, T038; partial)
-- [ ] T040 [US2] First replay loss of the reservation after dispatch but
+- [X] T040 [US2] First replay loss of the reservation after dispatch but
   before publication in `tooling/tests/test_sweep_replay.py`. In
   `tooling/ci/triage_sweep.py` and `tooling/ci/spec_findings.py`, check
   for prior requests and active attempts for the same repository, PR and

@@ -11,12 +11,12 @@ analyze_passes: 12
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 12
 converge_gap_passes: 3
 review_rounds: 3
-updated: 2026-12-17
+updated: 2026-12-18
 ---
 
 # Gate ledger: 175-gate-spec-findings
@@ -208,3 +208,5 @@ on the human's behalf.
 - 2026-12-17 — resumed: T039 after convergence pass 12
 - 2026-12-17 — implement session: T039–T040 (Phase 16: Convergence)
 - 2026-12-17 — T039: reproduced zero reruns for a lost reservation after clean review 81 with intact and expired receipts. Sweep now reruns verified stale PR 70 and active queue 71 successes even when a review cannot start, skips changed attempts, and still refreshes the queue if the PR run is missing. Replay observed no repeat on failure and no paid dispatch. All 166 sweep and finding tests passed.
+- 2026-12-18 — T040: first reproduced a second automatic dispatch for one PR head after reservation loss before publication. Prior PR gate evaluations, including superseded attempts, now veto automatic repeats; they never establish review success. Replay blocked malformed evidence, overlapping bot dispatches and stale retries, allowed a distinct head and another PR, and permitted a fresh authorized retry only after the PR and queue failures. All 433 quickstart tests passed, including 170 sweep and finding tests. ShellCheck, action pins and pinned actionlint passed. No activation or live trial.
+- 2026-12-18 — implementation complete
