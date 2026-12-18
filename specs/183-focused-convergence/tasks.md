@@ -31,7 +31,7 @@ Prove bounded selection and stable work identity independently of final sign-off
 
 Demonstrate that a green focused comparison cannot conceal a broken feature.
 
-- [ ] T005 [US2] Implement assessment and final eligibility in `tooling/speckit/extensions/agentic/scripts/python/convergence.py` against [data-model.md](data-model.md) Pass coverage, Snapshot identity and Check scope, attempt and outcome (FR-001, FR-008, SC-004).
+- [X] T005 [US2] Implement assessment and final eligibility in `tooling/speckit/extensions/agentic/scripts/python/convergence.py` against [data-model.md](data-model.md) Pass coverage, Snapshot identity and Check scope, attempt and outcome (FR-001, FR-008, SC-004).
   Test independent final inventory, open tasks, omitted obligations, a hidden regression, failed linters, stale or superseded results and each incomplete outcome. Exercise the JSON interface.
   Check: `python3 -m unittest tooling.tests.test_convergence -v` (quickstart) rejects every partial, mismatched or non-green result; only the repaired whole-feature case qualifies.
 - [ ] T006 [US2] Replay both multi-repair sequences through the helper in `tooling/tests/test_convergence.py`, counting actual visits including the extra full final comparison (SC-001).

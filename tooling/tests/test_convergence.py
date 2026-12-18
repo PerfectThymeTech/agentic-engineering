@@ -382,6 +382,188 @@ class RepairRoutingTest(unittest.TestCase):
                 convergence.route_repairs(self.sources, findings, matches, opened)
 
 
+def assessment(selection, checked, checks, scope):
+    ordinal = selection["history"][-1]["ordinal"] + 1 if selection.get("history") else 1
+    applicable = {name: {"environment": "local", "run": None, "attempt": None}
+                  for name in selection["checks"]}
+    results = {
+        name: dict(applicable[name], snapshot=deepcopy(selection["snapshot"]), ordinal=ordinal,
+                   scope=scope, outcome="success", reference="research.md#export-check")
+        for name in checks
+    }
+    return {
+        "operation": "assess", "selection": selection, "ordinal": ordinal,
+        "current": deepcopy(selection["snapshot"]), "checked": list(checked),
+        "open_tasks": [], "gaps": [], "matches": [], "applicable": applicable, "results": results,
+    }
+
+
+def final_assessment():
+    selection = intermediate_request()
+    selection["purpose"] = "final"
+    return assessment(selection, OBLIGATIONS, selection["checks"], "full")
+
+
+class AssessmentTest(unittest.TestCase):
+    def test_focused_success_never_finishes_even_with_every_key_and_check(self):
+        selection = intermediate_request()
+        selection["impact"]["affected"] = list(OBLIGATIONS)
+        selection["inventory"]["T001"]["checks"] = ["lint"]
+        result = convergence.assess(assessment(selection, OBLIGATIONS, selection["checks"], "full"))
+        self.assertEqual(result["type"], "focused")
+        self.assertFalse(result["eligible"])
+        self.assertEqual(result["next"], "final")
+
+    def test_final_finds_regression_outside_predicted_impact_and_requires_repair(self):
+        selection = intermediate_request()
+
+        def compare(inputs, filename):
+            plan = convergence.select(inputs)
+            observed = observe(("csv", "json"), plan["selected"])
+            request = assessment(inputs, observed, plan["checks"], plan["type"])
+            if "US2/AC1" in observed and filename != "café.csv":
+                finding = gap("US2/AC1", "preserve-accents")
+                request.update(gaps=[finding], matches=[match(finding, "T003")])
+            return request
+
+        broken = "caf.csv"
+        focused = compare(selection, broken)
+        result = convergence.assess(focused)
+        self.assertEqual(result["next"], "final")
+        self.assertIn("US2/AC1", result["omitted"])
+        selection["history"].append(previous_pass(selection, result["checked"], []))
+        selection["purpose"] = "final"
+        result = convergence.assess(compare(selection, broken))
+        self.assertFalse(result["eligible"])
+        self.assertEqual(result["next"], "repair")
+        self.assertEqual(result["repairs"]["reopen"], ["T003"])
+        self.assertEqual(result["omitted"], [])
+        selection["snapshot"]["tree"] = "1" * 40
+        selection["snapshot"]["inputs"]["implementation"] = "9" * 64
+        self.assertTrue(convergence.assess(compare(selection, "café.csv"))["eligible"])
+
+    def test_reusing_a_completed_pass_ordinal_cannot_make_old_evidence_current(self):
+        request = final_assessment()
+        request["ordinal"] = request["selection"]["history"][-1]["ordinal"]
+        for result in request["results"].values():
+            result["ordinal"] = request["ordinal"]
+        with self.assertRaises(ValueError):
+            convergence.assess(request)
+
+    def test_intervening_pass_missing_at_assessment_requires_full_evidence(self):
+        request = assessment(intermediate_request(), OBLIGATIONS[:3], ["test:formats"], "focused")
+        request["ordinal"] += 1
+        result = convergence.assess(request)
+        self.assertEqual(result["type"], "full")
+        self.assertCountEqual(result["missing"], UNCHANGED)
+        self.assertEqual(result["next"], "collect_evidence")
+
+    def test_full_pass_requires_independent_current_coverage_and_completed_tasks(self):
+        request = final_assessment()
+        request["selection"]["sources"]["tasks"].append("T004")
+        request["selection"]["inventory"]["T004"] = deepcopy(request["selection"]["inventory"]["T003"])
+        result = convergence.assess(request)
+        self.assertFalse(result["eligible"])
+        self.assertEqual(result["missing"], ["T004"])
+        self.assertEqual(result["omitted"], ["T004"])
+        self.assertEqual(result["next"], "collect_evidence")
+        request["checked"].append("T004")
+        request["open_tasks"] = ["T004"]
+        result = convergence.assess(request)
+        self.assertFalse(result["eligible"])
+        self.assertEqual(result["next"], "implement")
+        request["open_tasks"] = []
+        self.assertTrue(convergence.assess(request)["eligible"])
+
+    def test_mid_pass_change_or_stale_tested_inputs_block_completion(self):
+        for field in ("head", "base", "tree", "approval", "inputs"):
+            for location in ("current", "tested"):
+                with self.subTest(field=field, location=location):
+                    request = final_assessment()
+                    snapshot = request["current"] if location == "current" else request["results"]["lint"]["snapshot"]
+                    if field == "inputs":
+                        snapshot[field]["config"] = "0" * 64
+                    else:
+                        snapshot[field] = "0" * 40
+                    result = convergence.assess(request)
+                    self.assertFalse(result["eligible"])
+                    self.assertEqual(result["next"], "restart" if location == "current" else "collect_evidence")
+
+    def test_every_incomplete_outcome_is_distinct_from_failure(self):
+        for outcome in ("failure", "skipped", "cancelled", "pending", "unavailable", "missing"):
+            with self.subTest(outcome=outcome):
+                request = final_assessment()
+                name = "lint" if outcome == "failure" else "test:filenames"
+                if outcome == "missing":
+                    del request["results"][name]
+                else:
+                    request["results"][name]["outcome"] = outcome
+                result = convergence.assess(request)
+                self.assertFalse(result["eligible"])
+                self.assertEqual(result["checks"][name], outcome)
+                self.assertEqual(result["failed"], [name] if outcome == "failure" else [])
+                self.assertEqual(result["next"], "investigate" if outcome == "failure" else "collect_evidence")
+                self.assertEqual(result["repairs"], {"action": "none"})
+
+    def test_superseded_narrow_or_wrong_environment_evidence_cannot_substitute(self):
+        request = final_assessment()
+        expected = {"environment": "pr_head", "run": 123, "attempt": 2}
+        request["applicable"]["lint"] = expected
+        lint = request["results"]["lint"]
+        lint.update(expected)
+        self.assertTrue(convergence.assess(request)["eligible"])
+        for field, value in (("attempt", 1), ("run", 122), ("scope", "focused"), ("ordinal", 1),
+                             ("environment", "merge"), ("environment", "queue")):
+            with self.subTest(field=field, value=value):
+                stale = deepcopy(request)
+                stale["results"]["lint"][field] = value
+                result = convergence.assess(stale)
+                self.assertFalse(result["eligible"])
+                self.assertEqual(result["checks"]["lint"], "stale")
+        lint.update(environment="local", run=None, attempt=None)
+        self.assertFalse(convergence.assess(request)["eligible"])
+        lint["environment"] = "restored"
+        self.assertFalse(convergence.assess(request)["eligible"])
+
+    def test_malformed_or_inconsistent_evidence_is_not_a_valid_assessment(self):
+        for field, value in (("attempt", True), ("scope", "draft"), ("reference", ""),
+                             ("environment", "unknown"), ("outcome", "ok"), ("ordinal", True)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                request = final_assessment()
+                request["results"]["lint"][field] = value
+                convergence.assess(request)
+        for field in ("results", "applicable"):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                request = final_assessment()
+                request[field]["unknown"] = request[field]["lint"]
+                convergence.assess(request)
+        request = final_assessment()
+        del request["applicable"]["lint"]
+        with self.assertRaises(ValueError):
+            convergence.assess(request)
+        for key in ("FR-001", "T999"):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                request = final_assessment()
+                request["checked"].append(key)
+                convergence.assess(request)
+
+    def test_cli_recomputes_final_coverage_without_trusting_or_echoing_claims(self):
+        request = final_assessment()
+        request["results"]["lint"]["reference"] = "private-reference"
+        for invalid in (False, True):
+            if invalid:
+                request["eligible"] = True
+            result = subprocess.run([sys.executable, convergence.__file__], input=json.dumps(request),
+                                    text=True, capture_output=True, timeout=5)
+            self.assertNotIn("private-reference", result.stdout + result.stderr)
+            if invalid:
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+            else:
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)["next"], "eligible")
+
+
 def observe(formats, keys):
     """Only the format requirement, its consumer and its test vary across repairs."""
     results = {}

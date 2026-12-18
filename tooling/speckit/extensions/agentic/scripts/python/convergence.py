@@ -1,4 +1,4 @@
-"""Select convergence work from a verified snapshot, from JSON stdin to stdout.
+"""Select and assess convergence work from verified inputs, from JSON stdin to stdout.
 
 The caller authenticates approval and inventories sources independently of
 their impact relationships. Selection is not evidence that any check ran.
@@ -21,6 +21,8 @@ SOURCES = {
     "tests": r"test:\S+",
 }
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
+OUTCOMES = ("success", "failure", "skipped", "cancelled", "pending", "unavailable")
+CHECK_ID = {"environment", "run", "attempt"}
 
 
 class _Incomplete(ValueError):
@@ -283,6 +285,101 @@ def route_repairs(sources, gaps, matches, open_tasks):
     }
 
 
+def _positive(value):
+    return type(value) is int and value > 0
+
+
+def _check_identity(record):
+    if record["environment"] in ("local", "restored"):
+        if record["run"] is not None or record["attempt"] is not None:
+            raise ValueError("unexpected remote check identity")
+    elif record["environment"] in ("pr_head", "merge", "queue"):
+        if not _positive(record["run"]) or not _positive(record["attempt"]):
+            raise ValueError("invalid run or attempt")
+    else:
+        raise ValueError("invalid check environment")
+
+
+def _check_outcomes(request, selection):
+    """Compare observations with the independently supplied current check inventory."""
+    inputs = request["selection"]
+    expected, results = request["applicable"], request["results"]
+    _record(expected, set(inputs["checks"]), "applicable checks")
+    _record(results, set(), "results", optional=expected)
+    for identity in expected.values():
+        _record(identity, CHECK_ID, "check identity")
+        _check_identity(identity)
+
+    outcomes = dict.fromkeys(selection["checks"], "missing")
+    for name, result in results.items():
+        _record(result, CHECK_ID | {"ordinal", "snapshot", "scope", "outcome", "reference"}, "result")
+        _check_identity(result)
+        _snapshot(result["snapshot"])
+        _text(result["reference"], "evidence reference")
+        if not _positive(result["ordinal"]) or result["scope"] not in ("focused", "full"):
+            raise ValueError("invalid pass or scope")
+        if result["outcome"] not in OUTCOMES:
+            raise ValueError("invalid check outcome")
+        stale = (result["snapshot"] != inputs["snapshot"] or result["ordinal"] != request["ordinal"]
+                 or any(result[field] != expected[name][field] for field in CHECK_ID)
+                 or (selection["type"] == "full" and result["scope"] != "full"))
+        outcomes[name] = "stale" if stale else result["outcome"]
+    return outcomes
+
+
+def assess(request):
+    """Recompute required coverage. Eligibility is not approval or a substitute for CI."""
+    _record(request, {"operation", "selection", "ordinal", "current", "checked", "open_tasks",
+                      "gaps", "matches", "applicable", "results"}, "assessment")
+    if request["operation"] != "assess" or not _positive(request["ordinal"]):
+        raise ValueError("invalid assessment")
+    inputs = request["selection"]
+    selection = select(inputs)
+    history = inputs.get("history", [])
+    if not isinstance(history, list):
+        raise ValueError("invalid comparison history")
+    if history:
+        last = history[-1]
+        if not isinstance(last, dict) or not _positive(last.get("ordinal")) or request["ordinal"] <= last["ordinal"]:
+            raise ValueError("invalid or reused comparison ordinal")
+        if request["ordinal"] != last["ordinal"] + 1 and selection["type"] == "focused":
+            selection = _full(inputs, "missing intervening comparison")
+    _snapshot(request["current"])
+    checked = _references(request["checked"], "checked key")
+    if not checked <= inputs["inventory"].keys():
+        raise ValueError("unknown checked key")
+    missing = [key for key in selection["selected"] if key not in checked]
+    omitted = [key for key in inputs["inventory"] if key not in checked]
+    outcomes = _check_outcomes(request, selection)
+    failed = [name for name, outcome in outcomes.items() if outcome == "failure"]
+    repairs = route_repairs(inputs["sources"], request["gaps"], request["matches"], request["open_tasks"])
+
+    if repairs["action"] == "reopen_gates":
+        step = "reopen_gates"
+    elif request["current"] != inputs["snapshot"]:
+        step = "restart"
+        repairs = {"action": "none"}
+    elif repairs["action"] != "none":
+        step = repairs["action"]
+    elif failed:
+        step = "investigate"
+    elif missing or any(outcome != "success" for outcome in outcomes.values()):
+        step = "collect_evidence"
+    elif request["open_tasks"]:
+        step = "implement"
+    elif selection["type"] == "focused":
+        step = "final"
+    else:
+        step = "eligible"
+
+    return {
+        "type": selection["type"], "reason": selection["reason"],
+        "checked": request["checked"], "omitted": omitted, "missing": missing,
+        "checks": outcomes, "failed": failed, "repairs": repairs,
+        "next": step, "eligible": step == "eligible",
+    }
+
+
 def _unique_object(pairs):
     result = dict(pairs)
     if len(result) != len(pairs):
@@ -293,7 +390,10 @@ def _unique_object(pairs):
 def main():
     try:
         request = json.load(sys.stdin.buffer, object_pairs_hook=_unique_object)
-        result = select(request)
+        if isinstance(request, dict) and request.get("operation") == "assess":
+            result = assess(request)
+        else:
+            result = select(request)
     except (ValueError, RecursionError):
         print("Invalid convergence request: check JSON, snapshot and inventory", file=sys.stderr)
         return 2

@@ -64,3 +64,6 @@ on the human's behalf.
 - 2026-12-18 — T003: 18 convergence tests passed. CLI selected FR-001, US1/AC1 and test:formats (3/12) for a bounded correction and all 12 for focused-only history. Shared uses, cycles, deleted inputs, reversions, bookkeeping and missing history exercised. Not a convergence pass.
 - 2026-12-18 — T004: 24 convergence and 24 task/ledger tests passed. Temporary original T001 and follow-up T003 reopened individually in the right phase with approved blocks unchanged, then restored exactly. Ambiguity stopped routing; new outcomes alone received T100 and T101 above fixture maximum T099.
 - 2026-12-18 — paused after T004: Phase 3 done
+- 2026-12-18 — resumed: T005
+- 2026-12-18 — implement session: T005–T006 (Phase 4: US2 — Require clean final verification)
+- 2026-12-18 — T005: 34 convergence and 24 adjacent task/ledger tests passed. A clean focused fixture required a full comparison, which caught the unrelated filename regression and routed T003 for repair. CLI checks distinguished eligible full evidence, a failed linter and a missing test. Stale, superseded and replayed evidence blocked completion.
