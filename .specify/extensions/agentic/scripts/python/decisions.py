@@ -478,19 +478,27 @@ def _source_key(source):
                  ("authority", "author", "revision", "source", "answer", "rule", "approval", "supersedes"))
 
 
+def _keeps_one_pr(choice):
+    """Only the dedicated single MEDIUM SIZE decision answered Keep by humans."""
+    if (choice.get("decision") != SIZE_DECISION or choice["options"] != SIZE_OPTIONS
+            or len(choice["findings"]) != 1 or not choice["evidence"]):
+        return False
+    finding, = choice["findings"]
+    return (finding["id"] == "SIZE" and finding["severity"] == "MEDIUM"
+            and all(e["authority"] == "human" and e["answer"] == SIZE_OPTIONS["B"] for e in choice["evidence"]))
+
+
 def _continuing_checkpoint(old, item):
-    """Keeping one PR doesn't promise to reduce size. Reuse still requires fresh verification."""
-    for choice in (old, item):
-        if (choice.get("decision") != SIZE_DECISION or choice["options"] != SIZE_OPTIONS
-                or "escalation" in choice or len(choice["findings"]) != 1):
-            return False
-        finding, = choice["findings"]
-        if finding["id"] != "SIZE" or finding["severity"] != "MEDIUM":
-            return False
-    return (old["presented"]["gate"] == "analyze" and _terms(old) == _terms(item)
-            and bool(old["evidence"])
-            and all(e["authority"] == "human" and e["answer"] == SIZE_OPTIONS["B"] for e in old["evidence"])
-            and {_source_key(e) for e in old["evidence"]} == {_source_key(e) for e in item["evidence"]})
+    """Keeping one PR doesn't promise to reduce size, so the finding's recurrence isn't a failed fix.
+
+    The human's Keep answer resolved any escalation on the old record. Changed terms, missing
+    verification, conflicts and a current escalation still prevent reuse in _transitions.
+    """
+    if "escalation" in item or old["presented"]["gate"] != "analyze" or not _keeps_one_pr(old):
+        return False
+    return (item.get("decision") == SIZE_DECISION and item["options"] == SIZE_OPTIONS
+            and len(item["findings"]) == 1 and item["findings"][0]["id"] == "SIZE"
+            and item["findings"][0]["severity"] == "MEDIUM")
 
 
 def _history(data, view):
@@ -603,6 +611,9 @@ def _transitions(data, choices, ordered, view):
             status[qid] = "settled"
             if eligible:
                 verified.add(qid)
+            if _keeps_one_pr(item):
+                # The human's Keep answered the escalation; a later failed fix escalates afresh.
+                item.pop("escalation", None)
         elif prior:
             invalidated.add(qid)
     for item in choices:
