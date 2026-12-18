@@ -12,6 +12,18 @@
 proving the regression and its fix, not filling in unrelated designs.
 Reviewers still need to see why the evidence is sufficient.
 
+## Clarifications
+
+### Session 2026-12-18
+
+[@marvinbuss answered P173a](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7826263969)
+for [the published choices](https://github.com/PerfectThymeTech/agentic-engineering/blob/e84f3dbf2fe31a472cdc3ae9d54b0aa4a953557d/specs/173-lightweight-sdd/questions.md)
+on spec `3ce9143`.
+
+- Q1 (FR-001–002): What proves intent? → B: An approved spec or a binding, versioned project contract or manual stating the exact behavior.
+- Q2 (FR-003–005): What triggers high risk? → A: Changes to access, security or privacy boundaries, breaking contracts, destructive data changes or changes that cannot be safely reversed.
+- Q3 (FR-006): What appears at a glance? → A: Track, short reason and missing items or “none due” in the summary; supporting links in gate details.
+
 ## User Scenarios & Testing
 
 ### User Story 1 - Restore one documented behavior (Priority: P1)
@@ -27,7 +39,8 @@ without choosing a track by hand. Compare it with the same full-flow repair.
 
 **Acceptance Scenarios**:
 
-1. **Given** the requirement and bounded internal scope, **when** work
+1. **Given** the requirement in an approved spec or binding versioned
+   manual or contract and bounded internal scope, **when** work
    starts, **then** the maintainer sees the lightweight track, its reason
    and a short spec with the expected count, not requests for unrelated designs.
 2. **Given** approval, **when** the first task demonstrates two instead of
@@ -51,14 +64,16 @@ without the required designs.
 1. **Given** changed keyboard navigation, **when** classified, **then**
    the full path requires interaction and accessibility evidence, including
    a human decision on layout and reading order.
-2. **Given** a shared result format change, **when** the contract is missing,
-   **then** status and review name it and validation blocks completion.
+2. **Given** a compatible, reversible addition to a shared result format,
+   **when** the contract is missing, **then** the summary names the standard
+   track, the interface change and the missing contract. Review flags it
+   and validation blocks completion.
    Adding an empty contract does not clear the gap.
 
 ### User Story 3 - Catch a change in risk (Priority: P2)
 
-A maintainer discovers the repair requires rewriting stored records rather
-than correcting an internal calculation.
+A maintainer discovers the repair would irreversibly overwrite stored
+records rather than correct an internal calculation.
 
 **Why this priority**: The earlier approval did not cover the new impact.
 
@@ -68,7 +83,8 @@ restart and once just before completion without restarting.
 **Acceptance Scenarios**:
 
 1. **Given** this new scope, **when** either check runs, **then** work stops
-   for the affected decisions, the reviewer sees the new evidence needs,
+   for the affected decisions, the reviewer sees high risk and the need for
+   data, rollout and recovery evidence,
    and the earlier approval cannot authorize the rewrite.
 2. **Given** approved full work, **when** the remaining diff shrinks,
    **then** its obligations and decision history remain intact.
@@ -86,8 +102,9 @@ restart and once just before completion without restarting.
 - **FR-001**: Automatically select the lightest justified track. Lightweight
   requires a verifiable link to one existing requirement, unchanged intent,
   a bounded internal repair and no standard or high-risk trigger. Neither
-  labels nor change size qualify it.
-  [NEEDS CLARIFICATION: Which sources qualify as a documented requirement?]
+  labels nor change size qualify it. The link must identify the exact
+  behavior in an approved spec or a binding, versioned project contract
+  or manual. Without such proof, retain the full path.
 - **FR-002**: Keep the repair's expected and observed behavior, requirement
   link, plan, tasks, decisions and gate ledger in its own feature directory.
   The first task must reproduce the failure with a test and identify the
@@ -101,11 +118,12 @@ restart and once just before completion without restarting.
   intent → revised requirements and acceptance scenarios. Preserve applicable
   visual clarification, accessibility and indexing rules. Nonvisual work
   gains no diagram requirement.
-- **FR-004**: High risk requires the full path plus impact, rollout, checks
+- **FR-004**: Classify changes to access, security or privacy boundaries,
+  breaking contracts, destructive data changes and changes that cannot be
+  safely reversed as high risk. Require the full path plus impact, rollout, checks
   for success or failure and rollback or recovery evidence. Apply the
   strictest relevant track. When evidence conflicts or is incomplete, retain
   all plausible obligations and surface unresolved intent for human decision.
-  [NEEDS CLARIFICATION: Which impacts require high-risk rollout evidence?]
 - **FR-005**: Reassess the issue, approved scope and actual changes on every
   resume and before completion, including follow-ups. Record the reason for
   escalation. Reopen clarification and downstream gates for changed intent
@@ -115,9 +133,9 @@ restart and once just before completion without restarting.
   obligations, including work without a recorded track.
 - **FR-006**: Generation, validation, reviewer guidance, documentation and
   status must agree on what is required, legitimately omitted and missing
-  at each stage. Show the track, reason and outstanding evidence in the
-  existing status view.
-  [NEEDS CLARIFICATION: What should readers see first and where should evidence detail appear?]
+  at each stage. In the existing status summary, show the track, short
+  reason and names of missing items (or “none due”) together. Keep the
+  next action visible and put supporting links in gate details.
 - **FR-007**: Preserve one issue, directory, branch and pull request. Group
   validator-required companion changes in the same verifiable task per
   [#156](https://github.com/PerfectThymeTech/agentic-engineering/issues/156),

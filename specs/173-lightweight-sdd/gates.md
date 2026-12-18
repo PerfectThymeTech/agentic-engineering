@@ -1,9 +1,9 @@
 ---
 feature: 173-lightweight-sdd
 issue: 173
-awaiting: human
+awaiting: agent
 clarify: in-progress
-clarify_rounds: 0
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -44,3 +44,4 @@ on the human's behalf.
 ## History
 
 - 2026-12-18 — clarify round 1: 3 question(s) posted (P173a, spec 3ce9143): repair source, high-risk triggers and status layout
+- 2026-12-18 — clarify round 1: 3 answered, 0 deferred. Integrated P173a Q1 B, Q2 A, Q3 A from @marvinbuss (https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7826263969) into FR-001, FR-004, FR-006 and scenarios. Downstream gates pending; no implementation approval.

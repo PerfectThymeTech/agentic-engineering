@@ -2,18 +2,16 @@
 feature: 173-lightweight-sdd
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P173a
 ---
 
 # Clarification round 1 · P173a
 
-Reply on [PR #237](https://github.com/PerfectThymeTech/agentic-engineering/pull/237)
-with `@copilot P173a Q1: B, Q2: A, Q3: A` to choose the recommendations,
-or change any answer. Each named choice accepts a letter, `recommended`,
-or a short answer of up to five words. Omitted choices stay open.
+[@marvinbuss answered](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7826263969)
+`P173a Q1: B, Q2: A, Q3: A` on 2026-12-18. See [the integrated decisions](spec.md#clarifications).
 
-## Ready
+## Originally ready
 
 ## Q1: Repair source
 
@@ -75,8 +73,8 @@ None.
 
 ## Settled
 
-None. [Issue #173](https://github.com/PerfectThymeTech/agentic-engineering/issues/173)
-sets the scope; no prior answers or findings apply to this first round.
+Q1 B, Q2 A and Q3 A resolve all three choices for the unchanged scope of
+[issue #173](https://github.com/PerfectThymeTech/agentic-engineering/issues/173).
 
 ### Frozen presentation
 
