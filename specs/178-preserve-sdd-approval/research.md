@@ -139,3 +139,13 @@ to install blocks installation; accepting the PR's own verifier or changing
 behavior when that file appears grants trust without independent review.
 Neither is the selected solution. No activation, merge or second PR is
 part of this design revision.
+
+The [follow-up decisions](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7846798063)
+close two gaps in pass 5. For [E4979961206](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#discussion_r4979961206),
+the existing `_NOTICE` match extracts a SHA without establishing its full
+request identity. T018 must validate every competing notice against real
+originating history before using it for short linkage. For
+[E4980125627](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#discussion_r4980125627),
+T020 documents and checks the separate activation prerequisite: the
+workflow that selects the code, collects evidence and reports the decision
+must itself be trusted independently. Pinning Python alone cannot prove that.

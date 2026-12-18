@@ -2,7 +2,7 @@
 feature: 178-preserve-sdd-approval
 gate: analyze
 round: 5
-status: open
+status: superseded
 ---
 PR PerfectThymeTech/agentic-engineering#224, issue #178, specs/178-preserve-sdd-approval, pass 5
 

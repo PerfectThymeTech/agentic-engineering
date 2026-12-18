@@ -33,6 +33,13 @@ no fallback to legacy comparison, a candidate module or Git timestamps.
 **Activation (not #224).** A separate review must verify the trusted main
 revision contains the complete, compatible verifier and evaluator, validate
 their interface and evidence handling, and explicitly approve the wiring.
+Independently establish the identity of the workflow definition actually
+executed, including trigger, revision selection, credentialed collection,
+evaluator invocation and reporting of the required result for the tested
+head. The authority must be outside the candidate's control. A matching
+job name, pinned executable or assertion by the candidate workflow itself
+is insufficient. Missing or ambiguous wiring provenance blocks activation.
+This PR documents this precondition; it does not enable a workflow.
 No automatic cutover or opt-in switch ships here. Once activated, missing
 trusted components or evidence block the new path, never downgrade it.
 
@@ -134,7 +141,19 @@ counts. Ignore bots, unrelated discussion and verified non-writers.
 If an approval, competing decision or possible dispute depends on unknown
 authority, require review. An empty map is not proof of any user's role.
 
-Track competing notices by their own request. A settlement must itself
+Track competing notices by their own request. For each potential notice
+verify its immutable bot identity, unedited body and PR association. Bind
+its repository, PR number, feature, analysis pass, full R and full D to
+one actual published question in the originating PR's history. Verify
+the question and its parent D, not just a syntactic SHA or a matching
+writer command. A proven unrelated notice cannot compete. A malformed,
+stale or unprovable association that leaves linkage ambiguous cannot be
+used to settle a request or accept a short answer. Report review required
+and request `@copilot approve <full R>` for the current verified question.
+An explicit reply bypasses only short-answer ambiguity, never a missing
+boundary, invalid request, uncertain authority or dispute.
+
+A settlement must itself
 be authenticated, unedited (`created_at == updated_at`), after that
 notice and strictly before the short answer being assessed. Ignore edited
 commands as settlements even when their creation time precedes that answer.
@@ -332,3 +351,5 @@ agent mutations and absence of CI writes separately.
 | Fresh trusted build authorization with one or both runtime events absent | Building the verifier does not depend on its verdict; runtime still requires review, never a retention or merge exception |
 | Installation with the pre-installation or complete trusted main, including a candidate that supplies its own verifier | Same mandatory path and outcomes in both states; no candidate trust, staged invocation or implicit activation |
 | Mandatory drift, failed ledger, unresolved reviews, mismatched manual dispatch, missing required harness | Existing check blocks in either installation state; no rerouting or skipped validation |
+| Modify one competing identity at a time (repository, PR, feature, pass, R, D), pair a real R with the wrong D, or supply an unknown request and a matching command | No fabricated settlement; ignore a proven unrelated record, require full R on ambiguity. A valid direct control still requires all other proof |
+| Trusted executable with candidate-controlled or unverifiable invocation | No independent enforcement claim or activation; existing mandatory installation checks remain in force |

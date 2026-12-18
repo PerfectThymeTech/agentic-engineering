@@ -1,12 +1,12 @@
 ---
 feature: 178-preserve-sdd-approval
 issue: 178
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: passed
+analyze: in-progress
 analyze_passes: 5
 accepted_risks: 0
 approval: pending
@@ -139,3 +139,5 @@ on the human's behalf.
 - 2026-12-18 — Staged plan and delivery contract updated. Restore the trusted existing no-argument mandatory path on installation, verify the complete separate evaluator in isolation, and require another reviewed change for activation on trusted main.
 - 2026-12-18 — Staged delivery task order: T020 restores the mandatory installation path first, then T017, T018 and T019 complete the staged verifier and checks. Existing IDs and all 16 completed tasks preserved. Prior pass 4 approval superseded; no activation task.
 - 2026-12-18 — Analyze pass 5: revision 15db0b1031e251f9e01452b829121de6991c5bcc, finding_ids=[]; 10/10 requirements, 5/5 success criteria, 16 scenarios, 60/60 fields, 20/20 tasks with checks, checklist 16/16. No unresolved design findings or accepted risks. Awaiting fresh approval of installation only; no activation, permission change or merge.
+- 2026-12-18 — Pass 5 request acbbd2355e4bfb13292728b1699b8dcdf2732c8a superseded without approval. Verified @marvinbuss decision https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7846798063: bind each competing notice to its actual historical request and require independently trusted workflow wiring for any future activation. No implementation or activation authorized.
+- 2026-12-18 — Clarify rescan clean after explicit decisions, 16/16 checklist items. Updated rollout and competing identity obligations: T020 requires independently trusted workflow wiring before any separate activation, T018 validates full historical identities. No change to completed T001–T016 or installation-only scope.

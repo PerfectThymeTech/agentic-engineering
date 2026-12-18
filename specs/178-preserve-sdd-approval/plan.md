@@ -22,7 +22,7 @@ precedence over earlier descriptions of live integration.
 | --- | --- | --- |
 | Installation in #224 | The live workflow runs the existing mandatory gate interface from a pinned trusted default-branch revision. Keep the same no-argument behavior when these changes reach main. | An existing pass still passes and every existing blocker still blocks. No new evidence collection or runtime decision is on the mandatory path. |
 | Isolated verification in #224 | CI tests the proposed verifier, reader and explicit evaluator interface with controlled inputs, without credentials for candidate code. | The complete agent, PR and queue matrix must pass, including fail-closed cases. A test result never supplies live approval. |
-| Activation outside #224 | Only a separate, independently reviewed change can wire the new path after the full compatible implementation is verified on trusted main. | No switch on file presence, merge, label, command input or time. Missing trusted code or evidence cannot select candidate code or a weaker check. |
+| Activation outside #224 | Only a separate, independently reviewed change can wire the new path after the full compatible implementation is verified on trusted main and the workflow itself has independent provenance. | No switch on file presence, merge, label, command input or time. Missing trusted code, wiring or evidence cannot select candidate code or a weaker check. |
 
 After renewed approval, **T020 runs first**. Replace the premature live
 wiring in one push, preserving the verified Phase 7 safeguards and moving
@@ -75,7 +75,9 @@ process independently of the verifier under construction:
    together. `tooling/ci/approval.py` binds authenticated publication
    and recording to the originating PR and commits. Verify role evidence
    per relevant human, leave unavailable roles unknown, and ignore edited
-   settlements. `tooling/ci/sdd_gates.py` consumes the same evidence
+   settlements. Resolve competing notices against actual originating
+   requests, reusing the history walk and matching the full identity
+   before permitting short linkage. `tooling/ci/sdd_gates.py` consumes the same evidence
    without credentials. Use the [decision window](contracts/approval.md#publication-and-recording)
    for both new and existing runtime approvals. Resolve C by the first
    pending-to-approved transition for R, not later ledger writes.
@@ -200,3 +202,7 @@ defines inputs, allowed changes, outputs and common fixtures. Use
   is not on main. Selecting the PR's copy, skipping drift on import failure,
   or choosing enforcement based on availability defeats the trust boundary.
   Separate reviewed wiring avoids all three without a runtime adoption flag.
+- Pinning the executable alone cannot make a candidate-editable workflow
+  independent: it could change the invocation or evidence source. Require
+  independently verified wiring in the later review. A matching question
+  SHA alone likewise cannot authenticate a competing notice's scope.

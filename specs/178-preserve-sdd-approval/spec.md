@@ -46,6 +46,11 @@ supersedes same-PR activation. It does not authorize the changed work.
 
 - Q: When does the new verifier become mandatory? → A: Not in this PR. Install and test the complete verifier and evaluator under existing mandatory checks. Only a separate reviewed change may enable them after both are independently trusted on the default branch.
 
+[Additional staged-verifier decisions](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7846798063):
+
+- Q: Which competing notices can affect a short answer? → A: Verify each notice's repository, PR, feature, pass, question and design against the actual originating request. Ambiguous linkage requires an explicit answer naming the full question revision.
+- Q: Does trusting the verifier alone permit activation? → A: No. The workflow definition and its execution must also be independently trusted, not controlled by the proposed change.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Retain the original decision (Priority: P1)
@@ -118,6 +123,12 @@ removed negation. Check each result against the original decision.
     still runs and blocks the same violations. The installation cannot
     authorize itself. The staged evaluator separately requires review for
     unverifiable evidence, regardless of the existing check's result.
+11. **Given** a competing notice naming a real question but a different
+    design, **when** a writer replies with a short answer, **then** do not
+    infer consent or settlement. Request the full question revision.
+12. **Given** a trusted verifier, **when** the candidate can change which
+    checks run or how evidence is collected, **then** the result cannot
+    establish independent enforcement or justify activation.
 
 ---
 
@@ -168,6 +179,9 @@ approved outcome and adding an unrelated outcome under the same reference.
   Match the explicit human reply to exactly one approval request naming
   that revision. Verify both publication and recording independently of
   author-controlled dates. Edited commands cannot settle competing requests.
+  Verify the complete request identity of every competing notice against
+  originating history. Require revision-specific approval when a short
+  reply cannot be attributed unambiguously.
   Explicit withdrawals remain effective after recording. Require review
   if attribution, timing or linkage is uncertain.
   Keep the first transition from pending to approved for this request;
@@ -230,7 +244,8 @@ approved outcome and adding an unrelated outcome under the same reference.
   behavior, including approval drift, independent review and readiness.
   No candidate-supplied authority, automatic activation or fallback is
   allowed. Enabling the new path requires separate review after trusted
-  installation on the default branch.
+  installation on the default branch and independent trust in the
+  workflow definition and execution path, not just the verifier.
 
 ### Key Entities
 

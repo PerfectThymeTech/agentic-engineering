@@ -43,6 +43,10 @@ Use the candidate only as input, not as the authority for either check.
    on missing evidence even when the corresponding mandatory case passed.
    Report the two results separately. No workflow dispatch or live
    activation is needed to demonstrate either result.
+4. Inspect the activation prerequisites in the installation documentation:
+   a trusted binary invoked by candidate-controlled workflow steps must
+   not qualify. Require independent provenance of the actual wiring and
+   tested revision before any future activation. Do not enable it here.
 
 ## Manual inspection
 
@@ -82,6 +86,13 @@ through agent, PR and squash queue. Include a valid direct answer with
 both server events, then change only Git dates: the result must not change.
 Remove one boundary at a time and expect an actionable review reason.
 Before recording, expect verification of publication only, not retention.
+
+Build two real request commits in the temporary PR history. Change each
+competing notice identity separately, including wrong design with a real
+question and a nonexistent question with a matching writer command.
+Expect no inferred settlement. A proven unrelated notice is not competition;
+ambiguous linkage requires a direct answer naming the current full R.
+Verify that even a correct direct reply cannot override missing proof.
 
 In temporary histories, insert a pause and two ledger-only logs after C.
 Verify C stays the first approved child of the pending request, including
