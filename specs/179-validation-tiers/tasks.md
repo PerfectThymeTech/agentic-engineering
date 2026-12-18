@@ -9,7 +9,7 @@ for workflow edits also run its Harness pin check and pinned actionlint.
 
 ## Phase 1: Setup — reproducible targets
 
-- [ ] T001 Build temporary Git and Actions fixtures in `tooling/tests/test_validation.py` for an isolated latency edit, a two-parent candidate, a different base and a distinct queue commit. Assert the fixture preserves the same input tree across draft and ready runs and exposes mismatched parents.
+- [X] T001 Build temporary Git and Actions fixtures in `tooling/tests/test_validation.py` for an isolated latency edit, a two-parent candidate, a different base and a distinct queue commit. Assert the fixture preserves the same input tree across draft and ready runs and exposes mismatched parents.
   Check: `python3 -m unittest tooling.tests.test_validation` verifies the fixture identities without network access.
 
 ## Phase 2: Foundation — full work by default

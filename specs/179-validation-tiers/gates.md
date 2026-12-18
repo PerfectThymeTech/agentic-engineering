@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -61,3 +61,5 @@ on the human's behalf.
 - 2026-12-18 — analyze passed after 2 passes; waiting for approval. Scan: {"revision":"527128a890bacaf64f95c604d226fc4051d4e862","pass":2,"finding_ids":[]}. Verified I1, I2 and U1 fixed in the design. All 13 requirements and success criteria mapped, 14 tasks, 0 accepted risks. [Answered P179c](https://github.com/PerfectThymeTech/agentic-engineering/blob/527128a890bacaf64f95c604d226fc4051d4e862/specs/179-validation-tiers/questions.md).
 - 2026-12-18 — Q8: waiting for separate implementation approval of design 527128a890bacaf64f95c604d226fc4051d4e862. Requirements checklist 16/16.
 - 2026-12-18 — approved for implementation by @marvinbuss: [Q8 approval](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7826858237) for design 527128a890bacaf64f95c604d226fc4051d4e862. Requirements checklist 16/16.
+- 2026-12-18 — implement session: T001 (Phase 1: Setup — reproducible targets)
+- 2026-12-18 — T001: the head-only checkout failed the ordered-parent assertion before fixture setup. All 3 offline validation tests passed with the fixtures. Manual Git replay confirmed identical draft/ready commit and tree, a different first parent and tree at unchanged head, and a distinct queue commit with the same tree. Both existing reporting suites passed (221 tests); no hosted validation or timing claim.
