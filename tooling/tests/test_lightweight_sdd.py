@@ -985,6 +985,26 @@ class StageTest(ScopeHistory):
         self.gates("log", "reassessment " + json.dumps(record))
         self.check(missing="scope")
 
+    def test_later_complete_reset_recovers_from_a_stale_reapproval(self):
+        self.plan(self.classify(self.scope("internalOnly")))
+        (self.feature / "tasks.md").write_text(
+            "- [ ] T001 Reproduce FR-001 in test.py::once before T002.\n- [ ] T002 Fix.\n")
+        self.gates("set", *PASSED[:-3])
+        self.commit("Approve repair")
+        self.gates("set", "approval=pending", "approved_by=")
+        self.commit("Partial reset")
+        self.spec.write_text(self.spec.read_text() + "Count across batches too.\n")
+        self.gates("set", "approval=approved", "approved_by=@octocat")
+        self.commit("Reapprove a changed spec without the full reset")
+        self.check(missing="Stale approval history")
+        self.gates("set", "clarify=pending", "plan=pending", "tasks=pending", "analyze=pending",
+                   "approval=pending", "approved_by=")
+        self.commit("Complete reset")
+        self.gates("set", *PASSED[:-3])
+        self.commit("Fresh approval")
+        self.check("--through", "tasks")
+        self.assertEqual(self.evidence()["problems"], [])
+
     def test_repair_evidence_survives_reapproval_as_non_repair(self):
         self.plan(self.classify(self.scope("internalOnly")))
         tasks = self.feature / "tasks.md"

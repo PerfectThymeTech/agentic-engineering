@@ -621,6 +621,12 @@ def _task_text(text: str) -> dict[str, list[str]]:
     return tasks
 
 
+def _reset_cleared(reset: str, resets: list[dict]) -> bool:
+    keys = [item.partition("=")[0] for item in reset.split() if item.endswith("=pending")]
+    return any(not fields.get("approved_by") and all(fields.get(key) == "pending" for key in keys)
+               for fields in resets)
+
+
 def _reset_needed(before: dict, after: dict, resets: list[dict]) -> str:
     gates = ["clarify", "plan", "tasks", "analyze", "approval", "implement", "converge"]
     if before["spec"] != after["spec"]:
@@ -632,11 +638,8 @@ def _reset_needed(before: dict, after: dict, resets: list[dict]) -> str:
         if all(current.get(key) == block for key, block in _task_text(before["tasks"]).items()):
             return ""
         start = 3
-    reset = gates[start:]
-    for fields in resets:
-        if not fields.get("approved_by") and all(fields.get(key) == "pending" for key in reset):
-            return ""
-    return " ".join(f"{key}=pending" for key in reset) + " approved_by="
+    reset = " ".join(f"{key}=pending" for key in gates[start:]) + " approved_by="
+    return "" if _reset_cleared(reset, resets) else reset
 
 
 def _prior_scopes(feature: Path, grant: dict, body: str, active: bool) -> tuple[list[dict], dict]:
@@ -678,6 +681,9 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
         design = {key: _local_git(root, "cat-file", "blob", f"{revision}:{name}/{key}.md")
                   for key in ("spec", "plan", "tasks")}
         if previous:
+            # A complete later reset and fresh approval recovers from an earlier stale transition.
+            if reset and _reset_cleared(reset, resets):
+                reset = ""
             reset = reset or _reset_needed(previous, design, resets)
         previous, resets = design, grant["resets"]
         if re.search(r"(?m)^[ \t]*(`{3,}|~{3,})[ \t]*sdd-scope\b", design["spec"]):
@@ -701,6 +707,8 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
             repair |= old["repair"] is not False
     if previous:
         current = {key: _regular_text(feature / f"{key}.md") for key in previous}
+        if reset and _reset_cleared(reset, [*resets, data]):
+            reset = ""
         reset = reset or _reset_needed(previous, current, [*resets, data])
     scope = prior["scope"] if prior else _scope_record(feature)
     decision = _classify(feature, scope, prior=full,
