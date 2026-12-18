@@ -15,7 +15,7 @@ implement: in-progress
 converge: in-progress
 converge_passes: 18
 converge_gap_passes: 4
-review_rounds: 3
+review_rounds: 5
 updated: 2026-12-18
 ---
 
@@ -255,3 +255,4 @@ on the human's behalf.
 - 2026-12-18 — Converge pass 18 on e5ca160: assessed 11 requirements, 5 success criteria, 18 scenarios, 5 integration steps, 53 tasks and 7 principles. One HIGH partial gap (T054): removing receipt 1081 after reserving a replacement carrying R81F1 blocked carried-history replay with restoration instructions. Yet the pending snapshot digest stayed identical and both real PR and queue summaries still suggested waiting or rebuilding. No false success or dispatch observed. Phase 22 appended under existing approval.
 - 2026-12-18 — Phase 21 verification on e5ca160375087e9037716c1d22dbc11bc58fde38: CI 50201269636 attempt 1 passed. Local discovery ran 1263 tests with two CI-only prerequisites unavailable (pinned dependency-review action and PSScriptAnalyzer). CodeQL reported zero Python alerts. SDD gates 50201269659 reported pending convergence and 13 unresolved threads. No activation, settings or permission changes, live queue trial or PR merge.
 - 2026-12-18 — paused in converge after pass 18: Phase 21 complete; resume T054 in a fresh session. Verified a86596a on PR #185 branch with main da21287 included.
+- 2026-12-18 — review round 5: 7 applied, 0 rejected, 6 escalated; at the round limit, verified the landed T020/T023/T031 fixes for 7 maintainer decisions at 5dd1e98 (1261/1263 local tests, 2 CI-only prerequisites); bounded-reread lock regeneration awaits a pinned-compiler check on the exact head; 5 undecided Copilot findings escalated (triage round limit reached)
