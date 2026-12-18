@@ -1,13 +1,13 @@
 ---
 feature: 241-hosted-lock-history
 issue: 241
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: in-progress
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -50,3 +50,5 @@ on the human's behalf.
 - 2026-12-18 — clarify passed after 2 rounds; fresh scan of f070e8f verified all three human answers with no remaining questions. Checklist 16/16. No implementation approval.
 - 2026-12-18 — plan created: tracking-only replay and verification design. Four offline baseline checks passed; the incident reference and hosted recovery remain unverified.
 - 2026-12-18 — tasks created: eight proposed tasks, none executed. Added field labels to the evidence model for direct task references. Tracking-only restrictions remain.
+- 2026-12-18 — analyze pass 1 started on c70f374; approval reset to pending, no earlier approval or risk acceptance.
+- 2026-12-18 — analyze pass 1: 2 findings posted as questions (P241c, design c70f374). U1 → Q4 hosted actor evidence; C1 → Q5 offline reference validation. Both HIGH, no risk accepted. Tracking only; #185 remains blocked.
