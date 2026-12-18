@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from copy import deepcopy
@@ -1001,7 +1002,7 @@ class EvidenceTest(unittest.TestCase):
                                       head_sha=head, head_branch="copilot/x"))
 
 
-class ObservationTest(unittest.TestCase):
+class RecordedFixture(unittest.TestCase):
     """Recorded responses are independent of the local caller and the approved Git objects."""
 
     def setUp(self):
@@ -1047,6 +1048,146 @@ class ObservationTest(unittest.TestCase):
     def write(self, name, text):
         (self.feature / name).write_text(text, encoding="utf-8")
 
+    def commit_tested_task(self):
+        self.write("tasks.md", tasks_text(1, 2))
+        self.write("research.md", "## Checks\n| T001 | verify | ordered | in order | pass |\n")
+        (self.repo.work / "lockfile").write_text("tested")
+        self.repo.commit("feat(x): order result (T001) Refs #42")
+        tip = self.repo.git("rev-parse", "HEAD")
+        self.data["local_checks"] = [dict(sha=tip, task="T001", check="verify", result="pass")]
+        return tip
+
+
+class CommandTest(RecordedFixture):
+    def setUp(self):
+        super().setUp()
+        root = self.repo.work.parent
+        self.recording = root / "observation.json"
+        self.marker = root / "checkpoint-fixture.json"
+        self.marker.write_text(json.dumps(dict(feature="specs/042-x", caller=self.caller, required=self.required,
+                                               trusted=["owner"], now=int(NOW.timestamp()),
+                                               start=int(NOW.timestamp()) - 60)))
+
+    def command(self, *args, code=1, fmt="json", record=True, cwd=None):
+        if record:
+            self.recording.write_text(json.dumps(self.data))
+        cli = Path(__file__).with_name("checkpoint_cli.py").resolve()
+        options = [] if fmt == "hook" else ["--feature-dir", str(self.feature)]
+        result = subprocess.run([sys.executable, "-I", "-B", str(cli), *args, *options, "--format", fmt],
+                                cwd=cwd or self.repo.work, capture_output=True, text=True, timeout=30,
+                                env={"PATH": os.defpath if fmt != "hook" else ""})
+        self.assertEqual(result.returncode, code, result.stderr or result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+        return result.stdout if fmt == "text" else json.loads(result.stdout)
+
+    def test_progress_crosses_phase_and_ten_task_boundaries_without_admission(self):
+        self.write("tasks.md", tasks_text(1, 12) + "## Convergence\n- [ ] T013 gap\n")
+        result = self.command("progress", code=0)
+        self.assertEqual((result["done"], result["phase_open"], result["next"]), (1, 11, "T002"))
+        self.assertEqual(result["scope"], [f"T{i:03d}" for i in range(2, 14)])
+
+    def test_resume_and_before_require_evidence_and_hook_uses_only_local_timer(self):
+        for event in ("resume", "before"):
+            result = self.command("budget", "--event", event, "--duration-seconds", "60")
+            self.assertEqual((result["publish"], result["next"], result["actor"]), ("none", "human", "human"))
+            self.assertIn("time capacity reading unavailable", result["reason"])
+            self.assertIn("#228", result["reason"])
+            self.assertEqual(result["checkpoint"]["open"], ["T001", "T002"])
+        self.recording.unlink()
+        self.repo.remote.rename(self.repo.remote.with_name("offline"))
+        hook = self.command("budget", fmt="hook", code=0, record=False)
+        self.assertIn("next=human", hook["additionalContext"])
+
+    def test_save_only_the_exact_tested_tip_and_reconcile_lost_acknowledgement(self):
+        tip = self.commit_tested_task()
+        save = ("budget", "--event", "commit", "--event", "handoff", "--pending")
+        for wrong in ((self.head,), (self.head, "--pending", tip)):
+            self.assertEqual(self.command(*save, *wrong)["publish"], "none")
+        for _ in range(2):
+            decision = self.command(*save, tip)
+            self.assertEqual((decision["publish"], decision["next"]), ("due", "human"))
+            self.assertEqual(decision["recovery"]["action"], "publish")
+            self.assertEqual(decision["checkpoint"]["completed"], [])
+            self.assertEqual(self.repo.git("--git-dir=" + str(self.repo.remote), "rev-parse", "HEAD"), self.head)
+        self.assertNotEqual(self.command("budget", "--event", "confirmed")["publish"], "due")
+        self.repo.publish()
+        self.assertEqual(self.command(*save, tip)["publish"], "none")  # Stale recorded head.
+        self.data["prs"][0]["head"]["sha"] = tip
+        for row in self.data["checks"]:
+            row["head"] = row["tested"] = row["check"]["sha"] = tip
+        confirmed = self.command("budget", "--event", "confirmed")
+        self.assertEqual((confirmed["publish"], confirmed["next"], confirmed["pending"]), ("none", "human", 0))
+        self.assertEqual(confirmed["checkpoint"]["completed"], ["T001"])
+        self.assertEqual(confirmed["recovery"]["action"], "confirmed")
+        self.assertEqual(self.command(*save, tip)["publish"], "none")
+        self.assertEqual(self.command("budget", "--event", "resume")["next"], "human")
+
+    def test_recorded_session_readings_are_not_reused_after_a_change(self):
+        scope = policy.ApprovalScope("o/r", 14, "042-x", "owner", self.data["prs"][0]["base"]["sha"], self.head)
+        readings = self.data["readings"] = {}
+        for name, unit in (("time", "seconds"), ("context", "tokens"), ("cost", "credits")):
+            live = policy.Reading(unit, 1000, int(NOW.timestamp()), "7:1", True, scope)
+            readings[name] = dict(unit=unit, needed=10, live=asdict(live))
+        self.assertEqual(self.command("budget", "--event", "resume", code=0)["next"], "work")
+        live = readings["context"]["live"]
+        for changes, reason in ((dict(trusted=False), "unverified"), (dict(value=0), "exhausted"),
+                                (dict(observed_at=live["observed_at"] - 61), "stale"),
+                                (dict(session="7:2"), "unverified")):
+            readings["context"]["live"] = dict(live, **changes)
+            result = self.command("budget", "--event", "before", "--duration-seconds", "60")
+            self.assertEqual((result["publish"], result["next"]), ("none", "human"))
+            self.assertIn("context capacity", result["reason"])
+            self.assertIn(reason, result["reason"])
+
+    def test_rejected_publication_and_stale_checks_cannot_admit_or_retry(self):
+        tip = self.commit_tested_task()
+        args = ("budget", "--event", "handoff", "--pending", tip)
+        failed = self.command(*args, "--outcome", "failed")
+        self.assertEqual((failed["publish"], failed["next"]), ("reconcile", "human"))
+        self.assertEqual(self.command(*args)["publish"], "reconcile")
+        self.data["latest"]["ci.yml"]["attempt"] += 1
+        stale = self.command(*args)
+        self.assertEqual((stale["publish"], stale["reason"]), ("none", "check evidence unknown"))
+        self.data["comments"][0]["user"]["login"] = "other"
+        self.assertEqual(self.command(*args)["reason"], "unverified human approval")
+
+    def test_missing_authority_failed_checks_or_dirty_checkout_forbid_a_save(self):
+        tip = self.commit_tested_task()
+        save = ("budget", "--event", "commit", "--event", "handoff", "--pending", tip)
+        original = self.data
+        for field, value in (("jobs", []), ("next_page", 2), ("local_checks", []),
+                             ("comments", []), ("checks", [])):
+            self.data = dict(original, **{field: value})
+            self.assertEqual(self.command(*save)["publish"], "none")
+        for key, value in (("actor", "other"), ("run_attempt", 2)):
+            self.data = deepcopy(original)
+            self.data["runs"][0][key] = value
+            self.assertEqual(self.command(*save)["publish"], "none")
+        self.data = deepcopy(original)
+        self.data["checks"][0]["check"]["conclusion"] = self.data["checks"][0]["job"]["conclusion"] = "failure"
+        self.assertEqual(self.command(*save)["reason"], "validation failed")
+        self.data = deepcopy(original)
+        self.data["prs"][0]["labels"] = [{"name": "sdd:needs-input"}]
+        self.assertEqual(self.command(*save)["publish"], "none")
+        self.data = deepcopy(original)
+        self.data["comments"].append(dict(original["comments"][0], body="@copilot continue",
+                                          created_at="2023-11-14T22:15:00Z"))
+        self.assertEqual(self.command(*save)["publish"], "none")
+        self.data = original
+        self.write("notes", "unfinished")
+        self.assertEqual(self.command(*save)["publish"], "none")
+
+    def test_non_fixture_and_external_targets_are_rejected(self):
+        self.assertTrue(self.command("progress", cwd=self.repo.work.parent)["stop"])
+        self.repo.git("remote", "set-url", "--push", "origin", "https://invalid.example/repo")
+        self.assertTrue(self.command("progress")["stop"])
+        self.repo.git("remote", "set-url", "origin", "https://invalid.example/repo")
+        self.assertEqual(self.command("budget", "--event", "resume")["publish"], "none")
+        self.marker.unlink()
+        self.assertTrue(self.command("progress")["stop"])
+
+
+class ObservationTest(RecordedFixture):
     def observe(self, data=None, *, reread=None):
         records = iter((data or self.data, reread or data or self.data))
         return candidate.observe(self.feature, lambda: next(records), caller=self.caller,
@@ -1184,17 +1325,14 @@ class ObservationTest(unittest.TestCase):
             fetch.assert_not_called()
 
     def test_published_result_requires_corroboration_for_progress(self):
-        self.write("tasks.md", tasks_text(1, 2))
-        self.write("research.md", "## Checks\n| T001 | verify | ordered | in order | pass |\n")
-        (self.repo.work / "lockfile").write_text("tested")
-        self.repo.commit("feat(x): order result (T001) Refs #42")
+        tip = self.commit_tested_task()
+        checks, self.data["local_checks"] = self.data["local_checks"], []
         self.repo.publish()
-        tip = self.repo.git("rev-parse", "HEAD")
         self.data["prs"][0]["head"]["sha"] = tip
         for row in self.data["checks"]:
             row["head"] = row["tested"] = row["check"]["sha"] = tip
         result = self.observe()
         self.assertEqual(result["checkpoint"].completed, ("T001",))
         self.assertIsNone(result["state"])
-        self.data["local_checks"] = [dict(sha=tip, task="T001", check="verify", result="pass")]
+        self.data["local_checks"] = checks
         self.assertEqual(self.observe()["progress"], "verified")

@@ -250,7 +250,7 @@ def _git(directory: Path, *args: str) -> str:
         raise OSError("Git is required for the offline fixture")
     env = {"PATH": str(Path(GIT).parent) + os.pathsep + os.defpath,
            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
-           "GIT_ALLOW_PROTOCOL": "file", "GIT_TERMINAL_PROMPT": "0"}
+           "GIT_ALLOW_PROTOCOL": "file", "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}
     return subprocess.run([GIT, "--no-replace-objects", "--literal-pathspecs", *args], cwd=directory,
                           env=env, timeout=30, check=True, capture_output=True, encoding="utf-8").stdout.rstrip("\n")
 
@@ -404,12 +404,27 @@ def fixture_root(feature):
     root = feature.resolve().parents[1]
     remote = root.parent / "remote.git"
     if (not root.is_relative_to(Path(tempfile.gettempdir()).resolve()) or root.name != "work"
-            or not (root / ".git").is_dir() or remote.is_symlink() or not remote.is_dir()
+            or (root / ".git").is_symlink() or not (root / ".git").is_dir()
+            or remote.is_symlink() or not remote.is_dir()
             or Path(_git(root, "rev-parse", "--show-toplevel")).resolve() != root
             or _git(root, "remote", "get-url", "--all", "origin") != str(remote)
+            or _git(root, "remote", "get-url", "--push", "--all", "origin") != str(remote)
             or _git(remote, "rev-parse", "--is-bare-repository") != "true"):
         raise ValueError("not an isolated checkpoint fixture")
     return root
+
+
+def _recorded_resources(rows):
+    """Decode the fixture's observations, never a computed capacity or policy decision."""
+    def reading(row):
+        if row is None:
+            return None
+        return policy.Reading(**{**row, "scope": policy.ApprovalScope(**row["scope"])})
+
+    return {name: policy.Resource(row["unit"], row.get("needed"), live=reading(row.get("live")),
+                                  spent=reading(row.get("spent")), remaining=reading(row.get("remaining")),
+                                  reserved=row.get("reserved", False))
+            for name, row in rows.items()}
 
 
 def observe(feature, read, *, caller, trusted, required, now, runtime=None):
@@ -441,6 +456,8 @@ def observe(feature, read, *, caller, trusted, required, now, runtime=None):
         if any(RELAY_RE.search(c["body"]) and (not trusted(c) or c.get("updated_at", c["created_at"]) != c["created_at"])
                for c in data["comments"]):
             raise ValueError("unverified continuation")
+        if runtime is None:
+            runtime = _recorded_resources(data.get("readings", {}))
         evidence = execution_evidence(caller["repo"], pr, directory, data["runs"], data["comments"],
                                       trusted, now, history, runtime=runtime)
         state = evidence["state"]
@@ -754,6 +771,10 @@ def preflight(args, session: str, budget: dict, execution, runtime: Path) -> dic
         return dict(stop=True, publish="none", next="human", actor="human", reason="session evidence unavailable")
     if state.session and state.may_publish() and (decision.publish != "none" or "confirmed" in events or boundary):
         recovery = inspect_checkpoint(feature, state, batch)
+        # A fresh observation after a lost acknowledgement already names the new remote head.
+        if ("confirmed" in events and recovery.action == "resume" and timer.get("commits")
+                and timer["commits"][-1] == recovery.checkpoint.sha == state.session.intended_tip):
+            recovery = replace(recovery, action="confirmed", reason="remote includes intended tip")
         details["recovery"] = asdict(recovery)
         if recovery.action == "yield":
             return dict(**details, stop=True, publish="none", next="handoff", actor="current writer",
@@ -771,6 +792,10 @@ def preflight(args, session: str, budget: dict, execution, runtime: Path) -> dic
             decision = policy.Decision("reconcile", "human", "no matching local batch", "human")
         if "confirmed" in events and decision.publish == "reconcile":
             batch = policy.Batch(tuple(timer.get("commits", [])), timer.get("start"), "unknown")
+        if decision.publish == "reconcile":
+            decision = replace(decision, next="human", actor="human")
+        elif "confirmed" in events and decision.can_work:
+            decision = policy.Decision("none", "handoff", "rerun work preflight after confirmation", "agent")
 
     base = None
     if state.may_publish() and decision.can_work:
