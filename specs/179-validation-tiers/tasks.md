@@ -57,7 +57,7 @@ Verify the summary without expanding the individual checks.
 
 ## Phase 6: Comparison and rollout
 
-- [ ] T013 Test paired job accounting in `tooling/tests/test_validation_evidence.py` before implementing in `tooling/ci/validation_evidence.py` per [data-model.md](data-model.md) `Check.start/end times` and `Check.runner allocation`. Replay the same isolated change per quickstart and record job lists, suites, runner seconds and delta in `specs/179-validation-tiers/research.md`. Separate simulated from observed measurements, cancellations and missing data (FR-009).
+- [X] T013 Test paired job accounting in `tooling/tests/test_validation_evidence.py` before implementing in `tooling/ci/validation_evidence.py` per [data-model.md](data-model.md) `Check.start/end times` and `Check.runner allocation`. Replay the same isolated change per quickstart and record job lists, suites, runner seconds and delta in `specs/179-validation-tiers/research.md`. Separate simulated from observed measurements, cancellations and missing data (FR-009).
   Check: `python3 -m unittest tooling.tests.test_validation_evidence` sums allocated parallel time including routing, excludes queue wait and refuses incomplete or mismatched comparisons (SC-001).
 - [ ] T014 Document routing, consumer ownership, evidence limits, full reruns, receipt reconciliation and full-only rollback in `docs/setup.md` and `docs/process.md`. Replay `specs/179-validation-tiers/quickstart.md` and record results and hosted limitations in ledger history.
   Check: `python3 -m unittest discover -s tooling/tests -v` and quickstart final checks pass in the Harness environment; manually compare all event rows and status examples with the contract.

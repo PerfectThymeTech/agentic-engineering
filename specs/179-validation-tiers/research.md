@@ -59,3 +59,31 @@ requires all four contexts and an independent queue build.
 **Rejected:** Latest green by name or time can combine unrelated targets.
 Run titles alone are not checkout proof. Log scraping risks exposing private
 data. A cache, new provider or new permissions are unnecessary.
+
+## Paired replay (2026-12-18)
+
+**Observed locally:** `python3 -m unittest tooling.tests.test_validation.PairedExecutionTest`
+passed all four cases. On the isolated `actions_latency.py` edit, the draft
+ran 111 latency tests and deferred duration. The ready run on the same
+candidate ran 111 latency and 110 duration tests. Injecting a latency
+failure failed both tiers; a duration failure failed only the full run.
+
+**Simulated Actions timings:** `python3 -m unittest tooling.tests.test_validation_evidence.RunnerComparisonTest`
+replays that isolated edit with the same head, base/policy, merge commit,
+tree and `ubuntu-latest` configuration within the pair. The table covers
+the two CI workflows only, not independent SDD gates or reviews.
+
+| Attempt | Jobs allocated (seconds) | Project suites | Runner-seconds |
+| --- | --- | --- | ---: |
+| Draft 101 / 1 | Harness checks 30, Dependency review 7, Project checks 8 | latency | 45 |
+| Ready 102 / 1 | Determine validation owner 4, Harness checks 30, Dependency review 7, Project checks 13 | latency, duration | 54 |
+
+Full minus focused is **+9 simulated runner-seconds**. This sums each
+job's end minus start, including overlapping jobs and routing, not queue
+wait. Neither attempt was cancelled. In separate cancellation replays,
+13 seconds of the 54 were cancelled work after allocation, versus 0 of
+41 before allocation. Neither yields a completed pair. Missing allocation
+or timestamps leave totals incomplete; mismatched targets have no delta.
+
+No authorized disposable adopter repository was available for a hosted
+pair. These numbers are neither observed GitHub timings nor a savings estimate.

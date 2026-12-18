@@ -1,6 +1,7 @@
 """Read-only, attempt-specific proof for the template's CI checks."""
 
 from dataclasses import astuple, dataclass, replace
+from datetime import datetime
 import hashlib
 import json
 import re
@@ -12,6 +13,7 @@ READY = ".github/workflows/ci-ready.yml"
 HARNESS = "Harness checks"
 DEPENDENCY = "Dependency review"
 PROJECT = "Project checks"
+ROUTE = "Determine validation owner"
 UNIT = "Unit tests (gate ledger, SDD gates, action pins, agent rules)"
 LOCKS = "Check that agentic workflow lock files are up to date"
 REVIEW = "Review dependency changes"
@@ -236,7 +238,10 @@ def _outcome(item):
 
 def observe(api, target, run, *, reserved_id=None):
     """Report gaps within one verified attempt, without relaxing the enforcement path."""
-    jobs = _verified_jobs(api, target, run, reserved_id)
+    return _observations(target, run, _verified_jobs(api, target, run, reserved_id))
+
+
+def _observations(target, run, jobs):
     names = (HARNESS, DEPENDENCY, PROJECT)
     found = {n: _job(jobs, n, run) for n in names if any(j["name"] == n for j in jobs)}
     if len({j["id"] for j in found.values()}) != len(found):
@@ -295,6 +300,77 @@ def observe(api, target, run, *, reserved_id=None):
                             target.tree if current else None, target.base, outcome, freshness, remaining,
                             started, run["id"], run["run_attempt"], job["id"] if job else None))
     return tuple(checks)
+
+
+@dataclass(frozen=True)
+class Measurement:
+    target: Target
+    run_id: int
+    attempt: int
+    jobs: tuple[tuple[str, int | None], ...]
+    skipped: tuple[str, ...]
+    cancelled: tuple[str, ...]
+    suites: tuple[str, ...]
+    seconds: int | None
+    cancelled_seconds: int | None
+    complete: bool
+
+
+def _seconds(job):
+    try:
+        start, end = (datetime.strptime(job.get(key), "%Y-%m-%dT%H:%M:%SZ")
+                      for key in ("started_at", "completed_at"))
+    except (ValueError, TypeError):
+        return None
+    if end >= start and job["status"] == "completed":
+        return int((end - start).total_seconds())
+
+
+def measure(target, run, jobs):
+    """Replay one complete attempt page for comparison only, never as CI proof."""
+    names = (HARNESS, DEPENDENCY, PROJECT) if target.draft else (ROUTE, HARNESS, DEPENDENCY, PROJECT)
+    if (target.event != "pull_request" or run["event"] != target.event or run["head_sha"] != target.head
+            or run["path"] != (CI if target.draft else READY)
+            or len(jobs) != len(names) or len({positive(j["id"]) for j in jobs}) != len(names)):
+        raise ValueError("Expected one ordinary PR validation attempt")
+    checks = _observations(target, run, jobs)
+    complete = _success(run) and all(c.outcome == "successful" for c in checks)
+    allocated, skipped, cancelled = [], [], []
+    total = cancelled_seconds = 0
+    for name in names:
+        job = _job(jobs, name, run)
+        outcome = _outcome(job)
+        if name == ROUTE:
+            complete = complete and _success(job) and _step(job, "Check readiness ownership")
+        if outcome == "skipped":
+            skipped.append(name)
+        if outcome == "cancelled":
+            cancelled.append(name)
+        runner = job.get("runner_id")
+        seconds = None
+        if type(runner) is int and runner > 0:
+            if job.get("labels") != ["ubuntu-latest"]:
+                raise ValueError("Unexpected runner configuration")
+            seconds = _seconds(job)
+            allocated.append((name, seconds))
+        elif type(runner) is int and runner == 0 and outcome in ("skipped", "cancelled") and not job.get("steps"):
+            continue
+        total = None if total is None or seconds is None else total + seconds
+        if outcome == "cancelled":
+            cancelled_seconds = None if cancelled_seconds is None or seconds is None else cancelled_seconds + seconds
+    return Measurement(target, run["id"], run["run_attempt"], tuple(allocated), tuple(skipped),
+                       tuple(cancelled), checks[-1].scope, total, cancelled_seconds, complete)
+
+
+def delta(focused, full):
+    """Full minus focused runner-seconds for the same immutable candidate and policy."""
+    if (not focused.target.draft or full.target.draft or not full.target.ready_event
+            or replace(focused.target, draft=False, ready_event=full.target.ready_event) != full.target
+            or focused.run_id == full.run_id or focused.attempt != 1 or full.attempt != 1
+            or focused.suites != SUITES[:1] or full.suites != SUITES
+            or not all(m.complete and m.seconds is not None for m in (focused, full))):
+        raise ValueError("Incomplete or unmatched validation pair")
+    return full.seconds - focused.seconds
 
 
 def latest_ready(runs, target, reserved_id):

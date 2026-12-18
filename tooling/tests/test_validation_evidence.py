@@ -1,16 +1,118 @@
 """Attempt-specific CI evidence, using the same REST page reader as readiness."""
 
 import json
+from contextlib import chdir
 from dataclasses import replace
 from pathlib import Path
 import sys
 import unittest
 from unittest.mock import patch
 
+from tooling.ci import validation
+from tooling.tests.test_validation import ValidationFixture
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tooling/ci"))
 
 import ci_recovery_github as github
 import validation_evidence as evidence
+
+
+class RunnerComparisonTest(ValidationFixture):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(chdir(self.repo))
+        self.focused = self.attempt(self.draft)
+        self.full = self.attempt(self.ready)
+
+    def attempt(self, event):
+        selection = validation.select(event, event["event"]["pull_request"])
+        t = selection.target
+        target = evidence.Target(t.repository_id, t.number, "topic", t.head, t.base, t.tested_commit,
+                                 t.tree_sha, t.event, None if t.draft else 42, t.draft)
+        run = dict(id=event["run_id"], run_attempt=1, path=evidence.CI if t.draft else evidence.READY,
+                   head_sha=t.head, event=t.event, status="completed", conclusion="success")
+        jobs = []
+
+        def job(name, start, end, *steps):
+            jobs.append(dict(name=name, id=10 * run["id"] + len(jobs), run_id=run["id"], run_attempt=1,
+                             head_sha=t.head, status="completed", conclusion="success", labels=["ubuntu-latest"],
+                             runner_id=300 + len(jobs), created_at="2026-12-18T01:00:00Z",
+                             started_at=f"2026-12-18T01:01:{start:02d}Z", completed_at=f"2026-12-18T01:01:{end:02d}Z",
+                             steps=[dict(name=s, status="completed", conclusion="success") for s in steps]))
+
+        if not t.draft:
+            job("Determine validation owner", 0, 4, "Check readiness ownership")
+        job(evidence.HARNESS, 5, 35, evidence.UNIT, evidence.LOCKS)
+        job(evidence.DEPENDENCY, 5, 12, evidence.REVIEW)
+        job(evidence.PROJECT, 36, 44 if t.draft else 49, "Verify project checkout",
+            f"Validation target {target.binding}", "Build and test", "Latency suite completed",
+            "Duration suite completed", "Confirm current validation target")
+        if "duration" in selection.deferred_ids:
+            jobs[-1]["steps"][-2]["conclusion"] = "skipped"
+        return target, run, jobs
+
+    def test_parallel_allocations_exclude_wait_and_include_routing(self):
+        draft, ready = (evidence.measure(*a) for a in (self.focused, self.full))
+        self.assertEqual(draft.jobs, (("Harness checks", 30), ("Dependency review", 7), ("Project checks", 8)))
+        self.assertEqual(ready.jobs, (("Determine validation owner", 4), ("Harness checks", 30),
+                                      ("Dependency review", 7), ("Project checks", 13)))
+        self.assertEqual((draft.suites, ready.suites), (("latency",), ("latency", "duration")))
+        self.assertEqual((draft.seconds, ready.seconds, evidence.delta(draft, ready)), (45, 54, 9))
+        self.full[2][1]["completed_at"] = "2026-12-18T01:01:20Z"
+        self.assertEqual(evidence.delta(draft, evidence.measure(*self.full)), -6)
+
+    def test_cancellations_and_skips_are_not_completed_pairs(self):
+        project = self.full[2][-1]
+        project.update(conclusion="cancelled", steps=[])
+        self.full[1]["conclusion"] = "cancelled"
+        cancelled = evidence.measure(*self.full)
+        self.assertEqual((cancelled.seconds, cancelled.cancelled_seconds), (54, 13))
+        self.assertFalse(cancelled.suites)
+        with self.assertRaises(ValueError):
+            evidence.delta(evidence.measure(*self.focused), cancelled)
+        with patch.dict(project, runner_id=None):
+            unknown = evidence.measure(*self.full)
+            self.assertIsNone(unknown.cancelled_seconds)
+            self.assertNotIn(evidence.PROJECT, dict(unknown.jobs))
+        with patch.dict(project, runner_id=0):
+            before_start = evidence.measure(*self.full)
+            self.assertEqual((before_start.seconds, before_start.cancelled_seconds), (41, 0))
+            self.assertEqual(before_start.cancelled, (evidence.PROJECT,))
+        project.update(conclusion="skipped", runner_id=0)
+        skipped = evidence.measure(*self.full)
+        self.assertEqual(skipped.skipped, (evidence.PROJECT,))
+        self.assertEqual(skipped.seconds, 41)
+        self.assertNotIn(evidence.PROJECT, dict(skipped.jobs))
+        with self.assertRaises(ValueError):
+            evidence.delta(evidence.measure(*self.focused), skipped)
+
+    def test_missing_or_conflicting_allocations_never_produce_a_delta(self):
+        target, run, jobs = self.full
+        draft = evidence.measure(*self.focused)
+        for changes in (dict(runner_id=None), dict(runner_id=True), dict(runner_id=0),
+                        dict(started_at=None), dict(completed_at=None), dict(completed_at="invalid"),
+                        dict(completed_at="2026-12-18T01:00:00Z")):
+            with self.subTest(changes=changes), patch.dict(jobs[-1], changes):
+                measurement = evidence.measure(*self.full)
+                self.assertIsNone(measurement.seconds)
+                with self.assertRaises(ValueError):
+                    evidence.delta(draft, measurement)
+        for changes in (dict(run_attempt=2), dict(id=jobs[0]["id"]), dict(run_id=101),
+                        dict(labels=["other"]), dict(steps=[])):
+            with self.subTest(changes=changes), patch.dict(jobs[-1], changes), self.assertRaises(ValueError):
+                evidence.delta(draft, evidence.measure(*self.full))
+        with self.assertRaises(ValueError):
+            evidence.delta(draft, evidence.measure(target, run, jobs[1:]))
+
+    def test_refuse_different_policy_tree_head_or_incomplete_suite(self):
+        draft = evidence.measure(*self.focused)
+        ready = evidence.measure(*self.full)
+        for field in ("base", "tree", "head", "commit"):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                evidence.delta(draft, replace(ready, target=replace(ready.target, **{field: "f"*40})))
+        self.full[2][-1]["steps"][-2]["conclusion"] = "skipped"
+        with self.assertRaises(ValueError):
+            evidence.delta(draft, evidence.measure(*self.full))
 
 
 class EvidenceTest(unittest.TestCase):
