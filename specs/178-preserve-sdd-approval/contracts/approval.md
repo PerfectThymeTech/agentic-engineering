@@ -1,5 +1,41 @@
 # Approval comparison contract
 
+## Delivery boundary
+
+**Installation (#224).** The existing no-argument SDD gate remains mandatory.
+Run it from the trusted default branch for PRs, review events, dispatches
+and queue entries, including changes to the harness itself. Pin once per
+run. Do not select the checkout, synthetic merge, queue or a user input as
+the authority. Retain the existing PR ownership, approval drift, ledger,
+task, draft, assessment, exemption, thread, triage, readiness, status and
+notification rules. Check the dispatched revision and actual checkout
+against the live PR head before proceeding; stop on mismatch. Preserve
+PR-head history and PR-owned paths for queue evaluation of the queued tree.
+
+The existing mandatory route must work with the pre-installation trusted
+harness **and** with the installed default-branch harness. It must not
+require, probe for, import as a prerequisite, invoke or silently fall back
+from the staged verifier. A missing or broken **existing mandatory** check
+still fails. Neither an absent staged module on the pre-installation base
+nor its presence after installation changes which mandatory checks run.
+Preserve credential isolation and ledger integrity. Ordinary mandatory
+success is not a `retained` verdict from the new verifier.
+
+**Staged path (#224).** Ship the complete reader, comparison, reset,
+reporting and explicit `--approval-stdin` evaluator contracts below.
+Exercise them with the same PR and queue fixtures under CI, never as a
+substitute for any required job. Do not route live events, generated
+commands or notifications to the new enforcement path. No test can grant
+approval, write real ledger state, trigger a cloud author or alter permissions.
+Missing, malformed or ambiguous evidence always blocks staged retention;
+no fallback to legacy comparison, a candidate module or Git timestamps.
+
+**Activation (not #224).** A separate review must verify the trusted main
+revision contains the complete, compatible verifier and evaluator, validate
+their interface and evidence handling, and explicitly approve the wiring.
+No automatic cutover or opt-in switch ships here. Once activated, missing
+trusted components or evidence block the new path, never downgrade it.
+
 ## Request and answer
 
 This is the verifier's runtime contract. The [existing trusted process](../plan.md#authority-to-build-2026-12-18)
@@ -160,6 +196,12 @@ closed on unavailable history, unreadable objects or ambiguous comparisons;
 retain any independently proven resets. Only a fresh verified decision
 starts a new history. Do not resurrect an old one by replaying a ledger.
 
+If an authoritative complete inventory proves removal of a required file
+present at D, apply that artifact's normal reset: clarification for spec,
+tasks for plan or data model, analysis for tasks unless scope expanded.
+A missing baseline, failed read or incomplete inventory alone proves no
+deletion and requires review.
+
 ## Comparison
 
 Use one evaluator for the agent working tree (including new files), checked
@@ -242,13 +284,16 @@ requires review. Explicit scope changes always return to clarification.
 
 ## Result and entry points
 
+These are the staged verifier's interfaces, not the installation workflow.
+
 `python3 tooling/ci/approval.py --feature-dir <dir> --pr <number>` checks
 the agent candidate; `--apply` also applies the [reset map](../data-model.md)
 through the ledger tool. Supply verified GitHub reads from the authenticated
 session or runner, not from a tracked file. An unavailable read is not a
 pass. Exit zero for retained approval only; nonzero stops implementation.
 Pending approval remains the normal analyze gate's responsibility.
-The PR and queue call the same evaluator read-only from `sdd_gates.py`.
+The isolated PR and queue fixtures call the same evaluator read-only from
+`sdd_gates.py --approval-stdin`. Unknown modes fail, never select a weaker gate.
 
 Lead the agent output and gate summary with **retained / reopened / review
 required / not approved**, D or why unavailable, and the next action. Below,
@@ -285,3 +330,5 @@ agent mutations and absence of CI writes separately.
 | Only allowed edits then reversion, missing intermediate tree, fresh verified decision after reset | Retain only proven safe history; missing proof blocks; fresh R starts a separate window |
 | First transition C followed by pause, review log and later question, or a second transition for the same R | Keep original C and dispute classification; ambiguous or replayed transition requires review |
 | Fresh trusted build authorization with one or both runtime events absent | Building the verifier does not depend on its verdict; runtime still requires review, never a retention or merge exception |
+| Installation with the pre-installation or complete trusted main, including a candidate that supplies its own verifier | Same mandatory path and outcomes in both states; no candidate trust, staged invocation or implicit activation |
+| Mandatory drift, failed ledger, unresolved reviews, mismatched manual dispatch, missing required harness | Existing check blocks in either installation state; no rerouting or skipped validation |

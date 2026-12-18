@@ -22,10 +22,34 @@ survives two reflows but not a number change followed by a reflow. Repeat
 with a queue-only change; it must block even when the PR tree would pass.
 The remaining modules check task, ledger, notification and status integration.
 
+## Installation checks
+
+Run `python3 -m unittest tooling.tests.test_gates.GateScriptsSourceTest tooling.tests.test_gates.SddGatesTest tooling.tests.test_reapproval tooling.tests.test_validator_tasks tooling.tests.test_agent_rules -v`.
+Use temporary trusted repositories representing (a) main before installation
+without the verifier and (b) main containing the complete staged evaluator.
+Use the candidate only as input, not as the authority for either check.
+
+1. Run the live workflow's existing invocation for the same PR and queue
+   cases against both trusted revisions. Expect a passing ordinary feature
+   and a blocking plan edit, task rewrite, failed ledger and open review
+   independently. Check that a mismatched dispatch stops, and the queue
+   still uses PR history, PR-owned paths and its own candidate tree.
+2. Verify the mandatory path never invokes the new reader, evaluator or
+   automatic reset, even when installed. Simulate a missing mandatory
+   harness and expect failure, not candidate code. Check both the source
+   and generated guidance. Use a fixture that would fail if the staged
+   verifier were called, not just a search for an absent flag.
+3. Independently run the staged integration cases below. Expect review
+   on missing evidence even when the corresponding mandatory case passed.
+   Report the two results separately. No workflow dispatch or live
+   activation is needed to demonstrate either result.
+
 ## Manual inspection
 
-On a test feature with a real approval request and authorized answer, use
-an authenticated read-only GitHub session. In a disposable working tree,
+Only for a separate read-only inspection of the staged CLI, use a test
+feature with a verifiable request, authorized answer and both authenticated
+boundaries. If either boundary is unavailable, expect review, not a
+retained result; use synthetic controls for the positive case. In a disposable working tree,
 run `python3 tooling/ci/approval.py --feature-dir specs/NNN-slug --pr NUMBER`
 with the real feature path and PR number, without `--apply`. Inspect
 `git diff` before and after: the comparison must not edit files.
@@ -35,7 +59,7 @@ with the real feature path and PR number, without `--apply`. Inspect
 2. Also change `30` to `90`. Expect a nonzero result, both values, the
    location and a request to revisit the specification. Remove access to
    the evidence in the synthetic case; expect review, never a new baseline.
-3. In the PR and queue job summaries check that the decision and next step
+3. In the staged PR and queue reports check that the decision and next step
    precede details, validation is separate and unrelated failing checks or
    unresolved reviews remain blocking. No merge is needed.
 
@@ -76,9 +100,11 @@ by a valid one: require a complete reader handoff and review on an unknown
 decisive role. Inspect the status block for the exact question at R after
 an unrelated push; no short approval shortcut. Check ordinary prompts too.
 
-After implementation inspect hosted CI and SDD gates for the **same
-current head**. Record the head and run links, collection result, evaluator
-decision and separate review/validation blockers in the ledger or PR.
+After implementation inspect hosted CI and the existing SDD gates for
+the **same current head**. Record the head and run links, mandatory gate
+result, isolated collection/evaluation results and separate review or
+validation blockers in the ledger or PR. Do not expect a live verifier
+step or infer a new retention result from a green installation check.
 Do not infer a pass from a skipped, stale or absent run. Use synthetic
 queue coverage without enqueuing, changing permissions or activating services.
 
@@ -93,5 +119,6 @@ and `gh aw compile --validate --no-check-update`. Expect no test failures,
 pin or lint errors or lock drift. Dependency review and Project checks
 remain independent. After Spec Kit sync, compare committed skill SHA-256s
 to `.specify/integrations/copilot.manifest.json` and inspect generated
-commands for the same guard. Record observed results in ledger history,
+commands for preservation of the existing mandatory rules and absence of
+live staged enforcement. Record observed results in ledger history,
 feature research or the PR, never in tasks.

@@ -6,19 +6,19 @@ clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: passed
+analyze: in-progress
 analyze_passes: 4
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: in-progress
+approval: pending
+approved_by:
+implement: pending
 converge: pending
 converge_passes: 2
 converge_gap_passes: 0
 review_rounds: 20
 updated: 2026-12-18
-approval_reply: 7842271542
-approval_request: 0f530448bf8ae61abad6b49b5151baf29ec8bb43
+approval_reply:
+approval_request:
 ---
 
 # Gate ledger: 178-preserve-sdd-approval
@@ -133,3 +133,8 @@ on the human's behalf.
 - 2026-12-18 — Independent recheck on 76bbe8e: hosted CI 50332133019 passed all jobs and 1,313 tests including dispatch, ledger integrity, settlements, withdrawals and request scope. SDD gates 50332133036 requires review: default branch has no independent verifier (E4979819906). Keep runtime retention blocked. Local continuation only: T017 duplicate IDs, then T018 authenticated timing and T019 reverted changes and proven removals (E4979319242); unavailable evidence alone still requires review.
 - 2026-12-18 — paused after T016: Phase 7 done; maintainer requested local continuation only, no cloud restart
 - 2026-12-18 — review round 20: 0 applied, 0 rejected, 1 escalated (triage round limit reached)
+- 2026-12-18 — Design changed since 50d35d9c49c0d6aad5924030b03b0d757a9c5c21; reopened clarify and downstream gates.
+- 2026-12-18 — E4979819906: verified @marvinbuss decision https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7846060558 after round 20. Install under mandatory existing checks; activation only in a separate reviewed change after trusted main contains the complete verifier. Pass 4 approval 7842271542 is historical. No activation, implementation, merge or permission change authorized.
+- 2026-12-18 — Clarify passed: explicit rollout decision and prior safeguards reconciled. Fresh scan found no unanswered scope questions or deferrals; requirements checklist unchanged at 16/16.
+- 2026-12-18 — Staged plan and delivery contract updated. Restore the trusted existing no-argument mandatory path on installation, verify the complete separate evaluator in isolation, and require another reviewed change for activation on trusted main.
+- 2026-12-18 — Staged delivery task order: T020 restores the mandatory installation path first, then T017, T018 and T019 complete the staged verifier and checks. Existing IDs and all 16 completed tasks preserved. Prior pass 4 approval superseded; no activation task.

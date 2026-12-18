@@ -41,6 +41,11 @@ supersedes the pass 3 startup prerequisite, not the runtime safeguards.
 - Q: What authorizes building the verifier? → A: A fresh, explicit human approval of this revision under the existing trusted SDD process. The verifier being built cannot authorize its own implementation or claim retention without proof.
 - Q: Can later edits restore approval or move its recording? → A: No. A material edit remains blocking after reversion, and later ledger entries cannot move the first transition for the active request.
 
+[Staged delivery decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7846060558)
+supersedes same-PR activation. It does not authorize the changed work.
+
+- Q: When does the new verifier become mandatory? → A: Not in this PR. Install and test the complete verifier and evaluator under existing mandatory checks. Only a separate reviewed change may enable them after both are independently trusted on the default branch.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Retain the original decision (Priority: P1)
@@ -108,6 +113,11 @@ removed negation. Check each result against the original decision.
 9. **Given** a recorded approval, **when** later log entries repeat the
    approved state, **then** the first recording still bounds the decision.
    Later bookkeeping cannot change which objections or replies count.
+10. **Given** a trusted default branch without the new verifier, **when**
+    this installation is checked, **then** the existing mandatory process
+    still runs and blocks the same violations. The installation cannot
+    authorize itself. The staged evaluator separately requires review for
+    unverifiable evidence, regardless of the existing check's result.
 
 ---
 
@@ -207,12 +217,20 @@ approved outcome and adding an unrelated outcome under the same reference.
   positive and negative cases, evaluating the actual candidate in each context.
   Evaluate approval against the original ledger before any candidate code
   runs. Require review if the ledger changes afterward.
+  Demonstrate this parity in isolated checks during installation, without
+  replacing the live decision path.
 - **FR-009**: Retention must not waive constitutional duties, current checks,
   independent reviews or human merge. Keep observed evidence in ledger history,
   feature research or the pull request, never as notes in approved tasks.
   Building this verifier requires fresh human authorization under existing
   trusted SDD, independent of the verifier's own result. That authorization
   cannot satisfy either missing runtime boundary or permit a merge.
+- **FR-010**: Deliver the complete verifier and evaluator without enabling
+  them in this change. Preserve existing mandatory checks and their failure
+  behavior, including approval drift, independent review and readiness.
+  No candidate-supplied authority, automatic activation or fallback is
+  allowed. Enabling the new path requires separate review after trusted
+  installation on the default branch.
 
 ### Key Entities
 
@@ -240,9 +258,16 @@ approved outcome and adding an unrelated outcome under the same reference.
 - **SC-004**: For every shared case a maintainer can identify the baseline
   or missing evidence, affected text, reason and next step from the report
   without reconstructing the revision history.
+- **SC-005**: With and without the new components present on the trusted
+  default branch, installation runs the existing checks, never the new
+  mandatory path. Demonstrate an existing pass and an existing failure
+  for pull requests and merge groups, plus an independently blocked
+  staged decision when either boundary is missing.
 
 ## Assumptions
 
+- This PR installs and verifies the capability. A later activation change
+  is out of scope, as are rollout, merge and permission changes.
 - Scope is implementation approval validity only. No reuse of check results,
   document rewriting, model-based equivalence, adoption flag or migration.
 - This is independent of #174. Coordinate shared gate changes with #185

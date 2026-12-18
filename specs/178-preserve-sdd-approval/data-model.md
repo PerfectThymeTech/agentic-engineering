@@ -18,7 +18,10 @@
 
 ## State transitions
 
-These are **runtime** decisions. The [authority to build](plan.md#authority-to-build-2026-12-18)
+These are **staged verifier** decisions, not states of the installation
+workflow. [Delivery stage](contracts/approval.md#delivery-boundary) is a
+reviewed change boundary, not a flag, ledger key or inferred capability.
+The [authority to build](plan.md#authority-to-build-2026-12-18)
 is a separate human decision under trusted SDD, not a new runtime state,
 ledger bypass field, or substitute for evidence.
 

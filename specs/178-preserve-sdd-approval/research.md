@@ -112,3 +112,30 @@ The [hosted CI run](https://github.com/PerfectThymeTech/agentic-engineering/acti
 passed independently. The gate's escalation count includes decisions that
 still require follow-up even on resolved threads; this table covers the
 twelve GitHub threads marked unresolved, not a change to any disposition.
+
+## Staged delivery: E4979819906
+
+The [maintainer decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7846060558)
+addresses the [trusted installation dependency](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#discussion_r4979819906).
+[Hosted CI](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50332133019)
+passed 1,313 tests on `76bbe8e`, while [SDD gates on the same head](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50332133036)
+stopped because trusted main had no new verifier. This is an installation
+ordering problem, not evidence of a missing human answer or permission.
+
+At [332def3](https://github.com/PerfectThymeTech/agentic-engineering/tree/332def3d0abc6ca9b5dc65502214f13660e79b31),
+the existing workflow calls `sdd_gates.py` without arguments. Its
+`approval_drift` checks spec, plan and task changes using PR history. It
+does not implement the new evidence protocol. Keep this mandatory contract
+intact across installation, including when older workflow copies run the
+newly installed default-branch scripts. Simply removing `--approval-stdin`
+from the proposed workflow would not restore those checks: the candidate
+also replaced their implementation. Restore the existing entry point and
+its drift coverage in the same push that removes premature live wiring.
+
+Keep Phase 7's original-ledger, dispatch, permission, prose, status and
+consent fixes. Exercise the complete new integration with isolated fixtures
+and retain its fail-closed behavior. Requiring a file that this PR is meant
+to install blocks installation; accepting the PR's own verifier or changing
+behavior when that file appears grants trust without independent review.
+Neither is the selected solution. No activation, merge or second PR is
+part of this design revision.

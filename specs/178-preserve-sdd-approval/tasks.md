@@ -81,22 +81,34 @@ workflow lint checks on each workflow change.
 - [X] T016 [US2] In `.github/workflows/sdd-gates.yml`, `tooling/ci/sdd_gates.py`, `tooling/ci/approval.py`, `tooling/tests/test_gates.py` and `tooling/tests/test_reapproval.py`, enforce [data-model.md](data-model.md#inputs) `Ledger.revision`, `Ledger.path`, `Ledger.mode` and `Ledger.bytes` before candidate execution and verify integrity after each helper and at handoff (FR-006, FR-008, FR-009, SC-003).
   Check: `python3 -m unittest tooling.tests.test_reapproval tooling.tests.test_gates.GateScriptsSourceTest tooling.tests.test_gates.SddGatesTest` reports original-claim evaluation before any candidate code, then review for replacement, removal, inconsistent helper results or approved-to-pending mutation in either PR or queue. Unchanged ledgers preserve draft, assessment, exemption, readiness and review gates; preserve separate reader and evaluator steps with no credential reaching evaluation.
 
-## Phase 8: Review revision — US3 (P2)
+## Phase 8: Installation under existing checks
+
+T001–T016 remain the completed development history. The
+[staged delivery decision](contracts/approval.md#delivery-boundary) replaces
+earlier live-wiring instructions, not their safeguards. After fresh human
+approval, start with T020, the next free ID. It precedes the remaining
+tasks in file order because each subsequent push needs the existing checks.
+Keep T017–T019 stable. No activation task is authorized.
+
+- [ ] T020 Restore the existing mandatory no-argument gate and approval drift behavior in `tooling/ci/sdd_gates.py` and `.github/workflows/sdd-gates.yml` in one independently green push. Pin trusted main, preserve Phase 7 protections and keep the explicit evaluator and credential-isolated reader integration in non-triggering fixtures under `tooling/tests/fixtures/`. Keep live SDD instructions on the trusted existing process in `.github/copilot-instructions.md`, `tooling/speckit/extensions/agentic/commands/speckit.agentic.start.md` and `tooling/speckit/presets/agentic-sdd/commands/`; use Spec Kit sync for generated files. Reconcile `tooling/ci/status_block.py`, `tooling/ci/notify.py`, `docs/process.md`, `docs/setup.md`, `tooling/tests/test_gates.py`, `tooling/tests/test_reapproval.py`, `tooling/tests/test_pr_state.py`, `tooling/tests/test_validator_tasks.py` and `tooling/tests/test_agent_rules.py` with both interfaces (FR-008–010, SC-003, SC-005).
+  Check: run the [installation checks](quickstart.md#installation-checks), pinned actionlint, action pins and committed skill hash checks. Prove the same mandatory passes and blockers with old and installed trusted main, no new live enforcement or candidate fallback, no weaker drift rules and no activation on file presence. Expect the isolated evaluator to block unverifiable claims independently.
+
+## Phase 9: Review revision — US3 (P2)
 
 - [ ] T017 [US3] In `tooling/ci/approval.py` and `tooling/tests/test_reapproval.py`, enforce [data-model.md](data-model.md#inputs) `Task.ID` independently on D and the full candidate using the gate-recognized grammar before identical, tick and append shortcuts (FR-004, FR-005, SC-002).
   Check: `python3 -m unittest tooling.tests.test_reapproval tooling.tests.test_convergence` reports no retention for top-level, nested or cross-phase duplicates on either side, including identical and tick-only input. Unique real ticks, reopenings and exact appends retain approval.
 
-## Phase 9: Review revision — decision window, history and hosted validation
+## Phase 10: Review revision — decision window, history and installation validation
 
-- [ ] T018 Implement [data-model.md](data-model.md#inputs) `Approval.C`, `Boundary.kind`, `Boundary.event_id`, `Boundary.push_id`, `Boundary.repository_id`, `Boundary.ref`, `Boundary.before`, `Boundary.head` and `Boundary.time` under the [decision window contract](contracts/approval.md#publication-and-recording) in `.github/workflows/sdd-gates.yml`, `tooling/ci/approval.py` and `tooling/ci/sdd_gates.py` together. Update `tooling/tests/test_reapproval.py`, `tooling/tests/test_gates.py` and `docs/process.md` with both boundaries, the pre-recording distinction, separate build authority and recovery (FR-001, FR-006–009, SC-003, SC-004).
+- [ ] T018 Implement [data-model.md](data-model.md#inputs) `Approval.C`, `Boundary.kind`, `Boundary.event_id`, `Boundary.push_id`, `Boundary.repository_id`, `Boundary.ref`, `Boundary.before`, `Boundary.head` and `Boundary.time` under the [decision window contract](contracts/approval.md#publication-and-recording) in `tooling/ci/approval.py`, the staged evaluator in `tooling/ci/sdd_gates.py` and the non-triggering reader fixture from T020. Update `tooling/tests/test_reapproval.py`, `tooling/tests/test_gates.py` and `docs/process.md` with both boundaries, the pre-recording distinction, separate build authority and recovery. Do not change the live workflow route (FR-001, FR-006–010, SC-003, SC-004).
   Check: run the quickstart focused suite and review rechecks. Expect the first pending-to-approved C to remain fixed through later log commits and pauses. Backdating never changes outcomes; pre-recording disputes and later withdrawals block. Ignore only proven distinct later answers. Missing, tied, conflicting, stale or unverified boundaries require review even with fresh build authorization.
-- [ ] T019 [US2] In `tooling/ci/approval.py`, `tooling/tests/test_reapproval.py` and `docs/process.md`, check [data-model.md](data-model.md#inputs) `History.revisions` and `History.first_material` against D for the entire active window, including C and merge results. Preserve the earliest reset, offending SHA and path through reversions (FR-001, FR-005–009, SC-001–004).
-  Check: `python3 -m unittest tooling.tests.test_reapproval` reports a blocking decision for each reverted material artifact, review for an incomplete walk and retention for safe histories with verified boundaries. Verify a new decision starts a distinct window. Run the quickstart review rechecks and record same-head hosted collection, evaluation, CI and independent blockers in the ledger or PR. Unavailable runtime proof still blocks retention and merge; never substitute the separate build approval.
+- [ ] T019 [US2] In `tooling/ci/approval.py`, `tooling/tests/test_reapproval.py` and `docs/process.md`, check [data-model.md](data-model.md#inputs) `History.revisions` and `History.first_material` against D for the entire active window, including C and merge results. Preserve the earliest reset, offending SHA and path through reversions. Distinguish proven removal of a required artifact from unavailable evidence (FR-001, FR-005–010, SC-001–005).
+  Check: `python3 -m unittest tooling.tests.test_reapproval` reports the affected reset for each proven deletion or reverted material edit, review for an incomplete walk and retention for safe histories with verified boundaries. Verify a new decision starts a distinct window. Run the quickstart installation and review rechecks; record same-head mandatory checks, isolated evaluation and independent blockers separately in the ledger or PR. Missing runtime proof still blocks retention. No activation or waiver.
 
 ## Dependencies and delivery
 
-After renewed approval, run T012 through T019 in order. T018 consumes
-both snapshot changes; T019 uses the verified window to complete the
+After renewed approval, run T020 → T017 → T018 → T019. T018 consumes
+the staged snapshots; T019 uses the verified window to complete the
 shared verification matrix. See the [per-thread mapping](research.md#local-review-batch-12-open-threads-at-6792dec).
 
 T001 → T002 → T003 → US1 (T004–T005) → US2 (T006) → US3 (T007) →
@@ -105,4 +117,5 @@ not a release gate. Keep the new comparison internal until all exception
 and blocking cases are ready. No parallel pushes: each story extends the
 same evaluator and fixtures. Independent case preparation can pair reflow
 with quotes in US1, number with negation in US2 and ticks with ordering
-in US3. Release only after integration, convergence and independent review.
+in US3. Installation requires convergence, independent review and human
+merge. Activation requires a separate reviewed change after installation.
