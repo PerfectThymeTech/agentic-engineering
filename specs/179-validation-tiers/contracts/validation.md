@@ -80,6 +80,41 @@
    requires every entry's build to pass; do not infer an entire member list
    or substitute a different entry's success.
 
+## Queue identity (Q17, E4980382403)
+
+Use the same resolver for execution, confirmation and status. Keep the
+following checks in **both** rollout stages:
+
+1. For execution use the `merge_group: checks_requested` event's literal
+   `head_ref`. Match the entire `refs/heads/gh-readonly-queue/<base>/pr-<N>-<40 hex>`
+   with the exact expected base branch and a positive PR number. Preserve
+   the opaque suffix as part of the ref; never compare it with a SHA to
+   decide which PR head, base or group was tested.
+2. For status discover live refs using the exact repository, base and
+   `pr-<N>-` prefix, checking complete pages and the same full grammar.
+   Resolve the unique live ref and its current tip, then select CI
+   `merge_group` work on that exact branch and tip. Do not synthesize a
+   branch from the PR head, pick the newest prefix match or require a
+   populated run `pull_requests` list. Reject contradictory links.
+3. Read the named open, non-draft PR directly. Verify repository, number,
+   source repository, actual PR head, base ref and base SHA. Require a
+   current queue entry belonging to that PR on that base. Bind its stable
+   entry ID and lifecycle, not its position. Check the run belongs to
+   that entry, not a prior enqueue; reject older or ambiguous associations.
+   Under active policy the named ready proof covers **this PR head**.
+4. Independently verify the exact live ref points to the event/run group
+   SHA. Verify group base ref and SHA, base ancestry, actual checkout
+   commit and tree against immutable Git objects. The group, not the
+   member's head, is the tested revision. Bind both identities in the
+   prepared target and suite proof. Re-read the entry, PR, ref, group and
+   latest attempt before confirming or publishing.
+
+If no entry exists, do not attribute historical runs to the PR. Missing,
+incomplete, conflicting or multiple live matches cannot pass execution or
+earn current status coverage. Mark previously known mismatches stale and
+unverifiable associations unavailable. Do not fall back to an older green
+attempt, infer the group from its tree alone or change queue protections.
+
 ## Installation and upgrades (E4974826919, E4976373619)
 
 1. **Install full-only.** Keep the four required names,
@@ -129,10 +164,10 @@ weaker guards, no-op replacements and unrecognized control changes even
 if both files match. A compatible edit never satisfies the separate
 exact source comparison for active ready proof.
 
-## Assertion ownership (Q12 and Q14)
+## Assertion ownership
 
 Keep both original suites complete and mandatory in `Harness checks` in
-every tier and rollout stage. Exactly four assertion sites, including each
+every tier and rollout stage. Exactly five assertion sites, including each
 invocation across variants, require Harness but **not** independent Project
 proof:
 
@@ -140,6 +175,7 @@ proof:
 | --- | --- | --- |
 | [Latency: `LiveHandoffTest.collect`](https://github.com/PerfectThymeTech/agentic-engineering/blob/b738d2eb37d41f7b148d4422b471f0f94a087eb6/tooling/tests/test_actions_latency.py#L939-L945) | `self.assertNotIn("PRIVATE", repr(vars(reader)))` | The adjacent `repr(evidence)` privacy check, disclosed results, requests and every other expectation |
 | [Duration: `CoverageTest.invoke`](https://github.com/PerfectThymeTech/agentic-engineering/blob/b738d2eb37d41f7b148d4422b471f0f94a087eb6/tooling/tests/test_sdlc_duration.py#L1300-L1324) | `local.assert_not_called()` for the `builtins.open` mock | Exit behavior, stdout/stderr privacy, externally visible request arguments, ordering, prohibited requests and every other expectation |
+| [Latency: supplement input](https://github.com/PerfectThymeTech/agentic-engineering/blob/83fdf1fb33cd74006c4ed838010925793520a198/tooling/tests/test_actions_latency.py#L336-L349) | `self.assertNotIn("origin", live["events"][0])` in `EvidenceTest.test_supplement_preserves_live_facts_and_can_link_to_live_triggers` | Observed time, returned live and supplied origins, linked actions, coverage, gap count and invalid supplement rejection |
 | [Latency: rate-limited permission](https://github.com/PerfectThymeTech/agentic-engineering/blob/69e3950b965fb67004fe8015a05b722d249bc7d6/tooling/tests/test_actions_latency.py#L1002) | `self.assertIn(("permission", ("unknown",), "rate limited"), reader.gaps)` | Both cached and uncached `_writer` results, emitted permission gaps and actual fixture requests or non-calls |
 | [Latency: rate-limited run](https://github.com/PerfectThymeTech/agentic-engineering/blob/69e3950b965fb67004fe8015a05b722d249bc7d6/tooling/tests/test_actions_latency.py#L1003) | `self.assertIn(("actions", (34,), "rate limited"), reader.gaps)` | The `_run(34)` result, emitted actions gaps and absence of requests to the driver's `_get_page` fixture |
 
@@ -149,10 +185,13 @@ evidence. An append event cannot prove retention. Do not add a publication
 call to that case as a substitute. Independently verify all gaps returned
 or emitted by the applicable scenarios, including those with identical text.
 
+The supplement exception applies to the caller's original event only.
+A copied input or a returned event cannot establish that original's
+non-mutation. The adjacent return-value assertions remain Project work.
 Match reviewed assertion identities, not line numbers, text patterns,
 helper names alone or classes of mocks. No entire case or variant is
 exempt. Verify that the original assertions remain present and exercised
-in Harness. Reject a missing or moved obligation, a fifth exclusion, a
+in Harness. Reject a missing or moved obligation, a sixth exclusion, a
 scope supplied by the candidate or a Project record claiming any
 internal assertion. A missing, skipped or failed Harness cannot pass
 confirmation even if all independent Project verdicts succeed.
@@ -164,8 +203,27 @@ arguments, options, order, multiplicity and prohibited calls. Check each
 request before responding; verify non-calls at the end of the case.
 Absence of a request proves only absence at that boundary. Never infer
 private state or internal mock interactions from output, disk activity,
-broker traffic or self-reports. Do not generalize the four sites to other
+broker traffic or self-reports. Do not generalize the five sites to other
 state or mock expectations; stop on any additional independent observation gap.
+
+### Complete observation inventory
+
+For the [audited suites](../research.md#whole-suite-observability-audit),
+trace each variant from its trusted setup to the assertion's actual
+observation point. Record the producer, operation, object or stream,
+sequence and expected value. A helper call is not a second verdict.
+
+| Source | Required independent observation |
+| --- | --- |
+| Typed return, error or report | Compare the actual fields, identity, units, ordering, sanitized representation and exception details against driver-held expectations. Check declarations such as the full query set separately from transmitted values. |
+| Reused input or previously returned object | Distinguish the original, each nested alias, its earlier value and any later change. A frozen copy is a comparison baseline, not proof of the later state. |
+| In-place output | Verify the actual enriched evidence, including replacements, deletions, final gaps and the disclosure checks. Never substitute a `None` return or an append count. |
+| Captured output | The driver owns captures and scratch fixtures. Preserve stdout/stderr separation or combined order as specified, actual exit behavior and caught exceptions. Do not let a later call overwrite an earlier capture. |
+| Indirect fixture or callback | Own the actual request handler, side effects, cursors, per-call records and response order. Verify option values, mutations of the fixture during requests, retries, cache reuse, partial results and absent calls. Freeze expected data before handing over inputs; never derive expected answers from candidate-mutated references. |
+
+Reject any missing observation at its required point. Do not replace
+in-process evidence with a secondary subject-generated trace or silently
+promote additional checks to Harness-only.
 
 ## Independent suite execution (Q10, E4976519737)
 
@@ -174,7 +232,7 @@ state or mock expectations; stop on any additional independent observation gap.
    parameterized variant and required assertion in `test_actions_latency`
    and `test_sdlc_duration` to a stable identity, fixture and expectation.
    Check the mapping in both directions against the reviewed suites; catch
-   drift even at equal counts. Bind Q12 and Q14 scope for every assertion before
+   drift even at equal counts. Bind Q12, Q14 and Q16 scope for every assertion before
    deriving the required Project set. Never substitute CLI smoke tests.
 2. **Separate the subject.** Run each driver outside a fresh OS isolation
    boundary for its subject. Inside it expose only the verified candidate
@@ -242,7 +300,7 @@ state or mock expectations; stop on any additional independent observation gap.
   suite proof for each selected suite in that very job. Reject a green
   job without these records, duplicate records or a replay from any other
   job, run, attempt, suite, target or inventory. Check same-attempt
-  native routing where applicable, full Harness including all four sites,
+  native routing where applicable, full Harness including all five sites,
   applicable Dependency work,
   and successful execution. Recompute the target and selection independently;
   reread lifecycle, attempt and live refs before success. Fail on missing,
@@ -266,7 +324,7 @@ event. Cross-check immutable Git objects, workflow source and the attempt's
 actual steps; never trust a title alone. For E4974827019, verify each
 suite's own driver proof and execution step after verified checkout
 and binding, **without** requiring aggregate or sibling success. Never
-infer a suite pass from a green step or job alone. Identify the Q12 and Q14
+infer a suite pass from a green step or job alone. Identify the Q12, Q14 and Q16
 obligations as Harness-only, never as Project work performed, deferred
 or skipped. Preserve the Harness result separately. Distinguish failed,
 cancelled, skipped, missing and deferred work; missing or conflicting
@@ -274,8 +332,9 @@ markers prove nothing. Never borrow across attempts. Preserve failure
 even when confirmation or coverage is incomplete. For example, show
 `Project checks failed · latency passed · duration failed · full rerun required`
 in the summary and link each result to the execution job in details.
-Bind queue evidence to the named entry, group
-ref, base and exact queued SHA, not merely a matching PR number. Re-read current
+Bind queue evidence to the named entry, actual PR head, live group
+ref, base, queued SHA and tested tree, not merely a matching PR number.
+Show PR head and group revision separately. Re-read current
 identity before publishing. Never use the status renderer to authorize CI.
 
 At each existing managed status refresh, keep the stage and human action,

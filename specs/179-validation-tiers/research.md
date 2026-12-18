@@ -75,8 +75,10 @@ of repairs.
 | E4975131729 | Keep the receipt's ready event and the latest lifecycle identity separately. Reopening changes only the latter. | Timestamp ordering can accept stale work on ties; rejecting every tie discards valid fresh work. Reusing a receipt for the reopen conflates two obligations. |
 | E4976519737 | Q10: separate judging from the subject, then independently verify that execution. The [recorded probe](https://github.com/PerfectThymeTech/agentic-engineering/blob/c987730c1f8b4e195772fd989cca59bb4cd12ff1/specs/179-validation-tiers/questions.md) obtained a successful result with no test execution. | Moving the same claim to another descriptor, log, artifact or fresh job does not give it independent provenance. A smaller smoke suite would lose coverage. |
 | E4976373619 | Compare each workflow with the same mandatory behavior. Test compatible one-producer changes and incompatible changes separately. | Byte equality across producers prevents staged changes. Semantic equivalence alone cannot authenticate the producer of a particular result. |
+| E4980382309 | [Q16 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7847588819): retain the original live event non-mutation check in Harness only. Verify the returned supplement independently. | A driver-held copy stays unchanged even when the original changes; a subject-authored snapshot proves nothing about that original. |
+| E4980382403 | [Q17 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7847588819): use the full observed queue ref and fetch the PR head separately. | Constructing the branch from the PR head misses real runs. Inferring the base from one example substitutes another unverified rule. |
 
-### What Q10, Q12 and Q14 require from the two suites
+### What Q10, Q12, Q14 and Q16 require from the two suites
 
 At `c987730`, [latency](../../tooling/tests/test_actions_latency.py) and
 [duration](../../tooling/tests/test_sdlc_duration.py) import the tested code
@@ -102,15 +104,97 @@ reads the reader's current list before any publication. In the
 [differential replay](https://github.com/PerfectThymeTech/agentic-engineering/blob/3d44d99bbd7d635c846800c3153e0fdf65530bb4/specs/179-validation-tiers/questions.md),
 removing either entry changed its verdict without changing observed
 appends, requests or returns. Checking later publication tests a different
-obligation. Retain all four original assertions in Harness; exclude only
-their exact identities from independent Project evidence. Excluding whole
+obligation. [Q16](https://github.com/PerfectThymeTech/agentic-engineering/blob/83fdf1fb33cd74006c4ed838010925793520a198/specs/179-validation-tiers/questions.md)
+adds the non-mutation check on the first caller-owned live event, not the
+origin in the returned event. Retain all five assertions in Harness;
+exclude only their exact identities from Project proof. Excluding whole
 helpers or all mock-related assertions would discard observable behavior.
 
 Base `332def3` has the tests, not independent drivers. A
 trusted installation source is therefore a prerequisite, not something
 this revision claims exists. Stage the reviewed controls independently
 before using them. If isolation or any remaining Project assertion cannot
-be preserved, stop rather than widen the four-site exception.
+be preserved, stop rather than widen the five-site exception.
+
+## Whole-suite observability audit
+
+**Baseline:** [latency](https://github.com/PerfectThymeTech/agentic-engineering/blob/83fdf1fb33cd74006c4ed838010925793520a198/tooling/tests/test_actions_latency.py)
+and [duration](https://github.com/PerfectThymeTech/agentic-engineering/blob/83fdf1fb33cd74006c4ed838010925793520a198/tooling/tests/test_sdlc_duration.py)
+at `83fdf1f`. Enumerated all `assert*` calls in both syntax trees, including
+context managers, mocks, inherited helpers and nested callbacks. Traced
+their operands back through aliases, arguments, return values, captures,
+fixture responses and later uses. Replayed both modules locally with
+in-memory counters at the call expressions. All 221 methods passed, no
+skips; all 448 + 414 sites were reached, with 167 + 131 subtest exits.
+Five latency sites invoke `assert_invalid`, a helper whose own assertions
+are already counted. That leaves 857 direct sites, five Harness-only and
+852 requiring Project coverage. These are source sites, **not** a fixed
+number of runtime verdicts. The replay is inventory evidence, not a
+trusted isolated execution or a substitute for variant-level verification.
+
+| Suite / defining classes | Methods | Sites including helpers | Observation path |
+| --- | ---: | ---: | --- |
+| Latency: ArgumentsTest, GitHubPagesTest | 15 | 51 | Typed argument values, errors, stream captures, page responses and actual transport requests |
+| EvidenceTest, CollectionTest | 21 | 89 | Files and live inputs, returned records, cutoffs, counters, joins, paging and cache reuse; Q16 applies once |
+| ComparisonTest, TimingTest, ReportTest | 28 | 113 | Paired outputs, CLI exit and streams, timestamps, sample rows, rates and request order |
+| LiveHandoffTest | 24 | 92 | Output parameters, linked evidence, reused readers, permissions and fixture callbacks; three Q12/Q14 sites |
+| HandoffReportTest, WorkloadTest | 23 | 103 | Supplied files, in-place evidence enrichment, derived metrics and repeated calls |
+| Duration: IntervalTest, IdentityTest | 11 | 45 | Typed endpoints, returned change identities, errors and recheck interactions |
+| ReportFixture, PublicationTest, HumanWaitTest | 25 | 107 | Six shared assertion sites in the fixture, query and request validation, rendered rows and ordering |
+| ReviewTest, ReadinessTest, AttemptTest, SessionTest | 60 | 191 | Timelines, stateful responses, session pagination, repeated reads and report sections |
+| CoverageTest, TransportTest | 14 | 71 | Captured streams, fixture calls and non-calls, GraphQL arguments, cursors and failures; one Q12 site |
+
+`GitHubTestCase`, `ChangeFixture` and `ConcurrentFixture` add setup,
+responses and indirection but no separate assertion sites. The five
+Harness-only sites ran 1, 56, 1, 1 times at latency lines 346, 944, 1002,
+1003 and 9 times at duration line 1307. Preserve every invocation. The
+adjacent evidence privacy assertion at latency line 943 also ran 56 times.
+
+### Where the observation point matters
+
+- **Caller-owned values.** Distinguish the object sent into a call from
+  the result returned earlier. The nested job at latency 262–268 crosses
+  `measure_jobs` inside an `Observation`; runs at 285–289, 303–307 and
+  310–313 cross `count_runs` before their conclusions are checked.
+  Changing a run after counting leaves the earlier value and counts
+  identical but reverses the later assertion. Job samples can also alias
+  the input. Check full sample data, not only totals. Duration 24–28
+  and 213–217 read captured event/change values after `interval` or
+  `recheck`; frozen value types are not evidence about an isolated heap.
+- **In-place outputs.** `HandoffReader.add_to` returns `None`. Its seven
+  calls (latency 942, 1015, 1080, 1096, 1179, 1466, 1602) feed assertions
+  directly and through `collect`, `measure_handoffs` and workload helpers.
+  In a replay, clearing events after enrichment changed the event check
+  without changing the starting record, return, requests or streams.
+  A pre-call copy cannot establish the output, nor can a list of appends
+  establish final contents. Preserve events, actions, gaps, representations,
+  redaction, repeated calls, ordering and cache behavior.
+- **Captured objects and indirect fixtures.** Keep expected records
+  immutable outside the subject; do not compare two aliases it can change.
+  Capture stdout/stderr, combined ordering, exit and exception details at
+  the boundary. Preserve each invocation of helpers, not just test names.
+  Driver fixtures own `read_pages`, `_get_page`, transport and pagination
+  callbacks, request option checks, denied responses and call history.
+  Duration's `ReportFixture.query` assertions at 260/263 were reached by
+  88 methods. The `reads` closure at 1391–1400 must count real fixture
+  requests; the head change at 1355–1363 must occur during the request.
+  Check query definitions as well as sent variables. A stubbed response
+  without the corresponding operation, or a final subject-supplied trace,
+  cannot establish any of these checks.
+
+## Queue evidence
+
+[Run 50322554343](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50322554343)
+was a `merge_group` run with no `pull_requests` links. Its ref ended in
+`pr-221-beb46bd6b4ec8da3bca8a0ad9b4337e6518973bf`;
+[PR #221](https://github.com/PerfectThymeTech/agentic-engineering/pull/221)
+had head `c25ab9c584d3b28ca09fc535ea5a14f16db7527b`, and the tested group
+was `332def3d0abc6ca9b5dc65502214f13660e79b31`. The suffix matched that
+commit's parent, not the PR head. Treat it as opaque. Read-only schema
+inspection confirmed `PullRequest.headRefOid`, `baseRefOid`, `mergeQueueEntry`
+and the entry's `id`, `pullRequest` and `enqueuedAt`. No live queue was
+created. Validate the current association rather than depending on a
+historical run's optional PR links or inferring identity from ancestry.
 
 ## Paired replay (2026-12-18)
 

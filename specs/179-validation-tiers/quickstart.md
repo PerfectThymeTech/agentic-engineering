@@ -43,7 +43,7 @@ python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest
 5. Substitute an older successful attempt, empty suite, skipped step,
    new base, different merge tree and different queue SHA. None may pass
    for the current target. Replay entries A and B with builds for A and
-   A+B. Each checks its named PR's ready result and tests its own group
+   A+B. With enforcement active each checks its named PR's ready result and tests its own group
    SHA, showing the dependency-review exemption, not a new scan. Fail A:
    a passing A+B cannot satisfy `ALLGREEN` alone.
 6. Render the PR block with all environments and outcomes, a local pass
@@ -74,7 +74,7 @@ python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest
     No extra request or replacement of the original receipt is allowed.
 11. Compare the scope-bound inventories with all original cases, variants
     and assertions. Require full Harness and independent Project coverage
-    except at the [four Q12 and Q14 sites](contracts/validation.md#assertion-ownership-q12-and-q14). Omit,
+    except at the [five Q12, Q14 and Q16 sites](contracts/validation.md#assertion-ownership). Omit,
     duplicate or swap one assertion at equal total count. Exercise empty,
     skipped, interrupted and contradictory results, unobservable effects
     and claimed completion with zero exit and no work. None may pass.
@@ -98,8 +98,28 @@ python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest
     confirmation. In separate fixtures change a returned or emitted gap,
     a cached or uncached return, a request option, the request order or
     an expected non-call. Each must fail independent Project proof even
-    with green Harness. Reject a fifth exclusion or swapping an emitted
+    with green Harness. Reject a sixth exclusion or swapping an emitted
     gap for a retained membership. The complete rate-limit case must run.
+15. Add `origin` to the original live event after computing the supplement.
+    Hold returned data and fixture interactions constant. Harness must
+    fail, even though the driver's copy did not change. Separately change
+    returned origins, time, actions, coverage, gaps or invalid-input handling:
+    Project must fail each. Reject exemption of the whole test or helper.
+16. Replay the [queue example](research.md#queue-evidence) with distinct
+    suffix, PR head and group SHA, no run PR links and a verified live
+    entry. Exercise status and execution together in both policy states.
+    Require full work on the exact group and, when active, proof for the
+    independently resolved PR head. Change one identity at a time, including
+    re-enqueue, PR force-update, ref movement or deletion, wrong base, same
+    tree on another commit, conflicting links, duplicate prefix matches,
+    incomplete pages and a superseding attempt. None earns current coverage.
+17. Reconcile the [whole-suite audit](research.md#whole-suite-observability-audit)
+    by case, variant and assertion identity. Exercise a nested input reused
+    after counting, evidence populated in place with a `None` return, a
+    changed captured stream, a suppressed callback, mutated fixture data,
+    an option mismatch and a repeated cursor. Hold adjacent outputs and
+    totals constant. Each affected obligation must be detected or identified
+    as unprovable; never award coverage by count or infer hidden state.
 
 ## Paired measurements
 

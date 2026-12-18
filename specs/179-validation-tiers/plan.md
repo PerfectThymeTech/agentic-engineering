@@ -51,14 +51,16 @@ evidence sources; [research](research.md) records rejected alternatives.
    `tooling/ci/validation.py` separates a pure selector from a fixed test
    runner. `tooling/ci/validation_drivers.py` supplies separate latency
    and duration drivers. Keep a complete reviewed inventory with an
-   explicit [Q12 and Q14 proof scope](contracts/validation.md#assertion-ownership-q12-and-q14)
+   explicit [Q12, Q14 and Q16 proof scope](contracts/validation.md#assertion-ownership)
    for every variant. Each driver owns its fixtures, all Project assertions
    and the suite verdict. `validation.py` launches
    the candidate only as an isolated, unprivileged subject. The trusted
    process never imports candidate modules or accepts a reported pass.
    Retain both complete original `unittest` modules in mandatory Harness.
-   Only the private reader-state privacy check, mocked `open` non-call
-   and two pre-publication rate-limit memberships rely solely on Harness.
+   Only the private reader-state privacy check, mocked `open` non-call,
+   original live event non-mutation and two pre-publication rate-limit
+   memberships rely solely on Harness. Use the [full inventory audit](research.md#whole-suite-observability-audit)
+   to trace each assertion through helpers, captures and fixtures.
    Project checks the same cases' disclosures, returns, emitted gaps and
    every other applicable expectation. Host request fixtures in the driver
    so it judges actual calls, options, ordering and non-calls directly,
@@ -88,6 +90,12 @@ evidence sources; [research](research.md) records rejected alternatives.
      queue entry's ready result against the trusted base workflow.
      Rely on `ALLGREEN` for the other builds; the ref does not identify
      every earlier entry in a combined commit (Q7).
+   - Share [Q17 queue resolution](contracts/validation.md#queue-identity-q17-e4980382403)
+     between `validation.py` and `validation_evidence.py`. Parse only the
+     PR number from the observed branch, treating its suffix as opaque.
+     Cross-check the PR head and current queue entry independently of the
+     live ref, base, group commit and tested tree. Never substitute the PR
+     checkout or derive the status branch from the PR head.
    - Bind the latest lifecycle event separately from the reserved ready
      event in `validation.py`, `validation_evidence.py` and
      `readiness_github.py`. Reject time-only matches in all readers.
