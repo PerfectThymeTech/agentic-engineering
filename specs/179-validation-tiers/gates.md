@@ -75,3 +75,6 @@ on the human's behalf.
 - 2026-12-18 — T004: selection tests failed before the selector existed and exposed a malformed live PR number matching an integer. After strict ID checks, 27 validation and approval tests passed, including isolated drafts, stale targets, hidden changes and incomplete reads. Pins (18 files) and pinned actionlint passed; workflow remains full-only.
 - 2026-12-18 — T005: paired local runs on the same candidate, tree and input digest passed 111 latency tests on draft (duration deferred) and 111 latency plus 110 duration on ready. Injected latency failures failed both tiers; duration failures failed ready and full fallback. Reproduced false success on wrong parents and added checkout revalidation. All 157 validation, reapproval and readiness tests passed, plus action pins (18 files) and pinned actionlint. Hosted CI remains full-only.
 - 2026-12-18 — paused after T005: Phase 3: US1 — targeted draft feedback done
+- 2026-12-18 — resumed: T006
+- 2026-12-18 — implement session: T006–T010 (Phase 4: US2 — fresh final validation)
+- 2026-12-18 — T006: new tests failed without validation_evidence. All 23 evidence and dispatch tests now pass. Offline fixtures reject stale attempts, partial pages, changes to the tree, transition or workflow and missing completion steps independently of the run title.
