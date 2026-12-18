@@ -755,7 +755,7 @@ class DivertedNoticeTest(unittest.TestCase):
         self.assertEqual(self.run_ready(draft_at_post=False), [])
 
     def test_merge_ready_runs_the_ledgers_merge_check(self):
-        from tooling.tests.test_gates import standard_design
+        from tooling.tests.test_gates import commit_design, standard_design
 
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp) / "specs" / "003-x"
@@ -771,6 +771,7 @@ class DivertedNoticeTest(unittest.TestCase):
                                check=True, capture_output=True)
                 standard_design(d)
                 (d / "tasks.md").write_text("- [ ] T001 Build it\n", encoding="utf-8")
+                commit_design(d)
                 self.assertFalse(notify.merge_ready(str(d)), "an unchecked task")
                 (d / "tasks.md").write_text("- [x] T001 Build it\n", encoding="utf-8")
                 self.assertTrue(notify.merge_ready(str(d)))

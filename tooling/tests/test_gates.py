@@ -62,6 +62,13 @@ def standard_design(directory):
         (directory / f"{name}.md").write_text("Count unique items in the report.\n")
 
 
+def commit_design(directory):
+    commit = ("-c", "user.name=Fixture", "-c", "user.email=t@example.com",
+              "commit", "--no-gpg-sign", "-qm", "Approve design")
+    for args in (("init", "-q"), ("add", "specs"), commit):
+        subprocess.run(["git", *args], cwd=directory.parent.parent, check=True, capture_output=True)
+
+
 def run(*argv):
     out = StringIO()
     with redirect_stdout(out):
@@ -114,11 +121,13 @@ class GatesLedgerTest(unittest.TestCase):
         standard_design(self.dir)
         (self.dir / "tasks.md").write_text("- [x] T001 done\n- [ ] T002 open\n", encoding="utf-8")
         run("set", "--feature-dir", str(self.dir), *PASSED)
+        self.assertIn("approval history", run("check", "--feature-dir", str(self.dir))[1])
+        commit_design(self.dir)
         code, output = run("check", "--feature-dir", str(self.dir), "--require", "merge")
         self.assertEqual(code, 1)
         self.assertIn("T002", output)
 
-        (self.dir / "tasks.md").write_text("- [x] T001 done\n- [x] T002 done\n", encoding="utf-8")
+        (self.dir / "tasks.md").write_text("- [x] T001 done\n- [x] T002 open\n", encoding="utf-8")
         (self.dir / "questions.md").write_text("---\nstatus: open\n---\n## Q1: x\n", encoding="utf-8")
         self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 1)
 
@@ -433,8 +442,8 @@ class SddGatesTest(unittest.TestCase):
     def test_unreadable_gate_metadata_cannot_confirm_issue_ownership(self):
         read = sdd_gates.run_gates
 
-        def without_metadata(command, *args):
-            return (1, "unavailable") if command == "get" else read(command, *args)
+        def without_metadata(command, *args, **kwargs):
+            return (1, "unavailable") if command == "get" else read(command, *args, **kwargs)
 
         with patch.object(sdd_gates, "run_gates", side_effect=without_metadata):
             result = sdd_gates.evaluate(["specs/007-login/spec.md"], draft=True, exempt=False)

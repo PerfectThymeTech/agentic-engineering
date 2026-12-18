@@ -1,5 +1,6 @@
 import importlib.util
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import chdir
@@ -86,9 +87,11 @@ class ApprovalDriftTest(unittest.TestCase):
         problems = sdd_gates.approval_drift(FEATURE)
         self.assertEqual(len(problems), 1)
         self.assertIn("`plan.md`, `tasks.md` changed after the implementation was approved", problems[0])
-        self.assertIn("analyze=in-progress approval=pending implement=pending converge=pending", problems[0])
+        self.assertIn("tasks=pending analyze=pending approval=pending approved_by= implement=pending converge=pending",
+                      problems[0])
         Path(FEATURE, "spec.md").unlink()
         self.assertIn("`spec.md`", sdd_gates.approval_drift(FEATURE)[0], "a deleted artifact counts")
+        self.assertIn("clarify=pending plan=pending tasks=pending", sdd_gates.approval_drift(FEATURE)[0])
 
     def test_moved_task_details_and_blank_lines_in_examples_count(self):
         swapped = TASKS.replace("Require MFA.", "@").replace("No authentication required.", "Require MFA.")
@@ -156,10 +159,41 @@ class ApprovalDriftTest(unittest.TestCase):
         self.assertEqual(sdd_gates.approval_drift(FEATURE), [], "a squash commit has no approval history")
         self.assertIn("`plan.md` changed", "\n".join(sdd_gates.approval_drift(FEATURE, head)))
 
-    def test_without_history_or_approval_nothing_is_reported(self):
+    def test_approved_ledger_without_history_blocks_advancement(self):
         self.git("checkout", "-q", "--orphan", "fresh")
-        self.assertEqual(sdd_gates.approval_drift(FEATURE), [], "no commit recorded the approval")
+        self.assertIn("approval history", sdd_gates.approval_drift(FEATURE)[0])
         self.assertEqual(sdd_gates.approval_drift("specs/999-missing"), [])
+
+    def test_evaluation_checks_the_pr_evidence_even_in_a_squashed_queue(self):
+        from tooling.tests.test_gates import PASSED, standard_design
+
+        # A new feature, independent of the unscoped login approval.
+        directory = Path("specs/008-count")
+        directory.mkdir()
+        target = Path(".specify/extensions/agentic/scripts/python")
+        target.mkdir(parents=True)
+        (target / "gates.py").write_bytes(GATES.read_bytes())
+        standard_design(directory)
+        tasks = directory / "tasks.md"
+        tasks.write_text("- [ ] T001 Count\n")
+        for command, *args in (("init",), ("set", *PASSED)):
+            subprocess.run([sys.executable, str(GATES), command, "--feature-dir", str(directory), *args], check=True,
+                           capture_output=True)
+        self.commit("Approve scoped count")
+        tasks.write_text("- [x] T001 Count\n- [x] T002 Check count\n")
+        self.commit("Implement and add an in-scope check")
+        head = self.squash_for_queue()
+        paths = [tasks.as_posix()]
+        for history in (head, "f" * 40):
+            result = sdd_gates.evaluate(paths, draft=False, exempt=False, approval_history=history)
+            self.assertEqual(result["ok"], history == head, result["messages"])
+        # The squash alone would accept the changed rationale as the approved design.
+        plan = directory / "plan.md"
+        plan.write_text(plan.read_text().replace("Python", "Go"))
+        self.commit("Change approved rationale")
+        result = sdd_gates.evaluate(paths, draft=True, exempt=False, approval_history=head)
+        self.assertFalse(result["ok"])
+        self.assertIn("Stale approval history", "\n".join(result["messages"]))
 
     def test_evaluate_fails_a_ready_and_a_draft_pull_request(self):
         target = Path(".specify/extensions/agentic/scripts/python")

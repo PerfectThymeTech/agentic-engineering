@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from tooling.ci import status_block
 from tooling.tests.test_gates import PASSED, gates, run
@@ -580,6 +581,75 @@ class StageTest(ScopeHistory):
         (self.root / "count.py").write_text("def count(batch): return len(batch)\n")
         self.check(missing="passing regression")
 
+    def test_approved_scope_change_blocks_resume_and_completion_until_reset(self):
+        self.plan(self.classify(self.scope("internalOnly")))
+        tasks = self.feature / "tasks.md"
+        tasks.write_text("- [ ] T001 Reproduce FR-001 in test.py::once before T002.\n- [ ] T002 Count.\n")
+        self.gates("set", *PASSED[:-3])
+        self.commit("Approve internal repair")
+        self.check("--through", "tasks")
+        tasks.write_text(tasks.read_text().replace("Count.", "Replace storage."))
+        self.check(missing="analyze=pending")
+        tasks.write_text(tasks.read_text().replace("Replace storage.", "Count."))
+        self.plan(self.classify(self.scope("data", "irreversible")))
+        for stage in ("tasks", "completion"):
+            self.check("--through", stage, missing="clarify=pending")
+            decision = self.evidence()
+            self.assertEqual(decision["track"], "high-risk")
+            for item in ("data model", "rollout", "recovery"):
+                self.assertIn(item, decision["missing"])
+        self.gates("set", "approval=pending")
+        self.check(missing="clarify=pending")
+        tasks.write_text(tasks.read_text().replace("[ ]", "[X]"))
+        self.gates("set", "clarify=pending", "plan=pending", "tasks=pending", "analyze=pending", "approved_by=")
+        self.check()
+        self.check("--through", "plan", missing="recovery")
+
+    def test_approval_evidence_is_checked_against_the_original_decision(self):
+        self.plan(self.classify(self.scope("internalOnly")))
+        (self.feature / "tasks.md").write_text("- [ ] T001 Reproduce FR-001 before T002.\n- [ ] T002 Fix.\n")
+        self.gates("set", *PASSED[:-3])
+        plan = self.feature / "plan.md"
+        valid = plan.read_text()
+        for key, value in (("track", "standard"), ("reason", "No impact"), ("required", [])):
+            with self.subTest(key=key):
+                prefix, raw = valid.split("Evidence: ")
+                plan.write_text(prefix + "Evidence: " + json.dumps(json.loads(raw) | {key: value}))
+                self.commit("Record inconsistent approval")
+                plan.write_text(valid)
+                self.check(missing="approval history")
+                self.git("reset", "--soft", "HEAD^")
+
+    def test_floor_survives_reset_reapproval_and_queue_squash(self):
+        self.plan(self.classify(self.scope("interface", "privacy", repair=False)))
+        (self.feature / "tasks.md").write_text("- [ ] T001 Publish results.\n")
+        self.gates("set", *PASSED[:-3])
+        self.commit("Approve private interface")
+        self.gates("set", "clarify=pending", "plan=pending", "tasks=pending", "analyze=pending",
+                   "approval=pending", "approved_by=")
+        self.classify(self.scope("interaction", repair=False))
+        self.commit("Reopen for keyboard navigation")
+        floor = self.evidence()
+        self.assertEqual(floor["track"], "high-risk")
+        for item in ("contract", "compatibility", "visual decision", "accessible use", "rollout", "recovery"):
+            self.assertIn(item, floor["required"])
+            self.assertNotIn(item, floor["omitted"])
+        self.assertIn("privacy", floor["reason"])
+        self.plan(floor)
+        self.gates("set", *PASSED[:-3])
+        head = self.commit("Reapprove retaining prior obligations")
+        self.assertNotIn("plan", self.evidence()["missing"])
+        self.git("checkout", "-q", "--orphan", "queue")
+        self.commit("Queue squash")
+        with patch.dict(os.environ, APPROVAL_HISTORY=head):
+            self.assertEqual(self.evidence()["required"], floor["required"])
+            self.assertIn("contract", self.evidence()["missing"])
+            self.assertNotIn("plan", self.evidence()["missing"])
+            self.spec.write_text("# Scope deleted\n")
+            self.check(missing="scope")
+        with patch.dict(os.environ, APPROVAL_HISTORY="f" * 40):
+            self.check(missing="approval history")
+
     def test_prior_approval_needs_verifiable_unchanged_design_and_reassessment(self):
         scope = self.scope("internalOnly", repair=False)
         installed = self.root / ".specify/extensions/agentic/scripts/python/gates.py"
@@ -599,6 +669,15 @@ class StageTest(ScopeHistory):
         self.gates("log", "reassessment " + json.dumps(record))
         self.check()
         self.assertEqual(self.evidence()["track"], "standard")
+        head = self.commit("Record full evidence reassessment")
+        with patch.dict(os.environ, APPROVAL_HISTORY=head):
+            ahead = self.root / "specs/003-ahead/spec.md"
+            ahead.parent.mkdir()
+            ahead.write_text("Another queue entry.\n")
+            self.git("add", "specs")
+            self.check()
+            ahead.unlink()
+            self.git("add", "specs")
         self.gates("set", "approved_by=different")
         self.check(missing="scope")
         self.gates("set", "approved_by=octocat")
@@ -619,6 +698,29 @@ class StageTest(ScopeHistory):
         self.gates("log", "reassessment " + json.dumps(record))
         self.check(missing="scope")
 
+    def test_historical_reassessment_cannot_drop_an_interface_at_the_same_track(self):
+        installed = self.root / ".specify/extensions/agentic/scripts/python/gates.py"
+        installed.parent.mkdir(parents=True)
+        installed.write_text("# Gate helper before scope enforcement\n")
+        self.git("add", ".specify")
+        self.spec.write_text("Return an optional count field.\n")
+        (self.feature / "plan.md").write_text("Rationale: Optional for compatibility.\nChecks: Run tests.\n")
+        (self.feature / "tasks.md").write_text("- [ ] T001 Add count field.\n")
+        self.gates("set", *PASSED[:-3])
+        revision = self.commit("Approve format addition")
+        record = {"approval": revision, "changes": "Reviewed format", "scope": self.scope("interface", repair=False)}
+        self.gates("log", "reassessment " + json.dumps(record))
+        head = self.commit("Verify interface obligation")
+        self.check(missing="contract")
+        record["scope"] = self.scope("data", repair=False)
+        self.gates("log", "reassessment " + json.dumps(record))
+        for history in ("HEAD", head):
+            with patch.dict(os.environ, APPROVAL_HISTORY=history):
+                decision = self.evidence()
+                self.assertIn("contract", decision["missing"])
+                self.assertIn("transition", decision["missing"])
+                self.check(missing="clarify=pending")
+
     def test_new_approval_without_scope_cannot_claim_a_pre_scope_design(self):
         self.spec.write_text("# Count\nCount a batch once.\n")
         (self.feature / "plan.md").write_text("Use Python in CI.")
@@ -638,6 +740,7 @@ class StageTest(ScopeHistory):
         tasks = self.feature / "tasks.md"
         tasks.write_text("- [X] T001 Reproduce FR-001 in test.py::once before T002.\n- [ ] T002 Fix count.\n")
         self.gates("set", *PASSED[:-3], "implement=in-progress")
+        self.commit("Approve repair before checking the reproduction")
         (self.root / "test.py").write_text("def once(): assert count([1, 1]) == 1\n")
         self.git("add", "test.py")
         obs = {"requirement": self.source["reference"], "test": "test.py::once", "revision": "staged",

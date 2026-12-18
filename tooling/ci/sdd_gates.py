@@ -12,8 +12,8 @@ Rules:
     passed (``gates.py check --require merge``).
   * A feature whose ledger says ``approval: approved`` fails when spec.md or
     plan.md changed, or a task in tasks.md was removed or reworded, since the
-    commit that recorded the approval (git history of gates.md). Such changes
-    reopen analyze and approval; ticking or adding tasks doesn't count.
+    commit that recorded the approval (git history of gates.md). Missing
+    approval history blocks advancement. Ticking or adding tasks isn't drift.
   * Ready pull requests (exempt ones included) need every review thread
     resolved and no review triage in progress. The SDD review triage resolves
     the threads it applies or rejects; escalated threads wait for a human.
@@ -113,9 +113,10 @@ def existed_at(base: str) -> Callable[[str], bool]:
     return check
 
 
-def run_gates(*args: str) -> tuple[int, str]:
+def run_gates(*args: str, history: str = "HEAD") -> tuple[int, str]:
     proc = subprocess.run([sys.executable, str(GATES), *args], capture_output=True, text=True,
-                          encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+                          encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8",
+                                                 "APPROVAL_HISTORY": history})
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 
@@ -197,7 +198,7 @@ def approval_drift(feature_dir: str, history: str = "HEAD") -> list[str]:
         return []
     sha = approved_commit(feature_dir, history)
     if not sha:
-        return []
+        return ["Cannot verify approval history. Restore the pull request history before advancing."]
     changed = []
     for name in APPROVED_ARTIFACTS:
         then = _git("show", f"{sha}:{feature_dir}/{name}")
@@ -218,10 +219,13 @@ def approval_drift(feature_dir: str, history: str = "HEAD") -> list[str]:
     if not changed:
         return []
     shown = ", ".join(f"`{name}`" for name in changed)
-    return [f"{shown} changed after the implementation was approved (`{sha[:7]}`). Requirement, plan, or task "
-            "changes reopen analyze and approval: set `analyze=in-progress approval=pending implement=pending "
-            "converge=pending` in the ledger, run `/speckit-analyze`, ask for approval again, then implement and "
-            "converge the changed design."]
+    reset = "analyze=pending approval=pending approved_by= implement=pending converge=pending"
+    if "spec.md" in changed:
+        reset = "clarify=pending plan=pending tasks=pending " + reset
+    elif "plan.md" in changed:
+        reset = "tasks=pending " + reset
+    return [f"{shown} changed after the implementation was approved (`{sha[:7]}`). Set `{reset}` in the ledger, "
+            "log the change and resume the affected gates before implementing under fresh approval."]
 
 
 def waiting_round(ledger_dir: Path, label: str, ledger: dict[str, str]) -> str:
@@ -320,7 +324,7 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
 
     require = "any" if draft else "merge"
     for d in ledgers:
-        code, output = run_gates("check", "--feature-dir", d, "--require", require)
+        code, output = run_gates("check", "--feature-dir", d, "--require", require, history=approval_history)
         result["messages"].append(f"```text\n{output}\n```")
         if code != 0:
             result["ok"] = False
@@ -329,7 +333,7 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
                 fail(problem)
         if (Path(d) / "gates.md").exists():
             result["ledger_dir"] = result["ledger_dir"] or d
-            _, status_md = run_gates("status", "--feature-dir", d)
+            _, status_md = run_gates("status", "--feature-dir", d, history=approval_history)
             result["status_md"] += status_md + "\n"
             code, fields = run_gates("get", "--feature-dir", d)
             if code != 0:
