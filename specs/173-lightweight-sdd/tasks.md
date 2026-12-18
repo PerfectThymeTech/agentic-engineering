@@ -83,3 +83,26 @@ approval fixtures. Independent case inspections may run concurrently.
 
 - [X] T011 [US1] Require the complete stable `path::case` ID in the first repair task and match it exactly in both observations per FR-002, FR-006 and SC-004 (partial). Add failing cases in `tooling/tests/test_lightweight_sdd.py` first, fix `A/scripts/python/gates.py` and regenerate the installed copy in the same push.
   Check: fixture check rejects a bare path or empty case by the tasks gate and rejects a truncated dotted case in either result, including when both observations use the same prefix. Exact IDs including `test_count.py::Counter.test_once` still pass local, PR and queue checks. Run sync checks and the harness above; expect matching content and green checks. Record results in ledger history.
+
+## Phase 8: US3 — Review safeguards
+
+After fresh approval, execute T012 → T013 → T014 in order. Each changes
+the shared validator; run the fixture, sync and harness checks above for
+each push. Regenerate `.specify/extensions/agentic/scripts/python/gates.py`
+from `A/scripts/python/gates.py` through Spec Kit in that same push and
+compare source and installed behavior. Never edit the installed copy.
+
+- [ ] T012 [US3] Test then implement the [queue contract](contracts/evidence.md#queue-evidence) in `tooling/tests/test_lightweight_sdd.py`, `tooling/tests/test_gates.py`, `.github/workflows/sdd-gates.yml`, `tooling/ci/sdd_gates.py` and `A/scripts/python/gates.py` (FR-008, E4975753427). Document the two checks in `docs/process.md`. Preserve workflow permissions and existing non-queue behavior.
+  Check: quickstart review case 1 preserves PR-head proof for unrelated entries but rejects a bad combined result, unverified base, membership or revision, ambiguous attribution and reuse on overlap. Cover both regressions and pre-scope reassessment, including renames and deletions. Run `python3 tooling/ci/check_action_pins.py` and the plan's actionlint check; expect no violations.
+- [ ] T013 [US3] Add failing reset/reapproval cases in `tooling/tests/test_lightweight_sdd.py` and `tooling/tests/test_reapproval.py`, then retain [historical obligations](data-model.md#approvals-that-predate-scope-records) in `A/scripts/python/gates.py` and document them in `docs/process.md` (FR-005, E4975753574 and installed duplicate E4975914914).
+  Check: quickstart review case 2 keeps repair, interface and high-risk evidence due for an inactive grant without verified facts. Only verified history resolves uncertainty; established obligations survive. Check local, PR and multi-entry queue paths.
+- [ ] T014 [US3] Test loss of approved non-task lines across reapproval in `tooling/tests/test_reapproval.py` and `tooling/tests/test_lightweight_sdd.py`, then align `A/scripts/python/gates.py`, `tooling/ci/sdd_gates.py`, `A/commands/speckit.agentic.start.md`, `P/commands/speckit.converge.wrap.md`, `.github/copilot-instructions.md` and `docs/process.md` with the [reset rules](data-model.md#decision-and-transitions) (FR-005, E4976189335).
+  Check: quickstart review case 3 detects loss even with intact IDs and indented lines, rejects partial resets and requires tasks onward with fresh approval. Ordinary ticks and in-scope additions still pass. Verify generated instructions and CI agree.
+
+**Completion after all fixes (E4975923745, SC-003):** Keep convergence
+blocked until the final diff, authority, approved design and installed copies
+are reassessed. Record fresh snapshot evidence with `gates.py log`, run
+`gates.py check --through completion` for this feature and run
+`/speckit-converge` on the final inputs. Require the full comparison and
+checks in quickstart case 4; any later substantive change invalidates stale
+results. Do not tick a task as a substitute for the convergence gate.
