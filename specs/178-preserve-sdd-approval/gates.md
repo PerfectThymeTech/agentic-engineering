@@ -15,7 +15,7 @@ implement: in-progress
 converge: pending
 converge_passes: 2
 converge_gap_passes: 0
-review_rounds: 17
+review_rounds: 18
 updated: 2026-12-18
 approval_reply: 7842271542
 approval_request: 0f530448bf8ae61abad6b49b5151baf29ec8bb43
@@ -126,3 +126,4 @@ on the human's behalf.
 - 2026-12-18 — T013 / E4975238378 and E4976311972: reproduced acceptance of the late edit, conditional approval and trailing terms. All 17 ApprovalHistoryTest cases now pass, including the named standalone control and three competing requests.
 - 2026-12-18 — T014 / E4975613863: reproduced six ambiguous imperative edits before fixing. All 76 reapproval cases passed, including the shared agent/PR/queue matrix, declarative controls and exact material-change reasons.
 - 2026-12-18 — T015 / E4975371264: failed permission reads previously stopped collection. 23 targeted tests passed with failed and malformed lookups before a valid writer, unknown relevant authority blocking and unrelated commands ignored. Pinned actionlint and pin checks passed.
+- 2026-12-18 — review round 18: 0 applied, 0 rejected, 5 escalated
