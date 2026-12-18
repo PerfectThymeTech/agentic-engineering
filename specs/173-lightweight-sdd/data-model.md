@@ -1,0 +1,54 @@
+# Scope, obligations and evidence
+
+## Records in existing documents
+
+- **Scope**: one `sdd-scope` fenced JSON object in the new feature's
+  `spec.md`. The specifying agent derives it from the issue, cited behavior
+  and affected code; never ask the author to pick a track. Record `repair`
+  (boolean), `expected` (observable result), `source` (null or kind,
+  revision, anchored reference and basis for authority), and `impact`.
+  For lightweight, the source identifies one approved requirement or one
+  binding versioned contract/manual statement. Check its original text,
+  revision and approval or binding status; a quotation alone is insufficient.
+- **Impact**: for each of `internalOnly`, `intentChanged`, `interaction`,
+  `interface`, `data`, `access`, `security`, `privacy`, `breaking`,
+  `destructive`, `irreversible`, record yes/no/unknown and the supporting
+  fact. A new interface counts, even if backward compatible. Unknown is
+  not “no”. Contradictions such as internal-only plus a changed contract
+  retain the stricter impact and require resolution.
+- **Approved obligations**: the plan records the resulting track, reason
+  and required evidence names. Preserve this minimum and the scope from
+  the approval revision when comparing current work. A pre-existing
+  approval without a track retains its full obligations. Don't rewrite
+  closed work or synthesize a new approval.
+- **Observations**: for repairs use `gates.py log` in the repair ledger.
+  Each `reproduction` or `regression` entry identifies the requirement,
+  stable test ID, checked revision, expected and actual result, and
+  `fail` or `pass`. Require failure for the expected reason before the
+  matching pass; unrelated failures, stale results and test changes that
+  invalidate comparison do not qualify. Keep logs short and free of secrets.
+
+## Decision and transitions
+
+1. The high-risk flags are access, security, privacy, breaking, destructive
+   and irreversible. Any such impact requires high risk. Add together
+   all applicable designs, even when another impact sets a higher track.
+2. Only a proven single repair, internal only, all other impacts negative,
+   can be lightweight. Otherwise use standard at minimum. Unknown impact
+   keeps the strictest plausible track and all plausible evidence due;
+   unresolved intent goes through clarification, never an automatic waiver.
+3. Re-read the issue, linked authority, current artifacts and actual diff
+   (including uncommitted changes) at resume, before work on added tasks
+   and before declaring convergence. Record what changed in ledger history.
+   Missing history or conflicting evidence stops advancement for verification.
+   Repeating a check on unchanged facts does not reset gates.
+4. A changed requirement or scope in the spec resets clarify and every
+   later gate; changed plan resets tasks onward; removed/reworded tasks
+   reset analyze onward. Clear `approved_by` and invalidate implementation
+   and convergence if started. Recheck prior decisions for applicability,
+   keeping independent ones. Ticking or adding a genuinely in-scope task
+   alone does not reset approval. Do not proceed under stale approval.
+5. Compare the stricter of current and previously approved obligations
+   **including individual evidence items**, not just a track rank. Retain
+   that floor across resets and reapproval. Do not infer a downgrade from
+   fewer changed files, deletion of the scope record or a smaller final diff.

@@ -1,0 +1,45 @@
+# Evidence contract
+
+Use the [scope record](../data-model.md) in the feature directory. No
+track argument or override. `gates.py status --format json` for SDD adds
+`evidence` with `track` (`lightweight`, `standard`, `high-risk`), `reason`,
+`required`, `omitted`, `missing` and `links`. Required and omitted are
+disjoint lists of evidence names; missing is the subset of required items
+due now but absent or invalid. Links identify existing supporting artifacts.
+No change to assessment output.
+
+| Due by | Evidence checked |
+| --- | --- |
+| Specify / clarify | Spec, scope, expected outcome and ledger. A lightweight repair links the exact prior behavior. Ask only material questions, keeping the existing checklist and decision record rules. Visible work needs the human visual decision before clarification passes. |
+| Plan done | Every track: plan, rationale, checks and approved-scope inputs. Lightweight omits research, contracts, data model, quickstart and diagrams. For other work keep normal research, model and quickstart, contracts for interfaces and applicable visuals, never a blanket diagram. |
+| Plan done, cumulative | Interaction: flow, layout, reading order and accessible use in design. Interface: populated contract and compatibility. Data: integrity and transition in model. Changed intent: new acceptance scenarios. High risk: impact, rollout, success/failure checks and rollback or recovery in plan. Respect project-required index companions. |
+| Tasks done / analysis | Tasks and their supported checks; for repairs, first failing test task linked to the fix. Preserve #156 grouping. Verify required design substance before approval. |
+| First repair task checked | Matching failed reproduction in the ledger. The expected failing test is not permission to ignore other failing checks. |
+| Implementation done / convergence / merge | Matching passing regression and retained reproduction, current scope, complete applicable evidence, all existing checks for that stage. |
+
+Generation consults the result **before** writing, validates the prospective
+stage before marking it done, and never creates placeholders for omissions.
+`check --require any` enforces evidence for claimed stages, not future stages;
+`--require merge` checks all due evidence in addition to existing requirements.
+Missing evidence must not prevent recording pending state or viewing status.
+For a pre-existing feature without facts, retain full handling, flag unknown
+scope for reassessment before further work, never grant an omission. No
+parallel validator for old work.
+
+Check structure and nonempty content, not just filenames. Reject duplicate
+or malformed scope, placeholder-only sections, unsafe paths, symlink escapes
+and unsupported link schemes. Treat prose and links as data; never fetch or
+execute them in deterministic validation. Agents and reviewers independently
+verify authority, actual impact and test meaning against sources. Unknown
+or disputed evidence cannot clear a check.
+
+## Status and review
+
+In existing local and PR summaries keep **Next** visible and use a single
+text row such as **Evidence**: `standard — shared result format; missing:
+contract` or `lightweight — restores count-once; none due`. Put supporting
+links in gate details, using the checked revision and repository-relative
+artifact paths. Escape markup, pipes, mentions and newlines. Never label
+omissions missing or link absent files. Preserve author text and decision IDs.
+Reviewers compare the stated omissions and due items with the actual diff,
+not just the summary. A missing applicable design is a finding.
