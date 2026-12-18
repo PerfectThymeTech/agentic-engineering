@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -52,3 +52,5 @@ on the human's behalf.
 - 2026-12-18 — analyze passed after 1 pass; waiting for approval. Scan: {"revision":"1a824c53fe6aeb508d4102e8298f84325b528754","pass":1,"finding_ids":[]}. 9/9 requirements and outcomes covered; 6/6 fields mapped. [Answered P7M4K](https://github.com/PerfectThymeTech/agentic-engineering/blob/d111d8e7a3168f2a4796d4aedcfe515cbf655f9b/specs/238-recheck-draft-readiness/questions.md) · [original reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/246#issuecomment-7849885491).
 - 2026-12-18 — Q3: requested separate implementation approval for 1a824c5 with one checklist item pending implementation evidence.
 - 2026-12-18 — approved for implementation by @marvinbuss: [Q3](https://github.com/PerfectThymeTech/agentic-engineering/pull/246#issuecomment-7850259159) on design 1a824c53fe6aeb508d4102e8298f84325b528754.
+- 2026-12-18 — implement session: T001–T002 (Phase 1: Setup and shared handoff)
+- 2026-12-18 — T001: readiness and sweep replay ran 172 tests; manual control passed. Sole expected failure: test_late_finish_without_push_or_scheduled_sweep observed 0 targeted rechecks instead of 1. T002 restores this path.

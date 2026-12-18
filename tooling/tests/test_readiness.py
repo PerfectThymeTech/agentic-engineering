@@ -1364,8 +1364,13 @@ class SweepTest(TrackingFixture):
         self.ci = self.enterContext(patch.object(readiness_github, "full_validation", return_value=None))
         self.enterContext(patch.object(readiness_github, "_workflow_start", return_value=None))
         self.during_write = self.ready
+        self.watches = []
 
     def request(self, args, *, timeout):
+        if args[1:4] == ["--method", "POST", f"repos/{REPO}/actions/workflows/sdd-triage-sweep.yml/dispatches"]:
+            self.assertIn("ref=main", args)
+            self.watches.append(dict(arg[7:].split("]=", 1) for arg in args if arg.startswith("inputs[")))
+            return json.dumps({"workflow_run_id": 501})
         if args[1:4] == ["--method", "PATCH", f"repos/{REPO}/pulls/7"]:
             self.pr["body"] = args[-1].removeprefix("body=")
             return json.dumps(self.pr)
@@ -1384,6 +1389,55 @@ class SweepTest(TrackingFixture):
     def sweep(self, checkout=BASE):
         readiness_github.sweep(self.api, 7, root=self.root, branch="main", checkout_sha=checkout,
                                run_id=12, run_attempt=1, summary=self.summary)
+
+    def late_finish(self):
+        self.store.open()
+        self.agent.update(status="in_progress", conclusion=None, run_attempt=1)
+        self.event("copilot_work_started")
+        self.check_reader.side_effect = recovery.Ineligible("Gate scripts differ from the trusted default branch")
+        self.sweep()
+        for text in (self.pr["body"], self.comments[0]["body"]):
+            self.assertIn("author activity", text)
+        self.agent.update(status="completed", conclusion="success", updated_at="2026-12-10T11:00:08Z")
+        self.event("copilot_work_finished")["created_at"] = "2026-12-10T11:00:10Z"
+        self.triage.append({"status": "completed", "pull_requests": [{"number": 8}]})
+        self.check_reader.assert_not_called()
+
+    def assert_manual_stop(self):
+        self.assertTrue(self.pr["draft"])
+        self.assertFalse(self.writes)
+        self.ci.assert_not_called()
+        self.assertEqual([c["id"] for c in self.comments], [90])
+        for text in (self.pr["body"], self.comments[0]["body"]):
+            self.assertIn("Manual action required", text)
+            self.assertIn("Maintainer:", text)
+            self.assertNotIn("author activity", text)
+
+    def test_late_finish_manual_control(self):
+        self.late_finish()
+        self.sweep()
+        self.assert_manual_stop()
+
+    def test_late_finish_without_push_or_scheduled_sweep(self):
+        self.late_finish()
+        self.assertEqual(len(self.watches), 1, "missing targeted readiness recheck")
+        inputs = self.watches[0]
+        self.assertEqual(inputs["pr"], "7")
+        self.assertRegex(inputs["readiness"], r"^[a-f0-9]{64}$")
+        import readiness_wait
+
+        output = self.root / "output"
+        env = dict(GITHUB_REPOSITORY=REPO, GITHUB_SERVER_URL="https://github.com", DEFAULT_BRANCH="main",
+                   GITHUB_REF="refs/heads/main", GITHUB_SHA=BASE, CHECKOUT_SHA=BASE, GITHUB_RUN_ID="501",
+                   GITHUB_RUN_ATTEMPT="1", GITHUB_EVENT_NAME="workflow_dispatch", AGENTIC_WORKFLOWS="on",
+                   GH_TOKEN="test", GITHUB_OUTPUT=str(output), PR=inputs["pr"], READINESS=inputs["readiness"])
+        with patch.dict(os.environ, env, clear=True), patch.object(readiness_wait, "_transport", return_value=self.request):
+            readiness_wait.main()
+        self.assertIn("idle=true", output.read_text().splitlines())
+        readiness_github.sweep(self.api, int(inputs["pr"]), root=self.root, branch="main", checkout_sha=BASE,
+                               run_id=501, run_attempt=1, summary=self.summary, readiness_key=inputs["readiness"])
+        self.assert_manual_stop()
+        self.assertEqual(len(self.watches), 1)
 
     def test_promote_then_reobserve_without_duplicate_notice_or_mutation(self):
         self.sweep()
