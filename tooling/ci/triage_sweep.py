@@ -1429,8 +1429,6 @@ def review_checks(pr: dict, request: dict) -> list:
             run = reviews.current_gate(checked, workflow)
             stamp = reviews.check_evaluation(run) if run else None
         except (ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile):
-            if request["state"] == "pending":
-                raise
             # A selected success can still be invalidated without its evaluation.
             stamp = None
         checks.append((checked, run, stamp))
@@ -1765,12 +1763,12 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
             stale = not checks
             unavailable = []
             for checked, run, stamp in checks:
-                if stamp is None:
+                if not isinstance(stamp, dict):
                     unavailable.append("queue" if "queue_sha" in checked else "PR")
                     if run is None or run["conclusion"] != "success":
                         continue
-                prior = request["refresh"].get(str(run["id"]), {})
-                if pending:
+                elif pending:
+                    prior = request["refresh"].get(str(run["id"]), {})
                     if (reviews.pending_failure(run, stamp, checked, request)
                             and stamp.get("digest") == expected
                             and run["run_attempt"] > prior.get("attempt", 0)):

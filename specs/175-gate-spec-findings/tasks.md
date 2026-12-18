@@ -670,7 +670,7 @@ off and follow the workflow and lock checks above.
   evaluation for admission, and preserve restoration guidance. Run the
   sweep and finding suites and log results in ledger history.
   (FR-006, US2/AC2–3, T044, T047; partial)
-- [ ] T050 [US2] CRITICAL: First replay a pending replacement with an
+- [X] T050 [US2] CRITICAL: First replay a pending replacement with an
   unchanged reserved PR and queue target set but one missing required
   run in `tooling/tests/test_sweep_replay.py`. In `tooling/ci/triage_sweep.py`
   invalidate the surviving stale success in either direction despite

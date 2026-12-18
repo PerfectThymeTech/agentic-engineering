@@ -696,6 +696,44 @@ class CoordinatorTest(unittest.TestCase):
         self.assertIn("fresh PR event", self.tick())
         self.assertFalse(self.calls)
 
+    def test_pending_replacement_refreshes_queue_without_pr_run(self):
+        self.check_pending_replacement("a"*40, "71")
+
+    def test_pending_replacement_refreshes_pr_without_queue_run(self):
+        self.check_pending_replacement("f"*40, "70")
+
+    def check_pending_replacement(self, missing, survivor):
+        previous = self.lose_verified_history()
+        self.snapshot.pop("history_incomplete")
+        self.publish(previous)
+        self.pr["labels"] = [{"name": "sdd:re-review"}]
+        retry = dict(event="labeled", id=477, label=self.pr["labels"][0], actor=self.pr["user"])
+        run = self.runs.pop(missing)
+        result = self.tick([retry], read_snapshot=lambda *args, **opts:
+                           previous if opts.get("for_replacement") else self.snapshot)
+        self.assertEqual(self.reruns, [survivor])
+        self.assertIn("fresh PR event", result)
+        self.assertIn("queue rebuild", result)
+        self.assertEqual(self.clock, 30)
+        pending = deepcopy(self.request)
+        self.assertEqual(pending["state"], "pending")
+        self.assertEqual(pending["check_targets"], [previous["target"], self.queue])
+        self.tick([retry])
+        self.assertEqual(self.request, pending)
+        self.assertEqual(self.reruns, [survivor])
+        self.observe_failure()
+        self.runs[missing] = run
+        self.unreadable.add(run["id"])
+        self.tick([retry])
+        self.assertCountEqual(self.reruns, ["70", "71"])
+        self.observe_failure()
+        self.tick([retry])
+        self.assertFalse(self.calls)
+        self.unreadable.clear()
+        self.assertIn("Dispatched", self.tick([retry]))
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.request["request_id"], pending["request_id"])
+
     def test_missing_stale_or_competing_queue_results_prevent_dispatch(self):
         self.add_queue()
         self.tick()
