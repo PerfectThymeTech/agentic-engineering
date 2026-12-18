@@ -2,13 +2,51 @@
 
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
+RUNNER = ROOT / "tooling/ci/validation.py"
 LATENCY = "tooling/repo/actions_latency.py"
 PR_REF = "refs/pull/7/merge"
+
+
+class SuiteRunnerTest(unittest.TestCase):
+    def full(self, root):
+        return subprocess.run([sys.executable, "-I", "-B", RUNNER, "full"], cwd=root,
+                              capture_output=True, text=True, timeout=60)
+
+    def test_full_runs_both_shipped_suites(self):
+        result = self.full(ROOT)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for suite in ("latency", "duration"):
+            self.assertRegex(result.stdout, rf"(?m)^{suite}: [1-9]\d* tests passed$")
+
+    def test_full_requires_completion_of_each_suite_without_a_mapping(self):
+        passing = "import unittest\nclass Tests(unittest.TestCase):\n    def test_one(self): pass\n"
+        cases = {
+            "failure": passing.replace("pass", "self.fail()"),
+            "skipped": passing.replace("pass", "self.skipTest('not run')"),
+            "empty": "",
+            "load error": "raise ImportError('unavailable')",
+            "partial": passing + "    def test_two(self): pass\n"
+                       "    def run(self, result):\n        super().run(result)\n        result.stop()\n",
+            "early success": passing.replace("pass", "raise SystemExit(0)"),
+            "interrupted": "import os\nos.write(1, b'1\\n')\nos._exit(0)\n",
+        }
+        for name, source in cases.items():
+            with self.subTest(name=name), TemporaryDirectory() as root:
+                tests = Path(root, "tooling/tests")
+                tests.mkdir(parents=True)
+                (tests / "test_actions_latency.py").write_text(passing, encoding="utf-8")
+                (tests / "test_sdlc_duration.py").write_text(source, encoding="utf-8")
+                result = self.full(root)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("latency: 1 tests passed", result.stdout)
+                self.assertIn("duration", result.stderr)
+                self.assertNotIn("duration:", result.stdout)
 
 
 def pr_run(run_id, action, base, head, candidate):

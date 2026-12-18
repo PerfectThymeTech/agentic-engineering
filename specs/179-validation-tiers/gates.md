@@ -64,3 +64,6 @@ on the human's behalf.
 - 2026-12-18 — implement session: T001 (Phase 1: Setup — reproducible targets)
 - 2026-12-18 — T001: the head-only checkout failed the ordered-parent assertion before fixture setup. All 3 offline validation tests passed with the fixtures. Manual Git replay confirmed identical draft/ready commit and tree, a different first parent and tree at unchanged head, and a distinct queue commit with the same tree. Both existing reporting suites passed (221 tests); no hosted validation or timing claim.
 - 2026-12-18 — paused after T001: Phase 1: Setup — reproducible targets done
+- 2026-12-18 — resumed: T002
+- 2026-12-18 — implement session: T002–T003 (Phase 2: Foundation — full work by default)
+- 2026-12-18 — T002: runner tests failed before the CLI existed. A direct stdout write followed by early exit also reproduced false completion; isolating the result pipe fixed it. All 5 validation tests passed, including seven negative cases. Local full run: latency 111, duration 110 tests passed without a mapping.
