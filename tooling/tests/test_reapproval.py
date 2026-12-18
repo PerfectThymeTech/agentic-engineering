@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("sdd_gates_reapproval", ROOT / "tooling/ci/sdd_gates.py")
 sdd_gates = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(sdd_gates)
+staged_approval = importlib.import_module("approval")
 GATES = ROOT / "tooling/speckit/extensions/agentic/scripts/python/gates.py"
 FEATURE = "specs/007-login"
 
@@ -556,7 +557,7 @@ class ApprovalIntegrationTest(ApprovalHistory):
                     return normal(command, *args)
 
                 with self.subTest(sha=sha, action=action), patch.object(sdd_gates, "run_gates", side_effect=helper), \
-                        patch.object(sdd_gates.approval, "evaluate", side_effect=compare):
+                        patch.object(staged_approval, "evaluate", side_effect=compare):
                     self.ledger.write_bytes(original)
                     result = sdd_gates.evaluate([f"{FEATURE}/spec.md"], draft=True, exempt=False,
                                                 candidate=sha, evidence=self.evidence())
@@ -572,7 +573,7 @@ class ApprovalIntegrationTest(ApprovalHistory):
         self.record_approval()
         self.write("plan.md", self.plan.replace("30", "90"))
         head = self.squash_for_queue()
-        workflow = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
+        workflow = (ROOT / "tooling/tests/fixtures/approval/staged-steps.yml").read_text(encoding="utf-8")
 
         def step(name):
             block = workflow.split(f"      - name: {name}\n", 1)[1].split("\n      - name:", 1)[0]
@@ -642,18 +643,75 @@ class ApprovalIntegrationTest(ApprovalHistory):
                 self.assertLess(summary.index("Next action:"), summary.index("Current validation:"))
                 self.assertNotIn(self.reply["body"], summary)
 
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("jq"), "workflow needs bash and jq")
+    def test_installation_keeps_mandatory_checks_without_importing_the_verifier(self):
+        self.record_approval()
+        self.write("gates.md", self.ledger.read_text().replace("awaiting: agent",
+                                                             "awaiting: none\nimplement: done\nconverge: converged"))
+        head = self.revision("ready", 5)
+        queue = self.git("commit-tree", "HEAD^{tree}", "-m", "squash")
+        workflow = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
+        step = workflow.split("      - name: Evaluate gates\n", 1)[1].split("\n      - name:", 1)[0]
+        script = dedent(step.split("        run: |\n", 1)[1])
+        runner = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        harness = runner / "trusted/tooling/ci"
+        harness.mkdir(parents=True)
+        shutil.copyfile(ROOT / "tooling/ci/sdd_gates.py", harness / "sdd_gates.py")
+        helper = runner / "trusted/.specify/extensions/agentic/scripts/python/gates.py"
+        helper.parent.mkdir(parents=True)
+        shutil.copyfile(GATES, helper)
+        (runner / "paths").write_text(f"{FEATURE}/plan.md\n")
+        (runner / "pr.json").write_text(json.dumps(dict(self.pr, draft=False, labels=[])))
+        env = dict(os.environ, RUNNER_TEMP=str(runner), HARNESS=str(harness), EVENT_BASE_SHA=self.design,
+                   HEAD_SHA=head, APPROVAL_HISTORY="", CHANGED_FILES="", GITHUB_OUTPUT=os.devnull,
+                   GITHUB_STEP_SUMMARY=os.devnull, PR=str(self.number), UNRESOLVED_THREADS="0", ESCALATED_THREADS="0")
+
+        def check(inputs, expected, message):
+            run = subprocess.run(["bash", "-c", script], env=inputs, capture_output=True, text=True)
+            self.assertEqual(run.returncode, expected, run.stderr + run.stdout)
+            self.assertIn(message, run.stdout)
+            self.assertNotIn("Approval: retained", run.stdout)
+
+        for installed in ("absent", "installed", "import trap"):
+            if installed == "installed":
+                shutil.copyfile(ROOT / "tooling/ci/approval.py", harness / "approval.py")
+            elif installed == "import trap":
+                (harness / "approval.py").write_text("raise AssertionError('staged verifier imported')\n")
+            for queued in (False, True):
+                with self.subTest(installed=installed, queued=queued):
+                    self.git("switch", "-q", "--detach", queue if queued else head)
+                    inputs = env if not queued else dict(env, CHANGED_FILES=str(runner / "paths"),
+                                                         APPROVAL_HISTORY=head, HEAD_SHA=queue)
+                    check(inputs, 0, "Passed")
+                    for name, changed in (("plan.md", self.plan.replace("30", "90")),
+                                          ("tasks.md", self.tasks.replace("Set retention", "Relax retention"))):
+                        path = Path(FEATURE, name)
+                        original = path.read_bytes()
+                        self.write(name, changed)
+                        check(inputs, 1, "changed after the implementation was approved")
+                        path.write_bytes(original)
+                    check(dict(inputs, UNRESOLVED_THREADS="1"), 1, "unresolved review")
+                    ledger = self.ledger.read_bytes()
+                    self.ledger.write_bytes(ledger.replace(b"implement: done", b"implement: pending"))
+                    check(inputs, 1, "implement")
+                    self.ledger.write_bytes(ledger)
+        invalid = subprocess.run([sys.executable, "-I", str(harness / "sdd_gates.py"), "--unknown"],
+                                 env=env, capture_output=True, text=True)
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertIn("usage", invalid.stderr.lower())
+
     def test_offline_reader_never_retries_missing_or_stale_evidence_with_github(self):
         self.record_approval()
         pr = dict(self.pr, comments=1)
         snapshot = dict(pr=pr, live=pr, pages=[[self.reply]], permissions={"reviewer": self.permission})
-        with patch.dict(os.environ, PR="42"), patch.object(sdd_gates.approval, "_api", side_effect=AssertionError):
+        with patch.dict(os.environ, PR="42"), patch.object(staged_approval, "_api", side_effect=AssertionError):
             for data, expected in ((snapshot, "retained"), (None, "review required"),
                                    (dict(snapshot, permissions={}), "review required"),
                                    (dict(snapshot, pages=[[]]), "review required"),
                                    (dict(snapshot, live=dict(pr, updated_at="changed")), "review required")):
                 with self.subTest(expected=expected, data=data):
                     evidence = sdd_gates.collect_approval([f"{FEATURE}/spec.md"], self.candidate, data)
-                    decision = sdd_gates.approval.evaluate(FEATURE, candidate=self.candidate, **evidence)
+                    decision = staged_approval.evaluate(FEATURE, candidate=self.candidate, **evidence)
                     self.assertEqual(decision.decision, expected)
 
     def test_fresh_approval_advances_baseline_only_after_new_reply(self):

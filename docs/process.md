@@ -234,9 +234,11 @@ own only if the project or feature explicitly requires that separate step.
 Name the expected failure and the task that makes the check pass. A test
 that confirms invalid input is rejected should itself pass.
 
-After approval, the agent and `SDD gates` check the entire design against
-the revision you approved. A task tick is not a rewrite, but a new task ID
-alone doesn't prove that the work is in scope. See [what keeps approval](#what-keeps-approval).
+After approval, `SDD gates` checks for changes to `spec.md`, `plan.md`
+and existing tasks since the commit that recorded approval. Ticking
+tasks and adding tasks don't count as changes to existing instructions;
+removing a task or rewriting its indented check does. A new task ID
+alone doesn't prove scope. See [what keeps approval](#what-keeps-approval).
 
 For large features, `/speckit-github-taskstoissues` turns independent task
 groups into sub-issues. Each sub-issue can go to a different person or agent.
@@ -309,41 +311,39 @@ when that request was the only notice open at the time.
 An approval that explicitly requires R always needs the full command.
 
 Only comments from people with write, maintain or admin permission count
-as competing answers or disputes; checks read each commenter's actual
+as competing answers or disputes. Verify each relevant commenter's actual
 repository permission, and a missing permission record requires review.
-After approval is recorded, later generic `Q1: A` or `Q1: B` replies answer
-the implement or converge question then open, not the approval. An explicit
+Treat a later generic answer as unrelated only when it can be linked
+to a different open question. An explicit
 `withdraw`, `revoke`, `reject` or `request changes`, or a reply naming this R,
 still disputes it.
 
 Before recording the login, R and comment ID, the agent verifies the
-unedited reply, account and write access against live GitHub records
-(`python3 tooling/ci/approval.py --feature-dir specs/NNN-slug --pr NUMBER --verify-reply COMMENT_ID`).
-This check does not grant approval or write to the ledger. CI
-independently checks the full PR history and comments, even on drafts
-claiming approval. A continuation, ledger entry, latest PR description
-or successful build is not an approval.
+unedited reply, account and write access against live GitHub records.
+Check that the actual request and design match and no later decision
+disputes the answer. The status link and notice identify the question;
+neither grants approval. A continuation, ledger entry, latest PR
+description or successful build is not an approval.
 
 Approval retention isn't supported for pull requests from forks: they stay
-on the [manual review path](../CONTRIBUTING.md). `approval.py` names that
-reason, and `SDD gates` collects no approval evidence for a fork, so a
-claimed approval there needs review. The approval guard reads the working
-tree without following links, which native Windows doesn't support; run it
-from WSL, Linux or macOS. On native Windows it stops with that guidance.
+on the [manual review path](../CONTRIBUTING.md).
 
 ### What keeps approval
 
-From the repository root with full Git history and an authenticated GitHub
-CLI session, run `python3 tooling/ci/approval.py --feature-dir specs/NNN-slug --pr NUMBER`
-with the actual feature and PR. This is read-only. The agent adds `--apply`
-on resume, before work, after design edits and before handing off. A cloud
-agent using authenticated GitHub tools instead must supply the same fresh
-PR, all comment pages and author permission records directly to
-`tooling.ci.approval.evaluate` and apply its `apply_reset` result. Never
-use evidence from the checkout. Confirm the live head before acting.
-CI checks the PR commit or the actual queued tree against D from the
-originating PR, not the commit that recorded the answer. CI never edits
-the ledger.
+**Live checks.** The mandatory workflow runs trusted `sdd_gates.py` without
+arguments. `approved_commit` and `approval_drift` use the PR's approval
+history even when checking a queued tree. Drafts still need a valid ledger
+and pass the drift check; ready PRs also need completed gates and reviews.
+An agent verifies the original decision independently and reopens affected
+gates on design changes. CI never edits the ledger.
+
+**Staged verifier, not live enforcement.** Installation alone does not
+change these rules. CI exercises the new reader and explicit
+`--approval-stdin` evaluator in isolated fixtures with simulated evidence.
+They compare against D, never using a successful mandatory check as proof.
+Missing or ambiguous evidence blocks retention. Test working-tree checks
+in a disposable WSL, Linux or macOS checkout, not on native Windows.
+The following rules and reports describe that staged comparison only.
 
 - `identical`: unchanged bytes or LF/CRLF conversion, without trimming.
 - In standalone ordinary paragraphs of the spec, plan or data model only:
@@ -447,7 +447,8 @@ verifying the repair. Only genuinely new in-scope gaps get new IDs in a
 new phase. A clean pass leaves `tasks.md` untouched. Changes to approved
 intent reopen the affected human gates before more work starts.
 
-For new gaps the agent appends the next `## Phase N: Convergence` section
+The staged comparison tests a stricter format for new gaps. Its fixtures
+append the next `## Phase N: Convergence` section
 at the end, preserving earlier sections. Each new line uses the next ID,
 `Complete`, `Correct` or `Test`, one unique `FR-###` or `SC-###`,
 the exact approved obligation, then the single linked approved task's

@@ -10,8 +10,9 @@ Rules:
   * Each feature directory touched must have a valid gates.md. Draft pull
     requests only need a valid ledger; ready pull requests need every gate
     passed (``gates.py check --require merge``).
-  * Every claimed approval, including on drafts, must match authenticated
-    PR evidence and the approved design under approval.py's comparison rules.
+  * The mandatory invocation checks spec, plan and task drift since the
+    recorded approval. Only isolated tests use --approval-stdin to run
+    the staged verifier; its presence never changes the mandatory checks.
   * Ready pull requests (exempt ones included) need every review thread
     resolved and no review triage in progress. The SDD review triage resolves
     the threads it applies or rejects; escalated threads wait for a human.
@@ -41,7 +42,6 @@ from pathlib import Path
 from typing import Callable, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import approval
 
 GATES = Path(__file__).resolve().parents[2] / ".specify/extensions/agentic/scripts/python/gates.py"
 CLOSING_RE = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)")
@@ -122,8 +122,115 @@ def run_gates(*args: str) -> tuple[int, str]:
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 
+APPROVED_ARTIFACTS = ("spec.md", "plan.md", "tasks.md")
+CHECKBOX_RE = re.compile(r"^(\s*[-*] )\[[ xX]\] ")
+TASK_RE = re.compile(r"^\s*[-*] (T\d+)\b")
+
+
+def _git(*args: str) -> Optional[str]:
+    proc = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8")
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def _approval(ledger_text: str) -> str:
+    front = re.match(r"\A---\r?\n(.*?)\r?\n---", ledger_text, re.DOTALL)
+    if front:
+        # Like gates.py, use the last value and remove one matching pair of quotes.
+        for line in reversed(front.group(1).splitlines()):
+            if line.startswith("approval:"):
+                value = line.partition(":")[2].strip()
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                    return value[1:-1]
+                return value
+    return ""
+
+
+def approved_commit(feature_dir: str, history: str = "HEAD") -> str:
+    """The commit in `history` that last set the ledger's approval to `approved`,
+    or '' when git history isn't available or approval never happened."""
+    log = _git("log", "--format=%H", history, "--", f"{feature_dir}/gates.md")
+    approved = ""
+    for sha in (log or "").split():
+        value = _approval(_git("show", f"{sha}:{feature_dir}/gates.md") or "")
+        if value == "approved":
+            approved = sha
+        elif approved:
+            # The oldest commit in the newest approved stretch is the baseline.
+            break
+    return approved
+
+
+def _lines(text: str) -> list[str]:
+    """Lines without line-ending, trailing-space, or leading and trailing blank-line
+    differences. Blank lines inside the text count (fenced examples)."""
+    return [line.rstrip() for line in (text or "").replace("\r\n", "\n").strip("\n").split("\n")]
+
+
+def _task_blocks(text: str) -> tuple[dict[str, list[str]], list[str]]:
+    """Each task's lines by task ID (its line and the indented lines under it, with
+    checkboxes removed), and the other non-blank lines."""
+    blocks: dict[str, list[str]] = {}
+    other: list[str] = []
+    current: Optional[list[str]] = None
+    for line in _lines(text):
+        line = CHECKBOX_RE.sub(r"\1", line)
+        task = TASK_RE.match(line)
+        if task:
+            current = blocks.setdefault(task.group(1), [])
+            current.append(line)
+        elif not line:
+            continue
+        elif current is not None and line[0].isspace():
+            current.append(line)
+        else:
+            current = None
+            other.append(line)
+    return blocks, other
+
+
+def approval_drift(feature_dir: str, history: str = "HEAD") -> list[str]:
+    """The approved artifacts in the working tree that changed since approval
+    while the ledger still says `approved`. `history` is the commit whose history
+    records the approval: the pull request's head in the merge queue, where a
+    squash commit replaces that history. Requirement, plan, or task changes reopen analyze and
+    approval (docs/process.md), so an agent can't skip re-approval. Ticking a
+    task and adding a task (converge does both) don't count."""
+    ledger = Path(feature_dir) / "gates.md"
+    if not ledger.exists() or _approval(ledger.read_text(encoding="utf-8")) != "approved":
+        return []
+    sha = approved_commit(feature_dir, history)
+    if not sha:
+        return []
+    changed = []
+    for name in APPROVED_ARTIFACTS:
+        then = _git("show", f"{sha}:{feature_dir}/{name}")
+        path = Path(feature_dir) / name
+        now = path.read_text(encoding="utf-8") if path.exists() else None
+        if then is None and now is None:
+            continue
+        if then is None or now is None:
+            changed.append(name)
+            continue
+        if name == "tasks.md":
+            (then_tasks, then_other), (now_tasks, now_other) = _task_blocks(then), _task_blocks(now)
+            if (any(now_tasks.get(task) != block for task, block in then_tasks.items())
+                    or any(line not in now_other for line in then_other)):
+                changed.append(name)
+        elif _lines(then) != _lines(now):
+            changed.append(name)
+    if not changed:
+        return []
+    shown = ", ".join(f"`{name}`" for name in changed)
+    return [f"{shown} changed after the implementation was approved (`{sha[:7]}`). Requirement, plan, or task "
+            "changes reopen analyze and approval: set `analyze=in-progress approval=pending implement=pending "
+            "converge=pending` in the ledger, run `/speckit-analyze`, ask for approval again, then implement and "
+            "converge the changed design."]
+
+
 def collect_approval(paths, history, snapshot):
     """Verify the isolated reader's inputs without falling back to authenticated reads."""
+    import approval
+
     dirs = feature_dirs(paths)
     if not isinstance(snapshot, dict) or not snapshot or len(dirs) != 1 or assessment_dirs(paths):
         return {}
@@ -182,7 +289,7 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
              closes: Optional[set[int]] = None,
              existed_before: Optional[Callable[[str], bool]] = None,
              unresolved: int = 0, escalated: int = 0, triage_running: bool = False,
-             references: Optional[set[int]] = None, candidate=None, evidence=None,
+             references: Optional[set[int]] = None, approval_history: str = "HEAD", *, candidate=None, evidence=None,
              checkout_head: str | None = None) -> dict:
     result = {"ok": True, "messages": [], "features": [], "assessments": [], "phase": "", "label": "",
               "phase_labels": [], "needs_input": escalated > 0, "awaiting_human": False, "waiting_round": "",
@@ -267,7 +374,7 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
             fail(f"Cannot read gate metadata for `{feature}`: {fields}")
             return
         ledger = json.loads(fields)
-        if kind == "feature" and ledger != claim:
+        if original is not None and ledger != claim:
             raise approval.ReviewRequired("Helper disagrees with the original ledger")
         result.update(ledger_dir=feature, status_md=status_md + "\n")
         issue = ledger.get("issue", "").strip()
@@ -291,6 +398,19 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
                 fail(f"`{feature}` belongs to issue #{owner if owner else '?'}, which this pull request "
                      f"doesn't reference. Add `{keyword} #{owner}` if this PR continues that {kind}, "
                      f"or open a new issue for the change.")
+
+    if candidate is None and evidence is None and checkout_head is None:
+        if kind == "feature":
+            for problem in approval_drift(feature, approval_history):
+                fail(problem)
+        check_ledger()
+        if draft and result["ok"]:
+            result["messages"].append(
+                "Draft pull request: only ledger validity is enforced. Mark it ready to enforce every gate."
+            )
+        return result
+
+    import approval
 
     try:
         if kind == "feature":
@@ -317,6 +437,10 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
 
 
 def main() -> int:
+    if sys.argv[1:] not in ([], ["--approval-stdin"]):
+        print("usage: sdd_gates.py [--approval-stdin]", file=sys.stderr)
+        return 2
+    staged = sys.argv[1:] == ["--approval-stdin"]
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     base, head = os.environ["BASE_SHA"], os.environ["HEAD_SHA"]
@@ -325,20 +449,22 @@ def main() -> int:
     closes = closing_issues(os.environ.get("PR_BODY", ""))
     listed = os.environ.get("CHANGED_FILES", "")
     paths = listed_files(listed) if listed else changed_files(base, head)
-    history = os.environ.get("APPROVAL_HISTORY") or head
-    evidence = {}
-    if sys.argv[1:] == ["--approval-stdin"] and not exempt:
+    history = os.environ.get("APPROVAL_HISTORY") or (head if staged else "HEAD")
+    evidence = None
+    if staged and not exempt:
         evidence = collect_approval(paths, history, json.load(sys.stdin))
     result = evaluate(paths, draft, exempt, closes, existed_at(base),
                       unresolved=int(os.environ.get("UNRESOLVED_THREADS") or 0),
                       escalated=int(os.environ.get("ESCALATED_THREADS") or 0),
                       triage_running=os.environ.get("TRIAGE_RUNNING", "false").lower() == "true",
                       references=referenced_issues(os.environ.get("PR_BODY", "")),
-                      candidate=head if sys.argv[1:] == ["--approval-stdin"] else None, evidence=evidence,
-                      checkout_head=head if sys.argv[1:] == ["--approval-stdin"] else None)
+                      approval_history=history, candidate=head if staged else None, evidence=evidence,
+                      checkout_head=head if staged else None)
 
     summary = ["## SDD gates", ""]
     if "approval" in result:
+        import approval
+
         summary += [approval.render_report(result["approval"], repository=os.environ["GITHUB_REPOSITORY"],
                                            candidate=head, validation="See the independent gate results below."), ""]
     summary += ["✅ Passed" if result["ok"] else "❌ Failed", ""]

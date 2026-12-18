@@ -662,6 +662,22 @@ def requester_of(repo: str, args: argparse.Namespace | ConflictState, *, timeout
 
 # --- Commands -----------------------------------------------------------------
 
+def approval_question(directory: Path, repo: str, number: str, head: str):
+    """Resolve a display link only. This is not an approval or a retention decision."""
+    try:
+        import approval
+    except ModuleNotFoundError as exc:
+        if exc.name != "approval":
+            raise
+        print("Approval question links are unavailable in this harness.", file=sys.stderr)
+        return None
+    try:
+        return approval.pending_request(approval.feature_id(directory), repo, int(number), head)
+    except (KeyError, ValueError):
+        print("Could not verify the pending approval question.", file=sys.stderr)
+        return None
+
+
 def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
     threads = [t for t in (args.threads or "").split(",") if t]
     escalated = len(threads) or args.escalated
@@ -677,13 +693,8 @@ def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
     round_key = args.round
     request = None
     if approval_due:
-        import approval
-
         head = os.environ.get("HEAD_SHA", "")
-        try:
-            request = approval.pending_request(os.environ["LEDGER_DIR"], repo, int(args.number), head)
-        except (KeyError, ValueError):
-            print("::warning::Cannot identify the approval request; ask for review.")
+        request = approval_question(Path(os.environ.get("LEDGER_DIR", "")), repo, args.number, head)
         if request and any((c.get("user") or {}).get("login") == NOTIFIER and request.notice() in (c.get("body") or "")
                            for c in comments):
             request = None
@@ -733,7 +744,7 @@ def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
         pr = gh_json(f"repos/{repo}/pulls/{args.number}")
         if (not head or pr["head"]["sha"] != head or pr["head"]["repo"]["full_name"] != repo
                 or str(pr["number"]) != args.number or (request and
-                    str(approval._feature_issue(request.feature)) != closing_issue(pr["body"]))):
+                    str(request.issue) != closing_issue(pr["body"]))):
             print("::warning::Stale approval request; skipping notification.")
             return 0
     post(repo, args.number, body)

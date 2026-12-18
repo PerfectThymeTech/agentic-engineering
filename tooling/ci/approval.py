@@ -679,6 +679,10 @@ class Request(NamedTuple):
     published: int
     direct_only: bool
 
+    @property
+    def issue(self):
+        return _feature_issue(self.feature)
+
     def notice(self):
         return (f"Approval: {self.repository}#{self.number} {self.feature} pass {self.round}\n"
                 f"Question: {self.question}\nDesign: {self.design}")

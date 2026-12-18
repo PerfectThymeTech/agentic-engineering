@@ -439,7 +439,7 @@ class SddGatesTest(unittest.TestCase):
         run("set", "--feature-dir", str(self.feature), *PASSED)
         paths = ["specs/007-login/spec.md"]
         for draft in (True, False):
-            result = sdd_gates.evaluate(paths, draft=draft, exempt=False)
+            result = sdd_gates.evaluate(paths, draft=draft, exempt=False, evidence={})
             self.assertFalse(result["ok"])
             self.assertEqual(result["approval"].decision, "review required")
         self.assertTrue(sdd_gates.evaluate(paths, draft=True, exempt=True)["ok"])
@@ -470,7 +470,7 @@ class SddGatesTest(unittest.TestCase):
         env = {"BASE_SHA": "no-such-base", "HEAD_SHA": "no-such-head", "IS_DRAFT": "true", "EXEMPT": "false",
                "PR_BODY": "Closes #7", "CHANGED_FILES": "pr-files.txt", "GITHUB_OUTPUT": "out.txt",
                "GITHUB_REPOSITORY": "example/project"}
-        with patch.dict(os.environ, env), redirect_stdout(StringIO()):
+        with patch.dict(os.environ, env), patch.object(sys, "argv", ["gates"]), redirect_stdout(StringIO()):
             self.assertEqual(sdd_gates.main(), 0)
         self.assertIn("label=sdd:clarify", Path("out.txt").read_text(encoding="utf-8"))
 
@@ -570,8 +570,17 @@ class GateScriptsSourceTest(unittest.TestCase):
                 self.assertTrue(call.startswith('"${HARNESS}/'), call)
         self.assertEqual(self.WORKFLOW.count("HARNESS: ${{ steps.harness.outputs.dir }}"), 4)
 
+    def test_installation_does_not_enable_staged_approval(self):
+        for token in ("--approval-stdin", "Collect approval evidence", "approval.py", "steps.collect.",
+                      "tooling/tests/fixtures", "EVIDENCE:"):
+            self.assertNotIn(token, self.WORKFLOW)
+        step = self.WORKFLOW.split("      - name: Evaluate gates\n", 1)[1].split("      - name:", 1)[0]
+        self.assertNotIn("GH_TOKEN", step)
+        self.assertTrue(step.strip().endswith('python3 -I "${HARNESS}/sdd_gates.py"'))
+
     def test_approval_reader_and_tokenless_evaluator_run_isolated(self):
-        steps = self.WORKFLOW.split("      - name: ")
+        fixture = ROOT / "tooling/tests/fixtures/approval/staged-steps.yml"
+        steps = fixture.read_text(encoding="utf-8").split("      - name: ")
         reader = next(step for step in steps if step.startswith("Collect approval evidence\n"))
         evaluator = next(step for step in steps if step.startswith("Evaluate gates\n"))
         self.assertLess(steps.index(reader), steps.index(evaluator))
@@ -641,6 +650,7 @@ class GateScriptsSourceTest(unittest.TestCase):
             self.assertIn("HARNESS_SHA: ${{ steps.harness.outputs.sha }}", self.WORKFLOW)
             directory = Path(picked) if Path(picked).is_absolute() else Path(tmp, picked)
             self.assertEqual((directory.parents[1] / helper.relative_to(tmp)).read_text(), "trusted\n")
+            self.assertEqual(helper.read_text(), "trusted\n")
             contents = tuple(Path(directory, name).read_text().strip() for name in ("gate.py", "other.py"))
             return picked, contents, result.stdout
 

@@ -53,10 +53,7 @@ take precedence:
    In this section, `gates.py <subcommand>` means
    `python3 .specify/extensions/agentic/scripts/python/gates.py <subcommand> --feature-dir <FEATURE_DIR>`
    (use `python` if `python3` is unavailable). Check the preconditions.
-   For `approval=approved`, on re-entry and after design edits run
-   `python3 tooling/ci/approval.py --feature-dir <FEATURE_DIR> --pr <PR> --apply`.
-   On `retained` return without resetting the gates. Otherwise stop for
-   the reported reset or human review. If `analyze=passed` and
+   If `analyze=passed` and
    `approval=pending`, go directly to step 6 to verify the existing request;
    never mark its question answered in step 1.
    Otherwise run
@@ -253,8 +250,12 @@ take precedence:
 
    On resume do not republish. For requested changes mark the question
    answered, set `analyze=in-progress` and go back to step 4. For approval
-   use the actual PR comment ID and fresh authenticated reads:
-   `python3 tooling/ci/approval.py --feature-dir <FEATURE_DIR> --pr <PR> --verify-reply <id>`.
+   verify the unedited standalone reply using its actual PR comment ID and
+   fresh authenticated GitHub reads. Check the human writer's identity
+   and permission, the originating PR, the exact question R on D and
+   the unchanged design at the live head. Check for competing decisions,
+   withdrawals and changes during verification. Never treat a notice,
+   a ledger field, or a staged verifier result as the human answer.
    If unavailable or uncertain, stop for human review. Only on success use
    the verified login without `@` and verified references:
    `gates.py set approval=approved approved_by=<login> approval_request=<R> approval_reply=<id> awaiting=agent`.

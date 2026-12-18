@@ -1201,6 +1201,10 @@ class StatusBlockTest(unittest.TestCase):
             self.assertIn(f"/blob/{history.request}/{FEATURE}/questions.md", block)
             self.assertNotIn(f"/blob/{head}/{FEATURE}/questions.md", block)
             self.assertIn(f"`@copilot approve {history.request}`", block)
+            with patch.dict(sys.modules, {"approval": None}):
+                unavailable = render(head)
+                self.assertIn("could not be verified", unavailable)
+                self.assertNotIn("@copilot approve", unavailable)
             history.write("questions.md", history.question + "Other terms\n")
             invalid = render(history.revision("changed question", 3))
             self.assertNotIn("@copilot approve", invalid)

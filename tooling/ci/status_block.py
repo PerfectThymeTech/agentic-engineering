@@ -26,7 +26,6 @@ from typing import TYPE_CHECKING, Callable, TextIO
 from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import approval as approval_guard  # noqa: E402
 import auto_continue  # noqa: E402  (tooling/ci, next to this script)
 import notify  # noqa: E402
 import sdd_gates  # noqa: E402
@@ -566,11 +565,9 @@ def build_block(ledger_dir: Path, snapshot: dict, repo: str, head_sha: str, base
         paths = changed_paths(base_sha, head_sha)
         evidence = check_evidence(server, repo, head_sha, offline=offline)
         if number and snapshot["phase"] == "approval":
-            try:
-                request_sha = approval_guard.pending_request(
-                    approval_guard.feature_id(ledger_dir), repo, int(number), head_sha).question
-            except (KeyError, ValueError):
-                print("Could not verify the pending approval question.", file=sys.stderr)
+            request = notify.approval_question(ledger_dir, repo, number, head_sha)
+            if request:
+                request_sha = request.question
     block = render(status_md, ledger_dir, f"{server}/{repo}/blob/{head_sha}", snapshot=snapshot,
                    paths=paths, note=note, pr_url=f"{server}/{repo}/pull/{number}" if number else "",
                    evidence=evidence, legacy=legacy, handoff=handoff, request_sha=request_sha)

@@ -65,12 +65,7 @@ the core text, these rules take precedence:
      Use its `FEATURE_DIR`. In this section, `gates.py <subcommand>` means
      `python3 .specify/extensions/agentic/scripts/python/gates.py <subcommand> --feature-dir <FEATURE_DIR>`
      (use `python` if `python3` is unavailable).
-   - Run `gates.py init`. If `approval=approved`, before re-entry and
-     after any requested spec edit run
-     `python3 tooling/ci/approval.py --feature-dir <FEATURE_DIR> --pr <PR> --apply`.
-     On `retained` leave the passed gates intact and return. On uncertainty
-     stop for human review. Resume the loop only if clarification reopened.
-   - For pending approval run `gates.py set clarify=in-progress awaiting=agent`.
+   - Run `gates.py init`, then `gates.py set clarify=in-progress awaiting=agent`.
    - On **every** entry path (direct, resumed or sent back by analysis),
      before pushing a changed spec, log why and run
      `gates.py set plan=pending tasks=pending analyze=pending approval=pending approved_by= approval_request= approval_reply=`.

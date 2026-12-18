@@ -122,13 +122,12 @@ Decide once, at the start, and reuse the answer for every gate in this session:
      `gates.py log "resumed: <next task, round, or pass>"` and continue
      where it stopped (`gates.py progress` names the next tasks).
 
-   On resume with `approval=approved`, before work and after any design edit,
-   run `python3 tooling/ci/approval.py --feature-dir <FEATURE_DIR> --pr <PR> --apply`
-   with fresh authenticated reads (see `docs/process.md`, stage 6).
-   Only `retained` permits continuing under that approval. For `reopened`
-   re-read the ledger and route to the earliest pending gate. For `review required`
-   or unavailable evidence, stop for human review. Never treat a continuation
-   as approval or skip other checks or open questions.
+   On resume with `approval=approved`, verify the original human decision
+   and current design under trusted SDD. Use the existing `approved_commit`
+   and `approval_drift` rules in `tooling/ci/sdd_gates.py` and the reset
+   rules in `.github/copilot-instructions.md`. Stop on uncertainty or
+   missing evidence. Never treat a continuation as approval or use the
+   staged verifier to authorize work.
 
 4. **Ingest pending answers.** For clarify and analyze, first read
    `.specify/extensions/agentic/templates/questions-template.md`. Reload

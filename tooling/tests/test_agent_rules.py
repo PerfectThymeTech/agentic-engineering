@@ -129,15 +129,13 @@ class AgentRulesTest(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertIn(rule, text)
 
-    def test_approved_design_uses_one_guard_on_resume_and_edits(self):
+    def test_installation_does_not_activate_staged_retention(self):
         rules = part("sdd-developer")
         start = read("tooling/speckit/extensions/agentic/commands/speckit.agentic.start.md")
         for text in (rules, flat(start)):
-            self.assertIn("python3 tooling/ci/approval.py --feature-dir", text)
-            self.assertIn("--apply", text)
-            self.assertIn("review required", text)
-            self.assertIn("retained", text)
-            self.assertNotIn("adding tasks reopens nothing", text)
+            self.assertNotIn("tooling/ci/approval.py", text)
+            self.assertIn("approval_drift", text)
+            self.assertIn("human", text)
         for term in ("before each task", "approval_request", "approval_reply", "contracts", "data-model.md"):
             self.assertIn(term, rules)
 

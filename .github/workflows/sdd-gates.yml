@@ -22,8 +22,8 @@
 # ledger is checked in the queued commit. A squash queue commit has no feature
 # history, so the approval baseline (re-approval check) comes from the pull
 # request's head commit.
-# Only the default branch supplies the trusted verifier. The candidate
-# supplies the ledger and design, not the code establishing their authority.
+# The existing mandatory gate runs from the default branch. Installing
+# the staged verifier does not enable it.
 name: SDD gates
 
 on:
@@ -86,6 +86,9 @@ jobs:
           trusted="$(mktemp -d "${RUNNER_TEMP}/harness.XXXXXXXX")"
           git archive "${revision}" tooling/ci .specify/extensions/agentic/scripts/python/gates.py |
             tar -x -C "${trusted}"
+          # Older trusted harnesses load the ledger CLI relative to the
+          # checkout. Pin that code too, not the candidate ledger or design.
+          git restore --source="${revision}" --worktree -- .specify/extensions/agentic/scripts/python
           echo "dir=${trusted}/tooling/ci" >> "${GITHUB_OUTPUT}"
           echo "sha=${revision}" >> "${GITHUB_OUTPUT}"
 
@@ -173,75 +176,9 @@ jobs:
             exit 1
           fi
 
-      - name: Collect approval evidence
-        # Run only the workflow's reader here, never a script from the candidate.
-        id: collect
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ steps.pr.outputs.number }}
-          EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
-          CHANGED_FILES: ${{ steps.pr.outputs.changed_files }}
-          APPROVAL_HISTORY: ${{ steps.pr.outputs.approval_history }}
-        run: |
-          set -euo pipefail
-          umask 077
-          evidence="$(mktemp "${RUNNER_TEMP}/approval.XXXXXXXX")"
-          echo "file=${evidence}" >> "${GITHUB_OUTPUT}"
-          pr="${RUNNER_TEMP}/pr.json"
-          echo '{}' > "${evidence}"
-          jq -e '.head.repo.full_name == .base.repo.full_name and
-                 (.comments > 0 and .comments <= 5000) and
-                 (all(.labels[]; .name != "sdd:exempt"))' "${pr}" >/dev/null || exit 0
-
-          # Only a read filter: the evaluator independently checks ownership,
-          # the ledger and every claimed approval, including on missing evidence.
-          paths() {
-            if [ -n "${CHANGED_FILES}" ]; then
-              cat "${CHANGED_FILES}"
-            else
-              base="${EVENT_BASE_SHA:-$(jq -r .base.sha "${pr}")}"
-              git diff --no-ext-diff --no-textconv --name-only "${base}...${HEAD_SHA}" -- specs
-            fi
-          }
-          feature="$(paths | awk -F/ '$1 == "specs" && NF > 2 {print $2}' | sort -u)"
-          [[ "$feature" =~ ^[0-9]{3,}-[a-z0-9-]+$ ]] || exit 0
-          git grep -q '^approval_reply:' "${APPROVAL_HISTORY:-$HEAD_SHA}" -- "specs/${feature}/gates.md" || exit 0
-
-          comments="$(mktemp "${RUNNER_TEMP}/comments.XXXXXXXX")"
-          access="$(mktemp "${RUNNER_TEMP}/permissions.XXXXXXXX")"
-          trap 'rm -f -- "$comments" "$access"' EXIT
-          root="repos/${GITHUB_REPOSITORY}"
-          gh api --paginate --slurp "${root}/issues/${PR}/comments?per_page=100" |
-            jq 'map(map({id, created_at, updated_at, issue_url, user: (.user | {id, login, type}),
-                         body: (if .user.login == "github-actions[bot]" or (.body | startswith("@copilot"))
-                                then .body else "" end)}))' > "${comments}"
-          jq -r '[.[][] | select(.user.type == "User" and (.body | startswith("@copilot"))) |
-                  .user.login] | unique[]' "${comments}" |
-            while IFS= read -r login; do
-              # A missing role is unknown, not a denial. Keep later lookups
-              # and let the evaluator decide which commenters matter.
-              if [[ "$login" =~ ^[a-zA-Z0-9-]{1,39}$ ]] &&
-                 role="$(timeout 10s gh api "${root}/collaborators/${login}/permission" |
-                   jq -ec --arg login "$login" 'select(.user.login == $login and .user.type == "User" and
-                     (.user.id | type == "number") and (.permission | type == "string")) |
-                     {permission, role_name, user: (.user | {id, login, type})}')"; then
-                jq -n --arg key "$login" --argjson value "$role" '{key: $key, value: $value}'
-              else
-                jq -n --arg key "$login" '{key: $key, value: null}'
-              fi
-            done > "${access}"
-          gh api "${root}/pulls/${PR}" |
-            jq -e --slurpfile before "${pr}" --slurpfile pages "${comments}" --slurpfile access "${access}" '
-              def pull: {number, body, comments, updated_at, head: {sha: .head.sha, repo: {full_name: .head.repo.full_name}}};
-              {pr: ($before[0] | pull), pages: $pages[0], permissions: ($access | from_entries), live: pull}
-            ' > "${evidence}"
-
       - name: Evaluate gates
         id: eval
         env:
-          EVIDENCE: ${{ steps.collect.outputs.file }}
-          PR: ${{ steps.pr.outputs.number }}
           EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
           UNRESOLVED_THREADS: ${{ steps.threads.outputs.unresolved }}
@@ -251,7 +188,6 @@ jobs:
           APPROVAL_HISTORY: ${{ steps.pr.outputs.approval_history }}
         run: |
           set -euo pipefail
-          trap 'rm -f -- "$EVIDENCE"' EXIT
           pr="${RUNNER_TEMP}/pr.json"
           BASE_SHA="${EVENT_BASE_SHA:-$(jq -r .base.sha "${pr}")}"
           IS_DRAFT="$(jq -r .draft "${pr}")"
@@ -259,11 +195,7 @@ jobs:
           TRIAGE_RUNNING="$(jq -r '[.labels[].name] | index("sdd:review-triage") != null' "${pr}")"
           PR_BODY="$(jq -r '.body // ""' "${pr}")"
           export BASE_SHA IS_DRAFT EXEMPT TRIAGE_RUNNING PR_BODY
-          if [ ! -f "${HARNESS}/approval.py" ]; then
-            echo "::error::Approval: review required. The trusted default branch has no approval verifier."
-            exit 1
-          fi
-          python3 -I "${HARNESS}/sdd_gates.py" --approval-stdin < "${EVIDENCE}"
+          python3 -I "${HARNESS}/sdd_gates.py"
 
       - name: Sync phase and needs-input labels
         # Not in the merge queue: the pull request's own runs keep its labels.

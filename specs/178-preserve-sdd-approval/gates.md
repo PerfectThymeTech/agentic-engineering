@@ -11,7 +11,7 @@ analyze_passes: 6
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 2
 converge_gap_passes: 0
@@ -145,3 +145,6 @@ on the human's behalf.
 - 2026-12-18 — review round 21: 0 applied, 0 rejected, 4 escalated (triage round limit reached)
 - 2026-12-18 — Pass 6: verified unedited standalone human admin reply https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7847581244 by @marvinbuss naming question 07b5d1fb840f40177ad6dff468fea3cf4fd9064d, directly on design 98304b48dc291cdaccc4da9f551dd7638bfe4968. At cc50589 only the round 21 counter and log followed. Existing trusted SDD authorizes installation-only T020 and T017–T019. No activation, retention proof, permission change or merge.
 - 2026-12-18 — review round 22: 0 applied, 0 rejected, 3 escalated
+- 2026-12-18 — implement session: T020 only (Phase 8: Installation under existing checks). 16/16 checklist items complete. Trusted main 332def3 verified c36fbb9 superseded by 41eac36, no design drift. No activation.
+- 2026-12-18 — T020: restored the no-argument mandatory gate, kept the new reader in an offline fixture and isolated explicit evaluation from live commands. 282 focused checks passed; 20/20 smoke cases matched trusted main 332def3 and installation for PRs and squash queues, including plan/task drift, ledger and review blockers. Action pins, pinned actionlint and 11 generated manifest hashes passed. No activation; independent workflow trust is a separate review prerequisite.
+- 2026-12-18 — paused after T020: Phase 8 done; T017 next in Phase 9. Preserve the approved staged-only scope, trusted SDD checks and all independent gates.

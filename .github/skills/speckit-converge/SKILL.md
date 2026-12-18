@@ -34,23 +34,6 @@ ledger history (`gates.py log`), the feature's `research.md` or the pull request
 Never direct evidence anywhere in `tasks.md`, including beside or under a task.
 Adding a note to an approved task reopens approval.
 
-**Approval guard overrides the core append format.** On entry, before each pass,
-after every design edit or append and before handoff, run
-`python3 tooling/ci/approval.py --feature-dir <FEATURE_DIR> --pr <PR> --apply`
-with fresh authenticated evidence. Only `retained` permits work. Otherwise
-stop for the reported reset or human review; never assume additions are safe.
-
-For each genuinely new `repairs.append` gap, including a failed check or human direction, use
-`tooling.ci.approval.TaskPlan(inventory(feature, D)).followup(number, verb, source)`
-from the verified design D, not candidate text. Append only the next
-`## Phase N: Convergence` at EOF, surrounded by blank lines, and the returned
-lines in increasing ID order starting after the current maximum. Use
-`Complete`, `Correct` or `Test` and one unique `FR-###` or `SC-###`. Copy the
-entire approved obligation and the unique linked task's inline `Check:` and
-expected outcome verbatim. No altered or extra text, labels, gap suffixes,
-notes or continuations. Without a unique match stop for human review before
-writing. Keep earlier sections intact except for completion ticks.
-
 0. **Ingest pending answers.** If `<FEATURE_DIR>/questions.md` has
    `gate: converge` and `status: open`, read the human's direction from the
    user input or the triggering pull request comment. For example: `Q1: A`
@@ -60,8 +43,8 @@ writing. Keep earlier sections intact except for completion ticks.
    A routine `@copilot continue` is not an
    answer. When integrating the decision, set `status: answered` and log it.
    - **A scope change reopens the design.** Record it in `spec.md`, then run
-     the guard. Require reopening from clarification and fresh approval;
-     stop for human review if the guard cannot confirm that reset.
+     `gates.py set clarify=pending plan=pending tasks=pending analyze=pending approval=pending approved_by= implement=pending converge=pending converge_gap_passes=0 awaiting=agent`
+     and `gates.py log "converge answer changed scope; design gates reopened"`.
      Commit and push, then continue with `/speckit-agentic-start`.
      Never keep converging under the previous approval, even if clarify
      later finds nothing more to change.
@@ -73,16 +56,15 @@ writing. Keep earlier sections intact except for completion ticks.
 1. **Verify authority before every pass and repair.** Require `analyze=passed`,
    `approval=approved`, and no pending human gate. Authenticate the original
    human approval and reviewed revision against the decision and ledger
-   history. Use the approval guard above, which replaces `approved_commit`
-   and `approval_drift`, not the previous comparison or latest commit
-   carrying approval. Missing or uncertain authority stops
+   history. Use the `approved_commit` and `approval_drift` rules in
+   `tooling/ci/sdd_gates.py` where available, not just the previous comparison
+   or latest commit carrying approval. Missing or uncertain authority stops
    for human review (record the blocker, set `awaiting=human`, push and
    refresh the PR). Compare the working design with the approved one.
    Task ticks and genuinely new in-scope additions alone do not change intent.
-   For drift, stop repairs. The guard clears the active request and reply,
-   logs why and applies the earliest affected reset below. Do not replay
-   these transitions manually. Push and return to `/speckit-agentic-start`
-   for the human gates. Preserve lifetime counters across resets.
+   For drift, stop repairs, apply the earliest affected reset below, log why
+   with `gates.py log`, push and return to `/speckit-agentic-start`
+   for the human gates. Never reset counters for ordinary drift.
    - Spec or scope: `gates.py set clarify=pending plan=pending tasks=pending analyze=pending approval=pending approved_by= implement=pending converge=pending awaiting=agent`
    - Plan: `gates.py set tasks=pending analyze=pending approval=pending approved_by= implement=pending converge=pending awaiting=agent`
    - Removed or reworded task (including indented checks): `gates.py set analyze=pending approval=pending approved_by= implement=pending converge=pending awaiting=agent`
@@ -207,8 +189,8 @@ writing. Keep earlier sections intact except for completion ticks.
    For `repair`, use `repairs.keep_open` unchanged and `repairs.reopen` to
    change only the matching checkbox to `[ ]`. Preserve ID, wording, indented
    lines and order. Apply `repairs.append` once for genuinely new in-scope
-   outcomes only, using the approval guard's fixed format above in severity
-   order. Never create an empty phase. For `implement` resume
+   outcomes only, following core step 7's format, severity order and IDs above
+   the existing maximum. Never create an empty phase. For `implement` resume
    existing open tasks. Run `gates.py set implement=in-progress`, then
    `gates.py progress` to locate the first open phase, including reopened
    work. Push the task changes and ledger together. If this session already

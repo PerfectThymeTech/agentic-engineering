@@ -24,29 +24,29 @@ def wrapper(command):
 
 
 class ApprovalGuidanceTest(unittest.TestCase):
-    def test_each_command_uses_the_shared_guard_for_approved_designs(self):
+    def test_no_live_command_activates_the_staged_verifier(self):
         for command in ("specify", "clarify", "plan", "tasks", "analyze", "implement", "converge"):
             with self.subTest(command=command):
                 source, = (PRESET / "commands").glob(f"speckit.{command}.*.md")
-                text = " ".join(source.read_text(encoding="utf-8").split())
-                self.assertIn("python3 tooling/ci/approval.py --feature-dir <FEATURE_DIR> --pr <PR> --apply", text)
-                self.assertIn("retained", text)
-                self.assertIn("stop", text.lower())
+                installed = PRESET.parents[3] / f".github/skills/speckit-{command}/SKILL.md"
+                for path in (source, installed):
+                    text = path.read_text(encoding="utf-8")
+                    self.assertNotIn("tooling/ci/approval.py", text)
+                    self.assertNotIn("tooling.ci.approval", text)
 
     def test_analysis_publishes_before_verifying_and_recording(self):
         text = " ".join(wrapper("analyze")[0].split())
         question = text.index("Approve the spec, plan, tasks, data model and contracts at <D>?")
-        verify = text.index("--verify-reply <id>")
+        verify = text.index("verify the unedited standalone reply")
         self.assertLess(question, verify)
         self.assertLess(verify, text.index("gates.py set approval=approved"))
         for term in ("@copilot approve <R>", "approval_request=<R>", "approval_reply=<id>",
                      "PR <owner/repo>#<PR>, issue #<issue>, <FEATURE_DIR>, pass <n>"):
             self.assertIn(term, text)
 
-    def test_convergence_replaces_free_form_append_before_handoff(self):
+    def test_convergence_preserves_existing_drift_check_before_handoff(self):
         text = " ".join(wrapper("converge")[0].split())
-        for term in ("TaskPlan", "followup", "Check:", "verbatim", "unique", "extra", "human review",
-                     "before handoff", "before each pass"):
+        for term in ("approved_commit", "approval_drift", "human review", "before every pass"):
             self.assertIn(term, text)
         self.assertIn("before each task", " ".join(wrapper("implement")[0].split()))
 
