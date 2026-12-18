@@ -1279,14 +1279,37 @@ def technical_round(project: Project, action: str, by: str, size: int | None) ->
     return question_budget(project, cycle, entry=entry)
 
 
+def round_summary(project: Project, access: str) -> dict:
+    cycle = project.open_cycle()
+    if not cycle:
+        raise WorkbenchError("round summary requires an open cycle")
+    budget = question_budget(project, cycle)
+    if "round" not in budget:
+        raise WorkbenchError("no technical rounds in this cycle")
+    manifest = project.require_manifest()
+    destination = ("Test record: not a system of record" if manifest["project"].get("testRecord")
+                   else _folder_url(manifest["locations"]["sharepointRoot"]))
+    findings = [{"id": q["id"], "question": q["title"], "answer": q["answer"]["text"]}
+                for q in project.items("Q") if _lead_question(q) and q.get("askedInCycle") == cycle
+                and q.get("technicalRound") == budget["round"] and answered(project, q["id"])]
+    lead, customers = [], []
+    for q in _open_information(project):
+        gaps = lead if _lead_question(q) else customers
+        gaps.append({"id": q["id"], "question": q["title"], "status": q["status"],
+                     "owner": (q.get("deferral") or {}).get("owner")
+                     or (q.get("verifyWith") or {}).get("stakeholderRole")})
+    decision = None
+    if budget["roundState"] == "decision":
+        decision = {"question": "Stop here or continue with another technical round?",
+                    "options": ["Stop", "Continue"]}
+    return {"destination": destination, "access": access, "cycle": cycle, "round": budget["round"],
+            "roundState": budget["roundState"], "statement": budget["statement"], "findings": findings,
+            "leadGaps": lead, "customerGaps": customers, "decision": decision, "saveStatus": "pending: not committed"}
+
+
 def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = False) -> dict:
-    """What to ask now (execution first): `ask` holds the blocking customer
-    questions, highest priority first, within the limit and the sparse cap of
-    live questions. `forMeeting` holds the non-blocking ones: they go to the
-    question sheet and the backlog, not to the person in Cowork, unless the
-    person asks to go through them (`include_non_blocking`). `batch` ranks all
-    candidates (both kinds). Checkpoint questions are asked by the skill that
-    owns the checkpoint."""
+    """Return one eligible lead card, or use legacy blocking rules for unmarked
+    interviews. Explicit customer questions always stay on the meeting sheet."""
     cycle = project.current_cycle()
     mode = select_mode(project)
     sparse = bool(mode.get("sparse"))
@@ -1323,7 +1346,7 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
         if round_state != "active":
             cap = 0
     else:
-        live = [e for e in entries if not _lead_question(project.item(e["id"]))
+        live = [e for e in entries if not project.item(e["id"]).get("audience")
                 and (e["id"] in budget["liveBlockers"] or include_non_blocking)]
     blockers = budget["unresolvedBlockers"]
     pending = [q["id"] for q in project.items("Q") if q.get("status") in ("asked", "explained")]
@@ -1373,7 +1396,7 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
     blockers = [q for q in outstanding if q["status"] not in ("unknown-verify", "deferred")
                 and blocking_reason(project, q)]
     rounds = entry.get("technicalRounds")
-    queued = [q for q in blockers if q["status"] == "open" and not _lead_question(q)
+    queued = [q for q in blockers if q["status"] == "open" and not q.get("audience")
               and not depth_check(project, q, sparse)]
     queued.sort(key=lambda q: (-priority(project, q, cycle, sparse)["score"], id_number(q["id"])))
     live = [q["id"] for q in blockers if q["status"] in ("asked", "explained")]
@@ -1533,6 +1556,8 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
             question["technicalRound"] = budget["round"]
         elif _lead_question(question):
             raise WorkbenchError("start technical rounds before asking the lead")
+        elif question.get("audience") == "customer":
+            raise WorkbenchError("customer requirements belong on the meeting sheet, not in the lead interview")
         else:
             why = blocking_reason(project, question)
         if not why and not person_requested:
@@ -1754,6 +1779,7 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
             if option["kind"] == "unknown":
                 label += " (default)"
                 description = ("Nothing changes until someone decides; this stays pending." if checkpoint else
+                               "Keep this open in your technical backlog; nothing is assumed." if _lead_question(question) else
                                f"Nothing is assumed; it goes to the verification list for the {role}.")
             elif option["kind"] == "explain":
                 description = "You get a plain-language explanation, then this same question again."
@@ -1889,7 +1915,7 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
                                 for q in project.items("Q")):
         raise WorkbenchError("another card is pending")
     cycle = project.current_cycle()
-    if not checkpoint_card(question) and (_lead_question(question) or
+    if not checkpoint_card(question) and (question.get("audience") or
                                           (project.cycle_record(cycle) or {}).get("technicalRounds")):
         pending = question.get("status") in ("asked", "explained")
         if (not from_request and not pending) or (from_request and (pending or choice in (None, 5))):
@@ -1903,6 +1929,8 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     event_id = uuid.uuid4().hex
     option = question["options"][pos - 1]
     verify = question.get("verifyWith") or {}
+    if role and _lead_question(question) and role != "Technical lead":
+        raise WorkbenchError("keep technical guidance with the current lead; create a separate customer requirement")
     if role:
         verify["stakeholderRole"] = role
     if meeting:
@@ -1930,7 +1958,8 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
             result["message"] = ("Nothing changes until you decide; this checkpoint stays pending in "
                                  "current-status.md.")
         else:
-            result["message"] = UNKNOWN_CONFIRMATION.format(role=role_name)
+            result["message"] = ("Kept in your technical backlog for verification; nothing assumed."
+                                 if _lead_question(question) else UNKNOWN_CONFIRMATION.format(role=role_name))
         change = "unknown-verify" if not deferral else f"deferred to {deferral[1]} ({deferral[0]})"
         if choice is None:
             change = f"Skip: {change}"
@@ -2190,6 +2219,15 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
             item = {**item, "forward": [_choice(project, i) for i in dp["options"]],
                     "decisionDigest": _decision_digest(project, dp)}
         item = normalize_question(item)
+        if item.get("audience") and isinstance(item.get("title"), str):
+            title = " ".join(item["title"].casefold().split())
+            for old in project.items("Q"):
+                if (not checkpoint_card(old) and old["status"] != "obsolete" and old["topic"] == item.get("topic")
+                        and " ".join(old["title"].casefold().split()) == title):
+                    raise WorkbenchError(f"use the existing question {old['id']} and its recorded context")
+        if _lead_question(item):
+            item["customerAnswerable"] = False
+            item["verifyWith"] = {"stakeholderRole": "Technical lead", "targetMeeting": "TBD"}
         if item.get("supersedes"):
             prior = project.item(item["supersedes"])
             if (not prior or prior not in _pending_gates(project) or prior["status"] not in ("unknown-verify", "deferred")
@@ -4119,7 +4157,8 @@ def meeting_gaps(project: Project, pack: Path) -> list[str]:
     questions = sheet.read_text(encoding="utf-8") if sheet.is_file() else ""
     topics = agenda.read_text(encoding="utf-8") if agenda.is_file() else ""
     live = question_budget(project)["liveBlockers"]
-    missing = [q["id"] for q in _open_information(project) if q["id"] not in live and q["id"] not in questions]
+    missing = [q["id"] for q in _open_information(project) if not _lead_question(q)
+               and q["id"] not in live and q["id"] not in questions]
     missing += [c["id"] for c in project.items("CFL") if c["status"] == "open" and c["id"] not in topics]
     missing += [f["id"] for f in open_findings(project, ("blocking",)) if f["id"] not in topics]
     return missing
@@ -4349,6 +4388,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
         *facts, review_status, *[f"- {s['id']}: {s['note']}" for s in auto_resolutions(project, cycle)]])
     docs[agenda] = "\n".join([f"## {cycle} - next decisions", when, *facts, review_status, *outstanding, *decisions(agenda)])
     rows = [f"## {cycle} - questions by stakeholder", *facts, *conflicts]
+    questions = [row for row in questions if not _lead_question(row[2])]
     lead = 8 if entry["sparse"] else len(questions)
     for index, group in enumerate((questions[:lead], questions[lead:])):
         if index and group:
@@ -7192,6 +7232,9 @@ def cmd_question(args: argparse.Namespace) -> int:
     if args.action == "budget":
         emit(question_budget(project))
         return EXIT_OK
+    if args.action == "summary":
+        emit(round_summary(project, args.access))
+        return EXIT_OK
     if args.action in ("start", "continue"):
         emit(technical_round(project, args.action, args.by, args.round_size))
         return EXIT_OK
@@ -8018,8 +8061,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = command("question", cmd_question,
                 help="add, select, render, answer, and defer questions; the live-question budget and stop reason")
-    p.add_argument("action", choices=["add", "start", "continue", "next", "card", "answer", "defer", "budget",
+    p.add_argument("action", choices=["add", "start", "continue", "next", "card", "answer", "defer", "budget", "summary",
                                       "stop", "follow-up", "reopen"])
+    p.add_argument("--access", choices=["unverified", "read-only", "local-write-candidate"], default="unverified",
+                   help="summary: display the current destination check result; never grants access")
     p.add_argument("--round-size", type=int, help="start: technical questions per round (5-10, default 5)")
     p.add_argument("--follow-up")
     p.add_argument("--id")

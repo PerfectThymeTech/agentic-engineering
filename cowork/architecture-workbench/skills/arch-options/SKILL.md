@@ -34,6 +34,13 @@ defers (CP3, design §14, principle P4).
 - **Conditional recommendation.** While a blocking question is open, the
   recommendation names its conditions (`Q-017 resolves to <= 4h`) and the
   option that applies otherwise. Never present it as decided.
+- **Advise the technical user directly.** They are the lead. Name the
+  Microsoft service, evidence, trade-off and condition that changes the fit.
+  Example after checking product documentation: prefer Azure Service Bus
+  for queued commands needing ordered sessions; the extra session handling
+  costs complexity. Reconsider Azure Event Grid for independent notifications
+  without ordering. Ask the customer whether ordering is required, not which
+  service to choose. Never substitute the example for current research.
 - **Reversibility and "what would change our mind"** for every decision point.
 - **Neutral selection.** The recommended option may be marked "(suggested)"
   in the selection question, but it's never pre-selected.

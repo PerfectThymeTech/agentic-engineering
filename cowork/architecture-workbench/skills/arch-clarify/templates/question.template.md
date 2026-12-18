@@ -51,6 +51,7 @@ and 6 and checks the contract.
 ```json
 {
   "topic": "TOP-reliability",
+  "audience": "customer",
   "depthLevel": "L1",
   "title": "What recovery objective does the servicing experience need?",
   "whyItMatters": "Determines regional deployment, replication, and cost.",
@@ -69,6 +70,9 @@ and 6 and checks the contract.
 }
 ```
 
+Use `audience: technical-lead` for a design trade-off instead. Adapt the
+three choices to the known constraints and explain which Microsoft service
+you recommend and why. Do not ask the lead to invent a recovery objective.
 A variant question needs no `forward`:
 
 ```json

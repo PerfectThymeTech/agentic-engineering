@@ -28,31 +28,27 @@ There is no separate audit or checklist mode. Work through the cycle:
   the Workspace or project files the person attached, answered questions,
   and accepted decisions first. Never ask the person to restate something
   the record or their request already says.
-- **Ask only what blocks.** A customer question is asked live only when
-  `workbench.py question next` puts it in `ask`: it blocks a decision point,
-  a blocking finding, or design work that relies on an open conflict. Ask one
-  at a time. Everything else goes to the meeting's question sheet and the
-  backlog without asking (`forMeeting`). With enough context, ask no
-  information questions. Human gates still apply.
+- **One technical lead.** The technical user gives Microsoft guidance.
+  Ask them directly about design trade-offs. Customer requirements and
+  constraints go to the customer sheet, not to a second lead.
 - **Gates aren't questions.** Checkpoints (CP1–CP8) are decisions and
   permissions a person gives; information questions are answers. Keep them
   apart (`checkpoints.md`).
-- **Progress automatically.** Stop only for a checkpoint, blocking question or failure.
+- **Progress automatically** except at a card, round decision or failure.
 - **Keep the conversation short.** Logs, IDs, envelopes, check results, and
   evidence tables live in the artifacts. In the conversation, show only the
   summary in "What the person sees" below.
 
 ## What the person sees
 
-At a checkpoint, a blocking question, and the end of the cycle, use the
-layout in `interaction-standard.md`: a one-line status, **✅ what we know**
+Use `interaction-standard.md`: destination and access first, **✅ what we know**
 (facts with their sources), **➡️ what it means**, **▶️ next**, and **❓ your
 decision** only if needed, followed by one native single-select question
 when an answer is required. No closing prompt or command narration.
 
 ## Hard rules
 
-- **Talk to the person as `interaction-standard.md` says.** Every question or
+- **Talk to the person as `interaction-standard.md` says.** Every registered question or
   approval is one native single-select question (Cowork's `ask_user`: five
   options plus free text, in the six-choice order), asked alone; then wait.
   Skip is no answer, never an approval. Messages are short and structured:
@@ -157,13 +153,12 @@ in every summary. Personal OneDrive is for tests only.
    capability gaps run **`arch-research`** before asking for facts, choosing
    products or recommending development. Route proposed public sources
    through `arch-context` for CP1. Keep deployment unknowns separate.
-4. **Clarify only what blocks** (§9.1, v3.1). Run **`arch-clarify`**. It
-   writes the questions the gaps call for, asks live only the ones
-   `question next` puts in `ask` (one at a time), carries the rest to the
-   meeting, and records the stop with `question stop`. With sparse context
-   (a first call), usually nothing blocks: the questions go to the
-   first-call question sheet, and nobody in Cowork is asked to guess. Don't
-   generate a target in discovery or whenever `sparse` is true.
+4. **Deepen discovery.** Run **`arch-clarify`** for technical rounds,
+   five questions by default, ten maximum per round. Ask only `question next`'s
+   `ask` card. Resume the pending card or `round-decision` before moving on.
+   Give the destination-first `question summary`, then wait for Stop or
+   Continue when offered. No filler. Stop preserves gaps for follow-up;
+   record `question stop` before review. Never design a target while sparse.
    In discovery, draw only supported provisional context. For a one-line
    brief without a design use `cycle provisional` in `modes.md` instead.
    Go to step 7. For

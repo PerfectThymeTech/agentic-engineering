@@ -122,6 +122,14 @@ class TechnicalRounds(ProjectCase):
                 self.command("continue", "--by", self.lead, ok=False)
             self.answer(qid)
         self.assertEqual(self.resume()["phase"], "round-decision")
+        summary = self.command("summary", "--access", "read-only")
+        self.assertEqual(list(summary)[:4], ["destination", "access", "cycle", "round"])
+        self.assertEqual(summary["access"], "read-only")
+        self.assertEqual(summary["decision"]["options"], ["Stop", "Continue"])
+        self.assertEqual([x["id"] for x in summary["findings"]], ids[:5])
+        self.assertEqual([x["id"] for x in summary["leadGaps"]], ids[5:])
+        self.assertIn("pending", summary["saveStatus"])
+        self.assertNotIn("localPath", json.dumps(summary))
         self.assertEqual(self.command("next", "--include-non-blocking")["ask"], [])
         self.command("card", "--id", ids[5], "--mark-asked", "--person-requested", ok=False)
         self.command("answer", "--id", ids[5], "--choice", "2", "--by", self.lead, ok=False)
@@ -174,6 +182,41 @@ class TechnicalRounds(ProjectCase):
         self.command("card", "--id", remaining, "--person-requested", "--mark-asked", ok=False)
         self.assertEqual(self.command("next")["roundState"], "stopped")
         self.assertEqual(self.reload().item(qid)["status"], "unknown-verify")
+
+    def test_customer_requirements_stay_off_lead_cards_and_vice_versa(self):
+        need = self.add_question(title="Which residency restrictions apply?", audience="customer",
+                                 verifyWith={"stakeholderRole": "Data protection officer", "targetMeeting": "TBD"})
+        advice = self.add_question(title="Which Microsoft integration pattern fits?", audience="technical-lead")
+        self.command("card", "--id", need, "--person-requested", "--mark-asked", ok=False)
+        self.command("start")
+        self.assertEqual(self.command("next")["ask"][0]["id"], advice)
+        self.ask(advice)
+        self.command("answer", "--id", advice, "--by", self.lead, "--skip")
+        self.command("stop", "--reason", "no-blocking-questions")
+        result = self.command("summary")
+        self.assertIsNone(result["decision"])
+        self.assertEqual(result["leadGaps"][0]["id"], advice)
+        self.assertEqual(result["customerGaps"][0]["id"], need)
+        current = self.reload()
+        pack = wb.meeting_pack(current)
+        wb.render_handoff(current)
+        sheet = (pack / "question-sheet.md").read_text("utf-8")
+        self.assertIn(need, sheet)
+        self.assertNotIn(advice, sheet)
+        self.assertIn(advice, current.path(wb.BACKLOG).read_text("utf-8"))
+        self.assertEqual(current.item(advice)["verifyWith"]["stakeholderRole"], "Technical lead")
+        self.assertNotIn(advice, wb.meeting_gaps(current, pack))
+        self.assertTrue(wb.check_handoff(current)["ok"])
+
+    def test_no_repeated_known_question_or_empty_round_prompt(self):
+        qid = self.questions(1)[0]
+        self.command("answer", "--id", qid, "--by", self.lead, "--choice", "2", "--from-request")
+        self.command("start")
+        self.assertEqual(self.command("next")["ask"], [])
+        self.assertIsNone(self.command("summary")["decision"])
+        self.reload()
+        with self.assertRaisesRegex(wb.WorkbenchError, qid):
+            self.add_question(title=" WHICH technical approach fits  scenario 0? ", audience="technical-lead")
 
 
 class PublicResearch(ProjectCase):

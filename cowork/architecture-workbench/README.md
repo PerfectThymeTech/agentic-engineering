@@ -41,7 +41,7 @@ limit) one stage earlier. The approach and the local setup are in
 | `arch-context` | Evidence with source, date, speaker; conflicts never auto-resolved | CP1 |
 | `arch-discovery` | Topic depth L0–L4, drivers, quality scenarios, brief | — |
 | `arch-research` | Check public product documentation before experiments; cite scope, limitations and deployment unknowns | CP1 via context |
-| `arch-clarify` | Six-choice questions, only what blocks the next step, one at a time; the question bank | CP2 |
+| `arch-clarify` | One six-choice card at a time, repeatable technical rounds and separate customer follow-ups | CP2 |
 | `arch-options` | Criteria first, exactly three options, conditional recommendation | CP3 |
 | `arch-visualize` | C4 and Microsoft solution diagrams with a status legend | — |
 | `arch-adr` | ADRs, always proposed until a named decider accepts | CP5 |

@@ -101,7 +101,11 @@ or a target just to make the brief look complete.
    endpoints and reason for correction. Regenerate `quality-scenarios.md`.
 5. **Scope.** Record what's in and explicitly out of the MVP in the brief's
    "Context and scope" section, with evidence IDs.
-6. **Gaps.** List, per topic, what the next level needs. These are the
+6. **Gaps.** Label each gap by who can resolve it. The technical user
+   is the lead: ask for design judgment and Microsoft fit, not a referral.
+   Customers provide functional and non-functional requirements, technical
+   constraints, required integrations and limitations. Reuse prior answers
+   and evidence; ask about the missing part only. These are the
    question themes for `arch-clarify` (it uses the question bank and the
    allowed depth). In sparse mode, rank the must-cover topics for the next
    meeting: blocks the most decisions → the customer can answer → short to

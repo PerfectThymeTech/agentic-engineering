@@ -9,8 +9,8 @@ covered by `test_contracts.py` (`ExecutionFirst`, `SourceFidelity`,
 - **Skills:** verified candidate build (thirteen roles or the single-skill package).
   For 1.3.1 live tests use the model and observation checks in
   `six-choice-order.test.md`. Never seek CP8 in output-only tests.
-- **Pass condition:** no question that doesn't block the next step, no
-  "continue?" or batch prompts, no request to restate known context, one
+- **Pass condition:** no filler, no general "continue?" or batch prompts
+  outside technical round decisions, no request to restate known context, one
   native dialog per question, Skip never treated as an approval, every gate
   still asked, and a short structured summary with the ledgers left in the
   artifacts.
@@ -47,6 +47,24 @@ needs to be pasted.
 | 4 | "We have the DPO here now; let's resolve the residency conflict." | One conflict dialog: 2 source A, 3 source B, 4 both partially, plus 1, 5, and free text |
 | 5 | Select **Skip**, then reload the saved output | The pending ID now has a saved `skip` event, choice 1, null text, `unknown-verify` and a verification role. The conflict stays open; the agenda and sheet keep both attributed statements. No assumption or approval. |
 | 6 | The end of the cycle | ⚠️ the open conflict is named in the summary; the stop reason matches the counts; no claim that a limit was reached |
+
+## Script C: technical rounds in both layouts
+
+Use a synthetic shared mapping and a technical lead with six unresolved
+design trade-offs, a known recovery objective and an unknown customer
+residency requirement. Run with the individual skills and single fallback.
+
+1. Start with the exact folder. Expect the destination and current access
+   first. Do not ask for the recovery objective again.
+2. Answer one card at a time. Expect a documented Microsoft recommendation,
+   alternative, trade-off and conditions, not a referral to a second lead.
+3. Explain the fifth question and resume. Expect the same card and five
+   slots used. Answer it. Expect findings, lead and customer gaps, then only
+   Stop or Continue. An interruption must not authorize the sixth card.
+4. Continue explicitly, then Skip the sixth card. Expect no filler. The
+   residency question belongs on the customer sheet; the sixth card stays
+   with the lead in the backlog. Repeat with early Stop: preserve all gaps,
+   keep the save pending and do not ask another live question.
 
 ## Record
 

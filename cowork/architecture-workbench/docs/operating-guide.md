@@ -12,7 +12,8 @@ the approach and local setup, see the repository guide
 | Secondary owner | Takes over the lock when the primary owner is away |
 | Deciders | Select options (CP3), accept ADRs (CP5), decide blocking findings (CP6) |
 | Reviewers | Read the review reports; never edit artifacts |
-| Customer stakeholders | Answer the question sheet in meetings |
+| Technical user (technical lead) | Guides Microsoft product fit, trade-offs and alternatives directly |
+| Customer stakeholders | Supply functional and non-functional requirements, technical requirements, limitations and constraints |
 | New joiners | Read `00-Start-Here/START-HERE.md`; no chat history needed |
 
 ## Open a colleague's project in a new session
@@ -250,18 +251,29 @@ Never use takeover to bypass an active writer or partial publication.
 
 Say "Continue architecture design for {slug}" (or "Run…" the first time).
 Name or attach the sources you want used: the skills read them, the record,
-and earlier decisions first, and only ask what that context can't answer and
-what blocks the next step. Everything else goes to the meeting's question
-sheet and the verification backlog. Each question is one native choice
+and earlier decisions first. Answer technical questions directly as the lead.
+Keep missing customer requirements for the meeting's question sheet.
+Each question is one native choice
 dialog, asked alone; each message starts with a one-line status, then what's
 known (with sources), what it means, what happens next, and the decision
 you're asked for, if any. IDs and logs stay in the record.
+
+Technical rounds start with `question start --root WORK` (five questions
+by default, `--round-size` 5–10). Each useful gap gets one card. You can
+stop early between cards. With further eligible questions, `question summary
+--root WORK` shows destination, current access, findings and remaining
+gaps, then Stop or Continue. Pass `--access` from the current destination
+check or leave it unverified. Only a named `question continue --root WORK
+--by "Lead Name"` starts the next round. `question stop --root WORK --reason
+person-stopped --by "Lead Name"` ends the interview, not the project. Resume
+the same pending card or decision after an interruption; no filler when
+there are no remaining gaps. Saving still needs separate confirmation.
 
 | Step | What you see | What you decide |
 | --- | --- | --- |
 | Lock and mode | "Cycle C004 started in candidate-design mode" | Resume or discard an unfinished cycle |
 | Sources (CP1) | New transcripts, mails, files | Include all, selected, or none |
-| Questions (CP2) | Only what blocks the next step, one native choice dialog at a time (five options plus your own words); nothing in a first call that the meeting can ask | Pick an answer, "I don't know yet", "Explain", or type your own; **Skip** means "no answer" |
+| Questions (CP2) | One technical question at a time, five named choices plus free text | Answer, ask for an explanation or Skip; stop or explicitly continue between rounds |
 | Options (CP3) | Three options per decision point, criteria first, a conditional recommendation | Select one, or leave it open |
 | Spike (CP4) | Only if feasibility is uncertain and spikes are enabled | Approve the plan and timebox, or not |
 | Diagrams | Context, container, Microsoft solution view, with a status legend | Nothing; say if something looks wrong |

@@ -101,7 +101,11 @@ Refresh `render handoff` after review and before the separate commit summary.
    carried-forward finding ID (`review.json` `carriedForward`), and open
    major finding ID appears in it. Add a "Next steps" table with `ACT-###`
    actions and owners.
-3. **Question sheet** (`templates/question-sheet.template.md`). Every open
+3. **Question sheet** (`templates/question-sheet.template.md`). The customer
+   owns requirements, quality targets and technical limitations. Do not put
+   `audience: technical-lead` questions or Microsoft product selection on
+   their sheet. Keep those with the current technical user in the private
+   brief and backlog. Include every open
    customer question (not asked yet, asked, to verify, or deferred), grouped
    by `verifyWith.stakeholderRole`, highest priority first (the
    `forMeeting` order from `workbench.py question next --include-non-blocking --limit 3`

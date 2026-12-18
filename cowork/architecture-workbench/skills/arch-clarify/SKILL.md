@@ -30,7 +30,7 @@ the three options: `question add` rejects anything else.
 
 ## Hard rules
 
-- **Talk to the person as `interaction-standard.md` says.** Every question or
+- **Talk to the person as `interaction-standard.md` says.** Every registered question or
   approval is one native single-select question (Cowork's `ask_user`: five
   options plus free text, in the six-choice order), asked alone; then wait.
   Skip is no answer, never an approval. Messages are short and structured:
@@ -51,10 +51,11 @@ the three options: `question add` rejects anything else.
 - **One at a time.** Use only `question next`'s `ask` item. Reassess the
   gaps after every answer. Never ask for a batch of answers, duplicate a
   known fact or add filler. No gaps means no questions.
-- **Write, don't ask, the rest.** Questions in `forMeeting` stay `open`, go to
-  the meeting's question sheet and the backlog, and aren't shown to the
-  person in Cowork unless they ask to go through open questions
-  (`--include-non-blocking`, then `card --mark-asked --person-requested`).
+- **Separate the audiences.** The user is the technical lead. Show a
+  justified Microsoft fit and its trade-offs, then ask for their judgment.
+  Never send them to another lead. Questions in `forMeeting` go to the
+  customer sheet and backlog. Don't use `--person-requested` to bypass
+  audience or round controls.
 - **Count what was asked, not what was written.** Technical limits apply
   per round, even on sparse input. Checkpoint prompts, explanation repeats, and
   answers the person gave unprompted don't count. Report the numbers only
@@ -94,10 +95,13 @@ levels raised by answers in `topic-depth-map.json`, and the regenerated
 
 ### Technical round control
 
-Use `audience: technical-lead` for guidance and `audience: customer` for
-requirements. Do not put an audience or round on checkpoint cards. Before
+Use `audience: technical-lead` for guidance (verification role `Technical lead`)
+and `audience: customer` for requirements. For example, ask the lead which
+integration pattern fits verified delivery needs; ask the customer about
+delivery deadlines and data residency. Do not put an audience or round on
+checkpoint cards. Before
 any live information question run `question budget --root <work>`. If this
-cycle has no `round` and there are useful technical gaps, run `question
+cycle has no `round` and there are new information questions, run `question
 start --root <work>` once (default five; `--round-size 5` through `10`).
 Do not restart on resume. Unmarked legacy cycles keep their existing
 limits; never reset a live interview by changing modes.
@@ -105,7 +109,8 @@ limits; never reset a live interview by changing modes.
 - `active`: ask one eligible lead card. Reassess evidence and the permitted
   depth before the next. `pending`: recover the exact same card. An
   explanation repeats it, Skip consumes only that original slot.
-- `decision`: summarize progress and ask **Stop or Continue** as one
+- `decision`: run `question summary --root <work> --access <access>` as
+  described in `interaction-standard.md`. Ask **Stop or Continue** as one
   process choice, not an information card. Do not preselect Continue.
   Wait on silence, Skip, or an ambiguous reply. Only an explicit Continue
   permits `question continue --root <work> --by "<lead name>"`. A new
@@ -137,7 +142,7 @@ explicit continuation (cumulative count, name, actual zoned time).
    `templates/question.template.md`: `topic`, `depthLevel`, `title` (a full
    question), `whyItMatters`, `whatWeKnow` (with EVD IDs), `blocks`
    (DP-### for selection or ADR-### for acceptance), `dependentTopics`, `raisedBy` (F-### when a finding raised it),
-   `customerAnswerable` (false when only a spike can answer it),
+   `audience`, `customerAnswerable` (false for technical guidance),
    `verifyWith` (stakeholder role and target meeting, or TBD for the
    date), and `forward` (three distinct options). Add each:
    `workbench.py question add --root <work> --file -`. Don't add a question
@@ -201,7 +206,7 @@ explicit continuation (cumulative count, name, actual zoned time).
 8. **Routed findings.** For `AMBIGUOUS_REQUIREMENT`, `QUESTION_QUALITY`, and
    similar routes, fix the finding from what you have: write the missing
    question with `raisedBy: F-###` and the right role and meeting, or
-   reassign the role. Ask it live only if it blocks. Return `ok` with the new
+   reassign the role. Ask only eligible lead cards live. Return `ok` with the new
    or changed question IDs, so the re-review can name them. Never return
    `blocked` because of the live-question limit: writing a question doesn't
    use a slot.
