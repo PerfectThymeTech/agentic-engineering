@@ -62,3 +62,4 @@ on the human's behalf.
 - 2026-12-18 — implement session: T004-T005 (Phase 5: Repeat technical rounds)
 - 2026-12-18 — T004: reproduced three missing-round command failures. Thirteen round, depth, pending, stop and legacy tests passed. Schema and skill checks passed. Two five-card rounds and one ten-card round retained distinct counts and named continuations.
 - 2026-12-18 — T005: reproduced missing summary and customer-card leakage. 39 focused tests, skill lint and schemas passed. All 14 extracted helpers match 2ea4bfccbcf97e60afe3fb9815cc7bf3c9db19ccac9088dbd849de3b0e796f3f. Both layouts exercised six synthetic questions, an unprompted answer, Explain and pending-card resume, destination-first Stop/Continue, explicit continuation, Skip, separate customer sheet and lead backlog. No live installation or publication.
+- 2026-12-18 — paused after T005: Phase 5 done; resume T006 and T007 on the Cowork feature baseline. No human input pending.
