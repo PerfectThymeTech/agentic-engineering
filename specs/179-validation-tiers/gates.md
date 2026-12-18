@@ -1,13 +1,13 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 2
+analyze: passed
+analyze_passes: 3
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -117,3 +117,6 @@ on the human's behalf.
 - 2026-12-18 — Clarify passed after 2 published rounds: fresh scan of spec blob e928a57 reconciled Q1-Q7 (including status layout and per-entry proof), five explicit review decisions, no new questions or deferrals. All categories clear; requirements checklist 16/16 unchanged. Q8 remains historical.
 - 2026-12-18 — Plan updated: stage installation before separate activation; bind the latest lifecycle identity, positive routing, independent suite steps and isolated confirmation. Constitution rechecked before and after design; no exception. No live exercise or settings changes.
 - 2026-12-18 — Tasks updated: T020-T025 in Phase 9 supersede specific design assumptions without rewriting T001-T019. Six sequential test-first changes, activation excluded. Previous implementation and convergence remain pending revalidation.
+- 2026-12-18 — Fresh analysis of 660f67a after consolidated review revision. Q8 superseded for this design; [previous answer and prompt](https://github.com/PerfectThymeTech/agentic-engineering/blob/01408205dd7d93d1b6747582351a9de5f6bd31c6/specs/179-validation-tiers/questions.md) remain historical. No approval carried forward.
+- 2026-12-18 — Analyze passed after 3 passes; waiting for approval. Scan: {"revision":"660f67a48033ee7015294e06bc8b5978df2dc14c","pass":3,"finding_ids":[]}. Reconciled Q1-Q7 and the five review decisions. All 9 FRs and 4 SCs covered, 25 tasks, 0 unmapped, 0 unresolved design findings or accepted risks. Checklist 16/16. This is not verification of the implementation.
+- 2026-12-18 — Q9: renewed implementation approval required on the published PR head carrying this prompt for design 660f67a48033ee7015294e06bc8b5978df2dc14c (T020-T025). Recheck head and design before accepting. No activation, settings change, thread closure or merge.

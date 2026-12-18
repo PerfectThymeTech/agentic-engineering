@@ -1,25 +1,32 @@
 ---
 feature: 179-validation-tiers
 gate: analyze
-round: 2
-status: answered
-revision: 527128a890bacaf64f95c604d226fc4051d4e862
+round: 3
+status: open
+revision: 660f67a48033ee7015294e06bc8b5978df2dc14c
 ---
 
-## Q8: Implementation approval
+## Q9: Implementation approval
 
 **Question:** Do you approve the spec, plan, and tasks for implementation?
 
-Why it matters: Implementation starts automatically once you approve.
+Why it matters: Approval starts T020–T025, not rollout or activation.
+The earlier Q8 approval does not apply. All five review threads stay open
+for verification.
 
-Review the [spec](spec.md), [plan](plan.md) and [14 tasks](tasks.md) at
-[revision `527128a`](https://github.com/PerfectThymeTech/agentic-engineering/tree/527128a890bacaf64f95c604d226fc4051d4e862/specs/179-validation-tiers).
-Analysis pass 2 found no unresolved findings. All 16 checklist items pass.
+Review the [revised spec, plan, contract and tasks](https://github.com/PerfectThymeTech/agentic-engineering/tree/660f67a48033ee7015294e06bc8b5978df2dc14c/specs/179-validation-tiers).
+Pass 3 found no unresolved design findings. All 16 checklist items pass.
+The six open tasks cover native ownership, isolated confirmation, full-only
+installation, reopen identity, mixed outcomes and updated measurements.
 
 | Option | Description |
 | --- | --- |
 | A | Approve: start implementation |
 | B | Request changes (describe them) |
 
-**Answer:** [@marvinbuss approved implementation](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7826858237)
-of revision `527128a` (option A).
+On [PR #234](https://github.com/PerfectThymeTech/agentic-engineering/pull/234),
+verify that the **Revision** in SDD status is still the head that published
+Q9 and that only this prompt and the ledger differ from `660f67a`.
+Comment `@copilot approve` separately to approve that head, or request
+changes in a comment starting with `@copilot`. If the head changes, recheck
+the design before accepting any answer.
