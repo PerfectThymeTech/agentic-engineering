@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-18
 
-**Status**: Draft
+**Status**: Revised design for human approval, 2026-12-18
 
 **Input**: Help a technical lead research product fit, deepen discovery and
 save a shared, resumable brief even before the first customer meeting.
@@ -16,6 +16,12 @@ save a shared, resumable brief even before the first customer meeting.
 ### Session 2026-12-18
 
 - Q: What should a participant see first when opening a project and deciding whether to continue after a technical round? → A: Destination and access first, then findings, gaps and Stop or Continue, with a separate save result. A new session must let the participant point to a colleague's existing location and continue from the saved context.
+- Q: What should happen if the saving process disappears during an item write? → A: [A, durable recovery](https://github.com/PerfectThymeTech/agentic-engineering/pull/240#discussion_r4978965034). Record intent first and progress after verification. Never replay an uncertain or reverted write.
+- Q: Who must be blocked while a save is awaiting final verification? → A: [A, shared verification pending](https://github.com/PerfectThymeTech/agentic-engineering/pull/240#discussion_r4978965095). All writers, including a new participant without the original work folder, until verification succeeds or the owner reconciles the record.
+- Q: Which shortcuts under an organizational OneDrive folder can reopen a shared record? → A: [A, verified group shortcuts](https://github.com/PerfectThymeTech/agentic-engineering/pull/240#discussion_r4978965222). Require the exact canonical group folder, record identity, verified mapping and current ownership and access checks. Reject personal or ambiguous storage.
+
+These three answers come from the [maintainer's design decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/240#issuecomment-7844427168).
+They do not approve implementation or resolve the review threads.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -43,6 +49,15 @@ project safeguards in place. Commit it and resume as a second operator.
 3. **Given** a different participant's local mapping, **When** reopening the
    same shared folder, **Then** verify the record and current access afresh,
    show the brief and pending work, and respect an existing writer.
+4. **Given** a group library reached through a shortcut under an organizational
+   OneDrive folder, **When** the current participant verifies the mapping,
+   canonical folder, record identity, group ownership and access, **Then**
+   offer only the actions their access permits. A path name, copied record,
+   old permission claim or pasted link alone never qualifies.
+5. **Given** personal storage, a mismatched or uncertain mapping, or a
+   missing ownership or access check, **When** opening or attempting to
+   write directly, **Then** block shared use and explain how to verify the
+   original library without initializing a replacement or changing access.
 
 ---
 
@@ -118,6 +133,19 @@ confirm the reviewed change set and repeat with a changed destination item.
    declaring success or automatically repeating uncertain work.
 3. **Given** a completed local commit, **When** remote confirmation is absent,
    **Then** report that sync remains unverified.
+4. **Given** an abrupt exit before, during or immediately after an item
+   write, **When** the original operator resumes, **Then** verify the saved
+   intent, prior progress, current files and confirmation before any further
+   write. Do not replay a possibly written item even if it now matches its
+   original contents or has disappeared.
+5. **Given** the last file has been written but final verification fails or
+   is interrupted, **When** another participant opens the shared record
+   without the original work, **Then** show verification pending, never
+   success, and prevent any new write, takeover or forced release.
+6. **Given** a blocked save, **When** the exact confirmed result is verified
+   or the owner restores and checks the complete original record, **Then**
+   permit the next writer only after the outcome is unambiguous. Recovery
+   of the same save must not ask for or record a second confirmation.
 
 ### Edge Cases
 
@@ -129,6 +157,10 @@ confirm the reviewed change set and repeat with a changed destination item.
   to save; the next round is not an approval to accept a design.
 - A draft-only request never writes to the record. An explicitly requested
   unavailable mediated save never silently switches modes.
+- Losing progress evidence, receiving conflicting observations or finding
+  the original content after a possible write requires reconciliation.
+  Elapsed time, a matching file name or an apparently completed cycle
+  cannot clear the block.
 
 ## Requirements *(mandatory)*
 
@@ -186,6 +218,24 @@ confirm the reviewed change set and repeat with a changed destination item.
 - **FR-012**: Preserve existing draft-only and opt-in mediated boundaries,
   completed history and ordinary design checks. Supply an installable
   candidate with aligned instructions and synthetic examples.
+- **FR-013**: Before attempting any item change, durably identify the item
+  and intended change within the one confirmed save. Preserve each verified
+  result before advancing, including across abrupt termination. Resume only
+  the same confirmed save. Verify earlier and possibly written items against
+  their intended contents, never against a reverted original as permission
+  to retry. Only demonstrably untouched items may be written on recovery.
+- **FR-014**: While publication or its final verification is incomplete, the
+  shared record must block every ordinary writer, independently of private
+  work or lock age. Complete verification before making the commit final
+  and releasing the writer together. On uncertainty permit only read-only
+  diagnosis, verified continuation of the original operation or owner
+  reconciliation. Never treat a restored base as a successful new save.
+- **FR-015**: Apply the same verified group-identity and access rules to
+  readiness, reopening and writing through an organizational shortcut.
+  Independently match its actual target to the canonical group folder and
+  expected record, with passing group ownership and access checks. A
+  trusted read-only participant may read but not write. Reject personal,
+  unverified, stale or contradictory mappings regardless of folder name.
 
 ### Key Entities
 
@@ -198,7 +248,7 @@ confirm the reviewed change set and repeat with a changed destination item.
 - **Provisional record**: early brief, evidence and unanswered items with
   no implied design commitment.
 - **Reviewed save**: destination, exact change set, confirmation, per-item
-  outcomes and resulting publication status.
+  intent and verified progress, shared completion state and recovery outcome.
 
 ## Success Criteria *(mandatory)*
 
@@ -218,6 +268,16 @@ confirm the reviewed change set and repeat with a changed destination item.
   uploads. No failed or local-only case reports verified cloud success.
 - **SC-005**: Both supported package layouts expose the research workflow,
   role guidance and save instructions without depending on the source tree.
+- **SC-006**: Across interrupted saves of at least three items, no reverted,
+  missing or ambiguous previously attempted item is rewritten. A successful
+  recovery completes precisely one confirmed save without duplicate writes.
+- **SC-007**: A second participant with no original private state cannot
+  start another cycle or write through any supported entry point while
+  verification is pending. Checked completion or a verified owner restore
+  allows a new cycle; unverified recovery does not.
+- **SC-008**: Two participants using different verified mappings can open
+  the same group record. All personal, mismatched and ambiguous cases are
+  denied shared use, and no read-only case can publish.
 
 ## Assumptions
 
@@ -225,5 +285,8 @@ confirm the reviewed change set and repeat with a changed destination item.
   a connected folder and native grouping varies by session and policy.
 - Operators already have the necessary rights. A shared library uses a
   single writer; synchronization alone does not prove cloud publication.
+  Participants must have a current view of the same shared record. If that
+  cannot be established, do not start a writer. No offline coordination,
+  remote transaction or new permission mechanism is assumed.
 - Validation uses synthetic material only. Live customer work, installation,
   new connectors, permission changes, release and rollout are out of scope.

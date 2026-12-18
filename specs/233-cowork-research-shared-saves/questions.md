@@ -28,9 +28,23 @@ This makes a provisional save understandable without opening another file.
 location and continuing from the existing context. This decision does not
 authorize implementation or publication.
 
-## Implementation approval
+## Original implementation approval (superseded for the revision)
 
 **Question:** Do you approve the spec, plan, and tasks for implementation?
 
 **Answer:** A, approve implementation. No live uploads, installation,
 permission changes, rollout or merge.
+
+## Clarification round 2: review findings
+
+The [maintainer's answer](https://github.com/PerfectThymeTech/agentic-engineering/pull/240#issuecomment-7844427168)
+selects A on each of the following. The exact questions and answers are
+recorded in the [specification](spec.md#clarifications).
+
+| Review thread | Design decision |
+| --- | --- |
+| [E4978965034](https://github.com/PerfectThymeTech/agentic-engineering/pull/240#discussion_r4978965034) | Persist each item's intent and verified progress; never replay an ambiguous write. |
+| [E4978965095](https://github.com/PerfectThymeTech/agentic-engineering/pull/240#discussion_r4978965095) | Keep verification pending in shared state, blocking writers until verified completion or owner reconciliation. |
+| [E4978965222](https://github.com/PerfectThymeTech/agentic-engineering/pull/240#discussion_r4978965222) | Accept verified group shortcuts only with canonical identity, matching record and passing ownership and access checks. |
+
+These are design choices only. The previous approval does not cover them.

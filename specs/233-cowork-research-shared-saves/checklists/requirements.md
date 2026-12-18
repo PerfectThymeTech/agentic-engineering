@@ -31,5 +31,5 @@
 
 ## Notes
 
-Stories 1-4 cover FR-001 through FR-012. SC-001 through SC-005 describe
+Stories 1-4 cover FR-001 through FR-015. SC-001 through SC-008 describe
 observable results, not claims of live service support or human approval.
