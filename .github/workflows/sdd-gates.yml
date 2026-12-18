@@ -167,7 +167,10 @@ jobs:
                   pullRequest(number:$pr) {
                     mergeQueueEntry { mergeQueue { entries(first:100) { nodes {
                       position headCommit { oid }
-                      pullRequest { number headRefOid baseRefOid baseRefName }
+                      pullRequest {
+                        number headRefOid baseRefOid baseRefName
+                        labels(first:100) { nodes { name } }
+                      }
                     } } } }
                   }
                 }

@@ -438,9 +438,12 @@ def main() -> int:
             return 1
         queue_head = head
         paths = members.pop(history)
-        for revision, earlier in members.items():
+        for entry, (revision, earlier) in zip(entries, members.items()):
             # Each member has its own ownership/review run. Recheck its evidence
             # here against the combined documents, without borrowing the last PR's history.
+            labels = entry["pullRequest"].get("labels") or {}
+            if any(label["name"] == "sdd:exempt" for label in labels.get("nodes", [])):
+                continue
             for directory in feature_dirs(earlier):
                 code, output = run_gates("check", "--feature-dir", directory, "--require", "merge",
                                          history=revision, queue_head=head)

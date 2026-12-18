@@ -518,6 +518,19 @@ class SddGatesTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "overlap"):
             sdd_gates.queue_members([one, entry(2, deleted, group)], base, group, "main", 2, deleted)
 
+    def test_earlier_exemption_only_skips_its_own_ledger_after_attribution(self):
+        env = {"GITHUB_EVENT_NAME": "merge_group", "HEAD_SHA": "c" * 40, "BASE_SHA": "b" * 40,
+               "QUEUE_ENTRIES": "entries.json", "QUEUE_PR": "2", "QUEUE_BASE_REF": "main",
+               "APPROVAL_HISTORY": "a" * 40, "EXEMPT": "false", "IS_DRAFT": "false"}
+        for labels, expected in ((["sdd:exempt"], 0), ([], 1)):
+            earlier = {"headRefOid": "d" * 40, "labels": {"nodes": [{"name": name} for name in labels]}}
+            Path("entries.json").write_text(json.dumps([{"pullRequest": earlier}]))
+            members = {"d" * 40: ["specs/007-login/spec.md"], "a" * 40: ["docs/new.md"]}
+            with patch.dict(os.environ, env, clear=True), redirect_stdout(StringIO()), \
+                    patch.object(sdd_gates, "queue_members", return_value=members) as verify:
+                self.assertEqual(sdd_gates.main(), expected)
+                verify.assert_called_once()
+
     def test_existing_feature_must_be_closed_by_the_pull_request(self):
         paths = ["src/app.py", "specs/007-login/spec.md"]
         self.assertEqual(sdd_gates.closing_issues("Fixes #7\n\nAlso closes: #12"), {7, 12})
