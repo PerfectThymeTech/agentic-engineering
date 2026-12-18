@@ -486,7 +486,7 @@ class ApprovalIntegrationTest(ApprovalHistory):
             ("tasks.md", self.tasks + section.replace("FR-001", "FR-999"), "review required", None, "unsupported"),
             ("tasks.md", self.tasks + "  Observed results.\n", "reopened", "analyze", "material"),
             ("tasks.md", self.tasks.split("  Check:")[0], "reopened", "analyze", "material"),
-            ("tasks.md", self.tasks + "- [ ] T001 Duplicate\n", "reopened", "analyze", "material"),
+            ("tasks.md", self.tasks + "- [ ] T001 Duplicate\n", "review required", None, "unsupported"),
             ("spec.md", None, "review required", None, "missing"),
         ]
         for word in ("table", "git", "user_id", "cm", "this"):
@@ -1020,7 +1020,7 @@ class TaskApprovalTest(ApprovalHistory):
     def test_task_order_structure_continuations_and_identity_are_exact(self):
         second = "- [ ] T002 Show retention\n  Check: Inspect the form; expect a date.\n"
         before = self.tasks + second
-        for changed in (self.tasks, before.replace("T002", "T001"), before.replace("Phase 1", "Phase 2"),
+        for changed in (self.tasks, before.replace("Phase 1", "Phase 2"),
                         before.replace("  Check:", "   Check:"), before.replace("  Check:", "  Note: Done\n  Check:"),
                         before.replace("T001", "T003"), before.replace("30 days", "90 days"),
                         before.replace("Set retention", "Set\n  retention"), before.rstrip(),
@@ -1030,6 +1030,25 @@ class TaskApprovalTest(ApprovalHistory):
                 self.assertEqual(self.compare(changed, tasks=before).earliest_gate, "analyze")
         duplicate = before.replace("T002", "T001")
         self.assertEqual(self.compare(duplicate, tasks=duplicate).decision, "review required")
+
+    def test_gate_grammar_duplicate_ids_block_identical_tick_and_candidate_shortcuts(self):
+        duplicates = (
+            "- [ ] T001 Duplicate top-level ID",
+            "  - [ ] T001 Duplicate nested ID",
+            "* [ ] T001 Duplicate star-bullet ID",
+            "## Phase 2: Repeated ID\n\n  * [ ] T001 Duplicate cross-phase ID",
+        )
+        for duplicate in duplicates:
+            with self.subTest(duplicate=duplicate):
+                approved = self.tasks + "\n" + duplicate + "\n"
+                candidate = self.tasks + "\n" + duplicate + "\n"
+                ticked = self.tasks.replace("- [ ] T001", "- [X] T001", 1) + "\n" + duplicate + "\n"
+                appended = self.ticked + self.section.replace("T002", "T001")
+                self.assertEqual(self.compare(approved, tasks=approved).decision, "review required")
+                self.assertEqual(self.compare(ticked, tasks=approved).decision, "review required")
+                self.assertEqual(self.compare(candidate).decision, "review required")
+                self.assertEqual(self.compare(ticked).decision, "review required")
+                self.assertEqual(self.compare(appended).decision, "review required")
 
     def test_generate_and_compare_the_same_exact_approved_line(self):
         for verb in ("Complete", "Correct", "Test"):

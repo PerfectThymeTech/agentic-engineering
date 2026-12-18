@@ -95,7 +95,7 @@ Keep T017–T019 stable. No activation task is authorized.
 
 ## Phase 9: Review revision — US3 (P2)
 
-- [ ] T017 [US3] In `tooling/ci/approval.py` and `tooling/tests/test_reapproval.py`, enforce [data-model.md](data-model.md#inputs) `Task.ID` independently on D and the full candidate using the gate-recognized grammar before identical, tick and append shortcuts (FR-004, FR-005, SC-002).
+- [X] T017 [US3] In `tooling/ci/approval.py` and `tooling/tests/test_reapproval.py`, enforce [data-model.md](data-model.md#inputs) `Task.ID` independently on D and the full candidate using the gate-recognized grammar before identical, tick and append shortcuts (FR-004, FR-005, SC-002).
   Check: `python3 -m unittest tooling.tests.test_reapproval tooling.tests.test_convergence` reports no retention for top-level, nested or cross-phase duplicates on either side, including identical and tick-only input. Unique real ticks, reopenings and exact appends retain approval.
 
 ## Phase 10: Review revision — decision window, history and installation validation

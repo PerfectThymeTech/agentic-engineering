@@ -338,9 +338,20 @@ def compare_prose(old: Artifact, new: Artifact) -> tuple[Difference, ...]:
 
 
 _TASK = re.compile(r"- \[([ xX])\] T([0-9]{3,9}) (\S.*)")
+_TASK_CHECKBOX = re.compile(r"^(\s*[-*] )\[[ xX]\] ")
+_TASK_ID = re.compile(r"^\s*[-*] (T\d+)\b")
 _PHASE = re.compile(r"## Phase ([1-9][0-9]{0,8}): .+")
 _SOURCE = re.compile(r"(?:FR|SC)-[0-9]{3}")
 _FOLLOWUP = re.compile(rf"(Complete|Correct|Test) ({_SOURCE.pattern}): .+")
+
+
+def _validate_task_ids(text, source):
+    ids = set()
+    for line in text.splitlines():
+        line = _TASK_CHECKBOX.sub(r"\1", line)
+        if task := _TASK_ID.match(line):
+            _require(task[1] not in ids, f"Duplicate {source} task ID")
+            ids.add(task[1])
 
 
 def _text(artifact):
@@ -392,6 +403,7 @@ class TaskPlan:
         self.tasks = {}
         self.obligations = {}
         self.phase = 0
+        _validate_task_ids(self.text, "approved")
         literal = _literal_lines(self.text)
         ids = set()
         for i, line in enumerate(self.lines):
@@ -432,6 +444,7 @@ class TaskPlan:
 
     def compare(self, text):
         """Compare the approved prefix positionally, including every continuation and separator."""
+        _validate_task_ids(text, "candidate")
         lines = text.split("\n")
         changes = []
         for i, (old, new) in enumerate(zip_longest(self.lines, lines[:len(self.lines)]), 1):
