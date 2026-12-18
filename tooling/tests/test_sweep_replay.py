@@ -522,7 +522,8 @@ class CoordinatorTest(unittest.TestCase):
                               event="merge_group" if self.queue else "pull_request", repository={"id": 42},
                               path=".github/workflows/sdd-gates.yml", workflow_id=45, head_sha=sha,
                               head_branch=self.queue["queue_ref"] if self.queue else "topic",
-                              pull_requests=[{"number": 14}], updated_at="2026-01-01T00:00:00Z")
+                              pull_requests=[{"number": 14}], created_at="2026-01-01T00:00:00Z",
+                              updated_at="2026-01-01T00:00:00Z")
 
     def observe_failure(self):
         for run in self.runs.values():
@@ -557,7 +558,7 @@ class CoordinatorTest(unittest.TestCase):
             body = self.request if isinstance(self.request, str) else json.dumps(self.request)
             return [dict(id=123, user={"login": reviews.BOT}, body=reviews.REQUEST_MARKER + body)]
         if path == "pulls/14/reviews":
-            return [self.publication["review"]] if self.publication else []
+            return [self.publication["review"]] if self.publication and self.publication["target"]["pr"] == 14 else []
         if path == "pulls/14/comments":
             return self.publication["threads"] if self.publication else []
         if self.publication and path == f"actions/runs/{self.publication['attempt']['run_id']}/artifacts":
@@ -928,6 +929,54 @@ class CoordinatorTest(unittest.TestCase):
         self.new_run("e"*40, 72)
         self.assertIn("Dispatched", self.tick())
         self.assertEqual(len(self.calls), 2)
+
+    def test_active_dispatch_blocks_duplicate_even_without_any_evaluations(self):
+        self.add_queue()
+        self.after_sleep = self.observe_failure
+        self.assertIn("Dispatched", self.tick())
+        self.request = None
+        self.stamps.clear()
+        self.evaluations.clear()
+        run = dict(id=91, status="in_progress", actor={"login": reviews.BOT}, head_sha=self.revision,
+                   updated_at="2026-01-01T00:00:02Z")
+        self.dispatches.append(run)
+        self.after_sleep = self.observe_failure
+        self.assertIn("prior independent review", self.tick())
+        with patch.dict(self.runs):
+            del self.runs["a"*40]
+            self.assertIn("prior independent review", self.tick())
+            self.assertIsNone(self.request)
+        self.pr["labels"] = [{"name": "sdd:re-review"}]
+        retry = dict(event="labeled", id=477, label=self.pr["labels"][0], actor=self.pr["user"],
+                     created_at="2026-01-01T00:00:03Z")
+        self.assertIn("prior independent review", self.tick([retry]))
+        self.assertIsNone(self.request)
+        self.assertEqual(len(self.calls), 1)
+        run.update(status="completed", conclusion="failure", updated_at=retry["created_at"])
+        self.assertIn("prior independent review", self.tick())
+        self.assertIn("prior independent review", self.tick([retry]))
+        retry.update(id=478, created_at="2026-01-01T00:00:04Z")
+        self.assertIn("Dispatched", self.tick([retry]))
+        self.assertEqual(len(self.calls), 2)
+
+    def test_manual_dispatch_does_not_prevent_first_review(self):
+        self.dispatches.append(dict(status="queued", actor={"login": "writer"}, head_sha=self.revision))
+        self.after_sleep = self.observe_failure
+        self.assertIn("Dispatched", self.tick())
+        self.assertEqual(len(self.calls), 1)
+
+    def test_verified_other_review_does_not_prevent_first_review(self):
+        source = self.finding_snapshot(clean=True)
+        source["target"]["pr"] = 15
+        self.publish(source)
+        self.dispatches.append(dict(id=source["attempt"]["run_id"], actor={"login": reviews.BOT},
+                                    status="completed", conclusion="success", run_attempt=1))
+        self.after_sleep = self.observe_failure
+        with patch.dict(self.publication["receipt"], attempt=dict(source["attempt"], run_id=999)):
+            self.assertIn("prior independent review", self.tick())
+            self.assertIsNone(self.request)
+        self.assertIn("Dispatched", self.tick())
+        self.assertEqual(len(self.calls), 1)
 
     def test_queue_evaluation_alone_prevents_duplicate_review_after_reservation_loss(self):
         self.add_queue()

@@ -1528,23 +1528,31 @@ def retry_after_lost_request(targets: list[dict], timeline: list[dict], retry: i
     """An unpublished request may still be running, even if its reservation disappeared."""
     import spec_findings as reviews
 
-    pending = [_ordered_time(created, "") for target in targets
-               for created in reviews.unpublished_requests(target, published)]
-    if not pending:
-        return True
-    if not retry:
+    evidence = [reviews.prior_gate_evidence(target, published) for target in targets]
+    pending = [_ordered_time(created, "") for _, requests in evidence for created in requests]
+    if pending and not retry:
         return False
-    event, = (e for e in timeline if e.get("event") == "labeled" and e.get("id") == retry)
-    requested = _ordered_time(event["created_at"], "")
-    if requested <= max(pending):
-        return False
+    # A dispatch needs a PR gate first. If all stamps disappeared, search
+    # from the earliest matching PR run, not its most recent rerun.
+    pr_starts, _ = evidence[0]
+    starts = pending or [_ordered_time(created, "") for created in pr_starts]
     # Dispatch runs use the default branch, not the PR head. Do not guess the
     # owner of an overlapping bot run when the reservation-to-run link is lost.
-    runs = reviews.entries("actions/workflows/sdd-spec-review.lock.yml/runs?event=workflow_dispatch"
-                           f"&created={quote('>=' + min(pending))}", "workflow_runs")
-    return all(run["actor"]["login"] != reviews.BOT or
-               (run["status"] == "completed" and _ordered_time(run["updated_at"], "") < requested)
-               for run in runs)
+    path = "actions/workflows/sdd-spec-review.lock.yml/runs?event=workflow_dispatch"
+    if starts:
+        path += f"&created={quote('>=' + min(starts))}"
+    runs = reviews.entries(path, "workflow_runs")
+    bots = [run for run in runs if run["actor"]["login"] == reviews.BOT]
+    if any(run["status"] != "completed" for run in bots):
+        return False
+    if not pending and not bots:
+        return True
+    if not retry:
+        return all(reviews.reviewed_other_target(run, targets[0]) for run in bots)
+    event, = (e for e in timeline if e.get("event") == "labeled" and e.get("id") == retry)
+    requested = _ordered_time(event["created_at"], "")
+    return (all(created < requested for created in pending)
+            and all(_ordered_time(run["updated_at"], "") < requested for run in bots))
 
 
 def coordinate_review(repo: str, number: int, decides: Callable) -> str:

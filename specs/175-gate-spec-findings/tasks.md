@@ -614,7 +614,7 @@ off and follow the workflow and lock checks above.
   and unchanged failures, and do not dispatch a review. Run the sweep and
   finding suites and record results in ledger history.
   (FR-006, US2/AC2, T006–T008; partial)
-- [ ] T045 [US2] First replay loss of the reservation and all evaluation
+- [X] T045 [US2] First replay loss of the reservation and all evaluation
   artifacts before publication while the dispatched review is still active
   in `tooling/tests/test_sweep_replay.py`. In `tooling/ci/spec_findings.py`
   and `tooling/ci/triage_sweep.py`, check for overlapping review attempts

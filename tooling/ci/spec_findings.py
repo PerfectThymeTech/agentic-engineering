@@ -1170,12 +1170,12 @@ def current_gate(target: dict, workflow_id: int) -> dict | None:
     return required_run(target, runs, workflow_id)
 
 
-def unpublished_requests(target: dict, published: set[str]) -> list[str]:
+def prior_gate_evidence(target: dict, published: set[str]) -> tuple[list[str], list[str]]:
     """Use even superseded evaluations of this PR or active queue target only as a veto."""
     workflow = api("actions/workflows/sdd-gates.yml")["id"]
     sha = target.get("queue_sha", target["head"])
     runs = entries(f"actions/workflows/sdd-gates.yml/runs?head_sha={sha}", "workflow_runs")
-    requests = []
+    starts, requests = [], []
     for run in runs:
         if (run["head_sha"] != sha or run["repository"]["id"] != target["repository_id"]
                 or run["workflow_id"] != workflow or run["path"] != ".github/workflows/sdd-gates.yml"
@@ -1184,6 +1184,7 @@ def unpublished_requests(target: dict, published: set[str]) -> list[str]:
         run_id = run["id"]
         if not _positive(run_id) or not _positive(run["run_attempt"]):
             raise InvalidReview("Invalid prior gate run")
+        starts.append(run["created_at"])
         artifacts = entries(f"actions/runs/{run_id}/artifacts", "artifacts")
         for meta in artifacts:
             match = re.fullmatch(rf"sdd-evaluation-{run_id}-([1-9][0-9]*)", meta["name"])
@@ -1199,7 +1200,25 @@ def unpublished_requests(target: dict, published: set[str]) -> list[str]:
                 raise InvalidReview("Conflicting prior gate evaluation")
             if stamp["request_id"] not in published:
                 requests.append(meta["created_at"])
-    return requests
+    return starts, requests
+
+
+def reviewed_other_target(run: dict, target: dict) -> bool:
+    """Only a verified dispatch receipt can disambiguate another PR or head."""
+    if run["conclusion"] != "success" or run["run_attempt"] != 1 or not _positive(run["id"]):
+        return False
+    run_id = run["id"]
+    artifacts = entries(f"actions/runs/{run_id}/artifacts", "artifacts")
+    receipt = artifact(run_id, 1, "receipt", artifacts)
+    attempt, bound = receipt["attempt"], receipt["target"]
+    if (attempt["run_id"] != run_id or attempt["run_attempt"] != 1
+            or attempt["ref"] != "refs/heads/" + os.environ["DEFAULT_BRANCH"]
+            or attempt["request_id"] != receipt["request_id"] or attempt["checkout"] != bound["head"]
+            or bound["repository_id"] != target["repository_id"] or not _positive(bound["pr"])
+            or not re.fullmatch("[0-9a-f]{40}", bound["head"])):
+        return False
+    verify_run(attempt, target["repository_id"], finished=True)
+    return bound["pr"] != target["pr"] or bound["head"] != target["head"]
 
 
 def evaluation(target: dict, request: dict, run_id: int, attempt: int, snapshot: dict) -> dict:
