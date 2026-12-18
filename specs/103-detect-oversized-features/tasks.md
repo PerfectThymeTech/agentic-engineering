@@ -40,7 +40,7 @@ in parallel and C after both. Removing AC4's only check exposes the gap.
 **Independent test:** Replay a verified keep decision across fresh passes
 and a restart. Separate changed measurements from a changed decision basis.
 
-- [ ] T003 [US3] Test and implement comparison of current versus answered limits in `tooling/tests/test_feature_size.py` and `tooling/speckit/extensions/agentic/scripts/python/size.py` (FR-006, SC-003). Expose the comparison to analysis without a local history file.
+- [X] T003 [US3] Test and implement comparison of current versus answered limits in `tooling/tests/test_feature_size.py` and `tooling/speckit/extensions/agentic/scripts/python/size.py` (FR-006, SC-003). Expose the comparison to analysis without a local history file.
   Compare `data-model.md` Choice.premises with Measurement.exceeded using `measure --compare`. Run `python3 -m unittest tooling.tests.test_feature_size`. Expect no repeat for 41→42 alone or a subset of answered limits, one reopening for a new dimension even if another drops out, and no size prompt below all limits.
 - [ ] T004 [US3] Add repeat-pass tests in `tooling/tests/test_sdd_decisions.py`, then distinguish a verified continuing checkpoint choice from failed remediation in `tooling/speckit/extensions/agentic/scripts/python/decisions.py` (FR-006–007, SC-003–004).
   Use `data-model.md`: Choice.id, Choice.presented, Choice.scope, Choice.consequences, Choice.premises, Choice.options and Choice.evidence. Run `python3 -m unittest tooling.tests.test_sdd_decisions`. Expect one current disposition with original evidence, no reuse for changed dependencies or missing verification, and unchanged protection against failed fixes, mixed findings, stale replies, escalation and implicit approval.

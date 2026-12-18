@@ -59,3 +59,6 @@ on the human's behalf.
 - 2026-12-18 — implement session: T002 (Phase 4: User Story 2 — Check an independent split)
 - 2026-12-18 — T002: Both export CLI cases failed before check-proposal existed. All 12 feature-size and 74 decision tests now pass. Manual checks grouped A and B before C, named uncovered AC4 and rejected the A → C → A cycle (exit 2). git diff --check passed.
 - 2026-12-18 — paused after T002: Phase 4 done
+- 2026-12-18 — resumed: T003
+- 2026-12-18 — implement session: T003–T004 (Phase 5: User Story 3 — Reuse applicable decisions)
+- 2026-12-18 — T003: The comparison test failed on the missing --compare flag, then all 14 feature-size tests passed. On #176, story_phases was added versus total alone but not versus both answered limits. #103 returned no exceeded or added limits. git diff --check passed.

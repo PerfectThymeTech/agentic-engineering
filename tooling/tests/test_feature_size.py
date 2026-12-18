@@ -20,17 +20,30 @@ class MeasurementTest(unittest.TestCase):
         self.feature = Path(directory.name)
         self.tasks = self.feature / "tasks.md"
 
-    def invoke(self):
-        return subprocess.run([sys.executable, str(SIZE), "measure", "--feature-dir", str(self.feature)],
-                              cwd=self.feature, capture_output=True, text=True, timeout=10)
+    def invoke(self, comparison=None):
+        command = [sys.executable, str(SIZE), "measure", "--feature-dir", str(self.feature)]
+        if comparison is not None:
+            command.append("--compare")
+        return subprocess.run(command, input=comparison, cwd=self.feature,
+                              capture_output=True, text=True, timeout=10)
 
-    def measure(self, text):
+    def measure(self, text, answered=None):
         self.tasks.write_text(text, encoding="utf-8")
-        result = self.invoke()
+        result = self.invoke(json.dumps(answered) if answered is not None else None)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(list(self.feature.iterdir()), [self.tasks])
         self.assertEqual(self.tasks.read_text(encoding="utf-8"), text)
         return json.loads(result.stdout)
+
+    def plan(self, setup, stories):
+        lines = []
+        task = 0
+        for phase, count in enumerate([setup, *stories]):
+            lines.append(f"## Phase {phase}: User Story {phase}" if phase else "## Setup")
+            for _ in range(count):
+                task += 1
+                lines.append(f"- [{' ' if phase else 'X'}] T{task:03d} Work")
+        return "\n".join(lines)
 
     def test_fixed_limits_and_one_above_each(self):
         for setup, stories, expected, exceeded in (
@@ -42,18 +55,38 @@ class MeasurementTest(unittest.TestCase):
             (16, [5, 5, 5, 5, 5], (41, 5, 16), ["total", "story_phases", "largest"]),
         ):
             with self.subTest(expected=expected):
-                lines = []
-                task = 0
-                for phase, count in enumerate([setup, *stories]):
-                    lines.append(f"## Phase {phase}: User Story {phase}" if phase else "## Setup")
-                    for _ in range(count):
-                        task += 1
-                        lines.append(f"- [{' ' if phase else 'X'}] T{task:03d} Work")
-                result = self.measure("\n".join(lines))
+                result = self.measure(self.plan(setup, stories))
+                self.assertNotIn("added", result)
                 self.assertEqual((result["total"], result["story_phases"], result["largest"]), expected)
                 self.assertEqual(result["exceeded"], exceeded)
                 if setup == 16:
                     self.assertEqual(result["largest_phases"], [{"title": "Setup", "line": 1}])
+
+    def test_compare_only_reports_limits_outside_the_answered_set(self):
+        for stories, answered, exceeded, added in (
+            ([15, 10, 9, 7], ["total"], ["total"], []),
+            ([15, 10, 9, 8], ["total"], ["total"], []),
+            ([15, 10, 9, 8], ["largest", "total"], ["total"], []),
+            ([16, 10, 9, 7], ["total"], ["total", "largest"], ["largest"]),
+            ([16, 10, 9, 5], ["total"], ["largest"], ["largest"]),
+            ([16, 10, 9, 5, 2], ["total"], ["total", "story_phases", "largest"], ["story_phases", "largest"]),
+            ([15, 10, 9, 6], ["total"], [], []),
+        ):
+            with self.subTest(stories=stories, answered=answered):
+                result = self.measure(self.plan(0, stories), answered)
+                self.assertEqual(result["total"], sum(stories))
+                self.assertEqual(result["exceeded"], exceeded)
+                self.assertEqual(result["added"], added)
+
+    def test_compare_rejects_malformed_or_unknown_answered_limits(self):
+        self.tasks.write_text(self.plan(16, [5]), encoding="utf-8")
+        for raw in ("", "{}", '"total"', '["total", "total"]', '["unknown"]', "[{}]"):
+            with self.subTest(raw=raw):
+                result = self.invoke(raw)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("--compare", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
 
     def test_counts_nonempty_sections_not_story_ids_or_open_work(self):
         result = self.measure(
