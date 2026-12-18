@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: pending
-converge_passes: 0
+converge: converged
+converge_passes: 1
 converge_gap_passes: 0
 review_rounds: 0
 updated: 2026-12-18
@@ -77,3 +77,7 @@ on the human's behalf.
 - 2026-12-18 — implement session: T008–T008 (Phase 6: Documentation and validation)
 - 2026-12-18 — T008: stage 7 updated. Spec Kit integration upgrade regenerated two stale hashes; both match committed skill bytes, both rendered wrappers precede the core, installed helper identical. Quickstart 1–5: 64 targeted tests passed; resumed CLI fixture checked 3/12, then full 12/12 reopened T003 for the hidden regression. With complete pinned prerequisites all 1,136 tests passed. ShellCheck, PowerShell (warnings only), pins, actionlint, five workflow locks and whitespace passed locally. Feature convergence and required CI remain separate.
 - 2026-12-18 — implementation complete
+- 2026-12-18 — Pass 1: full (initial and final), 48 fresh, 0 omitted, no previous comparison, no resolved or open gaps; T001–T008 complete. next=eligible. Approved design 652563efcf13027b22296791dd6de54add07bcc3 at d02fbca898a715a7cffd6786fba7ec7ad41515e7; base da212878636310652b7ab2d8a4748d9dae540526, head bf6f9ae5fd243708e9d084dc07c2a4c26187167d. Tested tree a85cf46eed7e17fd9af214577ceef94c76f8ba38 = head with only converge pending → in-progress. Inputs at head: feature spec, plan, tasks, project constitution, implementation (HEAD tree), tooling/tests and CI workflow.
+- 2026-12-18 — Pass 1 inventory (each group in order; numbers refer to tasks): FR-001–008 → 2+7,3,3,7+8,4,7,7,5+7+8; US1–3 AC1–3 each → 2/3/4,5/5/5,7/3/7; SC-001–004 → 6,3+7,4+7,5; plan helper/history/repairs/verification/sync → 2–5,7,4+7,5–7,8; constitution I–VII → 7,7,1+6+8,8,7,2,4+8. Each includes its source and implementation. T001–008 → baseline/input/selection/routing/assessment/baseline/wrapper/harness tests. No findings or task edits.
+- 2026-12-18 — Pass 1 full local evidence (no remote run or attempt): all 8 checks passed. Harness discovery 1,136/1,136 including 40 convergence tests (30 vs 36 visits; missed regression blocked), ShellCheck, PSScriptAnalyzer 1.24.0 (1 warning), action pins (18 files), actionlint 1.7.12, gh-aw 1.4.8 (5 unchanged locks, 2 warnings), git diff --check and sync parity (helper, both composed and installed commands and SHA-256s). Installed CLI assessed unchanged inputs and approval, no missing evidence. Required CI, queue checks, independent reviews and manual merge remain separate.
+- 2026-12-18 — converged after 1 pass(es); tests green
