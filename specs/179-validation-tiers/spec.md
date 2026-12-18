@@ -55,6 +55,7 @@ to [Q16 and Q17](https://github.com/PerfectThymeTech/agentic-engineering/blob/83
 
 - Q16 ([E4980382309](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4980382309), FR-005): Who verifies the original live input remains unchanged? → A: Only Harness checks absence of the new origin field on the caller's first event. Project still verifies all observable supplement behavior.
 - Q17 ([E4980382403](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4980382403), FR-003/006/007): Does the end of the queue ref identify the PR head? → A: No. Treat it as opaque and verify the PR and queue revisions separately in execution and status.
+- [P179d Q18](https://github.com/PerfectThymeTech/agentic-engineering/blob/ecf5192174fbffa887ca7fc1e310b814e53dd44d/specs/179-validation-tiers/questions.md) (O1, FR-005/006, SC-003): What proves an indirect observation? → [@marvinbuss chose A](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7848561494): Harness keeps exact in-memory checks. Project independently verifies the corresponding observable behavior for every expectation outside the five named exceptions. A missing counterpart blocks success.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -146,6 +147,11 @@ previously deferred check, then rerun and test a distinct queue candidate.
     **When** execution or status checks the group, **Then** the difference
     alone does not disqualify it. A stale PR head, moved ref, wrong base,
     different group revision or tree, or ambiguous association does.
+14. **Given** a test that reads an earlier value after another operation
+    or receives output through a caller-owned object, **When** the two
+    checks run, **Then** Harness checks the original object and Project
+    checks the corresponding observable result at the intended point.
+    Missing evidence blocks success even when the totals are correct.
 
 ---
 
@@ -237,11 +243,18 @@ head, candidate merge and queue results for the same change.
   not add an origin field to the caller's first live event. The origin
   reported in the result still needs independent verification.
   This excludes no case, variant
-  or other assertion from the selected Project work. A trusted driver for each
-  selected suite must independently judge every other assertion, including
+  or other expectation from the selected Project work. Harness checks
+  exact in-memory behavior, including identity, aliasing and mutation.
+  For every other selected expectation a trusted driver must independently
+  judge the corresponding behavior at a boundary it controls, including
   disclosures in returned evidence and output, emitted gaps, return values
   and actual requests to its fixtures, their options, order and required
-  non-calls. Never infer internal state or mock interactions
+  non-calls. For reused values, in-place outputs and captures, check the
+  relevant value at each required observation point, not just the last
+  return or an earlier copy. If a counterpart cannot be observed, identify
+  the expectation and missing evidence, withhold the pass and request a
+  decision. Never create an implicit exemption or infer internal state
+  or mock interactions
   from disk activity, external results or the change's own reports.
   The change supplies observations only. A successful exit, count, job or
   self-reported verdict is not proof. Only fresh, isolated, read-only
@@ -249,8 +262,9 @@ head, candidate merge and queue results for the same change.
 - **FR-006**: Bind results to the PR or queue target, head, actual tested
   tree and base, validation inputs and policy, readiness transition, latest
   unique lifecycle event, run, attempt, actual jobs, trusted driver and
-  expected and observed assertion identities. Bind the division of
-  responsibility in FR-005. Neither check substitutes for the other.
+  expected and observed assertion identities. Bind each expectation to
+  its observation point and the division of responsibility in FR-005.
+  Neither check substitutes for the other.
   For queue work bind the named PR and its actual head separately from
   the live group ref, base, group revision and tested tree. Never infer a
   revision from the suffix. Reject stale or ambiguous matches in both
@@ -302,6 +316,9 @@ head, candidate merge and queue results for the same change.
   Every passed Project suite accounts for its complete expected Project
   assertion set. Exactly the five Q12, Q14 and Q16 assertions stay Harness-only
   across variants. Zero failures or omissions of any qualify for final success.
+  Every other selected expectation has an independently checked observable
+  counterpart for every applicable variant. Zero unmapped or unobservable
+  counterparts are credited as passes.
   Zero incomplete, fabricated or cross-attempt verdicts qualify, including
   when the job reports success. Execution and status agree on all queue
   identity cases in US2 scenario 13.

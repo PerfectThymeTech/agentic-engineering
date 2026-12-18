@@ -2,7 +2,7 @@
 feature: 179-validation-tiers
 gate: analyze
 round: 11
-status: open
+status: answered
 revision: 470e14205632075edb781767c0eed75e14c65065
 presentation_id: P179d
 ---
@@ -50,6 +50,10 @@ permissions. Neither allows a missing Project observation to count as a
 pass. Apply the selected rule across reused inputs, nested aliases, output
 parameters, captures, fixture callbacks and indirect requests in one
 revision, not as additional exceptions.
+
+**Answer:** [@marvinbuss, P179d Q18: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7848561494).
+Apply the behavioral equivalence rule to both suites. This directs the O1
+remediation, not risk acceptance or implementation approval.
 
 ## Blocked
 

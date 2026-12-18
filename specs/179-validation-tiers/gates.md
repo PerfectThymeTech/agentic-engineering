@@ -1,12 +1,12 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
-plan: done
-tasks: done
-analyze: in-progress
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 7
 accepted_risks: 0
 approval: pending
@@ -168,3 +168,5 @@ on the human's behalf.
 - 2026-12-18 — Tasks updated: T021 inventories all observation paths and the fifth exact site, T022 covers opaque suffix and independently verified queue entry in execution and status, T024 reflects the five-site rule. T001-T020 unchanged.
 - 2026-12-18 — Started analysis pass 7 for 470e14205632075edb781767c0eed75e14c65065. [Answered Q16 and Q17](https://github.com/PerfectThymeTech/agentic-engineering/blob/1ed9dfb41cde21131dde5355eb344f0aa872c1e4/specs/179-validation-tiers/questions.md). No prior implementation approval carried forward.
 - 2026-12-18 — Analyze pass 7: scan {"revision":"470e14205632075edb781767c0eed75e14c65065","pass":7,"finding_ids":["O1"]}. One HIGH observation-equivalence finding consolidated across all 221 cases as P179d Q18. See [audit evidence](https://github.com/PerfectThymeTech/agentic-engineering/blob/470e14205632075edb781767c0eed75e14c65065/specs/179-validation-tiers/research.md#where-the-observation-point-matters). Verified all five exact sites, 16/16 requirements checklist, 13 FR/SC mapped to 25 tasks, no risks accepted. No implementation approval requested pending resolution and clean rescan.
+- 2026-12-18 — Reconciled [@marvinbuss P179d Q18 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7848561494) against [the frozen pass 7 presentation](https://github.com/PerfectThymeTech/agentic-engineering/blob/ecf5192174fbffa887ca7fc1e310b814e53dd44d/specs/179-validation-tiers/questions.md) for 470e142. O1 directs independent behavioral counterparts for both suites; no new Harness-only sites, risk acceptance or implementation permission. Reopened clarify through converge and cleared approval for the FR-005/006 change.
+- 2026-12-18 — Clarify passed after 2 published rounds; fresh scan of df32f5dedc1e6499793d4366100600892812b27e verified Q18 A and prior obligations across both suites. No remaining questions or deferrals; requirements checklist 16/16 unchanged.
