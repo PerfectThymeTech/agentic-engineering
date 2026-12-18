@@ -1,7 +1,7 @@
 ---
 feature: 175-gate-spec-findings
 issue: 175
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -14,7 +14,7 @@ approved_by: marvinbuss
 implement: in-progress
 converge: in-progress
 converge_passes: 14
-converge_gap_passes: 5
+converge_gap_passes: 0
 review_rounds: 3
 updated: 2026-12-18
 ---
@@ -221,3 +221,4 @@ on the human's behalf.
 - 2026-12-18 — implementation complete
 - 2026-12-18 — Phase 17 verification: 439 quickstart tests, ShellCheck, pinned actionlint and action pins passed. Local discovery ran 1,161 tests with two unavailable prerequisites (pinned dependency-review checkout and PSScriptAnalyzer 1.24.0). Hosted CI 50190636685 attempt 1 passed on 28bd5cbbf2ed32a525c287a54ef9a3dbf87922e9 including full discovery, lint, pinned gh-aw lock checks, dependency review and project checks. CodeQL reported zero Python alerts. After merging main da21287 in f6bb25b, 614 quickstart, PR state and decision tests passed. Enforcement remains off; live GitHub enforcement not verified.
 - 2026-12-18 — Converge pass 14: checked 11 requirements, 5 success criteria, 18 scenarios, 5 integration steps, 43 tasks and 7 constitutional principles. Three partial gaps in offline replay: CRITICAL T044 receipt loss reran 70 and 71 once but not after successful attempt 3 and repeated loss; HIGH T045 mock dispatch count rose from one to two with active run 91 after reservation and evaluation loss; HIGH T046 malformed reservation with missing receipt returned generic gate retry rather than restoration guidance. Five nonconverging passes since round 9; awaiting human Q1 on Phase 18.
+- 2026-12-18 — Pass 14 Q1=A: marvinbuss on PR #185 (issuecomment-7825860841, f453612) directed T044–T046 and another bounded set of passes under existing approval; keep enforcement off, no settings or permission changes, live trial or PR merge.

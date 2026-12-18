@@ -2,15 +2,12 @@
 feature: 175-gate-spec-findings
 gate: converge
 round: 14
-status: open
+status: answered
 ---
 
-# Open questions: convergence round 14
+# Convergence round 14
 
-Reply on PR #185 with `@copilot Q1: A` or `@copilot Q1: B` and your
-direction. A routine continuation does not answer this question.
-
-## Q1: Continue recovery work after five passes?
+## Answered Q1: Continue recovery work after five passes?
 
 **Question:** Should the agent implement T044–T046 and run another bounded set of convergence passes under the approved scope?
 
@@ -29,6 +26,12 @@ Why it matters: offline replays found three remaining gaps:
 | --- | --- |
 | A | Implement T044–T046, then run another bounded set of passes. |
 | B | Give different direction on the remaining gaps. Scope changes reopen the design gates. |
+
+**Answer:** [@marvinbuss chose A](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7825860841)
+at `f453612`. Implement T044–T046 and resume bounded convergence under the
+approved scope. Preserve verified history, prevent duplicate dispatches and
+give correct recovery guidance in the required check. Keep enforcement off;
+no settings or permission changes, live queue trial or PR merge.
 
 # Convergence round 9
 
