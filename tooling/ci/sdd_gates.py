@@ -25,9 +25,9 @@ Rules:
 
 Environment: BASE_SHA, HEAD_SHA, IS_DRAFT ("true"/"false"), EXEMPT
 ("true"/"false"), PR_BODY, UNRESOLVED_THREADS, ESCALATED_THREADS,
-TRIAGE_RUNNING ("true"/"false"), optional CHANGED_FILES (a file listing the
-pull request's own changed paths, one per line, used instead of
-``git diff BASE_SHA...HEAD_SHA``; the merge queue sets it), optional
+TRIAGE_RUNNING ("true"/"false"), optional CHANGED_FILES (legacy path list).
+Merge groups also require QUEUE_ENTRIES, QUEUE_BASE_REF, QUEUE_PR and
+APPROVAL_HISTORY from the live queue and event. Optional
 GITHUB_STEP_SUMMARY and GITHUB_OUTPUT.
 """
 
@@ -97,6 +97,54 @@ def listed_files(path: str) -> list[str]:
     return [line.strip() for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+def _changes(base: str, head: str) -> dict[str, str]:
+    # Compare both modes and blob IDs. No rename detection: a move touches both paths.
+    raw = subprocess.check_output(["git", "diff", "--raw", "-z", "--no-renames", "--no-abbrev",
+                                   "--no-ext-diff", base, head, "--"]).decode("utf-8")
+    fields = raw.split("\0")[:-1]
+    return dict(zip(fields[1::2], fields[::2], strict=True))
+
+
+def queue_members(entries: list, base: str, group: str, branch: str, number: int,
+                  head: str) -> dict[str, list[str]]:
+    """Bind the checked tree to the live queue prefix ending at this PR."""
+    def sha(value: str) -> bool:
+        return isinstance(value, str) and bool(re.fullmatch("[0-9a-f]{40}", value))
+
+    if (not all(map(sha, (base, group, head))) or not branch or not isinstance(entries, list)
+            or _git("rev-parse", "HEAD") != group + "\n"
+            or _git("merge-base", base, group) != base + "\n"
+            or _git("status", "--porcelain", "--untracked-files=all") != ""):
+        raise ValueError("unverified merge-group base, revision or checkout")
+    members = {}
+    numbers = set()
+    combined = {}
+    for position, entry in enumerate(entries, 1):
+        pr = entry["pullRequest"]
+        revision, owner = pr["headRefOid"], pr["number"]
+        if (entry["position"] != position or pr["baseRefName"] != branch or pr["baseRefOid"] != base
+                or not sha(revision) or revision in members or type(owner) is not int or owner in numbers):
+            raise ValueError("ambiguous queue membership")
+        numbers.add(owner)
+        fork = (_git("merge-base", "--all", base, revision) or "").strip()
+        if not sha(fork):
+            raise ValueError("missing or ambiguous merge base")
+        changes = _changes(fork, revision)
+        if changes.keys() & combined.keys():
+            raise ValueError("queue changes overlap; refresh affected proof on the updated base")
+        combined.update(changes)
+        members[revision] = list(changes)
+        if owner == number:
+            if revision != head or entry["headCommit"]["oid"] != group:
+                raise ValueError("stale queue entry or PR head")
+            break
+    else:
+        raise ValueError("missing queue entry")
+    if combined != _changes(base, group):
+        raise ValueError("combined tree does not match the verified member changes")
+    return members
+
+
 def closing_issues(body: str) -> set[int]:
     return {int(n) for n in CLOSING_RE.findall(body or "")}
 
@@ -113,10 +161,10 @@ def existed_at(base: str) -> Callable[[str], bool]:
     return check
 
 
-def run_gates(*args: str, history: str = "HEAD") -> tuple[int, str]:
+def run_gates(*args: str, history: str = "HEAD", queue_head: str = "") -> tuple[int, str]:
     proc = subprocess.run([sys.executable, str(GATES), *args], capture_output=True, text=True,
                           encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8",
-                                                 "APPROVAL_HISTORY": history})
+                                                 "APPROVAL_HISTORY": history, "SDD_QUEUE_HEAD": queue_head})
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 
@@ -271,7 +319,7 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
              closes: Optional[set[int]] = None,
              existed_before: Optional[Callable[[str], bool]] = None,
              unresolved: int = 0, escalated: int = 0, triage_running: bool = False,
-             references: Optional[set[int]] = None, approval_history: str = "HEAD") -> dict:
+             references: Optional[set[int]] = None, approval_history: str = "HEAD", queue_head: str = "") -> dict:
     result = {"ok": True, "messages": [], "features": [], "assessments": [], "phase": "", "label": "",
               "phase_labels": [], "needs_input": escalated > 0, "awaiting_human": False, "waiting_round": "",
               "issue": "", "status_md": "", "ledger_dir": ""}
@@ -324,7 +372,8 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
 
     require = "any" if draft else "merge"
     for d in ledgers:
-        code, output = run_gates("check", "--feature-dir", d, "--require", require, history=approval_history)
+        code, output = run_gates("check", "--feature-dir", d, "--require", require,
+                                 history=approval_history, queue_head=queue_head)
         result["messages"].append(f"```text\n{output}\n```")
         if code != 0:
             result["ok"] = False
@@ -333,7 +382,7 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
                 fail(problem)
         if (Path(d) / "gates.md").exists():
             result["ledger_dir"] = result["ledger_dir"] or d
-            _, status_md = run_gates("status", "--feature-dir", d, history=approval_history)
+            _, status_md = run_gates("status", "--feature-dir", d, history=approval_history, queue_head=queue_head)
             result["status_md"] += status_md + "\n"
             code, fields = run_gates("get", "--feature-dir", d)
             if code != 0:
@@ -377,13 +426,36 @@ def main() -> int:
     exempt = os.environ.get("EXEMPT", "false").lower() == "true"
     closes = closing_issues(os.environ.get("PR_BODY", ""))
     listed = os.environ.get("CHANGED_FILES", "")
-    paths = listed_files(listed) if listed else changed_files(base, head)
+    history = os.environ.get("APPROVAL_HISTORY") or "HEAD"
+    queue_head = ""
+    if os.environ.get("GITHUB_EVENT_NAME") == "merge_group" or history != "HEAD":
+        try:
+            entries = json.loads(Path(os.environ["QUEUE_ENTRIES"]).read_text(encoding="utf-8"))
+            members = queue_members(entries, base, head, os.environ["QUEUE_BASE_REF"],
+                                    int(os.environ["QUEUE_PR"]), history)
+        except (KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as exc:
+            print(f"Cannot verify merge-group attribution: {exc}", file=sys.stderr)
+            return 1
+        queue_head = head
+        paths = members.pop(history)
+        for revision, earlier in members.items():
+            # Each member has its own ownership/review run. Recheck its evidence
+            # here against the combined documents, without borrowing the last PR's history.
+            for directory in feature_dirs(earlier):
+                code, output = run_gates("check", "--feature-dir", directory, "--require", "merge",
+                                         history=revision, queue_head=head)
+                drift = approval_drift(directory, revision)
+                if code or drift:
+                    print(output, *drift, sep="\n", file=sys.stderr)
+                    return 1
+    else:
+        paths = listed_files(listed) if listed else changed_files(base, head)
     result = evaluate(paths, draft, exempt, closes, existed_at(base),
                       unresolved=int(os.environ.get("UNRESOLVED_THREADS") or 0),
                       escalated=int(os.environ.get("ESCALATED_THREADS") or 0),
                       triage_running=os.environ.get("TRIAGE_RUNNING", "false").lower() == "true",
                       references=referenced_issues(os.environ.get("PR_BODY", "")),
-                      approval_history=os.environ.get("APPROVAL_HISTORY") or "HEAD")
+                      approval_history=history, queue_head=queue_head)
 
     summary = ["## SDD gates", "", "✅ Passed" if result["ok"] else "❌ Failed", ""]
     if result["status_md"]:

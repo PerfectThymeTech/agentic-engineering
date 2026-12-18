@@ -11,7 +11,7 @@ analyze_passes: 5
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 2
 converge_gap_passes: 1
@@ -141,3 +141,6 @@ on the human's behalf.
 - 2026-12-18 — Pass 5: reanalyze 74927ccf3943655319dc5697f0a5578d5b88905f after the material stage split. P173d Q8 remains attributable at https://github.com/PerfectThymeTech/agentic-engineering/blob/4fe4de50e57978872fab7c2e77ace2a8085df9c9/specs/173-lightweight-sdd/questions.md and superseded for this revision.
 - 2026-12-18 — Analysis pass 5 on 74927ccf3943655319dc5697f0a5578d5b88905f: 0 design findings, 0 accepted risks; 8 FRs and 4 SCs map to 19 tasks. Checked sequential dependencies, source/installed companions, both reset orders and the first implementation-to-convergence transition on every track. No constitutional conflict; checklist 16/16. Awaiting separate Q9 approval for local implementation. Review threads remain open until independent verification.
 - 2026-12-18 — Approved for local implementation by @marvinbuss: verified separate Q9 A https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7842350203 on 31f63a451e1611ec2602375c1327492ed9c3e217 after pass 5. Compared #173, 567bcd9, Q8 constraints and all 69 changed paths against beb46bd, including worktree: design 74927ccf3943655319dc5697f0a5578d5b88905f unchanged, 16/16 checklist items, standard evidence intact. No cloud implementation, rollout, permission change or merge.
+- 2026-12-18 — implement session: T012–T014 (Phase 8: US3 — Review safeguards)
+- 2026-12-18 — T012 scope: compared #173, 567bcd9, Q9 design 74927cc and complete PR diff through 65b546a including current edits. Verified membership, member proof and independent combined validation are within FR-008; no changes to permissions or prior evidence.
+- 2026-12-18 — T012: new queue test first failed without member validation. Linux repair and pre-scope multi-entry fixtures plus attribution, rename/delete overlap, missing or stale member, wrong base and altered combined tree checks passed. Spec Kit 1.4.7 generated validator matches source. Action pins and pinned actionlint passed. Linux harness: 1182 tests, 135 skips; only Git check-ignore subcases failed in a bare file export, all passed on rerun with Git metadata. Live GraphQL schema verified; no live merge-group run or merge requested.

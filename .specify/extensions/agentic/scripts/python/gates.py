@@ -549,9 +549,15 @@ def _snapshot(feature: Path, revision: str = "") -> str:
             raise ValueError("Unstaged files")
         head = _history()
         if head != "HEAD":
-            # Other queued features can add artifacts. Still check the queued code,
-            # the actual feature documents and the pinned authority independently.
-            _local_git(root, "diff", "--cached", "--quiet", head, "--", ".", ":(exclude)specs/")
+            # CI independently verifies the exact union of disjoint member changes.
+            # Never use that exception for a different checkout or a changed index.
+            group = os.environ.get("SDD_QUEUE_HEAD")
+            if group:
+                if _local_git(root, "rev-parse", "HEAD").strip() != group:
+                    raise ValueError("stale queue checkout")
+                _local_git(root, "diff", "--cached", "--quiet", group, "--")
+            else:
+                _local_git(root, "diff", "--cached", "--quiet", head, "--", ".", ":(exclude)specs/")
             return _snapshot(feature, head)
         files = _local_git(root, "ls-files", "--format=%(objectmode) %(objectname) %(path)")
     prefix = f"{feature.parent.name}/{feature.name}/"

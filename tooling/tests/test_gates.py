@@ -462,11 +462,61 @@ class SddGatesTest(unittest.TestCase):
         # The queued commit also contains specs/008-other from an entry ahead.
         Path("specs/008-other").mkdir()
         Path("pr-files.txt").write_text("src/app.py\nspecs/007-login/spec.md\n\n", encoding="utf-8")
-        env = {"BASE_SHA": "no-such-base", "HEAD_SHA": "no-such-head", "IS_DRAFT": "true", "EXEMPT": "false",
+        env = {"GITHUB_EVENT_NAME": "pull_request", "BASE_SHA": "no-such-base", "HEAD_SHA": "no-such-head",
+               "IS_DRAFT": "true", "EXEMPT": "false",
                "PR_BODY": "Closes #7", "CHANGED_FILES": "pr-files.txt", "GITHUB_OUTPUT": "out.txt"}
         with patch.dict(os.environ, env), redirect_stdout(StringIO()):
             self.assertEqual(sdd_gates.main(), 0)
         self.assertIn("label=sdd:clarify", Path("out.txt").read_text(encoding="utf-8"))
+
+    def test_queue_requires_verified_membership_and_exact_combined_tree(self):
+        def git(*args):
+            return subprocess.check_output(["git", *args], text=True).strip()
+
+        def commit(message):
+            git("add", "-A")
+            git("commit", "-qm", message)
+            return git("rev-parse", "HEAD")
+
+        git("init", "-q")
+        git("config", "user.name", "Fixture")
+        git("config", "user.email", "fixture@example.com")
+        git("config", "commit.gpgsign", "false")
+        Path("old").write_text("original\n")
+        base = commit("base")
+        git("mv", "old", "new")
+        first = commit("rename")
+        git("checkout", "-q", "--detach", base)
+        Path("other").write_text("second\n")
+        second = commit("independent")
+        git("mv", "old", "new")
+        group = commit("combined")
+
+        def entry(number, head, combined):
+            return {"position": number, "headCommit": {"oid": combined}, "pullRequest": {
+                "number": number, "headRefOid": head, "baseRefOid": base, "baseRefName": "main"}}
+
+        one, two = entry(1, first, first), entry(2, second, group)
+        def verify(entries):
+            return sdd_gates.queue_members(entries, base, group, "main", 2, second)
+
+        self.assertCountEqual(verify([one, two])[first], ["old", "new"])
+        for entries in ([], [two], [one], [one, one, two], [one, entry(2, first, group)],
+                        [one, entry(2, second, first)], [one, dict(two, position=3)]):
+            with self.subTest(entries=entries), self.assertRaises(ValueError):
+                verify(entries)
+        with self.assertRaises(ValueError):
+            sdd_gates.queue_members([one, two], first, group, "main", 2, second)
+        Path("unknown").write_text("not in either member\n")
+        bad = commit("unexpected combined change")
+        with self.assertRaises(ValueError):
+            sdd_gates.queue_members([one, entry(2, second, bad)], base, bad, "main", 2, second)
+        git("checkout", "-q", "--detach", base)
+        git("rm", "-q", "old")
+        deleted = commit("remove rename source")
+        git("checkout", "-q", "--detach", group)
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            sdd_gates.queue_members([one, entry(2, deleted, group)], base, group, "main", 2, deleted)
 
     def test_existing_feature_must_be_closed_by_the_pull_request(self):
         paths = ["src/app.py", "specs/007-login/spec.md"]

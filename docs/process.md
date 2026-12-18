@@ -300,6 +300,12 @@ On resume, before adding or starting follow-ups and before completion,
 the agent compares the issue, authority and approved design with the full
 diff, including uncommitted work. It logs the comparison and why any gates
 reopen. `SDD gates` uses the PR's approval history even in the merge queue.
+The queue checks each member's proof against its own head and validates
+the combined checkout separately. It compares the live queue prefix with
+the event base and the exact file changes, including both names of a move.
+Unrelated entries preserve proof. An overlap, unexplained tree change or
+missing member blocks the check: refresh the branch and its evidence on
+the updated base rather than treating a queue squash as the approved head.
 An approval predating scope records needs a verified ledger reassessment,
 not edits to an unchanged design. It keeps at least standard evidence.
 Missing history or a deleted scope record is not permission to downgrade.

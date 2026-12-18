@@ -60,6 +60,33 @@ class FeatureHistory(unittest.TestCase):
         self.git("commit", "-qm", message)
         return self.git("rev-parse", "HEAD")
 
+    def check_group(self, head, *, draft=False):
+        base = self.source["revision"]
+        self.git("checkout", "-q", "--detach", base)
+        (self.root / "unrelated.py").write_text("print('another change')\n")
+        self.git("add", "unrelated.py")
+        earlier = self.commit("Unrelated queued change")
+        self.git("merge", "--squash", head)
+        group = self.commit("Combined queue tree")
+        entries = [
+            {"position": i, "headCommit": {"oid": combined}, "pullRequest": {
+                "number": i, "headRefOid": member, "baseRefOid": base, "baseRefName": "main"}}
+            for i, (member, combined) in enumerate(((earlier, earlier), (head, group)), 1)
+        ]
+        with chdir(self.root), patch.object(sdd_gates, "GATES", ROOT / sdd_gates.GATES):
+            members = sdd_gates.queue_members(entries, base, group, "main", 2, head)
+            paths = members[head]
+            self.assertNotIn("unrelated.py", paths)
+            result = sdd_gates.evaluate(paths, draft=draft, exempt=False, closes={2},
+                                         approval_history=head, queue_head=group)
+            self.assertTrue(result["ok"], result["messages"])
+            (self.root / "unrelated.py").write_text("print('unattributed')\n")
+            self.git("add", "unrelated.py")
+            with self.assertRaises(ValueError):
+                sdd_gates.queue_members(entries, base, group, "main", 2, head)
+        self.git("restore", "--staged", "--worktree", "unrelated.py")
+        self.git("checkout", "-q", "--detach", head)
+
     def approve_requirement(self, repair):
         original = self.root / "specs/001-count"
         original.mkdir(parents=True)
@@ -225,6 +252,7 @@ class EvidenceBaselineTest(FeatureHistory):
         self.assertEqual(self.git("diff", self.source["revision"], "--", "specs/001-count"), "")
         ready = self.ci(draft=False)
         self.assertTrue(ready["ok"], ready["messages"])
+        self.check_group(head)
         self.git("checkout", "-q", "--orphan", "queue")
         self.commit("Squashed queue candidate")
         queued = self.ci(draft=False, history=head)
@@ -921,6 +949,7 @@ class StageTest(ScopeHistory):
         self.check()
         self.assertEqual(self.evidence()["track"], "standard")
         head = self.commit("Record full evidence reassessment")
+        self.check_group(head, draft=True)
         with patch.dict(os.environ, APPROVAL_HISTORY=head):
             ahead = self.root / "specs/003-ahead/spec.md"
             ahead.parent.mkdir()
