@@ -52,7 +52,7 @@ Verify the summary without expanding the individual checks.
 
 - [X] T011 [US3] Test observations in `tooling/tests/test_validation_evidence.py`, then normalize remote and bounded advisory ledger input in `tooling/ci/validation_evidence.py` per [data-model.md](data-model.md) `Check.environment`, `Check.outcome`, `Check.evidence link` and `Check.remaining work`. Include all five environments, six outcomes, stale and exempt work, missing fields and malicious or oversized records. Never infer remote success from a workspace (FR-006–008).
   Check: `python3 -m unittest tooling.tests.test_validation_evidence` distinguishes failure from missing coverage and rejects unsafe values, arbitrary links and cross-attempt borrowing.
-- [ ] T012 [US3] Extend `tooling/tests/test_pr_state.py` StatusBlockTest before integrating `tooling/ci/validation_evidence.py` into `tooling/ci/status_block.py` at existing refresh points. Recheck identity, preserve human text and gate actions, show the compact linked summary and expandable per-check contract, and degrade explicitly on offline, missing or partial reads (FR-007/008).
+- [X] T012 [US3] Extend `tooling/tests/test_pr_state.py` StatusBlockTest before integrating `tooling/ci/validation_evidence.py` into `tooling/ci/status_block.py` at existing refresh points. Recheck identity, preserve human text and gate actions, show the compact linked summary and expandable per-check contract, and degrade explicitly on offline, missing or partial reads (FR-007/008).
   Check: `python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest` verifies coverage, revision, safe links and outstanding work in both views without private markers or logs (SC-004).
 
 ## Phase 6: Comparison and rollout
