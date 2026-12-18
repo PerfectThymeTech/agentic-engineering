@@ -72,3 +72,4 @@ on the human's behalf.
 - 2026-12-18 — resumed: T007
 - 2026-12-18 — implement session: T007–T007 (Phase 5: US3 — Resume and explain the pass)
 - 2026-12-18 — T007: 40 convergence tests and 35 task, ledger and reapproval tests passed. Temporary ledgers retained a pending final across a budget pause, blocked the fifth recurring gap before repair and retained the lifetime count on explicit restart. Installed CLI returned next=final and ineligible for 3/12, eligible only on full fixture coverage with three green checks. No feature convergence pass run.
+- 2026-12-18 — paused after T007: Phase 5 done
