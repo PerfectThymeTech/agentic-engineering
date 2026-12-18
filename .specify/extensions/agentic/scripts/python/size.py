@@ -200,16 +200,22 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     command = commands.add_parser("measure", help="measure all tasks in a feature")
     command.add_argument("--feature-dir", type=Path, required=True)
+    command.add_argument("--compare", action="store_true",
+                         help="report limits added since the answered JSON array on stdin")
     commands.add_parser("check-proposal", help="check a JSON split proposal from stdin")
     args = parser.parse_args()
+    source = "tasks.md" if args.command == "measure" else "proposal"
     try:
         if args.command == "measure":
             with (args.feature_dir / "tasks.md").open(encoding="utf-8-sig") as tasks:
                 result = measure(tasks)
+            if args.compare:
+                source = "--compare"
+                answered = _ids(json.load(sys.stdin), "answered limit", LIMITS, allow_empty=True)
+                result["added"] = [key for key in result["exceeded"] if key not in answered]
         else:
             result = check_proposal(json.load(sys.stdin, object_pairs_hook=decisions._unique_object))
     except (OSError, ValueError, RecursionError) as exc:
-        source = "tasks.md" if args.command == "measure" else "proposal"
         parser.error(f"{source}: {exc}")
     print(json.dumps(result))
 
