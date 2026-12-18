@@ -260,6 +260,11 @@ def _timestamp(value: str) -> datetime:
 
 
 def implementing_agent(pr: dict, sessions: list[dict], comments: list[dict], unique_branch: bool) -> int:
+    return attributed_agent(pr, sessions, comments, unique_branch)["id"]
+
+
+def attributed_agent(pr: dict, sessions: list[dict], comments: list[dict], unique_branch: bool,
+                     *, observe_running: bool = False) -> dict:
     """Session start SHA can precede the final push. Never use its title or SHA as ownership proof."""
     agents = [run for run in sessions if run.get("path") == auto_continue.AGENT_PATH]
     if not agents:
@@ -270,7 +275,7 @@ def implementing_agent(pr: dict, sessions: list[dict], comments: list[dict], uni
                 or (run.get("head_repository") or {}).get("id") != pr["head"]["repo"]["id"]
                 or type(run.get("id")) is not int or run["id"] <= 0):
             raise Ineligible("Active or ambiguous agent session")
-        if run.get("status") != "completed":
+        if run.get("status") != "completed" and not (observe_running and run.get("status") == "in_progress"):
             active = run.get("status") == "in_progress"
             raise Pending("An implementing agent is active", "repair", running=active,
                           started_at=(run.get("run_started_at") or "") if active else "")
@@ -285,6 +290,9 @@ def implementing_agent(pr: dict, sessions: list[dict], comments: list[dict], uni
             raise
 
     latest = max(agents, key=session_order)
+    if observe_running and (len({run["id"] for run in agents}) != len(agents)
+                            or any(run is not latest and run["status"] != "completed" for run in agents)):
+        raise Pending("Competing or ambiguous implementing sessions")
     started = _timestamp(latest["created_at"])
     links = [link["number"] for link in latest["pull_requests"]]
     if len(links) > 1 and pr["number"] in links:
@@ -296,7 +304,7 @@ def implementing_agent(pr: dict, sessions: list[dict], comments: list[dict], uni
                 and re.search(r"(?i)(?<![\w-])@copilot\b", comment["body"])
                 and _timestamp(comment.get("updated_at") or comment["created_at"]) >= started):
             raise Pending("A manual or relayed agent request may still be pending", "repair")
-    return latest["id"]
+    return latest
 
 
 @dataclass(frozen=True)

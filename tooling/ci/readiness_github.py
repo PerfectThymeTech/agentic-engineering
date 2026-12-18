@@ -37,6 +37,7 @@ class Candidate(recovery.Snapshot):
     node_id: str
     author_id: int
     writer_id: int
+    agent_attempt: int | None = None
 
 
 def _writer(api: GitHub, pr: dict) -> int:
@@ -59,7 +60,15 @@ def _writer(api: GitHub, pr: dict) -> int:
     return writer
 
 
-def _session(api: GitHub, pr: dict) -> int:
+class AuthorActivity(Pending):
+    """An attributable author session, not generic pending work."""
+
+    def __init__(self, agent: dict):
+        super().__init__("Cloud activity is pending", "activity")
+        self.agent = agent
+
+
+def _session(api: GitHub, pr: dict, *, timeline: list[dict] | None = None) -> dict:
     number = pr["number"]
     branch = quote(pr["head"]["ref"], safe="")
     runs = api.pages(f"actions/runs?event=dynamic&branch={branch}", "workflow_runs")
@@ -73,9 +82,12 @@ def _session(api: GitHub, pr: dict) -> int:
     if not pr["draft"]:
         # Pending activity alone does not establish that this is a completed cloud feature.
         recovery.implementing_agent(pr, [r for r in runs if r.get("status") == "completed"], [], unique)
-    agent = recovery.implementing_agent(pr, runs, requests, unique)
-    if notify.copilot_working(api.pages(f"issues/{number}/timeline")):
-        raise Pending("Copilot is still working on the draft")
+    agent = recovery.attributed_agent(pr, runs, requests, unique, observe_running=pr["draft"])
+    if timeline is None:
+        timeline = api.pages(f"issues/{number}/timeline")
+    for event in timeline:
+        if event.get("event") == "copilot_work_started" or (event.get("event") or "").startswith("copilot_work_finished"):
+            recovery._timestamp(event.get("created_at"))
     path = f"actions/workflows/{api.sweep.TRIAGE_WORKFLOW}/runs"
     for run in api.pages(f"{path}?created=%3E%3D{quote(pr['created_at'])}", "workflow_runs"):
         if run.get("status") != "completed":
@@ -83,6 +95,8 @@ def _session(api: GitHub, pr: dict) -> int:
             if (not match or int(match[1]) == number
                     or any(p["number"] == number for p in run.get("pull_requests", []))):
                 raise Pending("Review triage may still be active")
+    if agent["status"] != "completed" or notify.copilot_working(timeline):
+        raise AuthorActivity(agent)
     return agent
 
 
@@ -133,6 +147,8 @@ def candidate(api: GitHub, number: int) -> Candidate:
             raise Ineligible("Cannot verify implementation approver", Stop.ACCESS)
         try:
             session = _session(api, pr)
+        except AuthorActivity:
+            raise
         except Pending:
             raise Pending("Cloud activity is pending", "activity") from None
         except Unavailable:
@@ -140,7 +156,8 @@ def candidate(api: GitHub, number: int) -> Candidate:
         except Ineligible:
             raise UnverifiedSession("Cannot verify Copilot involvement") from None
         return Candidate(repo_id, number, head["ref"], head["sha"], base["sha"], base["ref"],
-                         issue, feature, session, approver, pr["node_id"], author_id, _writer(api, pr))
+                         issue, feature, session["id"], approver, pr["node_id"], author_id, _writer(api, pr),
+                         session.get("run_attempt"))
     except (KeyError, TypeError, AttributeError, IndexError):
         raise Unavailable("Missing or malformed draft evidence") from None
 
@@ -171,16 +188,70 @@ class Check:
     job_id: int
 
 
+class GateScriptsChanged(Ineligible):
+    def __init__(self, names: set[str]):
+        super().__init__("Gate scripts differ from the trusted default branch")
+        self.scripts = tuple(sorted(names)[:notify.SCRIPT_LIMIT])
+        if len(names) > notify.SCRIPT_LIMIT:
+            self.scripts += (notify.SCRIPT_OVERFLOW,)
+
+
+def _gate_files(api: GitHub, oid: str) -> dict[str, tuple[str, str]]:
+    tree = api.request([f"repos/{api.repo}/git/trees/{oid}?recursive=1"])
+    if tree["sha"] != oid or tree["truncated"] is not False:
+        raise Unavailable("Incomplete gate tree")
+    modes = {"blob": ("100644", "100755", "120000"), "commit": ("160000",), "tree": ("040000",)}
+    files = {}
+    seen = set()
+    for entry in _rows(tree["tree"]):
+        path, mode, sha = entry["path"], entry["mode"], entry["sha"]
+        if (not isinstance(path, str) or not path or path in seen or not re.fullmatch(r"[0-9a-f]{40}", sha)
+                or mode not in modes.get(entry["type"], ())):
+            raise Unavailable("Invalid gate tree entry")
+        seen.add(path)
+        if entry["type"] != "tree":
+            files[path] = (mode, sha)
+    return files
+
+
+def _changed_scripts(api: GitHub, root: str, trusted: str, others: set[str]) -> set[str]:
+    # The unequal tree IDs already prove a manual stop. File names are optional evidence.
+    try:
+        base = _gate_files(api, trusted)
+        names = set()
+        for oid in others:
+            current = _gate_files(api, oid)
+            changed = {f"{root}/{path}" for path in base.keys() | current.keys()
+                       if base.get(path) != current.get(path)}
+            if not changed or not all(map(notify.valid_script_path, changed)):
+                return {root + "/"}
+            names.update(changed)
+        return names
+    except notify.REVIEW_READ_ERRORS:
+        return {root + "/"}
+
+
 def _gate_sources(api: GitHub, draft: Candidate, merge: str) -> None:
     # The workflow can load the harness from the merge and the ledger checker from the head.
     owner, name = api.repo.split("/")
-    for path in ("tooling/ci", ".specify/extensions/agentic/scripts/python"):
-        trees = api.graphql(TREE_QUERY, owner=owner, name=name, trusted=f"{draft.base}:{path}",
-                            head=f"{draft.head}:{path}", source=f"{merge}:{path}")["repository"]
-        trusted = trees["trusted"]["oid"]
-        if (not re.fullmatch(r"[0-9a-f]{40}", trusted)
-                or any(trees[key]["oid"] != trusted for key in ("head", "source"))):
-            raise Ineligible("Gate scripts differ from the trusted default branch")
+    names = set()
+    incomplete = None
+    for path in notify.GATE_DIRECTORIES:
+        try:
+            trees = api.graphql(TREE_QUERY, owner=owner, name=name, trusted=f"{draft.base}:{path}",
+                                head=f"{draft.head}:{path}", source=f"{merge}:{path}")["repository"]
+            trusted, head, source = (trees[key]["oid"] for key in ("trusted", "head", "source"))
+            if not all(re.fullmatch(r"[0-9a-f]{40}", oid) for oid in (trusted, head, source)):
+                raise Unavailable("Invalid gate tree identity")
+        except notify.REVIEW_READ_ERRORS as exc:
+            incomplete = exc
+            continue
+        if others := {head, source} - {trusted}:
+            names.update(_changed_scripts(api, path, trusted, others))
+    if names:
+        raise GateScriptsChanged(names)
+    if incomplete is not None:
+        raise incomplete
 
 
 def _latest_run(api: GitHub, draft: Candidate, path: str, workflow_id: int) -> dict:
@@ -537,8 +608,66 @@ class ReadinessStore(BotCommentStore):
             self.update(state, replace(state, notices={**state.notices, round_id: text}))
 
 
+def watch_idle(store: ReadinessStore, key: str, run_id: int | None, branch: str, checkout_sha: str) -> bool:
+    """Read-only validation shared by the producer, observer and queued return."""
+    api = store.api
+    state = store.existing()
+    watch = state.watches.get(key) if state else None
+    if not watch or watch.run_id not in (None, run_id):
+        raise Ineligible("No matching readiness watch")
+    if watch.run_id is None and run_id is not None:
+        return False  # The dispatched job may start before its receipt is persisted.
+    pr = api.request([f"repos/{api.repo}/pulls/{store.number}"])
+    head = pr["head"]["sha"]
+    if (pr["number"] != store.number or pr["state"] != "open" or pr["draft"] is not True
+            or pr["base"]["ref"] != branch or pr["base"]["sha"] != checkout_sha
+            or any(pr[side]["repo"]["id"] != store.repo_id or pr[side]["repo"]["full_name"] != api.repo
+                   for side in ("head", "base")) or readiness.TRACKING_LABEL not in _draft_labels(pr)):
+        raise Ineligible("Readiness watch target changed")
+    state.require_undisputed(head)
+    timeline = api.pages(f"{store.issue}/timeline")
+    holds = read_holds(api, pr, timeline=timeline)
+    notice = notify.Handoff(head, holds.round_id, "activity", "draft")
+    if (not holds.clear or holds.history != watch.history
+            or state.notices.get(holds.round_id) != notify.handoff_body(notice)):
+        raise Ineligible("Activity notice or draft history changed")
+    try:
+        agent = _session(api, pr, timeline=timeline)
+        idle = True
+    except AuthorActivity as activity:
+        agent = activity.agent
+        idle = False
+    if (readiness.Watch.key(store.repo_id, store.number, head, holds.round_id, agent["id"]) != key
+            or _id(agent.get("run_attempt")) != watch.attempt):
+        raise Ineligible("Author session changed")
+    return idle
+
+
+def _arm_watch(store: ReadinessStore, head: str, holds: readiness.Holds, agent: dict,
+               branch: str, checkout_sha: str) -> None:
+    state = store.existing()
+    key = readiness.Watch.key(store.repo_id, store.number, head, holds.round_id, agent["id"])
+    if not state or key in state.watches or not holds.clear:
+        return
+    state.require_undisputed(head)
+    notice = notify.Handoff(head, holds.round_id, "activity", "draft")
+    if state.notices.get(holds.round_id) != notify.handoff_body(notice):
+        return
+    watch = readiness.Watch(holds.history, _id(agent.get("run_attempt")))
+    reserved = store.update(state, replace(state, watches={**state.watches, key: watch}))
+    # A finish racing publication still needs a fresh, serialized evaluation.
+    watch_idle(store, key, None, branch, checkout_sha)
+    store.verify(reserved)
+    endpoint = f"repos/{store.api.repo}/actions/workflows/sdd-triage-sweep.yml/dispatches"
+    receipt = store.api.request(["--method", "POST", endpoint, "-H", "X-GitHub-Api-Version: 2026-03-10",
+                                 "-f", f"ref={branch}", "-f", f"inputs[pr]={store.number}",
+                                 "-f", f"inputs[readiness]={key}"])
+    bound = replace(watch, run_id=_id(receipt["workflow_run_id"]))
+    store.update(reserved, replace(reserved, watches={**reserved.watches, key: bound}))
+
+
 def promote_tracked(store: ReadinessStore, *, root: Path, checkout_sha: str,
-                    run_id: int, run_attempt: int) -> readiness.Outcome:
+                    run_id: int, run_attempt: int, readiness_key: str = "") -> readiness.Outcome:
     """Consume one reservation unless this writer proves the call was never sent."""
     attempt = None
     previous: readiness.Tracking
@@ -549,7 +678,13 @@ def promote_tracked(store: ReadinessStore, *, root: Path, checkout_sha: str,
         nonlocal state, attempt, reservation, previous
         if evidence.draft.repo_id != store.repo_id:
             raise Ineligible("Repository changed before readiness", Stop.MANUAL)
-        previous = store.open()
+        previous = store.existing() if readiness_key else store.open()
+        if readiness_key:
+            draft = evidence.draft
+            key = readiness.Watch.key(store.repo_id, store.number, draft.head, evidence.holds.round_id, draft.agent_id)
+            expected = readiness.Watch(evidence.holds.history, _id(draft.agent_attempt), run_id)
+            if not previous or key != readiness_key or previous.watches.get(key) != expected:
+                raise Ineligible("Readiness watch changed before reservation")
         reservation = readiness.Reservation(evidence.holds.round_id, evidence.draft.head, "ready",
                                              _id(run_id), _id(run_attempt), writer=evidence.draft.writer_id,
                                              history=evidence.holds.history)
@@ -868,7 +1003,7 @@ def observe_starts(store: ReadinessStore, handoff: readiness.ReadyHandoff, *, no
 
 
 def _draft_action(store: ReadinessStore, pr: dict, policy: readiness.Policy, *, root: Path,
-                  run_id: int, run_attempt: int) -> str:
+                  run_id: int, run_attempt: int, readiness_key: str) -> str:
     holds = read_holds(store.api, pr)
     if holds.return_held:
         return "return"
@@ -880,7 +1015,9 @@ def _draft_action(store: ReadinessStore, pr: dict, policy: readiness.Policy, *, 
         return "access"
     try:
         outcome = promote_tracked(store, root=root, checkout_sha=policy.revision,
-                                  run_id=run_id, run_attempt=run_attempt)
+                                  run_id=run_id, run_attempt=run_attempt, readiness_key=readiness_key)
+    except (AuthorActivity, GateScriptsChanged):
+        raise
     except UnsupportedAuthor:
         return "author"
     except UnverifiedSession:
@@ -912,7 +1049,7 @@ def _starts(store: ReadinessStore, run_id: int, run_attempt: int, *, allow_dispa
 
 
 def sweep(api: GitHub, number: int, *, root: Path, branch: str, checkout_sha: str,
-          run_id: int, run_attempt: int, summary: TextIO) -> None:
+          run_id: int, run_attempt: int, summary: TextIO, readiness_key: str = "") -> None:
     """One bounded observation under the existing per-PR sweep lock, before normal triage."""
     path = f"repos/{api.repo}/pulls/{number}"
 
@@ -934,6 +1071,12 @@ def sweep(api: GitHub, number: int, *, root: Path, branch: str, checkout_sha: st
                   "Verify prerequisites and holds, then select **Ready for review**.", file=summary)
         return
     store = ReadinessStore(api, repo_id, number)
+    if readiness_key:
+        try:
+            if run_attempt != 1 or not watch_idle(store, readiness_key, run_id, branch, checkout_sha):
+                return
+        except Ineligible:
+            return
     actual = "draft" if pr["draft"] else "ready"
     # A push racing promotion can invalidate the feature evidence itself. Never lose the dispute.
     tracked = any(row["name"].casefold() == readiness.TRACKING_LABEL for row in pr["labels"])
@@ -981,6 +1124,8 @@ def sweep(api: GitHub, number: int, *, root: Path, branch: str, checkout_sha: st
     except ValueError:
         policy = readiness.Policy(checkout_sha, "manual")
 
+    author = None
+    scripts = ()
     attempts = state.attempts if state else ()
     prior = next((a for a in reversed(attempts) if a.operation == "ready"
                   and (a.result in ("reserved", "uncertain") or head["sha"] in (a.head, a.observed_head)
@@ -998,7 +1143,13 @@ def sweep(api: GitHub, number: int, *, root: Path, branch: str, checkout_sha: st
         if prior:
             kind = "denied" if prior.result == "denied" else "uncertain"
         else:
-            kind = _draft_action(store, pr, policy, root=root, run_id=run_id, run_attempt=run_attempt)
+            try:
+                kind = _draft_action(store, pr, policy, root=root, run_id=run_id, run_attempt=run_attempt,
+                                     readiness_key=readiness_key)
+            except AuthorActivity as activity:
+                kind, author = "activity", activity.agent
+            except GateScriptsChanged as changed:
+                kind, scripts = "scripts", changed.scripts
     else:
         kind = "confirmed"
 
@@ -1020,37 +1171,58 @@ def sweep(api: GitHub, number: int, *, root: Path, branch: str, checkout_sha: st
         item = _starts(store, run_id, run_attempt, allow_dispatch=allow_dispatch)
     else:
         item = notify.Handoff(live["head"]["sha"], read_holds(api, live).round_id, kind,
-                              "draft" if live["draft"] else "ready")
-    status_block.publish_handoff(
+                              "draft" if live["draft"] else "ready", scripts=scripts)
+    if readiness_key and kind not in ("confirmed", "denied", "uncertain", "disputed"):
+        try:
+            if not watch_idle(store, readiness_key, run_id, branch, checkout_sha):
+                return
+        except Ineligible:
+            return
+    published = status_block.publish_handoff(
         item, repo=api.repo, issue=str(issue), pr=read_pr(), read_pr=read_pr,
         read_holds=lambda current: read_holds(api, current),
         patch_body=lambda body: api.request(["--method", "PATCH", path, "-f", f"body={body}"]),
         notice=store.notice, summary=summary)
+    if published and author and not readiness_key and live["draft"]:
+        try:
+            _arm_watch(store, head["sha"], holds, author, branch, checkout_sha)
+        except notify.REVIEW_READ_ERRORS:
+            print("Targeted readiness recheck not confirmed. Use ordinary recovery; do not resend.", file=summary)
 
 
-def main() -> None:
+def trusted_environment() -> bool:
     env = os.environ
     repo, branch = env.get("GITHUB_REPOSITORY", ""), env.get("DEFAULT_BRANCH", "")
     sha = env.get("CHECKOUT_SHA", "")
+    key = env.get("READINESS", "")
     if (env.get("AGENTIC_WORKFLOWS") != "on" or env.get("GITHUB_EVENT_NAME") not in TRUSTED_EVENTS
             or env.get("GITHUB_SERVER_URL") != "https://github.com" or env.get("GITHUB_HEAD_REF")
             or env.get("GITHUB_REF") != f"refs/heads/{branch}" or not notify.valid_branch_ref(branch)
             or not re.fullmatch(r"[a-f0-9]{40}", sha) or env.get("GITHUB_SHA") != sha
             or env.get("HANDOFF") or env.get("REQUESTED_AT") or env.get("WAIT", "") not in ("", "false")
+            or key and (not re.fullmatch(r"[a-f0-9]{64}", key) or env.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
+                        or env.get("GITHUB_RUN_ATTEMPT") != "1")
             or env.get("DRY_RUN") in ("1", "true") or not notify.REPO_NAME.fullmatch(repo)
             or not all(re.fullmatch(r"[1-9][0-9]{0,18}", env.get(key, ""))
                        for key in ("PR", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"))):
+        return False
+    return bool(env.get("GH_TOKEN"))
+
+
+def main() -> None:
+    if not trusted_environment():
         return
+    env = os.environ
+    repo, branch, sha = env["GITHUB_REPOSITORY"], env["DEFAULT_BRANCH"], env["CHECKOUT_SHA"]
     token, relay = env.get("GH_TOKEN"), env.get("RELAY_TOKEN")
-    if not token:
-        return
     api = GitHub(repo, _transport(token), triage_sweep, timeout=105, blocked_users=env.get("BLOCKED_USERS", ""),
                  relay=_transport(relay) if relay and relay != token else None)
     output = env.get("GITHUB_STEP_SUMMARY")
     with open(output, "a", encoding="utf-8") if output else nullcontext(sys.stdout) as summary:
         try:
             sweep(api, int(env["PR"]), root=Path.cwd(), branch=branch, checkout_sha=sha,
-                  run_id=int(env["GITHUB_RUN_ID"]), run_attempt=int(env["GITHUB_RUN_ATTEMPT"]), summary=summary)
+                  run_id=int(env["GITHUB_RUN_ID"]), run_attempt=int(env["GITHUB_RUN_ATTEMPT"]), summary=summary,
+                  readiness_key=env.get("READINESS", ""))
         except notify.REVIEW_READ_ERRORS:
             print(f"PR #{env['PR']}: Maintainer: check the current revision, holds, tracking record and Actions. "
                   "Reconcile any uncertain operation manually; do not repeat it.", file=summary)
