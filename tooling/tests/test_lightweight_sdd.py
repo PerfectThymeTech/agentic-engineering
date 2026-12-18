@@ -926,11 +926,38 @@ class StageTest(ScopeHistory):
                 self.git("reset", "--soft", "HEAD^")
 
     def test_invalid_plan_can_recover_only_after_full_reset_with_original_impacts(self):
+        self.check_plan_recovery("Evidence: {malformed\n")
+
+    def test_missing_historical_plan_preserves_impacts_until_verified_recovery(self):
+        self.check_plan_recovery(None)
+
+    def test_stricter_declared_obligations_survive_conflicting_scope_and_reapproval(self):
+        decision = self.classify(self.scope(repair=False))
+        self.plan(decision | {"track": "high-risk", "required": [*decision["required"], "contract",
+                                                                  "compatibility", "rollout", "recovery"]})
+        (self.feature / "tasks.md").write_text("- [ ] T001 Return optional counts.\n")
+        self.gates("set", *PASSED[:-3])
+        self.commit("Approve a plan stricter than its scope")
+        self.plan(decision)
+        self.reset_from("clarify")
+        floor = self.evidence()
+        self.assertEqual(floor["track"], "high-risk")
+        self.assertTrue({"contract", "compatibility", "rollout", "recovery"} <= set(floor["required"]))
+        self.gates("set", *PASSED[:-3])
+        self.commit("Reapprove without preserving declared obligations")
+        self.check(missing="clarify=pending")
+        self.assertIn("recovery", self.evidence()["missing"])
+
+    def check_plan_recovery(self, plan_text):
         self.classify(self.scope("interface", "privacy", repair=False))
-        (self.feature / "plan.md").write_text("Evidence: {malformed\n")
+        if plan_text is not None:
+            (self.feature / "plan.md").write_text(plan_text)
         (self.feature / "tasks.md").write_text("- [ ] T001 Return optional counts.\n")
         self.gates("set", *PASSED[:-3])
         self.commit("Approve with malformed metadata")
+        self.check(missing="clarify=pending")
+        self.assertIn("invalid Evidence:", " ".join(self.evidence()["problems"]))
+        self.reset_from("tasks")
         self.check(missing="clarify=pending")
         self.classify(self.scope(repair=False))
         self.reset_from("clarify")

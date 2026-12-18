@@ -307,8 +307,10 @@ def _pinned_document(root: Path, revision: str, name: str) -> str:
     return _historical_document(root, revision, name)
 
 
-def _historical_document(root: Path, revision: str, name: str) -> str:
+def _historical_document(root: Path, revision: str, name: str, *, allow_absent: bool = False) -> str:
     entry = _local_git(root, "ls-tree", revision, "--", name)
+    if allow_absent and not entry:
+        return ""
     if not entry.startswith(("100644 blob ", "100755 blob ")):
         raise ValueError("source is not a regular file")
     return _local_git(root, "cat-file", "blob", f"{revision}:{name}")
@@ -454,7 +456,7 @@ def _classify(feature_dir: Path, scope: dict, *, prior: bool = False,
             if values[trigger] == "yes" and values[design] == "no":
                 problems.append(f"{trigger} conflicts with {design}=no")
 
-    if possible.intersection(HIGH_RISK):
+    if possible.intersection(HIGH_RISK) or "high-risk" in possible:
         track = "high-risk"
     elif not prior and repair is True and proven and values["internalOnly"] == "yes" and not possible and not problems:
         track = "lightweight"
@@ -463,8 +465,11 @@ def _classify(feature_dir: Path, scope: dict, *, prior: bool = False,
     if not scope:
         reason = problems[0]
     elif possible:
-        reason = ", ".join(key + (" unknown" if values[key] == "unknown" else "")
-                           for key in IMPACTS if key in possible)
+        reasons = [key + (" unknown" if values[key] == "unknown" else "")
+                   for key in IMPACTS if key in possible]
+        if "high-risk" in possible:
+            reasons.append("previously approved high-risk evidence")
+        reason = ", ".join(reasons)
     elif track == "lightweight":
         reason = "Internal repair of one documented requirement"
     elif prior and repair is True and proven and values["internalOnly"] == "yes":
@@ -612,6 +617,24 @@ def _plan_matches(plan: str, decision: dict) -> bool:
         return False
 
 
+def _declared_floor(plan: str) -> set[str]:
+    """Recover recognizable obligations even if a declaration disagrees with the spec."""
+    items = set()
+    for line in re.findall(r"(?im)^Evidence:[ \t]*(.*)$", plan):
+        try:
+            claim = json.loads(line, object_pairs_hook=_unique_fields)
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(claim, dict):
+            continue
+        if claim.get("track") in ("standard", "high-risk"):
+            items.add(claim["track"])
+        required = claim.get("required")
+        if isinstance(required, list):
+            items.update(item for item in required if isinstance(item, str))
+    return items
+
+
 def _design_lines(text: str) -> list[str]:
     return [line.rstrip() for line in text.replace("\r\n", "\n").strip("\n").split("\n")]
 
@@ -707,8 +730,10 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
     invalid_metadata = ""
 
     def design_at(revision: str) -> dict:
-        return {key: _local_git(root, "cat-file", "blob", f"{revision}:{name}/{key}.md")
-                for key in ("spec", "plan", "tasks")}
+        # Only a successful tree lookup proving absence can enter plan recovery.
+        return {"spec": _local_git(root, "cat-file", "blob", f"{revision}:{name}/spec.md"),
+                "plan": _historical_document(root, revision, f"{name}/plan.md", allow_absent=True),
+                "tasks": _local_git(root, "cat-file", "blob", f"{revision}:{name}/tasks.md")}
 
     def replay(before: dict, after: dict, fields: dict) -> str:
         pending = outstanding
@@ -731,15 +756,31 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
             # Judge each grant by its own revision; the current scope is checked against today below.
             approved = _classify(feature, original, prior=full,
                                  approved_impacts=impacts, approved_repair=repair, at=revision)
+            full = approved["track"] != "lightweight"
             if not _plan_matches(design["plan"], approved):
                 # Keep the obligations derived from the actual approved scope.
                 # A later full reset can repair the metadata, not erase that scope.
                 outstanding = "clarify"
                 invalid_metadata = revision
-            full = approved["track"] != "lightweight"
+                declared = _declared_floor(design["plan"])
+                full |= bool(declared & {"standard", "research", "data model", "quickstart"})
+                repair |= bool(declared & {"requirement link", "reproducer and linked fix",
+                                           "failed reproduction", "passing regression"})
+                for impact, items in {
+                    "interaction": {"visual decision", "flow", "layout", "reading order", "accessible use"},
+                    "interface": {"contract", "compatibility"},
+                    "data": {"integrity", "transition"},
+                    "intentChanged": {"acceptance scenarios"},
+                    "high-risk": {"high-risk", "impact", "rollout", "success and failure checks", "recovery"},
+                }.items():
+                    if declared & items:
+                        impacts.add(impact)
             scopes = [original]
         else:
             full = True
+            if not design["plan"].strip():
+                outstanding = "clarify"
+                invalid_metadata = revision
             scopes, prior = _prior_scopes(feature, grant, body, not resets and data.get("approval") == "approved")
             if not scopes:
                 impacts.update(IMPACTS[1:])
