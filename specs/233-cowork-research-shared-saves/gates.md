@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -50,3 +50,5 @@ on the human's behalf.
 - 2026-12-18 — tasks created or updated: eight independently checked commits covering four user journeys and distribution
 - 2026-12-18 — analyze passed after 1 pass(es); waiting for approval. All 12 requirements, 5 success criteria and 16 constrained fields mapped; no outstanding findings.
 - 2026-12-18 — approved for implementation by @marvinbuss (live choice A; no live service changes or installation)
+- 2026-12-18 — implement session: T001-T002 (Phase 3: Reopen and preserve the first brief)
+- 2026-12-18 — T001: reproduced absent destination command and signed-link storage. Five destination cases and eight existing onboarding tests pass, as does skill lint. Synthetic mappings only, no remote rights assumed.

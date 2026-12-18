@@ -15,6 +15,34 @@ the approach and local setup, see the repository guide
 | Customer stakeholders | Answer the question sheet in meetings |
 | New joiners | Read `00-Start-Here/START-HERE.md`; no chat history needed |
 
+## Open a colleague's project in a new session
+
+Use **Attach cloud files and folders** to select the existing Architecture
+folder, or provide its link: "Continue from this shared Architecture folder.
+Read the latest brief and open items first." No previous chat is required.
+The first line should identify the exact destination, access and current
+cycle. Never create a new project to replace an unreadable one.
+
+With a verified synced Team library, run this read-only check from the
+Workbench directory (use your own mapping, not your colleague's):
+
+```text
+python tools/workbench.py destination --root "<local Architecture>" --sharepoint-url "https://example.sharepoint.com/sites/design/Documents/Example/Architecture" --record-id "<known record ID>"
+```
+
+Omit the ID when not yet known; verify the returned identity and current
+cycle against the shared folder. Resolve picker links in the host first;
+don't store sharing tokens. The result lists the pages to read. Open the
+brief and backlog before asking for missing information. A personal or
+local test record is not a shared project. If the helper cannot see the
+folder, use the host to read the manifest and work privately instead.
+
+Only add `--access write` after checking your own write rights, group
+ownership and the current mapping. The helper reports a local candidate,
+not remote permission or sync success. Check sync and coordinate a single
+writer before starting. A lock, mismatch or incomplete folder needs the
+owner's attention, not a new initialization or permission change.
+
 ## Start a project
 
 Use only an empty new folder. For an existing record use `diagnose --root
@@ -24,8 +52,8 @@ intention, not proof: check actual access and private association before
 attesting R8 with the verifier's name and evidence.
 
 1. In Cowork, say: "Run architecture design for {customer} {initiative}."
-2. `arch-onboarding` asks for the project's identity, owners, the
-   group-owned SharePoint location, a Workspace, initial sources, the
+2. Select the exact group-owned SharePoint folder first. `arch-onboarding`
+   asks for the project's identity, owners, a Workspace, initial sources, the
    governance rules, and optional capabilities (off by default).
 3. Fix every blocking readiness check (R1, R2, R3, R5, R6, R9, R10). The
    project is ready, or ready with exceptions, when the summary says so.

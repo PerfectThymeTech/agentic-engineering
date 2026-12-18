@@ -113,33 +113,20 @@ before step 2. Without a receipt, stage privately on the PC and obtain fresh
 review. Verified draft handoff gives import and summary only. CP8 is separate.
 ## Locations
 
-A project has two trees with the same layout (design §6.1):
-
-- **Record:** `{project}/Architecture/` in a group-owned SharePoint library:
-  the system of record. Locally, a OneDrive-synced copy of that library, or
-  a test folder.
-- **Working copy:** where this cycle's changes live until the commit. In
-  Cowork, the project's working folder (your Cowork output folder or the
-  Workspace); locally, `<record>-work` next to the record. It must be a
-  dedicated folder: the helper refuses the record itself, a folder inside or
-  around it, and any non-empty folder that isn't an earlier working copy.
-
-Prefer the explicitly supplied folder. A fixture label or stored path is
-not proof of a private Workspace. Verify the manifest and record ID.
-Every sub-skill works on the **working copy** (in draft mode, the
-draft folder). Paths in envelopes are relative to the Architecture root.
-
-If the manifest has `project.testRecord: true`, say "test record, not a
-system of record" in every summary. Test records may live in personal
-OneDrive; real projects never do (readiness R5).
+Use the selected group-owned `Architecture/` folder as the record.
+Sub-skills work in a separate private working copy outside sync or the
+draft folder. Envelope paths are relative to the Architecture root.
+For `project.testRecord: true`, say "test record, not a system of record"
+in every summary. Personal OneDrive is for tests only.
 
 ## Procedure
 
-1. **Find the project.** Look for `00-Start-Here/project-manifest.json` in
-   the record. Missing or invalid: stop and `diagnose` read-only. Use
-   **`arch-onboarding`** only for an explicitly new, empty project.
-   If its readiness is `not-ready`, pause and
-   list the missing prerequisites. Stop.
+1. **Open the exact folder first** (`commit-modes.md`). Even in a fresh
+   session accept a colleague's existing folder or link; check `destination`
+   when available. Show location and access first. Restore its saved context
+   before asking. Missing or invalid record: stop and `diagnose` read-only.
+   Use **`arch-onboarding`** only for an explicitly new, empty project.
+   If `not-ready`, list missing prerequisites and stop.
 2. **Lock and start the cycle.** In draft mode, create the draft folder and
    its `cycle.json` instead (`commit-modes.md`, steps 1–3), then go on with step 3.
    In direct mode:

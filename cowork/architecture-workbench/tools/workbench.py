@@ -65,7 +65,7 @@ import xml.etree.ElementTree as ET
 from contextlib import ExitStack, contextmanager, nullcontext
 from functools import wraps
 from pathlib import Path
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlsplit
 
 VERSION = "1.3.1"
 SCHEMA_VERSION = "1.0"
@@ -4624,6 +4624,22 @@ def is_personal_onedrive_path(path: str) -> bool:
     return bool(path and PERSONAL_ONEDRIVE_RE.search(path))
 
 
+def _folder_url(value: str) -> str:
+    """Compare resolved SharePoint folders, never opaque sharing or picker links."""
+    try:
+        url = urlsplit(value)
+        parts = [unquote(part, errors="strict") for part in url.path.rstrip("/").split("/")[1:]]
+    except ValueError as exc:
+        raise WorkbenchError("invalid folder URL; select the exact folder again", EXIT_USAGE) from exc
+    if (url.scheme != "https" or not re.fullmatch(r"[a-z0-9-]+\.sharepoint\.(com|us|de|cn)", url.netloc, re.I)
+            or any(c in value for c in "?#\r\n\t") or len(parts) < 4
+            or parts[0].lower() not in ("sites", "teams", "personal")
+            or any(part.strip() in ("", ".", "..") or re.search(r"[/\\\x00-\x1f]", part) for part in parts)
+            or parts[-1].lower().endswith(".aspx")):
+        raise WorkbenchError("resolve the link to an exact HTTPS library folder without query or fragment", EXIT_USAGE)
+    return "https://" + url.netloc.lower() + "/" + "/".join(quote(part, safe="") for part in parts)
+
+
 def evaluate_readiness(project: Project, manifest: dict) -> dict:
     checks: list[dict] = []
 
@@ -4749,6 +4765,7 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
     if not SLUG_RE.match(slug):
         raise WorkbenchError(f"slug {slug!r} must be lowercase and hyphenated", EXIT_USAGE)
     backend = args.backend or ("sharepoint" if args.sharepoint_url else "local")
+    folder_url = _folder_url(args.sharepoint_url) if args.sharepoint_url else root.resolve().as_uri()
     build = build_info()
     test_record = bool(getattr(args, "test_record", False)) or backend == "local"
     for folder in FOLDERS:
@@ -4761,7 +4778,7 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
                     "initiative": args.initiative, "createdAt": today(), "classification": args.classification,
                     "engagementType": args.engagement_type, "testRecord": test_record},
         "locations": {"backend": backend, "workspace": args.workspace,
-                      "sharepointRoot": args.sharepoint_url or root.resolve().as_uri(),
+                      "sharepointRoot": folder_url,
                       "localPath": str(root.resolve()), "teamChannel": args.team_channel,
                       "codeRepository": args.code_repository},
         "people": {"primaryOwner": args.primary_owner, "secondaryOwner": args.secondary_owner,
@@ -6741,6 +6758,52 @@ def cmd_init(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_destination(args: argparse.Namespace) -> int:
+    project = _project(args)
+    try:
+        manifest = project.require_manifest()
+        identity = _identity(manifest)
+        current = manifest["state"]["currentCycle"]
+        entry = project.cycle_record(current) or {}
+        context = [START_HERE, CURRENT_STATUS, BRIEF, CONTEXT_SUMMARY, BACKLOG,
+                   f"11-Cycle-History/{current}/cycle-summary.md"]
+        if (project.exists(WORK_MARKER) or entry.get("id") != current
+                or (entry.get("commit") or {}).get("status") != "committed"
+                or any(not project.path(rel).is_file() for rel in (*REGISTERS, *context))):
+            raise WorkbenchError("incomplete record or private working copy", EXIT_ONBOARDING)
+        readiness = evaluate_readiness(project, manifest)
+        lock = lock_status(project)
+    except (WorkbenchError, OSError, UnicodeError) as exc:
+        raise WorkbenchError("cannot open a complete record; verify the exact Architecture folder and use "
+                             "diagnose or recover from backup, never reinitialize", EXIT_ONBOARDING) from exc
+    if args.record_id is not None and args.record_id != identity["recordId"]:
+        raise WorkbenchError("record identity mismatch; reopen the original shared folder", EXIT_LOCKED)
+    test = manifest["project"].get("testRecord", False)
+    locations = manifest["locations"]
+    folder = None if test else _folder_url(locations["sharepointRoot"])
+    if not test and (locations.get("backend") == "local" or any(c["id"] == "R5" for c in readiness["blocking"])
+                     or is_personal_onedrive_path(str(project.root.resolve()))):
+        raise WorkbenchError("verify the group-owned library; personal folders are for tests only", EXIT_ONBOARDING)
+    if args.sharepoint_url is not None and _folder_url(args.sharepoint_url) != folder:
+        raise WorkbenchError("folder mismatch; verify the selected shared location", EXIT_LOCKED)
+    access = "read-only"
+    if lock["heldBy"] or lock["flag"]:
+        action = "Check the existing lock with the owner; do not start a second writer."
+    elif readiness["blocking"] or manifest["state"]["readiness"] == "not-ready":
+        action = "Resolve readiness checks with the owner before starting."
+    elif not test and (not args.sharepoint_url or not any(c["id"] == "R6" and c["result"] == "pass"
+                                                          for c in readiness["checks"])):
+        action = "Match the current mapping to the original shared folder before writing."
+    elif args.access != "write" or not os.access(project.root, os.W_OK):
+        action = "Read the saved context; use private output only if requested."
+    else:
+        access = "local-write-candidate"
+        action = "Check current sync and single-writer ownership before starting a cycle."
+    emit({**identity, "folder": folder, "testRecord": test, "currentCycle": current, "access": access,
+          "cloudVerified": False, "context": context, "next": action})
+    return EXIT_OK
+
+
 def cmd_diagnose(args: argparse.Namespace) -> int:
     project = _project(args)
     files = [rel for rel in (*REGISTERS, START_HERE, BRIEF) if project.exists(rel)]
@@ -7660,6 +7723,11 @@ def build_parser() -> argparse.ArgumentParser:
                    help="a test record (for example in personal OneDrive): R5 becomes an exception and every "
                         "status page carries a test banner")
 
+    p = command("destination", cmd_destination, help="open the selected record read-only and check its identity")
+    p.add_argument("--record-id", help="expected immutable record ID when known")
+    p.add_argument("--sharepoint-url", help="resolved shared folder for the current mapping")
+    p.add_argument("--access", choices=["read", "write"], default="read",
+                   help="current operator's independently confirmed access; not a grant")
     command("diagnose", cmd_diagnose, help="inspect a record without writing or reinitializing it")
     command("meeting", cmd_meeting, help="reserve this meeting instance and outcome in the open working copy")
     p = command("readiness", cmd_readiness, help="evaluate readiness checks R1–R12")
