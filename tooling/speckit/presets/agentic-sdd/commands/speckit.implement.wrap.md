@@ -16,11 +16,14 @@ In this section, `gates.py <subcommand>` means
    answer yet, stop.
 1. The ledger must show `analyze=passed` and `approval=approved`. Otherwise,
    **stop**: implementation needs a clean analyze loop and human approval.
-   Point to `__SPECKIT_COMMAND_ANALYZE__`. The only exception is a converge
-   loop that sends you here to implement appended Convergence tasks; that
-   exception requires approval too.
+   Point to `__SPECKIT_COMMAND_ANALYZE__`. These gates also apply to reopened
+   and appended tasks. For a convergence handoff, including on resume, check
+   `gates.py converge-limit` and the original approval against the current
+   design before starting work. On exit 1, an open converge question or
+   design drift, return to `__SPECKIT_COMMAND_CONVERGE__` for the human gate
+   or drift reset before any repair. Stop on other errors.
 2. **Reassess scope** on direct entry and before each task, including
-   appended Convergence work. Compare the issue, linked authority, approved
+   reopened and appended work. Compare the issue, linked authority, approved
    design in PR history and actual diff including uncommitted changes and
    the proposed task. Keep every prior and newly applicable obligation.
    Record the comparison with `gates.py log` (step 7 for pre-scope approvals).
@@ -45,8 +48,10 @@ In this section, `gates.py <subcommand>` means
    compaction and an Actions session ends at its time limit. Run
    `gates.py progress`: its *session scope* lists the open tasks to do now,
    the next open tasks of the phase (the `##` section) that holds the next
-   open task. Tasks that the converge loop appends form their own section, so
-   they get their own session scope. Log it with
+   open task. A reopened task resumes in its original phase, even before a
+   later Convergence section. Use the logged unmet outcome and recheck it
+   before ticking the same ID again. Never start a second implementation
+   scope in this session. Log it with
    `gates.py log "implement session: <first>–<last> (<phase>)"`, and give the
    core procedure only these tasks. Leave the rest for the next session, even
    when time remains.

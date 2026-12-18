@@ -456,7 +456,7 @@ class GenerationTest(ScopeHistory):
                          "approved_by=", "in-scope", "unchanged"):
                 self.assertIn(rule, text)
         for name, work, finish in (("implement", "set implement=in-progress", "9. When every task"),
-                                   ("converge", "set converge=in-progress", "3. **Converged.**")):
+                                   ("converge", "set converge=in-progress", "Only `next=eligible`")):
             with self.subTest(name=name):
                 text = instructions(name)
                 before, after = text.split(work, 1)
@@ -466,7 +466,8 @@ class GenerationTest(ScopeHistory):
                 self.assertIn("reassess", final.lower())
                 if name == "converge":
                     self.assertIn("before appending", before)
-                    self.assertIn("reassess", after.split("4. **Tasks appended.**")[1].split("/speckit-implement")[0])
+                    handoff = after.split("4. **Apply repairs.**", 1)[1].split("set implement=in-progress", 1)[0]
+                    self.assertLess(handoff.index("reassess"), handoff.index("check --through tasks"))
                 else:
                     self.assertIn("before each task", before.lower())
 
