@@ -102,3 +102,4 @@ on the human's behalf.
 - 2026-12-18 — T017: 12 invalid checkout/target cases counted as started or passed before the fix. All 200 readiness, evidence, status and workflow tests now pass, including an executing bound dispatch and no duplicate requests. Pins and pinned actionlint passed.
 - 2026-12-18 — implementation complete
 - 2026-12-18 — Convergence pass 2: isolated first-install controls raised ModuleNotFoundError in require_ready. Tracked same-head reopen replay selected stale dispatch 10 instead of complete post-reopen candidate 11. Added T018–T019 under Phase 8. Local discovery 1161/1162, missing required PSScriptAnalyzer 1.24.0; installed 1.25.0 reported no errors and one warning. Focused/full runner, pins, ShellCheck and pinned actionlint passed.
+- 2026-12-18 — paused in converge after pass 2: Phase 7 implemented this session; resume T018–T019 in Phase 8
