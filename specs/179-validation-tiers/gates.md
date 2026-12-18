@@ -11,7 +11,7 @@ analyze_passes: 3
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 3
 converge_gap_passes: 2
@@ -121,3 +121,5 @@ on the human's behalf.
 - 2026-12-18 — Analyze passed after 3 passes; waiting for approval. Scan: {"revision":"660f67a48033ee7015294e06bc8b5978df2dc14c","pass":3,"finding_ids":[]}. Reconciled Q1-Q7 and the five review decisions. All 9 FRs and 4 SCs covered, 25 tasks, 0 unmapped, 0 unresolved design findings or accepted risks. Checklist 16/16. This is not verification of the implementation.
 - 2026-12-18 — Q9: renewed implementation approval required on the published PR head carrying this prompt for design 660f67a48033ee7015294e06bc8b5978df2dc14c (T020-T025). Recheck head and design before accepting. No activation, settings change, thread closure or merge.
 - 2026-12-18 — Q9 approved for implementation by @marvinbuss: https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7838127918; published head bc5784588ca8cf1ecad3b0a9028cc572a9678ba1, design 660f67a48033ee7015294e06bc8b5978df2dc14c. No rollout, settings changes, thread closure or merge.
+- 2026-12-18 — implement session: T020–T025 (Phase 9: Review revision — full-only installation and trusted evidence)
+- 2026-12-18 — T020: routing regression failed for all three required names before the fix. Targeted unittest passed 140 of 142 with two local skips: pinned dependency-review distribution and PSScriptAnalyzer 1.24.0 unavailable; CI-mode run failed only those fixtures. Action pin check passed. Pinned actionlint was not cached. No hosted validation claimed.

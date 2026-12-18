@@ -53,9 +53,9 @@ jobs:
           python3 -I -B "$RUNNER_TEMP/validation.py" route >> "$GITHUB_OUTPUT"
 
   harness:
-    name: ${{ needs.route.outputs.owner == 'native' && 'Harness checks' || 'Routed harness' }}
+    name: ${{ needs.route.result == 'success' && needs.route.outputs.owner == 'native' && 'Harness checks' || 'Routed harness' }}
     needs: route
-    if: needs.route.outputs.owner == 'native'
+    if: needs.route.result == 'success' && needs.route.outputs.owner == 'native'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -139,9 +139,9 @@ jobs:
           fi
 
   dependency-review:
-    name: ${{ needs.route.outputs.owner == 'native' && 'Dependency review' || 'Routed dependencies' }}
+    name: ${{ needs.route.result == 'success' && needs.route.outputs.owner == 'native' && 'Dependency review' || 'Routed dependencies' }}
     needs: route
-    if: needs.route.outputs.owner == 'native'
+    if: needs.route.result == 'success' && needs.route.outputs.owner == 'native'
     outputs:
       base: ${{ steps.dispatch-refs.outputs.base_ref }}
     runs-on: ubuntu-latest
@@ -187,9 +187,9 @@ jobs:
           fail-on-scopes: runtime, development, unknown
 
   project:
-    name: ${{ needs.route.outputs.owner != 'sweep' && 'Project checks' || 'Routed project' }}
+    name: ${{ needs.route.result == 'success' && needs.route.outputs.owner == 'native' && 'Project checks' || 'Routed project' }}
     needs: [route, harness, dependency-review]
-    if: always() && needs.route.outputs.owner != 'sweep'
+    if: always() && needs.route.result == 'success' && needs.route.outputs.owner == 'native'
     permissions:
       actions: read
       contents: read

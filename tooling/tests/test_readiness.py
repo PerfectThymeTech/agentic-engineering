@@ -1170,6 +1170,16 @@ class DispatchTest(HandoffFixture):
             with self.assertRaises(recovery.Ineligible):
                 self.route()
 
+    def test_uncertain_route_neither_claims_native_nor_dispatches(self):
+        for error in (recovery.Unavailable("missing source"),
+                      recovery.Ineligible("uncertain owner")):
+            with self.subTest(error=error), \
+                    patch.object(readiness_github, "_ci_target", side_effect=error), \
+                    patch.object(readiness_github, "_workflow_changed", return_value=False):
+                with self.assertRaises(type(error)):
+                    self.route()
+                self.assertFalse(self.calls or self.dispatches)
+
     def test_untracked_changed_workflow_only_routes_native_on_confirmed_difference(self):
         self.source.side_effect = recovery.Ineligible("unreviewed")
         with patch.object(readiness_github, "_session", return_value=55), \

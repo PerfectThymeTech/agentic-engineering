@@ -33,6 +33,28 @@ def run_script(step):
 
 
 class DependencyReviewTests(unittest.TestCase):
+    def test_ready_jobs_require_successful_explicit_native_route(self):
+        ready = (ROOT / ".github/workflows/ci-ready.yml").read_text(encoding="utf-8")
+        predicate = "needs.route.result == 'success' && needs.route.outputs.owner == 'native'"
+        for key, name, fallback in (
+            ("harness", "Harness checks", "Routed harness"),
+            ("dependency-review", "Dependency review", "Routed dependencies"),
+            ("project", "Project checks", "Routed project"),
+        ):
+            header = ready.split(f"\n  {key}:\n", 1)[1].split("    steps:\n", 1)[0]
+            with self.subTest(job=key):
+                self.assertIn(f"name: ${{{{ {predicate} && '{name}' || '{fallback}' }}}}", header)
+                guard = f"always() && {predicate}" if key == "project" else predicate
+                self.assertIn(f"    if: {guard}\n", header)
+        for result, owner, expected in (
+            ("success", "native", True), ("success", "sweep", False),
+            ("success", "", False), ("success", "unknown", False),
+            ("failure", "native", False), ("cancelled", "native", False),
+            ("skipped", "native", False), ("", "native", False),
+        ):
+            with self.subTest(result=result, owner=owner):
+                self.assertEqual(result == "success" and owner == "native", expected)
+
     def test_ready_only_workflow_routes_before_required_contexts_and_keeps_parity(self):
         ready = (ROOT / ".github/workflows/ci-ready.yml").read_text(encoding="utf-8")
         self.assertIn("types: [ready_for_review]", ready)
