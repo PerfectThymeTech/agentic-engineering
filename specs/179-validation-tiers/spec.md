@@ -23,6 +23,7 @@ for specification `b0da223`:
 - Q1 (FR-001/004/009, SC-001): Which checks may narrow? → A: Only Project checks. Keep Harness checks complete and Dependency review and SDD gates unchanged.
 - Q2 (FR-005, SC-001/003): What should the template test? → A: Existing template behavior, with a mapped subset and a broader full suite.
 - Q3 (FR-007/008, SC-004): What should reviewers see first? → A: Summarize tier, tested revision, coverage, evidence links and remaining work. Expand for individual checks.
+- Q4 (FR-003/004/006, SC-003): What proves full validation started on a tracked cloud PR? → A: Verify the reserved dispatch receipt and actual jobs; avoid a competing ready-event run. [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7826397456), [P179b](https://github.com/PerfectThymeTech/agentic-engineering/blob/09499012c238280c442483fa84737fb5574078eb/specs/179-validation-tiers/questions.md) for `7b08f8e`.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -71,6 +72,10 @@ previously deferred check, then rerun and test a distinct queue candidate.
 3. **Given** the same head, **When** the base or candidate merge changes or
    a queue run starts, **Then** prior results cannot satisfy validation for
    the new target. Queue checks report against the actual queued revision.
+4. **Given** a tracked cloud PR marked ready manually or automatically,
+   **When** its reserved request has no verifiable receipt, **Then** even a
+   passing run on the same head cannot confirm the start. Report the need
+   for manual reconciliation without requesting another run.
 
 ---
 
@@ -121,7 +126,11 @@ head, candidate merge and queue results for the same change.
 - **FR-004**: Preserve `Harness checks`, `Dependency review`, `Project checks`
   and `SDD gates`, their required purposes, branch protections, independent
   reviews and queue rules. Preserve mandatory pre-ready checks and the
-  existing automatic readiness handoff. Report the queue's dependency review
+  existing readiness handoff. For tracked cloud PRs use only the reserved
+  dispatch at readiness, not a competing ready-event run. Confirm a start
+  only after verifying the receipt's exact run, current attempt and actual
+  jobs against FR-006. Never repeat an uncertain request or substitute
+  another run. A verified start is not a pass. Report the queue's dependency review
   exemption without claiming a fresh scan.
 - **FR-005**: Require successful execution of all applicable work for the
   current target before final checks can pass. Never count a placeholder,
@@ -167,6 +176,8 @@ head, candidate merge and queue results for the same change.
   no instruction in untrusted input changes the work performed.
 - **SC-003**: Every event in FR-003 requires full coverage. Zero draft-only,
   stale, wrong-tree, superseded or empty results satisfy a final check.
+  Each tracked readiness transition produces at most one request; neither
+  a receipt alone nor an unrelated run proves a start.
 - **SC-004**: For all five environments and all six outcomes, a reviewer can
   identify coverage and remaining work in the summary and verify individual
   results and evidence gaps in the expanded details.

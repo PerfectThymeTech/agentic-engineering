@@ -2,17 +2,17 @@
 feature: 179-validation-tiers
 gate: clarify
 round: 2
-status: open
+status: answered
 presentation_id: P179b
 ---
 
 # Clarification round 2 · P179b
 
-Reply on [PR #234](https://github.com/PerfectThymeTech/agentic-engineering/pull/234)
-with `@copilot P179b Q4: A` for the recommendation, `Q4: B` with the same
-presentation ID for the alternative, or a named answer of up to five words.
+[@marvinbuss answered Q4: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7826397456)
+for `7b08f8e`. The [specification](spec.md#clarifications) retains receipt
+and actual job verification for tracked cloud readiness.
 
-## Ready
+## Original choice
 
 ## Q4: Cloud validation start proof
 
