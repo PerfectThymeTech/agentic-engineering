@@ -74,6 +74,8 @@ See [research](research.md), [scope and transitions](data-model.md),
    its own tree, not the queue index. Independently check the combined tree.
    Preserve each grant's obligations after reset, even before reassessment;
    compare list-wide constraints as well as task blocks in both validators.
+   Evaluate each successive change and the current working design, retaining
+   the strongest outstanding reset until it is satisfied.
    Regenerate the installed validator from source in every affected push.
    Validate the current specification and approval ledger through the safe
    regular-file reader, rejecting symlinks and paths outside the repository.
@@ -84,7 +86,11 @@ See [research](research.md), [scope and transitions](data-model.md),
    reproducer or a fresh failure. Replay invalid historical metadata
    conservatively, permitting correction only after a complete reset and
    fresh valid approval. Require fresh snapshot-bound completion proof on
-   every track.
+   every track. Follow the [two-stage handoff](contracts/evidence.md#completion-proof)
+   in the evaluator and both source and generated commands. Check
+   `--through implementation` before `implement=done`; only the final full
+   pass can supply proof for `--through completion`. Validate that proof
+   before declaring convergence and again at merge.
    After the last fix, reassess the actual final diff and run a fresh full
    convergence pass; prior green checks cannot certify later changes.
 4. **Review and status (FR-006).** Consume the same evidence in

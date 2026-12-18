@@ -17,7 +17,8 @@ Compatibility: Keep ordinary PR and local status inputs and existing fields. Que
 | Plan done, cumulative | Interaction: flow, layout, reading order and accessible use in design. Interface: populated contract and compatibility. Data: integrity and transition in model. Changed intent: new acceptance scenarios. High risk: impact, rollout, success/failure checks and rollback or recovery in plan. Respect project-required index companions. |
 | Tasks done / analysis | Tasks and their supported checks; for repairs, first failing test task linked to the fix. Preserve #156 grouping. Verify required design substance before approval. |
 | First repair task checked | Matching failed reproduction in the ledger. The expected failing test is not permission to ignore other failing checks. |
-| Implementation done / convergence / merge | Matching passing regression and retained reproduction for repairs, fresh snapshot-bound completion proof for every track, current scope, complete applicable evidence, all existing checks for that stage. |
+| Implementation ready (`--through implementation`, `implement=done`) | All applicable implementation evidence, including current scope and, for repairs, the retained failed reproduction and matching passing regression. Do not require a result from a convergence pass that has not yet run. |
+| Final convergence / merge (`--through completion`, `converge=converged`, `--require merge`) | All implementation checks plus fresh snapshot-bound final proof for every track. Neither implementation readiness nor a focused pass certifies completion. |
 
 Generation consults the result **before** writing, validates the prospective
 stage before marking it done, and never creates placeholders for omissions.
@@ -46,6 +47,19 @@ verify authority, actual impact and test meaning against sources. Unknown
 or disputed evidence cannot clear a check.
 
 ## Completion proof
+
+Check implementation readiness **before** recording `implement=done`.
+That transition allows the first convergence pass to start. With
+`converge=pending` or `in-progress`, `check --require any` enforces the
+claimed stages without demanding future proof. A narrower prospective
+check must never reduce the checks due for an already claimed stage.
+
+On an eligible full pass, recheck the final inputs, record the final
+reassessment, then run `check --through completion` **before** recording
+`converge=converged`. A failed check leaves convergence open. Recheck
+the proof on a converged ledger and at merge even if no pass was requested.
+Keep the `current scope` evidence item: at implementation it verifies scope
+and approval history; at completion it also requires this final proof.
 
 For every track, require a final reassessment entry in the existing ledger
 recorded for final convergence after the implementation changes being checked.

@@ -1,12 +1,12 @@
 ---
 feature: 173-lightweight-sdd
 issue: 173
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
-tasks: done
-analyze: passed
+tasks: pending
+analyze: pending
 analyze_passes: 4
 accepted_risks: 0
 approval: pending
@@ -134,3 +134,6 @@ on the human's behalf.
 - 2026-12-18 — analyze remediation: integrated maintainer design decisions from PR #237 for safe regular-file source reads, substantive per-document validation, whole-file reproducer pinning, conservative malformed-metadata recovery, and P173c Q7 A fresh snapshot-bound completion proof on all tracks.
 - 2026-12-18 — analyze pass 4 at 84627f71a254d1c900bc8f4f0459338f724de8f5: 0 unresolved findings; 8 FRs and 4 SCs map to 19 tasks. Maintainer review decisions are integrated with test-first source/installed coverage. Waiting for separate implementation approval.
 - 2026-12-18 — review round 10: 0 applied, 0 rejected, 1 escalated (triage round limit reached)
+- 2026-12-18 — Resume after round 10: checked #173 and linked rules at 567bcd9, prior approved design and full 69-path diff against beb46bd including the worktree. The spec, plan, tasks and contract at 84627f71a254d1c900bc8f4f0459338f724de8f5 are unchanged through 3f77d8e. Verified @marvinbuss approved that exact design for local implementation in https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7841258715 (P173d Q8 A, published at 4fe4de50e57978872fab7c2e77ace2a8085df9c9). Q8 requires separate implementation readiness and final proof, strongest outstanding reset, and renewed review for material changes.
+- 2026-12-18 — Reopen planning and downstream gates: the approved contract makes final proof due by implementation done, before the first convergence pass can produce it (E4977467993). Moving that obligation to final convergence and merge changes the stage contract for all tracks and T015. Carry the strongest pending reset through each comparison (E4977696001, T014). FR-005/008, P173c Q7 A and all standard evidence remain binding. Do not transfer Q8 to the revised plan and tasks; no implementation started under Q8.
+- 2026-12-18 — Plan updated: separate implementation readiness from final convergence proof, revalidate final proof on converged and merge checks and retain the earliest outstanding reset. Standard evidence verified through plan. Q8 is preserved as prior authority, not transferred.

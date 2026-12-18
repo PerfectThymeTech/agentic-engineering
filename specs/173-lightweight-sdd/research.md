@@ -19,6 +19,8 @@ and the baseline at `da21287`. These are design decisions, not test results.
 | Pin the reproducer file, not guessed dependencies. | The named case is reliable only while its complete module is unchanged; isolation or a fresh failing run restores proof. | Partial fixture dependency inference is fragile and can silently change what the failure proves. |
 | Repair approval metadata conservatively. | A complete reset and fresh valid approval can repair an incomplete record; all plausible earlier obligations remain until verified facts resolve them. | Treating malformed metadata as absence permits a retrospective downgrade. |
 | Bind final proof to every track's checked snapshot. | A later code change requires a fresh final reassessment, not an initial scope entry or an old convergence result. | A strict track is not a substitute for freshness. |
+| [Separate implementation readiness from final proof](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7841258715). | The first convergence pass requires `implement=done`; only a full pass can establish final proof. | Requiring that proof at handoff makes the first pass impossible. Accepting readiness as final proof would waive convergence. |
+| [Keep the strongest outstanding reset](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#discussion_r4977696001). | Each design transition can require an earlier gate, including the final working-tree comparison. | Stopping at the first outstanding reset or keeping only the last one can let a partial reset clear a spec change. |
 
 ## Governance and delivery
 

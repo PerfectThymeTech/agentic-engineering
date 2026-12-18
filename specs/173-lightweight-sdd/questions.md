@@ -2,13 +2,14 @@
 feature: 173-lightweight-sdd
 gate: analyze
 round: 4
-status: open
+status: superseded
 ---
 
 # Implementation approval · round 4
 
-Reply on [PR #237](https://github.com/PerfectThymeTech/agentic-engineering/pull/237)
-with `@copilot approve P173d` or request specific changes.
+[P173d Q8 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7841258715)
+approved local implementation of the revision below. Its approval does not
+carry over to the revised gate contract and task instructions.
 
 The clean design is
 `84627f71a254d1c900bc8f4f0459338f724de8f5`.

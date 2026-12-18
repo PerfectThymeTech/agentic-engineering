@@ -64,6 +64,13 @@ Transition: A reset ends authorization, not the evidence floor. Until a recordle
    replacing a list-wide constraint resets **tasks onward**; approval-only
    and analysis-only resets are insufficient. Preserve unchanged lines,
    indented checks and all historical decisions.
+   Evaluate **every** transition between grants and from the last grant to
+   the working design. Carry the earliest affected gate still outstanding:
+   clarification before tasks before analysis. A weaker pending reset must
+   not hide a later stronger one, and a weaker later change must not replace
+   a stronger pending reset. Only a reset after the relevant change that
+   clears that gate and all successors together, including `approved_by`,
+   satisfies it. Require fresh approval before resuming implementation.
 5. Compare the stricter of current and previously approved obligations
    **including individual evidence items**, not just a track rank. Retain
    that floor across resets and reapproval. Do not infer a downgrade from

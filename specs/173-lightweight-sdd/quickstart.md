@@ -59,12 +59,24 @@ Run each fixture through both source and installed checks after regeneration.
 3. Remove a list-wide constraint while preserving task blocks. Reject
    reapproval after approval-only or analysis-only resets. Verify a complete
    tasks-onward reset and fresh approval; ticks or in-scope additions alone
-   must not reset gates.
-4. Change code after a clean pass. Confirm that stale evidence blocks
+   must not reset gates. Then change a task, reapprove without the required
+   reset, and change the spec. An analysis-only reset cannot clear the
+   clarification requirement. Test the reverse order too, both between
+   grants and against the working design. Only a subsequent complete reset
+   and valid new approval restore eligibility.
+4. On each track, finish the tasks with all due evidence but no final proof.
+   `check --through implementation` must pass and allow `implement=done`,
+   `check --require any` and the first convergence pass. Missing repair
+   results still block implementation readiness. Before a full pass supplies
+   proof, `check --through completion` and merge must fail, even after a
+   clean focused pass. Verify the full pass can record fresh proof and pass
+   the completion check before setting `converge=converged`.
+   Change code after a clean pass. Confirm that stale evidence blocks
    completion for a scoped non-repair as well as a repair, locally and in
    PR checks. An initial scope entry is not final proof. After all fixes and
    regeneration, compare the final snapshot with the approved design,
-   record fresh proof and rerun full convergence and applicable checks.
+   rerun full convergence and applicable checks, and record fresh proof
+   during that pass before claiming completion.
    Verify unrelated queue entries retain member proof and overlapping changes
    require new evidence, with combined validation still independent.
 5. Add an independent test to a repair's reproducer module after the failed
