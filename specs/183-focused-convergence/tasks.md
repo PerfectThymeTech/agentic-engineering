@@ -7,7 +7,7 @@ implement and verify in the same push. Keep evidence in ledger history or the PR
 
 ## Phase 1: Setup
 
-- [ ] T001 Add temporary feature fixtures and baseline assertions in `tooling/tests/test_convergence.py` for the quickstart's twelve obligations, original and follow-up tasks and two repair snapshots.
+- [X] T001 Add temporary feature fixtures and baseline assertions in `tooling/tests/test_convergence.py` for the quickstart's twelve obligations, original and follow-up tasks and two repair snapshots.
   Check: `python3 -m unittest tooling.tests.test_convergence -v` (quickstart) verifies distinct keys, the independent full-scan count of 36 and ordinary ledger progress without touching live artifacts.
 
 ## Phase 2: Foundational input checks
