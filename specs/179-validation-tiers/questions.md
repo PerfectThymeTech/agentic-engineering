@@ -1,77 +1,46 @@
 ---
 feature: 179-validation-tiers
 gate: clarify
-round: 1
-status: answered
-presentation_id: P179a
+round: 2
+status: open
+presentation_id: P179b
 ---
 
-# Clarification round 1 · P179a
+# Clarification round 2 · P179b
 
-[@marvinbuss answered P179a](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7826263944)
-on 2026-12-18. See [Clarifications](spec.md#clarifications) for the integrated
-answers. These choices do not approve implementation.
+Reply on [PR #234](https://github.com/PerfectThymeTech/agentic-engineering/pull/234)
+with `@copilot P179b Q4: A` for the recommendation, `Q4: B` with the same
+presentation ID for the alternative, or a named answer of up to five words.
 
-## Original choices
+## Ready
 
-## Q1: Draft scope
+## Q4: Cloud validation start proof
 
-**Question:** Which checks may run less work on an isolated draft? (FR-001, FR-004)
+**Question:** Which run may confirm that full validation started when a tracked cloud PR becomes ready? (FR-003, FR-004, FR-006)
 
-Why it matters: Deferring more work can save runner time but delays feedback on problems outside the mapped change.
+Why it matters: A run triggered directly by the ready event can prevent the cloud handoff from requesting its own run, yet leave the status saying validation hasn't been confirmed.
 
-**Recommended:** Option A — Narrow only Project checks to keep all template safeguards intact.
-
-| Option | Description |
-| --- | --- |
-| A | Narrow only Project checks; keep Harness checks complete. |
-| B | Narrow both Project checks and Harness checks to affected work plus mandatory safeguards. |
-
-Both options keep Dependency review and SDD gates unchanged, retain every
-required check name and restore all applicable work at readiness. The
-choice determines what to compare on the same fixture.
-
-Depends on: none. Covers: [FR-001, FR-004, FR-009](spec.md#functional-requirements)
-and [SC-001](spec.md#measurable-outcomes).
-
-## Q2: Template project validation
-
-**Question:** What should Project checks test before an adopter adds a build? (FR-005)
-
-Why it matters: The [current placeholder](https://github.com/PerfectThymeTech/agentic-engineering/blob/b0da2234705fd02ffae3461d3f1a4d11f003db1b/.github/workflows/ci.yml#L155-L169) succeeds without testing anything.
-
-**Recommended:** Option A — Test shipped template behavior so adopters need not maintain a sample application.
+**Recommended:** Option A — Keep the existing handoff guarantee and avoid duplicate runs.
 
 | Option | Description |
 | --- | --- |
-| A | Test existing template behavior with a mapped subset and a broader full suite. |
-| B | Test a small self-contained sample project with focused and full suites. |
+| A | Keep the reserved dispatch and verify its receipt and actual jobs. Avoid a competing ready-event run for tracked PRs. |
+| B | Also accept a verified ready-event run before any reservation. This changes the receipt-only rule for tracked PRs. |
 
-This determines what must execute for a valid project result in the
-uncustomized template. Consumers still own their project commands.
+For a tracked cloud PR, the handoff reserves one CI request. Its receipt
+identifies the exact run GitHub started processing. Today, [the handoff
+contract](https://github.com/PerfectThymeTech/agentic-engineering/blob/7b08f8eadad4dd903af57c8efa01c24ffda35a71/specs/182-promote-cloud-drafts/spec.md#L228-L240)
+requires that receipt. [The existing test](https://github.com/PerfectThymeTech/agentic-engineering/blob/7b08f8eadad4dd903af57c8efa01c24ffda35a71/tooling/tests/test_readiness.py#L1186-L1200)
+shows that a post-ready PR run prevents another request but cannot confirm a start.
 
-Depends on: none. Covers: [FR-005](spec.md#functional-requirements)
-and [SC-001, SC-003](spec.md#measurable-outcomes).
+This choice concerns **start evidence only**, for both manual and automatic
+readiness. Either way, verify the exact PR, readiness event, revision, tested
+tree and base, current attempt and actual jobs. Never replace a lost receipt
+or repeat an uncertain request. All PRs still need fresh full validation,
+even without a push. A start is not a passing result.
 
-## Q3: Status layout
-
-**Question:** What should reviewers see first in the existing PR status? (FR-007, FR-008)
-
-Why it matters: A reviewer must be able to spot missing validation even when the draft checks passed.
-
-**Recommended:** Option A — Show coverage and remaining work up front, with links and expandable check details for mobile readers.
-
-| Option | Description |
-| --- | --- |
-| A | Show tier, tested revision, coverage, evidence links and remaining work in a summary; expand for individual checks. |
-| B | Show a visible row per check with its evidence and outstanding work. |
-
-Both options keep the [existing status](https://github.com/PerfectThymeTech/agentic-engineering/issues/155)
-and the same evidence fields. The choice changes which details are visible
-without expanding the status.
-
-Depends on: none. Covers: [FR-007, FR-008](spec.md#functional-requirements)
-and [SC-004](spec.md#measurable-outcomes).
+Depends on: none. Covers: [FR-003, FR-004, FR-006](spec.md#functional-requirements)
+and [SC-003](spec.md#measurable-outcomes).
 
 ## Blocked
 
@@ -79,22 +48,30 @@ None.
 
 ## Settled
 
-Q1: A, Q2: A, Q3: A — [original human reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7826263944).
+[@marvinbuss answered P179a](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7826263944)
+for `b0da223`. The [original choices and answers](https://github.com/PerfectThymeTech/agentic-engineering/blob/7b08f8eadad4dd903af57c8efa01c24ffda35a71/specs/179-validation-tiers/questions.md)
+remain applicable: the draft scope, shipped template and status layout are
+unchanged by the question about confirming a start.
+
+- Q1: A — Narrow Project checks only (FR-001/004/009, SC-001).
+- Q2: A — Test shipped template behavior (FR-005, SC-001/003).
+- Q3: A — Summary first, expandable check details (FR-007/008, SC-004).
 
 <!-- Frozen presentation. The headings, prompts, option tables, recommendations,
 scope, premises, consequences and linked requirements above are part of this record.
 {
   "presentation": {
     "gate": "clarify",
-    "revision": "b0da2234705fd02ffae3461d3f1a4d11f003db1b",
-    "presentation_id": "P179a",
-    "ready_ids": ["Q1", "Q2", "Q3"],
-    "prior_ids": []
+    "revision": "7b08f8eadad4dd903af57c8efa01c24ffda35a71",
+    "presentation_id": "P179b",
+    "ready_ids": ["Q4"],
+    "prior_ids": ["P179a"]
   },
   "presented": {
-    "Q1": {"gate":"clarify","revision":"b0da2234705fd02ffae3461d3f1a4d11f003db1b","presentation_id":"P179a","status":"ready"},
-    "Q2": {"gate":"clarify","revision":"b0da2234705fd02ffae3461d3f1a4d11f003db1b","presentation_id":"P179a","status":"ready"},
-    "Q3": {"gate":"clarify","revision":"b0da2234705fd02ffae3461d3f1a4d11f003db1b","presentation_id":"P179a","status":"ready"}
+    "Q1": {"gate":"clarify","revision":"7b08f8eadad4dd903af57c8efa01c24ffda35a71","presentation_id":"P179b","status":"settled"},
+    "Q2": {"gate":"clarify","revision":"7b08f8eadad4dd903af57c8efa01c24ffda35a71","presentation_id":"P179b","status":"settled"},
+    "Q3": {"gate":"clarify","revision":"7b08f8eadad4dd903af57c8efa01c24ffda35a71","presentation_id":"P179b","status":"settled"},
+    "Q4": {"gate":"clarify","revision":"7b08f8eadad4dd903af57c8efa01c24ffda35a71","presentation_id":"P179b","status":"ready"}
   }
 }
 -->
