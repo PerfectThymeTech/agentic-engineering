@@ -13,6 +13,10 @@ from graphlib import CycleError, TopologicalSorter
 from urllib.parse import urlsplit
 
 
+SIZE_DECISION = "size-delivery"
+SIZE_OPTIONS = {"A": "Split", "B": "Keep one PR with #176 checkpoints", "C": "Trim scope"}
+
+
 def _record(value, name, required, optional=()):
     if not isinstance(value, dict):
         raise ValueError(f"{name} must be an object")
@@ -474,10 +478,33 @@ def _source_key(source):
                  ("authority", "author", "revision", "source", "answer", "rule", "approval", "supersedes"))
 
 
+def _keeps_one_pr(choice):
+    """Only the dedicated single MEDIUM SIZE decision answered Keep by humans."""
+    if (choice.get("decision") != SIZE_DECISION or choice["options"] != SIZE_OPTIONS
+            or len(choice["findings"]) != 1 or not choice["evidence"]):
+        return False
+    finding, = choice["findings"]
+    return (finding["id"] == "SIZE" and finding["severity"] == "MEDIUM"
+            and all(e["authority"] == "human" and e["answer"] == SIZE_OPTIONS["B"] for e in choice["evidence"]))
+
+
+def _continuing_checkpoint(old, item):
+    """Keeping one PR doesn't promise to reduce size, so the finding's recurrence isn't a failed fix.
+
+    The human's Keep answer resolved any escalation on the old record. Changed terms, missing
+    verification, conflicts and a current escalation still prevent reuse in _transitions.
+    """
+    if "escalation" in item or old["presented"]["gate"] != "analyze" or not _keeps_one_pr(old):
+        return False
+    return (item.get("decision") == SIZE_DECISION and item["options"] == SIZE_OPTIONS
+            and len(item["findings"]) == 1 and item["findings"][0]["id"] == "SIZE"
+            and item["findings"][0]["severity"] == "MEDIUM")
+
+
 def _history(data, view):
     active = defaultdict(list)
     history = defaultdict(list)
-    remediated = defaultdict(set)
+    remediated = defaultdict(list)
     for old in data["previous"]:
         status = old.get("presented", {}).get("status")
         if status == "superseded":
@@ -491,7 +518,7 @@ def _history(data, view):
         if status == "settled" and data["gate"] == "analyze":
             for finding in old["findings"]:
                 if finding["pass"] < data["scan"]["pass"]:
-                    remediated[finding["location"], finding["summary"]].update(e["answer"] for e in old["evidence"])
+                    remediated[finding["location"], finding["summary"]].append(old)
 
     return active, history, remediated
 
@@ -515,8 +542,9 @@ def _transitions(data, choices, ordered, view):
     for item in choices:
         for finding in item["findings"]:
             key = finding["location"], finding["summary"]
-            if key in remediated:
-                failed[item["id"]].update(remediated[key])
+            for old in remediated.get(key, ()):
+                if not _continuing_checkpoint(old, item):
+                    failed[item["id"]].update(e["answer"] for e in old["evidence"])
         if item["id"] in failed:
             item.setdefault("escalation", "reappeared after remediation")
     replies = _named_replies(data, choices, view)
@@ -583,6 +611,9 @@ def _transitions(data, choices, ordered, view):
             status[qid] = "settled"
             if eligible:
                 verified.add(qid)
+            if _keeps_one_pr(item):
+                # The human's Keep answered the escalation; a later failed fix escalates afresh.
+                item.pop("escalation", None)
         elif prior:
             invalidated.add(qid)
     for item in choices:
