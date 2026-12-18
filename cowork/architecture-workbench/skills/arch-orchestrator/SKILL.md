@@ -229,7 +229,8 @@ in every summary. Personal OneDrive is for tests only.
     `workbench.py cycle commit --record <record> --work <work> --confirmed-by "<name>"`.
     The record's manifest is written last and releases the lock in the same
     write.
-    - Exit 5: preserve work, reconcile per `commit-modes.md`; no blind retry.
+    - `partial-commit` or `verification-pending`: no new writer, forced
+      release or success claim. Follow recovery in `commit-modes.md`.
     - Success: report verified local commit, not cloud sync, with links.
 
 After **every** sub-skill, save its result envelope as JSON and run

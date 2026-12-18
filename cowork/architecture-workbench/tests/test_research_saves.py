@@ -127,11 +127,11 @@ class CrashRecovery(ProjectCase):
         manifest = self.project.require_manifest()
         lock = manifest["state"]["lock"]
         lock.pop("progress")
-        self.project.save_manifest(manifest)
+        wb.write_json(self.project.path(wb.MANIFEST), manifest)
         with self.assertRaises(wb.WorkbenchError):
             self.restart()
         lock["progress"] = wb._journal_progress(wb._fingerprint(manifest), 0)
-        self.project.save_manifest(manifest)
+        wb.write_json(self.project.path(wb.MANIFEST), manifest)
         with self.assertRaisesRegex(wb.WorkbenchError, "inventory or lock"):
             self.restart()
 
@@ -242,6 +242,10 @@ class LocalVerification(ProjectCase):
 
         with self.assertRaisesRegex(wb.WorkbenchError, "inventory"):
             wb.commit_cycle(self.project, self.work, self.operator, change_after_marker)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.start_cycle(wb.Project(self.root), wb.Project(self.tmp / "other"), "Second Operator",
+                           None, True, False, False)
+        self.assertEqual(wb.lock_status(self.project)["flag"], "verification-pending")
         with self.assertRaisesRegex(wb.WorkbenchError, "reconcile"):
             wb.commit_cycle(self.project, self.work, self.operator)
         self.assertEqual(self.project.path(wb.BRIEF).read_text("utf-8"), "late conflicting edit")
@@ -262,6 +266,80 @@ class LocalVerification(ProjectCase):
         with self.assertRaises(wb.WorkbenchError):
             wb.commit_cycle(self.project, self.work, self.operator)
         self.assertEqual(first.read_bytes(), old)
+
+
+class SharedVerification(ProjectCase):
+    operator = "First Operator"
+
+    def setUp(self):
+        super().setUp()
+        self.backup = self.copy_tree("backup")
+        self.work = self.start_cycle(self.operator)
+        review_and_pack(self.work)
+
+    def assert_blocked(self, phase):
+        root, other = str(self.root), str(self.tmp / "unrelated")
+        before = wb._snapshot(self.project, "C000")
+        for args in (("destination", "--root", root, "--access", "write"), ("diagnose", "--root", root),
+                     ("cycle", "status", "--record", root), ("lock", "status", "--record", root)):
+            code, status = self.cli(*args)
+            self.assertEqual(code, 0, status)
+            self.assertIn(phase, str(status))
+            self.assertIn("next", status)
+            self.assertNotIn("local-write-candidate", str(status))
+        for args in (("cycle", "start", "--record", root, "--work", other, "--take-over", "--user", "Other Operator"),
+                     ("cycle", "start", "--record", root, "--work", str(self.work.root), "--resume", "--user", self.operator),
+                     ("cycle", "discard", "--record", root, "--work", str(self.work.root), "--user", self.operator),
+                     ("cycle", "import", "--record", root, "--draft", str(self.work.root), "--work", other,
+                      "--user", self.operator),
+                     ("lock", "acquire", "--record", root, "--user", self.operator, "--take-over"),
+                     ("lock", "release", "--record", root, "--user", self.operator, "--force"),
+                     ("readiness", "--root", root, "--write"), ("render", "all", "--root", root),
+                     ("depth", "--root", root, "--topic", "TOP-data", "--level", "L0")):
+            code, status = self.cli(*args)
+            self.assertEqual(code, wb.EXIT_LOCKED, (args, status))
+        self.assertEqual(wb._snapshot(self.project, "C000"), before)
+        self.assertTrue(self.work.root.exists())
+        self.assertFalse(Path(other).exists())
+        with self.assertRaises(wb.WorkbenchError):
+            self.project.save_manifest(self.project.require_manifest())
+
+    def test_second_writer_is_blocked_until_pending_result_is_verified(self):
+        crash_commit(self, self.project, self.work, self.operator, "pending")
+        self.assert_blocked("verification-pending")
+        result = wb.commit_cycle(self.project, self.work, self.operator)
+        self.assertEqual(result["order"], [wb.MANIFEST])
+        self.assertEqual(self.project.require_manifest()["state"]["currentCycle"], "C001")
+        self.assertEqual(wb.start_cycle(self.project, wb.Project(self.tmp / "next"), "Second Operator",
+                                        None, False, False, False)["cycle"], "C002")
+
+    def test_legacy_partial_cannot_be_forced_or_assumed_empty(self):
+        manifest = self.project.require_manifest()
+        manifest["state"]["lock"]["flag"] = "partial-commit"
+        wb.write_json(self.project.path(wb.MANIFEST), manifest)
+        self.assert_blocked("partial-commit")
+        with self.assertRaisesRegex(wb.WorkbenchError, "legacy"):
+            wb.commit_cycle(self.project, self.work, self.operator)
+
+    def test_lost_terminal_reply_never_republishes(self):
+        crash_commit(self, self.project, self.work, self.operator, "final")
+        result = wb.commit_cycle(self.project, self.work, self.operator, lambda *_: self.fail("duplicate write"))
+        self.assertTrue(result["alreadyCommitted"])
+        self.assertFalse(result["cloudVerified"])
+        self.assertEqual(sum(a["checkpoint"] == "CP8" for a in self.project.cycle_record("C001")["approvals"]), 1)
+
+    def test_only_owner_can_finalize_a_fully_restored_base(self):
+        crash_commit(self, self.project, self.work, self.operator, "after-write")
+        self.assert_blocked("partial-commit")
+        owner = self.project.require_manifest()["people"]["primaryOwner"]
+        args = ["cycle", "reconcile", "--record", str(self.root), "--backup", str(self.backup), "--user"]
+        self.assertNotEqual(self.cli(*args, owner)[0], 0)
+        shutil.copyfile(self.backup / wb.BRIEF, self.project.path(wb.BRIEF))
+        self.assertNotEqual(self.cli(*args, "Unknown Operator")[0], 0)
+        self.assertEqual(self.cli(*args, owner)[1]["status"], "base-restored")
+        self.assertEqual(self.project.require_manifest()["state"]["currentCycle"], "C000")
+        self.assertEqual(wb.start_cycle(self.project, wb.Project(self.tmp / "next"), "Second Operator",
+                                        None, False, False, False)["cycle"], "C001")
 
 
 class ReviewedHandoff(ProjectCase):

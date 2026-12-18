@@ -289,6 +289,28 @@ after intent. Never rewrite it, replay the save, or infer progress from
 the private error log. A missing checkpoint or conflict requires owner
 reconciliation. An exact completed item is not sent a second time.
 
+### If verification is pending
+
+`destination`, `diagnose`, `cycle status` and `lock status` read the
+shared recovery phase even on a different device with no private work.
+`partial-commit` means an interrupted publication; `verification-pending`
+means the payload awaits full verification. Neither is a completed cycle.
+Do not use takeover, forced release or a new work folder. Only the original
+confirmed publication can resume. The final manifest advances the cycle
+and releases the writer together after the pending inventory matches.
+
+When recovery is ambiguous, preserve the work and backup and isolate all
+writers. A named project owner must first restore and verify the entire
+original payload from trusted backup, including removing partial additions
+under the approved recovery procedure, leaving the guarded manifest in place.
+Only then use `cycle reconcile --record RECORD --backup IDLE_BACKUP --user
+"Owner Name"`. It checks the backup, restored inventory, record, ownership
+and lock, records the action and writes the idle manifest last. It does
+not copy or delete payloads or count restoration as a successful commit.
+Missing, inconsistent or legacy recovery evidence requires manual owner
+recovery with the original build. A new save requires a new confirmation.
+This protects operators viewing the same current record, not offline replicas.
+
 ### Preparing the reviewed work
 
 **Refresh the working draft, not the base.** Use `render handoff --root WORK`

@@ -1,5 +1,6 @@
 """Synthetic regression cases for Workbench 1.3."""
 
+import json
 import multiprocessing
 import os
 import shutil
@@ -409,13 +410,16 @@ class Continuity(ProjectCase):
         review_and_pack(work)
         published = []
 
+        replace = wb._durable_replace
+
         def writer(path, data):
-            wb._write_bytes(path, data)
-            if path == self.project.path(wb.MANIFEST):
+            replace(path, data)
+            if path == self.project.path(wb.MANIFEST) and json.loads(data)["state"]["currentCycle"] == "C001":
                 published.append(path)
                 raise OSError("lost completion signal")
 
-        result = wb.commit_cycle(self.project, work, PERSON, writer)
+        with patch.object(wb, "_durable_replace", writer):
+            result = wb.commit_cycle(self.project, work, PERSON)
         self.assertEqual((result["status"], len(published)), ("committed", 1))
         self.assertEqual(self.project.cycle_record("C001")["commit"]["status"], "committed")
         self.assertIn("lost completion signal", str(result["warnings"]))

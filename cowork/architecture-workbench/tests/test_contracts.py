@@ -723,6 +723,8 @@ class CommitGate(ProjectCase):
         result = wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss", writer)
         self.assertEqual(result["status"], "committed")
         self.assertEqual(order[-1], wb.MANIFEST)
+        self.assertEqual(result["order"], order)
+        self.assertFalse(result["cloudVerified"])
         groups = [wb.commit_groups([p], "C001") for p in order]
         ranks = [next(i for i, g in enumerate(("artifacts", "registers", "cycle", "status", "manifest")) if grp[g])
                  for grp in groups]

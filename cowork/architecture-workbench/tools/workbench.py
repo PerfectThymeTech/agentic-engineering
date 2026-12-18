@@ -673,6 +673,7 @@ class Project:
         return data
 
     def save_manifest(self, data: dict) -> None:
+        _guard_record(self)
         write_json(self.path(MANIFEST), data)
 
     # Registers ------------------------------------------------------------
@@ -691,6 +692,7 @@ class Project:
         return self._registers[rel]
 
     def save_register(self, rel: str) -> None:
+        _guard_record(self)
         write_json(self.path(rel), self.register(rel))
 
     def items(self, prefix: str) -> list[dict]:
@@ -728,6 +730,7 @@ class Project:
         return data if isinstance(data, dict) else None
 
     def save_cycle_record(self, record: dict) -> None:
+        _guard_record(self)
         write_json(self.path(f"11-Cycle-History/{record['id']}/cycle.json"), record)
 
     def open_cycle(self) -> str | None:
@@ -5334,11 +5337,34 @@ def render_delta(record: Project, work: Project, cycle: str) -> str:
 # Lock (§21.2) and the cycle lifecycle (§9, §21)
 # ---------------------------------------------------------------------------
 
+RECOVERY_PHASES = ("partial-commit", "verification-pending")
+
+
+def _recovery_state(manifest: dict) -> dict | None:
+    lock = manifest.get("state", {}).get("lock") or {}
+    phase = lock.get("flag")
+    if not phase and not any(k in lock for k in ("progress", "publication", "inventoryDigest")):
+        return None
+    return {"state": phase or "recovery-required", "access": "read-only", "cloudVerified": False,
+            "currentCycle": manifest["state"].get("currentCycle"), "pendingCycle": lock.get("cycle"),
+            "next": "Record partly written. Verify the original publication or reconcile with the owner. "
+                    "Do not start another writer, discard, take over or force release."}
+
+
+def _guard_record(project: Project, manifest: dict | None = None) -> None:
+    recovery = _recovery_state(manifest if manifest is not None else project.manifest() or {})
+    if recovery:
+        raise WorkbenchError(f"{recovery['state']}: {recovery['next']}", EXIT_LOCKED, recovery)
+
+
 def lock_status(record: Project) -> dict:
     manifest = record.require_manifest()
     lock = manifest["state"].get("lock") or {}
     result = {"heldBy": lock.get("heldBy"), "since": lock.get("since"), "cycle": lock.get("cycle"),
               "flag": lock.get("flag"), "stale": False, "ageHours": None}
+    recovery = _recovery_state(manifest)
+    if recovery:
+        return {**result, **recovery}
     if lock.get("heldBy") and lock.get("since"):
         age = (now_utc() - parse_ts(lock["since"])).total_seconds() / 3600
         result["ageHours"] = round(age, 1)
@@ -5405,10 +5431,11 @@ def _acquire_lock(record: Project, user: str, take_over: bool, cycle: str | None
     if not is_named_person(user):
         raise WorkbenchError("the lock is held by a named person", EXIT_USAGE)
     manifest = record.require_manifest()
+    _guard_record(record, manifest)
     status = lock_status(record)
     holder = status["heldBy"]
     previous = dict(manifest["state"].get("lock") or {})
-    if status["flag"] == "partial-commit" or record.open_cycle():
+    if record.open_cycle():
         raise WorkbenchError("a cycle was partly written: retry `cycle commit` in the original working copy, "
                              "or restore the complete base before an owner releases the lock", EXIT_LOCKED, status)
     if holder == user and status["cycle"] and (not work_id or previous.get("workId") != work_id):
@@ -5435,11 +5462,10 @@ def release_lock(record: Project, user: str, force: bool = False) -> dict:
 
 def _release_lock(record: Project, user: str, force: bool = False) -> dict:
     manifest = record.require_manifest()
+    _guard_record(record, manifest)
     lock = manifest["state"].get("lock") or {}
     if lock.get("heldBy") and lock["heldBy"] != user and not force:
         raise WorkbenchError(f"{lock['heldBy']} holds the lock, not {user}", EXIT_LOCKED)
-    if lock.get("flag") == "partial-commit" and (not force or record.open_cycle()):
-        raise WorkbenchError("retry `cycle commit` or restore the complete base before forcing lock release")
     manifest["state"]["lock"] = {"heldBy": None, "since": None, "cycle": None, "flag": None}
     record.save_manifest(manifest)
     return {"released": True, "previous": lock}
@@ -5532,6 +5558,7 @@ def _identity(manifest: dict) -> dict:
 
 def _ready(record: Project) -> dict:
     manifest = record.require_manifest()
+    _guard_record(record, manifest)
     readiness = evaluate_readiness(record, manifest)
     if manifest["state"]["readiness"] == "not-ready" or readiness["blocking"]:
         raise WorkbenchError("readiness is not-ready: finish onboarding (R1–R12) before the first cycle",
@@ -5631,9 +5658,7 @@ def _resume_state(work: Project, entry: dict, lock: dict) -> dict:
     if len(pending) > 1:
         raise WorkbenchError("multiple pending cards: reconcile the working copy before resuming")
     marker = read_json(work.root / WORK_MARKER)
-    if lock.get("flag") == "partial-commit":
-        phase, action = "publishing", "Retry cycle commit with the original confirmer and unchanged snapshot."
-    elif pending:
+    if pending:
         phase, action = "awaiting-answer", "Wait for the pending card; repeat only that card."
     elif entry.get("technicalRounds") and not entry.get("clarification"):
         state = question_budget(work, entry=entry)["roundState"]
@@ -5665,6 +5690,8 @@ def _published(record: Project, work: Project, cycle: str | None) -> bool:
     if not cycle or not work.exists(WORK_MARKER):
         return False
     manifest = record.require_manifest()
+    if _recovery_state(manifest):
+        return False
     if cycle_number(manifest["state"]["currentCycle"]) < cycle_number(cycle):
         return False
     marker = read_json(work.path(WORK_MARKER))
@@ -5757,6 +5784,7 @@ def discard_cycle(record: Project, work: Project, user: str) -> dict:
 
 
 def _discard_cycle(record: Project, work: Project, user: str) -> dict:
+    _guard_record(record)
     _check_work_location(record, work)
     pending = work.open_cycle() if work.root.is_dir() else None
     if pending:
@@ -5918,6 +5946,7 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
     On the PC this turns the draft into a working copy of the record, after the
     optimistic lock checks: the record is still at the draft's base cycle and
     nobody else holds the lock. `cycle summary` (CP8) and `cycle commit` follow."""
+    _guard_record(record)
     if (before_review and not preview) or (preview and isolated):
         raise WorkbenchError("use preflight --before-review only for an outstanding review", EXIT_USAGE)
     draft = resolve_draft(record, Path(draft))
@@ -6735,24 +6764,27 @@ def _durable_replace(target: Path, data: bytes) -> None:
         tmp.unlink(missing_ok=True)
 
 
-def _journal_progress(binding: str, step: int) -> dict:
+def _journal_progress(binding: str, step: int, phase: str = "partial-commit") -> dict:
     # Even positions are verified prefixes; an odd position fences the next item.
     count, active = divmod(step, 2)
     return {"version": 1, "verified": count, "inFlight": count if active else None,
-            "seal": _fingerprint([binding, step])}
+            "seal": _fingerprint([binding, step, phase])}
 
 
 def _checkpoint_publication(record: Project, work: Project, marker: dict, control: dict,
-                            previous: str, step: int) -> str:
+                            previous: str, step: int, *, verifying: bool = False, writer=None) -> str:
     if _digest(record.path(MANIFEST)) != previous:
         raise WorkbenchError("publication lock changed before checkpoint")
     guard = copy.deepcopy(control)
-    guard["state"]["lock"]["progress"] = _journal_progress(marker["lockedManifest"], step)
+    phase = "verification-pending" if verifying else "partial-commit"
+    guard["state"]["lock"].update(flag=phase, progress=_journal_progress(marker["lockedManifest"], step, phase))
     data = dump_json(guard).encode("utf-8")
-    _durable_replace(record.path(MANIFEST), data)
+    (writer or _durable_replace)(record.path(MANIFEST), data)
+    if record.path(MANIFEST).read_bytes() != data:
+        raise WorkbenchError("publication checkpoint read-back mismatch", EXIT_PARTIAL)
     # This high-water mark detects a rollback of the shared journal. It cannot
     # authorize a write without the corresponding shared state and byte checks.
-    marker["lastStep"] = step
+    marker["lastStep"] = step + int(verifying)
     _durable_replace(work.path(WORK_MARKER), dump_json(marker).encode("utf-8"))
     return hashlib.sha256(data).hexdigest()
 
@@ -6805,7 +6837,7 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
     bound = record.require_manifest()["state"]["lock"]
     if bound.get("workId") != read_json(work.root / WORK_MARKER)["workId"]:
         raise WorkbenchError("lock is not bound to this working copy", EXIT_LOCKED)
-    if bound.get("flag") == "partial-commit":
+    if bound.get("flag") in RECOVERY_PHASES:
         folder = bound.get("publication") or ""
         if not re.fullmatch(r"wb-publish-[a-f0-9]{32}", folder):
             raise WorkbenchError("legacy partial commit: use the original helper or restore the complete base",
@@ -6822,6 +6854,7 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
             raise WorkbenchError("retry with the original confirmer", EXIT_LOCKED)
         return _write_commit(record, staged, cycle, prepared, writer, work)
     marker = read_json(work.root / WORK_MARKER)
+    _guard_record(record)
     if marker.get("expectedPublication"):
         raise WorkbenchError("missing publication guard; reconcile the prior attempt with the owner", EXIT_PARTIAL)
     stamp = iso(now_utc())
@@ -6918,6 +6951,7 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
             raise WorkbenchError("record changed while preparing the publication", EXIT_LOCKED)
         data["state"]["lock"].update(flag="partial-commit", snapshot=marker["shownSnapshot"],
                                      publication=publication.name, publicationDigest=_snapshot(work, cycle),
+                                     baseDigest=entry["baseDigest"], baseFilesDigest=entry["baseFilesDigest"],
                                      inventoryDigest=_fingerprint([before, expected]))
         marker["expectedPublication"] = _fingerprint(expected)
         marker["publicationBase"] = before
@@ -6964,9 +6998,14 @@ def _write_verified(record: Project, work: Project, rel: str, before: dict, expe
     try:
         writer(target, data)
     except OSError as exc:
-        if writer is _durable_replace or not target.is_file() or _digest(target) != expected[rel]:
+        if not target.is_file() or _digest(target) != expected[rel]:
             raise
-        warnings.append(f"{rel}: verified local bytes despite a writer error: {exc}")
+        if rel == MANIFEST:
+            if {**_local_files(record), MANIFEST: _digest(target)} != expected:
+                raise WorkbenchError("terminal inventory uncertain; reconcile with the owner") from exc
+        elif writer is _durable_replace:
+            raise
+        warnings.append(f"{rel}: verified local bytes despite a writer error: {exc.strerror or 'lost completion signal'}")
     if _digest(target) != expected[rel]:
         raise WorkbenchError(f"{rel}: local read-back mismatch")
 
@@ -6985,18 +7024,21 @@ def _write_commit(record: Project, work: Project, cycle: str, entry: dict, write
         guard_digest = _digest(record.path(MANIFEST))
         control = record.require_manifest()
         lock = control["state"]["lock"]
+        phase = lock["flag"]
+        verifying = phase == "verification-pending"
+        lock["flag"] = "partial-commit"
         progress = lock.pop("progress", {})
         step = 2 * progress.get("verified", 0) + int(progress.get("inFlight") is not None)
         binding = _fingerprint(control)
         if (not isinstance(before, dict) or lock.get("inventoryDigest") != _fingerprint([before, expected])
-                or binding != marker.get("lockedManifest") or progress != _journal_progress(binding, step)
-                or type(marker.get("lastStep")) is not int or step - marker["lastStep"] not in (0, 1)
+                or binding != marker.get("lockedManifest") or progress != _journal_progress(binding, step, phase)
+                or type(marker.get("lastStep")) is not int or step + int(verifying) - marker["lastStep"] not in (0, 1)
                 or marker.get("expectedPublication") != _fingerprint(expected)
                 or read_json(original.path(WORK_MARKER)).get("expectedPublication") != _fingerprint(expected)):
             raise WorkbenchError("publication inventory or lock changed")
         files = sorted(rel for rel in expected if rel != MANIFEST and expected[rel] != before.get(rel))
         ordered = [rel for group in commit_groups(files, cycle).values() for rel in group]
-        if step > len(ordered) * 2:
+        if step > len(ordered) * 2 or (verifying and step != len(ordered) * 2):
             raise WorkbenchError("publication progress exceeds the confirmed inventory")
         attempted = (step + 1) // 2
         verified.update(ordered[:step // 2])
@@ -7019,13 +7061,18 @@ def _write_commit(record: Project, work: Project, cycle: str, entry: dict, write
             before[MANIFEST] = _checkpoint_publication(record, work, marker, control, before[MANIFEST], 2 * index + 2)
             verified.add(rel)
         rel = MANIFEST
-        if _local_files(record) != {k: v for k, v in expected.items() if k != MANIFEST}:
+        payload = {k: v for k, v in expected.items() if k != MANIFEST}
+        if not verifying:
+            if _local_files(record) != payload:
+                raise WorkbenchError("incomplete or changed local inventory before the manifest")
+            before[MANIFEST] = _checkpoint_publication(record, work, marker, control, before[MANIFEST],
+                                                        len(ordered) * 2, verifying=True, writer=writer)
+        if _local_files(record) != payload or _digest(record.path(MANIFEST)) != before[MANIFEST]:
             raise WorkbenchError("incomplete or changed local inventory before the manifest")
-        _write_verified(record, work, MANIFEST, before, expected, writer, warnings)
+        # Only this atomic publication advances the cycle and releases the lock.
+        _write_verified(record, work, MANIFEST, before, expected, _durable_replace, warnings)
         written.append(MANIFEST)
         verified.add(MANIFEST)
-        if {**_local_files(record), MANIFEST: _digest(record.path(MANIFEST))} != expected:
-            raise WorkbenchError("final local inventory changed; reconcile before any further action")
     except (OSError, WorkbenchError) as exc:
         pending["commit"] = {"status": "partial", "writtenFiles": len(verified), "verified": sorted(verified),
                              "attempts": pending["commit"].get("attempts", 0) + 1, "errors": [str(exc)]}
@@ -7252,6 +7299,10 @@ def cmd_destination(args: argparse.Namespace) -> int:
     project = _project(args)
     try:
         manifest = project.require_manifest()
+        recovery = _recovery_state(manifest)
+        if recovery:
+            emit(recovery)
+            return EXIT_OK
         identity = _identity(manifest)
         current = manifest["state"]["currentCycle"]
         entry = project.cycle_record(current) or {}
@@ -7304,7 +7355,7 @@ def cmd_diagnose(args: argparse.Namespace) -> int:
         emit({"state": "recovery-required", "problem": str(exc), "existing": files,
               "next": "Verify the project path and restore the matching manifest from backup. Never reinitialize."})
         return EXIT_ONBOARDING
-    emit({"state": "readable", "project": manifest["project"], "lock": lock_status(project),
+    emit(_recovery_state(manifest) or {"state": "readable", "project": manifest["project"], "lock": lock_status(project),
           "workspaceVerified": _workspace_verified(manifest), "readiness": evaluate_readiness(project, manifest)})
     return EXIT_OK
 
@@ -7319,6 +7370,8 @@ def _readiness(project: Project, args: argparse.Namespace) -> int:
     manifest = project.require_manifest() if not args.attest else project.manifest()
     if manifest is None:
         raise WorkbenchError("no manifest", EXIT_ONBOARDING)
+    if args.write:
+        _guard_record(project, manifest)
     attestations = manifest.setdefault("onboarding", {}).setdefault("attestations", {})
     for pair in args.attest or []:
         check, _, value = pair.partition("=")
@@ -8085,10 +8138,59 @@ def cmd_mediated(args: argparse.Namespace) -> int:
     return EXIT_FAIL
 
 
+@_serialized
+def reconcile_base(record: Project, backup: Project, owner: str) -> dict:
+    """Verify a manually restored payload. Never delete or restore files on the owner's behalf."""
+    _check_work_location(record, backup)
+    guard = _digest(record.path(MANIFEST))
+    current = record.require_manifest()
+    lock = current["state"]["lock"]
+    if (lock.get("flag") not in RECOVERY_PHASES or not lock.get("progress")
+            or not lock.get("workId") or not lock.get("cycle") or not lock.get("heldBy")):
+        raise WorkbenchError("a bound recovery checkpoint and trusted base backup are required", EXIT_LOCKED)
+    control = copy.deepcopy(current)
+    progress = control["state"]["lock"].pop("progress")
+    control["state"]["lock"]["flag"] = "partial-commit"
+    step = 2 * progress["verified"] + int(progress["inFlight"] is not None)
+    if progress != _journal_progress(_fingerprint(control), step, lock["flag"]):
+        raise WorkbenchError("inconsistent recovery checkpoint; verify the complete backup with the owner", EXIT_LOCKED)
+    base = backup.require_manifest()
+    owners = base["people"]
+    if not is_named_person(owner) or owner not in (owners["primaryOwner"], owners.get("secondaryOwner")):
+        raise WorkbenchError("reconciliation requires the named project owner", EXIT_LOCKED)
+    restored = copy.deepcopy(current)
+    restored["state"]["lock"] = base["state"]["lock"]
+    if (restored != base or any(base["state"]["lock"].values()) or backup.exists(WORK_MARKER)
+            or backup.open_cycle() or _base_digest(backup) != lock.get("baseDigest")
+            or _fingerprint(_local_files(backup)) != lock.get("baseFilesDigest")
+            or _fingerprint(_local_files(record)) != lock.get("baseFilesDigest")
+            or _digest(record.path(MANIFEST)) != guard):
+        raise WorkbenchError("restore the complete original payload and verify the matching backup first", EXIT_LOCKED)
+    restored["state"]["lastRecovery"] = {"by": owner, "at": iso(now_utc()), "action": "base-restored",
+                                         "cycle": lock["cycle"], "workId": lock["workId"]}
+    if schemas().validate(restored, "project-manifest"):
+        raise WorkbenchError("cannot verify the restored manifest", EXIT_LOCKED)
+    _durable_replace(record.path(MANIFEST), dump_json(restored).encode("utf-8"))
+    return {"status": "base-restored", "cycle": restored["state"]["currentCycle"], "cloudVerified": False,
+            "next": "Verify shared sync before a fresh cycle. A new save requires fresh confirmation."}
+
+
 def cmd_cycle(args: argparse.Namespace) -> int:
     record = Project(Path(args.record))
     if args.before_review and args.action != "preflight":
         raise WorkbenchError("--before-review is only for cycle preflight", EXIT_USAGE)
+    if args.action == "reconcile":
+        if not args.backup or args.draft_only or args.take_over or args.discard or args.resume or args.confirmed_by:
+            raise WorkbenchError("reconcile requires --backup and --user; it does not confirm a save", EXIT_USAGE)
+        emit(reconcile_base(record, Project(args.backup), args.user))
+        return EXIT_OK
+    if args.action != "commit":
+        recovery = _recovery_state(record.require_manifest())
+        if recovery and args.action == "status":
+            emit(recovery)
+            return EXIT_OK
+        if recovery:
+            raise WorkbenchError(recovery["next"], EXIT_LOCKED, recovery)
     if args.draft_only:
         if args.action != "start" or args.take_over or args.resume or args.discard:
             raise WorkbenchError("draft-only is a read-only start, not a lock, resume or commit", EXIT_USAGE)
@@ -8390,7 +8492,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("cycle", help="start, summarize, commit, discard, or import a cycle drafted in Cowork")
     p.add_argument("action", choices=["start", "status", "summary", "delta", "commit", "discard", "import", "stage",
-                                      "preflight", "provisional", "handoff"])
+                                      "preflight", "provisional", "handoff", "reconcile"])
+    p.add_argument("--backup", help="reconcile: trusted idle record backup after owner restoration")
     p.add_argument("--evidence", help="provisional: authorized EVD-### for the early brief")
     p.add_argument("--before-review", action="store_true",
                    help="preflight: check the draft before review; not a verified transfer")
@@ -8424,6 +8527,8 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     args = build_parser().parse_args(argv)
     try:
+        if getattr(args, "root", None) and args.command not in ("destination", "diagnose", "init", "readiness"):
+            _guard_record(_project(args))
         return args.func(args)
     except WorkbenchError as exc:
         payload = {"error": str(exc)}

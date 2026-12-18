@@ -242,3 +242,25 @@ write the record:
    committed, a local refresh or cleanup warning is **not** a pending cycle.
    Do not repeat CP8 or publish again. Keep the stale local copy for comparison,
    check `cycle status` and use a fresh work folder for the next cycle.
+
+### Shared recovery barrier
+
+Check the shared manifest before interpreting private work or cycle pages.
+`partial-commit` means publication started; `verification-pending` means
+the payload is present but not final. Neither means committed. Report the
+phase and owner action only. All ordinary writers are blocked, including
+takeover and forced release. The previous cycle remains authoritative until
+the entire pending inventory matches and the last manifest replacement
+advances the cycle and releases the lock together.
+
+Only the original bound `cycle commit` can finish that save; use the same
+work, snapshot and confirmer, not another approval. Never repeat an
+uncertain write. If verification cannot succeed, keep writers isolated.
+The owner must preserve evidence and restore the complete original payload
+from a trusted idle backup, including removing partial additions under the
+owner's recovery procedure. Keep the shared guard in place. Only then may
+the owner run `cycle reconcile --record RECORD --backup BACKUP --user "Owner Name"`.
+It verifies the restored payload and matching backup, records restoration
+and writes the idle manifest last. It never restores files or marks the
+attempt successful. Missing evidence or an old partial format: stop for
+owner-led recovery with the original build, never invent journal entries.
