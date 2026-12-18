@@ -1,7 +1,7 @@
 ---
 feature: 173-lightweight-sdd
 issue: 173
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 2
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 0
@@ -56,3 +56,5 @@ on the human's behalf.
 - 2026-12-18 — Analyze pass 2 started; approval reset to pending. Answered P173b and design: https://github.com/PerfectThymeTech/agentic-engineering/blob/6381eec876348214c4ad04c5e148e02f756387bb/specs/173-lightweight-sdd/questions.md
 - 2026-12-18 — analyze passed after 2 passes; waiting for approval. Scan {"revision":"6381eec876348214c4ad04c5e148e02f756387bb","pass":2,"finding_ids":[]}. U1 and C1 resolved; no reply issues or accepted risks. 12/12 requirements and success criteria, 24/24 constrained fields, 10/10 tasks mapped. No constitutional conflict identified; human constitutional review remains required before implementation.
 - 2026-12-18 — Q6: awaiting separate implementation approval for 6381eec after human constitutional review on PR #237. Checklist 16/16. No approval recorded.
+- 2026-12-18 — Constitutional review by @marvinbuss for design 6381eec876348214c4ad04c5e148e02f756387bb: no amendment needed; all mandatory checks and human decisions remain. https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7826718581
+- 2026-12-18 — Q6 approved for implementation by @marvinbuss at unchanged design 6381eec876348214c4ad04c5e148e02f756387bb: https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7826716843 (confirmed after constitutional review: https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7826723635).
