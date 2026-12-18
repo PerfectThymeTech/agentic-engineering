@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 1
+review_rounds: 2
 updated: 2026-12-18
 ---
 
@@ -82,3 +82,4 @@ on the human's behalf.
 - 2026-12-18 — Pass 1 full local evidence (no remote run or attempt): all 8 checks passed. Harness discovery 1,136/1,136 including 40 convergence tests (30 vs 36 visits; missed regression blocked), ShellCheck, PSScriptAnalyzer 1.24.0 (1 warning), action pins (18 files), actionlint 1.7.12, gh-aw 1.4.8 (5 unchanged locks, 2 warnings), git diff --check and sync parity (helper, both composed and installed commands and SHA-256s). Installed CLI assessed unchanged inputs and approval, no missing evidence. Required CI, queue checks, independent reviews and manual merge remain separate.
 - 2026-12-18 — converged after 1 pass(es); tests green
 - 2026-12-18 — review round 1: 1 applied, 0 rejected, 0 escalated
+- 2026-12-18 — review round 2: 0 applied, 1 rejected, 0 escalated
