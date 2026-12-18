@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from copy import deepcopy
 from pathlib import Path
 
 from tooling.speckit.extensions.agentic.scripts.python import convergence, gates
@@ -38,6 +39,7 @@ def initial_request():
     }
     inventory = {key: {"inputs": ["export.py"], "dependents": [], "checks": []}
                  for key in OBLIGATIONS}
+    inventory["FR-001"]["inputs"] = ["formats.py"]
     inventory["FR-001"]["dependents"] = ["US1/AC1"]
     inventory["US1/AC1"]["dependents"] = ["test:formats"]
     for key in sources["tests"]:
@@ -150,6 +152,138 @@ class ConvergenceInputTest(unittest.TestCase):
                     self.assertIn(b"Invalid", result.stderr)
                     self.assertNotIn(b"private", result.stderr)
             self.assertEqual(list(Path(tmp).iterdir()), [])
+
+
+def previous_pass(request, checked, unresolved):
+    record = {key: deepcopy(request[key]) for key in ("snapshot", "sources", "inventory", "checks")}
+    history = request.get("history", [])
+    return dict(record, ordinal=history[-1]["ordinal"] + 1 if history else 1,
+                type="focused" if history else "full", checked=list(checked), unresolved=list(unresolved))
+
+
+def intermediate_request():
+    request = initial_request()
+    request.update(
+        purpose="intermediate",
+        history=[previous_pass(request, OBLIGATIONS, ["FR-001"])],
+        impact={
+            "from": deepcopy(request["snapshot"]), "scope": "bounded",
+            "reason": "Reviewed format handling and its consumers",
+            "changed": {"implementation": ["formats.py"]}, "affected": [], "regressions": [],
+        },
+    )
+    request["snapshot"].update(head="e" * 40, tree="f" * 40)
+    request["snapshot"]["inputs"]["implementation"] = "8" * 64
+    return request
+
+
+class FocusedSelectionTest(unittest.TestCase):
+    def assertFocused(self, request, keys, checks):
+        result = convergence.select(request)
+        self.assertEqual(result["type"], "focused")
+        self.assertCountEqual(result["selected"], keys)
+        self.assertCountEqual(result["omitted"], set(request["inventory"]) - set(keys))
+        self.assertCountEqual(result["checks"], checks)
+
+    def assertFull(self, request):
+        result = convergence.select(request)
+        self.assertEqual(result["type"], "full")
+        self.assertTrue(result["reason"])
+        self.assertCountEqual(result["selected"], request["inventory"])
+        self.assertEqual(result["omitted"], [])
+        self.assertCountEqual(result["checks"], request["checks"])
+
+    def test_local_fix_and_final_verification(self):
+        request = intermediate_request()
+        self.assertFocused(request, OBLIGATIONS[:3], ["test:formats"])
+        request["purpose"] = "final"
+        self.assertFull(request)
+
+    def test_bounded_shared_change_follows_cycles_checks_and_independent_risks(self):
+        request = intermediate_request()
+        for record in (request, *request["history"]):
+            inventory = record["inventory"]
+            inventory["FR-002"]["inputs"].append("formats.py")
+            inventory["FR-002"]["dependents"] = ["US2/AC1", "US1/AC1"]
+            inventory["US2/AC1"]["dependents"] = ["FR-002"]
+            inventory["US2/AC1"]["checks"] = ["test:filenames"]
+            inventory["test:filenames"]["dependents"] = ["SC-001"]
+        request["history"][0]["unresolved"] = ["T003"]
+        request["impact"].update(affected=["T001"], regressions=["plan:encoding"])
+        self.assertFocused(request, [*OBLIGATIONS[:8], "T001", "T003"],
+                           ["test:formats", "test:filenames"])
+
+    def test_deleted_input_keeps_old_edges_and_new_consumers(self):
+        request = intermediate_request()
+        request["history"][0]["unresolved"] = []
+        request["inventory"]["FR-001"].update(inputs=["replacement.py"], dependents=["T002"])
+        request["inventory"]["US1/AC1"]["dependents"] = []
+        self.assertFocused(request, [*OBLIGATIONS[:3], "T002"], ["test:formats"])
+
+    def test_reversion_keeps_intervening_uses_and_unchecked_gaps(self):
+        request = intermediate_request()
+        request["history"][0]["unresolved"] = ["T001", "FR-002"]
+        partial = previous_pass(request, ["FR-002"], [])
+        partial["inventory"]["FR-001"]["dependents"].append("T003")
+        request["history"].append(partial)
+        request["impact"]["from"] = partial["snapshot"]
+        request["snapshot"] = deepcopy(request["history"][0]["snapshot"])
+        self.assertFocused(request, [*OBLIGATIONS[:3], "T001", "T003"], ["test:formats"])
+
+    def test_verified_bookkeeping_does_not_hide_other_changes_or_require_an_empty_pass(self):
+        request = intermediate_request()
+        request["impact"].update(changed={}, bookkeeping="Only ledger progress changed")
+        request["snapshot"]["inputs"] = request["impact"]["from"]["inputs"].copy()
+        self.assertFocused(request, OBLIGATIONS[:3], ["test:formats"])
+        request["history"][0]["unresolved"] = []
+        self.assertFull(request)
+        request["history"][0]["unresolved"] = ["FR-001"]
+        request["snapshot"]["inputs"]["tests"] = "9" * 64
+        self.assertFull(request)
+
+    def test_uncertain_reach_or_unverified_baseline_requires_full_coverage(self):
+        for field, value in (("scope", "broad"), ("scope", "uncertain"), ("reason", ""),
+                             ("changed", {}), ("changed", {"implementation": ["unknown.py"]}),
+                             ("affected", ["T999"]), ("regressions", ["test:unknown"])):
+            with self.subTest(field=field, value=value):
+                request = intermediate_request()
+                request["impact"][field] = value
+                self.assertFull(request)
+        for field in ("history", "impact"):
+            request = intermediate_request()
+            del request[field]
+            self.assertFull(request)
+        request = intermediate_request()
+        request["history"][0]["checked"].pop()
+        self.assertFull(request)
+        request = intermediate_request()
+        request["impact"]["from"]["head"] = "0" * 40
+        self.assertFull(request)
+        request = intermediate_request()
+        del request["history"][0]["inventory"]["T001"]
+        self.assertFull(request)
+
+    def test_history_starts_at_a_full_pass_and_has_no_skipped_comparisons(self):
+        request = intermediate_request()
+        request["history"][0]["type"] = "focused"
+        self.assertFull(request)
+        request = intermediate_request()
+        partial = previous_pass(request, OBLIGATIONS[:3], [])
+        partial["ordinal"] += 1
+        request["history"].append(partial)
+        request["impact"]["from"] = partial["snapshot"]
+        self.assertFull(request)
+
+    def test_incomplete_prior_context_broadens_but_invalid_types_are_rejected(self):
+        for field in ("affected", "regressions", "changed"):
+            request = intermediate_request()
+            del request["impact"][field]
+            self.assertFull(request)
+        for field, value in (("ordinal", True), ("checked", ["T001", "T001"])):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                request = intermediate_request()
+                request["history"][0][field] = value
+                convergence.select(request)
 
 
 def observe(formats, keys):

@@ -59,3 +59,6 @@ on the human's behalf.
 - 2026-12-18 — implement session: T002–T002 (Phase 2: Foundational input checks)
 - 2026-12-18 — T002: 10 convergence and 24 related task/ledger tests passed. Initial CLI selection returned all 12 keys, no omissions, both tests and lint. Missing inventory and an unlinked test exited 2; malformed, duplicate and hostile input cases passed. Selection only, not convergence.
 - 2026-12-18 — paused after T002: Phase 2 done
+- 2026-12-18 — resumed: T003
+- 2026-12-18 — implement session: T003–T004 (Phase 3: US1 — Recheck a narrow fix)
+- 2026-12-18 — T003: 18 convergence tests passed. CLI selected FR-001, US1/AC1 and test:formats (3/12) for a bounded correction and all 12 for focused-only history. Shared uses, cycles, deleted inputs, reversions, bookkeeping and missing history exercised. Not a convergence pass.
