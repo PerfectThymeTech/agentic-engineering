@@ -11,7 +11,7 @@ analyze_passes: 6
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 2
 converge_gap_passes: 1
@@ -154,3 +154,5 @@ on the human's behalf.
 - 2026-12-18 — Plan and tasks revalidated after reset: all standard artifacts present, compatibility, data integrity and transition retained. Only T012–T014 ticks differ from 74927cc; T016–T019 precede T015 as planned. Analysis pass 6 starts at 5e796b44ce86a985fb3c509a699a57b3141cedc1. Q9 did not clear the missing historical reset.
 - 2026-12-18 — Pass 6 at 5e796b44ce86a985fb3c509a699a57b3141cedc1: fresh post-reset design scan found 0 unresolved findings and 0 accepted risks. All 8 FRs and 4 SCs map to 19 tasks. No changed task wording, unresolved design questions, missing companions or constitution conflicts. Verified T012–T014 and installed parity, hosted CI 50329242385 passed; remaining review work T016–T019 then T015 and full convergence. Await separate Q10 approval for local implementation. Do not dispatch a competing writer.
 - 2026-12-18 — Approved for local implementation by @marvinbuss at https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7845817260: separate Q10 A after pass 6, request ec66efd2844f53c0a2c989ccfe83083ba04bafea, design 5e796b44ce86a985fb3c509a699a57b3141cedc1. Rechecked #173, original 567bcd9 policy, all 71 paths and current worktree, approval and reset history, unchanged spec/plan/tasks and 16/16 checklist. Verified through tasks with complete history; retain standard obligations and phase limits.
+- 2026-12-18 — implement session: T016–T019 (Phase 9: Review evidence integrity). T016 scope compared with #173, Q10 design 5e796b4 and current diff at d794b5a including ledger: validate substantive content per required artifact without new obligations (FR-006).
+- 2026-12-18 — T016: reproduced all three failures and verified the fixes on Linux with the source and regenerated Spec Kit 1.4.7 validator. Structural labels, header-only tables, bracketed recovery placeholders and mixed contract sets now block the due stage. The local full harness stalled after 443 tests; use the exact pushed revision for the complete hosted harness.

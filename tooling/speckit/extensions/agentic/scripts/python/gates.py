@@ -769,8 +769,19 @@ def _label(text: str, name: str) -> str:
 
 
 def _filled(text: str) -> bool:
-    return any(_substantive(line.strip(" \t*-`[]")) for line in text.splitlines()
-               if not line.lstrip().startswith(("#", "```")))
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        if line.lstrip().startswith(("#", "```", "~~~")):
+            continue
+        # A table's header names the fields; only its data rows supply evidence.
+        if "|" in line and index + 1 < len(lines):
+            cells = lines[index + 1].strip().strip("|").split("|")
+            if "|" in lines[index + 1] and all(re.fullmatch(r":?-+:?", cell.strip()) for cell in cells):
+                continue
+        value = line.strip(" \t*-`")
+        if _substantive(value) and not value.endswith(":"):
+            return True
+    return False
 
 
 def _observation_revision(feature: Path, observation: dict, entry: str) -> str:
@@ -843,15 +854,10 @@ def _due_stage(data: dict, tasks: list[str], through: str) -> int:
     return stage
 
 
-def _labelled(texts: list[str], name: str) -> bool:
-    """Each document that states the label must fill it, and at least one must state it."""
-    stated = [text for text in texts if re.search(rf"(?im)^{re.escape(name)}:", text)]
-    return bool(stated) and all(_filled(_label(text, name)) for text in stated)
-
-
 def _design_evidence(docs: dict, decision: dict, prior: dict, contracts: list[str] = ()) -> dict:
     plan = docs["plan"]
     valid = {key: _filled(value) for key, value in docs.items()}
+    valid["contract"] = bool(contracts) and all(_filled(text) for text in contracts)
     if not prior:
         valid["plan"] &= _plan_matches(plan, decision)
     locations = {"visual decision": "spec", "acceptance scenarios": "spec", "compatibility": "contract",
@@ -861,14 +867,13 @@ def _design_evidence(docs: dict, decision: dict, prior: dict, contracts: list[st
         if item in ARTIFACTS or item == "contract":
             continue
         location = locations.get(item, "plan")
-        text = docs.get(location, "")
-        # Contracts each carry their own labels, so check them one by one rather than as one document.
-        valid[item] = (_labelled(list(contracts), item) if location == "contract"
-                       else _filled(_label(text, item)))
-        # Older designs have no standard field labels. Check their exact excerpts in the same document.
+        texts = contracts if location == "contract" else [docs.get(location, "")]
         excerpt = excerpts.get(item) if isinstance(excerpts, dict) else None
-        if _substantive(excerpt) and excerpt in " ".join(text.split()):
-            valid[item] = True
+        # Older designs may supply an exact excerpt, but only for the document it came from.
+        valid[item] = bool(texts) and all(
+            _filled(_label(text, item)) or (_substantive(excerpt) and excerpt in " ".join(text.split()))
+            for text in texts
+        )
     return valid
 
 
@@ -888,10 +893,10 @@ def evidence(feature: Path, data: dict, body: str, through: str = "") -> dict:
     contract_texts = []
     if not contracts.is_symlink() and contracts.is_dir():
         for path in sorted(contracts.glob("*.md")):
-            if re.fullmatch(r"[\w.-]+\.md", path.name) and _filled(text := _document(path)):
+            text = _document(path) if re.fullmatch(r"[\w.-]+\.md", path.name) else ""
+            contract_texts.append(text)
+            if _filled(text):
                 files.append("contracts/" + path.name)
-                contract_texts.append(text)
-                docs["contract"] = docs.get("contract", "") + text + "\n"
     tasks = [line for line in docs["tasks"].splitlines() if TASK_RE.match(line)]
     first = tasks[0] if tasks else ""
     # Old ticks are not claims about the new design while its gates are reopened.

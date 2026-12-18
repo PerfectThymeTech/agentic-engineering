@@ -367,6 +367,20 @@ class GatesLedgerTest(unittest.TestCase):
             breadcrumbs = (runtime / "budget-hook.log").read_text(encoding="utf-8").splitlines()
         self.assertEqual([re.search(r"start=(\w+)", line).group(1) for line in breadcrumbs], ["env", "file"])
 
+    def test_plan_requires_more_than_structural_labels_or_table_headers(self):
+        standard_design(self.dir)
+        (self.dir / "research.md").write_text("# Options\n- **Decision**:\n- Rationale:\n")
+        table = "| Field | Type |\n| :--- | ---: |\n"
+        (self.dir / "data-model.md").write_text(table)
+        args = ("check", "--feature-dir", str(self.dir), "--through", "plan")
+        code, output = run(*args)
+        self.assertEqual(code, 1, output)
+        for item in ("research", "data model"):
+            self.assertIn(f"missing evidence: {item}", output)
+        (self.dir / "research.md").write_text("Decision: Keep IDs local.\nRationale: Avoid cross-batch state.")
+        (self.dir / "data-model.md").write_text(table + "| count | integer |\n")
+        self.assertEqual(run(*args)[0], 0)
+
     def test_converge_limit_survives_pauses_until_the_human_answers(self):
         feature = ("--feature-dir", str(self.dir))
         ledger = self.dir / "gates.md"

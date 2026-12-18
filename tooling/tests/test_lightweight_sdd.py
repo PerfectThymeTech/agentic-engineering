@@ -742,11 +742,31 @@ class StageTest(ScopeHistory):
         other.write_text("Events are published after each batch.\nCompatibility: TBD\n")
         self.check(missing="compatibility")
         other.write_text("Events are published after each batch.\n")
-        self.check()
+        self.check(missing="compatibility")
+        for empty in ("Compatibility: TBD", "## Contract\n", "Compatibility: [NEEDS CLARIFICATION: callers]"):
+            with self.subTest(contract=empty):
+                other.write_text(empty)
+                self.check(missing="contract")
+                self.assertIn("compatibility", self.evidence()["missing"])
+                self.git("add", "specs")
+                result = self.ci(draft=True)
+                self.assertFalse(result["ok"])
+                self.assertIn("missing evidence: compatibility", " ".join(result["messages"]))
         other.unlink()
         contract.unlink()
         contract.symlink_to(self.feature / "plan.md")
         self.check(missing="contract")
+
+    def test_recovery_placeholder_cannot_become_evidence_by_stripping_brackets(self):
+        self.plan(self.classify(self.scope("privacy", repair=False)))
+        self.gates("set", "clarify=passed", "plan=done")
+        plan = self.feature / "plan.md"
+        with plan.open("a") as stream:
+            stream.write("Recovery: **[NEEDS CLARIFICATION: choose rollback or restore]**\n")
+        self.assertIn("recovery", self.evidence()["missing"])
+        plan.write_text(plan.read_text().replace("[NEEDS CLARIFICATION: choose rollback or restore]",
+                                                 "Restore the previous backup"))
+        self.assertNotIn("recovery", self.evidence()["missing"])
 
     def test_repair_requires_a_complete_test_id_by_the_tasks_gate(self):
         self.plan(self.classify(self.scope("internalOnly")))
