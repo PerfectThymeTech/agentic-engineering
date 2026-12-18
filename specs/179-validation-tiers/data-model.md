@@ -14,11 +14,13 @@ database. Never fill a missing value from another attempt.
 | Project evidence | One prepared binding per target/run/attempt. Distinct preparation, execution and confirmation job IDs. For each selected suite: fixed suite ID, execution job ID, unique step and observed outcome. Confirmation's verified execution job ID and binding must match those observations. Required outcome and suite coverage are separate. |
 | Suite proof | Trusted driver revision, inventory digest, suite ID, prepared binding, run ID, attempt number, execution job ID, step identity, assertion digest and verdict. The inventory digest binds all ordered cases, variants, assertion identities, expectations and proof scope. The assertion digest covers only the driver's actual ordered Project identities and outcomes. Require a unique record for each selected suite. |
 
-`Suite proof.proof scope` is `harness-only` for the two exact
-[Q12 sites](contracts/validation.md#assertion-ownership-q12) in every
+`Suite proof.proof scope` is `harness-only` for the four exact
+[Q12 and Q14 sites](contracts/validation.md#assertion-ownership-q12-and-q14) in every
 variant and `harness-and-project` otherwise. Scope is reviewed policy, not
 an observation, a skip or a selectable input. Unknown or changed mappings
-invalidate the binding. Tier selection never changes assertion ownership.
+invalidate the binding. A retained membership and an emitted gap with the
+same value have distinct assertion identities. Tier selection never changes
+assertion ownership.
 
 Environments: `local`, `restored`, `pr-head`, `candidate-merge`, `queue`.
 Default-branch CI records its push target explicitly, never as a PR result.

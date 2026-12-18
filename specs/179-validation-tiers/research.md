@@ -76,7 +76,7 @@ of repairs.
 | E4976519737 | Q10: separate judging from the subject, then independently verify that execution. The [recorded probe](https://github.com/PerfectThymeTech/agentic-engineering/blob/c987730c1f8b4e195772fd989cca59bb4cd12ff1/specs/179-validation-tiers/questions.md) obtained a successful result with no test execution. | Moving the same claim to another descriptor, log, artifact or fresh job does not give it independent provenance. A smaller smoke suite would lose coverage. |
 | E4976373619 | Compare each workflow with the same mandatory behavior. Test compatible one-producer changes and incompatible changes separately. | Byte equality across producers prevents staged changes. Semantic equivalence alone cannot authenticate the producer of a particular result. |
 
-### What Q10 and Q12 require from the two suites
+### What Q10, Q12 and Q14 require from the two suites
 
 At `c987730`, [latency](../../tooling/tests/test_actions_latency.py) and
 [duration](../../tooling/tests/test_sdlc_duration.py) import the tested code
@@ -95,17 +95,22 @@ or request to an external fixture. Independent feasibility review found
 no trusted runtime observer for these facts in the current environment.
 
 **Decision:** [Q12](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7845429240)
-keeps those two assertions mandatory in the original Harness runs. Exclude
-only their exact identities from independent Project evidence. Excluding
-whole helpers or all mock-related assertions would discard observable
-behavior. Counting subject reports or system activity as substitutes would
-claim evidence the driver does not have.
+keeps those two assertions mandatory in the original Harness runs.
+[Q14](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7846474555)
+adds exactly two retained-state memberships. The [rate-limit test](https://github.com/PerfectThymeTech/agentic-engineering/blob/69e3950b965fb67004fe8015a05b722d249bc7d6/tooling/tests/test_actions_latency.py#L995-L1004)
+reads the reader's current list before any publication. In the
+[differential replay](https://github.com/PerfectThymeTech/agentic-engineering/blob/3d44d99bbd7d635c846800c3153e0fdf65530bb4/specs/179-validation-tiers/questions.md),
+removing either entry changed its verdict without changing observed
+appends, requests or returns. Checking later publication tests a different
+obligation. Retain all four original assertions in Harness; exclude only
+their exact identities from independent Project evidence. Excluding whole
+helpers or all mock-related assertions would discard observable behavior.
 
 Base `332def3` has the tests, not independent drivers. A
 trusted installation source is therefore a prerequisite, not something
 this revision claims exists. Stage the reviewed controls independently
 before using them. If isolation or any remaining Project assertion cannot
-be preserved, stop rather than widen Q12.
+be preserved, stop rather than widen the four-site exception.
 
 ## Paired replay (2026-12-18)
 

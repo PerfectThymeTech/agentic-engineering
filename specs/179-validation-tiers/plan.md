@@ -51,16 +51,18 @@ evidence sources; [research](research.md) records rejected alternatives.
    `tooling/ci/validation.py` separates a pure selector from a fixed test
    runner. `tooling/ci/validation_drivers.py` supplies separate latency
    and duration drivers. Keep a complete reviewed inventory with an
-   explicit [Q12 proof scope](contracts/validation.md#assertion-ownership-q12)
+   explicit [Q12 and Q14 proof scope](contracts/validation.md#assertion-ownership-q12-and-q14)
    for every variant. Each driver owns its fixtures, all Project assertions
    and the suite verdict. `validation.py` launches
    the candidate only as an isolated, unprivileged subject. The trusted
    process never imports candidate modules or accepts a reported pass.
    Retain both complete original `unittest` modules in mandatory Harness.
-   Only the private reader-state and mocked `open` non-call assertions
-   rely solely on Harness. Independently check disclosures, external
-   requests and every other applicable expectation in Project, including
-   those in the same helpers. Only a first-attempt,
+   Only the private reader-state privacy check, mocked `open` non-call
+   and two pre-publication rate-limit memberships rely solely on Harness.
+   Project checks the same cases' disclosures, returns, emitted gaps and
+   every other applicable expectation. Host request fixtures in the driver
+   so it judges actual calls, options, ordering and non-calls directly,
+   never a subject's trace. Only a first-attempt,
    verified draft PR with an isolated edit
    to `tooling/repo/actions_latency.py` can run just the latency suite.
    The full selection also runs the delivery-duration suite. Never select

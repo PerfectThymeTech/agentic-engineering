@@ -129,10 +129,10 @@ weaker guards, no-op replacements and unrecognized control changes even
 if both files match. A compatible edit never satisfies the separate
 exact source comparison for active ready proof.
 
-## Assertion ownership (Q12)
+## Assertion ownership (Q12 and Q14)
 
 Keep both original suites complete and mandatory in `Harness checks` in
-every tier and rollout stage. Exactly two assertion sites, including each
+every tier and rollout stage. Exactly four assertion sites, including each
 invocation across variants, require Harness but **not** independent Project
 proof:
 
@@ -140,22 +140,32 @@ proof:
 | --- | --- | --- |
 | [Latency: `LiveHandoffTest.collect`](https://github.com/PerfectThymeTech/agentic-engineering/blob/b738d2eb37d41f7b148d4422b471f0f94a087eb6/tooling/tests/test_actions_latency.py#L939-L945) | `self.assertNotIn("PRIVATE", repr(vars(reader)))` | The adjacent `repr(evidence)` privacy check, disclosed results, requests and every other expectation |
 | [Duration: `CoverageTest.invoke`](https://github.com/PerfectThymeTech/agentic-engineering/blob/b738d2eb37d41f7b148d4422b471f0f94a087eb6/tooling/tests/test_sdlc_duration.py#L1300-L1324) | `local.assert_not_called()` for the `builtins.open` mock | Exit behavior, stdout/stderr privacy, externally visible request arguments, ordering, prohibited requests and every other expectation |
+| [Latency: rate-limited permission](https://github.com/PerfectThymeTech/agentic-engineering/blob/69e3950b965fb67004fe8015a05b722d249bc7d6/tooling/tests/test_actions_latency.py#L1002) | `self.assertIn(("permission", ("unknown",), "rate limited"), reader.gaps)` | Both cached and uncached `_writer` results, emitted permission gaps and actual fixture requests or non-calls |
+| [Latency: rate-limited run](https://github.com/PerfectThymeTech/agentic-engineering/blob/69e3950b965fb67004fe8015a05b722d249bc7d6/tooling/tests/test_actions_latency.py#L1003) | `self.assertIn(("actions", (34,), "rate limited"), reader.gaps)` | The `_run(34)` result, emitted actions gaps and absence of requests to the driver's `_get_page` fixture |
+
+The last two rows apply only in `LiveHandoffTest.test_rate_limit_skips_uncached_run_and_permission_but_reuses_cached_permission`.
+They concern retained state at that instant, not the content of emitted
+evidence. An append event cannot prove retention. Do not add a publication
+call to that case as a substitute. Independently verify all gaps returned
+or emitted by the applicable scenarios, including those with identical text.
 
 Match reviewed assertion identities, not line numbers, text patterns,
 helper names alone or classes of mocks. No entire case or variant is
 exempt. Verify that the original assertions remain present and exercised
-in Harness. Reject a missing or moved obligation, a third exclusion, a
-scope supplied by the candidate or a Project record claiming either
+in Harness. Reject a missing or moved obligation, a fifth exclusion, a
+scope supplied by the candidate or a Project record claiming any
 internal assertion. A missing, skipped or failed Harness cannot pass
 confirmation even if all independent Project verdicts succeed.
 
 Project judges only what it observes at the controlled boundary. Inspect
-returned evidence and output for disclosures and record actual requests
-at the driver-owned fixture, including arguments before responding.
+returned evidence and output for disclosures. Host the fixture outside
+the subject and check the actual operations it receives, including request
+arguments, options, order, multiplicity and prohibited calls. Check each
+request before responding; verify non-calls at the end of the case.
 Absence of a request proves only absence at that boundary. Never infer
 private state or internal mock interactions from output, disk activity,
-broker traffic or self-reports. Do not generalize Q12 to other mock
-expectations; stop on any additional independent observation gap.
+broker traffic or self-reports. Do not generalize the four sites to other
+state or mock expectations; stop on any additional independent observation gap.
 
 ## Independent suite execution (Q10, E4976519737)
 
@@ -164,7 +174,7 @@ expectations; stop on any additional independent observation gap.
    parameterized variant and required assertion in `test_actions_latency`
    and `test_sdlc_duration` to a stable identity, fixture and expectation.
    Check the mapping in both directions against the reviewed suites; catch
-   drift even at equal counts. Bind Q12 scope for every assertion before
+   drift even at equal counts. Bind Q12 and Q14 scope for every assertion before
    deriving the required Project set. Never substitute CLI smoke tests.
 2. **Separate the subject.** Run each driver outside a fresh OS isolation
    boundary for its subject. Inside it expose only the verified candidate
@@ -232,7 +242,8 @@ expectations; stop on any additional independent observation gap.
   suite proof for each selected suite in that very job. Reject a green
   job without these records, duplicate records or a replay from any other
   job, run, attempt, suite, target or inventory. Check same-attempt
-  native routing where applicable, full Harness including Q12 and applicable Dependency work,
+  native routing where applicable, full Harness including all four sites,
+  applicable Dependency work,
   and successful execution. Recompute the target and selection independently;
   reread lifecycle, attempt and live refs before success. Fail on missing,
   duplicate, skipped required, stale or conflicting work. Do not wait for
@@ -255,7 +266,7 @@ event. Cross-check immutable Git objects, workflow source and the attempt's
 actual steps; never trust a title alone. For E4974827019, verify each
 suite's own driver proof and execution step after verified checkout
 and binding, **without** requiring aggregate or sibling success. Never
-infer a suite pass from a green step or job alone. Identify the Q12
+infer a suite pass from a green step or job alone. Identify the Q12 and Q14
 obligations as Harness-only, never as Project work performed, deferred
 or skipped. Preserve the Harness result separately. Distinguish failed,
 cancelled, skipped, missing and deferred work; missing or conflicting

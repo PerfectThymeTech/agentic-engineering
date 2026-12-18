@@ -74,7 +74,7 @@ python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest
     No extra request or replacement of the original receipt is allowed.
 11. Compare the scope-bound inventories with all original cases, variants
     and assertions. Require full Harness and independent Project coverage
-    except at the [two Q12 sites](contracts/validation.md#assertion-ownership-q12). Omit,
+    except at the [four Q12 and Q14 sites](contracts/validation.md#assertion-ownership-q12-and-q14). Omit,
     duplicate or swap one assertion at equal total count. Exercise empty,
     skipped, interrupted and contradictory results, unobservable effects
     and claimed completion with zero exit and no work. None may pass.
@@ -93,6 +93,13 @@ python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest
     each must fail independent Project proof. Reject removing a Harness
     assertion, excluding an adjacent assertion, excluding a whole helper
     or replaying proof under a different scope at the same total count.
+14. For Q14, drop the retained permission and actions entries one at a
+    time after identical append events. Each must fail Harness and block
+    confirmation. In separate fixtures change a returned or emitted gap,
+    a cached or uncached return, a request option, the request order or
+    an expected non-call. Each must fail independent Project proof even
+    with green Harness. Reject a fifth exclusion or swapping an emitted
+    gap for a retained membership. The complete rate-limit case must run.
 
 ## Paired measurements
 
