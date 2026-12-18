@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 5
 accepted_risks: 0
@@ -153,3 +153,4 @@ on the human's behalf.
 - 2026-12-18 — Q14 answered before publication: [@marvinbuss directed a design revision](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7846474555) for the 69e3950 inventory. Add only the two retained reader.gaps memberships to the Q12 Harness-only sites. Reopened clarify through converge; cleared Q13 approval. No implementation or rollout authorized.
 - 2026-12-18 — Clarify passed after 2 published rounds; fresh scan of spec blob ca15cc71a8c254c3fad11a9590372a70b2d0ab9a. Reconciled original choices and the Q14 addition to Q12. No new questions or deferrals; all categories clear and requirements checklist 16/16 unchanged.
 - 2026-12-18 — Plan updated for Q14. Bind the four exact Harness-only sites; preserve independent evidence for emitted gaps, returns and actual driver-owned fixture interactions in the same cases. Constitution rechecked; no exceptions or new permissions.
+- 2026-12-18 — Tasks revised: T021 retains all four sites in Harness and all remaining assertions in independent Project proof; T024 distinguishes those obligations from Project coverage. No change to T001-T020.
