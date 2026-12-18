@@ -2,15 +2,15 @@
 feature: 179-validation-tiers
 issue: 179
 awaiting: agent
-clarify: passed
+clarify: pending
 clarify_rounds: 2
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 5
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
+approval: pending
+approved_by:
 implement: pending
 converge: pending
 converge_passes: 3
@@ -147,3 +147,7 @@ on the human's behalf.
 - 2026-12-18 — Analyze passed after 5 passes; waiting for approval. Scan: {"revision":"ec3a73bfb9896479edb4c889a43778d6229237ca","pass":5,"finding_ids":[]}. Verified the exact Q12 sites at test_actions_latency.py:944 and test_sdlc_duration.py:1307; all variants remain in mandatory Harness and no helper or neighboring assertion is excluded. All 9 FRs and 4 SCs covered, 25 tasks, 0 unmapped, 0 accepted risks. Requirements 16/16; no unresolved design findings.
 - 2026-12-18 — Q13: separate approval required for T021-T025 on the head publishing this prompt. Compare against design ec3a73bfb9896479edb4c889a43778d6229237ca. No implementation, installation, rollout, permission changes or merge in this revision.
 - 2026-12-18 — Approved for local implementation by [@marvinbuss, Q13 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7845884901), T021-T025 at 06181fbe01380d260abf5ed28d6e23ee7f13686d. Design ec3a73bfb9896479edb4c889a43778d6229237ca verified unchanged, checklist 16/16. Only the two Q12 assertions are Harness-only. No installation, activation, permission change or merge.
+- 2026-12-18 — Implement session: T021-T025 (Phase 9: Review revision). T020 guard, parity and DispatchTest recheck: 25 local tests passed.
+- 2026-12-18 — T021 after Q13: temporary count-only worker regression still failed as expected without assertions. Local baseline: 221 original tests passed, 0 errors/skips. AST and line-event inventory reached 448 latency and 414 duration assertion-call start lines (not proof of execution). Q12 sites were reached by 18 and 6 distinct tests respectively. Kept both suites unchanged; no red test pushed.
+- 2026-12-18 — Q14: stopped per contract, no new exception assumed. LiveHandoffTest.test_rate_limit_skips_uncached_run_and_permission_but_reuses_cached_permission checks retained reader.gaps at test_actions_latency.py:1002-1003. Independent append capture recorded both entries; dropping either from the final receiver alone reversed one verdict with unchanged returns, stdout/stderr and requests. No publishing call in the original case. T021-T025 remain unchecked. [T020 resolved after independent verification](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4979651227); six threads remain.
+- 2026-12-18 — Q14 answered before publication: [@marvinbuss directed a design revision](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7846474555) for the 69e3950 inventory. Add only the two retained reader.gaps memberships to the Q12 Harness-only sites. Reopened clarify through converge; cleared Q13 approval. No implementation or rollout authorized.

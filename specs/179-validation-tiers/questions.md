@@ -1,42 +1,42 @@
 ---
 feature: 179-validation-tiers
-gate: analyze
-round: 7
+gate: implement
+round: 8
 status: answered
 revision: ec3a73bfb9896479edb4c889a43778d6229237ca
 ---
 
-## Q13: Implementation approval
+## Q14: Retained rate-limit gaps
 
-**Question:** Do you approve the spec, plan, and tasks for implementation?
+**Question:** How should Project independently verify the two rate-limit
+entries retained by the reader before it publishes any evidence?
 
-Why it matters: Approval starts T021–T025 under the revised proof boundary.
-The previous approval does not apply to this design.
+The [original test](https://github.com/PerfectThymeTech/agentic-engineering/blob/69e3950b965fb67004fe8015a05b722d249bc7d6/tooling/tests/test_actions_latency.py#L995-L1004)
+calls `_writer` and `_run` and then inspects `reader.gaps` directly for
+`("permission", ("unknown",), "rate limited")` and
+`("actions", (34,), "rate limited")`. Neither membership check is the
+private-marker check in `LiveHandoffTest.collect` covered by Q12.
 
-Review the [spec, plan, contract and tasks at `ec3a73b`](https://github.com/PerfectThymeTech/agentic-engineering/tree/ec3a73bfb9896479edb4c889a43778d6229237ca/specs/179-validation-tiers).
-[Q12](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7845429240)
-keeps both suites mandatory in Harness. Only the private reader-state
-and mocked `open` non-call assertions are Harness-only across variants.
-Project independently verifies all other selected assertions, including
-disclosures and external requests. Exact-attempt confirmation and full-only
-installation remain required. No approval here authorizes installation,
-activation, permission changes or merge.
+In local differential replays, removing either entry from the current
+reader after the calls reversed just that assertion while preserving the
+method results, stdout, stderr, requests and even observed append events.
+Observing an append does not prove retention. The test does not call
+`add_to`; calling it later would check a different point in time. A
+checkout-supplied snapshot is not independent inspection.
 
-Analysis pass 5 found no unresolved design findings. All 16 checklist
-items pass. No implementation has been approved for this revision.
+The [approved contract](contracts/validation.md#assertion-ownership-q12)
+requires a stop on another observation gap. Keep both suites and all
+assertions mandatory in Harness. Keep independent Project checks of emitted
+gaps, method returns, disclosures and actual driver-owned fixture requests,
+arguments, ordering and non-calls. Do not infer internal interactions from
+those observations.
 
-| Option | Description |
-| --- | --- |
-| A | Approve: start implementation |
-| B | Request changes (describe them) |
+**Answer:** [@marvinbuss's decision on the T021 inventory](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7846474555)
+adds exactly these two membership assertions to the two Q12 Harness-only
+sites. Keep both full suites mandatory in Harness; independently check
+all other selected assertions in Project, including emitted gaps, method
+results and actual driver-owned fixture interactions. Revise the design
+and request renewed approval before resuming implementation.
 
-On [PR #234](https://github.com/PerfectThymeTech/agentic-engineering/pull/234),
-check that the SDD **Revision** is the head publishing Q13 and only this
-prompt and the ledger differ from `ec3a73b`. Reply separately with
-`Q13: A` for local implementation or `Q13: B` and the requested changes.
-Recheck the head and design before accepting an answer.
-
-**Answer:** [@marvinbuss chose Q13 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7845884901)
-for local implementation of T021–T025 on `06181fbe01380d260abf5ed28d6e23ee7f13686d`,
-design `ec3a73bfb9896479edb4c889a43778d6229237ca`. No activation,
-installation of base controls, permission changes or merge.
+[Q13 approval](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7845884901)
+applies only to the preceding design.
