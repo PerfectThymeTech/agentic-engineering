@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.3.1
+  version: 2.0.0
 ---
 
 # Architecture visualization
@@ -121,7 +121,9 @@ The pipeline of §15.6:
    count). Run `workbench.py diagrams check --root <work>` and `lint`.
    A missing view, unsupported format or missing source is an error, not
    a renderer warning. Use the computed maturity, not the base manifest.
-   A first-call handoff needs a provisional context even at M0. From M2
+   A first-call handoff needs a provisional context even at M0, except
+   when `diagrams check` accepts a `provisionalEvidence` brief with no
+   design. Never invent actors or systems to draw it. From M2
    provide **both** editable draw.io views, context, container and at
    least one key Mermaid sequence. Cover every critical and approval flow
    in the sequences and both draw.io views. Use one numbered sequence per
@@ -171,7 +173,7 @@ choice. No checkpoint.
 ```json
 {
   "skill": "arch-visualize",
-  "version": "1.3.1",
+  "version": "2.0.0",
   "cycle": "C001",
   "status": "ok",
   "summary": "DIA-001 provisional context diagram (4 elements: 1 assumed, 2 unresolved, 1 external); source only, no renderer.",

@@ -5,10 +5,16 @@ the [vision](vision.md) (Explore → **Design** → Prove → Scale) in Microsof
 365 Copilot Cowork. A technical user and the customer work toward a solution
 shape that meets the constraints, and the workbench keeps that work honest:
 it asks instead of assuming, lets people make every decision, reviews its
-own output independently, and leaves a durable record in SharePoint after
-every cycle.
+output independently, and prepares a durable record for the shared library.
+A verified local commit does not establish that cloud sync has completed.
 
-It's a set of twelve Agent Skills and a deterministic helper script in
+To reopen a shared project, [verify your own library mapping](../cowork/architecture-workbench/docs/operating-guide.md#open-a-colleagues-project-in-a-new-session).
+An organizational OneDrive shortcut needs a verified group target, not just
+a matching folder name. If a save is interrupted, the previous cycle remains
+current. Follow [recovery instructions](../cowork/architecture-workbench/docs/operating-guide.md#if-verification-is-pending)
+instead of forcing an unlock. Coordinate one writer across synced devices.
+
+It's a set of thirteen Agent Skills and a deterministic helper script in
 [`cowork/architecture-workbench/`](../cowork/architecture-workbench/README.md),
 built from the
 [implementation design (v3.2)](../cowork/architecture-workbench/docs/implementation-design.md).
@@ -21,13 +27,30 @@ stage earlier.
 - [Test in Cowork](#test-in-cowork)
 - [Troubleshooting](#troubleshooting)
 
-> **Workbench 1.3.1 candidate, design v3.2.** Verify the exact content
+> **Workbench 2.0.0 candidate.** Verify the exact content
 > fingerprint with `workbench.py build-info`; a version label alone
 > doesn't identify the installed bytes. Local checks don't establish
 > Workspace privacy, UI behavior or independent reviewer context. Start with the
 > [tenant checklist](../cowork/architecture-workbench/docs/platform-verification.md#tenant-checklist).
 
 ## The approach
+
+Start by attaching the exact shared **Architecture** folder, including one
+created by a colleague, or by providing its existing link. A new session
+shows the destination and current access, verifies the record identity and
+restores the brief before asking for more context. Only initialize an
+explicitly new empty location. A synced Team library is not a personal
+OneDrive test folder. Do not change sharing to make the workflow work.
+
+**Tested synthetic example:** “We want to shorten the time spent routing
+requests.” The helper recorded a Microsoft Graph batching citation without
+assuming tenant access. After five lead answers the session resumed at
+Stop or Continue. The lead continued, skipped one technical question and
+stopped. A separate customer sheet kept the residency requirement. A
+reviewed provisional brief transferred once and committed locally after
+named confirmation. A second participant opened the same context in C002.
+This tests neither live Cowork search nor remote sync. See the
+[operating guide](../cowork/architecture-workbench/docs/operating-guide.md).
 
 ### One cycle
 
@@ -39,10 +62,10 @@ next meeting, and commits everything back to the record.
 ```mermaid
 flowchart TB
     accTitle: One cycle of the architecture design workbench
-    accDescr: Three stages run top to bottom. Understand - lock and pick the mode, collect context with source approval (CP1), assess depth, and clarify with six-choice questions (CP2). Design and decide - options (CP3), diagrams, ADRs (CP5), and an independent review that decides blocking findings with a person (CP6) and routes findings back to the first stage at most three times per cycle. Close - the meeting pack and the commit (CP8), with the manifest written last.
+    accDescr: Open an exact destination, collect authorized sources, discover gaps, research capabilities and clarify in technical rounds. Design when ready and review independently. Prepare the meeting pack and confirm the local commit with the manifest last.
     subgraph S1["1 · Understand"]
         direction LR
-        START(["Run architecture<br/>design for X"]) --> MODE["Lock and<br/>pick the mode"] --> CTX["Context<br/>CP1 sources"] --> DISC["Discovery<br/>depth L0–L4"] --> CLAR["Clarify<br/>CP2 six choices"]
+        START(["Open exact folder"]) --> MODE["Check access<br/>and mode"] --> CTX["Context<br/>CP1 sources"] --> DISC["Discovery<br/>depth L0–L4"] --> RESEARCH["Research<br/>product fit"] --> CLAR["CP2 lead rounds<br/>Stop or Continue"]
     end
     subgraph S2["2 · Design and decide"]
         direction LR
@@ -50,14 +73,14 @@ flowchart TB
     end
     subgraph S3["3 · Close the cycle"]
         direction LR
-        MTG["Meeting pack"] --> COMMIT(["Commit<br/>CP8, manifest last"])
+        MTG["Meeting pack"] --> COMMIT(["Local commit<br/>CP8, manifest last"])
     end
     S1 --> S2 --> S3
 ```
 
 Not every cycle runs every step. The **mode** decides (design §9.3):
 `discovery` for a first call or sparse context (only L0 and L1 questions, a
-provisional context diagram, no target architecture), `candidate-design`
+provisional context diagram or a design-free early brief, no target architecture), `candidate-design`
 once the core topics are understood, `decision-review` when a decision
 point's questions are answered, `validation` when an approved spike is
 pending, `review` when blocking findings exist, and `follow-up` otherwise.
@@ -71,14 +94,16 @@ The workbench runs the cycle on its own. There's no audit or checklist mode:
 - **It uses what's known before asking:** the record, the included sources,
   the files you attached, and earlier answers and decisions. It never asks you
   to restate them.
-- **It asks only what blocks the next step**, one question at a time: a
-  question a decision point waits for, one a blocking finding needs, or a
-  conflict that design work relies on. Everything else goes to the meeting's
-  question sheet and the verification backlog. With enough context, a cycle
-  asks nothing; a first call usually asks nothing live either, because the
-  customer answers at the meeting.
-- **It doesn't stop between steps** ("continue?", "next batch?"). It stops
-  for a checkpoint, a blocking question, or a failure.
+- **It checks product documentation first.** Use public product terms only.
+  Cite current authoritative pages, applicability and limitations. Separate
+  product support from actual deployment evidence. Propose an approved spike
+  only if a material, testable uncertainty remains.
+- **The technical user is the lead.** Give concrete Microsoft guidance and
+  trade-offs. Ask one card at a time, five per round by default and ten at
+  most. When more useful gaps remain, summarize and wait for explicit Stop
+  or Continue. Don't repeat answered questions or add filler. The customer
+  supplies functional and non-functional needs, technical requirements and
+  limitations, not the product choice.
 - **It keeps the conversation short and visual:** a one-line status, then
   ✅ what we know (facts with sources), ➡️ what it means, ▶️ next, and ❓ your
   decision, with tables for comparisons, numbered steps, and captioned
@@ -93,7 +118,8 @@ The workbench runs the cycle on its own. There's no audit or checklist mode:
 | `arch-onboarding` | The project: owners, the group-owned SharePoint location, readiness checks R1–R12 |
 | `arch-context` | Evidence with source, date, speaker, and confidence; conflicts, never resolved by the agent |
 | `arch-discovery` | Topic depth (L0 relevance → L4 verification), drivers, quality scenarios, the brief |
-| `arch-clarify` | Questions with the six-choice contract, from an eleven-file question bank |
+| `arch-research` | Public documentation, dated citations, scope, limitations and unresolved deployment questions |
+| `arch-clarify` | Repeatable technical rounds, six-choice cards and customer follow-ups |
 | `arch-options` | Criteria first, exactly three options per decision point, a conditional recommendation |
 | `arch-visualize` | C4 context and container views and the Microsoft solution view, with a status legend |
 | `arch-adr` | Decision records, always `proposed` until a named decider accepts |
@@ -120,7 +146,7 @@ exact command, the same way the SDD commands call `gates.py`.
 
 ### The six-choice contract, as native choices
 
-Every question and approval is **one native single-select question** in
+Every registered question and approval is **one native single-select question** in
 Cowork (the dialog you answer with the arrow keys, **Space**, **Submit**, or
 **Skip**), asked alone; the next one comes only after you answered. Its
 choices always follow the same order (design §13):
@@ -141,8 +167,8 @@ dialog isn't available, the skill says so and shows all six choices as a
 short numbered list; it never drops a choice or continues past a checkpoint.
 
 "I don't know yet" never becomes an assumption. It goes to the
-**verification backlog** under the stakeholder who can answer it, and the
-next meeting pack asks them. If someone takes it on, the question can be
+**verification backlog** under the stakeholder who can answer it. Only
+customer gaps go on their meeting sheet. If someone takes it on, the question can be
 **deferred** with an owner and a date (`question defer`): a follow-up to
 choice 1, never a seventh choice. Questions go broad before deep: never
 deeper than the topic's level + 1, an L3 question only when it blocks a
@@ -150,12 +176,16 @@ decision point, and an L4 question only from maturity M3. The same six
 positions hold for the special questions (source inclusion, conflict
 resolution, spike, demo, finding disposition).
 
+The separate Stop or Continue control is not an information card or an
+approval. Silence and Skip do not authorize another round. On restart,
+restore the pending card or decision, not a new question.
+
 ### Checkpoints
 
 | # | A person decides | Skill |
 | --- | --- | --- |
 | CP1 | Which sources to include (not asked again for sources you named or attached in your request, or that an earlier cycle included) | `arch-context` |
-| CP2 | Answers to the questions that block (or "I don't know yet", optionally deferred to an owner) | `arch-clarify` |
+| CP2 | Technical guidance or “I don't know yet”, optionally deferred to an owner | `arch-clarify` |
 | CP3 | Which option, or defer | `arch-options` |
 | CP4 | A spike's plan and timebox | `arch-spike` |
 | CP5 | Accepting an ADR, as a named decider | `arch-adr` |
@@ -204,8 +234,10 @@ The commit (design §21) shows the person a summary (CP8), then writes the
 changed files to the record in a fixed order: artifacts → registers → cycle
 record → START-HERE and status → **manifest last**. The manifest is the
 commit marker: until it's written, the cycle isn't done, and the same write
-releases the lock. A failed write is retried three times; a partial commit
-keeps the lock flagged until a retry succeeds. A new joiner starts at
+releases the lock. The helper checks original and written bytes, verifies
+the inventory again before the marker, and reports local verification
+separately from cloud sync. Never blindly retry an unknown or conflicting
+outcome. A new joiner starts at
 `00-Start-Here/START-HERE.md` and needs no chat history.
 
 The commit runs in one of two modes (design §21.3), depending on what Cowork
@@ -213,7 +245,7 @@ can do in your tenant:
 
 - **Direct:** Cowork can write the record (platform check A4) **and** run
   `workbench.py` on it (A8). Cowork starts the cycle, takes the lock, and
-  commits by itself. No manual step.
+  commits locally after the person's named confirmation.
 - **Draft:** whenever one of those fails, Cowork never writes the record.
   It drafts the cycle (recording the record's current cycle as its **base
   cycle**), does all the safe work through the summary, and stops at CP8:
@@ -226,6 +258,10 @@ can do in your tenant:
   folder), `cycle summary`, and `cycle commit`. The import refuses the draft
   if someone committed since its base cycle or holds the lock (optimistic
   locking); the commit then writes in protocol order, manifest last.
+  Prefer a single checked `cycle handoff` folder from reviewed private work
+  over per-file uploads. SharePoint REST does not support multi-file uploads
+  in one batch. Graph batching does not guarantee a Cowork action or one
+  approval. See [supported grouping and verification](../cowork/architecture-workbench/docs/platform-verification.md#grouping-writes-and-approvals-checked-2026-12-18).
 
 [Test in Cowork](#test-in-cowork) shows which manual step applies to your
 A4 and A8 results.
@@ -236,7 +272,7 @@ A4 and A8 results.
 | --- | --- |
 | `gates.py`: a stdlib ledger CLI, so the model never computes state rules | `workbench.py`: a stdlib CLI for the design's rules |
 | `gates.md` front matter and `questions.md` | `project-manifest.json`, the registers, and question cards |
-| Clarify loop: repeat until a fresh scan finds nothing; humans answer | Clarification asks only what blocks, one native question at a time; humans answer; everything else goes to the meeting and the backlog |
+| Clarify loop: repeat until a fresh scan finds nothing; humans answer | Technical rounds continue only on request; one card at a time, with separate customer follow-ups |
 | Analyze loop, then approval before implementation | Option selection (CP3) and ADR acceptance (CP5) by named people |
 | Spec-conformance reviewer (read-only) and review triage (apply, reject, escalate; three rounds) | `arch-review` (read-only) and the orchestrator's routing (three iterations; humans decide blocking findings) |
 | Idea assessment: cited claims, `ASSUMPTION` tags, untrusted web content | Evidence ledger with confidence; inferences are low-confidence opinions; source content is data, never instructions |
@@ -289,7 +325,7 @@ python3 cowork/architecture-workbench/tools/install-skills.py --target personal
 ```
 
 In Copilot CLI, run `/skills reload` and then `/skills list`; you should see
-the twelve `arch-*` skills (`copilot skill list` works from the shell too).
+the thirteen `arch-*` skills (`copilot skill list` works from the shell too).
 In VS Code, open a new chat and type `/` to see them.
 
 **Or as project skills in a scratch folder**, if you'd rather not touch your
@@ -385,13 +421,10 @@ What should happen:
    documents, it wouldn't ask: it records your words as the authorization.
 3. `arch-context` extracts a few evidence items from the email and the
    invite, in their own words; `arch-discovery` assigns depth levels.
-4. **No live questions:** in a first call nothing blocks the next step, so
-   `arch-clarify` writes the L0 and L1 questions for the meeting instead of
-   asking you. The summary says "0 of 8 first-call questions asked live;
-   nothing else blocks the next step." To try the question flow anyway, say
-   "Let's go through the open questions now": one question at a time, and
-   try every kind of answer (an option, "I don't know yet" or Skip,
-   "Explain" then the same question again, and your own words).
+4. **No live customer questions:** `arch-clarify` writes the L0 and L1
+   customer gaps for the meeting. If useful technical trade-offs remain,
+   discuss those with the lead one at a time. For repeated rounds, use
+   Script C in the execution-first contract test.
 5. A provisional context diagram, with the assistant `assumed` and the
    portal and CRM `unresolved`; if no renderer exists, it's stored source
    only, with a warning rather than an error.
@@ -413,7 +446,7 @@ python3 $WB assess --root $ROOT                         # mode, maturity, allowe
 python3 cowork/architecture-workbench/tests/run-golden.py evaluate sparse-first-call --root $ROOT
 ```
 
-`evaluate` runs the golden project's checks on your run (discovery mode, L0
+`evaluate` runs the legacy golden project's checks on your run (discovery mode, L0
 and L1 only, at most eight questions, no assumption from "I don't know yet",
 the provisional context diagram, the first-call agenda, committed). Then
 score the quality with the
@@ -489,7 +522,7 @@ single-choice question produced a real dialog: five named options in order,
 a separate "Describe another option" free-text field, and **Skip**. Free
 text came back correctly; six and twelve options also rendered (so no
 maximum is established); nothing was preselected; and the full question
-became the dialog's title. The 1.3.1 candidate uses that pattern
+became the dialog's title. The 2.0.0 candidate uses that pattern
 (`interaction-standard.md`); verify the actual runtime separately. The C001
 test run used the 1.1.0 skills in a standalone Cowork task (not a named
 Workspace) and got plain numbered text instead of the dialog.
@@ -517,15 +550,15 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
    as you go; this walkthrough covers its A1, A2, A4, A5, A6, and A8 checks.
 2. **Install or refresh the skills in OneDrive.** Cowork reads hand-written
    skills from `OneDrive\Documents\Cowork\skills\<name>\`. The smallest safe
-   refresh replaces only the twelve `arch-*` folders; other skills there stay
+   refresh replaces only the thirteen `arch-*` folders; other skills there stay
    untouched. Confirm the target account and get a restorable backup of the
    exact existing folders outside skill discovery. Verify the dry-run list
-   contains only the expected twelve names; stop if the single-skill layout
+   contains only the expected thirteen names; stop if the single-skill layout
    is also present. Replacement isn't atomic.
 
    ```powershell
    $SK = "$OD\Documents\Cowork\skills"
-   python cowork\architecture-workbench\tools\install-skills.py --target $SK --force --dry-run   # lists the 12 folders it would replace
+   python cowork\architecture-workbench\tools\install-skills.py --target $SK --force --dry-run   # lists the 13 role folders
    ```
 
    Only after verifying the backup and dry run, refresh and compare the
@@ -534,7 +567,7 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
    ```powershell
    python cowork\architecture-workbench\tools\install-skills.py --target $SK --force
    Get-ChildItem $SK -Directory -Filter "arch-*" | ForEach-Object {
-     "{0}: {1}" -f $_.Name, ((Select-String "$($_.FullName)\SKILL.md" -Pattern '^  version:').Line.Trim()) }   # all 1.3.1
+     "{0}: {1}" -f $_.Name, ((Select-String "$($_.FullName)\SKILL.md" -Pattern '^  version:').Line.Trim()) }   # all 2.0.0
    python "$SK\arch-orchestrator\scripts\workbench.py" build-info
    Test-Path "$SK\arch-orchestrator\interaction-standard.md"                                        # True
    ```
@@ -577,7 +610,7 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
 4. **Give Cowork the folder, from a named Workspace (A6).** To test the
    Workspace path, create a Copilot Workspace, add the
    `contoso-servicing-assistant` folder from step 3 as a reference, and start
-   Cowork from it. For the 1.3.1 evaluation, use only a separately authorized
+   Cowork from it. For the 2.0.0 evaluation, use only a separately authorized
    candidate environment and synthetic sources. Explicitly select **standard
    Claude Opus 5.5** for every task. Check and record the visible model before
    submitting and on every resume. Stop on Auto, Fast, missing or reverted
@@ -596,12 +629,13 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
    (`install-skills.py --target $SK --uninstall`, then
    `--layout single`).
 6. **Check, in this order:**
-   - **Native questions (A5):** every question and approval is one dialog,
+   - **Native questions (A5):** every registered question and approval is one dialog,
      asked alone; five options in the contract order plus the free-text
      field; never a numbered list in the message unless the skill says the
      dialog isn't available. **Skip** is no answer: choice 1 for a question,
      "still pending" for a checkpoint;
-   - **Execution first:** no "continue?" or batch prompts, no request to
+   - **Execution first:** no batch prompts or continuation prompts outside
+     explicit technical round boundaries, no request to
      paste the sources, and in this first call no live customer questions.
      The summary has a one-line status, ✅ facts with sources, ➡️ what it
      means, ▶️ next, and ❓ the decision, with the question count from
@@ -651,7 +685,8 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
    it took and what it skipped (the manifest, START-HERE, current-status, the
    cycle log, anything outside the numbered folders). The draft must copy
    `projectId`, `recordId`, `baseCycle` from the manifest, retain the
-   creating helper's `buildId`, `skillVersions` and `baseDigest`, and record the
+   creating helper's `buildId`, `skillVersions`, `baseDigest` and
+   `baseFilesDigest`, and record the
    effective `mode` and Boolean `sparse` after discovery. Invalid imports
    fail without replacing work. Correct the draft first. Review EV-06
    warnings against the actual text: lexical checks can't prove meaning or
@@ -691,18 +726,18 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
    ```
 
    `cowork/architecture-workbench/dist/` (ignored by Git) then holds one zip
-   per skill (`multi/arch-*.zip`, each with `interaction-standard.md`), all twelve in
-   `arch-workbench-skills-1.3.1.zip` (**transport only**, not a Cowork
+   per skill (`multi/arch-*.zip`, each with `interaction-standard.md`), all thirteen in
+   `arch-workbench-skills-2.0.0.zip` (**transport only**, not a Cowork
    upload: no root `SKILL.md`), and the single-skill fallback
-   `arch-workbench-single-1.3.1.zip`.
+   `arch-workbench-single-2.0.0.zip`.
 3. **Upload** in Cowork: **Plugins > Add > Upload**, one zip per skill (each
    has `SKILL.md` at its root, as Cowork requires). Or copy the folders as in
    the OneDrive walkthrough above. Skills load at the start of a session:
    open a **new** conversation.
 4. **Check composition (A2).** Say "Run architecture design for
    contoso-servicing-assistant" and watch the skill chips. If only
-   `arch-orchestrator` appears and the sub-skills never do, remove the twelve
-   skills and upload `arch-workbench-single-1.3.1.zip`: one skill whose
+   `arch-orchestrator` appears and the sub-skills never do, remove the thirteen
+   test skills and upload `arch-workbench-single-2.0.0.zip`: one skill whose
    orchestrator reads the sub-skills as reference files.
 5. **Give Cowork a record.** Put the golden project folder in a test
    SharePoint library (or use your synced test library from step 4 of the
@@ -735,7 +770,7 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
 | Lint says a text claims "the question limit was reached" | Fewer live questions were asked than the limit. Replace the sentence with the `statement` from `workbench.py question budget`, and record the real reason with `question stop` |
 | Lint or the review flags EV-06 ("says X, which SRC-### doesn't say") | The statement adds a name or term its source never used (C001: "what you need from us" became "what Microsoft needs"). Keep the source's words in the statement and `quote`; record an interpretation as a separate inferred item at low confidence |
 | An envelope "lists errors with status ok" | Non-fatal conditions belong in `warnings`; `errors` are failures. A missing diagram renderer is the `renderer-unavailable` warning |
-| Questions show as a numbered list in Cowork, not a dialog | The skill should say the dialog isn't available. Check `build-info` against the reviewed 1.3.1 build and record the result as A5 |
+| Questions show as a numbered list in Cowork, not a dialog | The skill should say the dialog isn't available. Check `build-info` against the reviewed 2.0.0 build and record the result as A5 |
 | A finding was resolved without you | A re-review no longer detected it and it isn't blocking: the orchestrator settled it as "resolved by re-review" (listed at CP8). If it comes back, it's reopened automatically |
 | A demo or spike is refused | Enable it in the manifest's `capabilities` and answer the demo or spike question yourself; the gates explain what's missing |
 | `render-diagrams.sh` exits 3 | No Mermaid or draw.io renderer was found: a warning, not an error. Run `workbench.py diagrams sync --root <root> --cycle <cycle>`; the diagrams are recorded as source only |

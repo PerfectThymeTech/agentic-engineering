@@ -12,6 +12,18 @@
     "answerQuestion": { "$ref": "common.schema.json#/$defs/questionId" },
     "answerEvent": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
     "sourceType": { "$ref": "#/$defs/sourceType" },
+    "research": {
+      "description": "Scope of a cited public product claim, not proof of customer configuration.",
+      "type": "object",
+      "required": ["publisher", "consulted", "scope", "conclusion", "limitations"],
+      "properties": {
+        "publisher": { "type": "string", "pattern": "\\S" },
+        "consulted": { "type": "string", "format": "date" },
+        "scope": { "type": "string", "pattern": "\\S" },
+        "conclusion": { "enum": ["supported", "contradicted", "unresolved"] },
+        "limitations": { "type": "string", "pattern": "\\S" }
+      }
+    },
     "sourceTitle": { "type": "string" },
     "sourceDate": { "type": "string", "format": "date" },
     "speakerOrAuthor": { "type": ["string", "null"] },

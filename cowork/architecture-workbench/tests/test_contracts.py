@@ -531,7 +531,7 @@ class ReviewerAndRouting(ProjectCase):
             "INSUFFICIENT_DEPTH": "arch-discovery", "WEAK_OPTIONS": "arch-options",
             "UNSUPPORTED_RECOMMENDATION": "arch-options", "DIAGRAM_NARRATIVE_MISMATCH": "arch-visualize",
             "DIAGRAM_ADR_MISMATCH": "arch-visualize", "STALE_DECISION": "arch-adr",
-            "UNVERIFIED_FEASIBILITY": "spike-gate", "COVERAGE_GAP": "arch-options",
+            "UNVERIFIED_FEASIBILITY": "arch-research", "COVERAGE_GAP": "arch-options",
             "UNNECESSARY_COMPONENT": "arch-visualize", "MEETING_PACK_GAP": "arch-meeting",
             "RECORD_INCOMPLETE": "orchestrator-commit"}
         for ftype, skill in design.items():
@@ -723,6 +723,8 @@ class CommitGate(ProjectCase):
         result = wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss", writer)
         self.assertEqual(result["status"], "committed")
         self.assertEqual(order[-1], wb.MANIFEST)
+        self.assertEqual(result["order"], order)
+        self.assertFalse(result["cloudVerified"])
         groups = [wb.commit_groups([p], "C001") for p in order]
         ranks = [next(i for i, g in enumerate(("artifacts", "registers", "cycle", "status", "manifest")) if grp[g])
                  for grp in groups]
@@ -746,9 +748,10 @@ class CommitGate(ProjectCase):
         self.assertEqual(record["state"]["currentCycle"], "C000", "the manifest marks the commit; it wasn't written")
         self.assertEqual(record["state"]["lock"]["flag"], "partial-commit")
         self.assertEqual(wb.Project(work.root).cycle_record("C001")["commit"]["status"], "partial")
-        retry = wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
-        self.assertEqual(retry["status"], "committed")
-        self.assertIsNone(self.reload().require_manifest()["state"]["lock"]["heldBy"])
+        self.assertIsNotNone(record["state"]["lock"]["progress"]["inFlight"])
+        with self.assertRaisesRegex(wb.WorkbenchError, "reconcile"):
+            wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
+        self.assertEqual(self.reload().require_manifest()["state"]["currentCycle"], "C000")
 
     def test_ct12_invalid_state_is_never_written(self):
         work = self.start_cycle()
@@ -781,6 +784,7 @@ class CommitGate(ProjectCase):
         shutil.copytree(self.root, draft)
         entry = {**wb._identity(self.project.require_manifest()), "sparse": True,
                  **wb.build_info(), "baseDigest": wb._base_digest(self.project),
+                 "baseFilesDigest": wb._fingerprint(wb._local_files(self.project)),
                  "id": cycle, "baseCycle": base, "startedAt": wb.iso(wb.now_utc()), "startedBy": "Marvin Buss",
                  "mode": "discovery", "skillsRun": [], "approvals": [], "reviewIterations": 0,
                  "commit": {"status": "pending", "writtenFiles": 0, "errors": []}, **cycle_fields}

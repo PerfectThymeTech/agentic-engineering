@@ -5,11 +5,36 @@ installed. It says how you ask and how you present. The skill's own rules
 say *what* to ask; this file says *how*.
 
 Run the work, not an audit. Use the record, current sources and prior
-answers first. Lead with what changed and its consequence, cite the source
+answers first. Open with the selected destination and current access, then
+what changed and its consequence. Cite the source
 in plain words, and state the next action. Show only the evidence needed
 for this decision, not a ledger or a repeat of the last summary. Omit the
 decision section and the question entirely unless a material fact is missing
-or a human gate is due. Never ask permission for routine work.
+or a human gate or round decision is due. Never ask permission for routine work.
+
+## Technical rounds
+
+The person in Cowork **is the technical lead**. Address them directly.
+Don't ask them to find another lead or relay a product choice to a
+customer. Customers own functional outcomes, quality targets, constraints,
+technical requirements and limitations. The lead provides prescriptive
+Microsoft guidance: name the product, why it fits, the trade-off, an
+alternative and what could change the recommendation. Check documentation
+before claiming support; distinguish guidance from approved decisions.
+
+At a round boundary, use `question summary --root <work> --access <access>`
+with the session's `destination` result, or omit access if unverified.
+Present **Destination and access · cycle and round** first. Summarize
+findings with sources, open lead gaps and customer follow-ups separately.
+State the pending save status separately from the round decision.
+
+Only if `decision` is present, use one native process control with
+**Stop** and **Continue**, no default. This navigation control is not a
+registered information or approval card. Do not pad it with six choices.
+If unavailable, ask for the word Stop or Continue. Skip, cancellation,
+silence or an unclear answer leaves the decision pending. Only an explicit
+Continue starts another round. An explicit Stop keeps outstanding questions,
+not permission to save. Never interrupt a pending information card.
 
 ## Ask with a native single-select question, one at a time
 
@@ -47,7 +72,7 @@ Cowork skills request it with the `ask_user` tool.
   positions and Skip handling local. Never pass the register's six rows,
   the Markdown template, or text fallback as the native options. Without
   Python, use this same field mapping and save the pending card first.
-- **The six choices, in order.** Options 1–5 are: (1) "I don't know yet –
+- **The six choices for registered cards, in order.** Options 1–5 are: (1) "I don't know yet –
   mark for verification (default)"; (2–4) the three options; (5) "Explain
   this question in more detail before I answer". The free-text field (shown
   as "Describe another option" in the tenant check) is choice 6, "Other".
@@ -103,7 +128,7 @@ Cowork skills request it with the `ask_user` tool.
   aren't.
 - **No assumed limit.** Cowork's documentation doesn't state a maximum number
   of choices; in one tenant check, 5, 6, and 12 named options all rendered,
-  which shows no maximum. The workbench always offers five options plus free
+  which shows no maximum. Registered cards always offer five options plus free
   text (or six numbered choices in the fallback); don't apply limits from
   other products.
 

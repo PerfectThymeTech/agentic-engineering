@@ -10,6 +10,8 @@
     "id": { "$ref": "common.schema.json#/$defs/questionId" },
     "topic": { "$ref": "common.schema.json#/$defs/topicId" },
     "purpose": { "type": "string", "enum": ["information", "CP3"] },
+    "audience": { "type": "string", "enum": ["technical-lead", "customer"] },
+    "technicalRound": { "type": "integer", "minimum": 1 },
     "decisionDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "presentationDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "reviewIteration": { "type": "integer", "minimum": 1, "maximum": 3 },

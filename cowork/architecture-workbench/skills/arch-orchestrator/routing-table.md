@@ -18,7 +18,7 @@ and `workbench.py route --root <work>` returns the plan for all open findings
 | `DIAGRAM_NARRATIVE_MISMATCH` | Brief ≠ diagram | `arch-visualize` | Regenerate |
 | `DIAGRAM_ADR_MISMATCH` | ADR not reflected | `arch-visualize` | Update the diagram |
 | `STALE_DECISION` | New evidence invalidates an ADR | `arch-adr` | Supersede |
-| `UNVERIFIED_FEASIBILITY` | Undocumented API behavior | spike gate | Spike question |
+| `UNVERIFIED_FEASIBILITY` | Uncertain product behavior | `arch-research` | Check scoped public documentation before considering a spike |
 | `COVERAGE_GAP` | Must-driver without a response | `arch-options` or `arch-visualize` | Add a component or a decision point |
 | `UNNECESSARY_COMPONENT` | Component without rationale | `arch-visualize` or `arch-adr` | Remove or justify |
 | `MEETING_PACK_GAP` | Blocking question not on the agenda | `arch-meeting` | Regenerate the pack |
@@ -63,7 +63,7 @@ one (gap 15).
 3. Send each routed finding to its stage. When several findings route to
    different stages, start with the **earliest** stage in this order (later
    stages run again anyway): `arch-context` → `arch-discovery` →
-   `arch-clarify` → `arch-options` → spike gate → `arch-visualize` →
+   `arch-research` → `arch-clarify` → `arch-options` → spike gate → `arch-visualize` →
    `arch-adr` → `arch-meeting` → commit. `route --root` returns that stage as
    `nextStage`. The stage fixes the finding from the evidence it has, without
    asking the person unless the fix needs a gate or a blocking answer:
@@ -73,8 +73,10 @@ one (gap 15).
    statement against its source, `arch-meeting` puts the item on the agenda.
 4. Variants: route `CONFLICT` with the conflict variant question
    (positions 2–4: source A, source B, both partially) and
-   `UNVERIFIED_FEASIBILITY` with the spike question. Never resolve a
-   conflict yourself.
+   `UNVERIFIED_FEASIBILITY` to research, even for old `spike-gate` hints.
+   Have `arch-context` handle CP1 and conflicting sources. Return cited
+   findings to options and re-review. Only offer the spike question for a
+   remaining material testable gap; preserve CP4. Never resolve a conflict yourself.
 5. After the routed stages ran, review again (delta review: changed artifacts
    and unresolved findings only). The reviewer names each judgement finding
    it no longer detects together with what resolved it

@@ -1,19 +1,34 @@
 # Cowork Architecture Design Workbench
 
-**1.3.1 candidate.** Workbench versioning is independent of the surrounding
+**2.0.0 candidate.** Workbench versioning is independent of the surrounding
 framework. `python tools/workbench.py build-info` from this directory, or
 `python scripts/workbench.py build-info` inside a package, reports the
-content ID and twelve role versions. Verify these against the reviewed
+content ID and thirteen role versions. Verify these against the reviewed
 build, not against directory names. See the [operating guide](docs/operating-guide.md)
 before resuming legacy work. Never install over an active cycle.
 
-A set of twelve Agent Skills that run a human-gated architecture design
+A set of thirteen Agent Skills that run a human-gated architecture design
 process in Microsoft 365 Copilot Cowork: discovery, clarification with a
 fixed six-choice contract, options, diagrams, decision records, optional
 spikes and demos, an independent reviewer, and a ready-to-use pack for the
 next customer meeting. SharePoint is the system of record. A commit requires
 a separate named confirmation, manifest last. Explicit output-only work
 never modifies the record or requests that confirmation.
+
+**Try the full workflow.** Attach a colleague's existing Architecture
+folder or select an empty group-owned destination. Start with “We want to
+shorten the time spent routing requests.” Check cited product limits,
+answer one card at a time as technical lead, and stop or continue after
+five questions. Unknown customer requirements stay on the meeting sheet.
+An independently reviewed provisional brief needs no invented design.
+Transfer one reviewed folder if necessary, then confirm the exact summary.
+Local verification is not proof of cloud sync. See the [operating guide](docs/operating-guide.md#start-here).
+
+**Reopen safely.** Use the current operator's [mapping evidence](docs/operating-guide.md#open-a-colleagues-project-in-a-new-session)
+for a synced library or verified organizational shortcut. An interrupted
+save keeps the shared record locked, even if all its files appear present.
+Resume the original confirmed work or follow [owner recovery](docs/operating-guide.md#if-verification-is-pending).
+Never force-release a pending publication or assume offline replicas agree.
 
 **Agent-mediated saves are opt-in and not enabled for publication.**
 `python tools/workbench.py mediated check` reports missing guarantees without
@@ -40,7 +55,8 @@ limit) one stage earlier. The approach and the local setup are in
 | `arch-onboarding` | Project identity, owners, SharePoint tree, readiness R1–R12 | — |
 | `arch-context` | Evidence with source, date, speaker; conflicts never auto-resolved | CP1 |
 | `arch-discovery` | Topic depth L0–L4, drivers, quality scenarios, brief | — |
-| `arch-clarify` | Six-choice questions, only what blocks the next step, one at a time; the question bank | CP2 |
+| `arch-research` | Check public product documentation before experiments; cite scope, limitations and deployment unknowns | CP1 via context |
+| `arch-clarify` | One six-choice card at a time, repeatable technical rounds and separate customer follow-ups | CP2 |
 | `arch-options` | Criteria first, exactly three options, conditional recommendation | CP3 |
 | `arch-visualize` | C4 and Microsoft solution diagrams with a status legend | — |
 | `arch-adr` | ADRs, always proposed until a named decider accepts | CP5 |
@@ -56,7 +72,7 @@ cowork/architecture-workbench/
 ├── README.md, CHANGELOG.md
 ├── docs/            implementation-design.md (v3.2), implementation-design-v2.md, platform-verification.md,
 │                    operating-guide.md, vision.md, design-gaps.md
-├── skills/          the 12 arch-* skills (SKILL.md, supporting files, templates/, question-bank/)
+├── skills/          the 13 arch-* skills (SKILL.md, supporting files, templates/, question-bank/)
 │                    and _shared/interaction-standard.md (copied into every skill when packaged)
 ├── schemas/         14 entity schemas + common.schema.json
 ├── assets/icons/    VERSION.txt only: no icon files are committed (A10)
@@ -76,12 +92,23 @@ root with `python3` (or `python`).
 
 | Tool | Use |
 | --- | --- |
-| `tools/workbench.py` | The deterministic rules: `init`, `readiness`, `validate`, `lint`, `next-id`, `add`, `assess`, `depth`, `question` (`add`, `next`, `budget`, `stop`, `card` with `--format native`, `answer`, `defer`), `option`, `adr`, `route`, `review`, `finding` (`dispose`, `settle`), `envelope`, `gate`, `approve`, `lock`, `cycle` (`start`, `status`, `summary`, `delta`, `commit`, `discard`, `import`), `diagrams sync`, `render`. Run `--help` on any command |
+| `tools/workbench.py` | The deterministic rules: `destination`, `init`, `readiness`, `validate`, `lint`, `next-id`, `add`, `assess`, `research`, `depth`, `question` (`add`, `start`, `next`, `budget`, `summary`, `continue`, `stop`, `card` with `--format native`, `answer`, `defer`), `option`, `adr`, `route`, `review`, `finding` (`dispose`, `settle`), `envelope`, `gate`, `approve`, `lock`, `cycle` (`start`, `status`, `provisional`, `handoff`, `preflight`, `stage`, `import`, `summary`, `delta`, `commit`, `discard`), `diagrams sync`, `render`. Run `--help` on any command |
 | `tools/validate-schemas.py` | `--root <Architecture>` validates a project; `--self-check` checks the schemas |
 | `tools/lint-artifacts.py` | `--root <Architecture>` lints a project; `--skills` checks the skills against the Agent Skills format and Cowork limits |
 | `tools/render-diagrams.sh` | Renders Mermaid and draw.io sources to SVG and PNG (`MMDC`, `DRAWIO` override the renderers) |
 | `tools/install-skills.py` | `--target personal` (Copilot CLI and VS Code), `--target project --dest <dir>`, or any folder; `--layout single` for the one-skill fallback |
-| `tools/package-skills.py` | Use an empty `--out` folder. Upload the twelve individual zips or the single-skill fallback. The combined archive is for transport only |
+| `tools/package-skills.py` | Use an empty `--out` folder. Choose the thirteen individual zips or the single-skill fallback. The combined archive is for transport only |
+
+## Research a capability
+
+Ask "Check Microsoft Graph batching limits against current documentation
+before proposing a spike." The [research role](skills/arch-research/SKILL.md)
+uses approved public web search, not a tenant connection. It cites each
+claim in the brief, explains scope and trade-offs, and keeps deployment
+questions open. `research --root WORK --product "Microsoft Graph" --capability
+"JSON batching limits"` checks already-public terms locally. It does not
+search, authorize sources, or guarantee that free text is safe to disclose.
+When browsing is unavailable, use approved references or report the gap.
 
 ## Tests
 

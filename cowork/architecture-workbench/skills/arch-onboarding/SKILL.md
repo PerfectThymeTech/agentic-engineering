@@ -1,11 +1,11 @@
 ---
 name: arch-onboarding
-description: Onboards a new architecture project in Cowork. Invoked by arch-orchestrator when no valid project manifest exists. Asks for identity, classification, owners, the group-owned SharePoint location, the Workspace, initial sources, governance rules, and optional capabilities (all off by default), creates the project's folder tree and empty registers, runs the readiness checklist R1–R12, and writes the manifest and cycle C000.
+description: Onboards an explicitly new architecture project in an empty, selected shared folder. Returns existing locations to arch-orchestrator for resumption. Collects identity, classification, owners, Workspace, sources, governance rules and optional capabilities, creates the folder tree and registers, checks readiness R1–R12 and writes the manifest and cycle C000.
 compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3 where the environment allows it.
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.3.1
+  version: 2.0.0
 ---
 
 # Project onboarding
@@ -63,7 +63,13 @@ every folder, the topic depth map with all 14 topics, and
 
 ## Procedure
 
-Follow the onboarding sequence of design §10.1.
+**Destination first.** Reuse the exact supplied location or ask for the
+folder attachment, existing link or mapped library, not a storage brand.
+In a new session a colleague's folder is an existing project: return it to
+the orchestrator for read-only `destination` and context recovery. Do not
+recreate it or ask for identity again. Resolve links in the host. Never
+persist a signed link or change sharing. Show location and actual access.
+Only proceed below for a verified empty, writable new destination.
 
 1. **Identity (R1, R2).** Only for an explicitly new, empty destination.
    Missing, broken or inaccessible manifest on an expected record: stop.
@@ -74,17 +80,23 @@ Follow the onboarding sequence of design §10.1.
    example `contoso-servicing-agent`) and let the person confirm it.
 2. **Owners (R3, R4).** Primary owner, secondary owner, deciders, reviewers.
    A missing secondary owner is an exception, recorded as a risk.
-3. **Location (R5, R6).** Ask where the record lives: an existing Team site
-   library, a new folder in it, or (for tests only) a test folder: local, or
-   in personal OneDrive. Check that
+3. **Location (R5, R6).** Use the selected folder. For a shared library,
+   pass its canonical HTTPS folder URL without query or fragment, including
+   when using `--backend onedrive-sync`. Check that
    the site is group-owned and that the person can write to it, through
    SharePoint (natively or the SharePoint MCP server). If you can't check it,
    ask the person to confirm and record the attestation. For a test folder,
    add `--test-record` in step 4; never for a customer project.
+   Initialize through the original Team library, not a shortcut. For an
+   existing `OneDrive - <organization>` shortcut, use the independent
+   mapping and access checks in `readiness-checklist.md` before reopening.
 4. **Create the tree.**
    `workbench.py init --root "<...>/{project}/Architecture" --name "<name>" --customer "<customer>" --initiative "<initiative>" --classification "<label>" --primary-owner "<name>" [--secondary-owner ...] [--decider ...] [--sharepoint-url <url>] [--backend sharepoint|onedrive-sync|local] [--test-record] [--workspace "<name>"] [--next-meeting-date YYYY-MM-DD --next-meeting-title "<title>"]`.
    It refuses to overwrite an existing manifest. The `templates/` files show
    what it writes. A `local` backend is always a test record.
+   For a shared record, verify C000 online after sync. Include
+   `--mapping-evidence <private-file>` on every subsequent helper command
+   against this record. Bind R5 and R6 with a named verifier before reuse.
 5. **Workspace (R8).** A name is intended only. After actual verification
    record `readiness --attest "R8=pass:<evidence>" --by "<verifier>" --write`
    against the matching record. Never infer linkage from an example name.
@@ -149,7 +161,7 @@ Free-text identity answers (name, customer) are recorded verbatim.
 ```json
 {
   "skill": "arch-onboarding",
-  "version": "1.3.1",
+  "version": "2.0.0",
   "cycle": "C000",
   "status": "ok",
   "summary": "Onboarded contoso-servicing-agent: ready-with-exceptions (R4 single owner, R8 no Workspace).",

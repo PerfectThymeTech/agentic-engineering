@@ -306,9 +306,9 @@ class RecordBoundary(ProjectCase):
         review_and_pack(work)
 
         def fail(target, data):
-            if target.name == "START-HERE.md":
-                raise OSError("write failed")
             wb._write_bytes(target, data)
+            if target.name == "START-HERE.md":
+                raise wb.WorkbenchError("interrupted after dispatch, before read-back")
 
         with self.assertRaises(wb.WorkbenchError) as exc:
             wb.commit_cycle(self.project, work, PERSON, fail)

@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.3.1
+  version: 2.0.0
 ---
 
 # Context collection
@@ -86,6 +86,12 @@ New and updated items in `sources.json`, `evidence.json`, and
 ## Procedure
 
 Follow the collection flow of design §11.3.
+
+Register candidate product pages from `arch-research` as `web-public`.
+Apply the same governance and CP1 checks before inclusion. Return approved
+IDs to the orchestrator for `arch-research` to record scoped claims; do not
+duplicate them as customer evidence. Retain disagreements and unresolved
+deployment conditions in the context summary.
 
 1. **Propose sources.** List the registered sources with `status: proposed`,
    anything new since the last cycle (new transcripts in the meeting series,
@@ -179,7 +185,7 @@ confirm.
 ```json
 {
   "skill": "arch-context",
-  "version": "1.3.1",
+  "version": "2.0.0",
   "cycle": "C002",
   "status": "ok",
   "summary": "3 sources processed, 14 evidence items, 1 conflict (CFL-001, data residency), 1 source unreachable.",

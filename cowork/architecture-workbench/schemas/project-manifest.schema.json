@@ -126,9 +126,35 @@
             "heldBy": { "type": ["string", "null"] },
             "workId": { "type": ["string", "null"] },
             "snapshot": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "inventoryDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "baseDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "baseFilesDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "publicationDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "publication": { "type": "string", "pattern": "^wb-publish-[0-9a-f]{32}$" },
+            "progress": {
+              "type": "object", "additionalProperties": false,
+              "required": ["version", "verified", "inFlight", "seal"],
+              "properties": {
+                "version": { "const": 1 },
+                "verified": { "type": "integer", "minimum": 0 },
+                "inFlight": { "type": ["integer", "null"], "minimum": 0 },
+                "seal": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+              }
+            },
             "since": { "$ref": "common.schema.json#/$defs/dateTime" },
             "cycle": { "anyOf": [{ "$ref": "common.schema.json#/$defs/cycleId" }, { "type": "null" }] },
-            "flag": { "type": ["string", "null"], "enum": ["partial-commit", null] }
+            "flag": { "type": ["string", "null"], "enum": ["partial-commit", "verification-pending", null] }
+          }
+        },
+        "lastRecovery": {
+          "type": "object",
+          "required": ["by", "at", "action", "cycle", "workId"],
+          "properties": {
+            "by": { "type": "string", "minLength": 1 },
+            "at": { "type": "string", "format": "date-time" },
+            "action": { "const": "base-restored" },
+            "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
+            "workId": { "type": "string", "pattern": "^[0-9a-f]{32}$" }
           }
         },
         "openBlockingFindings": { "type": "integer", "minimum": 0 },
@@ -159,6 +185,8 @@
               "result": { "type": "string", "enum": ["pass", "fail", "exception"] },
               "by": { "type": "string" },
               "at": { "$ref": "common.schema.json#/$defs/dateTime" },
+              "recordId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+              "sharepointRoot": { "type": "string", "description": "Canonical group folder verified for R5 or R6." },
               "note": { "type": "string" }
             }
           }

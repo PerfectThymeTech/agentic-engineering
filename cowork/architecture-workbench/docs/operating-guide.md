@@ -1,8 +1,49 @@
-# Operating guide
+# Cowork Architecture Design Workbench 2.0.0: operating guide
 
-How a person runs the Architecture Design Workbench on a real project. For
-the approach and local setup, see the repository guide
-[`docs/architecture-workbench.md`](../../../docs/architecture-workbench.md).
+## Start here
+
+**Choose one layout for an authorized evaluation.** The easiest option is
+`arch-workbench-single-2.0.0.zip`. It has one `SKILL.md` at the root and
+all 13 roles inside. Where Cowork supports separate skills, extract the
+**role packages** collection once and use the 13 individual `arch-*.zip`
+files instead. The outer collection is not a skill. Do not load both layouts
+or replace an active cycle's build. Package selection does not grant file
+access, enable web search or connect an account.
+
+For a separately authorized installation, use Cowork's **Plugins > Add >
+Upload** if available in your environment. Select the single ZIP or the
+individual role ZIPs, not a transport archive. Start a new conversation.
+This guide uses `tools/workbench.py` for the repository helper. For PC
+commands from an extracted skill, use `python scripts/workbench.py` instead.
+Keep its schema bundle and companion files together. Run `build-info` to
+check the candidate version, 13 roles and content ID against the reviewed
+export. Never run an unknown helper from a project folder.
+
+**Example prompt for an existing project** (attach its exact folder first):
+
+> Continue architecture discovery from this shared Architecture folder.
+> Use the existing answers. I'm the technical lead. Check published product
+> limits before recommending a spike. Ask me up to five technical questions
+> at a time, one card at a time, and wait for Stop or Continue. Keep customer
+> requirements on the meeting sheet. Prepare the reviewed brief for my
+> separate save confirmation.
+
+**Example for a first meeting:** “We want to shorten the time spent routing
+requests.” Start with a new empty shared folder, provide the necessary
+ownership and sensitivity details, and save a provisional brief. In the
+synthetic walkthrough, the lead checked the [Microsoft Graph batch
+limit](https://learn.microsoft.com/en-us/graph/json-batching). The published
+20-request limit did **not** establish tenant access. After five answers the
+lead resumed at the round decision, chose Continue, skipped one technical
+question and stopped. The lead kept the unresolved integration pattern;
+the customer received the data-residency question. One reviewed folder
+went through preflight and import, followed by a separate named local
+commit. A second operator reopened the same record and continued at C002
+without a transcript, target design or dummy diagram.
+
+That walkthrough used local test folders, simulated human responses and
+review receipts. It did not exercise live search, UI controls, remote
+reviewer independence, permissions, installation or sync.
 
 ## Roles
 
@@ -12,10 +53,73 @@ the approach and local setup, see the repository guide
 | Secondary owner | Takes over the lock when the primary owner is away |
 | Deciders | Select options (CP3), accept ADRs (CP5), decide blocking findings (CP6) |
 | Reviewers | Read the review reports; never edit artifacts |
-| Customer stakeholders | Answer the question sheet in meetings |
+| Technical user (technical lead) | Guides Microsoft product fit, trade-offs and alternatives directly |
+| Customer stakeholders | Supply functional and non-functional requirements, technical requirements, limitations and constraints |
 | New joiners | Read `00-Start-Here/START-HERE.md`; no chat history needed |
 
+## Open a colleague's project in a new session
+
+Use **Attach cloud files and folders** to select the existing Architecture
+folder, or provide its link: "Continue from this shared Architecture folder.
+Read the latest brief and open items first." No previous chat is required.
+The first line should identify the exact destination, access and current
+cycle. Never create a new project to replace an unreadable one.
+
+With a synced Team library, use the sync client's **View online** or an
+authorized host resolution. Compare the actual site, library, folder,
+record ID and committed cycle online. Confirm current sync and your own
+access. Do not copy these facts from the local record alone. An existing
+shortcut under `OneDrive - <organization>` is eligible only with the
+same independent checks and named R5/R6 passes bound to that group folder
+and record. Never use a personal site, a filesystem link or a copied tree.
+
+Keep the following verification JSON privately outside sync, the record,
+work and transfer folders. Replace **all** example values with verified
+facts; times are UTC and the window is at most one hour. Use `read` or
+`write`, and `open-online` or `host-resolution`. Never put a token or
+sharing link here. This is an operator attestation, not a permission grant.
+
+```json
+{
+  "operator": "Example Operator", "method": "open-online", "access": "read",
+  "observedAt": "2026-01-01T09:00:00Z", "validUntil": "2026-01-01T09:30:00Z",
+  "localRoot": "C:\\Example\\Team library\\Architecture", "syncCurrent": true,
+  "sharepointRoot": "https://example.sharepoint.com/sites/design/Documents/Example/Architecture",
+  "recordId": "0123456789abcdef0123456789abcdef", "currentCycle": "C000"
+}
+```
+
+Append `--mapping-evidence "<private-file>"` to the shared-record examples
+in this guide, including readiness, lock, cycle, import and recovery commands.
+Recheck the mapping on every resume, change of participant or cycle, and
+after any change to access or sync. Discard stale evidence immediately.
+Run this read-only check first:
+
+```text
+python tools/workbench.py destination --root "<local Architecture>" --sharepoint-url "https://example.sharepoint.com/sites/design/Documents/Example/Architecture" --record-id "<known record ID>" --mapping-evidence "<private-file>"
+```
+
+If you cannot independently verify the ID, stop and contact the owner.
+Resolve picker links in the host first;
+don't store sharing tokens. The result lists the pages to read. Open the
+brief and backlog before asking for missing information. A personal or
+local test record is not a shared project. If the helper cannot see the
+folder, use the host to read the manifest and work privately instead.
+
+Only add `--access write` after checking your own write rights, group
+ownership and the current mapping. The helper reports a local candidate,
+not remote permission or sync success. Check sync and coordinate a single
+writer before starting. A lock, mismatch or incomplete folder needs the
+owner's attention, not a new initialization or permission change.
+
 ## Start a project
+
+Initialize a shared project through the original group library, not a
+shortcut. Once C000 is synced, verify it online. Use the named verifier's
+write evidence on the original library with `readiness --root RECORD
+--attest R5=pass --attest R6=pass --by "Operator Name" --write
+--mapping-evidence FILE`. Repeat there for older unbound attestations.
+An offline helper can check consistency, not authenticate an attestation.
 
 Use only an empty new folder. For an existing record use `diagnose --root
 <record>` and `cycle status --record <record>` without writing. If files are
@@ -24,11 +128,50 @@ intention, not proof: check actual access and private association before
 attesting R8 with the verifier's name and evidence.
 
 1. In Cowork, say: "Run architecture design for {customer} {initiative}."
-2. `arch-onboarding` asks for the project's identity, owners, the
-   group-owned SharePoint location, a Workspace, initial sources, the
+2. Select the exact group-owned SharePoint folder first. `arch-onboarding`
+   asks for the project's identity, owners, a Workspace, initial sources, the
    governance rules, and optional capabilities (off by default).
 3. Fix every blocking readiness check (R1, R2, R3, R5, R6, R9, R10). The
    project is ready, or ready with exceptions, when the summary says so.
+
+## Save a one-sentence brief before a meeting
+
+For example, "We want to shorten the time spent routing requests." Keep
+the actual statement in an authorized project evidence item. No architecture
+or confirmed meeting date is needed. In a normal private working cycle
+after `assess --handoff`, if discovery is sparse and no design exists:
+
+```text
+python tools/workbench.py cycle provisional --record "<record>" --work "<private work>" --evidence EVD-001
+```
+
+Use the actual evidence ID. This prepares a **pending** brief and meeting
+pages. Follow the usual independent review, refresh `render handoff --root
+"<private work>"`, check `cycle summary` and separately confirm the local
+commit. A colleague opens the original shared folder after sync, reads the
+provisional brief and checks pending items before continuing. Saving the
+brief does not accept a design or prove remote sync.
+
+## Check product fit before an experiment
+
+For a technical gap, ask `arch-research` to check current Microsoft Learn
+or the responsible publisher's documentation. Use a public product name
+and capability, never a pasted request, private link or customer name.
+`research --root WORK --product "Microsoft Graph" --capability "JSON batching limits"`
+checks the proposed terms offline. It does **not** search or certify the
+text as safe. The host must support approved public search in isolation.
+Source inclusion still requires CP1. If unavailable, use an already
+authorized reference or keep a named gap rather than inventing a citation.
+If two sources disagree, cite both, link the evidence to the open conflict
+and keep both claims **unresolved**. Do not present either as verified.
+
+Expect the claim, source title and URL, publisher, consultation date,
+scope, trade-off and remaining uncertainty. Tell the lead which Microsoft
+product best fits the known constraints and what would change that advice.
+For example, compare queued commands in Azure Service Bus with notifications
+in Azure Event Grid **after** checking current service support. Ask the
+customer about delivery guarantees, not which service to buy. Only a
+material unanswered behavior warrants proposing an approved experiment.
 
 ## Agent-mediated saves
 
@@ -126,6 +269,93 @@ check indicates a verified pending draft. Match its `draftDigest`,
 `baseDigest` and `buildId` at import. Receipt integrity does not establish
 independence. A failed check is not permission to edit history or approvals.
 
+For a helper-created draft, retain `baseFilesDigest` from `cycle start
+--draft-only` alongside `baseDigest`, `buildId` and the role versions.
+This binds files such as the brief to the moment drafting began. If any
+base file changed, start again from the current record. A missing original
+digest requires unverified private staging and a fresh review; never fill
+it in at import time. Private `.workbench-work.json` markers are excluded
+at every folder depth.
+
+### One reviewed transfer, one local commit
+
+When direct work is unavailable but the helper can read an idle base and
+the reviewed private cycle, generate a single transfer outside sync. Use
+an exact private mirror for the producing cycle, not a lock on the shared
+record. From the Workbench directory:
+
+```text
+python tools/workbench.py cycle handoff --record BASE --work REVIEWED_WORK --draft NEW_FOLDER --user "Operator Name"
+```
+
+Send the folder once through an authorized channel. This is **pending**,
+not a cloud upload or an approval. Compare the cycle, build, base and draft
+digests with the sender's result on the receiving PC. Use a fully synced,
+authorized library as RECORD and fresh private work outside sync as WORK:
+
+```text
+python tools/workbench.py cycle preflight --record RECORD --draft NEW_FOLDER --user "Operator Name"
+python tools/workbench.py cycle import --record RECORD --draft NEW_FOLDER --work WORK --user "Operator Name"
+python tools/workbench.py cycle summary --record RECORD --work WORK
+```
+
+Stop if any result differs. Show the exact summary. **Only after a separate
+named confirmation**, run `cycle commit --record RECORD --work WORK
+--confirmed-by "Confirmer Name"`. This is one commit, not a prompt per file.
+Cowork's optional **Approve All** only covers intended, independent pending
+actions; never treat it as CP8. [SharePoint REST](https://learn.microsoft.com/en-us/sharepoint/dev/sp-add-ins/make-batch-requests-with-the-rest-apis)
+rules out multi-file uploads in one batch. [Graph batching](https://learn.microsoft.com/en-us/graph/json-batching)
+does not guarantee [Cowork approval grouping](https://learn.microsoft.com/en-us/copilot/cowork/use-cowork#approve-actions).
+
+The helper checks each item's original state, reads back written bytes,
+rechecks the local inventory before advancing the manifest and verifies the
+final result. `localVerified: true` is **not** cloud confirmation:
+`cloudVerified` remains false. Wait for sync and confirm the shared revision
+independently. This is not an atomic or distributed transaction.
+
+On a partial result, keep the original work and its `wb-publish-*` sibling.
+Check `cycle status`, the affected files and the shared location. Before
+each payload write the helper durably records intent in the shared lock;
+after read-back it records verified progress. Resume only the original
+operation with the same confirmer. Attempted files must still match the
+intended bytes. Even a file restored to its original contents is ambiguous
+after intent. Never rewrite it, replay the save, or infer progress from
+the private error log. A missing checkpoint or conflict requires owner
+reconciliation. An exact completed item is not sent a second time.
+
+### If verification is pending
+
+`destination`, `diagnose`, `cycle status` and `lock status` read the
+shared recovery phase even on a different device with no private work.
+`partial-commit` means an interrupted publication; `verification-pending`
+means the payload awaits full verification. Neither is a completed cycle.
+Do not use takeover, forced release or a new work folder. Only the original
+confirmed publication can resume. The final manifest advances the cycle
+and releases the writer together after the pending inventory matches.
+
+Refresh current mapping evidence for the **prior** cycle while blocked.
+As the original operator, use the original private work and build with
+`cycle commit --record RECORD --work WORK --confirmed-by "Original Confirmer"
+--mapping-evidence FILE`. This identifies the existing confirmation, not a
+new decision. An attempted file must still match its expected bytes. Even
+its original bytes are ambiguous after dispatch. Stop on a mismatch. If the
+last reply was lost, verify the completed cycle online before continuing;
+an `alreadyCommitted` result does not repeat publication or prove sync.
+
+When recovery is ambiguous, preserve the work and backup and isolate all
+writers. A named project owner must first restore and verify the entire
+original payload from trusted backup, including removing partial additions
+under the approved recovery procedure, leaving the guarded manifest in place.
+Only then use `cycle reconcile --record RECORD --backup IDLE_BACKUP --user
+"Owner Name"`. It checks the backup, restored inventory, record, ownership
+and lock, records the action and writes the idle manifest last. It does
+not copy or delete payloads or count restoration as a successful commit.
+Missing, inconsistent or legacy recovery evidence requires manual owner
+recovery with the original build. A new save requires a new confirmation.
+This protects operators viewing the same current record, not offline replicas.
+
+### Preparing the reviewed work
+
 **Refresh the working draft, not the base.** Use `render handoff --root WORK`
 before review and after any answer, route, settlement or meeting change.
 The helper updates delimited sections of the brief, option pages, proposed
@@ -204,18 +434,34 @@ Never use takeover to bypass an active writer or partial publication.
 
 Say "Continue architecture design for {slug}" (or "Run…" the first time).
 Name or attach the sources you want used: the skills read them, the record,
-and earlier decisions first, and only ask what that context can't answer and
-what blocks the next step. Everything else goes to the meeting's question
-sheet and the verification backlog. Each question is one native choice
+and earlier decisions first. Answer technical questions directly as the lead.
+Keep missing customer requirements for the meeting's question sheet.
+Each question is one native choice
 dialog, asked alone; each message starts with a one-line status, then what's
 known (with sources), what it means, what happens next, and the decision
 you're asked for, if any. IDs and logs stay in the record.
+
+Technical rounds start with `question start --root WORK` (five questions
+by default, `--round-size` 5–10). Each useful gap gets one card. You can
+stop early between cards. With further eligible questions, `question summary
+--root WORK` shows destination, current access, findings and remaining
+gaps, then Stop or Continue. Pass `--access` from the current destination
+check or leave it unverified. Only a named `question continue --root WORK
+--by "Lead Name"` starts the next round. `question stop --root WORK --reason
+person-stopped --by "Lead Name"` ends the interview, not the project. Resume
+the same pending card or decision after an interruption; no filler when
+there are no remaining gaps. Saving still needs separate confirmation.
+
+If **Other** supplies a new fact rather than an answer, the lead's original
+card stays pending. The new fact appears alongside prior context and remains
+attributed after the lead answers, skips or asks for an explanation. Resume
+that card without spending another slot or starting a new round.
 
 | Step | What you see | What you decide |
 | --- | --- | --- |
 | Lock and mode | "Cycle C004 started in candidate-design mode" | Resume or discard an unfinished cycle |
 | Sources (CP1) | New transcripts, mails, files | Include all, selected, or none |
-| Questions (CP2) | Only what blocks the next step, one native choice dialog at a time (five options plus your own words); nothing in a first call that the meeting can ask | Pick an answer, "I don't know yet", "Explain", or type your own; **Skip** means "no answer" |
+| Questions (CP2) | One technical question at a time, five named choices plus free text | Answer, ask for an explanation or Skip; stop or explicitly continue between rounds |
 | Options (CP3) | Three options per decision point, criteria first, a conditional recommendation | Select one, or leave it open |
 | Spike (CP4) | Only if feasibility is uncertain and spikes are enabled | Approve the plan and timebox, or not |
 | Diagrams | Context, container, Microsoft solution view, with a status legend | Nothing; say if something looks wrong |
@@ -225,9 +471,9 @@ you're asked for, if any. IDs and logs stay in the record.
 | Meeting pack | Agenda, question sheet, slide outline | Reorder if needed |
 | Commit (CP8) | Changed artifacts, new IDs, findings resolved by re-review, maturity before → after | Confirm in Cowork (direct mode), or run `cycle import`, `cycle summary`, and `cycle commit` on your PC (draft mode) |
 
-"I don't know yet" is always fine. It never becomes an assumption: it goes
-to the verification backlog for the right stakeholder, and the next meeting
-pack asks it. If someone takes it on, defer it to them with a date.
+"I don't know yet" never becomes an assumption. The verification backlog
+keeps the owner. Only customer questions go on the meeting sheet. If
+someone takes a question on, defer it to them with a date.
 Checkpoint questions (which sources to include, a blocking finding's
 disposition, a demo) are for you, not the customer: they never appear on the
 question sheet, and an unanswered one waits in `current-status.md`.
@@ -243,8 +489,10 @@ gate requires `question reopen` before a new answer. Silence leaves the
 original card pending. Explain returns the same native `card`; resume
 returns `nativeCard`. Repeats and gates never spend information slots.
 
-Which commit mode applies depends on your tenant: see
-[`docs/architecture-workbench.md`](../../../docs/architecture-workbench.md#which-manual-step-applies).
+Use a direct local commit only with a verified writable mapping and helper
+access. Otherwise use the [reviewed transfer](#one-reviewed-transfer-one-local-commit)
+or stage an unverified draft for fresh review. Output-only and explicitly
+mediated requests retain their own stricter rules.
 
 ## After the meeting
 
@@ -257,8 +505,8 @@ cycle or reschedule. Check the date and title, not directory order.
 
 ## Upgrading and resuming
 
-**1.3.1 candidate:** verify `build-info` from the packaged helper and
-compare all twelve role versions and the build ID with the reviewed export.
+**2.0.0 candidate:** verify `build-info` from the packaged helper and
+compare all thirteen role versions and the build ID with the reviewed export.
 Do not install or replace active skills as part of local verification.
 An authorized live test needs a separate, verified candidate environment,
 fresh private synthetic tasks and no access to real project sources.

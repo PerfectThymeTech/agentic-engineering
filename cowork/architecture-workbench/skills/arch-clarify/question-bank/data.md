@@ -3,7 +3,7 @@
 - **Topics:** `TOP-data` (Data)
 - **Practices:** C4 model (containers and data stores), arc42 (crosscutting concepts), Azure Well-Architected Framework (Security, Reliability), Microsoft Cloud Adoption Framework (data governance), Zero Trust (protect data), privacy by design, quality attribute scenarios
 - **Typically answered by:** Data protection officer, Business owner, Enterprise architect, Security / compliance officer, Service owner
-- **Version:** 1.3.1
+- **Version:** 2.0.0
 
 `arch-clarify` uses these questions as starting points. It picks questions for
 the topic's allowed depth (current level + 1; an L3 question only when it blocks a

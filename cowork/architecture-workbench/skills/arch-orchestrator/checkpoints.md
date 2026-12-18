@@ -49,8 +49,11 @@ toward the mode, maturity, or the sparse-mode question cap. One answered
   sources, select this option, run this spike, accept this ADR, accept this
   risk, approve this demo media, commit this cycle. Only a named person gives
   it, and only for the item in front of them.
-- An **information question** (CP2) asks for a fact the design needs. Ask it
-  live only when it blocks the next step; otherwise it goes to the meeting.
+- An **information question** (CP2) asks for a fact or guidance. In technical
+  rounds ask the lead one eligible question at a time. Keep customer gaps
+  for the meeting. Stop or Continue is a separate process decision, not a
+  checkpoint. Continue must be explicit and named; silence, Skip or Stop
+  never authorizes another round. Stopping does not approve a commit.
 - **Reusing an authorization** is allowed only for CP1, and only when it's
   explicit: the person named or attached the sources in this request (record
   their words with `--basis explicit-request --quote`), or an earlier cycle

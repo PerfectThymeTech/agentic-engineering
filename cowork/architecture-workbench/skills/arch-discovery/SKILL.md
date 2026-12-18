@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.3.1
+  version: 2.0.0
 ---
 
 # Architecture discovery
@@ -67,6 +67,15 @@ readable `02-Requirements/quality-scenarios.md`), traceability links
 
 ## Procedure
 
+Public product documentation informs feasibility, never customer topic
+depth, customer requirements or deployment readiness. Send capability gaps
+back to the orchestrator for `arch-research`, not the customer interview.
+
+Even one authorized statement can support a provisional save. Return its
+current project evidence ID and outstanding owners to the orchestrator.
+When there is no supported design, don't invent actors, boundaries, views
+or a target just to make the brief look complete.
+
 1. **Assess.** `workbench.py assess --root <work>`: the mode, whether context
    is sparse, and the allowed depth per topic.
 2. **Assign depth levels.** For each topic in `topic-taxonomy.md`, read its
@@ -92,7 +101,11 @@ readable `02-Requirements/quality-scenarios.md`), traceability links
    endpoints and reason for correction. Regenerate `quality-scenarios.md`.
 5. **Scope.** Record what's in and explicitly out of the MVP in the brief's
    "Context and scope" section, with evidence IDs.
-6. **Gaps.** List, per topic, what the next level needs. These are the
+6. **Gaps.** Label each gap by who can resolve it. The technical user
+   is the lead: ask for design judgment and Microsoft fit, not a referral.
+   Customers provide functional and non-functional requirements, technical
+   constraints, required integrations and limitations. Reuse prior answers
+   and evidence; ask about the missing part only. These are the
    question themes for `arch-clarify` (it uses the question bank and the
    allowed depth). In sparse mode, rank the must-cover topics for the next
    meeting: blocks the most decisions → the customer can answer → short to
@@ -122,7 +135,7 @@ instead of asking yourself.
 ```json
 {
   "skill": "arch-discovery",
-  "version": "1.3.1",
+  "version": "2.0.0",
   "cycle": "C001",
   "status": "ok",
   "summary": "Sparse context: 6 topics at L0, 2 at L1; 3 drivers; no quality scenario measurable yet. Must-cover: TOP-business, TOP-users, TOP-integration.",

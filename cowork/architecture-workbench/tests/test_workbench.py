@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import importlib.util
 import json
 import os
@@ -60,9 +61,10 @@ class Onboarding(unittest.TestCase):
     def init(self, *extra: str) -> tuple[int, dict]:
         argv = ["init", "--root", str(self.tmp / "p" / "Architecture"), "--name", "Test Project", "--customer", "C",
                 "--initiative", "I", "--classification", "Confidential", "--primary-owner", "Marvin Buss", *extra]
-        with patch("sys.stdout") as out:
+        with patch("sys.stdout") as out, patch("sys.stderr") as err:
             code = wb.main(argv)
-        return code, json.loads("".join(call.args[0] for call in out.write.call_args_list))
+        stream = err if code else out
+        return code, json.loads("".join(call.args[0] for call in stream.write.call_args_list))
 
     def test_init_creates_the_tree_registers_and_c000(self):
         code, result = self.init()
@@ -87,10 +89,15 @@ class Onboarding(unittest.TestCase):
         self.assertEqual(code, wb.EXIT_FAIL)
 
     def test_personal_onedrive_is_never_the_record(self):
-        self.init("--sharepoint-url", "https://contoso-my.sharepoint.com/personal/m_contoso_com/Documents/x",
-                  "--backend", "sharepoint", "--no-material-yet")
+        personal = "https://contoso-my.sharepoint.com/personal/m_contoso_com/Documents/x"
+        code, _ = self.init("--sharepoint-url", personal, "--backend", "sharepoint", "--no-material-yet")
+        self.assertEqual(code, wb.EXIT_ONBOARDING)
+        self.assertFalse((self.tmp / "p").exists())
+        self.init("--no-material-yet")
         project = wb.Project(self.tmp / "p" / "Architecture")
         manifest = project.require_manifest()
+        manifest["project"]["testRecord"] = False
+        manifest["locations"].update(backend="sharepoint", sharepointRoot=personal)
         manifest["onboarding"]["attestations"]["R5"] = {"result": "pass", "by": "Marvin Buss"}
         result = wb.evaluate_readiness(project, manifest)
         self.assertEqual(result["readiness"], "not-ready")
@@ -105,13 +112,16 @@ class Onboarding(unittest.TestCase):
                 "--classification", "Confidential", "--primary-owner", "Marvin Buss", "--backend", "onedrive-sync",
                 "--no-material-yet"]
         with patch("sys.stdout"):
-            self.assertEqual(wb.main(argv), 0)
+            with patch("sys.stderr"):
+                self.assertNotEqual(wb.main(argv), 0)
+            self.assertFalse(root.exists())
+            self.assertEqual(wb.main([*argv, "--test-record"]), 0)
         project = wb.Project(root)
-        r5 = next(c for c in wb.evaluate_readiness(project, project.require_manifest())["checks"] if c["id"] == "R5")
+        manifest = project.require_manifest()
+        manifest["project"]["testRecord"] = False
+        r5 = next(c for c in wb.evaluate_readiness(project, manifest)["checks"] if c["id"] == "R5")
         self.assertEqual(r5["result"], "fail", "personal OneDrive without --test-record is never the record")
         manifest = project.require_manifest()
-        manifest["project"]["testRecord"] = True
-        project.save_manifest(manifest)
         r5 = next(c for c in wb.evaluate_readiness(project, manifest)["checks"] if c["id"] == "R5")
         self.assertEqual(r5["result"], "exception")
         wb.render_all(project)
@@ -128,8 +138,16 @@ class Onboarding(unittest.TestCase):
                   "--backend", "sharepoint", "--secondary-owner", "Ana Lopez", "--workspace", "W",
                   "--next-meeting-date", "2027-01-14", "--no-material-yet")
         root = self.tmp / "p" / "Architecture"
+        manifest = wb.Project(root).require_manifest()
+        proof = self.tmp / "mapping.json"
+        wb.write_json(proof, {"operator": "Marvin Buss", "method": "host-resolution", "access": "write",
+                              "syncCurrent": True, "observedAt": wb.iso(wb.now_utc()),
+                              "validUntil": wb.iso(wb.now_utc() + dt.timedelta(minutes=30)),
+                              "localRoot": str(root.resolve()), "sharepointRoot": manifest["locations"]["sharepointRoot"],
+                              "recordId": manifest["project"]["recordId"], "currentCycle": "C000"})
         with patch("sys.stdout"):
             code = wb.main(["readiness", "--root", str(root), "--attest", "R5=pass", "--attest", "R6=pass",
+                            "--mapping-evidence", str(proof),
                             "--attest", "R7=pass", "--attest", "R8=pass:verified private folder", "--by", "Marvin Buss", "--write"])
         self.assertEqual(code, 0)
         self.assertEqual(wb.Project(root).require_manifest()["state"]["readiness"], "ready")
@@ -477,9 +495,9 @@ class LockAndCycle(ProjectCase):
             review_and_pack(wb.Project(alice.root))
 
             def failing(target: Path, data: bytes) -> None:
-                if target.name == "START-HERE.md":
-                    raise OSError("write failed")
                 wb._write_bytes(target, data)
+                if target.name == "START-HERE.md":
+                    raise wb.WorkbenchError("interrupted after dispatch, before read-back")
 
             with self.assertRaises(wb.WorkbenchError):
                 wb.commit_cycle(self.reload(), wb.Project(alice.root), "Alice Example", failing)
@@ -555,12 +573,17 @@ class ReviewLoop(ProjectCase):
         risk = self.reload().item(result["risk"])
         self.assertEqual((risk["status"], risk["acceptedBy"]["by"]), ("accepted", "Raj Patel"))
 
-    def test_unverified_feasibility_offers_a_spike(self):
+    def test_unverified_feasibility_routes_to_research_before_a_spike(self):
         wb.add_item_with_rules(self.project, "F", {"type": "UNVERIFIED_FEASIBILITY", "severity": "blocking",
                                                    "dimension": "decision", "description": "x", "evidence": ["ADR-001"],
                                                    "affectedArtifacts": ["ADR-001"], "consequence": "x"})
-        self.assertEqual(wb.review_outcome(self.reload())["outcome"], "offer-spike")
-        self.assertEqual(self.project.items("F")[0]["suggestedRoute"], "spike-gate")
+        outcome = wb.review_outcome(self.reload())
+        self.assertEqual(outcome["outcome"], "return-to-stage")
+        self.assertEqual(outcome["routes"][0]["to"], ["arch-research"])
+        self.assertIsNone(outcome["routes"][0]["variant"])
+        self.assertEqual(self.project.items("F")[0]["suggestedRoute"], "arch-research")
+        self.project.items("F")[0]["suggestedRoute"] = "spike-gate"
+        self.assertEqual(wb.route_plan(self.project)["nextStage"], "arch-research")
 
 
 class Tools(unittest.TestCase):
@@ -604,14 +627,16 @@ class Tools(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch("sys.stdout", new_callable=StringIO) as output:
             self.assertEqual(packager.main(["--out", tmp]), 0)
             result = json.loads(output.getvalue())
-            self.assertEqual(len(result["coworkUpload"]), 13)
+            self.assertEqual(len(result["coworkUpload"]), len(wb.SKILLS) + 1)
             self.assertEqual(len(result["transportOnly"]), 1)
             with patch("sys.stderr"), self.assertRaises(SystemExit):
                 packager.main(["--out", tmp])
             single = Path(tmp) / "single" / "arch-workbench"
             self.assertEqual(packager.check_package(single), [])
-            self.assertEqual(len(list((Path(tmp) / "multi").glob("*.zip"))), 12)
-            for layout in (single, Path(tmp) / "multi" / "arch-orchestrator"):
+            self.assertEqual(len(list((Path(tmp) / "multi").glob("*.zip"))), 13)
+            self.assertTrue((Path(tmp) / "multi" / "arch-research.zip").is_file())
+            self.assertTrue((single / "references" / "arch-research.md").is_file())
+            for layout in (single, Path(tmp) / "multi" / "arch-orchestrator", Path(tmp) / "multi" / "arch-research"):
                 helper = layout / "scripts" / "workbench.py"
                 spec = importlib.util.spec_from_file_location("packaged_wb", helper)
                 copy = importlib.util.module_from_spec(spec)
