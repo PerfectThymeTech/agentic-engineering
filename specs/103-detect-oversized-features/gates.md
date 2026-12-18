@@ -62,3 +62,4 @@ on the human's behalf.
 - 2026-12-18 — resumed: T003
 - 2026-12-18 — implement session: T003–T004 (Phase 5: User Story 3 — Reuse applicable decisions)
 - 2026-12-18 — T003: The comparison test failed on the missing --compare flag, then all 14 feature-size tests passed. On #176, story_phases was added versus total alone but not versus both answered limits. #103 returned no exceeded or added limits. git diff --check passed.
+- 2026-12-18 — T004: Verified keep initially failed the restart test as reappeared after remediation. All 78 decision tests now pass. CLI pass 3 settled the single MEDIUM SIZE keep with original evidence and escalated a recurring trim. The size-delivery options are A: Split, B: Keep one PR with #176 checkpoints, C: Trim scope. git diff --check passed.

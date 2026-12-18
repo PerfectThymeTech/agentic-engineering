@@ -933,6 +933,114 @@ class TransitionTest(unittest.TestCase):
             self.assertFalse(decisions.reconcile(data)["settled"])
 
 
+class SizeDecisionTest(unittest.TestCase):
+    def rescan(self, answer="B"):
+        data = analysis()
+        data["scan"]["finding_ids"] = ["SIZE"]
+        item = data["candidates"][0]
+        item.update(decision="size-delivery", question="How should we deliver report exports?",
+                    scope="Report exports", premises=["limits: total", "A and B independent; C needs both"],
+                    consequences="Choose the delivery scope before approval", rationale="Limit review size",
+                    options={"A": "Split", "B": "Keep one PR with #176 checkpoints", "C": "Trim scope"},
+                    findings=[{"revision": REVISION, "pass": 2, "id": "SIZE", "severity": "MEDIUM",
+                               "location": "tasks.md", "summary": "41 tasks, 4 story phases, largest 15",
+                               "source": "tasks.md#exports"}])
+        present(data)
+        data["replies"] = [reply({"Q1": answer}, gate="analyze")]
+        old, = decisions.reconcile(data)["settled"]
+        old["presented"] = dict(gate="analyze", revision=REVISION, status="settled", presentation_id="p1")
+        data.update(previous=[old], revision="def5678", replies=[])
+        data["scan"].update({"revision": data["revision"], "pass": 3})
+        item["findings"][0].update({"revision": data["revision"], "pass": 3})
+        source, = deepcopy(old["evidence"])
+        source["verification"] = dict(at=data["revision"], kind="feature-answer", constitution="compatible",
+                                      **{k: source[k] for k in ("revision", "answer", "author", "source",
+                                                                "scope", "premises")})
+        item["evidence"] = [source]
+        return data
+
+    def test_verified_keep_retains_one_current_disposition_and_original_answer_across_restart(self):
+        data = self.rescan()
+        original = data["previous"][0]["evidence"]
+        for number in (3, 4):
+            data["scan"]["pass"] = number
+            data["candidates"][0]["findings"][0]["pass"] = number
+            result = run_cli(json.dumps(data))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            view = json.loads(result.stdout)
+            self.assertEqual(view["ready"], [])
+            self.assertEqual(view["dispositions"], {"SIZE": {
+                "choice": "Q1", "status": "settled", "source": "tasks.md#exports",
+                "revision": data["revision"], "pass": number}})
+            settled, = view["settled"]
+            self.assertEqual(settled["evidence"], original)
+            self.assertNotIn("escalation", settled)
+            self.assertNotIn("approval", view)
+            settled["presented"] = dict(gate="analyze", status="settled", revision=data["revision"])
+            data["previous"] = [settled]
+
+    def test_count_only_revision_keeps_original_evidence_and_other_findings_open(self):
+        data = self.rescan()
+        data["candidates"][0]["findings"][0]["summary"] = "42 tasks, 4 story phases, largest 15"
+        unrelated = choice("Q2")
+        finding = analysis()["candidates"][0]["findings"][0]
+        unrelated["findings"] = [dict(finding, revision=data["revision"], **{"pass": 3})]
+        data["candidates"].append(unrelated)
+        data["scan"]["finding_ids"].append("F1")
+        data["replies"] = [dict(reply({"Q1": "C"}, gate="analyze"), presentation_id="stale")]
+        view = decisions.reconcile(data)
+        self.assertEqual(view["dispositions"]["F1"]["status"], "ready")
+        self.assertEqual(view["dispositions"]["SIZE"]["status"], "settled")
+        self.assertEqual(view["settled"][0]["evidence"], data["previous"][0]["evidence"])
+        self.assertEqual(view["reply_issues"][0]["presentation_id"], "stale")
+
+    def test_keep_requires_fresh_verification_and_unchanged_delivery_terms(self):
+        for change in ("dependency", "limit", "unverified", "stale", "conflict", "escalation"):
+            with self.subTest(change=change):
+                data = self.rescan()
+                item = data["candidates"][0]
+                source = item["evidence"][0]
+                if change == "dependency":
+                    item["premises"].append("B now depends on A")
+                elif change == "limit":
+                    item["premises"].append("largest")
+                elif change == "unverified":
+                    del source["verification"]
+                elif change == "stale":
+                    source["verification"]["at"] = REVISION
+                elif change == "conflict":
+                    item["evidence"].append(dict(source, source=SOURCE + "9", answer="Trim scope"))
+                else:
+                    item["escalation"] = "Independence disputed"
+                view = decisions.reconcile(data)
+                self.assertEqual(view["settled"], [])
+                self.assertEqual(view["dispositions"]["SIZE"]["status"], "ready")
+
+    def test_only_the_dedicated_single_medium_human_keep_is_exempt_from_recurrence(self):
+        for case in ("A", "C", "other decision", "other options", "rule", "mixed", "high", "other finding"):
+            with self.subTest(case=case):
+                data = self.rescan(case if case in ("A", "C") else "B")
+                old, current = data["previous"][0], data["candidates"][0]
+                if case == "other decision":
+                    old["decision"] = current["decision"] = "different-decision"
+                elif case == "other options":
+                    for item in (old, current):
+                        item["options"]["A"] = "Ignore the problem"
+                elif case == "rule":
+                    old["evidence"][0]["authority"] = "rule"
+                elif case == "mixed":
+                    current["findings"].append(dict(current["findings"][0], id="F2", summary="Other gap"))
+                    data["scan"]["finding_ids"].append("F2")
+                elif case == "high":
+                    current["findings"][0]["severity"] = "HIGH"
+                elif case == "other finding":
+                    current["findings"][0]["id"] = "F3"
+                    data["scan"]["finding_ids"] = ["F3"]
+                view = decisions.reconcile(data)
+                self.assertFalse(view["settled"])
+                self.assertIn("remediation", view["ready"][0]["escalation"])
+
+
 class RestartReplayTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
