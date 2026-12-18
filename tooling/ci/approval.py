@@ -705,17 +705,13 @@ def _request(feature, repository, number, revision, published, round_number):
                           f"[{repository} PR #{number}]({link}/pull/{number})\n"
                           f"· Issue #{issue} · `{feature}/`\n\n"
                           f"**Design revision D:** [{design}]({link}/tree/{design}/{feature})")
-    # Accept the compact request and the linked Markdown form already published on this PR.
+    # Match the whole request. Extra prose can qualify the scope of an otherwise valid question.
     compact = f"Approve the spec, plan, tasks, data model and contracts at {design}?"
     linked = f"Do you approve the spec, plan, tasks, data model and all feature contracts at {design} for implementation?"
-    prompts = re.findall(r"^\*\*Question:\*\* (.*)$", body, re.M)
-    _require(re.findall(r"^#{1,2} Q\d+:.*$", body, re.M) == ["## Q1: Approve implementation"]
-             and len(prompts) == 1 and set(re.findall(r"\b[0-9a-f]{40}\b", body)) == {design},
-             "Expected one approval question naming its design parent")
     direct_only = body.lstrip().startswith(published_identity + "\n\n")
     if direct_only:
         instruction = " To approve, name the full question commit in your reply, not the design revision."
-        _require(prompts[0] == linked + instruction,
+        _require(body.strip() == f"{published_identity}\n\n## Q1: Approve implementation\n\n**Question:** {linked}{instruction}",
                  "Invalid revision-specific approval request")
     else:
         _require(body.strip() == f"{identity}\n\n## Q1: Approve implementation\n\n**Question:** {compact}",
@@ -798,9 +794,9 @@ def _history(feature, repository, number, head):
     raise ReviewRequired("Request not found on originating PR")
 
 
-def _created(comment):
-    created = datetime.strptime(comment["created_at"], "%Y-%m-%dT%H:%M:%SZ")
-    return created.replace(tzinfo=timezone.utc).timestamp()
+def _comment_time(comment, field="created_at"):
+    value = datetime.strptime(comment[field], "%Y-%m-%dT%H:%M:%SZ")
+    return value.replace(tzinfo=timezone.utc).timestamp()
 
 
 _NOTICE = re.compile(r"Approval: [\w.-]+/[\w.-]+#[0-9]+ \S+ pass [0-9]+\n"
@@ -845,11 +841,12 @@ def _verify_comments(request, ledger, recorded, comments, permission, permission
                      and comment["created_at"] == comment["updated_at"]
                      and body.count("Approval: ") == 1 and request.notice() in body.split("\n\n"),
                      "Ambiguous or edited approval notice")
-            notices.append(_created(comment))
+            notices.append(_comment_time(comment))
         elif all(user[k] == v for k, v in _NOTIFIER.items()) and any(map(_NOTICE.fullmatch, body.split("\n\n"))):
             # Keep each competing request's own question so only an answer naming it can settle it.
             asked = {match[1] for match in map(_NOTICE.fullmatch, body.split("\n\n")) if match}
-            others.append((_created(comment), asked.pop() if len(asked) == 1 else None))
+            intact = comment["created_at"] == comment["updated_at"] and body.count("Approval: ") == 1
+            others.append((_comment_time(comment), asked.pop() if intact and len(asked) == 1 else None))
         # The GitHub model picker qualifies the mention, not the command.
         command = re.fullmatch(r"@copilot(?:\+[a-z0-9.-]+:[a-z]+)? (.+)", body, re.S)
         if command:
@@ -858,8 +855,12 @@ def _verify_comments(request, ledger, recorded, comments, permission, permission
     direct = f"approve {request.question}"
     answers = []
     for comment, text in commands:
-        created = _created(comment)
+        created = _comment_time(comment)
         if created < request.published:
+            if (re.match(r"(?:reject|withdraw|revoke|request changes)\b", text, re.I)
+                    and _comment_time(comment, "updated_at") >= request.published
+                    and _writer(comment, permissions)):
+                raise ReviewRequired("Disputed approval: withdrawal edited after publication")
             continue
         if created <= recorded:
             decision = _DECISION.fullmatch(text)
@@ -877,7 +878,7 @@ def _verify_comments(request, ledger, recorded, comments, permission, permission
         answers.append((comment, text))
 
     linked = [(reply, command) for reply, command in answers if command == direct
-              or (not request.direct_only and any(time < _created(reply) for time in notices))]
+              or (not request.direct_only and any(time < _comment_time(reply) for time in notices))]
     _require(len(linked) == 1, "Missing or ambiguous approval reply")
     reply, text = linked[0]
     _require(str(reply["id"]) == ledger["approval_reply"], "Approval reply ID mismatch")
@@ -890,10 +891,10 @@ def _verify_comments(request, ledger, recorded, comments, permission, permission
     roles = {permission.get("permission"), permission.get("role_name")}
     _require(roles & {"write", "maintain", "admin"} and not roles & {"none", "read", "triage"},
              "Approval requires confirmed write access")
-    _require(reply["created_at"] == reply["updated_at"] and request.published < _created(reply) <= recorded,
+    _require(reply["created_at"] == reply["updated_at"] and request.published < _comment_time(reply) <= recorded,
              "Edited or mistimed approval reply")
     if text in ("approve", "Q1: A"):
-        replied = _created(reply)
+        replied = _comment_time(reply)
         _require(not request.direct_only and len(notices) == 1 and request.published < notices[0] < replied,
                  "Short reply requires a unique preceding approval notice")
         # Another request still unanswered at the reply makes a short answer ambiguous, even after a history
@@ -912,7 +913,7 @@ def _settled(others, notices, commands, replied, permissions):
         decision = _DECISION.fullmatch(command)
         if not decision or comment["created_at"] != comment["updated_at"]:
             continue
-        created = _created(comment)
+        created = _comment_time(comment)
         if created < replied and _writer(comment, permissions):
             answers.append((created, decision[2]))
     for created, named in sorted(answers, key=lambda item: item[0]):

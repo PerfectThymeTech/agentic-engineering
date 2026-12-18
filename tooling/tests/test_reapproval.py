@@ -156,6 +156,12 @@ class ApprovalHistoryTest(ApprovalHistory):
         self.assertEqual(self.verify(comments=[short, self.reply]), self.design)
         with self.assertRaises(approval.ReviewRequired):
             self.verify(comments=[self.notice(), dict(self.reply, body="@copilot approve")])
+        self.git("switch", "-q", "--detach", self.design)
+        self.write("gates.md", self.analyzed + "approval: pending\nawaiting: human\n---\n")
+        self.write("questions.md", self.question + "\nThis approval excludes FR-001.\n")
+        qualified = self.revision("qualify linked request", 5)
+        with self.assertRaises(approval.ReviewRequired):
+            approval.pending_request(FEATURE, self.repository, self.number, qualified)
 
     def test_short_reply_requires_one_matching_unedited_prior_notice(self):
         self.record_approval()
@@ -228,6 +234,19 @@ class ApprovalHistoryTest(ApprovalHistory):
             with self.subTest(comment=comment["user"], known=list(known)), self.assertRaises(approval.ReviewRequired):
                 self.verify(comments=[self.reply, comment], permissions=known)
 
+    def test_withdrawal_edited_into_an_older_comment_requires_review(self):
+        self.record_approval()
+        earlier = self.later(0, "@copilot withdraw")
+        self.assertEqual(self.verify(comments=[earlier, self.reply]), self.design)
+        for updated in ("2026-01-01T12:02:30Z", "2026-01-01T12:05:00Z"):
+            edited = dict(earlier, updated_at=updated)
+            with self.subTest(updated=updated), self.assertRaises(approval.ReviewRequired):
+                self.verify(comments=[edited, self.reply])
+            reader = dict(self.permission, role_name="read", permission="read",
+                          user=dict(earlier["user"], login="reader", id=45))
+            self.assertEqual(self.verify(comments=[dict(edited, user=reader["user"]), self.reply],
+                                         permissions={"reviewer": self.permission, "reader": reader}), self.design)
+
     def test_short_reply_cannot_choose_between_open_requests(self):
         self.record_approval()
         notice = self.notice()
@@ -271,6 +290,9 @@ class ApprovalHistoryTest(ApprovalHistory):
         self.assertEqual(self.verify(comments=[*notices, answer_c, self.notice(), self.reply]), self.design)
         standalone = dict(answer_b, body=f"@copilot approve {b}")
         self.assertEqual(self.verify(comments=[*notices, answer_c, standalone, self.notice(), short]), self.design)
+        edited = dict(notices[0], updated_at="2026-01-01T12:03:00Z")
+        with self.assertRaises(approval.ReviewRequired):
+            self.verify(comments=[edited, standalone, self.notice(), short])
         for invalid in (dict(standalone, updated_at="2026-01-01T12:03:00Z"),
                         dict(standalone, body=f"@copilot approve {b} only if the scope is reduced"),
                         dict(standalone, body=f"@copilot Q1: B {b}\nadditional terms")):
