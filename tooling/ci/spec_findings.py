@@ -22,7 +22,7 @@ REQUEST_MARKER = "<!-- sdd-spec-request-v1 -->\n"
 OUTSTANDING_VERSION = 1
 HISTORY_RECOVERY = (
     "Cannot establish complete review history. Maintainer: restore original authenticated "
-    "publication evidence (source reviews, receipts and complete finding and disposition history). "
+    "publication evidence (source reviews, receipts, inline mirrors and complete finding and disposition history). "
     "A fresh review cannot replace missing history. If restoration is impossible, keep the PR blocked."
 )
 
@@ -34,8 +34,15 @@ class InvalidReview(ValueError):
 class IncompleteHistory(InvalidReview):
     """A new review cannot establish the missing publication history."""
 
-    def __init__(self):
-        super().__init__(HISTORY_RECOVERY)
+    @staticmethod
+    def diagnostic(missing: str) -> str:
+        if missing in ("mirror", "closure"):
+            return f"Retained {missing} evidence is unavailable or changed. {HISTORY_RECOVERY}"
+        return HISTORY_RECOVERY
+
+    def __init__(self, missing: str = ""):
+        self.missing = missing
+        super().__init__(self.diagnostic(missing))
 
 
 class PendingReview(InvalidReview):
@@ -387,7 +394,7 @@ def validate_outstanding_closures(snapshot: dict) -> bool:
             continue
         validate_outstanding_record(record, record["target"], record["request_id"])
         if any(digest(row) not in verified for row in record["closures"]):
-            raise InvalidReview("Retained closure evidence is unavailable or changed")
+            raise IncompleteHistory("closure")
     return True
 
 
@@ -493,8 +500,8 @@ def read_mirrors(comments: list, keys: set[str]) -> dict:
     return mirrors
 
 
-def reconcile(snapshot: dict, pr_url: str, *, closed=frozenset(),
-              prior_versions: dict | None = None, strict_mirrors: bool = False) -> tuple[dict, bool]:
+def reconcile(snapshot: dict, pr_url: str, *, closed=frozenset(), prior_versions: dict | None = None,
+              strict_mirrors: bool = False, retained_reviews=frozenset()) -> tuple[dict, bool]:
     """Replay verified sources in publication order. Only independently verified closures count."""
     history, threads, ref = snapshot.get("history"), snapshot.get("threads"), snapshot.get("default_ref")
     if (snapshot.get("complete") is not True or not isinstance(history, list) or not isinstance(threads, list)
@@ -548,7 +555,7 @@ def reconcile(snapshot: dict, pr_url: str, *, closed=frozenset(),
                     matches = [comment for comment in threads if comment.get("id") == mirror["root"]
                                and comment.get("pull_request_review_id") == mirror["review_id"]]
                     if len(matches) != 1 or mirror_digest(matches[0]) != mirror["sha256"]:
-                        raise InvalidReview("Retained mirror evidence differs from live comments")
+                        raise IncompleteHistory("mirror")
                     mirrors.append(mirror)
                 finding = findings.setdefault(row["id"], dict(sources=[], roots=[], mirrors=[]))
                 if row["source_url"] not in finding["sources"]:
@@ -570,8 +577,10 @@ def reconcile(snapshot: dict, pr_url: str, *, closed=frozenset(),
             if actual != mirrors:
                 raise InvalidReview("Incomplete inline publication")
         except InvalidReview:
+            if review_id in retained_reviews:
+                raise IncompleteHistory("mirror")
             if strict_mirrors:
-                raise InvalidReview("Retained mirror evidence differs from live comments")
+                raise
             # An incomplete historical publication cannot close its findings.
             # Only a complete replacement can satisfy current readiness.
             partial |= entry is snapshot
@@ -631,7 +640,8 @@ def validate_retained_record_sources(snapshot: dict, pr_url: str) -> None:
     if not records:
         return
     replay = {key: value for key, value in snapshot.items() if key not in ("link_record", "outstanding_record")}
-    findings, _ = reconcile(replay, pr_url, strict_mirrors=True)
+    retained_reviews = {row["review"] for record in records for row in record["coverage"]}
+    findings, _ = reconcile(replay, pr_url, strict_mirrors=True, retained_reviews=retained_reviews)
     publications = [snapshot, *snapshot["history"]]
     by_review = {entry["review"]["id"]: entry for entry in publications}
     history_coverage = []
@@ -692,7 +702,7 @@ def validate_retained_record_sources(snapshot: dict, pr_url: str) -> None:
             retained_lineage = source_ids[:source_ids.index(row["source_review_id"]) + 1]
             mirrors = [mirror for mirror in actual["mirrors"] if mirror["review_id"] in retained_lineage]
             if row["mirrors"] != mirrors:
-                raise InvalidReview("Retained mirror evidence differs from verified lineage")
+                raise IncompleteHistory("mirror")
 
 
 def evaluate(raw: str, *, repository_id: str, pr: str, head: str, branch: str, pr_url: str,
@@ -705,7 +715,8 @@ def evaluate(raw: str, *, repository_id: str, pr: str, head: str, branch: str, p
         return False, []
     if snapshot.get("history_incomplete") is True:
         revision = f"`{head}`" if re.fullmatch("[0-9a-f]{40}", head) else "an unknown revision"
-        return True, [f"1 blocker at {revision}: {HISTORY_RECOVERY}", ""]
+        recovery = IncompleteHistory.diagnostic(snapshot.get("missing_evidence", ""))
+        return True, [f"1 blocker at {revision}: {recovery}", ""]
     if snapshot.get("pending") is True:
         request_id = snapshot.get("request_id")
         if not isinstance(request_id, str) or not re.fullmatch("[0-9a-f]{32}", request_id):

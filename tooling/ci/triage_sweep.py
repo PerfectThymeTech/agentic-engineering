@@ -1329,8 +1329,10 @@ def review_snapshot(pr: dict, threads: list[dict], timeline: list[dict], decides
         indexes = triage_decisions.index_comments(timeline)
         if len(indexes) == 1:
             snapshot["index_url"] = indexes[0].get("html_url")
-    except spec_findings.IncompleteHistory:
+    except spec_findings.IncompleteHistory as exc:
         snapshot = {"same_repo": True, "complete": False, "history_incomplete": True}
+        if exc.missing:
+            snapshot["missing_evidence"] = exc.missing
     except (ValueError, KeyError, IndexError, AttributeError, TypeError, OSError, RecursionError,
             subprocess.SubprocessError, zipfile.BadZipFile):
         # Still run the ledger and render the gate's recovery instructions.

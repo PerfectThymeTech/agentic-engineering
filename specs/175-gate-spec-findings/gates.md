@@ -11,7 +11,7 @@ analyze_passes: 12
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 15
 converge_gap_passes: 1
@@ -233,3 +233,5 @@ on the human's behalf.
 - 2026-12-18 — resumed: T047 after pass 15 (PR #185, issuecomment-7826171613); hosted CI 50195204569 attempt 1 passed on ff52286.
 - 2026-12-18 — implement session: T047–T048 (Phase 19: Convergence)
 - 2026-12-18 — T047: removing PR run 70 or queue run 71 initially produced no rerun for the stale sibling after history loss. Each surviving success now refreshes once, including before waiting on an active queue attempt; no review dispatch, repeated refresh or partial admission. Recovery names unavailable checks and required actions. All 184 sweep and finding tests passed.
+- 2026-12-18 — T048: six red PR/queue cases recommended a fresh review for deleted or edited mirror 500 or lost dismissal evidence. Both gates now require restoration at the reviewed head. Restoring the mirror exposes R80F1 again; restoring the dismissal verifies the original closure. New partial publications and failed starts retain deliberate retry guidance. All 449 quickstart tests, ShellCheck and action pins passed. Hosted CI 50196391080 attempt 1 passed on T047 (381bfbe).
+- 2026-12-18 — implementation complete

@@ -1595,6 +1595,51 @@ class SpecFindingsTest(unittest.TestCase):
             self.assertIn("sdd:re-review", summary)
             self.assertNotIn("restore original authenticated", summary)
 
+    def test_retained_evidence_loss_and_restoration_on_pr_and_queue(self):
+        pr = dict(number=17, state="open", draft=False, labels=[], base={"repo": {"id": 42}},
+                  head={"repo": {"id": 42}, "ref": "feature/login", "sha": HEAD})
+        current = review_snapshot(81, [])
+        request = dict(target=current["target"], request_id=current["request_id"], state="dispatched")
+
+        def snapshot(source, comments, timeline=()):
+            record = spec_findings.restore_outstanding_record(source, source["request_id"], PR_URL)
+            request["outstanding_record"] = spec_findings.carry_outstanding_record(
+                record, request["target"], request["request_id"])
+            request["open"] = spec_findings.outstanding_open(record)
+            with patch.dict(os.environ, GITHUB_REPOSITORY_ID="42", DEFAULT_BRANCH="main",
+                            GITHUB_REPOSITORY="octo/example", GITHUB_SERVER_URL="https://github.com"), \
+                    patch.object(spec_findings, "scheduling_record", return_value=(123, request)), \
+                    patch.object(spec_findings, "_read_publications", return_value=([current], [source], comments)):
+                return sweep.review_snapshot(pr, [], timeline, lambda _: True)
+
+        mirrored = with_mirror(review_snapshot(80, [CHANGE]), root=500)
+        for comments in ([], [dict(mirrored["threads"][0], body="F1: edited")]):
+            with self.subTest(comments=comments):
+                self.assert_history_blocked(snapshot(mirrored, comments), HEAD, "Retained mirror evidence")
+        restored = snapshot(mirrored, mirrored["threads"])
+        dismissed = review_snapshot(80, [CHANGE])
+        events, audit = triage_round(dismissed, "R80F1", "dismissed")
+        read_outcomes(dismissed, {120: (events, audit)})
+        with self.subTest(missing="disposition"):
+            self.assert_history_blocked(snapshot(dismissed, []), HEAD, "Retained closure evidence")
+        with patch.object(sweep, "original_response", return_value=True), \
+                patch.object(spec_findings, "audit_artifacts", return_value=audit):
+            verified = snapshot(dismissed, [], events)
+        self.assertTrue(verified["complete"])
+        self.assertEqual(verified["verified_closures"], dismissed["verified_closures"])
+
+        current = with_mirror(review_snapshot(81, [dict(CHANGE, id="F2")]), "F2")
+        partial = snapshot(mirrored, mirrored["threads"])
+        for env in ({}, dict(HEAD_SHA="d"*40, APPROVAL_HISTORY=HEAD)):
+            code, summary = self.gate(restored, **env)
+            self.assertEqual(code, 1, summary)
+            self.assertIn("R80F1", summary)
+            self.assertIn("#discussion_r500", summary)
+            code, summary = self.gate(partial, **env)
+            self.assertEqual(code, 1, summary)
+            self.assertIn("sdd:re-review", summary)
+            self.assertNotIn("restore original authenticated", summary)
+
     def test_lost_prior_history_requires_restoration_after_push_on_pr_and_queue(self):
         prior = persisted(review_snapshot(81, [CHANGE]))
         request = dict(target=prior["target"], state="dispatched", request_id=prior["request_id"],
@@ -1616,7 +1661,7 @@ class SpecFindingsTest(unittest.TestCase):
                         reviews, [], [{"name": "sdd-manifest-1081-1", "expired": False}]]):
                 self.assert_history_blocked(sweep.review_snapshot(pr, [], [], lambda _: False), head)
 
-    def assert_history_blocked(self, snapshot, head):
+    def assert_history_blocked(self, snapshot, head, reason="Cannot establish complete review history"):
         self.assertFalse(snapshot["complete"])
         self.assertNotIn("request_id", snapshot)
         for env in (dict(HEAD_SHA=head), dict(HEAD_SHA="d"*40, APPROVAL_HISTORY=head)):
@@ -1624,6 +1669,7 @@ class SpecFindingsTest(unittest.TestCase):
                 code, summary = self.gate(snapshot, **env)
                 self.assertEqual(code, 1, summary)
                 self.assertIn(head, summary)
+                self.assertIn(reason, summary)
                 self.assertIn("restore original authenticated", summary)
                 self.assertNotIn("sdd:re-review", summary)
 

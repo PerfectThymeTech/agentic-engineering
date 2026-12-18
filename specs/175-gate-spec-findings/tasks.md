@@ -646,7 +646,7 @@ off and follow the workflow and lock checks above.
   on partial evidence or dispatch on history loss. Run the sweep and
   finding suites and record results in ledger history.
   (FR-006, US2/AC2–3, T039, T044; partial)
-- [ ] T048 [US3] First replay deletion of a previously verified inline
+- [X] T048 [US3] First replay deletion of a previously verified inline
   mirror with an intact reservation through the PR and queue summaries
   in `tooling/tests/test_spec_findings.py`. In `tooling/ci/spec_findings.py`
   and `tooling/ci/triage_sweep.py` distinguish lost retained mirror or
