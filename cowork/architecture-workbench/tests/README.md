@@ -28,6 +28,15 @@ transfer, confirms a real local commit and opens the record at a second
 mapping as another participant. The test checks the previous answers,
 provenance, backlog and customer sheet in C002.
 
+Both that imported save and the direct provisional save stop a child process
+after a payload replacement and immediately before and after the pending
+manifest. A fresh participant cannot take over. The original operator loses
+write access, then regains it and verifies the same save with one CP8.
+`CrashRecovery` tests reversion and missing evidence; `SharedVerification`
+tests owner restoration and lost completion. `Destinations` uses synthetic
+online checks, not a mounted library. Repeat these cases against the
+extracted orchestrator and single-skill helpers, not just the source tree.
+
 The surrounding cases reject changed payloads, incorrect bytes, stale or
 unapproved writes and replay after conflicting edits. They do not test
 actual cloud sync, tenant privileges, live web access or native rendering.

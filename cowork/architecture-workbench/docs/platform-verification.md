@@ -19,7 +19,7 @@ re-run the checklist after Message Center notices.
 
 | # | Assumption | Status | What the workbench does |
 | --- | --- | --- | --- |
-| A1 | Cowork loads custom skills (`SKILL.md` + supporting files) | **documented** | Twelve skills; `package-skills.py` checks Cowork's limits and builds upload zips |
+| A1 | Cowork loads custom skills (`SKILL.md` + supporting files) | **documented** | Thirteen skills; `package-skills.py` checks Cowork's limits and builds upload zips |
 | A2 | A skill can hand off to another skill | **verify in tenant** | The orchestrator names each sub-skill; the single-skill package (sub-skills as `references/`) is the fallback |
 | A3 | Cowork reads Microsoft 365 content | **documented** (mail, calendar, files, Teams, meetings); **verify in tenant** (transcripts); **fallback** (recordings) | `arch-context` asks the person to attach what it can't read |
 | A4 | Cowork creates and updates files in SharePoint | **verify in tenant** (Office files and folders documented; Markdown and JSON in a named library not documented) | Without writes, draft mode (design §21.3): Cowork drafts the cycle and the PC commits it to the OneDrive-synced record with `cycle import` and `cycle commit` |
@@ -108,6 +108,16 @@ context summary, and never processes a source the person didn't include
 transcript, read a channel thread, a mail thread, and a SharePoint file.
 
 ## A4: SharePoint writes — verify in tenant
+
+**Local checks only.** The helper checks a named operator's or authorized
+host's current [mapping evidence](operating-guide.md#open-a-colleagues-project-in-a-new-session).
+It cannot authenticate that assertion, follow a picker link, discover a
+revocation or guarantee the sync client is current. For a separately
+authorized tenant evaluation, verify the original group folder and a
+different participant's shortcut online. Check read-only behavior, a
+revoked mapping and visibility of a pending save from the second device
+before allowing another writer. Offline replicas are not a distributed
+lock. Never create a new record or change permissions to pass a check.
 
 - Documented: Cowork "creates documents: Word, Excel, PowerPoint, PDF", can
   create folders, and edits existing Office files with version history; files

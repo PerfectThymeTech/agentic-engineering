@@ -20,6 +20,13 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Allow a reviewed, provisional discovery brief without a fictional
   diagram. Transfer one private reviewed folder and verify the named local
   commit item by item, manifest last. No verified cloud write is implied.
+- Checkpoint each attempted write and its verified result. Keep the prior
+  cycle current and block other writers through `verification-pending`.
+  Recover the original save without replay, or verify a complete owner
+  restoration. A restored base is not a new commit.
+- Require current `--mapping-evidence` for shared helper operations. Bind
+  R5/R6 to the original group URL and record before reopening through an
+  organizational shortcut. Personal storage remains test-only.
 - Routing and question contracts changed. Finish pending cycles on their
   original build before moving to this 13-role candidate.
 

@@ -333,6 +333,15 @@ Do not use takeover, forced release or a new work folder. Only the original
 confirmed publication can resume. The final manifest advances the cycle
 and releases the writer together after the pending inventory matches.
 
+Refresh current mapping evidence for the **prior** cycle while blocked.
+As the original operator, use the original private work and build with
+`cycle commit --record RECORD --work WORK --confirmed-by "Original Confirmer"
+--mapping-evidence FILE`. This identifies the existing confirmation, not a
+new decision. An attempted file must still match its expected bytes. Even
+its original bytes are ambiguous after dispatch. Stop on a mismatch. If the
+last reply was lost, verify the completed cycle online before continuing;
+an `alreadyCommitted` result does not repeat publication or prove sync.
+
 When recovery is ambiguous, preserve the work and backup and isolate all
 writers. A named project owner must first restore and verify the entire
 original payload from trusted backup, including removing partial additions

@@ -8,6 +8,12 @@ it asks instead of assuming, lets people make every decision, reviews its
 output independently, and prepares a durable record for the shared library.
 A verified local commit does not establish that cloud sync has completed.
 
+To reopen a shared project, [verify your own library mapping](../cowork/architecture-workbench/docs/operating-guide.md#open-a-colleagues-project-in-a-new-session).
+An organizational OneDrive shortcut needs a verified group target, not just
+a matching folder name. If a save is interrupted, the previous cycle remains
+current. Follow [recovery instructions](../cowork/architecture-workbench/docs/operating-guide.md#if-verification-is-pending)
+instead of forcing an unlock. Coordinate one writer across synced devices.
+
 It's a set of thirteen Agent Skills and a deterministic helper script in
 [`cowork/architecture-workbench/`](../cowork/architecture-workbench/README.md),
 built from the

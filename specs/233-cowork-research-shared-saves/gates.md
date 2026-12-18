@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 2
 converge_gap_passes: 0
@@ -89,3 +89,5 @@ on the human's behalf.
 - 2026-12-18 — T009: reproduced reversion overwrite after os._exit before the change. All 42 focused and 65 contract tests pass, including child exits at intent, write and verification boundaries, missing and reverted targets, marker rollback and failed intent. Prior retry and lock tests pass with exact post-dispatch results. Schema and skill checks passed; synthetic local data only.
 - 2026-12-18 — T010: reproduced the second writer entering after a failed terminal inventory check. 46 focused, 42 continuity, 42 mediated and 2 commit contract checks passed, including abrupt exits at both terminal states, independent read-only diagnosis, forced-release refusal and verified owner restoration. Schema and skill checks passed.
 - 2026-12-18 — T011: reproduced rejection of the organizational shortcut and direct unverified writes. 100 focused and Workbench tests passed, including operator change, read-only and revoked rights, linked files, copied, mismatched, personal and stale mappings. Schema self-check and skills lint passed. Current authority comes from independent host or named operator evidence, not an offline tenant query.
+- 2026-12-18 — T012: 50 focused checks passed on Windows. Full discovery: 305 passed, one synthetic fixture cleanup error after intentionally invalidating its mapping. Corrected that fixture only; all seven MediatedOnboarding tests passed on rerun, covering all 306 tests across runs. Both extracted helpers passed eight scenarios each including direct and imported recovery, a second writer, one CP8, verified shortcut and personal refusal. Schema self-check and skill lint passed. All 14 installable ZIPs matched build d91527c921a327f046d06a715e6ac4140e78876bb3d742dc2fbff8911e2504bc and schema 481b319fbc4b7d281877b0f7498d92e9afa3b739dab1d664f116fad4f0626582. No live tenant, installation or pilot changes.
+- 2026-12-18 — implementation complete; requested handoff at this checkpoint for cloud convergence and independent rechecks of E4978965034, E4978965095 and E4978965222 against the Cowork feature base. No local convergence or thread resolution.

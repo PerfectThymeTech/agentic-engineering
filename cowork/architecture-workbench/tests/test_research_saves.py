@@ -31,8 +31,9 @@ import json, os, sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 import workbench as wb
-record, work = map(wb.Project, sys.argv[2:4])
-operator, boundary, index = sys.argv[4:]
+record = wb.Project(sys.argv[2], Path(sys.argv[7]) if sys.argv[7] else None)
+work = wb.Project(sys.argv[3])
+operator, boundary, index = sys.argv[4:7]
 index = int(index)
 replace = os.replace
 def interrupt(src, dst):
@@ -43,6 +44,8 @@ def interrupt(src, dst):
         if progress.get("inFlight") == index and boundary == "before-intent":
             os._exit(73)
         if progress.get("verified") == index + 1 and boundary == "before-progress":
+            os._exit(73)
+        if lock.get("flag") == "verification-pending" and boundary == "before-pending":
             os._exit(73)
         replace(src, dst)
         if progress.get("inFlight") == index and boundary == "after-intent":
@@ -61,7 +64,8 @@ os.replace = interrupt
 wb.commit_cycle(record, work, operator)
 """
     result = subprocess.run([sys.executable, "-c", child, str(Path(wb.__file__).parent),
-                             str(record.root), str(work.root), operator, boundary, str(item)],
+                             str(record.root), str(work.root), operator, boundary, str(item),
+                             str(record.mapping_evidence or "")],
                             capture_output=True, text=True, timeout=300)
     case.assertEqual(result.returncode, 73, result.stderr)
 
@@ -954,6 +958,42 @@ class ProvisionalBrief(ProjectCase):
         self.assertEqual(result["status"], "pending")
         self.work = wb.Project(self.work.root)
 
+    def recover_save(self, record, work):
+        operator = "First Operator"
+        before = wb._local_files(record)
+        other = self.tmp / "unrelated-work"
+        proof = mapping_evidence(self.tmp / "colleague.json", record.root, self.identity, "Second Operator")
+        for boundary in ("after-write", "before-pending", "pending"):
+            crash_commit(self, record, work, operator, boundary)
+            manifest = record.require_manifest()
+            self.assertEqual(manifest["state"]["currentCycle"], "C000")
+            flag = "verification-pending" if boundary == "pending" else "partial-commit"
+            self.assertEqual(manifest["state"]["lock"]["flag"], flag)
+            code, status = self.cli("destination", "--root", str(record.root), "--mapping-evidence", str(proof))
+            self.assertEqual((code, status["state"], status["access"]), (0, flag, "read-only"))
+            code, _ = self.cli("cycle", "start", "--record", str(record.root), "--work", str(other),
+                               "--user", "Second Operator", "--take-over", "--mapping-evidence", str(proof))
+            self.assertEqual(code, wb.EXIT_LOCKED)
+            self.assertFalse(other.exists())
+            if boundary == "after-write":
+                first = record.path(wb.BRIEF).stat().st_mtime_ns
+                self.assertNotEqual(wb._digest(record.path(wb.BRIEF)), before[wb.BRIEF])
+                mapping_evidence(record.mapping_evidence, record.root, self.identity, operator, "read")
+                with self.assertRaisesRegex(wb.WorkbenchError, "read-only"):
+                    wb.commit_cycle(record, work, operator)
+                mapping_evidence(record.mapping_evidence, record.root, self.identity, operator)
+        saved = wb.commit_cycle(record, work, operator)
+        self.assertEqual(saved["order"], [wb.MANIFEST])
+        self.assertEqual(record.path(wb.BRIEF).stat().st_mtime_ns, first)
+        after = wb._local_files(record)
+        self.assertTrue(after.keys() - before.keys())
+        self.assertGreaterEqual(sum(before.get(path) != digest for path, digest in after.items()), 3)
+        self.assertEqual(before[wb.RACI], after[wb.RACI])
+        self.assertFalse(list(record.root.rglob(wb.WORK_MARKER)))
+        self.assertEqual(sum(a["checkpoint"] == "CP8" for a in record.cycle_record("C001")["approvals"]), 1)
+        self.assertEqual((saved["localVerified"], saved["cloudVerified"]), (True, False))
+        return saved
+
     def test_integrated_research_rounds_transfer_and_reopen(self):
         work, lead = self.work, "First Operator"
         code, location = self.cli("destination", "--root", str(self.shared.root), "--sharepoint-url", FOLDER,
@@ -1016,8 +1056,7 @@ class ProvisionalBrief(ProjectCase):
         confirmed = wb.summarize_cycle(self.shared, pc)
         self.assertEqual(confirmed["questions"]["asked"], 6)
         self.assertEqual(confirmed["clarification"]["stopReason"], "person-stopped")
-        saved = wb.commit_cycle(self.shared, pc, lead)
-        self.assertEqual((saved["localVerified"], saved["cloudVerified"], saved["order"][-1]), (True, False, wb.MANIFEST))
+        self.recover_save(self.shared, pc)
         mapping = self.tmp / "OneDrive - Example" / "Team library" / "Architecture"
         shutil.copytree(self.shared.root, mapping)
         proof = mapping_evidence(self.tmp / "second.json", mapping, self.identity, "Second Operator",
@@ -1057,8 +1096,7 @@ class ProvisionalBrief(ProjectCase):
         self.assertEqual(summary["provisionalEvidence"], "EVD-001")
         with self.assertRaisesRegex(wb.WorkbenchError, "named person"):
             wb.commit_cycle(self.project, self.work, "")
-        result = wb.commit_cycle(self.project, self.work, "First Operator")
-        self.assertEqual(result["order"][-1], wb.MANIFEST)
+        self.recover_save(self.project, self.work)
         mapping = self.copy_tree("another mapping")
         proof = mapping_evidence(self.tmp / "another.json", mapping, self.identity, "Second Operator",
                                  currentCycle="C001")

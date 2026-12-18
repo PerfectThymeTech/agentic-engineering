@@ -24,6 +24,12 @@ An independently reviewed provisional brief needs no invented design.
 Transfer one reviewed folder if necessary, then confirm the exact summary.
 Local verification is not proof of cloud sync. See the [operating guide](docs/operating-guide.md#start-here).
 
+**Reopen safely.** Use the current operator's [mapping evidence](docs/operating-guide.md#open-a-colleagues-project-in-a-new-session)
+for a synced library or verified organizational shortcut. An interrupted
+save keeps the shared record locked, even if all its files appear present.
+Resume the original confirmed work or follow [owner recovery](docs/operating-guide.md#if-verification-is-pending).
+Never force-release a pending publication or assume offline replicas agree.
+
 **Agent-mediated saves are opt-in and not enabled for publication.**
 `python tools/workbench.py mediated check` reports missing guarantees without
 touching a record. A separate sample comparison can check bytes, not prove
