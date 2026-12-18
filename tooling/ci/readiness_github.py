@@ -188,16 +188,70 @@ class Check:
     job_id: int
 
 
+class GateScriptsChanged(Ineligible):
+    def __init__(self, names: set[str]):
+        super().__init__("Gate scripts differ from the trusted default branch")
+        self.scripts = tuple(sorted(names)[:notify.SCRIPT_LIMIT])
+        if len(names) > notify.SCRIPT_LIMIT:
+            self.scripts += (notify.SCRIPT_OVERFLOW,)
+
+
+def _gate_files(api: GitHub, oid: str) -> dict[str, tuple[str, str]]:
+    tree = api.request([f"repos/{api.repo}/git/trees/{oid}?recursive=1"])
+    if tree["sha"] != oid or tree["truncated"] is not False:
+        raise Unavailable("Incomplete gate tree")
+    modes = {"blob": ("100644", "100755", "120000"), "commit": ("160000",), "tree": ("040000",)}
+    files = {}
+    seen = set()
+    for entry in _rows(tree["tree"]):
+        path, mode, sha = entry["path"], entry["mode"], entry["sha"]
+        if (not isinstance(path, str) or not path or path in seen or not re.fullmatch(r"[0-9a-f]{40}", sha)
+                or mode not in modes.get(entry["type"], ())):
+            raise Unavailable("Invalid gate tree entry")
+        seen.add(path)
+        if entry["type"] != "tree":
+            files[path] = (mode, sha)
+    return files
+
+
+def _changed_scripts(api: GitHub, root: str, trusted: str, others: set[str]) -> set[str]:
+    # The unequal tree IDs already prove a manual stop. File names are optional evidence.
+    try:
+        base = _gate_files(api, trusted)
+        names = set()
+        for oid in others:
+            current = _gate_files(api, oid)
+            changed = {f"{root}/{path}" for path in base.keys() | current.keys()
+                       if base.get(path) != current.get(path)}
+            if not changed or not all(map(notify.valid_script_path, changed)):
+                return {root + "/"}
+            names.update(changed)
+        return names
+    except notify.REVIEW_READ_ERRORS:
+        return {root + "/"}
+
+
 def _gate_sources(api: GitHub, draft: Candidate, merge: str) -> None:
     # The workflow can load the harness from the merge and the ledger checker from the head.
     owner, name = api.repo.split("/")
-    for path in ("tooling/ci", ".specify/extensions/agentic/scripts/python"):
-        trees = api.graphql(TREE_QUERY, owner=owner, name=name, trusted=f"{draft.base}:{path}",
-                            head=f"{draft.head}:{path}", source=f"{merge}:{path}")["repository"]
-        trusted = trees["trusted"]["oid"]
-        if (not re.fullmatch(r"[0-9a-f]{40}", trusted)
-                or any(trees[key]["oid"] != trusted for key in ("head", "source"))):
-            raise Ineligible("Gate scripts differ from the trusted default branch")
+    names = set()
+    incomplete = None
+    for path in notify.GATE_DIRECTORIES:
+        try:
+            trees = api.graphql(TREE_QUERY, owner=owner, name=name, trusted=f"{draft.base}:{path}",
+                                head=f"{draft.head}:{path}", source=f"{merge}:{path}")["repository"]
+            trusted, head, source = (trees[key]["oid"] for key in ("trusted", "head", "source"))
+            if not all(re.fullmatch(r"[0-9a-f]{40}", oid) for oid in (trusted, head, source)):
+                raise Unavailable("Invalid gate tree identity")
+        except notify.REVIEW_READ_ERRORS as exc:
+            incomplete = exc
+            continue
+        if others := {head, source} - {trusted}:
+            names.update(_changed_scripts(api, path, trusted, others))
+    if names:
+        raise GateScriptsChanged(names)
+    if incomplete is not None:
+        raise incomplete
 
 
 def _latest_run(api: GitHub, draft: Candidate, path: str, workflow_id: int) -> dict:
@@ -962,7 +1016,7 @@ def _draft_action(store: ReadinessStore, pr: dict, policy: readiness.Policy, *, 
     try:
         outcome = promote_tracked(store, root=root, checkout_sha=policy.revision,
                                   run_id=run_id, run_attempt=run_attempt, readiness_key=readiness_key)
-    except AuthorActivity:
+    except (AuthorActivity, GateScriptsChanged):
         raise
     except UnsupportedAuthor:
         return "author"
@@ -1071,6 +1125,7 @@ def sweep(api: GitHub, number: int, *, root: Path, branch: str, checkout_sha: st
         policy = readiness.Policy(checkout_sha, "manual")
 
     author = None
+    scripts = ()
     attempts = state.attempts if state else ()
     prior = next((a for a in reversed(attempts) if a.operation == "ready"
                   and (a.result in ("reserved", "uncertain") or head["sha"] in (a.head, a.observed_head)
@@ -1093,6 +1148,8 @@ def sweep(api: GitHub, number: int, *, root: Path, branch: str, checkout_sha: st
                                      readiness_key=readiness_key)
             except AuthorActivity as activity:
                 kind, author = "activity", activity.agent
+            except GateScriptsChanged as changed:
+                kind, scripts = "scripts", changed.scripts
     else:
         kind = "confirmed"
 
@@ -1114,7 +1171,7 @@ def sweep(api: GitHub, number: int, *, root: Path, branch: str, checkout_sha: st
         item = _starts(store, run_id, run_attempt, allow_dispatch=allow_dispatch)
     else:
         item = notify.Handoff(live["head"]["sha"], read_holds(api, live).round_id, kind,
-                              "draft" if live["draft"] else "ready")
+                              "draft" if live["draft"] else "ready", scripts=scripts)
     if readiness_key and kind not in ("confirmed", "denied", "uncertain", "disputed"):
         try:
             if not watch_idle(store, readiness_key, run_id, branch, checkout_sha):

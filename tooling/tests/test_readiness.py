@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "tooling/ci"))
 import auto_continue  # noqa: E402
 import ci_recovery as recovery  # noqa: E402
 import ci_recovery_github as github  # noqa: E402
+import notify  # noqa: E402
 import readiness  # noqa: E402
 import readiness_github  # noqa: E402
 import status_block  # noqa: E402
@@ -283,6 +284,11 @@ class CandidateTest(DraftFixture):
                 self.read()
 
 
+def gate_tree(sha, files=None):
+    return {"sha": sha, "truncated": False, "tree": [
+        {"path": path, "sha": blob, "type": "blob", "mode": "100644"} for path, blob in (files or {}).items()]}
+
+
 class ChecksTest(unittest.TestCase):
     def setUp(self):
         self.api = github.GitHub(REPO, self.request, triage_sweep)
@@ -297,6 +303,7 @@ class ChecksTest(unittest.TestCase):
         self.classic = {"contexts": []}
         self.branch = {"commit": {"sha": BASE}, "protection": {"required_status_checks": self.classic}}
         self.sources = {}
+        self.trees = {}
         for path in (".github/workflows/sdd-gates.yml", ".github/workflows/ci.yml",
                      "tooling/ci", ".specify/extensions/agentic/scripts/python"):
             self.sources[path] = {"defaultBranchRef": {"target": {"oid": BASE}},
@@ -336,6 +343,9 @@ class ChecksTest(unittest.TestCase):
             self.assertIn(f"source={self.merge}:{path}", args)
             return json.dumps({"data": {"repository": self.sources[path]}})
         path = args[-1].removeprefix(f"repos/{REPO}/")
+        if path.startswith("git/trees/"):
+            self.assertTrue(path.endswith("?recursive=1"))
+            return json.dumps(self.trees[path.split("/")[2].split("?")[0]])
         if path.startswith("rules/branches/main?"):
             return json.dumps([self.rules])
         if path.startswith("actions/workflows/"):
@@ -408,6 +418,68 @@ class ChecksTest(unittest.TestCase):
         ):
             with self.subTest(changes=changes), patch.dict(obj, changes), self.assertRaises(recovery.Ineligible):
                 self.read()
+
+    def test_gate_changes_compare_head_and_merge_to_trusted_trees(self):
+        root = ".specify/extensions/agentic/scripts/python"
+        self.sources["tooling/ci"]["head"]["oid"] = HEAD
+        self.sources["tooling/ci"]["source"]["oid"] = self.merge
+        self.sources[root]["head"]["oid"] = HEAD
+        trusted = "f" * 40
+        self.trees = {
+            trusted: gate_tree(trusted, {"same.py": HEAD, "old.py": HEAD, "nested/check.py": HEAD}),
+            HEAD: gate_tree(HEAD, {"same.py": HEAD, "nested/check.py": BASE}),
+            self.merge: gate_tree(self.merge, {"same.py": HEAD, "nested/check.py": BASE, "new.py": BASE}),
+        }
+        with self.assertRaises(readiness_github.GateScriptsChanged) as caught:
+            self.read()
+        self.assertEqual(caught.exception.scripts, (f"{root}/nested/check.py", f"{root}/old.py",
+                                                    "tooling/ci/nested/check.py", "tooling/ci/new.py",
+                                                    "tooling/ci/old.py"))
+
+    def test_invalid_tree_id_is_not_proof_of_changed_scripts(self):
+        for revision in ("trusted", "head", "source"):
+            with self.subTest(revision=revision), patch.dict(self.sources["tooling/ci"][revision], oid="bad"):
+                with self.assertRaises(recovery.Ineligible) as caught:
+                    self.read()
+                self.assertNotIsInstance(caught.exception, readiness_github.GateScriptsChanged)
+
+    def test_incomplete_directory_does_not_hide_a_separate_verified_change(self):
+        trusted = "f" * 40
+        self.trees = {trusted: gate_tree(trusted), HEAD: gate_tree(HEAD, {"gate.py": BASE})}
+        for changed, missing in (notify.GATE_DIRECTORIES, notify.GATE_DIRECTORIES[::-1]):
+            with self.subTest(changed=changed), patch.dict(self.sources[changed]["head"], oid=HEAD), \
+                    patch.dict(self.sources[missing], trusted=None):
+                with self.assertRaises(readiness_github.GateScriptsChanged) as caught:
+                    self.read()
+                self.assertEqual(caught.exception.scripts, (f"{changed}/gate.py",))
+
+    def test_unsafe_or_incomplete_enumeration_names_only_the_verified_directory(self):
+        self.sources["tooling/ci"]["source"]["oid"] = HEAD
+        trusted = "f" * 40
+        self.trees[trusted] = gate_tree(trusted)
+        for tree in (dict(gate_tree(HEAD), truncated=True), gate_tree(BASE), gate_tree(HEAD),
+                     gate_tree(HEAD, {"added.py": "bad"}), gate_tree(HEAD, {"../escape": HEAD}),
+                     gate_tree(HEAD, {"x" * 150: HEAD}), gate_tree(HEAD, {"bad`\n@copilot": HEAD})):
+            self.trees[HEAD] = tree
+            with self.subTest(tree=tree):
+                with self.assertRaises(readiness_github.GateScriptsChanged) as caught:
+                    self.read()
+                self.assertEqual(caught.exception.scripts, ("tooling/ci/",))
+
+    def test_overflow_is_bounded_sorted_and_round_trips(self):
+        self.sources["tooling/ci"]["head"]["oid"] = HEAD
+        trusted = "f" * 40
+        self.trees = {trusted: gate_tree(trusted), HEAD: gate_tree(HEAD, {f"{i}.py": HEAD for i in reversed(range(7))})}
+        with self.assertRaises(readiness_github.GateScriptsChanged) as caught:
+            self.read()
+        item = notify.Handoff(HEAD, "returned:7", "scripts", scripts=caught.exception.scripts)
+        text = notify.handoff_body(item)
+        self.assertIn("`tooling/ci/4.py`", text)
+        self.assertNotIn("5.py", text)
+        self.assertIn("…", text)
+        self.assertEqual(notify.saved_handoff(text, HEAD, item.round_id, True), item)
+        for bad in ("../bad.py", "outside/check.py", "tooling/ci/../bad.py", "tooling/ci/`@copilot`"):
+            self.assertIsNone(notify.saved_handoff(text.replace("tooling/ci/0.py", bad), HEAD, item.round_id, True))
 
     def test_review_triggered_gates_run_counts_only_for_gates(self):
         self.runs[10][0]["event"] = "pull_request_review"
@@ -1412,7 +1484,23 @@ class SweepTest(TrackingFixture):
 
     def late_finish(self):
         self.start_watch()
-        self.check_reader.side_effect = recovery.Ineligible("Gate scripts differ from the trusted default branch")
+
+        def changed_sources(api, draft):
+            trusted = "f" * 40
+            trees = {trusted: gate_tree(trusted), HEAD: gate_tree(HEAD, {"readiness_github.py": BASE})}
+
+            def request(args, *, timeout):
+                if args[1] == "graphql":
+                    head = HEAD if f"head={HEAD}:tooling/ci" in args else trusted
+                    return json.dumps({"data": {"repository": {
+                        "trusted": {"oid": trusted}, "head": {"oid": head}, "source": {"oid": trusted}}}})
+                return json.dumps(trees[args[-1].split("/")[-1].split("?")[0]])
+
+            with patch.object(api, "gh", request):
+                readiness_github._gate_sources(api, draft, "c" * 40)
+            return self.checks
+
+        self.check_reader.side_effect = changed_sources
         self.sweep()
         for text in (self.pr["body"], self.comments[0]["body"]):
             self.assertIn("author activity", text)
@@ -1426,15 +1514,48 @@ class SweepTest(TrackingFixture):
         self.assertFalse(self.writes)
         self.ci.assert_not_called()
         self.assertEqual([c["id"] for c in self.comments], [90])
-        for text in (self.pr["body"], self.comments[0]["body"]):
+        with patch.object(triage_sweep, "gh_text", self.request):
+            item = status_block.tracked_notice(REPO, self.pr)
+        self.assertIsNotNone(item)
+        refreshed = status_block.with_handoff(self.pr["body"], item)
+        self.assertEqual(refreshed, self.pr["body"])
+        for text in (refreshed, self.comments[0]["body"]):
             self.assertIn("Manual action required", text)
             self.assertIn("Maintainer:", text)
             self.assertNotIn("author activity", text)
+            self.assertEqual(text.count("**Changed gate scripts:**"), 1)
+            self.assertIn("\n\n**Changed gate scripts:** `tooling/ci/readiness_github.py`\n", text)
 
     def test_late_finish_manual_control(self):
         self.late_finish()
         self.sweep()
         self.assert_manual_stop()
+
+    def test_hold_or_unverified_failure_supersedes_script_guidance(self):
+        self.late_finish()
+        self.sweep()
+        self.event("labeled")
+        with patch.object(triage_sweep, "gh_text", self.request):
+            item = status_block.tracked_notice(REPO, self.pr)
+        self.assertEqual((item.kind, item.scripts), ("hold", ()))
+        self.assertNotIn("Changed gate scripts", status_block.with_handoff(self.pr["body"], item))
+        self.sweep()
+        self.event("unlabeled")
+        self.check_reader.side_effect = recovery.Ineligible("Gate scripts differ from the trusted default branch")
+        self.sweep()
+        for text in (self.pr["body"], self.comments[0]["body"]):
+            self.assertIn("mandatory checks or workflow sources", text)
+            self.assertNotIn("Changed gate scripts", text)
+        self.assertFalse(self.writes)
+
+    def test_script_notice_denial_keeps_check_guidance_without_replacement(self):
+        self.late_finish()
+        with patch.object(readiness_github.ReadinessStore, "notice", side_effect=PermissionError("unsafe @copilot")):
+            self.sweep()
+        self.assertIn("**Changed gate scripts:** `tooling/ci/readiness_github.py`", self.summary.getvalue())
+        self.assertNotIn("@copilot", self.summary.getvalue())
+        self.assertEqual([c["id"] for c in self.comments], [90])
+        self.assertFalse(self.writes)
 
     def observe(self, **changes):
         import readiness_wait

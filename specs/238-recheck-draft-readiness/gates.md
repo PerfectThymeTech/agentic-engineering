@@ -56,3 +56,6 @@ on the human's behalf.
 - 2026-12-18 — T001: readiness and sweep replay ran 172 tests; manual control passed. Sole expected failure: test_late_finish_without_push_or_scheduled_sweep observed 0 targeted rechecks instead of 1. T002 restores this path.
 - 2026-12-18 — T002: all 182 readiness and sweep replay tests passed. The +8/+10 replay used one watch and updated notice 90 in place to the manual stop, without ready or CI calls. Receipt lag, malformed timeline, expiry at 300s and stale return checks passed. All 226 adjacent CI recovery, triage and continuation tests, action pins and pinned actionlint passed offline.
 - 2026-12-18 — paused after T002: Phase 1 done
+- 2026-12-18 — resumed: T003 verified gate-script guidance
+- 2026-12-18 — implement session: T003 (Phase 2: Show the maintainer what changed)
+- 2026-12-18 — T003: 189 readiness and sweep, 114 status and notification, and 224 adjacent recovery, triage and continuation tests passed, as did action pins and pinned actionlint. Automatic +10s and manual replays both kept notice 90 and the draft, with one matching verified script line per surface after refresh and zero ready or CI calls. Unsafe enumeration showed only the verified directory; holds and unverified failures cleared the line.

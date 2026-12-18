@@ -22,7 +22,7 @@ before changing the detail shown to maintainers.
 **Independent test:** Both automatic and targeted manual rechecks leave the
 changed-source PR in draft with matching guidance and one existing notice.
 
-- [ ] T003 [US1] In `tooling/tests/test_readiness.py` first cover verified head and merge differences, invalid IDs, incomplete enumeration, unsafe or excessive names, generic failures, publication denial, holds and refresh. Carry verified script changes from `tooling/ci/readiness_github.py` to `tooling/ci/notify.py` using [data-model.md](data-model.md) `Handoff.scripts` and the notice contract. Preserve the compact first line, canonical restoration and safe fallback. Clear superseded details in `tooling/ci/status_block.py` (FR-004, SC-001).
+- [X] T003 [US1] In `tooling/tests/test_readiness.py` first cover verified head and merge differences, invalid IDs, incomplete enumeration, unsafe or excessive names, generic failures, publication denial, holds and refresh. Carry verified script changes from `tooling/ci/readiness_github.py` to `tooling/ci/notify.py` using [data-model.md](data-model.md) `Handoff.scripts` and the notice contract. Preserve the compact first line, canonical restoration and safe fallback. Clear superseded details in `tooling/ci/status_block.py` (FR-004, SC-001).
   Check: `python3 -m unittest tooling.tests.test_readiness tooling.tests.test_sweep_replay -v` (quickstart.md) passes. Both surfaces retain exactly one separate verified line after refresh; no unsupported claim, injected markup, replacement comment or ready call.
 
 ## Phase 3: User Story 2 — Advance eligible drafts once (P1)
