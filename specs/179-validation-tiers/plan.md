@@ -7,9 +7,10 @@
 Run a smaller set of real project tests only for a proven isolated draft.
 Preserve the other required checks, require fresh full work at readiness
 and in the queue, and show what actually ran in the existing PR status.
-The [human decisions](spec.md#clarifications) govern the design. This PR
-delivers the full-only installation stage and tests both policy states
-offline. Activation is a separate reviewed change, not an implementation
+The [human decisions](spec.md#clarifications) govern the design. Target
+full-only installation and test both policy states offline. Installation
+depends on independent trust in the controls, not merely their presence
+in this PR. Activation is a separate reviewed change, not an implementation
 task or a permission to deploy.
 
 ## Technical Context
@@ -48,7 +49,13 @@ evidence sources; [research](research.md) records rejected alternatives.
 
 1. **US1 — selection and execution (FR-001/002/005/009).**
    `tooling/ci/validation.py` separates a pure selector from a fixed test
-   runner. Only a first-attempt, verified draft PR with an isolated edit
+   runner. `tooling/ci/validation_drivers.py` supplies separate latency
+   and duration drivers. Each owns the complete reviewed case inventory,
+   fixtures, assertions and terminal verdict. `validation.py` launches
+   the candidate only as an isolated, unprivileged subject. The trusted
+   process never imports candidate modules or accepts a reported pass.
+   Retain both original `unittest` modules in Harness. Only a first-attempt,
+   verified draft PR with an isolated edit
    to `tooling/repo/actions_latency.py` can run just the latency suite.
    The full selection also runs the delivery-duration suite. Never select
    commands from paths. Keep focusing off until the additional queue proof
@@ -56,8 +63,9 @@ evidence sources; [research](research.md) records rejected alternatives.
 2. **US2 — lifecycle and enforcement (FR-003–006).**
    Keep `ci.yml` for ordinary PR updates, pushes, dispatch and merge groups.
    Add `.github/workflows/ci-ready.yml` only for `ready_for_review`, with
-   a read-only routing step and full jobs for ordinary PRs. Verify parity
-   of their substantive steps with `ci.yml`. Follow the [contract](contracts/validation.md):
+   a read-only routing step and full jobs for ordinary PRs. Check each
+   workflow against the same behavior, not against the other's text.
+   Follow the [contract](contracts/validation.md):
    - Check dispatch eligibility in `tooling/ci/readiness_github.py` before
      claiming a manual handoff. A changed workflow can rule out dispatch;
      use native full validation for proven untracked, unreserved cases
@@ -78,15 +86,18 @@ evidence sources; [research](research.md) records rejected alternatives.
    - In both workflows separate trusted preparation, checkout execution
      and fresh final confirmation. Only confirmation owns `Project checks`;
      keep `Build and test` on execution. Update the tracked start reader
-     to observe actual work, not the waiting confirmation. Verify both
-     job identities for completion, not a test-authored output.
+     to observe actual work, not the waiting confirmation. A separate
+     read-only runner checks the trusted driver records, complete expected
+     assertion identities and exact preparation/execution jobs for this
+     attempt. GitHub job success alone proves no assertion ran.
 
    Never broaden #165 recovery, change required names or relax queue rules.
 3. **US3 — evidence (FR-006–008).**
    `tooling/ci/validation_evidence.py` normalizes observed runs and
    optional workspace reports. `tooling/ci/status_block.py` renders only
    safe fields at the existing refresh points. Count each verified suite
-   independently of aggregate success. Preserve failure and missing work.
+   independently of aggregate success. Only independently established
+   verdicts count. Preserve failure and missing work.
    Leave `sdd-gates.yml` enforcement and write authority alone.
 4. **Verification and rollout.** Put regression and parity tests under
    `tooling/tests/`. Update `docs/setup.md` and `docs/process.md` for the
@@ -94,5 +105,8 @@ evidence sources; [research](research.md) records rejected alternatives.
    Exercise the real verifier against different base and candidate sources,
    not a mock returning identical blobs. Stage compatible producer upgrades
    before switching base policy; do not add a bootstrap trust exception.
+   Test the initial state with and without separately reviewed base
+   controls. Missing trusted controls block installation; never fall back
+   to checkout drivers. No new permissions or activation here.
    [Research](research.md#review-decisions-why-the-contract-changes)
    records why pins, bypasses and same-runner confirmation were rejected.

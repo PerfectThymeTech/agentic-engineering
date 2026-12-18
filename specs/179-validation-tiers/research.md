@@ -63,7 +63,8 @@ data. A cache, new provider or new permissions are unnecessary.
 ## Review decisions: why the contract changes
 
 These are design conclusions from the [five discussions and maintainer
-directions](spec.md#clarifications) at `0140820`, not evidence of repairs.
+directions](spec.md#clarifications) at `0140820` and `c987730`, not evidence
+of repairs.
 
 | Finding | Decision and rationale | Rejected alternative |
 | --- | --- | --- |
@@ -72,6 +73,25 @@ directions](spec.md#clarifications) at `0140820`, not evidence of repairs.
 | E4974914217 | Gate names and execution together. An empty owner is not `sweep` but is not `native` either. | Guarding execution alone can publish a skipped required context. Accepting an extra failed context interferes with the reserved dispatch. |
 | E4975040217 | A new runner confirms the result. Tests can alter files outside the checkout without changing Git status. | Rehashing the controller or switching users on the test runner still shares machine state. Giving execution the required name would allow success before confirmation. |
 | E4975131729 | Keep the receipt's ready event and the latest lifecycle identity separately. Reopening changes only the latter. | Timestamp ordering can accept stale work on ties; rejecting every tie discards valid fresh work. Reusing a receipt for the reopen conflates two obligations. |
+| E4976519737 | Q10: separate judging from the subject, then independently verify that execution. The [recorded probe](https://github.com/PerfectThymeTech/agentic-engineering/blob/c987730c1f8b4e195772fd989cca59bb4cd12ff1/specs/179-validation-tiers/questions.md) obtained a successful result with no test execution. | Moving the same claim to another descriptor, log, artifact or fresh job does not give it independent provenance. A smaller smoke suite would lose coverage. |
+| E4976373619 | Compare each workflow with the same mandatory behavior. Test compatible one-producer changes and incompatible changes separately. | Byte equality across producers prevents staged changes. Semantic equivalence alone cannot authenticate the producer of a particular result. |
+
+### What Q10 requires from the two suites
+
+At `c987730`, [latency](../../tooling/tests/test_actions_latency.py) and
+[duration](../../tooling/tests/test_sdlc_duration.py) import the tested code
+into the process making assertions. The 111 and 110 test methods include
+parameterized inputs, negative cases, mock call expectations and absence of
+side effects. Matching those counts does not establish equivalence. The
+driver must own each expectation, including the observation of calls and
+non-calls at a controlled boundary. A subject reporting its own call history
+is not an independent observation. Keep the original Harness tests as well.
+
+The current base `beb46bd` has the tests, not independent drivers. A
+trusted installation source is therefore a prerequisite, not something
+this revision claims exists. Stage the reviewed controls independently
+before using them. If isolation or any original assertion cannot be
+preserved, stop rather than count a weaker check.
 
 ## Paired replay (2026-12-18)
 

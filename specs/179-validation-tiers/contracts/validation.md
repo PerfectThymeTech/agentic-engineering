@@ -23,9 +23,9 @@
    path qualifies. Missing mapping or any uncertainty selects full.
 2. Map to fixed suite IDs `latency` and `duration`, never shell text.
    A reviewed full entry point must remain available independently of
-   parsing the mapping. Use `unittest` results per requested suite: fail
-   on load errors, failures, empty discovery, skipped required tests or
-   missing completion. Verify actual checkout and recheck target before
+   parsing the mapping. Require independent driver verdicts as specified
+   below. Fail on load errors, failures, empty discovery, skipped required
+   tests or missing completion. Verify actual checkout and recheck target before
    reporting success. If the intended tree cannot be tested, fail rather
    than pass a different tree. No write token or persisted checkout
    credentials in project tests.
@@ -80,22 +80,25 @@
    requires every entry's build to pass; do not infer an entire member list
    or substitute a different entry's success.
 
-## Installation and upgrades (E4974826919)
+## Installation and upgrades (E4974826919, E4976373619)
 
-1. **Install full-only in this PR.** Keep the four required names,
+1. **Install full-only.** Keep the four required names,
    independent reviews, ruleset and queue intact. Run both project suites
    even on drafts, full applicable validation at readiness and on every
    actual group SHA. Verify the named entry, live ref, head and base as
    usual. Defer only the *additional* `require_ready` prerequisite; report
    it as **not active**, not verified. A missing base `ci-ready.yml` and
    differing `ci.yml` must not prevent the installation build's full work.
-   Use fixed full commands and ordinary protected CI for installation; do
-   not load a candidate controller as trusted policy or treat a digest
-   shipped beside it as independent approval. For the pre-controller base
-   restrict the fixed full-only installation path to the explicitly reviewed
-   legacy base revision, not a failed lookup. Use existing base handoff
-   checks and a fresh metadata-only final job, no candidate imports or
-   trusted ready-proof issuance. A changed legacy base requires re-review.
+   Before installation, stage the reviewed launcher, drivers, inventories
+   and verifier on the protected base independently of the candidate.
+   The trusted base must authorize the exact execution and confirmation
+   entry points. Resolve them at the immutable base SHA; verify their
+   identities and dependencies before use. This is a prerequisite, not
+   permission to publish or activate controls. An unprepared base blocks;
+   no metadata-only pass, candidate-provided pin, branch override or
+   candidate import. This differs from missing *ready producer* workflows:
+   the installation still runs both trusted drivers and confirmation
+   without requiring or issuing a trusted ready result for itself.
 2. **Activate separately.** Only after reviewed workflows, controls and
    compatible readers exist on the default branch may a follow-up reviewed
    policy change enable enforcement. Keep producer workflows unchanged for
@@ -114,6 +117,59 @@
    or proof must never switch an active build to installation. Rollback
    disables focusing only. No manual bypass or permission change.
 
+**Behavioral parity is not source authentication.** In T022 check each
+producer independently against a fixed event/obligation matrix. Exercise
+the effective guards, dependencies, required names, substantive Harness
+and applicable Dependency work, checkout and policy binding, trusted driver
+calls, full selection, isolated confirmation, failure propagation, pins,
+permissions and timeouts. Preserve T020's positive native guards and the
+documented event-specific differences. Permit compatible changes such as
+a non-authoritative diagnostic step in one producer. Reject omissions,
+weaker guards, no-op replacements and unrecognized control changes even
+if both files match. A compatible edit never satisfies the separate
+exact source comparison for active ready proof.
+
+## Independent suite execution (Q10, E4976519737)
+
+1. **Trusted inventory.** For each suite load a reviewed, nonempty inventory
+   from the same trusted revision as its driver. Map every original test,
+   parameterized variant and required assertion in `test_actions_latency`
+   and `test_sdlc_duration` to a stable identity, fixture and expectation.
+   Check the mapping in both directions against the reviewed suites; catch
+   drift even at equal counts. Keep the original Harness coverage. Do not
+   substitute CLI smoke tests or quietly omit in-process expectations.
+2. **Separate the subject.** Run each driver outside a fresh OS isolation
+   boundary for its subject. Inside it expose only the verified candidate
+   tree read-only, the current input, a disposable scratch area and a
+   bounded data channel. Use an unprivileged identity, no external network,
+   credentials, runner commands, inherited control handles, access to
+   host processes or writable shared state. Do not execute checkout code
+   in the driver, including via imports, hooks or deserialization. Discard
+   the subject between suites. A subprocess sharing the runner's authority
+   is not isolation. Fail closed if the boundary cannot be established.
+3. **Judge outside.** The driver chooses each input and evaluates all
+   assertions itself against bounded, typed observations. For instance,
+   compare returned intervals with trusted expectations; serve mock
+   requests from a driver-controlled fixture and observe calls, ordering
+   and non-calls there. Never accept a reported assertion, call trace,
+   count, exit code or verdict from the subject. Reject malformed,
+   unsolicited, duplicate, missing or timed-out responses. If an assertion
+   cannot be observed independently, stop and report the gap; do not
+   weaken it. This proves evaluation of specified behavior, not arbitrary
+   internal control flow in the candidate.
+4. **Record each verdict independently.** The trusted driver alone tracks
+   executed case/assertion IDs and outcomes. After isolating subject output
+   from runner commands, publish a fixed-format, driver-only completion
+   record through a workflow step bound to that driver invocation. Its
+   `Suite proof` fields are defined in the [model](../data-model.md).
+   Use a versioned digest of the canonical record in the step name, not
+   raw observations. For success the verifier can independently reconstruct
+   the exact expected digest from trusted inventory, all-pass outcomes
+   and observed attempt identities. A digest alone authenticates nothing:
+   require the authorized producer and exclusive driver output channel.
+   A failure remains failed without a completion record. Never expose
+   private fixture values or parse logs as proof.
+
 ## Binding and confirmation (E4975040217, E4975131729)
 
 - **Prepare** on a clean runner before tests. Resolve the immutable base
@@ -122,27 +178,32 @@
   `reopened` by kind and unique ID (initial opening per the data model).
   Keep the ready ID used for tracked receipts separately. Bind this key
   in `Validation target <binding>` together with the full target, workflow,
-  run and attempt. Reject inconsistent state, incomplete history, ambiguous
+  driver revisions and inventory digests, run and attempt. Reject
+  inconsistent state, incomplete history, ambiguous
   ordering or missing IDs. A timestamp cannot resolve ties. Never re-stamp
   an earlier event as a reopen. Bind the named entry in queue work too.
 - **Execute** on a different runner under non-required `Project execution`.
   Assert the actual checkout and prepared binding before `Build and test`.
-  Run the fixed suites as distinct workflow steps with independent exit
-  results. `Build and test` runs latency; `Duration suite` runs for full
+  Run the trusted drivers as distinct workflow steps with independent
+  verdicts. `Build and test` runs latency; `Duration suite` runs for full
   selection even after latency failure, provided setup and checkout
   succeeded and the run was not cancelled. No `continue-on-error` or
-  unconditional pass markers. Isolate each test process from runner
-  commands, credentials, control files and the other suite's workspace;
-  no token-bearing control step follows tests on this runner.
+  unconditional pass markers. Evaluate each suite's proof step independently
+  of sibling success. No token-bearing control step follows tests on this
+  runner.
 - **Confirm** on a fresh hosted runner, the sole owner of `Project checks`.
   Use only read access and trusted controls fetched anew at the verified
-  base (default-branch push: its trusted commit; initial installation:
-  fixed metadata checks above). Never execute the tested
+  base (default-branch push: its trusted commit). Never execute the tested
   checkout or reuse an execution workspace, cache, artifact, environment
   or test-supplied output. Inspect complete attempt-specific Actions job
   pages. Require unique expected IDs and roles, source, repository, run,
   latest attempt, head, ordered parents, tree, base, policy, prepared
-  binding, checkout assertion and actual selected steps. Check same-attempt
+  binding, checkout assertion and actual selected steps. Resolve the
+  unique execution job ID from the attempt's jobs, not a subject claim.
+  Verify the driver source, step identity and independently reconstructed
+  suite proof for each selected suite in that very job. Reject a green
+  job without these records, duplicate records or a replay from any other
+  job, run, attempt, suite, target or inventory. Check same-attempt
   native routing where applicable, Harness and applicable Dependency work,
   and successful execution. Recompute the target and selection independently;
   reread lifecycle, attempt and live refs before success. Fail on missing,
@@ -163,10 +224,10 @@ Use the [observation fields](../data-model.md). Bind the checkout by a
 fixed workflow-owned revision field in the run name plus a successful
 checkout assertion validating `HEAD`, its tree and parents against the
 event. Cross-check immutable Git objects, workflow source and the attempt's
-actual steps; never trust a title alone. For E4974827019, derive each
-suite outcome from its own unique execution step after verified checkout
-and binding, **without** requiring aggregate or sibling success. Count
-only completed successful selected suites as passed. Distinguish failed,
+actual steps; never trust a title alone. For E4974827019, verify each
+suite's own driver proof and execution step after verified checkout
+and binding, **without** requiring aggregate or sibling success. Never
+infer a suite pass from a green step or job alone. Distinguish failed,
 cancelled, skipped, missing and deferred work; missing or conflicting
 markers prove nothing. Never borrow across attempts. Preserve failure
 even when confirmation or coverage is incomplete. For example, show

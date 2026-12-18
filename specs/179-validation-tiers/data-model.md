@@ -12,6 +12,7 @@ database. Never fill a missing value from another attempt.
 | Attempt | Workflow ID and path, run ID, positive attempt number, associated target and optional reserved run ID. Use the latest attempt of the current run for this event. An older run retried later cannot supersede a newer target. Conflicting identities are unavailable. |
 | Check | Fixed name, job ID, attempt, environment, actual suite IDs or verified steps, applicability, verified start flag, outcome, freshness, evidence link and remaining work. Optional start/end times and runner allocation support comparison. |
 | Project evidence | One prepared binding per target/run/attempt. Distinct preparation, execution and confirmation job IDs. For each selected suite: fixed suite ID, execution job ID, unique step and observed outcome. Confirmation's verified execution job ID and binding must match those observations. Required outcome and suite coverage are separate. |
+| Suite proof | Trusted driver revision, inventory digest, suite ID, prepared binding, run ID, attempt number, execution job ID, step identity, assertion digest and verdict. Inventory identifies ordered cases, variants and assertions with their expectations. Assertion digest covers the driver's actual ordered case/assertion identities and outcomes. Require a unique record for each selected suite. |
 
 Environments: `local`, `restored`, `pr-head`, `candidate-merge`, `queue`.
 Default-branch CI records its push target explicitly, never as a PR result.
@@ -28,6 +29,11 @@ inapplicable IDs and `unavailable` for missing facts.
   evidence is not a state transition. Upgrades preserve active enforcement.
 - Successful native routing permits native execution. Neither a failed
   route with an output nor a successful route without `native` does so.
+- A driver starts with a nonempty trusted inventory and no verdict. Only
+  exact, once-only coverage of that inventory with all assertions passing
+  yields a successful verdict. A failure is not erased by later missing
+  observations. Missing verdicts, duplicate proof or conflicting identities
+  earn no passing coverage. No subject-created field establishes these facts.
 - `pending` includes queued and running work. Keep a separate verified
   start flag. A receipt, runner allocation or setup alone never sets it.
 - Terminal outcomes: `successful`, `failed`, `cancelled`, `skipped`.

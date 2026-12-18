@@ -1,8 +1,8 @@
 # Validating the tiers
 
 Run from the repository root with Git and Python 3 on Ubuntu. The two
-existing selections are runnable now. Use a clean checkout; neither
-command establishes a required remote result.
+existing selections are coverage baselines, not trusted driver verdicts.
+Use a clean checkout; neither command establishes a required remote result.
 
 ```sh
 python3 -m unittest tooling.tests.test_actions_latency
@@ -50,12 +50,14 @@ python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest
    alongside remote cancellation, invalid links, private markers and
    unavailable inputs. Verify the summary and expanded details against the
    contract, preserved human text and no disclosure.
-7. Exercise the real queue verifier with the legacy installation base
-   (absent ready workflow, changed CI), installed inactive base and active
-   base. Check full work and unchanged protections, never self-trusted
-   proof. With enforcement active reject missing or changed producer blobs,
-   both changed together, corrupt policy and missing proof. Accept matching
-   full proof and staged upgrades via an unchanged eligible producer.
+7. Exercise the real queue verifier with trusted installation controls
+   but absent ready workflow and changed CI, then installed inactive and
+   active bases. Check full work and unchanged protections. Remove the
+   trusted drivers or replace them with candidate copies: installation must
+   block. In active mode test each compatible one-producer change with the
+   other unchanged eligible producer supplying exact proof. Reject weaker
+   behavior even in identical files, changed proof sources, both producers
+   changed together, corrupt policy and missing proof.
 8. For both job names and execution, replay success/native, success/sweep,
    empty, unknown, skipped, cancelled and failed routing, including failure
    with a `native` output. Only success/native emits required contexts.
@@ -70,6 +72,18 @@ python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest
     new binding at the same timestamp: both accept it. Repeat for a tracked
     PR, another reopen during verification and incomplete timeline pages.
     No extra request or replacement of the original receipt is allowed.
+11. Compare both trusted driver inventories with all original cases, variants
+    and assertions, including negative and mock interaction checks. Omit,
+    duplicate or swap one assertion at equal total count. Exercise empty,
+    skipped, interrupted and contradictory results, unobservable effects
+    and claimed completion with zero exit and no work. None may pass.
+    Confirm a complete positive case for each suite and both together.
+12. Verify the isolation boundary denies subject access to controls and the
+    verdict channel. Present a successful job with no driver proof, then
+    replay valid proof under another job ID in the same attempt, another
+    attempt, suite, inventory, driver revision and target. Check rejection
+    in confirmation, status and queue. Recheck both mixed outcomes with
+    only the independently proven sibling counted.
 
 ## Paired measurements
 
