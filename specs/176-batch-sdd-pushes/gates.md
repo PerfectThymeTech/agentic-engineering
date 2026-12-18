@@ -11,7 +11,7 @@ analyze_passes: 6
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -125,3 +125,7 @@ on the human's behalf.
 - 2026-12-18 — T017: reproduced absent subprocess, ignored readings and ambiguous work on rejection. `python3 -m unittest tooling.tests.test_checkpoint_replay tooling.tests.test_execution_policy`: 85 passed. Isolated resume and before blocked without telemetry, one verified fixture save and no duplicate after lost acknowledgement, no save on stale checks or takeover. Hook ran without Git or remote. No production entry changed.
 - 2026-12-18 — T018: reproduced missing status, merge preview writes, lost reconciliation reason and local loop-count drift. `python3 -m unittest tooling.tests.test_checkpoint_replay tooling.tests.test_pr_state.StatusBlockTest`: 98 passed. Another 175 policy, relay, waiter, reapproval, decision and ledger tests passed. JSON and simulated PR preserve confirmed counts, unknowns, author text and revision links; no timer, repository or remote changes during status.
 - 2026-12-18 — paused after T018: Phase 8 done
+- 2026-12-18 — resumed: T019 at 2db7d3a. Run 50260217669 attempt 1; verified pass 6 approval, ordinary pin da212878636310652b7ab2d8a4748d9dae540526 against fetched main, matching startup skills, hooks, scripts, decision helper/template and 11 manifest entries. Hook from first tool; original 08:49:37 UTC start matched both copies (59 minutes, 12-minute reserve).
+- 2026-12-18 — implement session: T019 (Phase 9: Guidance and validation)
+- 2026-12-18 — T019: 243 ordinary and 90 offline tests passed; full harness 1,187 passed with CI fixtures. Disposable sync matched 26 skills and 11 hashes. The paired replay retained 18 task commits, reduced pushes from 24 to 10 and sessions from 5 to 1. See research.md for validation, limitations and #228 prerequisites.
+- 2026-12-18 — implementation complete

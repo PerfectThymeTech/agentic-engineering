@@ -145,12 +145,37 @@ original budget before work and on every resumption.
 | T012 | `python3 -m unittest tooling.tests.test_agent_rules tooling.tests.test_validator_tasks` and disposable Spec Kit composition | Preserve task verification, human stops and consistent generated rules and hashes | 17 passed. Four stale hashes after preset update; refreshing the integration after composition left skill bytes unchanged and all nine manifest skill hashes matched. Generated skill verification and action pins passed. | pass |
 | T013 | `python3 -m unittest tooling.tests.test_checkpoint_replay` and full harness | Retain all 18 task traces with eight task pushes, one session and at most three replays | 21 replay tests and all 739 harness tests passed with pinned fixtures. ShellCheck, action pins and actionlint passed; PSScriptAnalyzer 1.24.0 had one existing warning and no errors. Local gh-aw validation unavailable (HTTP 403). All nine committed skill hashes matched at 42e4836. | pass |
 
+## T019: Ordinary delivery and offline validation
+
+At `2db7d3a`, the [quickstart](quickstart.md) passed with 243 ordinary
+tests and 90 offline tests. The full `python3 -m unittest discover -s tooling/tests -v`
+run passed all 1,187 tests with the CI-pinned dependency review action and
+PSScriptAnalyzer. ShellCheck, action pins and actionlint passed; PowerShell
+reported one existing warning and no errors. [CI on that revision](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50259805386/job/155015482498)
+verified the workflow locks (local gh-aw download unavailable).
+
+After disposable Spec Kit sync, all 26 skills matched `da21287` and all
+11 manifest hashes matched the committed files. The regenerated gate and
+decision scripts and question template matched their sources. On the
+`5cf1f0e` approval fixture, ordinary progress selected only T014–T016.
+Ordinary delivery still pushes each task and permits an eligible eighth
+restart, not a ninth. No production entry point selects the candidate.
+
+Without session readings, the offline `resume` and `before` commands
+stopped for missing time evidence. Status stayed readable and a verified
+owner could save one tested batch to the fixture remote without starting
+work. The simulated 16-restart limit grants no live authority.
+[#228](https://github.com/PerfectThymeTech/agentic-engineering/issues/228)
+must first demonstrate trusted session time, context and cost evidence
+or approved bounds with verified usage and remaining allowance. Enabling
+checkpoints then requires a separate reviewed change.
+
 ## Paired offline replay
 
 `CheckpointReplayTest` starts both histories from the same approval SHA.
 Each runs 4, 11 and 2 one-minute tasks, then appends one convergence task.
-The bounded run supplies adequate simulated readings to the production
-decisions. Counts exclude initial publication of the approval. A push
+The T019 rerun supplied adequate simulated readings to the test-only
+policy. Counts exclude initial publication of the approval. A push
 counts only when the isolated bare remote changes, not once per commit.
 
 | After approval | Immediate baseline | Bounded |
@@ -176,6 +201,7 @@ none. Duplicate wake-up, manual takeover and a competing writer yielded
 without overwriting the branch. These trials aren't part of the timing run.
 
 Actions runs and runner minutes per task are **unavailable**, not zero.
-The #201 measurement change (PR #208) was still open. The fixture invokes
+The [#201 report](../../docs/actions-latency.md) ran on its example snapshot,
+but neither replay history has corresponding Actions jobs. The fixture invokes
 neither #205 event routing nor #206 refresh coalescing; no savings from
 either are attributed to checkpointing. This is not a live cost estimate.

@@ -94,7 +94,7 @@ against a disposable remote. No production installation or real session.
 
 ## Phase 9: Guidance and validation
 
-- [ ] T019 Verify ordinary delivery and the offline comparison together. Record results, unavailable metrics and the separate #228 evidence and enablement prerequisites in `specs/176-batch-sdd-pushes/research.md` (FR-004–005, FR-010–012, SC-001–006).
+- [X] T019 Verify ordinary delivery and the offline comparison together. Record results, unavailable metrics and the separate #228 evidence and enablement prerequisites in `specs/176-batch-sdd-pushes/research.md` (FR-004–005, FR-010–012, SC-001–006).
   Check: follow [quickstart.md](quickstart.md) to verify ordinary generated commands and manifest digests after sync. Run `python3 -m unittest discover -s tooling/tests -v` with CI prerequisites. Require the ordinary matrix, offline subprocesses, paired replay, agent rules and full harness green with no candidate activation.
 
 ## Dependencies and implementation strategy
