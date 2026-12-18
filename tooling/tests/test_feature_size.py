@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tooling.speckit.extensions.agentic.scripts.python import size
+
 
 SIZE = Path(__file__).resolve().parents[1] / "speckit/extensions/agentic/scripts/python/size.py"
 
@@ -102,3 +104,135 @@ class MeasurementTest(unittest.TestCase):
                 self.assertEqual(result.stdout, "")
                 self.assertIn(diagnostic, result.stderr)
                 self.assertNotIn("Traceback", result.stderr)
+
+
+def export_proposal():
+    return {
+        "parent": {
+            "issue": 42,
+            "spec": f"https://github.com/example/project/blob/{'a' * 40}/specs/042-exports/spec.md",
+            "requirements": ["FR-001", "FR-002", "FR-003"],
+            "criteria": ["AC1", "AC2", "AC3", "AC4"],
+            "decisions": ["D1"],
+        },
+        "slices": [
+            {"id": "A", "title": "CSV export", "scope": "Export selected rows as CSV",
+             "requirements": ["FR-001"], "owns": {"AC1": "A reader opens the selected rows"},
+             "depends_on": [], "checks": [
+                 {"criteria": ["AC1"], "action": "Read CSV row IDs", "result": "IDs match D1"}]},
+            {"id": "B", "title": "Spreadsheet", "scope": "Export selected rows as a workbook",
+             "requirements": ["FR-002"], "owns": {"AC2": "The workbook opens with selected rows"},
+             "depends_on": [], "checks": [
+                 {"criteria": ["AC2"], "action": "Read sheet row IDs", "result": "IDs match D1"}]},
+            {"id": "C", "title": "Combined download", "scope": "Package both formats together",
+             "requirements": ["FR-003"], "owns": {"AC3": "One download contains both formats"},
+             "depends_on": ["A", "B"], "checks": [
+                 {"criteria": ["AC4"], "action": "Compare both files", "result": "Row IDs match"}]},
+        ],
+    }
+
+
+class ProposalTest(unittest.TestCase):
+    def invoke(self, raw):
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run([sys.executable, str(SIZE), "check-proposal"], input=raw,
+                                    cwd=directory, capture_output=True, text=True, timeout=10)
+            self.assertEqual(list(Path(directory).iterdir()), [])
+            self.assertNotIn("Traceback", result.stderr)
+            return result
+
+    def test_parallel_exports_then_combined_download_in_either_peer_order(self):
+        data = export_proposal()
+        a, b, c = data["slices"]
+        a["title"] = 'CSV | "$(touch injected)"'
+        for order in ([a, b, c], [c, b, a]):
+            data["slices"] = order
+            result = self.invoke(json.dumps(data))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout), {
+                "groups": [["A", "B"], ["C"]],
+                "coverage": {
+                    "AC1": {"owner": "A", "checks": ["A"]},
+                    "AC2": {"owner": "B", "checks": ["B"]},
+                    "AC3": {"owner": "C", "checks": []},
+                    "AC4": {"owner": None, "checks": ["C"]},
+                },
+            })
+
+    def test_missing_integration_coverage_names_the_parent_criterion(self):
+        data = export_proposal()
+        checks = data["slices"][2]["checks"]
+        checks[0]["criteria"] = ["AC3"]
+        for remaining in (checks, []):
+            data["slices"][2]["checks"] = remaining
+            result = self.invoke(json.dumps(data))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("AC4", result.stderr)
+            self.assertEqual(result.stdout, "")
+
+    def test_story_scoped_criterion_can_be_checked_by_multiple_slices(self):
+        data = export_proposal()
+        data["parent"]["criteria"].append("US1/AC1")
+        for row in data["slices"][:2]:
+            row["checks"][0]["criteria"].append("US1/AC1")
+        data["slices"].reverse()
+        coverage = size.check_proposal(data)["coverage"]
+        self.assertEqual(coverage["US1/AC1"], {"owner": None, "checks": ["A", "B"]})
+
+    def test_bad_json_and_duplicate_owner_keys_do_not_hide_conflicts(self):
+        raw = json.dumps(export_proposal())
+        for invalid in ("{", "[]", raw + raw, raw.replace('"AC1":', '"AC1": "other", "AC1":')):
+            with self.subTest(invalid=invalid):
+                result = self.invoke(invalid)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+
+    def test_unknown_ids_conflicts_and_cycles(self):
+        for field, value, diagnostic in (
+            ("requirements", ["FR-999"], "FR-999"),
+            ("owns", {"AC5": "Missing"}, "AC5"),
+            ("owns", {"AC2": "Conflicting"}, "AC2"),
+            ("depends_on", ["Z"], "Z"),
+            ("depends_on", ["A"], "cycle"),
+            ("depends_on", ["C"], "cycle"),
+            ("id", "B", "duplicate"),
+        ):
+            with self.subTest(field=field, value=value):
+                data = export_proposal()
+                data["slices"][0][field] = value
+                with self.assertRaisesRegex(ValueError, diagnostic):
+                    size.check_proposal(data)
+
+    def test_requires_valid_inventory_scope_acceptance_and_integration_checks(self):
+        for part, field, value in (
+            ("parent", "issue", True),
+            ("parent", "spec", "https://github.com/example/project/blob/main/specs/042-exports/spec.md"),
+            ("parent", "spec", "file:///tmp/spec.md"),
+            ("parent", "criteria", ["AC1", "AC1"]),
+            ("parent", "decisions", "D1"),
+            ("slice", "title", " "),
+            ("slice", "scope", ""),
+            ("slice", "id", "$(touch injected)"),
+            ("slice", "requirements", []),
+            ("slice", "owns", {}),
+            ("slice", "owns", {"AC1": " "}),
+            ("slice", "checks", []),
+            ("slice", "depends_on", [{}]),
+            ("check", "criteria", ["AC5"]),
+            ("check", "criteria", []),
+            ("check", "action", None),
+            ("check", "result", ""),
+        ):
+            with self.subTest(part=part, field=field):
+                data = export_proposal()
+                first = data["slices"][0]
+                target = {"parent": data["parent"], "slice": first, "check": first["checks"][0]}[part]
+                target[field] = value
+                with self.assertRaises(ValueError):
+                    size.check_proposal(data)
+
+    def test_requires_at_least_two_slices(self):
+        data = export_proposal()
+        data["slices"] = data["slices"][:1]
+        with self.assertRaisesRegex(ValueError, "two"):
+            size.check_proposal(data)

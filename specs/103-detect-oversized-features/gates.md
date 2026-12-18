@@ -55,3 +55,6 @@ on the human's behalf.
 - 2026-12-18 — implement session: T001 (Phase 3: User Story 1 — Measure review size)
 - 2026-12-18 — T001: All six boundary cases failed before measure existed. After implementation, 23 measurement and GatesLedgerTest tests passed, including missing-ID rejection. All 28 repository plans matched ledger task totals. Only #176 and #202 crossed a limit (five story phases each). git diff --check passed.
 - 2026-12-18 — paused after T001: Phase 3 done
+- 2026-12-18 — resumed: T002
+- 2026-12-18 — implement session: T002 (Phase 4: User Story 2 — Check an independent split)
+- 2026-12-18 — T002: Both export CLI cases failed before check-proposal existed. All 12 feature-size and 74 decision tests now pass. Manual checks grouped A and B before C, named uncovered AC4 and rejected the A → C → A cycle (exit 2). git diff --check passed.

@@ -31,7 +31,7 @@ and zero, zero, one, one, one and one advisory candidates respectively.
 **Independent test:** The export proposal covers AC1–AC4, with A and B
 in parallel and C after both. Removing AC4's only check exposes the gap.
 
-- [ ] T002 [US2] Add report-export and invalid proposal tests in `tooling/tests/test_feature_size.py`, then implement `check-proposal` in `tooling/speckit/extensions/agentic/scripts/python/size.py` (FR-004–005, SC-002).
+- [X] T002 [US2] Add report-export and invalid proposal tests in `tooling/tests/test_feature_size.py`, then implement `check-proposal` in `tooling/speckit/extensions/agentic/scripts/python/size.py` (FR-004–005, SC-002).
   Validate `data-model.md`: Parent.issue, Parent.spec, Parent.requirements, Parent.criteria, Parent.decisions, Slice.id, Slice.title, Slice.scope, Slice.requirements, Slice.owns, Slice.depends_on, Slice.checks, Check.criteria, Check.action and Check.result.
   Run `python3 -m unittest tooling.tests.test_feature_size`. Expect both valid peer orders, complete coverage and rejection of unknown references, missing scope or checks, conflicts, cycles, malformed or hostile inputs without side effects.
 
