@@ -1318,7 +1318,11 @@ def review_snapshot(pr: dict, threads: list[dict], timeline: list[dict], decides
         elif recovery_request is not None:
             snapshot = spec_findings.collect(pr, recovery_request=recovery_request)
         else:
-            snapshot = spec_findings.collect(pr, timeline=timeline)
+            def read_prior_dispositions(prior):
+                # Historical mirror completions must not update current threads.
+                read_dispositions(prior, timeline, [dict(t) for t in threads], decides)
+
+            snapshot = spec_findings.collect(pr, timeline=timeline, read_prior_dispositions=read_prior_dispositions)
         if snapshot.get("complete"):
             read_dispositions(snapshot, timeline, threads, decides)
             spec_findings.validate_outstanding_closures(snapshot)

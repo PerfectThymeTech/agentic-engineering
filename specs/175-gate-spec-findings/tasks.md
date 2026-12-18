@@ -680,7 +680,7 @@ off and follow the workflow and lock checks above.
   changed targets or competing results must still stop admission. Run
   the sweep and finding suites and log results in ledger history.
   (FR-006–007, US2/AC2–3, T016, T047; partial)
-- [ ] T051 [US3] First replay a lost retained dismissal after a push
+- [X] T051 [US3] First replay a lost retained dismissal after a push
   through both PR and queue summaries in `tooling/tests/test_spec_findings.py`.
   In `tooling/ci/spec_findings.py` and `tooling/ci/triage_sweep.py`, recheck
   prior closures for recovery diagnostics before reporting a stale

@@ -1640,6 +1640,37 @@ class SpecFindingsTest(unittest.TestCase):
             self.assertIn("sdd:re-review", summary)
             self.assertNotIn("restore original authenticated", summary)
 
+    def test_lost_prior_closure_requires_restoration_but_never_passes_a_new_head(self):
+        head = "e"*40
+        pr = dict(number=17, state="open", draft=False, labels=[], base={"repo": {"id": 42}},
+                  head={"repo": {"id": 42}, "ref": "feature/login", "sha": head})
+        for action in ("dismissed", "fixed"):
+            prior = review_snapshot(81, [CHANGE])
+            events, audit = triage_round(prior, "R81F1", action)
+            read_outcomes(prior, {120: (events, audit)})
+            record = persisted(prior)["outstanding_record"]
+            self.assertEqual(record["closures"][0]["action"], action)
+            request = dict(target=prior["target"], state="dispatched", request_id=prior["request_id"],
+                           outstanding_record=record, open={})
+            with self.subTest(action=action), \
+                    patch.dict(os.environ, GITHUB_REPOSITORY_ID="42", DEFAULT_BRANCH="main",
+                               GITHUB_REPOSITORY="octo/example", GITHUB_SERVER_URL="https://github.com"), \
+                    patch.object(spec_findings, "scheduling_record", return_value=(123, request)), \
+                    patch.object(spec_findings, "_read_publications", return_value=([prior], [], [])), \
+                    patch.object(sweep, "original_response", return_value=True), \
+                    patch.object(spec_findings, "audit_artifacts", return_value=audit):
+                self.assert_history_blocked(sweep.review_snapshot(pr, [], [], lambda _: True), head,
+                                            "Retained closure evidence")
+                restored = sweep.review_snapshot(pr, [], events, lambda _: True)
+                self.assertFalse(restored["complete"])
+                self.assertNotIn("dispositions", restored)
+                for env in (dict(HEAD_SHA=head), dict(HEAD_SHA="d"*40, APPROVAL_HISTORY=head)):
+                    code, summary = self.gate(restored, **env)
+                    self.assertEqual(code, 1, summary)
+                    self.assertIn(head, summary)
+                    self.assertIn("sdd:re-review", summary)
+                    self.assertNotIn("restore original authenticated", summary)
+
     def test_lost_prior_history_requires_restoration_after_push_on_pr_and_queue(self):
         prior = persisted(review_snapshot(81, [CHANGE]))
         request = dict(target=prior["target"], state="dispatched", request_id=prior["request_id"],

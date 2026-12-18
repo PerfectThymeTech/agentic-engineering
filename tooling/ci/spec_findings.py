@@ -11,6 +11,7 @@ import secrets
 import subprocess
 import sys
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import quote
 
@@ -1311,7 +1312,7 @@ def check_evaluation(run: dict) -> dict:
 
 
 def collect(pr: dict, *, recovery_request: dict | None = None, for_replacement: bool = False,
-            timeline=()) -> dict:
+            timeline=(), read_prior_dispositions: Callable[[dict], None] | None = None) -> dict:
     """Discover candidates from the PR; authorize only by matching run artifacts and live read-back."""
     target = live_target(pr, int(os.environ["GITHUB_REPOSITORY_ID"]))
     if recovery_request is not None:
@@ -1336,7 +1337,11 @@ def collect(pr: dict, *, recovery_request: dict | None = None, for_replacement: 
         # Replay only for IncompleteHistory diagnostics. Never return stale evidence.
         if (prior == dict(target, head=prior.get("head")) and re.fullmatch("[0-9a-f]{40}", prior["head"])
                 and request["state"] == "dispatched"):
-            _collect_reserved(prior, request)
+            snapshot = _collect_reserved(prior, request, for_replacement=True)
+            if any(request.get(key, {}).get("closures") for key in ("link_record", "outstanding_record")):
+                if read_prior_dispositions is not None:
+                    read_prior_dispositions(snapshot)
+                validate_outstanding_closures(snapshot)
         raise InvalidReview("Stale review reservation")
     return _collect_reserved(target, request, for_replacement=for_replacement)
 

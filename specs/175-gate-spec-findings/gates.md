@@ -11,7 +11,7 @@ analyze_passes: 12
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 16
 converge_gap_passes: 2
@@ -242,3 +242,5 @@ on the human's behalf.
 - 2026-12-18 — implement session: T049–T051 (Phase 20: Convergence)
 - 2026-12-18 — T049: unreadable evaluations initially suppressed the rerun of success 70 and 71 respectively. With a dispatched reservation and lost history, both identified successes now refresh once across sweeps; an ambiguous PR run remains untouched. No dispatch; restoration guidance preserved. All 187 sweep and finding tests passed.
 - 2026-12-18 — T050: missing PR or queue runs initially prevented either rerun during a pending replacement. Both replays now refresh the survivor once, wait 30 simulated seconds, preserve both reserved targets across sweeps and withhold dispatch on unreadable failure evidence. Two verified failures allow one dispatch under the same request. All 189 sweep and finding tests passed.
+- 2026-12-18 — T051: four red cases recommended re-review after losing a retained dismissal or fix on a push. PR and queue summaries now require closure restoration at the new head. Replaying the verified audit for diagnostics never returns old dispositions or credits the stale head. Failed-start guidance remains distinct. All 454 quickstart tests, action pins and ShellCheck passed.
+- 2026-12-18 — implementation complete
