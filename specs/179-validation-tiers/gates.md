@@ -87,3 +87,4 @@ on the human's behalf.
 - 2026-12-18 — implement session: T011–T012 (Phase 5: US3 — visible evidence)
 - 2026-12-18 — T011: new tests failed without the observation, history and live target readers. All 177 evidence, validation and readiness tests now pass, including partial attempts, missing coverage, stale targets, queue refs and hostile workspace input. Verified refreshed bootstrap pins, action references (19 files) and pinned actionlint. Prior draft CI passed on cfe9bef, attempt 1 (run 50208191135).
 - 2026-12-18 — T012: four status regressions initially failed without validation rendering. Added reader-to-renderer replay for pending work, private labels and partial pages. All 327 PR state, evidence, readiness and SDD decision tests passed. Offline CLI retained the next action and explicitly left remote CI outstanding. No hosted readiness or queue claim.
+- 2026-12-18 — paused after T012: Phase 5: US3 — visible evidence done
