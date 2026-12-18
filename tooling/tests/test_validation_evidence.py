@@ -14,6 +14,7 @@ from tooling.tests.test_validation import ValidationFixture
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tooling/ci"))
 
 import ci_recovery_github as github
+import readiness
 import validation_evidence as evidence
 
 
@@ -142,6 +143,7 @@ class EvidenceTest(unittest.TestCase):
         ]
         self.source = "e" * 40
         self.total = 3
+        self.runs = [self.run]
         self.timeline = [dict(event="ready_for_review", id=42, created_at="2026-12-18T10:59:00Z")]
 
     def request(self, args, *, timeout):
@@ -149,7 +151,7 @@ class EvidenceTest(unittest.TestCase):
         if path == "issues/7/timeline?per_page=100":
             return json.dumps([self.timeline])
         if path == f"actions/runs?head_sha={self.target.head}&per_page=100":
-            return json.dumps([dict(workflow_runs=[self.run], total_count=1)])
+            return json.dumps([dict(workflow_runs=self.runs, total_count=len(self.runs))])
         if path in ("actions/runs/11/attempts/2/jobs?per_page=100", "actions/runs/11/attempts/1/jobs?per_page=100"):
             return json.dumps([dict(jobs=self.jobs, total_count=self.total)])
         if path.startswith("contents/"):
@@ -431,6 +433,72 @@ class EvidenceTest(unittest.TestCase):
         self.run.update(path=evidence.CI, created_at="2026-12-18T12:00:01Z")
         self.assertTrue(evidence.require_ready(self.api, self.pr(), 42).passed)
         self.assertEqual(evidence.for_pr(self.api, self.pr())[-1].freshness, "current")
+
+    def tracked_dispatch(self):
+        event = readiness.HoldEvent(42, "ready_for_review", self.timeline[0]["created_at"], 5, True)
+        handoff = readiness.ReadyHandoff("owner/repo", 9, 7, "topic", self.target.head, self.target.base,
+                                         "returned:41", event)
+        op = readiness.Reservation(handoff.round_id, handoff.head, "dispatch", 8, 1, ready_event=42,
+                                   result="confirmed", workflow_run_id=10)
+        self.enterContext(patch("readiness_github.ready_handoff", return_value=handoff))
+        store = self.enterContext(patch("readiness_github.ReadinessStore.existing"))
+        store.return_value = readiness.Tracking(9, 7, 1, 2, 1, (op,))
+        self.runs.append(dict(self.run, id=10, event="workflow_dispatch", head_repository={"id": 9},
+                              display_title="sdd-ci-merge-" + self.target.head, pull_requests=[]))
+        self.run["created_at"] = "2026-12-18T12:01:00Z"
+        return store
+
+    def test_tracked_reopen_selects_new_candidate_without_replacing_original_receipt(self):
+        self.tracked_dispatch()
+        pr = self.pr()
+        _, original, receipt = evidence._pr_selection(self.api, pr, 42)
+        self.assertEqual((original["id"], receipt), (10, 10))
+        self.timeline.append(dict(event="reopened", id=43, created_at="2026-12-18T12:00:00Z"))
+        project = evidence.for_pr(self.api, pr)[-1]
+        self.assertEqual((project.run_id, project.environment, project.remaining), (11, "candidate-merge", "none"))
+        self.assertEqual(evidence.require_ready(self.api, pr, 42).run_id, 11)
+        self.jobs[-1]["steps"][4]["conclusion"] = "skipped"
+        self.assertEqual(evidence.for_pr(self.api, pr)[-1].remaining, "Re-run all jobs")
+        with self.assertRaises(ValueError):
+            evidence.require_ready(self.api, pr, 42)
+
+    def test_tracked_reopen_rejects_stale_missing_or_unconfirmed_work(self):
+        store = self.tracked_dispatch()
+        state = store.return_value
+        self.timeline.append(dict(event="reopened", id=43, created_at="2026-12-18T12:00:00Z"))
+        for changes in (dict(result="uncertain"), dict(workflow_run_id=None), dict(round_id="returned:40")):
+            with self.subTest(changes=changes):
+                store.return_value = replace(state, attempts=(replace(state.attempts[0], **changes),))
+                with self.assertRaises(ValueError):
+                    evidence.for_pr(self.api, self.pr())
+                with self.assertRaises(ValueError):
+                    evidence.require_ready(self.api, self.pr(), 42)
+        store.return_value = state
+        with patch.dict(self.run, event="workflow_dispatch", head_repository={"id": 9}):
+            with self.assertRaisesRegex(ValueError, "reopened candidate"):
+                evidence.for_pr(self.api, self.pr())
+            with self.assertRaisesRegex(ValueError, "reopened candidate"):
+                evidence.require_ready(self.api, self.pr(), 42)
+        self.run["created_at"] = "2026-12-18T11:59:00Z"
+        self.assertEqual(evidence.for_pr(self.api, self.pr())[-1].freshness, "stale")
+        with self.assertRaises(ValueError):
+            evidence.require_ready(self.api, self.pr(), 42)
+        self.runs.remove(self.run)
+        with self.assertRaises(ValueError):
+            evidence.require_ready(self.api, self.pr(), 42)
+
+    @patch("readiness_github.ReadinessStore.existing", return_value=None)
+    def test_reopen_during_queue_proof_invalidates_selection_even_in_same_second(self, store):
+        verify = evidence.verify
+
+        def reopen(*args, **kwargs):
+            proof = verify(*args, **kwargs)
+            self.timeline.append(dict(event="reopened", id=43, created_at=self.run["created_at"]))
+            return proof
+
+        with patch.object(evidence, "verify", side_effect=reopen):
+            with self.assertRaises(ValueError):
+                evidence.require_ready(self.api, self.pr(), 42)
 
     def test_fork_without_actions_pr_links_needs_verified_fork_and_exact_marker(self):
         target = replace(self.target, head_repo_id=10)

@@ -400,28 +400,35 @@ def delta(focused, full):
     return full.seconds - focused.seconds
 
 
+@dataclass(frozen=True)
+class Lifecycle:
+    event: int | None
+    changed: datetime | None
+    reopened: bool
+
+    def at(self, created):
+        from ci_recovery import _timestamp
+
+        if self.changed and self.changed > _timestamp(created):
+            raise ValueError("Superseded validation event")
+        return self.event
+
+
 def transition_history(api, number, draft):
     from ci_recovery import _timestamp
 
     latest = changed = None
+    reopened = False
     for item in api.pages(f"issues/{number}/timeline"):
         if item["event"] in ("ready_for_review", "converted_to_draft", "convert_to_draft", "reopened"):
             when = _timestamp(item["created_at"])
             changed = max(changed, when) if changed else when
-            if item["event"] != "reopened":
+            reopened = item["event"] == "reopened"
+            if not reopened:
                 latest = item
     if latest and (latest["event"] == "ready_for_review") == draft:
         raise ValueError("Inconsistent readiness history")
-    return (positive(latest["id"]) if latest else None), changed
-
-
-def transition(api, number, draft, created):
-    from ci_recovery import _timestamp
-
-    event, changed = transition_history(api, number, draft)
-    if changed and changed > _timestamp(created):
-        raise ValueError("Superseded validation event")
-    return event
+    return Lifecycle(positive(latest["id"]) if latest else None, changed, reopened)
 
 
 def latest_ready(runs, target, reserved_id):
@@ -449,7 +456,7 @@ def _latest(api, target, reserved):
     return latest_ready(api.pages(f"actions/runs?head_sha={target.head}", "workflow_runs"), target, reserved)
 
 
-def _pr_selection(api, pr, ready_event, *, draft=False):
+def _pr_selection(api, pr, ready_event, *, draft=False, reopened=False):
     from readiness_github import ReadinessStore, ready_handoff
 
     head, base = pr["head"], pr["base"]
@@ -476,7 +483,12 @@ def _pr_selection(api, pr, ready_event, *, draft=False):
                     "", "pull_request", ready_event, draft, source if source != repo else None)
     if not re.fullmatch("[a-f0-9]{40}", target.head):
         raise ValueError("Missing head revision")
-    run = _latest(api, target, reserved)
+    # The receipt owns the ready transition, not a subsequent same-head reopen.
+    run = _latest(api, target, None if reopened else reserved)
+    if reopened and reserved is not None:
+        if run["id"] == reserved or run["event"] != "pull_request" or run["path"] != CI:
+            raise ValueError("Missing reopened candidate validation")
+        reserved = None
     if run["event"] == "workflow_dispatch":
         if head["repo"]["id"] != repo or run["head_repository"]["id"] != repo:
             raise ValueError("Unrelated dispatch")
@@ -491,14 +503,17 @@ def _with_tree(api, target):
     return replace(target, tree=commit["tree"]["sha"])
 
 
-def require_ready(api, pr, ready_event):
+def require_ready(api, pr, ready_event, *, history=None):
     """Authorize only the PR named by this queue build, never earlier entries."""
-    target, run, reserved = _pr_selection(api, pr, ready_event)
+    history = history or transition_history(api, pr["number"], False)
+    target, run, reserved = _pr_selection(api, pr, ready_event, reopened=history.reopened)
+    if history.at(run["created_at"]) != ready_event:
+        raise ValueError("Wrong readiness transition")
     target = _with_tree(api, target)
     proof = verify(api, target, run, reserved_id=reserved)
     current = _latest(api, target, reserved)
     if (not proof.passed or (current["id"], current["run_attempt"]) != (proof.run_id, proof.attempt)
-            or transition(api, pr["number"], False, run["created_at"]) != ready_event):
+            or transition_history(api, pr["number"], False) != history):
         raise ValueError("Fresh full ready validation required")
     return proof
 
@@ -511,8 +526,8 @@ def for_pr(api, pr):
     if type(draft) is not bool:
         raise ValueError("Unknown draft state")
     history = transition_history(api, number, draft)
-    target, run, reserved = _pr_selection(api, pr, history[0], draft=draft)
-    if ((history[1] and _timestamp(run["created_at"]) < history[1])
+    target, run, reserved = _pr_selection(api, pr, history.event, draft=draft, reopened=history.reopened)
+    if ((history.changed and _timestamp(run["created_at"]) < history.changed)
             or run["display_title"] != f"sdd-ci-merge-{target.commit}"):
         return tuple(Check(name, "pr-head" if target.event == "workflow_dispatch" else "candidate-merge",
                            "unavailable", (), target.head, None, None, None, "unavailable", "stale",
@@ -545,7 +560,7 @@ def for_queue(api, pr):
     if not run:
         return ()
     sha = run["head_sha"]
-    ready = transition(api, number, False, run["created_at"])
+    ready = transition_history(api, number, False).at(run["created_at"])
     target = Target(positive(base["repo"]["id"]), number, branch, sha, base["sha"], sha, "", "merge_group", ready)
     checks = observe(api, _with_tree(api, target), run)
     current = latest()

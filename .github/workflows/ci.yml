@@ -211,7 +211,7 @@ jobs:
           else
             # First installation only: the base predates the full runner.
             git show "$GITHUB_SHA:tooling/ci/validation.py" > "$runner"
-            echo "193ef25721af948313788ebfdd60fc6ef83fe6856cf7d7f69f9ce1f175f91d61  $runner" | sha256sum --check
+            echo "8c3eca87bf25b0a65d7b76b747efbcfc5ce949697f1fb1c11516609250287d02  $runner" | sha256sum --check
           fi
 
       - name: Bind validation target

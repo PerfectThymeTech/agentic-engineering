@@ -194,7 +194,7 @@ def validate(run: dict, live: dict | None) -> int:
 
 def current_target(api, run, created):
     from readiness_github import ready_route
-    from validation_evidence import Target as RemoteTarget, transition
+    from validation_evidence import Target as RemoteTarget, transition_history
 
     event, kind, sha = run["event"], run["event_name"], run["sha"]
     repo = _id(run["repository_id"])
@@ -219,8 +219,9 @@ def current_target(api, run, created):
                 or pr["base"]["repo"]["id"] != repo or pr["base"]["ref"] != default
                 or pr["base"]["sha"] != group["base_sha"] or pr["head"]["sha"] != match[2]):
             raise ValueError("Stale merge queue entry")
-        ready = transition(api, number, False, created)
-        require_ready(api, pr, ready)
+        history = transition_history(api, number, False)
+        ready = history.at(created)
+        require_ready(api, pr, ready, history=history)
         if api.request([f"repos/{api.repo}/git/ref/{ref.removeprefix('refs/')}"])["object"]["sha"] != sha:
             raise ValueError("Superseded merge group")
         _git("merge-base", "--is-ancestor", group["base_sha"], sha)
@@ -251,7 +252,7 @@ def current_target(api, run, created):
             or any(live[k]["ref"] != expected[k]["ref"] for k in ("head", "base"))):
         raise ValueError("PR changed during validation")
     print("Checking readiness history", file=sys.stderr)
-    ready = transition(api, number, live["draft"], created)
+    ready = transition_history(api, number, live["draft"]).at(created)
     if kind == "pull_request" and event["action"] == "ready_for_review":
         if not ready or ready_route(api, expected, default, os.getenv("AGENTIC_WORKFLOWS") == "on") != "native":
             raise ValueError("Native validation does not own this transition")
@@ -309,7 +310,7 @@ def _controls(policy, sha, directory):
             Path(directory, Path(path).name).write_bytes(_git("show", f"{policy}:{path}"))
     if "tooling/ci/validation.py" not in paths:
         for name, digest in {
-            "validation_evidence.py": "673190f3caf748ae69be00139dc729cfded37f55237e817334e58ac2159336ca",
+            "validation_evidence.py": "3d6ef9c5ba2118a8f01326bf723c92530ecb60c153f8337a1acdbd21af28c1c5",
             "readiness_github.py": "7c58bada167dd37a9ac39cfa76842d216dddccf2ac00f15b0642d5b4ec4d2f53",
         }.items():
             data = _git("show", f"{sha}:tooling/ci/{name}")
