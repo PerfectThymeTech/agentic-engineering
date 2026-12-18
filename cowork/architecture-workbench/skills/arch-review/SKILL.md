@@ -78,6 +78,11 @@ and `08-Reviews/<cycle>/review-report.md` (the readable report).
 
 ## Procedure
 
+For `provisionalEvidence`, check the actual statement, source permission,
+attribution, remaining gaps and owners. Only when `diagrams check` accepts
+the explicit sparse, design-free brief is an absent context view expected.
+Review the brief normally; this is not a waiver of any finding or approval.
+
 1. **Load** the artifacts read-only and the previous findings. For a delta
    review, list what changed this cycle (the orchestrator's `delta.md` or the
    cycle's `artifactsChanged`) plus every open finding. On another iteration

@@ -67,6 +67,11 @@ readable `02-Requirements/quality-scenarios.md`), traceability links
 
 ## Procedure
 
+Even one authorized statement can support a provisional save. Return its
+current project evidence ID and outstanding owners to the orchestrator.
+When there is no supported design, don't invent actors, boundaries, views
+or a target just to make the brief look complete.
+
 1. **Assess.** `workbench.py assess --root <work>`: the mode, whether context
    is sparse, and the allowed depth per topic.
 2. **Assign depth levels.** For each topic in `topic-taxonomy.md`, read its

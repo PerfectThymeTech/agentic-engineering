@@ -121,7 +121,9 @@ The pipeline of §15.6:
    count). Run `workbench.py diagrams check --root <work>` and `lint`.
    A missing view, unsupported format or missing source is an error, not
    a renderer warning. Use the computed maturity, not the base manifest.
-   A first-call handoff needs a provisional context even at M0. From M2
+   A first-call handoff needs a provisional context even at M0, except
+   when `diagrams check` accepts a `provisionalEvidence` brief with no
+   design. Never invent actors or systems to draw it. From M2
    provide **both** editable draw.io views, context, container and at
    least one key Mermaid sequence. Cover every critical and approval flow
    in the sequences and both draw.io views. Use one numbered sequence per

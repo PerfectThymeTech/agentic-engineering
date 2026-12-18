@@ -3740,12 +3740,54 @@ def _check_drawio(text: str, diagram: dict, components: dict, flows: list[dict])
         raise WorkbenchError(f"missing draw.io steps: {sorted(expected)}")
 
 
+def _provisional_evidence(project: Project, entry: dict) -> dict:
+    ref = entry.get("provisionalEvidence")
+    item = project.item(ref) if isinstance(ref, str) and prefix_of(ref) == "EVD" else None
+    source = project.item(item.get("sourceId", "")) if item else None
+    if (not item or not item.get("statement", "").strip() or item.get("inferred")
+            or item.get("freshness") != "current" or not source or source.get("status") != "included"
+            or source.get("type") == "web-public" or source.get("type") != item.get("sourceType")):
+        raise WorkbenchError("provisional brief needs current, attributed project evidence from an included source")
+    if (entry.get("mode") != "discovery" or not entry.get("handoff") or not entry.get("sparse")
+            or not select_mode(project)["sparse"] or compute_maturity(project)["maturity"] >= "M2"
+            or any(project.items(prefix) for prefix in ("DP", "OPT", "ADR", "DIA", "COMP", "FLW", "SPK", "DEM"))):
+        raise WorkbenchError("only sparse discovery without a design can use a provisional brief")
+    return item
+
+
+def prepare_provisional(record: Project, work: Project, evidence: str) -> dict:
+    _check_work_location(record, work)
+    _check_work_belongs(record, work)
+    cycle = work.open_cycle()
+    if not cycle or lock_status(record)["flag"]:
+        raise WorkbenchError("prepare a provisional brief only in an open private cycle before publication")
+    entry = work.cycle_record(cycle)
+    _compatible_build(entry)
+    if entry.get("baseDigest") != _base_digest(record) or review_iterations(work):
+        raise WorkbenchError("prepare the provisional brief against the current base before review")
+    entry["provisionalEvidence"] = evidence
+    item = _provisional_evidence(work, entry)
+    _source_permission(record, work, work.item(item["sourceId"]), cycle)
+    work.save_cycle_record(entry)
+    meeting_pack(work)
+    return {"cycle": cycle, "status": "pending", "provisionalEvidence": evidence, **render_handoff(work),
+            "next": "Obtain independent review, refresh the handoff and show the summary before confirmation."}
+
+
 def check_diagrams(project: Project) -> dict:
     """Validate the Workbench source conventions, not renderer availability or visual legibility."""
     maturity = compute_maturity(project)["maturity"]
     diagrams = project.items("DIA")
     kinds = {d["type"] for d in diagrams}
     required = {"c4-context"}
+    entry = project.cycle_record(project.current_cycle()) or {}
+    if entry.get("provisionalEvidence"):
+        try:
+            _provisional_evidence(project, entry)
+        except WorkbenchError as exc:
+            return {"ok": False, "maturity": maturity, "required": sorted(required),
+                    "problems": [str(exc)], "warnings": []}
+        required.clear()
     if maturity >= "M2":
         required.update(("c4-container", "ms-solution", "security-dataflow", "sequence"))
     if maturity == "M4" or (maturity == "M3" and any(c.get("deployment") for c in project.items("COMP"))):
@@ -4048,6 +4090,15 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     facts = [f"{must} must driver{'s' if must != 1 else ''}; "
              f"{remaining} open information question{'s' if remaining != 1 else ''}; "
              f"{budget['meetingItems']} for the meeting.", budget["statement"]]
+    brief_context = []
+    if entry.get("provisionalEvidence"):
+        item = _provisional_evidence(project, entry)
+        owner = project.require_manifest()["people"]["primaryOwner"]
+        statement = _cell(_attributed(item)).replace("<", "&lt;").replace("[", "&#91;")
+        brief_context = [f"Initial brief ({item['id']}, {item['sourceId']}): {statement}"]
+        facts[0] = (f"**Provisional discovery, not an accepted design.** The design and its views remain open.\n\n"
+                    f"**Next:** {_cell(owner)} to verify scope, constraints and success criteria "
+                    f"with the customer.\n\n{facts[0]}")
     caveats = []
     for item in project.items("EVD"):
         source = _evidence_source_text(project, item)
@@ -4129,7 +4180,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
         docs[adr["file"]] = (f"Decision: {_local_link(adr['file'], dp['file'], dp['id'])} / "
                              f"{adr.get('chosenOption') or 'not selected'}. "
                              f"CP5 prerequisites: {', '.join(conditions) or 'none registered'}.")
-    docs[BRIEF] = "\n".join([f"## Current architecture - {cycle}", facts[0], *decisions(BRIEF),
+    docs[BRIEF] = "\n".join([f"## Current architecture - {cycle}", *brief_context, facts[0], *decisions(BRIEF),
                               "### Open information", *["- " + topic for _, topic, _ in questions],
                               *conflicts, *caveats, "### Views", *views(BRIEF)])
     if not pack:
@@ -4939,6 +4990,8 @@ def render_current_status(project: Project, *, live: bool = True) -> str:
              "<!-- Generated by workbench.py render current-status. -->", "", *_banner(manifest),
              f"**Updated:** {today()} · **Cycle:** {state['currentCycle']} · **Mode:** {state['mode']} · "
              f"**Maturity:** {state['maturity']} · **Readiness:** {state['readiness']}", "", "## Readiness exceptions", ""]
+    if (project.cycle_record(state["currentCycle"]) or {}).get("provisionalEvidence"):
+        lines[1:1] = ["", "**Provisional discovery.** [Read the brief](architecture-brief.md) before continuing."]
     lines += [f"- {c['id']}: {c['note']}" for c in evaluate_readiness(project, manifest)["checks"]
               if c["result"] in ("fail", "exception")] or ["None."]
     lines += ["", "## Blockers", ""]
@@ -5375,6 +5428,8 @@ def _resume_state(work: Project, entry: dict, lock: dict) -> dict:
         phase, action = "awaiting-answer", "Wait for the pending card; repeat only that card."
     elif marker.get("shownSnapshot") == _snapshot(work, entry["id"]):
         phase, action = "confirmation", "Wait for distinct CP8 confirmation."
+    elif entry.get("provisionalEvidence") and not review_iterations(work):
+        phase, action = "review", "Obtain independent review of the provisional brief before the summary."
     elif entry.get("nextMeetingPack"):
         phase, action = "meeting", "Verify the bound meeting pack and run cycle summary."
     elif review_iterations(work):
@@ -6142,6 +6197,9 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
                 work, "CP5", adr["id"], adr["acceptedBy"]["by"], f"accepted {adr['id']}", cycle):
             raise WorkbenchError(f"{adr['id']}: missing new CP5")
     assessment = select_mode(work)
+    if entry.get("provisionalEvidence"):
+        item = _provisional_evidence(work, entry)
+        _source_permission(record, work, work.item(item["sourceId"]), cycle)
     if entry.get("sparse") != assessment["sparse"] or entry["mode"] not in MODES:
         raise WorkbenchError("record the effective mode and sparse flag at the post-discovery handoff")
     if assessment["sparse"]:
@@ -6314,6 +6372,8 @@ def summarize_cycle(record: Project, work: Project) -> dict:
             "nextMode": select_mode(work)["mode"], "warnings": checked["warnings"], **checked["review"],
             "confirm": "Show this summary to the person (CP8), including every finding resolved by re-review. "
                        "Commit only after they confirm."}
+    if record_entry.get("provisionalEvidence"):
+        summary["provisionalEvidence"] = record_entry["provisionalEvidence"]
     marker["shownSnapshot"] = _snapshot(work, cycle)
     write_json(work.root / WORK_MARKER, marker)
     return summary
@@ -6800,6 +6860,7 @@ def cmd_destination(args: argparse.Namespace) -> int:
         access = "local-write-candidate"
         action = "Check current sync and single-writer ownership before starting a cycle."
     emit({**identity, "folder": folder, "testRecord": test, "currentCycle": current, "access": access,
+          "provisionalEvidence": entry.get("provisionalEvidence"),
           "cloudVerified": False, "context": context, "next": action})
     return EXIT_OK
 
@@ -7607,6 +7668,10 @@ def cmd_cycle(args: argparse.Namespace) -> int:
             state = f"Nothing pending: the record's last committed cycle is {current}."
         emit({"state": state, "lock": lock, "work": str(work.root), "openCycle": pending, "recordCycle": current,
               "pendingChanges": len(changed_files(record, work)) if pending else 0})
+    elif args.action == "provisional":
+        if not args.evidence:
+            raise WorkbenchError("supply --evidence EVD-### for the initial brief", EXIT_USAGE)
+        emit(prepare_provisional(record, work, args.evidence))
     elif args.action == "summary":
         emit(summarize_cycle(record, work))
     elif args.action == "delta":
@@ -7854,7 +7919,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("cycle", help="start, summarize, commit, discard, or import a cycle drafted in Cowork")
     p.add_argument("action", choices=["start", "status", "summary", "delta", "commit", "discard", "import", "stage",
-                                      "preflight"])
+                                      "preflight", "provisional"])
+    p.add_argument("--evidence", help="provisional: authorized EVD-### for the early brief")
     p.add_argument("--before-review", action="store_true",
                    help="preflight: check the draft before review; not a verified transfer")
     p.add_argument("--draft-only", action="store_true", help="start: report draft identity without writes or a lock")

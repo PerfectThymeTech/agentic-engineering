@@ -39,6 +39,10 @@
       "enum": ["onboarding", "discovery", "candidate-design", "decision-review", "validation", "review", "follow-up"]
     },
     "sparse": { "type": "boolean" },
+    "provisionalEvidence": {
+      "description": "Attributed input for explicit sparse discovery without any design or views.",
+      "$ref": "common.schema.json#/$defs/evidenceId"
+    },
     "trigger": { "type": ["string", "null"] },
     "inputs": {
       "type": "object",

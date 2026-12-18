@@ -70,6 +70,11 @@ rendered diagrams), and an empty `meeting-outcome.md`;
 
 ## Procedure
 
+For `provisionalEvidence`, reuse the private pack reserved for this cycle.
+Keep the meeting date `TBD` if unknown. Include known scope, unresolved
+customer requirements and owners, not invented views, decisions or filler.
+Refresh `render handoff` after review and before the separate commit summary.
+
 1. **The meeting.** Take the date and title from the manifest's
    `state.nextMeeting`. Keep an unknown date `TBD`; don't block preparation.
    Run `meeting --root <work>` for a cycle-specific folder and outcome page.

@@ -161,7 +161,9 @@ in every summary. Personal OneDrive is for tests only.
    (a first call), usually nothing blocks: the questions go to the
    first-call question sheet, and nobody in Cowork is asked to guess. Don't
    generate a target in discovery or whenever `sparse` is true.
-   In discovery, draw only provisional context; go to step 7. For
+   In discovery, draw only supported provisional context. For a one-line
+   brief without a design use `cycle provisional` in `modes.md` instead.
+   Go to step 7. For
    `follow-up`, update the backlog then go to step 7. For `validation`,
    recheck the exact approved spike plan with `gate spike`, run only if
    allowed, update affected proposals, then go to step 7.

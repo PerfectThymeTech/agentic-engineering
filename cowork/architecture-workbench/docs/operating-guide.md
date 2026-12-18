@@ -58,6 +58,24 @@ attesting R8 with the verifier's name and evidence.
 3. Fix every blocking readiness check (R1, R2, R3, R5, R6, R9, R10). The
    project is ready, or ready with exceptions, when the summary says so.
 
+## Save a one-sentence brief before a meeting
+
+For example, "We want to shorten the time spent routing requests." Keep
+the actual statement in an authorized project evidence item. No architecture
+or confirmed meeting date is needed. In a normal private working cycle
+after `assess --handoff`, if discovery is sparse and no design exists:
+
+```text
+python tools/workbench.py cycle provisional --record "<record>" --work "<private work>" --evidence EVD-001
+```
+
+Use the actual evidence ID. This prepares a **pending** brief and meeting
+pages. Follow the usual independent review, refresh `render handoff --root
+"<private work>"`, check `cycle summary` and separately confirm the local
+commit. A colleague opens the original shared folder after sync, reads the
+provisional brief and checks pending items before continuing. Saving the
+brief does not accept a design or prove remote sync.
+
 ## Agent-mediated saves
 
 Ask explicitly for an agent-mediated save only for a private synthetic test

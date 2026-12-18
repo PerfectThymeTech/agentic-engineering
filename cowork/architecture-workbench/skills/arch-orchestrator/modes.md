@@ -24,7 +24,7 @@ original for an unverified baseline review and do not claim transfer.
 | --- | --- | --- | --- |
 | 1 | No manifest | Onboarding | `arch-onboarding` only |
 | 3 | Open blocking findings | `review` | Route the findings first (`routing-table.md`), then continue |
-| 2 | Sparse, or under 50% of the applicable core topics at L1 or deeper | `discovery` | Context, discovery, L0/L1 questions, a provisional context diagram, the first-call meeting pack |
+| 2 | Sparse, or under 50% of the applicable core topics at L1 or deeper | `discovery` | Context, discovery, L0/L1 questions, provisional context or the early brief below, first-call meeting pack |
 | 4 | Decision points whose blocking questions are all answered | `decision-review` | Options and selection (CP3), ADRs (CP5) |
 | 5 | An approved spike is pending | `validation` | `arch-spike`, then update decision points and ADRs |
 | 6 | All applicable core topics at L2 or deeper, and no decision points yet | `candidate-design` | Identify decision points, generate options, container and Microsoft solution views |
@@ -84,6 +84,29 @@ topics have fewer than 3 current evidence items each on average. Then:
    to answer.
 5. Every unknown and every question not asked yet goes to the verification
    backlog, grouped by stakeholder role.
+
+### Save a first brief without inventing a diagram
+
+One sentence can be enough for an early save. Keep normal readiness,
+identity, writing and source permissions. Record the actual statement as
+current evidence through `arch-context` with the usual CP1 basis. Keep
+unknowns with their owners. No meeting date is required. After `assess
+--handoff` and clarification, before review, use this only for sparse
+discovery with **no** design, component, flow, view, spike or demo:
+
+```text
+python scripts/workbench.py cycle provisional --record "<record>" --work "<private work>" --evidence EVD-001
+```
+
+Substitute the actual project evidence ID, never an inference or product
+documentation. This creates a pending brief and meeting pack in work,
+not a commit. In a private draft record `provisionalEvidence` on the
+pending cycle, reserve the meeting and render the handoff there. Without
+a helper, keep the draft unverified; follow `commit-modes.md` for staging.
+Do not run this against output-only input. Resume at independent review,
+refresh `render handoff` after the review envelope and meeting updates,
+then show the current summary and wait for separate named CP8. State
+"provisional discovery" on reopen. Existing designs still require views.
 
 ## Allowed depth (§12.2, CT-07)
 

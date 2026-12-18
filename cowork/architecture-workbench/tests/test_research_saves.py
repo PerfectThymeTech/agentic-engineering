@@ -3,7 +3,7 @@
 import json
 from unittest.mock import patch
 
-from support import ProjectCase, wb
+from support import ProjectCase, deliver_review, wb
 
 
 FOLDER = "https://example.sharepoint.com/sites/design/Shared%20Documents/Example/Architecture"
@@ -78,3 +78,93 @@ class Destinations(ProjectCase):
                                 "--primary-owner", "First Operator", "--sharepoint-url", FOLDER + "?key=private-value")
         self.assertNotEqual(code, 0, result)
         self.assertFalse(new.exists())
+
+
+class ProvisionalBrief(ProjectCase):
+    statement = "We want to shorten the time spent routing requests."
+
+    def setUp(self):
+        super().setUp()
+        self.root = self.tmp / "early" / "Architecture"
+        code, result = self.cli("init", "--root", str(self.root), "--name", "Routing", "--customer", "Example",
+                                "--initiative", "Discovery", "--classification", "Internal",
+                                "--primary-owner", "First Operator", "--secondary-owner", "Second Operator",
+                                "--no-material-yet", "--backend", "onedrive-sync", "--sharepoint-url", FOLDER)
+        self.assertEqual(code, 0, result)
+        code, result = self.cli("readiness", "--root", str(self.root), "--by", "First Operator",
+                                "--attest", "R5=pass", "--attest", "R6=pass", "--write")
+        self.assertEqual(code, 0, result)
+        self.reload()
+        self.work = work = self.start_cycle("First Operator")
+        self.args = ["--record", str(self.root), "--work", str(work.root)]
+        source = wb.add_item_with_rules(work, "SRC", {"type": "user", "title": "Initial brief", "status": "proposed"})
+        wb.record_approval(work, "CP1", "First Operator", "included as requested", [source["id"]],
+                           "explicit-request", self.statement)
+        work.item(source["id"]).update(status="included", includedBy={
+            "by": "First Operator", "at": wb.iso(wb.now_utc()), "cycle": "C001"})
+        work.save_register(wb.PREFIX_REGISTER["SRC"])
+        wb.add_item_with_rules(work, "EVD", {"sourceId": source["id"], "sourceType": "user", "sourceDate": wb.today(),
+                                            "speakerOrAuthor": "First Operator", "statement": self.statement,
+                                            "statementType": "preference", "topics": ["TOP-business"],
+                                            "confidence": "low", "freshness": "current"})
+        self.assertEqual(self.cli("assess", "--root", str(work.root), "--handoff")[0], 0)
+
+    def prepare(self):
+        code, result = self.cli("cycle", "provisional", *self.args, "--evidence", "EVD-001")
+        self.assertEqual(code, 0, result)
+        self.assertEqual(result["status"], "pending")
+        self.work = wb.Project(self.work.root)
+
+    def test_sparse_commit_and_second_operator_resume_without_fake_design(self):
+        self.assertFalse(wb.check_diagrams(self.work)["ok"])
+        self.prepare()
+        self.assertTrue(wb.check_diagrams(self.work)["ok"])
+        code, status = self.cli("cycle", "start", *self.args, "--user", "First Operator", "--resume")
+        self.assertEqual(code, 0, status)
+        self.assertEqual(status["phase"], "review")
+        with self.assertRaisesRegex(wb.WorkbenchError, "review required"):
+            wb.summarize_cycle(self.project, self.work)
+        deliver_review(self.work, prepare=False)
+        wb.render_handoff(self.work)
+        summary = wb.summarize_cycle(self.project, self.work)
+        self.assertEqual(summary["provisionalEvidence"], "EVD-001")
+        with self.assertRaisesRegex(wb.WorkbenchError, "named person"):
+            wb.commit_cycle(self.project, self.work, "")
+        result = wb.commit_cycle(self.project, self.work, "First Operator")
+        self.assertEqual(result["order"][-1], wb.MANIFEST)
+        mapping = self.copy_tree("another mapping")
+        code, status = self.cli("destination", "--root", str(mapping), "--sharepoint-url", FOLDER,
+                                "--record-id", self.project.require_manifest()["project"]["recordId"])
+        self.assertEqual(code, 0, status)
+        self.assertEqual(status["currentCycle"], "C001")
+        self.assertEqual(status["provisionalEvidence"], "EVD-001")
+        resumed = wb.Project(self.tmp / "second")
+        wb.start_cycle(wb.Project(mapping), resumed, "Second Operator", None, False, False, False)
+        self.assertEqual(resumed.open_cycle(), "C002")
+        self.assertIn(self.statement, resumed.path(wb.BRIEF).read_text("utf-8"))
+        self.assertIn("Provisional", resumed.path(wb.CURRENT_STATUS).read_text("utf-8"))
+        self.assertIn("First Operator", resumed.path(wb.BRIEF).read_text("utf-8"))
+        self.assertEqual(resumed.cycle_record("C001")["commit"]["status"], "committed")
+        for prefix in ("DP", "OPT", "ADR", "DIA", "COMP", "FLW"):
+            self.assertFalse(resumed.items(prefix))
+
+    def test_provisional_does_not_authorize_a_changed_snapshot(self):
+        self.prepare()
+        deliver_review(self.work, prepare=False)
+        wb.render_handoff(self.work)
+        wb.summarize_cycle(self.project, self.work)
+        wb.write_text(wb.latest_meeting_pack(self.work) / "meeting-outcome.md", "Later change")
+        with self.assertRaisesRegex(wb.WorkbenchError, "summary"):
+            wb.commit_cycle(self.project, self.work, "First Operator")
+        self.assertEqual(self.project.require_manifest()["state"]["currentCycle"], "C000")
+
+    def test_ineligible_or_unattributed_work_does_not_suppress_required_views(self):
+        for evidence in ("EVD-999", "SRC-001"):
+            self.assertNotEqual(self.cli("cycle", "provisional", *self.args, "--evidence", evidence)[0], 0)
+        self.assertFalse(wb.latest_meeting_pack(self.work))
+        with patch.object(wb, "select_mode", return_value={"mode": "candidate-design", "sparse": False}):
+            self.assertNotEqual(self.cli("cycle", "provisional", *self.args, "--evidence", "EVD-001")[0], 0)
+        self.assertFalse(wb.check_diagrams(self.work)["ok"])
+        self.prepare()
+        self.work.register(wb.PREFIX_REGISTER["COMP"])["items"].append({"id": "COMP-001"})
+        self.assertFalse(wb.check_diagrams(self.work)["ok"])
