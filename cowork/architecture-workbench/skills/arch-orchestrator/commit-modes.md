@@ -172,6 +172,25 @@ write the record:
    same operator and paths rechecks the base before acquiring the lock.
    Only then show `cycle summary`. Never reuse a manual outcome for CP8.
 
+   **One reviewed handoff.** When the helper can read an idle base and a
+   complete reviewed private working copy, prepare one folder instead of
+   requesting uploads for each file. Start and review on a separate private
+   mirror, never lock the shared record just to export. Use a fresh output
+   outside the input trees and sync:
+
+   ```text
+   python workbench.py cycle handoff --record "<idle base>" --work "<reviewed private work>" --draft "<new folder>" --user "<operator>"
+   ```
+
+   This checks the exact changed files with a temporary import. It excludes
+   the private marker, locks and generated record pages. It transfers no CP8
+   and does not release an existing lock. Review the inventory and transfer
+   that folder once via an authorized channel, not into the live record.
+   A checksum is not proof of origin: compare `draftDigest`, `baseDigest`,
+   cycle and build with the sender's result on the receiving PC. If these
+   differ, stop. No helper or missing receipt: use the unverified path above.
+   Never use this to override output-only or unsupported mediated requests.
+
    **Verified helper draft:** show only the import and summary commands:
 
    ```text

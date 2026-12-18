@@ -5768,6 +5768,65 @@ DRAFT_SKIP = (MANIFEST, START_HERE, CURRENT_STATUS, CYCLE_LOG)
 DRAFTS_DIR = "Architecture-drafts"
 
 
+def _handoff_digest(entry: dict, files: dict[str, str]) -> str:
+    cycle_path = f"11-Cycle-History/{entry['id']}/cycle.json"
+    return _fingerprint({**files, cycle_path: {k: v for k, v in entry.items() if k != "handoffDigest"}})
+
+
+def prepare_handoff(record: Project, work: Project, destination: Path, user: str) -> dict:
+    """Export the reviewed delta from private work, not the entire working copy."""
+    _check_work_location(record, work)
+    _check_work_location(record, Project(destination))
+    _check_work_location(work, Project(destination))
+    if destination.exists() or destination.is_symlink() or not is_named_person(user):
+        raise WorkbenchError("handoff needs a fresh private output folder and named operator", EXIT_USAGE)
+    if destination.parent.name == DRAFTS_DIR:
+        slug = record.require_manifest()["project"]["id"].removeprefix("PRJ-")
+        if destination.parent.parent.name != slug:
+            raise WorkbenchError("handoff folder must match the project slug", EXIT_USAGE)
+    try:
+        _check_staging_path(destination, record.root, work.root)
+        cycle = work.open_cycle()
+        if not cycle or (destination.parent.name == DRAFTS_DIR and destination.name != cycle):
+            raise WorkbenchError("handoff requires the pending cycle in a complete private working copy")
+        entry = work.cycle_record(cycle)
+        if entry["commit"]["status"] != "pending" or any(a["checkpoint"] == "CP8" for a in entry["approvals"]):
+            raise WorkbenchError("never transfer publication or confirmation state")
+        original = _snapshot(work, cycle)
+        _preflight(record, work, cycle)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
+            output = Project(Path(temp) / "handoff")
+            files = {}
+            tops = {folder.split("/")[0] for folder in FOLDERS}
+            for rel in changed_files(record, work):
+                parts = rel.split("/")
+                if (rel in DRAFT_SKIP or parts[0] not in tops or any(p.startswith(".") for p in parts)
+                        or rel == f"11-Cycle-History/{cycle}/cycle.json"):
+                    continue
+                if parts[0] == "11-Cycle-History" and parts[1] != cycle:
+                    raise WorkbenchError("cannot hand off edits to earlier cycle history")
+                path = work.path(rel)
+                if path.stat().st_nlink != 1:
+                    raise WorkbenchError("cannot hand off linked content")
+                content = path.read_bytes()
+                files[rel] = hashlib.sha256(content).hexdigest()
+                _write_bytes(output.path(rel), content)
+            for key in ("lockHolder", "drafted", "checkedByBuild"):
+                entry.pop(key, None)
+            entry["handoffDigest"] = _handoff_digest(entry, files)
+            output.save_cycle_record(entry)
+            checked = import_draft(record, output.root, Project(Path(temp) / "check"), user, preview=True)
+            if checked["skipped"] or _snapshot(work, cycle) != original or destination.exists():
+                raise WorkbenchError("handoff changed during preparation; keep the original work and check again")
+            output.root.rename(destination)
+    except OSError as exc:
+        raise WorkbenchError(f"could not prepare the private handoff: {exc}") from exc
+    return {**checked, "draft": str(destination), "cloudVerified": False,
+            "status": "reviewed private handoff, pending: not committed",
+            "next": "Transfer this folder once. Match preflight and import digests, then show the summary before CP8."}
+
+
 def resolve_draft(record: Project, path: Path) -> Path:
     """The draft's root (the folder holding the numbered tree) from what the
     person has: the cycle folder itself, an `Architecture-drafts` folder, or a
@@ -5923,13 +5982,16 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
     manifest = work.require_manifest()
     if work.cycle_record(cycle) != entry:
         raise WorkbenchError("cycle changed during transfer; retry with a stable draft")
+    if "handoffDigest" in entry:
+        if skipped or entry["handoffDigest"] != _handoff_digest(entry, fingerprints):
+            raise WorkbenchError("the reviewed handoff changed; request the original complete folder")
     entry = {**entry, "id": cycle, "baseCycle": base, "lockHolder": user}
     if isolated:
         entry.setdefault("baseDigest", _base_digest(record))
     entry["startMode"] = select_mode(record)["mode"]
     entry["maturityBefore"] = record_manifest["state"]["maturity"]
     entry["commit"] = {"status": "pending", "writtenFiles": 0, "errors": [], "attempts": 0}
-    entry["drafted"] = {"in": "cowork", "from": str(draft.resolve())}
+    entry["drafted"] = {"in": "cowork", "from": entry.get("handoffDigest") or str(draft.resolve())}
     entry["checkedByBuild"] = build_info()["buildId"]
     entry["legacyRecommendations"] = _legacy_recommendations(record)
     work.save_cycle_record(entry)
@@ -7888,7 +7950,11 @@ def cmd_cycle(args: argparse.Namespace) -> int:
                           preview=True, before_review=args.before_review))
         return EXIT_OK
     work = Project(_work_dir(args))
-    if args.action == "start":
+    if args.action == "handoff":
+        if not args.work or not args.draft or args.take_over or args.resume or args.discard or args.confirmed_by:
+            raise WorkbenchError("handoff needs --work and a new --draft; no lock changes or confirmation", EXIT_USAGE)
+        emit(prepare_handoff(record, work, Path(args.draft), args.user))
+    elif args.action == "start":
         emit(start_cycle(record, work, args.user, args.trigger, args.take_over, args.resume, args.discard))
     elif args.action == "status":
         pending = work.open_cycle() if work.root.is_dir() else None
@@ -8164,7 +8230,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("cycle", help="start, summarize, commit, discard, or import a cycle drafted in Cowork")
     p.add_argument("action", choices=["start", "status", "summary", "delta", "commit", "discard", "import", "stage",
-                                      "preflight", "provisional"])
+                                      "preflight", "provisional", "handoff"])
     p.add_argument("--evidence", help="provisional: authorized EVD-### for the early brief")
     p.add_argument("--before-review", action="store_true",
                    help="preflight: check the draft before review; not a verified transfer")

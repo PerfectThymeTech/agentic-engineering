@@ -1,12 +1,83 @@
 """Synthetic coverage for opening and continuing a shared Workbench record."""
 
 import json
+import shutil
 from unittest.mock import patch
 
-from support import ProjectCase, deliver_review, wb
+from support import ProjectCase, deliver_review, review_and_pack, wb
 
 
 FOLDER = "https://example.sharepoint.com/sites/design/Shared%20Documents/Example/Architecture"
+
+
+class ReviewedHandoff(ProjectCase):
+    operator = "Test Operator"
+
+    def setUp(self):
+        super().setUp()
+        self.private = wb.Project(self.copy_tree("private-base"))
+        self.work = wb.Project(self.tmp / "private-work")
+        wb.start_cycle(self.private, self.work, self.operator, None, False, False, False)
+        self.output = self.tmp / "transfer"
+        self.pc = wb.Project(self.tmp / "pc")
+
+    def export(self, target=None, *extra):
+        return self.cli("cycle", "handoff", "--record", str(self.root), "--work", str(self.work.root),
+                        "--draft", str(target or self.output), "--user", self.operator, *extra)
+
+    def test_one_reviewed_folder_passes_real_preflight_and_import_not_confirmation(self):
+        review_and_pack(self.work)
+        before = wb._snapshot(self.project, "C000")
+        wb.write_text(self.work.root / ".scratch", "private")
+        code, result = self.export()
+        self.assertEqual(code, 0, result)
+        self.assertEqual(result["reviewStatus"], "verified")
+        self.assertFalse(result["cloudVerified"])
+        self.assertIn("not committed", result["status"])
+        self.assertEqual(before, wb._snapshot(self.project, "C000"))
+        for rel in (*wb.DRAFT_SKIP, wb.WORK_MARKER, ".scratch", "11-Cycle-History/C000", wb.PREFIX_REGISTER["TOP"]):
+            self.assertFalse((self.output / rel).exists(), rel)
+        entry = wb.Project(self.output).cycle_record("C001")
+        self.assertNotIn("lockHolder", entry)
+        self.assertNotIn("CP8", [a["checkpoint"] for a in entry["approvals"]])
+        self.assertNotIn(str(self.tmp), str(entry))
+        self.assertNotEqual(self.export()[0], 0)
+        check = wb.import_draft(self.project, self.output, self.pc, self.operator, preview=True)
+        self.assertEqual(check["draftDigest"], result["draftDigest"])
+        self.assertFalse(self.pc.root.exists())
+        imported = wb.import_draft(self.project, self.output, self.pc, self.operator)
+        self.assertEqual(imported["draftDigest"], check["draftDigest"])
+        self.assertEqual(self.pc.open_cycle(), "C001")
+        with self.assertRaisesRegex(wb.WorkbenchError, "summary"):
+            wb.commit_cycle(self.project, self.pc, self.operator)
+        self.assertEqual(self.project.require_manifest()["state"]["currentCycle"], "C000")
+
+    def test_refuses_missing_review_overlap_stale_base_and_ambiguous_modes(self):
+        self.assertNotEqual(self.export()[0], 0)
+        self.assertFalse(self.output.exists())
+        review_and_pack(self.work)
+        for target in (self.root / "output", self.work.root / "output", self.tmp / "OneDrive" / "handoff"):
+            self.assertNotEqual(self.export(target)[0], 0)
+            self.assertFalse(target.exists())
+        for flags in (["--draft-only"], ["--confirmed-by", self.operator], ["--take-over"]):
+            self.assertNotEqual(self.export(None, *flags)[0], 0)
+        manifest = self.project.require_manifest()
+        manifest["project"]["recordId"] = "0" * 32
+        self.project.save_manifest(manifest)
+        self.assertNotEqual(self.export()[0], 0)
+        self.assertFalse(self.output.exists())
+        self.assertIsNone(wb.lock_status(self.project)["heldBy"])
+
+    def test_changed_payload_is_not_the_reviewed_transfer(self):
+        review_and_pack(self.work)
+        self.assertEqual(self.export()[0], 0)
+        moved = self.tmp / "received"
+        shutil.copytree(self.output, moved)
+        wb.write_text(next(moved.rglob("meeting-outcome.md")), "Not the reviewed draft")
+        with self.assertRaisesRegex(wb.WorkbenchError, "handoff"):
+            wb.import_draft(self.project, moved, self.pc, self.operator)
+        self.assertFalse(self.pc.root.exists())
+        self.assertIsNone(wb.lock_status(self.project)["heldBy"])
 
 
 class Destinations(ProjectCase):
