@@ -105,6 +105,29 @@ Trying ordinary tooling only after rejection would bypass a failed check.
 A pinned, independently selected ordinary toolchain plus test-only modules
 needs none of these. If that toolchain cannot be selected, stop.
 
+## Ordinary toolchain review
+
+**Decision.** Replace `4f9239d` with [the merge of #222](https://github.com/PerfectThymeTech/agentic-engineering/commit/da212878636310652b7ab2d8a4748d9dae540526)
+as one ordinary bundle. The [comparison](https://github.com/PerfectThymeTech/agentic-engineering/compare/4f9239d37bbf97202e23d6de62fdf2306cb7ffa5...da212878636310652b7ab2d8a4748d9dae540526)
+changes shared instructions, start/status, clarify/analyze, the question
+template, decision helper, notifications and PR status. Preserve verified
+sources, full finding coverage and separate approval. Mixing versions
+would let a reply be interpreted against a different presentation.
+
+**Unchanged controls.** The hook, budget, implementation and convergence
+skills, `gates.py`, relay, waiter and sweep are unchanged. The ordinary
+12-minute reserve, one phase/ten tasks, immediate pushes, five-pass stop
+and eight-restart ceiling still apply. Checkpoints remain test-only.
+
+**Read-only check.** The new pin was the fetched `main` tip. All 11
+manifest digests matched and installed `gates.py` and `decisions.py`
+matched their sources. Against a disposable copy of `20b1df5` the ordinary
+CLI reported pending approval and scope T014–T016, with no checkpoint event
+option. This does not prove host binding or remove the [previous startup
+stop](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7824375581).
+Reject a mixed bundle or a post-failure switch; verify the actual host and
+original budget before work and on every resumption.
+
 ## Local verification
 
 | Task | Check | Expected | Observed | Result |

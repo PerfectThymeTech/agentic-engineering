@@ -15,7 +15,7 @@ No feature, including #176, can select checkpoints in production.
 1. Keep #221 paused. For a future approved start, the maintainer selects
    an ordinary SDD host **before** loading execution skills or attempting
    any task. Use the trusted `main` toolchain at
-   `4f9239d37bbf97202e23d6de62fdf2306cb7ffa5`, not the modified copies
+   `da212878636310652b7ab2d8a4748d9dae540526`, not the modified copies
    on `copilot/feature-batch-sdd-pushes`. Verify the commit against fetched
    `origin/main` history and compare the relevant tools with current main.
    Stop for review if their behavior changed or provenance cannot be verified.
@@ -26,6 +26,9 @@ No feature, including #176, can select checkpoints in production.
    as the Git working directory and its actual `specs/176-batch-sdd-pushes`
    as the feature input. Do not copy a ledger, replace the PR's files to
    select a runner, or treat the candidate's timer as admission evidence.
+   Keep the [decision-reuse changes](research.md#ordinary-toolchain-review)
+   together: the shared question template, `decisions.py`, consuming skills,
+   status and notifications must come from the same pin.
 3. Require the [startup checks](contracts/execution.md#scope-selection)
    on each session, including automatic resumptions. If the host already
    loaded conflicting branch rules or cannot bind the ordinary tools and
@@ -86,7 +89,9 @@ quickstart and task list.
 1. **Restore the ordinary surface together.** Remove only this branch's
    checkpoint changes from the shared agents' rules, extension and preset
    sources, sync expectations, operator docs, gates, relay and PR renderer.
-   Preserve independent changes from main. Regenerate with the repository
+   Preserve independent changes from main, including #222's decision
+   reconciliation, grouped prompts and separate implementation approval.
+   Regenerate with the repository
    sync process, never by editing generated files. Keep ordinary tests and
    check the installed behavior, not just source text.
 2. **Keep only the experiment under `tooling/tests/`.** Move the pure policy

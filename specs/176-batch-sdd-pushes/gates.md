@@ -1,12 +1,12 @@
 ---
 feature: 176-batch-sdd-pushes
 issue: 176
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
-tasks: done
-analyze: passed
+tasks: pending
+analyze: pending
 analyze_passes: 5
 accepted_risks: 0
 approval: pending
@@ -105,3 +105,5 @@ on the human's behalf.
 - 2026-12-18 — Tasks updated: T014 restores ordinary production behavior and isolates the prototype. T015–T018 use only test fixtures for evidence, stop, save and status. T019 checks compatibility and isolation. T001–T013 and all checkboxes unchanged.
 - 2026-12-18 — Analyze pass 5: FR-001–012 and SC-001–006 mapped to all 19 tasks; 18/18 constrained fields cited. Verified per-commit checks, T014 production companions, test-only boundaries, links, evidence destinations and constitution. Checklist 16/16. No unresolved findings, accepted risks, ambiguity, duplication or unmapped tasks.
 - 2026-12-18 — Analyze passed after 5 passes; waiting for renewed human approval of ordinary SDD delivery and offline-only T014–T019. Verify ordinary host binding before implementation. No execution, restart, activation or merge authorized.
+- 2026-12-18 — Reopened plan through convergence at 20b1df5 on maintainer direction to pin ordinary delivery to da212878636310652b7ab2d8a4748d9dae540526 (#222). Superseded [pass 5 Q1](https://github.com/PerfectThymeTech/agentic-engineering/blob/cac4dbfa99c8817037e74580e5a58cb632049115/specs/176-batch-sdd-pushes/questions.md) and retained [the approval](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7824337039) only as history for cac4dbf. [Host mismatch](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7824375581) stopped execution before T014. No approval carryover.
+- 2026-12-18 — Plan updated to da212878636310652b7ab2d8a4748d9dae540526: verified #222 decision reuse and unchanged ordinary execution, budget, hook and restart controls. Preserve startup provenance and stop on mismatch. Offline-only experiment and requirements unchanged; constitution rechecked.

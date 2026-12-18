@@ -2,10 +2,13 @@
 feature: 176-batch-sdd-pushes
 gate: analyze
 round: 5
-status: open
+status: superseded
 ---
 
 # Ordinary delivery and offline checkpoints: analysis pass 5
+
+Superseded by the ordinary toolchain pin change. The [pass 5 reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7824337039)
+applied only to `cac4dbfa99c8817037e74580e5a58cb632049115`.
 
 [Pass 4, Q1 B](https://github.com/PerfectThymeTech/agentic-engineering/pull/221#issuecomment-7824123140):
 @marvinbuss requested changes at `c0751294a571698ed8b729009e500f5a9278fbb9`,

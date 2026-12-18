@@ -16,6 +16,12 @@ Run the ordinary ledger check, progress and budget against the real feature.
 Log tool revision and scope in the ledger before the first task. The first
 ordinary scope is Phase 7, T014–T016, subject to all ordinary stops.
 
+Verify the loaded decision helper and question template with the pinned
+skills, not just the unchanged budget hook. Reuse only verified, applicable
+decisions. A presentation ID binds grouped replies, not implementation
+approval. Require separate human approval of the current reviewed head;
+neither a prior approval nor a successful reconciliation grants it.
+
 An unresolved tool identity, stale approval, changed scope, failed check or
 already-running candidate session stops work. No second attempt under other
 rules. Neither an approval nor a plan marker, omitted argument or environment

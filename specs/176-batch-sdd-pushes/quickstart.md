@@ -9,6 +9,7 @@ GitHub responses. No live pushes, relay comments or billable sessions.
 python3 -m unittest -v tooling.tests.test_execution_policy tooling.tests.test_gates.GatesLedgerTest
 python3 -m unittest -v tooling.tests.test_auto_continue tooling.tests.test_continuation_wait tooling.tests.test_reapproval
 python3 -m unittest -v tooling.tests.test_pr_state.StatusBlockTest tooling.tests.test_agent_rules tooling.tests.test_validator_tasks
+python3 -m unittest -v tooling.tests.test_sdd_decisions
 python3 -m unittest -v tooling.tests.test_checkpoint_replay
 ```
 
@@ -24,9 +25,10 @@ production entry points. Observe calls and outcomes without live dispatch.
 
 | Fixture | Expected result |
 | --- | --- |
-| Approved #176 and an unrelated approved feature, no checkpoint telemetry | Match `4f9239d`: first eligible relay, task or pass growth allows the eighth, ninth refused. Preserve immediate pushes, phase/ten-task scope, base checks, guidance and counts. No candidate import or evidence read. |
+| Approved #176 and an unrelated approved feature, no checkpoint telemetry | Match `da21287`: first eligible relay, task or pass growth allows the eighth, ninth refused. Preserve immediate pushes, phase/ten-task scope, base checks, guidance and counts. No candidate import or evidence read. |
+| Pinned decision helper, template, skills and status | Verify the full finding inventory before grouping. Keep partial answers, reject a stale presentation, show only ready items and request approval separately. A previous head's approval never starts work. |
 | Ordinary active, then completed session | One eligible wait and one eligible relay after recheck. Suppress duplicate, stalled, held, triage-busy, manually superseded, disabled, stale or untrusted requests; keep the no-start timeout and deduplicated notice. |
-| Missing or mismatched ordinary bundle, conflicting loaded skills, missing timed-session start, stale head or changed approval | Stop before work. No toolchain switch, rerun under other rules, approval carryover or clock reset. |
+| Missing or mixed-revision ordinary bundle, conflicting loaded skills, missing timed-session start, stale head or changed approval | Stop before work even if the hook itself matches. No toolchain switch, rerun under other rules, approval carryover or clock reset. |
 | Plan declaration, environment override or attempted checkpoint event on the ordinary CLI | No activation. Unsupported events fail; plan text never redirects a live session. Installed hook, status and sweep never enter the candidate. |
 
 For a manual startup check use the [pinned bundle](plan.md#selecting-the-delivery-tools-before-work)
