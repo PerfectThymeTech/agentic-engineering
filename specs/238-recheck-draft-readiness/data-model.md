@@ -7,6 +7,15 @@ attributed cloud run ID. A retry of that run cannot acquire a new budget.
 Bind the original hold/commit history fingerprint and agent attempt separately
 for stale-event detection; do not let either reset the key.
 
+| Field | Constraint |
+| --- | --- |
+| `Tracking.watches` | Optional map of distinct watch keys to receipts; absent means empty. |
+| `Watch.key` | The 64-character digest above, used as the map key. |
+| `Watch.history` | Original 64-character lowercase hex hold/commit history fingerprint. |
+| `Watch.attempt` | Positive integer attempt of the attributed author run. |
+| `Watch.run_id` | Absent while reserved or unconfirmed; otherwise a unique positive integer receipt for the monitoring run. |
+| `Handoff.scripts` | Empty except for verified manual script differences; canonical names or directory fallback per the [notice contract](contracts/recheck.md#notice-and-pr-status). |
+
 | State | Allowed transition |
 | --- | --- |
 | Absent | Under the PR lock, verify the current activity notice, clear holds and undisputed tracking; persist and verify the reservation. |

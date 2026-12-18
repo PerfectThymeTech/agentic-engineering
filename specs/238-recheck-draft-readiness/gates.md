@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 0
 accepted_risks: 0
@@ -47,3 +47,4 @@ on the human's behalf.
 - 2026-12-18 — clarify round 1: 2 answered, 0 deferred. [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/246#issuecomment-7849885491) chose P7M4K Q1 B and Q2 A on 053b60f. Updated FR-004/SC-001 and FR-002/SC-004; downstream gates pending.
 - 2026-12-18 — clarify passed after 1 round; fresh scan of d111d8e found no remaining questions. P7M4K Q1 and Q2 settled; only implementation evidence remains unchecked.
 - 2026-12-18 — plan created: one receipt-bound off-lock observation and a fresh serialized readiness evaluation; preserve existing authority and recovery.
+- 2026-12-18 — tasks created: T001–T005. The first push reproduces the missing wake-up; T002 restores green. Named the planned watch and notice fields for traceability.
