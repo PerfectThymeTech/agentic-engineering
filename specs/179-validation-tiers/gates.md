@@ -1,17 +1,17 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 6
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: in-progress
+approval: pending
+approved_by:
+implement: pending
 converge: pending
 converge_passes: 3
 converge_gap_passes: 2
@@ -162,3 +162,5 @@ on the human's behalf.
 - 2026-12-18 — T021: count-only regression reproduced false success. Driver inventory and split job tests fail against the old implementation as expected; retained no failing test on the branch. Stopped at [E4980382309](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4980382309). Post-call mutation of the actual live event changed test_actions_latency.py:346 alone, not returned evidence, driver copy, requests or output. The original unmodified test passed. Q16 is outside the four approved exceptions.
 - 2026-12-18 — Q17: verified [E4980382403](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4980382403) using [group run 50322554343](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50322554343) and PR 221: queue suffix beb46bd, PR head c25ab9c, group commit 332def3. No scope change, code update, rollout or resolution assumed.
 - 2026-12-18 — review round 6: 0 applied, 0 rejected, 2 escalated (round limit reached)
+- 2026-12-18 — Reopened clarify through converge; Q15 approval cleared. [@marvinbuss chose Q16 A and Q17 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7847588819) on [83fdf1f](https://github.com/PerfectThymeTech/agentic-engineering/blob/83fdf1fb33cd74006c4ed838010925793520a198/specs/179-validation-tiers/questions.md): add only the original caller input non-mutation assertion to the four Harness-only sites; treat queue suffix as opaque and bind the actual PR head and group separately. Design revision only.
+- 2026-12-18 — Clarify passed after 2 published rounds. Fresh spec scan 5569afad037a4a3f72c47d9fd97740c0030b0368: verified original sources, Q16 A and Q17 A; five exact Harness-only sites, separate queue identities, no new intent questions or deferrals. Checklist 16/16 unchanged. Check the feasibility of observation across the entire inventory in analysis.

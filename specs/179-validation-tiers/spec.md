@@ -50,6 +50,12 @@ and independent review, @marvinbuss clarified the remaining work:
 - [Q12](https://github.com/PerfectThymeTech/agentic-engineering/blob/b738d2eb37d41f7b148d4422b471f0f94a087eb6/specs/179-validation-tiers/questions.md) (FR-005/006, SC-003): Which internal assertions belong only to Harness? → [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7845429240) limited Q10's independent proof requirement to exclude only the reader's private-state privacy check and the mocked file-open non-call, across all their variants. Both remain mandatory in Harness.
 - [Q14](https://github.com/PerfectThymeTech/agentic-engineering/blob/3d44d99bbd7d635c846800c3153e0fdf65530bb4/specs/179-validation-tiers/questions.md) (FR-005/006, SC-003): What about rate-limit gaps retained before publication? → [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7846474555) added only the two retained permission and actions gap memberships to Q12. Published gaps, return values and driver-observed interactions still need independent proof.
 
+[@marvinbuss's answers](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7847588819)
+to [Q16 and Q17](https://github.com/PerfectThymeTech/agentic-engineering/blob/83fdf1fb33cd74006c4ed838010925793520a198/specs/179-validation-tiers/questions.md):
+
+- Q16 ([E4980382309](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4980382309), FR-005): Who verifies the original live input remains unchanged? → A: Only Harness checks absence of the new origin field on the caller's first event. Project still verifies all observable supplement behavior.
+- Q17 ([E4980382403](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4980382403), FR-003/006/007): Does the end of the queue ref identify the PR head? → A: No. Treat it as opaque and verify the PR and queue revisions separately in execution and status.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Get targeted draft feedback (Priority: P1)
@@ -130,12 +136,16 @@ previously deferred check, then rerun and test a distinct queue candidate.
     behavior is preserved and an eligible unchanged path supplies trusted
     proof, **Then** a compatible difference alone does not block it. Losing
     a required check, assertion or trust guarantee blocks the upgrade.
-12. **Given** unchanged external results but a failure of any Q12 or Q14
+12. **Given** unchanged external results but a failure of any Q12, Q14 or Q16
     assertion, **When** full validation is evaluated, **Then** Harness
     fails and blocks final success. Conversely, a passing Harness cannot
     excuse a disclosure, incorrect emitted gap, wrong return value,
     unexpected or out-of-order request, wrong request option or missing
     Project verdict in the very same case.
+13. **Given** a live group whose ref suffix differs from the PR head,
+    **When** execution or status checks the group, **Then** the difference
+    alone does not disqualify it. A stale PR head, moved ref, wrong base,
+    different group revision or tree, or ambiguous association does.
 
 ---
 
@@ -218,12 +228,15 @@ head, candidate merge and queue results for the same change.
   behavior: a mapped subset for focused drafts and the broader suite,
   including those tests, for full validation. Preserve every case and
   assertion in the latency and delivery-duration suites; no smaller substitute.
-  `Harness checks` must run both complete suites. Exactly four assertions
+  `Harness checks` must run both complete suites. Exactly five assertions
   are Harness-only across variants: the latency reader's private state
   excludes the private marker; the duration report does not call the
-  mocked file opener; and the rate-limited latency reader retains both
+  mocked file opener; the rate-limited latency reader retains both
   the permission gap for the unknown user and the actions gap for run 34
-  before publication (one assertion each). This excludes no case, variant
+  before publication (one assertion each); and supplement processing does
+  not add an origin field to the caller's first live event. The origin
+  reported in the result still needs independent verification.
+  This excludes no case, variant
   or other assertion from the selected Project work. A trusted driver for each
   selected suite must independently judge every other assertion, including
   disclosures in returned evidence and output, emitted gaps, return values
@@ -238,8 +251,11 @@ head, candidate merge and queue results for the same change.
   unique lifecycle event, run, attempt, actual jobs, trusted driver and
   expected and observed assertion identities. Bind the division of
   responsibility in FR-005. Neither check substitutes for the other.
-  A reopen changes
-  this identity even when time and head are unchanged; it does not replace
+  For queue work bind the named PR and its actual head separately from
+  the live group ref, base, group revision and tested tree. Never infer a
+  revision from the suffix. Reject stale or ambiguous matches in both
+  execution and status. A reopen changes this identity even when time and
+  head are unchanged; it does not replace
   the original tracked start. Reject conflicting, incomplete or superseded evidence;
   never combine attempts to manufacture a complete result.
 - **FR-007**: Summarize tier, tested revision, actual coverage, safe evidence
@@ -284,10 +300,11 @@ head, candidate merge and queue results for the same change.
   upgrade and active cases, zero existing protections are skipped, zero
   unauthorized required contexts appear and no pre-reopen result qualifies.
   Every passed Project suite accounts for its complete expected Project
-  assertion set. Exactly the four Q12 and Q14 assertions stay Harness-only
+  assertion set. Exactly the five Q12, Q14 and Q16 assertions stay Harness-only
   across variants. Zero failures or omissions of any qualify for final success.
   Zero incomplete, fabricated or cross-attempt verdicts qualify, including
-  when the job reports success.
+  when the job reports success. Execution and status agree on all queue
+  identity cases in US2 scenario 13.
 - **SC-004**: For all five environments and all six outcomes, a reviewer can
   identify coverage and remaining work in the summary and verify individual
   results and evidence gaps in the expanded details. Both mixed-outcome

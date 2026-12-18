@@ -2,7 +2,7 @@
 feature: 179-validation-tiers
 gate: implement
 round: 10
-status: open
+status: answered
 revision: 30892211ae19d17b1d459d766a0846ad1e416773
 ---
 
@@ -44,3 +44,9 @@ with `Q16: <direction>, Q17: <direction>` for the local writer.
 [Q15](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7846862375)
 approved only the unchanged design. A design revision requires new analysis
 and separate approval before resuming implementation.
+
+**Answer:** [@marvinbuss chose Q16 A and Q17 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7847588819).
+Only the exact original-input assertion joins the previous four Harness-only
+sites. Verify all observable behavior independently in Project. Treat the
+queue suffix as opaque; verify the named PR head and live group separately.
+This authorizes design revision, not implementation.
