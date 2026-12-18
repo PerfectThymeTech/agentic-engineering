@@ -11,7 +11,7 @@ analyze_passes: 6
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 2
 converge_gap_passes: 1
@@ -166,3 +166,5 @@ on the human's behalf.
 - 2026-12-18 — Resumed for T015 after ledger-only review round 12 (d3ed79c). Verified #173, linked authority at 567bcd9, Q10 A (7845817260), grant d794b5a and design 5e796b4 against all 71 paths since 332def3 and current worktree: only T016–T019 ticks in approved text. All standard obligations retained, 16/16 checklist. E4980943950 is the T019 incomplete-metadata case (7840541261): a confirmed missing plan requires a full reset and corrected approval, not a downgrade. Unavailable history still blocks.
 - 2026-12-18 — implement session: T015 (Phase 10: Fresh completion proof)
 - 2026-12-18 — Round 12 E4980943950 and ledger-only round 13 a68854f E4981129120: confirmed both T019 defects before fixing. Confirmed absence uses the invalid-metadata reset; Git failures and unsafe entries still block. Union declared obligations with the historical scope under FR-005. Installed validator regenerated; 62 Linux stage, gate and reapproval tests passed including retained interface and high-risk evidence, partial-reset rejection and valid recovery. No design change or review resolution.
+- 2026-12-18 — T015 implementation readiness: compared #173, 567bcd9, Q10 approval d794b5a, design 5e796b4 and the complete staged diff against 332def3 including round 13 and T019 follow-up f8393af (CI 50356405701 passed). Standard obligations intact; original task wording and spec/plan unchanged. New first-pass and post-change tests failed before implementation. All 246 targeted Linux tests passed after Spec Kit 1.4.7 regeneration, including merge notification and reapproval fixtures updated to supply real final proof. Verified committed-byte hashes and source parity. Final reassessment and full convergence remain due in the requested cloud handoff.
+- 2026-12-18 — Implementation complete; all 19 tasks checked. Stop local work here per maintainer handoff. Cloud continuation must reverify Q10, run a fresh full convergence pass with final-reassessment on the actual final tree, then request independent spec re-review. No proof claimed yet.

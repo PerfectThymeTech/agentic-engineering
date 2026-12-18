@@ -180,8 +180,12 @@ expected outcome. Do not invent a command or waive other checks.
 
    - Only `next=eligible` with `eligible=true`, full current coverage, no
      gaps or open tasks and every applicable check passing can finish.
-     Reassess scope against the final diff as above, even without a restart,
-     then run `gates.py check --through completion`. Missing, stale or
+     Reassess scope against the final diff as above, even without a restart.
+     For every track use `gates.py log` with one argument: `final-reassessment`
+     followed by a space and JSON `{"type":"full","changes":"<actual comparison and evidence reference>"}`.
+     The logger binds the approval, next pass and checked code snapshot.
+     Never record this for a focused or incomplete pass. Then run
+     `gates.py check --through completion`. Missing, stale or
      mismatched evidence blocks convergence; route it to `collect_evidence`.
      If all checks pass, proceed:
      Run `gates.py set converge=converged implement=done awaiting=agent converge_passes=<n>`

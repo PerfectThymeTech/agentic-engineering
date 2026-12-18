@@ -428,6 +428,19 @@ approval and checks the time budget before each pass.
   remain and every applicable test and linter passes. Missing evidence
   keeps verification open. Local checks don't replace required CI.
 
+Before marking implementation done, `gates.py check --through implementation`
+checks the current scope and all due repair evidence. It does not require
+proof from a future pass. On an eligible full pass, record the final
+comparison using `gates.py log` with one argument, `final-reassessment`
+followed by a space and JSON containing `type` (`full`) and `changes`
+(the actual comparison and evidence reference). The logger binds it to
+the active approval, next pass number and checked code snapshot. Run
+`gates.py check --through completion` before declaring convergence.
+Every track needs that proof again at merge. A focused pass, an initial
+scope record or a result for older code cannot substitute. Changes outside
+the feature directory require fresh proof; the feature's own documents
+are checked separately to avoid a self-referential ledger commit.
+
 The report starts with the pass type and reason, compared revisions and
 inputs, what was rechecked or omitted, resolved and open gaps with task IDs,
 and the next action. Findings and check results follow. Earlier results are

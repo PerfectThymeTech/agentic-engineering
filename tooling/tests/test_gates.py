@@ -69,6 +69,13 @@ def commit_design(directory):
         subprocess.run(["git", *args], cwd=directory.parent.parent, check=True, capture_output=True)
 
 
+def final_proof(directory):
+    args = ("--feature-dir", str(directory))
+    run("set", *args, "implement=done", "converge=in-progress")
+    run("log", *args, 'final-reassessment {"type":"full","changes":"Checked the implemented count and tests."}')
+    run("set", *args, "converge=converged", "converge_passes=1")
+
+
 def run(*argv):
     out = StringIO()
     with redirect_stdout(out):
@@ -132,6 +139,7 @@ class GatesLedgerTest(unittest.TestCase):
         self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 1)
 
         (self.dir / "questions.md").write_text("---\nstatus: answered\n---\n## Q1: x\n", encoding="utf-8")
+        final_proof(self.dir)
         self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 0)
         self.assertEqual(run("get", "--feature-dir", str(self.dir), "approved_by")[1].strip(), "octocat")
 
@@ -438,6 +446,29 @@ class GatesLedgerTest(unittest.TestCase):
         run("set", "--feature-dir", str(self.dir), "awaiting=agent")
         run("log", "--feature-dir", str(self.dir), "resumed: T003")
         self.assertNotIn("Paused", run("status", "--feature-dir", str(self.dir))[1])
+
+    def test_first_handoff_and_subsequent_final_snapshot_checks(self):
+        standard_design(self.dir)
+        (self.dir / "tasks.md").write_text("- [x] T001 Count\n")
+        args = ("--feature-dir", str(self.dir))
+        run("set", *args, *PASSED[:-3], "implement=in-progress")
+        commit_design(self.dir)
+        self.assertEqual(run("check", *args, "--through", "implementation")[0], 0)
+        run("set", *args, "implement=done")
+        self.assertEqual(run("check", *args)[0], 0)
+        run("set", *args, "converge=in-progress")
+        run("log", *args, 'reassessment {"changes":"Initial comparison"}')
+        self.assertEqual(run("check", *args)[0], 0)
+        self.assertIn("missing evidence: current scope", run("check", *args, "--through", "completion")[1])
+        with self.assertRaises(SystemExit):
+            run("log", *args, 'final-reassessment {"type":"focused","changes":"Checked one item"}')
+        run("log", *args, 'final-reassessment {"type":"full","changes":"Rechecked all inputs"}')
+        self.assertEqual(run("check", *args, "--through", "completion")[0], 0)
+        run("set", *args, "converge=converged", "converge_passes=1")
+        self.assertEqual(run("check", *args, "--require", "merge")[0], 0)
+        (self.dir.parent.parent / "change.py").write_text("changed = True\n")
+        self.assertIn("current scope", run("check", *args, "--through", "implementation")[1])
+        self.assertIn("current scope", run("check", *args, "--require", "merge")[1])
 
     def test_merge_check_rejects_unresolved_clarification_markers(self):
         (self.dir / "tasks.md").write_text("- [x] T001 done\n", encoding="utf-8")

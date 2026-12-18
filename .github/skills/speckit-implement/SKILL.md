@@ -134,7 +134,9 @@ In this section, `gates.py <subcommand>` means
 
 9. When every task in `tasks.md` is checked, reassess scope against the
    final diff as in step 2, even without a restart. Only then
-   run `gates.py check --through completion`. Stop for missing evidence;
+   run `gates.py check --through implementation`. Verify current scope and
+   all due repair evidence, not proof from a future convergence pass.
+   Stop for missing evidence;
    only on success run `gates.py set implement=done`
    and `gates.py log "implementation complete"`. If tasks remain open, pause
    (step 8).

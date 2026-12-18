@@ -391,6 +391,11 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
         result["messages"].append(f"```text\n{output}\n```")
         if code != 0:
             result["ok"] = False
+            if kind == "feature" and "missing evidence: current scope" in output:
+                result["messages"].append(
+                    "Reassess the current change against its approval. Before completion, rerun full "
+                    "convergence and verify the final snapshot with `gates.py check --through completion`."
+                )
         if kind == "feature":
             for problem in approval_drift(d, approval_history, gate_output=output):
                 fail(problem)

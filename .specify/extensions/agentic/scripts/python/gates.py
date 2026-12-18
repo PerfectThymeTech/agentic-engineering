@@ -511,7 +511,7 @@ def _obligations(track: str, possible: set[str], repair: bool) -> dict[str, list
     return due
 
 
-STAGES = ("clarify", "plan", "tasks", "first task", "completion")
+STAGES = ("clarify", "plan", "tasks", "first task", "implementation", "completion")
 EVIDENCE_ERRORS = (OSError, ValueError, RuntimeError, RecursionError, subprocess.SubprocessError)
 ARTIFACTS = {"spec": "spec.md", "plan": "plan.md", "tasks": "tasks.md", "ledger": LEDGER,
              "research": "research.md", "data model": "data-model.md", "quickstart": "quickstart.md"}
@@ -716,7 +716,7 @@ def _prior_scopes(feature: Path, grant: dict, body: str, active: bool) -> tuple[
     return scopes, record
 
 
-def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict, dict]:
+def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict, dict, str]:
     """Replay the cumulative minimum through resets, using the PR history even in a queue."""
     root = feature.parent.parent
     name = f"specs/{feature.name}"
@@ -809,7 +809,7 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
         decision["problems"].append("Stale approval history; reopen " + reset)
     if grants and data.get("approval") == "pending":
         decision["reopened"] = True
-    return decision, scope, prior
+    return decision, scope, prior, grants[-1]["revision"] if grants else ""
 
 
 def _label(text: str, name: str) -> str:
@@ -903,9 +903,28 @@ def _due_stage(data: dict, tasks: list[str], through: str) -> int:
         stage = max(stage, 3)
     if any(TASK_RE.match(line)[1].lower() == "x" for line in tasks):
         stage = max(stage, 4)
-    if data.get("implement") == "done" or data.get("converge") == "converged":
-        stage = 5
+    if data.get("implement") == "done":
+        stage = max(stage, 5)
+    if data.get("converge") == "converged":
+        stage = 6
     return stage
+
+
+def _final_proof(feature: Path, data: dict, body: str, approval: str) -> bool:
+    entries = _entries(body, "final-reassessment")
+    if (not entries or not approval or data.get("approval") != "approved"
+            or data.get("implement") != "done" or data.get("converge") not in ("in-progress", "converged")):
+        return False
+    try:
+        record = json.loads(entries[-1], object_pairs_hook=_unique_fields)
+        # The prospective check runs before the loop commits the new ordinal.
+        ordinal = int(data.get("converge_passes", "0")) + (data["converge"] == "in-progress")
+        return (isinstance(record, dict) and record.get("type") == "full"
+                and type(record.get("pass")) is int and record["pass"] == ordinal > 0
+                and record.get("approval") == approval and _substantive(record.get("changes"))
+                and record.get("snapshot") == _snapshot(feature))
+    except EVIDENCE_ERRORS:
+        return False
 
 
 def _design_evidence(docs: dict, decision: dict, prior: dict, contracts: list[str] = ()) -> dict:
@@ -936,9 +955,9 @@ def evidence(feature: Path, data: dict, body: str, through: str = "") -> dict:
     feature = feature.absolute()
     docs = {key: _document(feature / name) for key, name in ARTIFACTS.items()}
     try:
-        decision, scope, prior = _approved_evidence(feature, data, body)
+        decision, scope, prior, approval = _approved_evidence(feature, data, body)
     except EVIDENCE_ERRORS:
-        scope, prior = {}, {}
+        scope, prior, approval = {}, {}, ""
         decision = _classify(feature, scope)
         if data.get("approval") == "approved":
             decision["problems"].append("Unverified approval history; reopen clarify=pending and downstream gates")
@@ -958,6 +977,8 @@ def evidence(feature: Path, data: dict, body: str, through: str = "") -> dict:
 
     valid = _design_evidence(docs, decision, prior, contract_texts)
     valid["scope"] = valid["current scope"] = not decision["problems"]
+    if stage == len(STAGES):
+        valid["current scope"] = valid["current scope"] and _final_proof(feature, data, body, approval)
     valid["expected outcome"] = _substantive(scope.get("expected"))
     source = scope.get("source")
     valid["requirement link"] = bool(source) and "Unverified requirement source" not in decision["problems"]
@@ -974,7 +995,10 @@ def evidence(feature: Path, data: dict, body: str, through: str = "") -> dict:
         if stage >= 4 and "failed reproduction" in decision["required"] and test_id:
             valid["failed reproduction"], valid["passing regression"] = _observations(feature, body, scope, test_id)
 
-    decision["missing"] = [item for key in STAGES[:stage] for item in decision["due"].get(key, [])
+    # Both stages check the existing completion items. Only the final check
+    # strengthens "current scope" to require proof from a full pass.
+    due = STAGES if stage >= STAGES.index("implementation") + 1 else STAGES[:stage]
+    decision["missing"] = [item for key in due for item in decision["due"].get(key, [])
                            if not valid.get(item)]
     decision["links"] = [f"specs/{feature.name}/{name}" for name in files]
     return decision
@@ -1374,6 +1398,21 @@ def cmd_log(args: argparse.Namespace) -> int:
     data, body = _read(path)
     message = args.message.strip()
     name, _, payload = message.partition(" ")
+    if kind_of(data) == "sdd" and name == "final-reassessment":
+        if data.get("approval") != "approved" or data.get("implement") != "done" or data.get("converge") != "in-progress":
+            raise SystemExit("error: final proof requires approved, completed implementation and an active pass")
+        feature = path.absolute().parent
+        try:
+            record = json.loads(payload, object_pairs_hook=_unique_fields)
+            if (not isinstance(record, dict) or set(record) != {"type", "changes"}
+                    or record["type"] != "full" or not _substantive(record["changes"])):
+                raise ValueError("expected a full comparison and its changes")
+            grant = _approvals(feature, data)[-1]
+            record.update(approval=grant["revision"], snapshot=_snapshot(feature))
+            record["pass"] = int(data.get("converge_passes", "0")) + 1
+            message = name + " " + json.dumps(record, separators=(",", ":"))
+        except EVIDENCE_ERRORS as exc:
+            raise SystemExit(f"error: cannot record final proof: {exc}") from exc
     if (kind_of(data) == "sdd" and name in ("reassessment", "reproduction", "regression")
             and payload.startswith("{")):
         try:

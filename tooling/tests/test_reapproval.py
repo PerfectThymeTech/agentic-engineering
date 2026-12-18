@@ -244,7 +244,7 @@ class ApprovalDriftTest(unittest.TestCase):
         self.assertEqual(sdd_gates.approval_drift("specs/999-missing"), [])
 
     def test_evaluation_checks_the_pr_evidence_even_in_a_squashed_queue(self):
-        from tooling.tests.test_gates import PASSED, standard_design
+        from tooling.tests.test_gates import PASSED, final_proof, standard_design
 
         # A new feature, independent of the unscoped login approval.
         directory = Path("specs/008-count")
@@ -261,6 +261,8 @@ class ApprovalDriftTest(unittest.TestCase):
         self.commit("Approve scoped count")
         tasks.write_text("- [x] T001 Count\n- [x] T002 Check count\n")
         self.commit("Implement and add an in-scope check")
+        final_proof(directory)
+        self.commit("Record the checked member snapshot")
         head = self.squash_for_queue()
         paths = [tasks.as_posix()]
         for history in (head, "f" * 40):

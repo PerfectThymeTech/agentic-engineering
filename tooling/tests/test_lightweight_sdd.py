@@ -238,12 +238,15 @@ class EvidenceBaselineTest(FeatureHistory):
         self.gates("log", "regression " + json.dumps(result))
         tasks.write_text(tasks.read_text().replace("[ ]", "[X]"))
         self.commit("Restore the distinct count")
-        self.gates("check", "--through", "completion")
+        self.gates("check", "--through", "implementation")
         self.gates("set", "implement=done")
         pending = self.ci(draft=False)
         self.assertFalse(pending["ok"])
         self.assertIn("gate `converge` is `pending`", " ".join(pending["messages"]))
         self.command(*command)
+        self.gates("set", "converge=in-progress")
+        self.gates("log", 'final-reassessment {"type":"full","changes":"Checked restored count and tests."}')
+        self.gates("check", "--through", "completion")
         self.gates("set", "converge=converged", "converge_passes=1", "awaiting=none")
         head = self.commit("Verify the completed repair")
         self.gates("check", "--require", "merge")
@@ -517,7 +520,7 @@ class GenerationTest(ScopeHistory):
                 before, after = text.split(work, 1)
                 for rule in ("issue", "authority", "uncommitted", "gates.py log", "reopen", "agentic-start"):
                     self.assertIn(rule, before)
-                final = after.split(finish, 1)[1].split("check --through completion", 1)[0]
+                final = after.split(finish, 1)[1].split("check --through ", 1)[0]
                 self.assertIn("reassess", final.lower())
                 if name == "converge":
                     self.assertIn("before appending", before)
@@ -545,7 +548,8 @@ class GenerationTest(ScopeHistory):
                     self.assertLess(before.index("check --through clarify"), before.index(gate))
                 if command in ("implement", "converge"):
                     self.assertIn("approval=approved", before)
-                    self.assertLess(before.index("check --through completion"), before.index(gate))
+                    stage = "implementation" if command == "implement" else "completion"
+                    self.assertLess(before.index(f"check --through {stage}"), before.index(gate))
                 if command == "implement":
                     for item in ("reproduction", "regression", "requirement", "test", "revision", "expected",
                                  "actual", "result", "staged", "check --through \"first task\""):
@@ -807,6 +811,42 @@ class StageTest(ScopeHistory):
                          "- [ ] T002 Fix count.\n")
         self.check("--through", "tasks")
 
+    def test_scoped_nonrepair_proof_is_bound_to_current_pass_and_code(self):
+        self.plan(self.classify(self.scope("privacy", repair=False)))
+        with (self.feature / "plan.md").open("a") as plan:
+            plan.write("Impact: Private counts.\nRollout: Pilot.\nSuccess and failure checks: Check rejects.\n"
+                       "Recovery: Restore backup.\n")
+        for name in ("research", "data-model", "quickstart"):
+            (self.feature / f"{name}.md").write_text("Keep batch counts private.")
+        (self.feature / "tasks.md").write_text("- [X] T001 Count privately.\n")
+        self.gates("set", *PASSED[:-3], "implement=done", "converge=in-progress")
+        self.commit("Approve scoped design")
+        self.check()
+        self.check("--through", "completion", missing="current scope")
+        proof = 'final-reassessment {"type":"full","changes":"Verified the private count implementation."}'
+        self.gates("log", proof)
+        self.check("--through", "completion")
+        self.gates("set", "converge=converged", "converge_passes=1")
+        head = self.commit("Converge")
+        self.check_group(head)
+        code = self.root / "count.py"
+        code.write_text("count = 2\n")
+        self.git("add", "count.py")
+        self.commit("Change after convergence")
+        self.check("--require", "merge", missing="current scope")
+        for draft in (False, True):
+            result = self.ci(draft=draft)
+            self.assertFalse(result["ok"])
+            self.assertIn("current scope", " ".join(result["messages"]))
+        self.gates("set", "converge=in-progress")
+        self.check()
+        self.gates("log", proof)
+        self.check("--through", "completion")
+        self.gates("set", "converge=converged", "converge_passes=2")
+        self.check("--require", "merge")
+        self.gates("set", "converge_passes=3")
+        self.check(missing="current scope")
+
     def test_repair_requires_the_first_test_then_matching_observations(self):
         decision = self.classify(self.scope("internalOnly"))
         self.plan(decision)
@@ -837,6 +877,9 @@ class StageTest(ScopeHistory):
         self.git("add", "count.py")
         green = red | {"revision": self.commit("Restore count"), "actual": red["expected"], "result": "pass"}
         self.gates("log", "regression " + json.dumps(green))
+        self.gates("set", "converge=in-progress")
+        self.gates("log", 'final-reassessment {"type":"full","changes":"Checked both repair results."}')
+        self.gates("set", "converge=converged", "converge_passes=1")
         self.check("--require", "merge")
         ledger = self.feature / "gates.md"
         saved = ledger.read_text()
@@ -854,7 +897,7 @@ class StageTest(ScopeHistory):
                 ledger.write_text(saved.replace(json.dumps(green), json.dumps(green | {key: "mismatch"})))
                 self.check(missing="passing regression")
         lines = saved.splitlines(keepends=True)
-        ledger.write_text("".join(lines[:-2] + lines[-2:][::-1]))
+        ledger.write_text("".join(lines[:-3] + lines[-3:-1][::-1] + lines[-1:]))
         self.check(missing="passing regression")
         ledger.write_text(saved)
         test.write_text("def test_once(): pass\n")
@@ -1283,7 +1326,7 @@ class StageTest(ScopeHistory):
         self.gates("log", "regression " + json.dumps(obs))
         tasks.write_text(tasks.read_text().replace("[ ]", "[X]"))
         self.commit("Green")
-        self.check("--through", "completion")
+        self.check("--through", "implementation")
 
     def test_whole_reproducer_must_match_index_and_fresh_failure(self):
         self.plan(self.classify(self.scope("internalOnly")))
@@ -1317,8 +1360,8 @@ class StageTest(ScopeHistory):
         tasks.write_text(tasks.read_text().replace("[ ]", "[X]"))
         green = red | {"actual": red["expected"], "result": "pass", "revision": self.commit("Fix in isolation")}
         self.gates("log", "regression " + json.dumps(green))
-        self.check("--through", "completion")
-        self.gates("check", "--through", "completion")
+        self.check("--through", "implementation")
+        self.gates("check", "--through", "implementation")
 
     def test_staged_revision_remains_verifiable_after_each_task_commit(self):
         self.plan(self.classify(self.scope("internalOnly")))
@@ -1338,9 +1381,9 @@ class StageTest(ScopeHistory):
         self.git("add", "count.py")
         obs.update(actual=obs["expected"], result="pass")
         self.gates("log", "regression " + json.dumps(obs))
-        self.check("--through", "completion")
+        self.check("--through", "implementation")
         tasks.write_text(tasks.read_text().replace("[ ]", "[X]"))
         self.commit("Green")
-        self.check("--through", "completion")
+        self.check("--through", "implementation")
         (self.root / "count.py").write_text("def count(ids): return len(ids)\n")
         self.check("--through", "completion", missing="passing regression")
