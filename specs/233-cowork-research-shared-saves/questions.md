@@ -2,8 +2,8 @@
 feature: 233-cowork-research-shared-saves
 gate: analyze
 round: 3
-status: open
-revision: e2dc5af
+status: answered
+revision: d185c58
 ---
 
 # Answered convergence decision: final publication uncertainty
@@ -39,7 +39,7 @@ pilot update or merge is authorized by this answer.
 Answer in one pull request comment that starts with `@copilot`, for example
 `@copilot Q1: A`.
 
-## Q1: T013 verification coverage
+### Analyze pass 3 answer: T013 verification coverage
 
 **Question:** How should T013 verify the updated manifest schema and shipped
 layouts? (A1, MEDIUM)
@@ -61,6 +61,13 @@ commands.
 | B | Cite existing focused tests that demonstrably cover these exact schema and package paths, and use them as T013's checks. |
 | C | Accept the gap as a known MEDIUM risk with a reason. |
 | Short | Provide another resolution in 10 words or fewer. |
+
+**Answer:** A, provided by @marvinbuss in PR comment
+[7850259089](https://github.com/PerfectThymeTech/agentic-engineering/pull/240#issuecomment-7850259089)
+on 2026-12-18. Add the schema self-check and both package-layout checks,
+including extracted helper and schema identity with expected outcomes, to
+T013; revise the plan and rerun analysis. This does not approve
+implementation or authorize live changes or a pilot update.
 
 ---
 

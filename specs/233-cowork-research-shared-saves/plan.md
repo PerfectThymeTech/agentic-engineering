@@ -27,9 +27,13 @@ these guarantees.
   single-writer folder, not URLs. Use the current manifest and registers.
 - **Testing**: `unittest` on Windows and Linux; `lint-artifacts.py --skills`,
   `validate-schemas.py --self-check`, `package-skills.py` and extracted
-  helpers. [Quickstart](quickstart.md) names commands. Repository CI runs
-  `python3 -m unittest discover -s tooling/tests -v` and action pin and
-  workflow checks; it does not replace these Workbench tests.
+  helpers. [Quickstart](quickstart.md) names commands. For T013, validate the
+  terminal-receipt manifest schema, build both package layouts, and extract
+  all 14 installable archives. Each extracted helper's `build-info` must
+  verify its bundled schema fingerprint and match the source build ID and
+  role versions. Repository CI runs `python3 -m unittest discover -s
+  tooling/tests -v` and action pin and workflow checks; it does not replace
+  these Workbench tests.
 - **Scale and constraints**: One project per cycle, one pending question,
   five to ten slots per round, 13 role archives and one fallback. Respect
   20,000 characters per skill entry and 20 companion files. Use synthetic
@@ -139,6 +143,16 @@ new process must be able to reconstruct.
    before permitting shared use. An organizational OneDrive parent is a
    hint to require stronger proof, not proof of ownership. Preserve
    personal/test classification and private-work isolation. No new connector.
+
+**T013 verification:** Alongside the focused save regressions, run
+`validate-schemas.py --self-check` and require `ok: true` with no problems.
+Build with `package-skills.py --layout both` into a fresh temporary directory;
+require 13 role packages and the single-skill fallback (14 installable
+archives; the combined transport archive is not installable). Extract each
+archive and run `scripts/workbench.py build-info`. Every helper must verify
+its bundled schema digest and report the same build ID and role versions as
+the source build. These checks cover receipt schema validity and ensure the
+helper and schema shipped in both layouts are the reviewed pair.
 
 **Convergence companions in the same design review:** T014 normalizes only
 synthetic golden-project fixture locations to stable, non-host paths after

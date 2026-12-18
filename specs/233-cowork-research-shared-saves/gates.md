@@ -1,7 +1,7 @@
 ---
 feature: 233-cowork-research-shared-saves
 issue: 233
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -96,3 +96,5 @@ on the human's behalf.
 - 2026-12-18 — Integrated @marvinbuss Q1:A from PR comment 7849936852: revise terminal finality and review T014-T016 in one plan; analysis and fresh approval required before implementation. No implementation authorized.
 - 2026-12-18 — tasks created or updated: Phase 9 T013-T016 aligned to terminal receipt, portable synthetic fixtures, later-item recovery coverage and read-only status verification.
 - 2026-12-18 — analyze pass 3: 1 MEDIUM verification finding posted as question A1; awaiting human direction on T013 schema and package checks.
+- 2026-12-18 — Integrated @marvinbuss Q1:A from PR comment 7850259089: T013 now includes manifest schema self-check, both package layouts, and extracted helper/schema identity outcomes. Revised plan; implementation remains unapproved.
+- 2026-12-18 — tasks created or updated: T013 adds schema self-check and both-layout extracted helper/schema identity validation.
