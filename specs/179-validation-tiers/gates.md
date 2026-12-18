@@ -11,10 +11,10 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
-converge: pending
-converge_passes: 0
-converge_gap_passes: 0
+implement: in-progress
+converge: in-progress
+converge_passes: 1
+converge_gap_passes: 1
 review_rounds: 0
 updated: 2026-12-18
 ---
@@ -93,3 +93,4 @@ on the human's behalf.
 - 2026-12-18 — T013: four tests failed without accounting. Replayed 111 vs 221 local tests; simulated CI totals 45 vs 54 runner-seconds, not hosted measurements (research.md). Checked cancellations, missing allocation and mismatches. All 228 targeted tests passed after restoring the complete pinned dependency fixture. Action pins (19 files) and pinned actionlint passed.
 - 2026-12-18 — T014: compared event routes, reruns, receipt recovery and status examples with the contract. Quickstart: 111 focused and 221 full tests passed; local discovery passed 1156/1157 (missing pinned PSScriptAnalyzer 1.24.0); pins, ShellCheck and pinned actionlint passed. Local gh-aw lookup denied. Hosted draft 3b2b362, CI run 50211285993 attempt 1 passed all Harness steps including pinned PowerShell and workflow locks, Dependency review and both project suites; SDD gates run 50211286029 passed. No hosted matched pair or live queue test; see replay limitations in research.md.
 - 2026-12-18 — implementation complete
+- 2026-12-18 — Convergence pass 1: replayed three high partial gaps. EvidenceTest accepted 11:00 proof after a 12:00 reopen while status marked it stale, and accepted a native attempt 2 without routing. DispatchTest counted an unrelated target binding as started. Appended T015–T017 under Phase 7; no design change.
