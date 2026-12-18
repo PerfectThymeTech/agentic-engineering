@@ -1299,19 +1299,25 @@ def check_evaluation(run: dict) -> dict:
     return stamp
 
 
-def collect(pr: dict, *, recovery_request: dict | None = None, for_replacement: bool = False) -> dict:
+def collect(pr: dict, *, recovery_request: dict | None = None, for_replacement: bool = False,
+            timeline=()) -> dict:
     """Discover candidates from the PR; authorize only by matching run artifacts and live read-back."""
     target = live_target(pr, int(os.environ["GITHUB_REPOSITORY_ID"]))
     if recovery_request is not None:
         if recovery_request.get("target") != target or {"outstanding_record", "link_record"} & recovery_request.keys():
             raise InvalidReview("Invalid recovery reservation")
         return _collect_reserved(target, recovery_request)
-    _, request = scheduling_record(target["pr"])
+    try:
+        _, request = scheduling_record(target["pr"])
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError) as exc:
+        # A damaged reservation can conceal prior findings, not just a failed start.
+        raise IncompleteHistory() from exc
     if not request:
         # Surface missing publication evidence, but never use history to pass the gate.
         try:
-            collect_history(target)
-        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
+            collect_history(target, timeline=timeline)
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError,
+                OSError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
             raise IncompleteHistory() from exc
         raise InvalidReview("Missing review reservation")
     prior = request["target"]

@@ -1318,7 +1318,7 @@ def review_snapshot(pr: dict, threads: list[dict], timeline: list[dict], decides
         elif recovery_request is not None:
             snapshot = spec_findings.collect(pr, recovery_request=recovery_request)
         else:
-            snapshot = spec_findings.collect(pr)
+            snapshot = spec_findings.collect(pr, timeline=timeline)
         if snapshot.get("complete"):
             read_dispositions(snapshot, timeline, threads, decides)
             spec_findings.validate_outstanding_closures(snapshot)

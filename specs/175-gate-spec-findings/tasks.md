@@ -624,7 +624,7 @@ off and follow the workflow and lock checks above.
   and preserved first reviews, unrelated targets, new heads and authorized
   retries. Run the sweep and finding suites and record results in ledger
   history. (FR-007, US2/AC6, T040, T042; partial)
-- [ ] T046 [US3] First replay a malformed reservation with unavailable
+- [X] T046 [US3] First replay a malformed reservation with unavailable
   publication evidence through the actual PR and queue gate summary in
   `tooling/tests/test_spec_findings.py`. In `tooling/ci/spec_findings.py`
   and `tooling/ci/triage_sweep.py`, distinguish unverified history from a

@@ -11,7 +11,7 @@ analyze_passes: 12
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 14
 converge_gap_passes: 0
@@ -225,3 +225,5 @@ on the human's behalf.
 - 2026-12-18 — implement session: T044–T046 (Phase 18: Convergence)
 - 2026-12-18 — T044: repeated history loss initially refreshed PR 70 and queue 71 only once. After the fix each refreshed once per stale success (attempts 1 and 3), not on unchanged failures, repeat observations, a changed attempt or a lost queue. No review dispatched. All 178 sweep and finding tests passed.
 - 2026-12-18 — T045: before the fix the mock coordinator dispatched twice after the reservation and all evaluations disappeared. Now one dispatch survives repeated sweeps and an active or ambiguous bot run; an authorized retry after completion dispatches only after matching failures. Covered missing PR run, unrelated manual and verified foreign review, mismatched receipt, first review and new heads. All 181 sweep and finding tests passed.
+- 2026-12-18 — T046: six pre-fix PR/queue gate summaries recommended a fresh review for malformed reservations. Damaged records and missing source reviews identified in the timeline now require original authenticated evidence at the reviewed head. A failed start still offers deliberate retry. All 446 quickstart tests, action pins, ShellCheck and pinned actionlint passed.
+- 2026-12-18 — implementation complete

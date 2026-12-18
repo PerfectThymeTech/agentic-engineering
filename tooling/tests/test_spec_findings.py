@@ -1262,7 +1262,7 @@ class CollectionTest(unittest.TestCase):
         events.append(dict(event="commented", id=500, user=dict(login=spec_findings.BOT),
                            body=spec_findings.REQUEST_MARKER))
         root = dict(id="T501", comments=[dict(databaseId=501)], isResolved=True)
-        with patch.object(spec_findings, "collect", side_effect=lambda pr: deepcopy(snapshot)), \
+        with patch.object(spec_findings, "collect", side_effect=lambda pr, **kwargs: deepcopy(snapshot)), \
                 patch.object(spec_findings, "audit_artifacts", return_value=(audit, landing)):
             current, rows = sweep.finding_batch("octo/example", self.pr, events, [root], lambda _: False)
             self.assertEqual(list(rows), ["R81F1"])
@@ -1561,6 +1561,39 @@ class SpecFindingsTest(unittest.TestCase):
                                                 env=dict(env, UNRESOLVED_THREADS=str(unresolved), ESCALATED_THREADS=str(escalated)))
                         self.assertEqual(result.returncode, int(bool(unresolved or lock or incomplete)), result.stdout + result.stderr)
                         self.assertIn("needs_input=" + str(bool(escalated)).lower(), output.read_text())
+
+    def test_damaged_reservation_is_not_a_failed_start_on_pr_or_queue(self):
+        pr = dict(number=17, state="open", draft=False, labels=[], base={"repo": {"id": 42}},
+                  head={"repo": {"id": 42}, "ref": "feature/login", "sha": HEAD})
+        target = review_snapshot(81, [CHANGE])["target"]
+        request = dict(target=target, request_id="c"*32, state="dispatched", run_id=1081,
+                       run_attempt=1, retry=0, heads=[HEAD], refresh={}, open={})
+        damaged = dict(request, open={"R81F1": spec_findings.change_digest(CHANGE)},
+                       outstanding_record={"complete": False})
+        review = review_snapshot(81, [CHANGE])["review"]
+        review["body"] += ("\n<!-- gh-aw-agentic-workflow: review, workflow_id: sdd-spec-review, "
+                           "run: https://github.com/octo/example/actions/runs/1081 -->")
+        origin = dict(id=1081, workflow_id=1081, repository={"id": 42}, path=spec_findings.WORKFLOW)
+
+        def snapshot(body, publications, timeline=()):
+            comments = [] if body is None else [dict(id=123, user={"login": spec_findings.BOT},
+                                                    body=spec_findings.REQUEST_MARKER + body)]
+            with patch.dict(os.environ, GITHUB_REPOSITORY_ID="42", DEFAULT_BRANCH="main",
+                            GITHUB_REPOSITORY="octo/example", GITHUB_SERVER_URL="https://github.com"), \
+                    patch.object(spec_findings, "api", return_value=origin), \
+                    patch.object(spec_findings, "entries", side_effect=[comments, publications, [], []]):
+                return sweep.review_snapshot(pr, [], timeline, lambda _: False)
+
+        for body in ('{"open":', json.dumps(damaged), json.dumps(dict(damaged, request_id=None))):
+            with self.subTest(body=body):
+                self.assert_history_blocked(snapshot(body, [review]), HEAD)
+        self.assert_history_blocked(snapshot(None, [], [dict(review, event="reviewed")]), HEAD)
+        failed_start = snapshot(json.dumps(request), [])
+        for env in ({}, dict(HEAD_SHA="d"*40, APPROVAL_HISTORY=HEAD)):
+            code, summary = self.gate(failed_start, **env)
+            self.assertEqual(code, 1, summary)
+            self.assertIn("sdd:re-review", summary)
+            self.assertNotIn("restore original authenticated", summary)
 
     def test_lost_prior_history_requires_restoration_after_push_on_pr_and_queue(self):
         prior = persisted(review_snapshot(81, [CHANGE]))
