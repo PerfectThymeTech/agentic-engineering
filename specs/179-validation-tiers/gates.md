@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 3
 accepted_risks: 0
@@ -130,3 +130,4 @@ on the human's behalf.
 - 2026-12-18 — T020 at 99947d3 retained: checked explicit native naming and execution for all three jobs. Four targeted local routing tests passed on c987730 (positive guards, parity, uncertain route, untracked changed workflow). No review threads closed.
 - 2026-12-18 — Clarify passed after 2 published rounds. Q10 answered as an implementation blocker, not a new clarify presentation. Fresh spec scan 190b86b: Q1-Q7 verified, both new decisions integrated alongside the previous five, no remaining questions or deferrals, 16/16 checklist items unchanged.
 - 2026-12-18 — Plan updated for Q10: independent inventories, drivers, assertion verdicts and trusted installation controls before exact-attempt confirmation. Semantic workflow parity does not replace source verification. Constitution checked before and after; no exception. Current base lacks the independent drivers; no rollout authorized.
+- 2026-12-18 — Tasks updated: preserve T001-T020. T021 requires both complete driver inventories and independent confirmation, T022 checks compatible staged changes without weakening source verification, T024 consumes driver proof. All seven threads covered by T020-T024, comparison retained in T025.
