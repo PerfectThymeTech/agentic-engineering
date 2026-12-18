@@ -1,12 +1,12 @@
 ---
 feature: 233-cowork-research-shared-saves
-gate: converge
+gate: analyze
 round: 3
-status: open
-revision: 9dd177924d58f97a6a5f8ea2ced84710678f24d4
+status: answered
+revision: 2fa14429171bfde9baa32588211a4f9e796a23f0
 ---
 
-# Convergence: final publication uncertainty
+# Answered convergence decision: final publication uncertainty
 
 ## Q1: How should the final publication design proceed?
 
@@ -25,8 +25,12 @@ that preserves a shared block through uncertain final publication.
 | A | Reopen the design gates for a reviewed finality protocol before implementing T013. |
 | B | Provide an alternative that satisfies FR-014 and the approved last-write constraint, for review before implementation. |
 
-Reply on the pull request with `@copilot Q1: A` or `@copilot Q1: B <direction>`.
-This decision does not resolve an escalation or approve implementation.
+**Answer:** A, provided by @marvinbuss in PR comment
+[7849936852](https://github.com/PerfectThymeTech/agentic-engineering/pull/240#issuecomment-7849936852)
+on 2026-12-18. Reopen the affected design gates, revise final save
+verification and review T014–T016 together; run analysis and stop for fresh
+implementation approval. No implementation, live service activity, rollout,
+pilot update or merge is authorized by this answer.
 
 ---
 

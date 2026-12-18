@@ -50,8 +50,8 @@ digest; verify it separately. Never hash a manifest recursively into itself.
 | --- | --- |
 | `Save.binding` | One immutable link between the shared lock and the above frozen publication, including the existing named CP8. A changed binding cannot authorize recovery. |
 | `Save.progress` | Stored in `state.lock` while publishing. Ordered verified count from zero through the number of changed payload items, plus either no in-flight item or exactly the next ordinal. Version the shape; reject gaps, regressions, unknown states and out-of-range positions. |
-| `Save.phase` | `partial-commit` while writing, `verification-pending` after the payload and before completion. Both retain owner, cycle, work ID and binding. Absent/clear only for normal idle or ordinary work locks; never infer completion solely from a missing flag. |
-| `Save.finality` | Only the verified final manifest identifies the new committed cycle, matching publication/work identity and one CP8, with no recovery lock. A pending cycle file alone is never authoritative. |
+| `Save.phase` | `partial-commit` while writing and `verification-pending` after the payload but before final publication. Both retain owner, cycle, work ID and binding. A failed or uncertain final replacement is detected through the terminal receipt, not by assuming an absent lock means success. |
+| `Save.finality` | The final manifest is the last shared write and carries `lastPublication`, bound to the record, work, prior/target cycles, exact named CP8, canonical final-manifest fingerprint (computed with the receipt omitted), and full payload inventory digest. Every entry validates that receipt against the current manifest, history and complete file inventory before reporting committed state or permitting mutation. Exact verification proves the single publication; absent, malformed, mismatched or unreadable evidence stays blocked for owner reconciliation. Never infer completion from a cycle file or cleared lock alone. |
 | `Destination.mapping` | Current operation's independently verified link from the selected local mapping to the exact canonical group folder and expected record ID. Never a stored local path, signed link or a reusable permission token. |
 | `Destination.verification` | Passing R5 and R6 for the same group record plus current participant's independently checked capabilities. Missing, stale, contradictory or exception-only evidence never qualifies a shortcut. Read authority alone cannot produce a write candidate. |
 
@@ -63,8 +63,9 @@ The following transitions are exhaustive for a confirmed local save:
 | Partial to intent | Verified prefix still exact, untouched suffix still original; atomically checkpoint the next ordinal before its write. |
 | Intent to verified | Read-back equals expected bytes; atomically increment verified count and clear in-flight. On recovery, never write that item again. |
 | All verified to verification pending | Entire changed set verified, no outstanding item, unchanged files and lock intact. Install the pending manifest with prior committed cycle retained. |
-| Pending to final | Fresh complete comparison, including pending control state and no unexpected files; final manifest is the last shared write. |
-| Ambiguous to blocked | Retain nonterminal shared state and evidence; no ordinary writer, reset or fast-forward. Owner restores a verified complete base or the original operation proves the exact intended result under the contract. |
+| Pending to terminal candidate | Fresh complete comparison, including pending control state and no unexpected files; one final manifest write advances the cycle, clears the publication lock and embeds the bound terminal receipt. |
+| Terminal candidate to verified | On the original operation or any later entry, validate the receipt, manifest fingerprint, history, confirmation and complete inventory. Exact match is verified completion without another write or CP8; any mismatch or unavailable evidence is blocked. |
+| Ambiguous to blocked | Retain the terminal receipt or other recovery evidence; no ordinary writer, reset or fast-forward. Owner restores a verified complete base or the receipt proves the exact intended result under the contract. |
 
 Old committed records remain readable. A legacy partial publication without
 the new evidence stays blocked for recovery with its original build or a

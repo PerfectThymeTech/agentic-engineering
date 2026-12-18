@@ -71,8 +71,9 @@ Under `cowork/architecture-workbench/`:
 4. Prepare one preflighted private draft folder for transfer. Reuse import,
    lock and confirmation. Bind original file state to publication, compare
    each write and recheck the resulting inventory before finalizing the
-   manifest. Preserve progress across process death and share the pending
-   verification barrier (FR-013/014). Label local-only results.
+   manifest. Preserve progress across process death and verify terminal
+   publication receipts before any participant can read the result as
+   committed or begin another write (FR-013/014). Label local-only results.
 5. Keep role versions, `tools/package-skills.py`, examples, operating guide,
    README, changelog and `docs/architecture-workbench.md` aligned. Use
    `tests/` for focused regressions and one combined synthetic journey.
@@ -98,34 +99,69 @@ new process must be able to reconstruct.
    and verify intent before touching an item, then verify its bytes and
    durably advance progress before the next item. Private diagnostics are
    supplemental. Never derive progress from the current diff or an exception.
-2. **Two terminal manifest states.** Under the existing local writer guard,
-   install a locked `verification-pending` manifest after the payload.
-   Verify the whole inventory and that exact pending manifest again. Only
-   then atomically replace it with the final manifest, advancing the cycle
-   and releasing the lock together. Control updates to the same manifest do
-   not count as commits. No payload writes after verification starts. No
-   unlocked intermediate result, extra CP8 or independent completion file.
-3. **One fail-closed guard.** Enforce recovery state at shared-record
+2. **Final manifest with a verifiable terminal receipt.** Under the existing
+   local writer guard, install a locked `verification-pending` manifest after
+   the payload. Verify the whole inventory and that exact pending manifest
+   again. Then make one atomic final-manifest replacement, advancing the
+   cycle, releasing the publication lock and embedding a `lastPublication`
+   receipt bound to the exact work, record, prior and target cycles, named
+   CP8, expected final manifest and complete payload inventory. The receipt's
+   manifest fingerprint is computed over the canonical final manifest with
+   the receipt field omitted, avoiding recursive hashing. No payload writes
+   follow this replacement; no additional CP8, sidecar or completion-file
+   write is permitted.
+3. **Resolve uncertain terminal writes on every entry.** A successful
+   replacement followed by a failed durability/read-back check is not
+   success and must not let a later participant write blindly. Before
+   reporting committed state or permitting any subsequent mutation, the
+   centralized read/write guard validates the terminal receipt against the
+   current manifest, cycle history, named confirmation, exact expected
+   manifest fingerprint, complete current file inventory and absence of
+   unexpected files, while holding the existing local writer guard for
+   mutation paths. An exact match proves the one confirmed publication and
+   permits normal continuation without replay or another confirmation. A
+   missing, malformed, mismatched or unreadable receipt/inventory reports
+   terminal verification pending and blocks every writer until the owner
+   completes verified reconciliation or restores the complete trusted base.
+   The receipt remains in the manifest until the next publication replaces
+   it; no follow-up unlock write is needed. A stale private work copy never
+   overrides this shared check.
+4. **One fail-closed guard.** Enforce recovery state at shared-record
    mutation boundaries, not just in the picker or original work marker.
-   Block stale takeover, force release and direct helper paths too. Only
-   the matching recovery path may advance the confirmed save. Otherwise
+   Block stale takeover, force release and direct helper paths too. Resolve
+   a valid terminal receipt before treating a save as committed; unresolved
+   recovery state blocks new cycles, takeover and force release. Otherwise
    require owner-coordinated, verified whole-base restoration. Do not
    introduce an automatic restore or a generic force-unlock switch.
-4. **Verified shortcut, not a path exception.** Reuse canonical URL and
+5. **Verified shortcut, not a path exception.** Reuse canonical URL and
    immutable ID matching, R5 (group ownership) and R6 (write readiness).
    Match independent evidence of the current mapping and operator rights
    before permitting shared use. An organizational OneDrive parent is a
    hint to require stronger proof, not proof of ownership. Preserve
    personal/test classification and private-work isolation. No new connector.
 
+**Convergence companions in the same design review:** T014 normalizes only
+synthetic golden-project fixture locations to stable, non-host paths after
+materialization, preserving their source-byte, validation and portability
+assertions. T015 exercises later in-flight and verified item ordinals in a
+multi-file interrupted save and proves an earlier reversion is never replayed.
+T016 permits read-only `render current-status` for a verified reader, including
+non-mutating visibility into an unresolved recovery state; it must not bypass
+mapping checks for writes or make pending work appear committed. These remain
+synthetic/local tests only.
+
 **Rejected alternatives:** Caught-error-only progress misses abrupt exits;
 blind retry on original bytes overwrites reversions. Private-only status
 leaves new participants unprotected. Writing an unlocked candidate and
-repairing the flag later creates a race. Treating all OneDrive paths as
-personal excludes real shortcuts; treating a URL, local directory or
-historical attestation alone as trusted lets copied records masquerade as
-shared ones. Deferral or documentation-only warnings do not implement the
-chosen decisions.
+repairing the flag later creates a race. An additional shared completion
+sidecar or a second post-finalization manifest write cannot be made atomic
+with the final manifest and would create another uncertain-write window.
+Instead, the final manifest carries the receipt and every participant
+validates it before relying on or mutating the record. Treating all OneDrive
+paths as personal excludes real shortcuts; treating a URL, local directory
+or historical attestation alone as trusted lets copied records masquerade
+as shared ones. Deferral or documentation-only warnings do not implement
+the chosen decisions.
 
 **Boundaries:** Additional local metadata writes are deliberate, not
 additional connector requests or prompts. A conditional check and local

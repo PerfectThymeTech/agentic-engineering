@@ -108,23 +108,37 @@ connector. See [state fields](../data-model.md#publication-state).
    A mismatch or abrupt exit leaves all writers blocked. A pending record
    is neither a published cycle nor a source for new design work.
 2. Only after successful verification and rechecking ownership, replace
-   the pending manifest atomically with the exact final manifest. It alone
-   advances the cycle and clears the lock. Read it back before reporting
-   `localVerified: true`; `cloudVerified` remains false. A lost terminal
-   reply is reconciled by rereading shared state: pending means verify again
-   without replaying payload; an exact verified terminal result is already
-   committed, not another write. Unknown final state means stop, never
-   assume success or roll back a potentially committed save.
-3. Read shared recovery state before interpreting cycle files or a private
-   marker. `destination`, `diagnose`, `cycle status` and lock status expose
-   the blocking phase and safe next action even without the original work.
-   Neither pending phase is writable by ordinary commands. Enforce this at
-   every shared write entry point, including start/resume, import, acquire,
-   takeover, forced release, discard, readiness updates and commands pointed
-   directly at the record. Do not allow a private path, lock age, legacy
-   build or missing local marker to bypass the block. Read-only inspection
-   must not write, claim completion or offer a new cycle.
-4. Only the exact confirmed recovery may advance progress. When that is
+   the pending manifest atomically with the final manifest. This is the last
+   shared write for the save; it advances the cycle, clears the publication
+   lock and embeds a `lastPublication` receipt bound to the exact final
+   manifest, full payload inventory, history, named confirmer, CP8 and work.
+   Compute the manifest fingerprint with the receipt field omitted to avoid
+   recursive hashing. Read back and validate the receipt before reporting
+   `localVerified: true`; `cloudVerified` remains false.
+3. A lost terminal reply or a failed durability/read-back check does not
+   itself prove success. Before any participant may rely on the committed
+   state or mutate the record, every destination/read/write entry validates
+   the receipt against the current manifest, cycle history, confirmation,
+   exact expected manifest fingerprint and full inventory, including
+   unchanged files and absence of unexpected paths. Hold the existing local
+   writer guard across this validation and the first subsequent mutation.
+   An exact match proves this same confirmed save and must not trigger a
+   replay or another CP8. A missing, malformed, mismatched or unreadable
+   receipt or inventory remains verification-pending and blocks every
+   writer until verified owner reconciliation or a complete trusted-base
+   restoration. Never infer completion from the advanced cycle, a cleared
+   lock, private work or a partial file comparison alone.
+4. Read shared recovery state and resolve any terminal receipt before
+   interpreting cycle files or a private marker. `destination`, `diagnose`,
+   `cycle status`, lock status and read-only `render current-status` expose
+   the blocking phase and safe next action without writing. Neither pending
+   publication nor unresolved terminal verification is writable by ordinary
+   commands. Enforce this at every shared write entry point, including
+   start/resume, import, acquire, takeover, forced release, discard, readiness
+   updates and commands pointed directly at the record. Do not allow a private
+   path, lock age, legacy build or missing local marker to bypass the block.
+   Read-only inspection must not write, claim completion or offer a new cycle.
+5. Only the exact confirmed recovery may advance progress. When that is
    impossible, an authorized owner must isolate writers, reconcile the
    shared location, preserve the evidence and restore the complete known
    base from trusted backup, including removal of partial additions. Verify

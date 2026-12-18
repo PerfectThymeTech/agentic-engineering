@@ -1,20 +1,20 @@
 ---
 feature: 233-cowork-research-shared-saves
 issue: 233
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: passed
+analyze: in-progress
 analyze_passes: 2
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: in-progress
-converge: in-progress
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 3
-converge_gap_passes: 1
+converge_gap_passes: 0
 review_rounds: 3
 updated: 2026-12-18
 ---
@@ -93,3 +93,5 @@ on the human's behalf.
 - 2026-12-18 — implementation complete; requested handoff at this checkpoint for cloud convergence and independent rechecks of E4978965034, E4978965095 and E4978965222 against the Cowork feature base. No local convergence or thread resolution.
 - 2026-12-18 — Convergence pass 3: Linux Workbench discovery ran 306 tests with eight golden portability subtest failures; the focused golden run reproduced all eight. Local test manifests retain the build path and file URL, also present on the stacked base. Schema self-check, skill lint, package build and helper build IDs in 14 extracted archives passed. Harness CI passed at 9dd1779; the local harness run lacked the two CI-only prerequisites.
 - 2026-12-18 — Convergence pass 3: independent read-only rechecks found a final-manifest failure window, incomplete later-item crash coverage and read-only command friction. T013-T016 capture the gaps. Awaiting human direction on a possible finality design change; no escalation was resolved and no live service or installation was used.
+- 2026-12-18 — Integrated @marvinbuss Q1:A from PR comment 7849936852: revise terminal finality and review T014-T016 in one plan; analysis and fresh approval required before implementation. No implementation authorized.
+- 2026-12-18 — tasks created or updated: Phase 9 T013-T016 aligned to terminal receipt, portable synthetic fixtures, later-item recovery coverage and read-only status verification.
