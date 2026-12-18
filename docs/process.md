@@ -147,7 +147,7 @@ an edit after that last read can still race. Re-read before retrying.
 
 The agent scans the spec across Spec Kit's ambiguity taxonomy (scope, data,
 UX, non-functional, integration, edge cases, constraints, terminology, and
-done criteria) and asks up to five questions per round. When the feature
+done criteria) and shows the full decision list. When the feature
 produces diagrams, UI, or other visual output, clarify always asks at least
 one question about the structure, the layout, and what a reader should see
 at a glance, even when the issue describes them (it then asks you to confirm
@@ -156,25 +156,50 @@ feature form to give it a starting point. Each question comes
 with a recommended answer. The loop repeats with a fresh scan after every
 round, and ends only when a scan finds nothing left to ask.
 
-**How you answer depends on where the agent runs:**
+### One decision list for clarify and analyze
 
-- **Live session** (VS Code, the CLI, or the Copilot app): the agent asks one
-  question at a time. Reply in chat.
+The agent groups equivalent choices under a stable Q number across both
+loops. Each question links the requirements and findings it covers. For
+example, one choice of export encoding can direct both a plan edit and
+a missing test. The list separates:
+
+1. **Ready** — answer any or all of these IDs together. Groups of five in
+   clarify and ten in analyze are for display only.
+2. **Blocked** — wait for the named prerequisites and a fresh check of the
+   options. A reply to the prerequisite cannot also answer its dependent.
+3. **Settled** — see the earlier answer, author, source revision and why it
+   applies. No reply is needed. This is context, not approval.
+
+Only an explicit human answer for this feature or a human-approved binding
+technical rule can settle the same choice. Other project documents qualify
+only with verified approval of the exact rule for that scope. The agent
+checks original sources, premises and consequences again after a restart.
+The constitution takes precedence. A quotation or issue description isn't
+policy. Missing, conflicting or stale evidence goes back to a person, as
+do unresolved product intent, trade-offs, high-impact decisions and exceptions.
+
+**How to answer:**
+
+- **Live session** (VS Code, the CLI, or the Copilot app): reply in chat
+  using the displayed presentation ID and question IDs.
 - **Cloud agent** (issue assignment, `@copilot`, or an intake workflow): cloud
   sessions can't pause for input. The agent writes the round's questions to
-  `specs/<feature>/questions.md`, lists each question and any recommended
-  answer in the pull request's status block, sets `awaiting: human`, and
+  `specs/<feature>/questions.md`, summarizes ready questions and links
+  the full list in the PR status block, sets `awaiting: human`, and
   stops. The PR and issue get the
   `sdd:needs-input` label. Answer with **one** pull request comment:
 
   ```text
-  @copilot Q1: B, Q2: yes, Q3: 15 minutes
+  @copilot P42 Q1: B, Q2: yes, Q3: 15 minutes
   ```
 
   The comment starts a new agent session on the same branch. That session
   runs without the custom agent but follows the same rules
   (`.github/copilot-instructions.md`): it integrates the
-  answers and runs the next round.
+  valid answers and keeps omitted or ambiguous items open. You can reply
+  again without repeating settled answers. Copy the presentation ID (here
+  `P42`) from the list. If the options change, use the new list's ID; a
+  late or ambiguous reply is surfaced rather than applied to new options.
 
 | Reply | Meaning |
 | --- | --- |
@@ -237,7 +262,11 @@ expected result in their phase or plan.
 Analysis flags unsupported commands, missing verification and unsafe
 parallel work, not formatting differences. A required failing step needs
 a specific failure and a follow-up fix. It doesn't excuse other failures.
-In this repository **each finding becomes a question** with a recommended fix:
+Before grouping, the agent records the scanned revision, pass and all
+finding IDs, including overflow. Each needs a disposition and original
+source link, even when one verified answer covers several findings.
+A missing or mismatched entry stops the pass. A new finding needs its own
+check even if its ID appeared before. An unresolved choice looks like this:
 
 ```text
 Question: How should we resolve FR-007 having no implementing task? (C1, HIGH)
@@ -246,17 +275,27 @@ Recommended: Option A: add task T019 to implement the export endpoint in phase 3
 ```
 
 Your answer is applied where the problem originates: the spec, plan, or
-tasks. Then analysis runs again, until a pass reports no findings. CRITICAL
+tasks. Analysis repeats until a fresh pass reports no unresolved findings.
+A citation never proves a fix worked. If a fix fails, the agent asks for
+a different resolution. CRITICAL
 and HIGH findings must be fixed. You can accept a MEDIUM or LOW finding as a
-known risk with `accept Q3: <reason>`; the agent records it in `gates.md`.
+known risk with `accept Q3: <reason>`; name the specific finding if Q3
+covers several. The agent records and rechecks the reason, scope and
+severity in `gates.md`.
 When an answer changes the plan or the tasks, the questions still open about
 the old version are marked superseded and analysis starts over on the new
 one, so you're never asked about a task list that no longer exists. Open
 analyze questions are superseded on task regeneration even if the ledger
-already shows `analyze: pending` from a previous regeneration.
+already shows `analyze: pending` from a previous regeneration. This retires
+stale prompts, not independent decisions. To replace an answer, explicitly
+identify the original choice and source and give the new answer. On a
+replacement or changed premise the agent retains the history and rechecks
+only affected choices and their dependents. A material spec change goes
+back through clarification before planning.
 
-The loop ends with an explicit approval question. Answer
-`@copilot approve` (or `Q1: A`) to start implementation, or describe the
+The loop ends with a separate approval question for the exact clean design.
+Answer `@copilot approve` (or choose that prompt's approval option using
+its actual ID) to start implementation, or describe the
 changes you want. On GitHub.com, choose **GPT-6.3 Astra** and **High** in the
 comment box's model picker before you send the approval, so implementation
 runs at high effort. The 🔔 notification for the approval says so too.
