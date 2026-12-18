@@ -11,10 +11,10 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
+implement: in-progress
 converge: in-progress
-converge_passes: 1
-converge_gap_passes: 1
+converge_passes: 2
+converge_gap_passes: 2
 review_rounds: 0
 updated: 2026-12-18
 ---
@@ -101,3 +101,4 @@ on the human's behalf.
 - 2026-12-18 — T016: two retry regressions failed in seven cases before enforcing current native routing. All 93 validation, evidence and status tests now pass, including ordinary three-job CI and partial retry coverage. Action pins and pinned actionlint passed.
 - 2026-12-18 — T017: 12 invalid checkout/target cases counted as started or passed before the fix. All 200 readiness, evidence, status and workflow tests now pass, including an executing bound dispatch and no duplicate requests. Pins and pinned actionlint passed.
 - 2026-12-18 — implementation complete
+- 2026-12-18 — Convergence pass 2: isolated first-install controls raised ModuleNotFoundError in require_ready. Tracked same-head reopen replay selected stale dispatch 10 instead of complete post-reopen candidate 11. Added T018–T019 under Phase 8. Local discovery 1161/1162, missing required PSScriptAnalyzer 1.24.0; installed 1.25.0 reported no errors and one warning. Focused/full runner, pins, ShellCheck and pinned actionlint passed.
