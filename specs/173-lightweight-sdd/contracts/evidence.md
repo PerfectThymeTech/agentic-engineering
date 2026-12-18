@@ -17,7 +17,7 @@ Compatibility: Keep ordinary PR and local status inputs and existing fields. Que
 | Plan done, cumulative | Interaction: flow, layout, reading order and accessible use in design. Interface: populated contract and compatibility. Data: integrity and transition in model. Changed intent: new acceptance scenarios. High risk: impact, rollout, success/failure checks and rollback or recovery in plan. Respect project-required index companions. |
 | Tasks done / analysis | Tasks and their supported checks; for repairs, first failing test task linked to the fix. Preserve #156 grouping. Verify required design substance before approval. |
 | First repair task checked | Matching failed reproduction in the ledger. The expected failing test is not permission to ignore other failing checks. |
-| Implementation done / convergence / merge | Matching passing regression and retained reproduction, current scope, complete applicable evidence, all existing checks for that stage. |
+| Implementation done / convergence / merge | Matching passing regression and retained reproduction for repairs, fresh snapshot-bound completion proof for every track, current scope, complete applicable evidence, all existing checks for that stage. |
 
 Generation consults the result **before** writing, validates the prospective
 stage before marking it done, and never creates placeholders for omissions.
@@ -39,6 +39,18 @@ and unsupported link schemes. Treat prose and links as data; never fetch or
 execute them in deterministic validation. Agents and reviewers independently
 verify authority, actual impact and test meaning against sources. Unknown
 or disputed evidence cannot clear a check.
+
+## Completion proof
+
+For every track, require a final reassessment entry in the existing ledger
+recorded during convergence after the implementation changes being checked.
+Bind it to the checked code snapshot, not an initial scope record or an old
+approval. Local and CI completion checks must reject missing, stale or
+unverifiable proof and accept refreshed proof only after reassessment.
+The snapshot excludes the feature's own evidence directory to avoid a
+self-referential ledger commit; validate the actual feature documents and
+cited authority independently. Unstaged or untracked code cannot be omitted.
+Apply the queue rules below to member and combined snapshots separately.
 
 ## Queue evidence
 

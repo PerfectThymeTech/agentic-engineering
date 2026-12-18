@@ -106,3 +106,8 @@ are reassessed. Record fresh snapshot evidence with `gates.py log`, run
 `/speckit-converge` on the final inputs. Require the full comparison and
 checks in quickstart case 4; any later substantive change invalidates stale
 results. Do not tick a task as a substitute for the convergence gate.
+
+## Phase 9: Fresh completion proof
+
+- [ ] T015 [US3] After T014, test then enforce the [completion proof](contracts/evidence.md#completion-proof) for every track in `A/scripts/python/gates.py` and `tooling/ci/sdd_gates.py`, with `tooling/tests/test_lightweight_sdd.py` and `tooling/tests/test_gates.py` (FR-005, SC-003, C2). Regenerate the installed validator through Spec Kit in the same push.
+  Check: the fixture rejects an initial scope check or a stale final proof after a code change, including scoped non-repairs, and accepts a fresh final reassessment for the checked snapshot. Exercise local and PR checks, unrelated queue entries and overlapping changes; compare source and installed results and run the fixture, sync and harness checks above.

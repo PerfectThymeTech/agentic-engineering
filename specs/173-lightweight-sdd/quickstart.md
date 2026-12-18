@@ -60,5 +60,9 @@ Run each fixture through both source and installed checks after regeneration.
    tasks-onward reset and fresh approval; ticks or in-scope additions alone
    must not reset gates.
 4. Change code after a clean pass. Confirm that stale evidence blocks
-   completion. After all fixes and regeneration, compare the final snapshot
-   with the approved design and rerun full convergence and applicable checks.
+   completion for a scoped non-repair as well as a repair, locally and in
+   PR checks. An initial scope entry is not final proof. After all fixes and
+   regeneration, compare the final snapshot with the approved design,
+   record fresh proof and rerun full convergence and applicable checks.
+   Verify unrelated queue entries retain member proof and overlapping changes
+   require new evidence, with combined validation still independent.

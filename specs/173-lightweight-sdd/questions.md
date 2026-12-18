@@ -2,7 +2,7 @@
 feature: 173-lightweight-sdd
 gate: analyze
 round: 3
-status: open
+status: answered
 presentation_id: P173c
 revision: 50907f4da92d879a9adacc9f374be1a887254705
 ---
@@ -12,6 +12,10 @@ revision: 50907f4da92d879a9adacc9f374be1a887254705
 Reply on [PR #237](https://github.com/PerfectThymeTech/agentic-engineering/pull/237)
 with `@copilot P173c Q7: A` or substitute your choice. This is a design
 decision, not implementation approval.
+
+**Answer:** [@marvinbuss chose A](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7840321081):
+bind final ledger proof to the checked snapshot and verify it for all tracks.
+Implementation approval remains separate.
 
 ### Analysis scan
 
