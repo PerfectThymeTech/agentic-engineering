@@ -2,7 +2,7 @@
 feature: 241-hosted-lock-history
 issue: 241
 awaiting: agent
-clarify: in-progress
+clarify: passed
 clarify_rounds: 2
 plan: pending
 tasks: pending
@@ -47,3 +47,4 @@ on the human's behalf.
 - 2026-12-18 — clarify round 1: 2 answered, 0 deferred. [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7849885476) chose P241a Q1 A and Q2 A (spec 947a46c, presentation 5072ee2). Updated FR-004/007 and SC-002/004; no implementation or change to the #185 hold authorized.
 - 2026-12-18 — clarify round 2: 1 question posted (P241b Q3, spec c3f7713). Q1 and Q2 remain settled; the source of the exact incident reference needs a human decision.
 - 2026-12-18 — clarify round 2: 1 answered, 0 deferred. [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7850230380) chose [P241b Q3 A](https://github.com/PerfectThymeTech/agentic-engineering/blob/23e80cbaf9d2ec77a64d87950e7d653e55d04777/specs/241-hosted-lock-history/questions.md) on spec c3f7713. FR-007 and SC-001 now require traceability and maintainer verification for a reconstructed incident reference; runtime trust and the #185 hold are unchanged.
+- 2026-12-18 — clarify passed after 2 rounds; fresh scan of f070e8f verified all three human answers with no remaining questions. Checklist 16/16. No implementation approval.
