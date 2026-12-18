@@ -45,8 +45,9 @@ on `0140820` refine these obligations, not the prior implementation approval:
 After [Q10](https://github.com/PerfectThymeTech/agentic-engineering/blob/c987730c1f8b4e195772fd989cca59bb4cd12ff1/specs/179-validation-tiers/questions.md)
 and independent review, @marvinbuss clarified the remaining work:
 
-- [E4976519737](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4976519737) (Q10, FR-005/006): Who establishes completion? → [Trusted, isolated drivers](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7841258837) own every assertion and verdict for both full suites. Separate confirmation verifies that exact execution; job success alone is insufficient.
+- [E4976519737](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4976519737) (Q10, FR-005/006): Who establishes completion? → [Trusted, isolated drivers](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7841258837) own every Project assertion and verdict for both suites. Separate confirmation verifies that exact execution; job success alone is insufficient.
 - [E4976373619](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4976373619) (FR-004): What must match during an upgrade? → [Option 1](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7840494473): require the same mandatory behavior, not identical wording. Keep source verification for the producer that supplies proof.
+- [Q12](https://github.com/PerfectThymeTech/agentic-engineering/blob/b738d2eb37d41f7b148d4422b471f0f94a087eb6/specs/179-validation-tiers/questions.md) (FR-005/006, SC-003): Which internal assertions belong only to Harness? → [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7845429240) limited Q10's independent proof requirement to exclude only the reader's private-state privacy check and the mocked file-open non-call, across all their variants. Both remain mandatory in Harness.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -121,13 +122,18 @@ previously deferred check, then rerun and test a distinct queue candidate.
    reject it. Fresh full work bound to the reopen can qualify even at that
    timestamp.
 10. **Given** a change that claims success without doing the work,
-    **When** execution ends successfully but even one required assertion
+    **When** execution ends successfully but even one required Project assertion
     lacks an independent verdict, **Then** the suite earns no passing
     coverage and `Project checks` cannot pass.
 11. **Given** a staged upgrade of one validation path, **When** mandatory
     behavior is preserved and an eligible unchanged path supplies trusted
     proof, **Then** a compatible difference alone does not block it. Losing
     a required check, assertion or trust guarantee blocks the upgrade.
+12. **Given** unchanged external results but a failure of either Q12
+    assertion, **When** full validation is evaluated, **Then** Harness
+    fails and blocks final success. Conversely, a passing Harness cannot
+    excuse a disclosure, unexpected external request or missing Project
+    verdict in the very same case.
 
 ---
 
@@ -210,15 +216,24 @@ head, candidate merge and queue results for the same change.
   behavior: a mapped subset for focused drafts and the broader suite,
   including those tests, for full validation. Preserve every case and
   assertion in the latency and delivery-duration suites; no smaller substitute.
-  A trusted driver for each selected suite must set expectations, evaluate
-  every assertion and decide the verdict outside the tested change's control.
+  `Harness checks` must run both complete suites. Only two assertions
+  are Harness-only in every variant: the latency reader's private state
+  must not contain the private marker, and the duration report must not
+  call the mocked file opener. This excludes no case, variant or other
+  assertion from the selected Project work. A trusted driver for each
+  selected suite must independently judge every other assertion, including
+  disclosures in returned evidence and output, externally visible requests
+  and required non-calls. Never infer internal state or mock interactions
+  from disk activity, external results or the change's own reports.
   The change supplies observations only. A successful exit, count, job or
   self-reported verdict is not proof. Only fresh, isolated, read-only
   confirmation of that execution may award `Project checks`.
 - **FR-006**: Bind results to the PR or queue target, head, actual tested
   tree and base, validation inputs and policy, readiness transition, latest
   unique lifecycle event, run, attempt, actual jobs, trusted driver and
-  expected and observed assertion identities. A reopen changes
+  expected and observed assertion identities. Bind the division of
+  responsibility in FR-005. Neither check substitutes for the other.
+  A reopen changes
   this identity even when time and head are unchanged; it does not replace
   the original tracked start. Reject conflicting, incomplete or superseded evidence;
   never combine attempts to manufacture a complete result.
@@ -263,7 +278,9 @@ head, candidate merge and queue results for the same change.
   a receipt alone nor an unrelated run proves a start. In the installation,
   upgrade and active cases, zero existing protections are skipped, zero
   unauthorized required contexts appear and no pre-reopen result qualifies.
-  Every passed suite accounts for its complete expected assertion set.
+  Every passed Project suite accounts for its complete expected Project
+  assertion set. Exactly the two Q12 assertions stay Harness-only across
+  variants. Zero failures or omissions of either qualify for final success.
   Zero incomplete, fabricated or cross-attempt verdicts qualify, including
   when the job reports success.
 - **SC-004**: For all five environments and all six outcomes, a reviewer can

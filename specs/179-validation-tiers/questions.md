@@ -2,7 +2,7 @@
 feature: 179-validation-tiers
 gate: implement
 round: 6
-status: open
+status: answered
 revision: ff38cbeece07c7e8d3940cc4ea7cc8e9626ceb53
 ---
 
@@ -34,3 +34,9 @@ requires renewed analysis and approval before implementation.
 Reply on [PR #234](https://github.com/PerfectThymeTech/agentic-engineering/pull/234)
 with `Q12: <direction>` for the local writer. [Q11 approval](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7844428049)
 is recorded for the unchanged design; this is not another approval request.
+
+**Answer:** [@marvinbuss answered Q12](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7845429240):
+keep these two exact internal assertions mandatory in Harness across all
+variants. Project independently verifies every other applicable assertion,
+including observable disclosures and requests. Reopen the design for
+separate approval; Q11 does not authorize this scope change.
