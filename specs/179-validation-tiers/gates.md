@@ -70,3 +70,6 @@ on the human's behalf.
 - 2026-12-18 — T003: workflow tests failed on the placeholder and reproduced an untracked import on a matching checkout. Now 289 scoped tests pass including pinned supply-chain fixtures, readiness, setup and recovery. Action pin check (18 files) and pinned actionlint passed. Project runs full only. The base predates validation.py: keep the first-install SHA-256 in ci.yml synchronized when changing the runner (see docs/setup.md).
 - 2026-12-18 — T003 hosted draft observation: [Project checks](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50203618219/job/154830671230) for ca1071a, candidate 27eb6f1, attempt 1: checkout assertion, Build and test, latency and duration completion steps succeeded. Not ready or queue evidence.
 - 2026-12-18 — paused after T003: Phase 2: Foundation — full work by default done
+- 2026-12-18 — resumed: T004
+- 2026-12-18 — implement session: T004–T005 (Phase 3: US1 — targeted draft feedback)
+- 2026-12-18 — T004: selection tests failed before the selector existed and exposed a malformed live PR number matching an integer. After strict ID checks, 27 validation and approval tests passed, including isolated drafts, stale targets, hidden changes and incomplete reads. Pins (18 files) and pinned actionlint passed; workflow remains full-only.

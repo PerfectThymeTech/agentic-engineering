@@ -1,12 +1,16 @@
 """Offline Git and Actions fixtures for validation tiers."""
 
+from contextlib import chdir
+from copy import deepcopy
 import os
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
+from tooling.ci import validation
 from tooling.tests.test_supply_chain import CI, job_block, run_script, step_block
 
 
@@ -54,12 +58,14 @@ class SuiteRunnerTest(unittest.TestCase):
 
 def pr_run(run_id, action, base, head, candidate):
     pr = {
-        "number": 7, "draft": action == "opened", "merge_commit_sha": candidate,
-        "base": {"ref": "main", "sha": base}, "head": {"ref": "topic", "sha": head},
+        "number": 7, "state": "open", "draft": action != "ready_for_review", "merge_commit_sha": candidate,
+        "base": {"ref": "main", "sha": base, "repo": {"id": 42}},
+        "head": {"ref": "topic", "sha": head, "repo": {"id": 42}},
     }
     return {
         "run_id": run_id, "run_attempt": 1, "sha": candidate, "ref": PR_REF,
-        "event_name": "pull_request", "event": {"action": action, "number": 7, "pull_request": pr},
+        "repository_id": 42, "event_name": "pull_request",
+        "event": {"action": action, "number": 7, "pull_request": pr},
     }
 
 
@@ -154,6 +160,126 @@ class ValidationFixtureTest(ValidationFixture):
         self.assertEqual(self.git("rev-parse", f'{group["head_sha"]}^1'), self.base)
         self.assertNotIn(group["head_sha"], (self.head, self.ready["sha"]))
         self.assertEqual(self.tree(self.ready), self.tree(self.queue))
+
+
+class DraftSelectionTest(ValidationFixture):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(chdir(self.repo))
+        self.live = deepcopy(self.draft["event"]["pull_request"])
+
+    def assertFull(self, run, live):
+        selection = validation.select(run, live)
+        self.assertEqual(selection.tier, "full")
+        self.assertEqual(selection.suite_ids, ("latency", "duration"))
+        self.assertEqual(selection.deferred_ids, ())
+        self.assertTrue(selection.reason)
+        return selection
+
+    def test_isolated_first_attempt_binds_the_actual_candidate_and_inputs(self):
+        for action in ("opened", "reopened", "synchronize"):
+            self.draft["event"]["action"] = action
+            result = validation.select(self.draft, self.live)
+            self.assertEqual((result.tier, result.suite_ids, result.deferred_ids),
+                             ("focused", ("latency",), ("duration",)))
+            target = result.target
+            self.assertEqual((target.repository_id, target.number, target.event, target.action, target.draft),
+                             (42, 7, "pull_request", action, True))
+            self.assertEqual((target.head, target.base, target.policy_revision), (self.head, self.base, self.base))
+            self.assertEqual((target.checkout_kind, target.tested_commit, target.tree_sha),
+                             ("candidate-merge", self.draft["sha"], self.tree(self.draft)))
+            self.assertRegex(target.input_digest, r"^[a-f0-9]{64}$")
+        ready = self.assertFull(self.ready, self.ready["event"]["pull_request"])
+        self.assertEqual(ready.target.input_digest, target.input_digest)
+        with patch.dict(validation.SUITES, {"duration": "other.module"}):
+            self.assertNotEqual(validation.select(self.draft, self.live).target.input_digest, target.input_digest)
+
+    def test_missing_mapping_or_unconfirmed_identity_never_narrows(self):
+        with patch.object(validation, "MAPPING", {}):
+            self.assertFull(self.draft, self.live)
+        for live in (None, {}, dict(self.live, draft=False), dict(self.live, state="closed"),
+                     dict(self.live, number=8), dict(self.live, number=7.0), dict(self.live, merge_commit_sha=self.head),
+                     dict(self.live, base=dict(self.live["base"], sha=self.head)),
+                     dict(self.live, head=dict(self.live["head"], repo={"id": 99}))):
+            with self.subTest(live=live):
+                self.assertFull(self.draft, live)
+        for change in ({"run_attempt": 2}, {"run_attempt": True}, {"repository_id": 99},
+                       {"event_name": "workflow_dispatch"}, {"ref": "refs/pull/8/merge"},
+                       {"event": dict(self.draft["event"], action="ready_for_review")}, {"event": {}}):
+            self.assertFull(dict(self.draft, **change), self.live)
+        self.assertFull(self.queue, self.live)
+        self.git("checkout", "-q", "--detach", self.head)
+        self.assertFull(self.draft, self.live)
+
+    def test_each_diff_must_be_complete_and_ancestry_unambiguous(self):
+        git = validation._git
+        for command, output in (("merge-base", f"{self.base}\n{self.head}\n".encode()),
+                                ("diff-tree", b""), ("diff-tree", b"truncated")):
+            def incomplete(*args):
+                if args[0] != command:
+                    return git(*args)
+                return git(*args)[:-1] if output == b"truncated" else output
+
+            with self.subTest(command=command, output=output), patch.object(validation, "_git", incomplete):
+                self.assertFull(self.draft, self.live)
+        with patch.object(validation, "_git", side_effect=subprocess.CalledProcessError(1, "git")):
+            self.assertFull(self.draft, self.live)
+
+    def test_candidate_cannot_hide_a_shared_change_on_the_branch(self):
+        self.git("checkout", "-q", "topic")
+        Path("shared").touch()
+        self.git("add", "shared")
+        self.git("commit", "-qm", "shared input")
+        head = self.git("rev-parse", "HEAD")
+        candidate = self.git("commit-tree", self.tree(self.draft), "-p", self.base, "-p", head, "-m", "omit shared")
+        self.git("checkout", "-q", "--detach", candidate)
+        run = pr_run(107, "synchronize", self.base, head, candidate)
+        self.assertFull(run, run["event"]["pull_request"])
+        only_latency = validation._changes(self.base, candidate)
+        with patch.object(validation, "_changes", return_value=only_latency):
+            self.assertFull(run, run["event"]["pull_request"])
+
+    def test_unreviewed_controller_or_dirty_checkout_does_not_focus(self):
+        with patch.object(validation, "__file__", str(self.repo / LATENCY)):
+            self.assertFull(self.draft, self.live)
+        Path("extra").touch()
+        self.assertFull(self.draft, self.live)
+
+    def test_two_parent_claim_is_not_enough(self):
+        for tree, first, second in ((self.head, self.head, self.base), (self.base, self.base, self.head),
+                                    (self.updated["sha"], self.base, self.head)):
+            candidate = self.git("commit-tree", tree + "^{tree}", "-p", first, "-p", second, "-m", "candidate")
+            self.git("checkout", "-q", "--detach", candidate)
+            run = pr_run(106, "synchronize", self.base, self.head, candidate)
+            self.assertFull(run, run["event"]["pull_request"])
+
+    def test_whole_pr_including_both_rename_paths_and_hostile_text(self):
+        self.draft["event"]["pull_request"]["title"] = "$(touch executed)"
+        self.assertEqual(validation.select(self.draft, self.live).tier, "focused")
+        for change in ("unknown\n$(touch executed)", "tooling/repo/sdlc_github.py", ".github/workflows/ci.yml",
+                       "tooling/ci/validation.py", "tooling/tests/test_actions_latency.py",
+                       "rename", "delete", "symlink", "mode"):
+            with self.subTest(change=change):
+                self.git("checkout", "-q", "-B", "topic", self.head)
+                path = self.repo / LATENCY
+                if change == "rename":
+                    path.rename(self.repo / "renamed")
+                elif change in ("delete", "symlink"):
+                    path.unlink()
+                    if change == "symlink":
+                        path.symlink_to("other.py")
+                elif change == "mode":
+                    path.chmod(0o755)
+                else:
+                    extra = self.repo / change
+                    extra.parent.mkdir(parents=True, exist_ok=True)
+                    extra.write_text("changed\n", encoding="utf-8")
+                self.git("add", "-A")
+                self.git("commit", "-qm", "additional change")
+                head = self.git("rev-parse", "HEAD")
+                run = pr_run(106, "synchronize", self.base, head, self.merge_topic(self.base))
+                self.assertFull(run, run["event"]["pull_request"])
+                self.assertFalse((self.repo / "executed").exists())
 
 
 class ProjectWorkflowTest(ValidationFixture):

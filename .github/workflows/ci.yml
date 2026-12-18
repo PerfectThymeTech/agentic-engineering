@@ -198,7 +198,7 @@ jobs:
           else
             # First installation only: the base predates the full runner.
             git show "$GITHUB_SHA:tooling/ci/validation.py" > "$runner"
-            echo "528b9305db9118b3640b34835fba41eae18306fc09a51b290113e4e02ef60177  $runner" | sha256sum --check
+            echo "f6a52fe5d7e4d40236b846e89572fec0fe88d1668b58c2d1ba4dd3d75431a4d4  $runner" | sha256sum --check
           fi
 
       - name: Build and test
