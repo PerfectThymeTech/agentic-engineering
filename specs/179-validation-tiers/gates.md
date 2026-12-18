@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 1
 accepted_risks: 0
@@ -56,3 +56,4 @@ on the human's behalf.
 - 2026-12-18 — Reopened clarification and downstream gates: Q6 distinguishes diagnostic retries from required full reruns in FR-003. Recheck untracked routing and per-entry queue coverage alongside it.
 - 2026-12-18 — clarify passed after 2 rounds; fresh scan of 6ef9ed7 found no remaining questions. Seven verified choices, no deferrals, 16/16 requirements checks unchanged.
 - 2026-12-18 — plan created or updated: Q5 preflight before native or tracked routing, Q6 diagnostic retry then Re-run all jobs, Q7 named entry proof plus full group execution. Constitution checked; no exception.
+- 2026-12-18 — tasks created or updated: T007–T009 cover P179c routing, partial versus full reruns and named queue entries. IDs and order unchanged.
