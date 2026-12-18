@@ -11,19 +11,33 @@ the request and answer first. Report all affected artifacts and return the
 earliest required reset. Agents apply the result; CI verifies independently.
 Retention never records a new approval or turns a failing check green.
 
-### Review revision, 2026-12-18
+### Authority to build, 2026-12-18
 
-This revision requires a fresh question and human answer. The original
-approval below is historical. Keep completed work and counters; resume
-implementation and convergence only after renewed approval. Do not
-grandfather this PR when the revised evidence checks take effect.
+The [maintainer's local batch decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7841258562)
+replaces the pass 3 startup condition. Use the existing trusted SDD
+process independently of the verifier under construction:
 
-For this revision, push D and R separately. Before starting T012, use
-authenticated session reads to verify the new request, reply and subsequent
-recording against the revised contract as well as the existing guard. The
-old guard alone cannot prove server timing. If proof is delayed, wait for
-fresh evidence; if it cannot be established, stop for human review. Do not
-implement the new collector to bootstrap its own authorization.
+1. Push the revised design D and its single question R separately. Start
+   with no active approval. Neither the pass 3 answer nor this design
+   direction authorizes work.
+2. Require a new standalone, unedited human `@copilot approve <full R>`
+   on #224. Independently verify the live PR, original comment, writer
+   authority, question, clean analysis and unchanged design under existing
+   SDD rules. Record the answer and references in a separate ledger commit.
+   Unclear authority, conflicting replies or design drift stop work.
+3. For this build, use the repository's trusted pre-change SDD process
+   from the reviewed base, not a candidate-controlled verifier or its
+   `retained` verdict. Recheck that authorization on resume, before each
+   task, after design changes and before handoff. Only the human-approved
+   scope may proceed. The new verifier's push-event proof is not a
+   prerequisite to implementing or testing it. No automatic restart.
+4. **Runtime is separate.** On every evaluation, including this PR, the
+   proposed verifier still requires both authenticated boundaries to
+   retain approval. Missing evidence means `review required`, not a
+   synthetic event, exception flag, successful check or permission to
+   merge. Report that blocker independently of build authorization.
+
+### Review safeguards
 
 1. **Preserve the decision inputs.** In `.github/workflows/sdd-gates.yml`
    capture the candidate commit, ledger and approval evidence before any
@@ -39,9 +53,11 @@ implement the new collector to bootstrap its own authorization.
    per relevant human, leave unavailable roles unknown, and ignore edited
    settlements. `tooling/ci/sdd_gates.py` consumes the same evidence
    without credentials. Use the [decision window](contracts/approval.md#publication-and-recording)
-   for both new and existing approvals, including before and after recording.
+   for both new and existing runtime approvals. Resolve C by the first
+   pending-to-approved transition for R, not later ledger writes.
 3. **Compare and explain.** Validate task identity independently on both
-   sides before any shortcut. Apply the prose grammar to both versions;
+   sides before any shortcut. Check the [entire active history](contracts/approval.md#intervening-design-revisions)
+   against D, not just changed tasks or the final tree. Apply the prose grammar to both versions;
    ambiguity never qualifies. In `tooling/ci/status_block.py` link to the
    exact verified question rather than guessing a reply. Keep the existing
    notifier, gate status, non-approval prompts and author text intact.
@@ -51,6 +67,8 @@ implement the new collector to bootstrap its own authorization.
    No new permissions, live activation, merge or automatic thread closure.
 
 ### First approval on PR #224
+
+Historical procedure for T001 only; it does not authorize this revision.
 
 Use the [direct reply](contracts/approval.md#request-and-answer) before
 T001, without relying on the future notifier or an exception:
@@ -78,7 +96,8 @@ T001, without relying on the future notifier or an exception:
   references, not trusted assertions or copies of comment bodies. Re-read
   evidence on each evaluation. Never reuse validation results.
 - **Bounds:** One feature, one request and one candidate per run. Walk the
-  relevant history once, not per artifact. Use ordered passes over files,
+  relevant history once, not per artifact. Reuse immutable Git objects
+  within this evaluation only, never a previous decision. Use ordered passes over files,
   paginate comments with bounded requests within the existing five-minute
   job, and return review on timeout, incomplete inputs or unsupported data.
 - **Verification:** `unittest` with temporary Git histories and synthetic
@@ -117,7 +136,7 @@ defines inputs, allowed changes, outputs and common fixtures. Use
 2. **Comparison.** `tooling/ci/approval.py` owns evidence validation, file
    inventory, ordered comparison, decision, reset mapping and report. Keep
    comparison pure; isolate Git, GitHub inputs and ledger writes at the edge.
-   Check the working tree before starting or resuming implementation,
+   In normal runtime use, check the working tree before starting or resuming implementation,
    before each task and after design edits, including convergence additions.
    Use existing `gates.py set` and `log` for resets, never for CI writes.
 3. **Consumers.** Replace the old drift path in `tooling/ci/sdd_gates.py`.

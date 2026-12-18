@@ -35,6 +35,12 @@ from the maintainer refine the same feature, not its implementation approval.
 - Q: How should reviewers respond? → A: Link to the exact approval question and its instructions rather than suggesting a short reply that may not apply.
 - Q: Can command-like sentences qualify as prose? → A: No. Require review for ambiguous imperatives, even when only typography changes.
 
+[Local review batch decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7841258562)
+supersedes the pass 3 startup prerequisite, not the runtime safeguards.
+
+- Q: What authorizes building the verifier? → A: A fresh, explicit human approval of this revision under the existing trusted SDD process. The verifier being built cannot authorize its own implementation or claim retention without proof.
+- Q: Can later edits restore approval or move its recording? → A: No. A material edit remains blocking after reversion, and later ledger entries cannot move the first transition for the active request.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Retain the original decision (Priority: P1)
@@ -95,6 +101,13 @@ removed negation. Check each result against the original decision.
    proven answer to a distinct later question is unrelated.
 7. **Given** an approved ledger, **when** candidate code changes it to
    pending, **then** require review, even if all other checks succeed.
+8. **Given** an approved design, **when** an intermediate revision changes
+   a requirement, plan, model, task or nested contract and a later revision
+   restores it, **then** report the material revision and reopen the affected
+   gates. A sequence of proven editorial edits alone does not reopen them.
+9. **Given** a recorded approval, **when** later log entries repeat the
+   approved state, **then** the first recording still bounds the decision.
+   Later bookkeeping cannot change which objections or replies count.
 
 ---
 
@@ -147,6 +160,8 @@ approved outcome and adding an unrelated outcome under the same reference.
   author-controlled dates. Edited commands cannot settle competing requests.
   Explicit withdrawals remain effective after recording. Require review
   if attribution, timing or linkage is uncertain.
+  Keep the first transition from pending to approved for this request;
+  do not substitute a later entry that repeats the same approval.
   Include the specification, plan, tasks, data model and every feature
   contract, including additions, removals and renames.
 - **FR-002**: Retain that approval automatically only if every difference is
@@ -172,7 +187,10 @@ approved outcome and adding an unrelated outcome under the same reference.
   a changed specification or expanded scope, task generation and later gates
   for changes to the plan or its design outputs (contracts and data model),
   and analysis and approval for changed tasks. Clear active
-  approval attribution and reopen implementation and convergence if started.
+  approval   attribution and reopen implementation and convergence if started.
+  Check intervening design revisions as well as the final candidate.
+  A subsequent revert does not restore approval; only a new verified
+  decision can start a new comparison history.
   Preserve the decision history. Block work and merge on stale approval.
 - **FR-006**: Require human review if provenance is missing, a comparison is
   ambiguous or a difference is not covered. Never create, restore or extend
@@ -192,6 +210,9 @@ approved outcome and adding an unrelated outcome under the same reference.
 - **FR-009**: Retention must not waive constitutional duties, current checks,
   independent reviews or human merge. Keep observed evidence in ledger history,
   feature research or the pull request, never as notes in approved tasks.
+  Building this verifier requires fresh human authorization under existing
+  trusted SDD, independent of the verifier's own result. That authorization
+  cannot satisfy either missing runtime boundary or permit a merge.
 
 ### Key Entities
 
@@ -209,10 +230,13 @@ approved outcome and adding an unrelated outcome under the same reference.
   follow-ups require zero repeat approvals and preserve the original attribution.
 - **SC-002**: No material, mixed, ambiguous or unverifiable case permits work
   under the old approval. Include a changed number and a dropped negation as
-  separate failures, plus a changed value in each protected context.
+  separate failures, plus a changed value in each protected context. Include
+  material edits later reverted and unprovable intermediate revisions.
 - **SC-003**: Every shared case yields the same approval decision and affected
   gates in the agent, pull request and merge group. No case bypasses a failing
   check, unresolved independent review or human merge decision.
+  Show that the same absent boundary prevents a retained result both
+  before and after a human separately authorizes building the verifier.
 - **SC-004**: For every shared case a maintainer can identify the baseline
   or missing evidence, affected text, reason and next step from the report
   without reconstructing the revision history.

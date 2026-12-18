@@ -2,6 +2,10 @@
 
 ## Request and answer
 
+This is the verifier's runtime contract. The [existing trusted process](../plan.md#authority-to-build-2026-12-18)
+authorizes development after fresh human approval, independently of this
+contract's result. Never feed build authorization in as runtime proof.
+
 After a clean analyze pass, publish one open approval question naming the
 repository, PR, feature, pass and full design SHA **D**. The question commit
 **R** changes only question/ledger state from D. Its approval choice names
@@ -36,9 +40,14 @@ also verify the recorded references against the original evidence.
 
 ### Publication and recording
 
-Let **C** be the commit that first records the active approval transition,
-not the latest commit that repeats it. Use Git only to identify D, R, C,
-their contents and first-parent order. Resolve two distinct boundaries:
+Let **C** be the first commit after R whose first parent is pending for
+this same request and whose own ledger records the verified answer and
+approved state. Check the parent and child explicitly, including question
+identity and pass. Later commits that repeat those fields, append history,
+pause or change review counters do not move C. A second transition for the
+same R, a missing parent or inconsistent references require review. A new
+verified request starts a separate window. Use Git only for identity,
+contents and ancestry, never as a clock. Resolve two distinct boundaries:
 
 1. Publication is the verified GitHub ref update that exposed R on this
    PR. Recording is the verified update that exposed C on the same PR.
@@ -64,7 +73,7 @@ their contents and first-parent order. Resolve two distinct boundaries:
    publication, all intervening decisions and an unchanged live head.
    A pending request has no C: do not invent an upper bound or claim
    retention. Publish the recording separately, then verify both boundaries
-   **before any implementation** and on each subsequent check. Require
+   before reporting retention and on every subsequent runtime check. Require
    publication strictly before the answer and the answer strictly before
    recording. Recheck the head and comment inventory after all reads.
    If proof is missing, stop for review; obtain a new verifiable decision
@@ -74,8 +83,7 @@ their contents and first-parent order. Resolve two distinct boundaries:
    belongs to a distinct subsequent question (its verified publication,
    identity and answer linkage, for example a verified later question
    and an unedited reply explicitly naming its presentation). Time alone
-   is not linkage. Explicit
-   withdrawals, revocations, rejections and requests for changes remain
+   is not linkage. Explicit withdrawals, revocations, rejections and requests for changes remain
    effective after recording. Never discard a dispute as a settlement.
 
 ### Authority, settlements and instructions
@@ -122,6 +130,8 @@ helper runs. Keep that result independent of later mutable files and
 subprocess outputs. Do not let a candidate select the trusted verifier or
 supply its own evidence. Unavailable trusted inputs require review.
 
+Keep the original decision and snapshot outside candidate control. Compare
+the checked-out ledger with the committed claim before the first invocation.
 After each candidate invocation and before final reporting, compare the
 ledger identity, type, mode and bytes to the original and confirm the
 candidate revision. A rewrite, replacement, deletion, unreadable file or
@@ -129,6 +139,26 @@ disagreement with the reported approval state requires review. A helper
 returning pending cannot downgrade an original approval claim or clear
 an earlier failure. Preserve normal draft, exemption, assessment, review,
 readiness and CI checks. Never publish a success from a disputed snapshot.
+
+### Intervening design revisions
+
+Walk the originating PR's complete first-parent sequence from R through
+the live head in order, including the recording commit and the resulting
+tree of each merge. Do not rely on path-limited log simplification. For
+every revision compare the complete inventory to **D**: spec, plan, data
+model, ordered tasks and all recursive contract paths, modes and contents,
+including additions, deletions and both sides of renames. Compare the
+working or queued candidate separately; queue history cannot fill a gap in
+the PR sequence. A prior comparison is never a baseline.
+
+Carry forward proven material changes and their earliest required reset,
+even if a later revision restores D byte for byte. Report the first
+offending revision and path for each affected artifact. Keep prior valid
+appends subject to the existing preservation rule. Harmless reflows,
+valid ticks and bookkeeping alone do not invalidate the decision. Fail
+closed on unavailable history, unreadable objects or ambiguous comparisons;
+retain any independently proven resets. Only a fresh verified decision
+starts a new history. Do not resurrect an old one by replaying a ledger.
 
 ## Comparison
 
@@ -251,3 +281,7 @@ agent mutations and absence of CI writes separately.
 | Duplicate recognized ID on either or both sides, nested or cross-phase, unchanged or tick-only | No retention; unique real ticks still pass |
 | `Copy user's file.` with curly apostrophe or reflow; declarative prose with the same typography | Review ambiguous imperative; retain only proven prose |
 | Helper changes approved to pending, deletes or replaces ledger, or reports inconsistent metadata | Original decision precedes execution; integrity failure blocks PR and queue |
+| Material edit followed by exact reversion in each artifact, including nested contract rename, or a change in C reverted by a merge | Report the offending revision and earliest reset; unchanged final bytes never restore approval |
+| Only allowed edits then reversion, missing intermediate tree, fresh verified decision after reset | Retain only proven safe history; missing proof blocks; fresh R starts a separate window |
+| First transition C followed by pause, review log and later question, or a second transition for the same R | Keep original C and dispute classification; ambiguous or replayed transition requires review |
+| Fresh trusted build authorization with one or both runtime events absent | Building the verifier does not depend on its verdict; runtime still requires review, never a retention or merge exception |

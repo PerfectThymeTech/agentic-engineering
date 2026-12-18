@@ -82,3 +82,33 @@ events. No new token, webhook or retained evidence cache.
 collected evidence and retained the prior design in a separate evaluation
 step; eleven escalations still blocked. [CI](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50278118946)
 passed. Neither result validates the proposed safeguards or settles a thread.
+
+## Local review batch: 12 open threads at 6792dec
+
+The [maintainer direction](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7841258562)
+separates authority to build from runtime retention. Pass 3 stopped before
+T012 because it asked the proposed verifier to establish its own startup
+conditions. The [previous answer](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7840321142)
+applies only to that design. Neither it nor the existing guard supplies the
+missing server events. Do not add a bypass, special PR number or fabricated
+boundary. Keep the trusted SDD decision outside the runtime evaluator.
+
+| Cause and thread | Evidence on the [reviewed head](https://github.com/PerfectThymeTech/agentic-engineering/tree/6792dece4e569cc9611adeaa7ff369c8e8c5edfc) | Design coverage |
+| --- | --- | --- |
+| [Collector isolation](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#discussion_r4967754914) | `sdd-gates.yml:212–291` already separates the credentialed reader from tokenless evaluation. [Hosted gates](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50299528479) collected successfully and reported the existing approval; review and unfinished work still blocked. | T016 preserves separation; this is not evidence of ledger integrity or server timing. |
+| [Original ledger: workflow](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#discussion_r4975613768) | Parsing evidence first does not protect a ledger read after a candidate helper. | T016 captures the immutable claim before candidate execution. |
+| [Original ledger: evaluator](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#discussion_r4977564729) | `sdd_gates.py:236–254` still calls the checkout helper before the approval decision. | T016 verifies identity and bytes after each call, including an approved-to-pending rewrite. |
+| [Both time boundaries](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#discussion_r4969922929) | `pending_request()` and `_history()` still rely on Git time. | T018 requires authenticated, exact R and C events; otherwise review. |
+| [First recording](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#discussion_r4977493287) | The reverse walk returned the same recording marker at `21e2a64`, `246f229`, `59db2e4` and `6792dec`. A moving boundary was not reproduced. This does not authenticate the marker. | T018 binds the first transition by parent and child SHA and adds a regression, not a presumption of failure. |
+| [Reverted edits](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#discussion_r4977442725) | `_history()` limits the path walk to gates, questions and tasks. A final comparison alone misses restored files. | T019 checks all intervening design trees and records the offending revision. |
+| [Permission lookup](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#discussion_r4975371264) | A failed lookup in the reader pipeline can terminate collection before the evaluator sees the missing role. | T015 records unknown per user; only relevant uncertainty blocks. |
+| [Edited settlement](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#discussion_r4975238378) | `_settled()` sorts by creation without proving contents were unedited. | T013 ignores edited commands as settlements. |
+| [Conditional settlement](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#discussion_r4976311972) | Request-specific matching exists, but a prefix and a SHA do not prove standalone consent. | T013 pairs conditional and unconditional controls. |
+| [Duplicate IDs](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#discussion_r4974917299) | `TaskPlan` checks recognized top-level baseline IDs, but broader ledger counts guard follow-ups only. | T017 checks both full lists before shortcuts. |
+| [Imperatives](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#discussion_r4975613863) | `_COMMAND` excludes some verbs, not every ambiguous sentence. | T014 requires positive prose classification, not a longer denylist. |
+| [Approval instructions](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#discussion_r4974917401) | The notifier links R, but `status_block.py:120` still suggests generic approval. | T012 links the exact question in the status block too. |
+
+The [hosted CI run](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50299528399)
+passed independently. The gate's escalation count includes decisions that
+still require follow-up even on resolved threads; this table covers the
+twelve GitHub threads marked unresolved, not a change to any disposition.

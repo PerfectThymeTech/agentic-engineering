@@ -1,24 +1,24 @@
 ---
 feature: 178-preserve-sdd-approval
 issue: 178
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: passed
+analyze: in-progress
 analyze_passes: 3
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
+approval: pending
+approved_by:
 implement: pending
 converge: pending
 converge_passes: 2
 converge_gap_passes: 0
 review_rounds: 16
 updated: 2026-12-18
-approval_reply: 7840321142
-approval_request: 992fdf8c9dd836591041b641e2fa2c6ac449a3cc
+approval_reply:
+approval_request:
 ---
 
 # Gate ledger: 178-preserve-sdd-approval
@@ -113,3 +113,8 @@ on the human's behalf.
 - 2026-12-18 — Paused before T012: the plan requires authenticated server push-event evidence for both publication of R and recording of C; current reads verify the request, reply and writer but do not expose those boundaries. The local verifier could not authenticate, and Git commit times or the retained result alone are insufficient.
 - 2026-12-18 — review round 15: 0 applied, 0 rejected, 2 escalated (triage round limit reached)
 - 2026-12-18 — review round 16: 0 applied, 0 rejected, 2 escalated (triage round limit reached)
+- 2026-12-18 — Design changed since 4976dba3a0f48347ed2f4127b01edf5d4b662040; reopened clarify and downstream gates.
+- 2026-12-18 — Local review batch: verified @marvinbuss direction https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7841258562 supersedes the pass 3 startup requirement. The previous approval (reply 7840321142) is historical; neither missing server event is inferred. No implementation, restart or merge authorized.
+- 2026-12-18 — Clarify passed after the fresh scan: original answers and explicit maintainer direction cover bootstrap, reversions, first recording and original-ledger integrity. No outstanding questions or deferrals; requirements checklist 16/16.
+- 2026-12-18 — Revised plan, authority boundary, model, contract and fixtures. Rechecked the 12 unresolved threads at 6792dec by cause in research.md. Existing isolated collector succeeded in run 50299528479; 50299528399 CI passed. No runtime timing proof inferred.
+- 2026-12-18 — Updated T016 for both ledger paths, T018 for the first recording and separate authority, and added T019 for intervening design history. T012–T019 remain unchecked. Pass 3 question 992fdf8 and its answer stay in history; this revision requires its own decision.

@@ -61,8 +61,10 @@ added export requirement under the same source and a reordered task list.
 
 ## Phase 7: Review revision — US1 and US2 (P1)
 
-Start only after a new verified human approval for this revision. Keep
-T001–T011 as history, not proof of the corrections. For each task write
+Start only after [fresh human approval under trusted SDD](plan.md#authority-to-build-2026-12-18).
+Use that independent authority for this build, not the proposed verifier's
+retention result. No runtime proof is waived. Preserve T001–T011 as
+history, not proof of the corrections. For each task write
 failing tests first and restore green in that push. Use the shared
 [fixture oracle](contracts/approval.md#shared-fixture-oracle) across agent,
 PR and queue. Run the [quickstart](quickstart.md#review-rechecks) pin and
@@ -77,22 +79,25 @@ workflow lint checks on each workflow change.
 - [ ] T015 [US2] In `.github/workflows/sdd-gates.yml`, `tooling/ci/approval.py`, `tooling/ci/sdd_gates.py`, `tooling/tests/test_gates.py` and `tooling/tests/test_reapproval.py`, implement [data-model.md](data-model.md#inputs) `Authority.account_id`, `Authority.login` and `Authority.state` in both readers and the evaluator (FR-001, FR-006, FR-008).
   Check: `python3 -m unittest tooling.tests.test_reapproval tooling.tests.test_gates.GateScriptsSourceTest` reports handoff after a 404, timeout or malformed lookup, continued collection of valid roles and review for missing relevant authority. Unrelated discussion and confirmed non-writers do not decide.
 - [ ] T016 [US2] In `.github/workflows/sdd-gates.yml`, `tooling/ci/sdd_gates.py`, `tooling/ci/approval.py`, `tooling/tests/test_gates.py` and `tooling/tests/test_reapproval.py`, enforce [data-model.md](data-model.md#inputs) `Ledger.revision`, `Ledger.path`, `Ledger.mode` and `Ledger.bytes` before candidate execution and verify integrity after each helper and at handoff (FR-006, FR-008, FR-009, SC-003).
-  Check: `python3 -m unittest tooling.tests.test_reapproval tooling.tests.test_gates.GateScriptsSourceTest tooling.tests.test_gates.SddGatesTest` reports original-claim evaluation first, then review for replacement, removal, inconsistent helper results or approved-to-pending mutation. Unchanged ledgers preserve draft, assessment, exemption, readiness and review gates; no credential reaches the evaluator.
+  Check: `python3 -m unittest tooling.tests.test_reapproval tooling.tests.test_gates.GateScriptsSourceTest tooling.tests.test_gates.SddGatesTest` reports original-claim evaluation before any candidate code, then review for replacement, removal, inconsistent helper results or approved-to-pending mutation in either PR or queue. Unchanged ledgers preserve draft, assessment, exemption, readiness and review gates; preserve separate reader and evaluator steps with no credential reaching evaluation.
 
 ## Phase 8: Review revision — US3 (P2)
 
 - [ ] T017 [US3] In `tooling/ci/approval.py` and `tooling/tests/test_reapproval.py`, enforce [data-model.md](data-model.md#inputs) `Task.ID` independently on D and the full candidate using the gate-recognized grammar before identical, tick and append shortcuts (FR-004, FR-005, SC-002).
   Check: `python3 -m unittest tooling.tests.test_reapproval tooling.tests.test_convergence` reports no retention for top-level, nested or cross-phase duplicates on either side, including identical and tick-only input. Unique real ticks, reopenings and exact appends retain approval.
 
-## Phase 9: Review revision — decision window and hosted validation
+## Phase 9: Review revision — decision window, history and hosted validation
 
-- [ ] T018 Implement [data-model.md](data-model.md#inputs) `Boundary.kind`, `Boundary.event_id`, `Boundary.push_id`, `Boundary.repository_id`, `Boundary.ref`, `Boundary.before`, `Boundary.head` and `Boundary.time` under the [decision window contract](contracts/approval.md#publication-and-recording) in `.github/workflows/sdd-gates.yml`, `tooling/ci/approval.py` and `tooling/ci/sdd_gates.py` together. Update `tooling/tests/test_reapproval.py`, `tooling/tests/test_gates.py` and `docs/process.md` with both boundaries, the pre-recording distinction and recovery (FR-001, FR-006–009, SC-003, SC-004).
-  Check: run the quickstart focused suite and review rechecks. Expect equivalent decisions despite backdating, pre-recording disputes and later withdrawals blocking, only proven distinct later answers ignored, and review on missing, tied, conflicting, stale or unverified boundary evidence. Verify real evidence for this PR before relying on retention. Record same-head hosted reader, evaluator, CI and independent blockers in the ledger or PR; stop for human review if proof is unavailable.
+- [ ] T018 Implement [data-model.md](data-model.md#inputs) `Approval.C`, `Boundary.kind`, `Boundary.event_id`, `Boundary.push_id`, `Boundary.repository_id`, `Boundary.ref`, `Boundary.before`, `Boundary.head` and `Boundary.time` under the [decision window contract](contracts/approval.md#publication-and-recording) in `.github/workflows/sdd-gates.yml`, `tooling/ci/approval.py` and `tooling/ci/sdd_gates.py` together. Update `tooling/tests/test_reapproval.py`, `tooling/tests/test_gates.py` and `docs/process.md` with both boundaries, the pre-recording distinction, separate build authority and recovery (FR-001, FR-006–009, SC-003, SC-004).
+  Check: run the quickstart focused suite and review rechecks. Expect the first pending-to-approved C to remain fixed through later log commits and pauses. Backdating never changes outcomes; pre-recording disputes and later withdrawals block. Ignore only proven distinct later answers. Missing, tied, conflicting, stale or unverified boundaries require review even with fresh build authorization.
+- [ ] T019 [US2] In `tooling/ci/approval.py`, `tooling/tests/test_reapproval.py` and `docs/process.md`, check [data-model.md](data-model.md#inputs) `History.revisions` and `History.first_material` against D for the entire active window, including C and merge results. Preserve the earliest reset, offending SHA and path through reversions (FR-001, FR-005–009, SC-001–004).
+  Check: `python3 -m unittest tooling.tests.test_reapproval` reports a blocking decision for each reverted material artifact, review for an incomplete walk and retention for safe histories with verified boundaries. Verify a new decision starts a distinct window. Run the quickstart review rechecks and record same-head hosted collection, evaluation, CI and independent blockers in the ledger or PR. Unavailable runtime proof still blocks retention and merge; never substitute the separate build approval.
 
 ## Dependencies and delivery
 
-After renewed approval, run T012 through T018 in order. T018 consumes
-both snapshot changes and completes the shared verification matrix.
+After renewed approval, run T012 through T019 in order. T018 consumes
+both snapshot changes; T019 uses the verified window to complete the
+shared verification matrix. See the [per-thread mapping](research.md#local-review-batch-12-open-threads-at-6792dec).
 
 T001 → T002 → T003 → US1 (T004–T005) → US2 (T006) → US3 (T007) →
 T008 → T009 → T010 → T011. US1 is the first demonstrable comparison,

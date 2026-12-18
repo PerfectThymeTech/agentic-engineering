@@ -41,6 +41,15 @@ with the real feature path and PR number, without `--apply`. Inspect
 
 ## Review rechecks
 
+Keep two checks distinct. For this local build, inspect the trusted SDD
+record of the new human answer for this exact design and request, not the
+old answer or a candidate verdict. Without it, do not start. With it,
+development can proceed under the existing gates even if runtime events
+are unavailable. Separately verify that the runtime evaluator returns
+`review required` for either absent event, even with that same answer.
+Do not start an implementation session or publish a test approval to
+perform this dry check.
+
 Use the focused commands above plus
 `python3 -m unittest tooling.tests.test_gates.GateScriptsSourceTest tooling.tests.test_convergence -v`.
 Exercise both workflow steps in a disposable checkout with synthetic
@@ -49,6 +58,16 @@ through agent, PR and squash queue. Include a valid direct answer with
 both server events, then change only Git dates: the result must not change.
 Remove one boundary at a time and expect an actionable review reason.
 Before recording, expect verification of publication only, not retention.
+
+In temporary histories, insert a pause and two ledger-only logs after C.
+Verify C stays the first approved child of the pending request, including
+when a distinct later question follows. Change each design artifact in an
+intermediate commit, then restore the original bytes. Expect the original
+offending SHA, path and earliest reset, including a nested contract rename
+and a merge that reverts a material edit. Repeat with only legal edits and
+expect retention when both boundaries are proven. Remove an intermediate
+object and expect review. Repeat from a fresh verified baseline to check
+that a superseded window is not reused.
 
 Use a harmless helper fixture to rewrite a disposable ledger from approved
 to pending. Assert the initial approval decision was made first and the
