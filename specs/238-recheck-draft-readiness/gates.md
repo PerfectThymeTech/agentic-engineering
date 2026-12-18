@@ -54,3 +54,4 @@ on the human's behalf.
 - 2026-12-18 — approved for implementation by @marvinbuss: [Q3](https://github.com/PerfectThymeTech/agentic-engineering/pull/246#issuecomment-7850259159) on design 1a824c53fe6aeb508d4102e8298f84325b528754.
 - 2026-12-18 — implement session: T001–T002 (Phase 1: Setup and shared handoff)
 - 2026-12-18 — T001: readiness and sweep replay ran 172 tests; manual control passed. Sole expected failure: test_late_finish_without_push_or_scheduled_sweep observed 0 targeted rechecks instead of 1. T002 restores this path.
+- 2026-12-18 — T002: all 182 readiness and sweep replay tests passed. The +8/+10 replay used one watch and updated notice 90 in place to the manual stop, without ready or CI calls. Receipt lag, malformed timeline, expiry at 300s and stale return checks passed. All 226 adjacent CI recovery, triage and continuation tests, action pins and pinned actionlint passed offline.

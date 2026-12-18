@@ -366,6 +366,29 @@ def replay(admit=baseline, *, replace_pending=True, trigger=lambda event: True, 
 
 
 class SweepReplayTest(unittest.TestCase):
+    def test_readiness_observation_is_read_only_and_returns_only_to_the_locked_writer(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        wait, rest = workflow.split("\n  observe:\n")
+        observe, rest = rest.split("\n  resolve:\n")
+        resolve, rest = rest.split("\n  recover:\n")
+        recover, writer = rest.split("\n  sweep:\n")
+        for job in (wait.split("\njobs:")[1], resolve, recover):
+            self.assertIn("!inputs.readiness", job.split("    runs-on:")[0])
+        for guard in ("github.event_name == 'workflow_dispatch'", "github.run_attempt == 1",
+                      "!inputs.wait && !inputs.handoff && !inputs.requested_at", "inputs.readiness",
+                      "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)",
+                      "timeout-minutes: 7", "persist-credentials: false", "ref: ${{ github.sha }}",
+                      "CHECKOUT_SHA: ${{ steps.trusted.outputs.commit }}", "run: python3 tooling/ci/readiness_wait.py"):
+            self.assertIn(guard, observe)
+        for forbidden in (": write", "secrets.", "concurrency:", "RELAY_TOKEN"):
+            self.assertNotIn(forbidden, observe)
+        admission = " ".join(writer.split("    runs-on:")[0].split())
+        self.assertIn("needs.observe.result == 'success' && needs.observe.outputs.idle == 'true'", admission)
+        self.assertIn("!inputs.readiness", admission)
+        before, after = writer.split("run: python3 tooling/ci/readiness_github.py")
+        self.assertIn("READINESS: ${{ inputs.readiness }}", before)
+        self.assertIn("if: ${{ !inputs.readiness }}", after)
+
     def test_readiness_is_inside_canonical_writer_before_ordinary_triage(self):
         other, writer = WORKFLOW.read_text(encoding="utf-8").split("\n  sweep:\n")
         command = "run: python3 tooling/ci/readiness_github.py"
@@ -472,7 +495,7 @@ class SweepReplayTest(unittest.TestCase):
         self.assertIn("github.event_name == 'schedule'", lookup)
         self.assertNotIn("issue_comment", lookup)
         self.assertNotIn("github.event_name == 'pull_request'", lookup)
-        self.assertIn("needs: [wait, resolve]", writer)
+        self.assertIn("needs: [wait, resolve, observe]", writer)
         self.assertIn("needs.resolve.result == 'success' && needs.resolve.outputs.prs && "
                       "needs.resolve.outputs.prs != '[]'", publish)
         direct = publish.split("needs.resolve.result == 'skipped' && (")[1]

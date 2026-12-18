@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import subprocess
@@ -661,6 +662,20 @@ class TrackingFixture(PromotionFixture):
 
 
 class TrackingTest(TrackingFixture):
+    def test_optional_watches_preserve_legacy_bytes_and_validate_receipts(self):
+        state = self.store.open()
+        encoded = state.render().split(readiness.TRACKING_MARKER)[1].removesuffix(" -->")
+        self.assertNotIn("watches", json.loads(base64.b64decode(encoded)))
+        key = "a" * 64
+        watch = readiness.Watch("b" * 64, 1, 501)
+        bound = replace(state, watches={key: watch})
+        self.assertEqual(readiness.Tracking.read(bound.render(), 18, 7, 87, 90, 1), bound)
+        for watches in ({"bad": watch}, {key: replace(watch, history="bad")},
+                        {key: replace(watch, attempt=True)}, {key: replace(watch, run_id=0)},
+                        {key: watch, "c" * 64: watch}):
+            with self.subTest(watches=watches), self.assertRaises(recovery.Ineligible):
+                replace(state, watches=watches).render()
+
     def test_timeout_consumes_ready_call_before_any_new_eligibility_pass(self):
         def timeout():
             raise TimeoutError
@@ -1390,10 +1405,13 @@ class SweepTest(TrackingFixture):
         readiness_github.sweep(self.api, 7, root=self.root, branch="main", checkout_sha=checkout,
                                run_id=12, run_attempt=1, summary=self.summary)
 
-    def late_finish(self):
+    def start_watch(self):
         self.store.open()
         self.agent.update(status="in_progress", conclusion=None, run_attempt=1)
         self.event("copilot_work_started")
+
+    def late_finish(self):
+        self.start_watch()
         self.check_reader.side_effect = recovery.Ineligible("Gate scripts differ from the trusted default branch")
         self.sweep()
         for text in (self.pr["body"], self.comments[0]["body"]):
@@ -1418,26 +1436,154 @@ class SweepTest(TrackingFixture):
         self.sweep()
         self.assert_manual_stop()
 
-    def test_late_finish_without_push_or_scheduled_sweep(self):
-        self.late_finish()
-        self.assertEqual(len(self.watches), 1, "missing targeted readiness recheck")
-        inputs = self.watches[0]
-        self.assertEqual(inputs["pr"], "7")
-        self.assertRegex(inputs["readiness"], r"^[a-f0-9]{64}$")
+    def observe(self, **changes):
         import readiness_wait
 
+        inputs = self.watches[0]
         output = self.root / "output"
+        output.unlink(missing_ok=True)
         env = dict(GITHUB_REPOSITORY=REPO, GITHUB_SERVER_URL="https://github.com", DEFAULT_BRANCH="main",
                    GITHUB_REF="refs/heads/main", GITHUB_SHA=BASE, CHECKOUT_SHA=BASE, GITHUB_RUN_ID="501",
                    GITHUB_RUN_ATTEMPT="1", GITHUB_EVENT_NAME="workflow_dispatch", AGENTIC_WORKFLOWS="on",
                    GH_TOKEN="test", GITHUB_OUTPUT=str(output), PR=inputs["pr"], READINESS=inputs["readiness"])
-        with patch.dict(os.environ, env, clear=True), patch.object(readiness_wait, "_transport", return_value=self.request):
+        with patch.dict(os.environ, env | changes, clear=True), \
+                patch.object(readiness_wait, "_transport", return_value=self.request):
             readiness_wait.main()
-        self.assertIn("idle=true", output.read_text().splitlines())
+        return output.exists() and "idle=true" in output.read_text().splitlines()
+
+    def resume_watch(self):
+        inputs = self.watches[0]
         readiness_github.sweep(self.api, int(inputs["pr"]), root=self.root, branch="main", checkout_sha=BASE,
                                run_id=501, run_attempt=1, summary=self.summary, readiness_key=inputs["readiness"])
+
+    def test_late_finish_without_push_or_scheduled_sweep(self):
+        self.late_finish()
+        self.assertEqual(len(self.watches), 1, "missing targeted readiness recheck")
+        self.assertEqual(self.watches[0]["pr"], "7")
+        self.assertRegex(self.watches[0]["readiness"], r"^[a-f0-9]{64}$")
+        self.assertTrue(self.observe())
+        self.resume_watch()
         self.assert_manual_stop()
         self.assertEqual(len(self.watches), 1)
+
+    def test_no_watch_for_ambiguous_sessions_triage_or_requests(self):
+        self.start_watch()
+        for changes in ({"pull_requests": [{"number": 8}]}, {"head_repository": {"id": 88}},
+                        {"pull_requests": [{"number": 7}, {"number": 8}]}, {"run_attempt": False}):
+            with self.subTest(changes=changes), patch.dict(self.agent, changes):
+                self.sweep()
+        self.triage.append({"status": "queued", "display_title": "Triage PR #7"})
+        self.sweep()
+        self.triage.clear()
+        self.comments.append({"body": "@copilot continue", "user": self.pr["user"],
+                              "created_at": "2026-12-10T11:00:01Z"})
+        self.sweep()
+        self.assertFalse(self.watches or self.writes)
+
+    def test_missing_receipt_consumes_reservation_without_resend(self):
+        self.start_watch()
+
+        def lost(args, *, timeout):
+            response = self.request(args, timeout=timeout)
+            return "{}" if "workflow_run_id" in response else response
+
+        with patch.object(self.api, "gh", lost):
+            self.sweep()
+        self.sweep()
+        self.assertEqual(len(self.watches), 1)
+        state = self.store.existing()
+        self.assertIsNone(state.watches[self.watches[0]["readiness"]].run_id)
+        self.assertFalse(state.attempts)
+
+    def test_wait_for_persisted_receipt_and_timeline_not_just_completed_run(self):
+        self.start_watch()
+        self.agent.update(status="completed", conclusion="success", pull_requests=[])
+        self.sweep()
+        state = self.store.existing()
+        key = self.watches[0]["readiness"]
+        reserved = replace(state, watches={key: replace(state.watches[key], run_id=None)})
+        seconds = 0
+
+        def advance(delay):
+            nonlocal seconds
+            seconds += delay
+            if seconds == 60:
+                self.event("copilot_work_finished")["created_at"] = "2026-12-10T11:01:00Z"
+
+        with patch.object(readiness_github.ReadinessStore, "existing", side_effect=[reserved, state, state]), \
+                patch("time.monotonic", side_effect=lambda: seconds), patch("time.sleep", side_effect=advance):
+            self.assertTrue(self.observe())
+        self.assertEqual(seconds, 60)
+
+    def test_malformed_activity_is_not_proof_of_inactivity(self):
+        self.late_finish()
+        self.timeline.append({"event": "copilot_work_started"})
+        self.assertFalse(self.observe())
+
+    def test_observer_rejects_untrusted_inputs_and_changed_ownership(self):
+        self.late_finish()
+        calls = self.calls.copy()
+        for changes in ({"GITHUB_RUN_ID": "502"}, {"GITHUB_RUN_ATTEMPT": "2"}, {"PR": "07"},
+                        {"GITHUB_EVENT_NAME": "schedule"}, {"GITHUB_REF": "refs/heads/topic"},
+                        {"AGENTIC_WORKFLOWS": "off"}, {"CHECKOUT_SHA": HEAD}, {"WAIT": "true"},
+                        {"REQUESTED_AT": "now"}, {"HANDOFF": "other"}, {"READINESS": ""},
+                        {"READINESS": "b" * 64}, {"READINESS": "a" * 64 + "\nidle=true"}):
+            with self.subTest(changes=changes):
+                self.assertFalse(self.observe(**changes))
+        self.edits[0]["editor"] = {"__typename": "User", "login": "author"}
+        self.assertFalse(self.observe())
+        self.assertEqual(self.calls, calls)
+
+    def test_observer_expires_off_lock_without_rearming(self):
+        self.start_watch()
+        self.sweep()
+        self.sweep()
+        self.assertEqual(len(self.watches), 1)
+        calls = self.calls.copy()
+        seconds = 0
+
+        def advance(delay):
+            nonlocal seconds
+            self.assertEqual(delay, 30)
+            seconds += delay
+            self.assertLessEqual(seconds, 300)
+
+        with patch("time.monotonic", side_effect=lambda: seconds), patch("time.sleep", side_effect=advance):
+            self.assertFalse(self.observe())
+        self.assertEqual(seconds, 300)
+        self.assertEqual(self.calls, calls)
+        self.assertFalse(self.writes)
+
+    def test_locked_return_rechecks_history_and_session_after_idle(self):
+        self.late_finish()
+        self.assertTrue(self.observe())
+        calls = self.calls.copy()
+        for obj, changes in ((self.agent, {"run_attempt": 2}), (self.agent, {"id": 56}),
+                             (self.pr["head"], {"sha": "d" * 40}), (self.pr, {"draft": False})):
+            with self.subTest(changes=changes), patch.dict(obj, changes):
+                self.resume_watch()
+        self.event("labeled")
+        self.event("unlabeled")
+        self.resume_watch()
+        self.assertEqual(self.calls, calls)
+        self.assertIn("author activity", self.pr["body"])
+        self.check_reader.assert_not_called()
+        self.assertFalse(self.writes)
+
+    def test_watch_cannot_reserve_for_a_different_completed_session(self):
+        self.late_finish()
+        self.assertTrue(self.observe())
+        self.check_reader.side_effect = lambda api, draft: self.checks
+        feature = self.api.feature
+
+        def changed(pr):
+            self.agent["id"] += 1
+            return feature(pr)
+
+        with patch.object(self.api, "feature", side_effect=changed):
+            self.resume_watch()
+        self.assertFalse(self.store.existing().attempts or self.writes)
+        self.assertIn("author activity", self.pr["body"])
 
     def test_promote_then_reobserve_without_duplicate_notice_or_mutation(self):
         self.sweep()
@@ -1779,7 +1925,9 @@ class SweepTest(TrackingFixture):
             for change in ({"GITHUB_REF": "refs/heads/topic"}, {"GITHUB_EVENT_NAME": "pull_request"},
                            {"GITHUB_EVENT_NAME": "merge_group"}, {"HANDOFF": "callback"}, {"WAIT": "true"},
                            {"REQUESTED_AT": "now"}, {"AGENTIC_WORKFLOWS": "off"}, {"PR": "07"}, {"PR": "7;exit"},
-                           {"CHECKOUT_SHA": HEAD}, {"GITHUB_HEAD_REF": "fork"}):
+                           {"CHECKOUT_SHA": HEAD}, {"GITHUB_HEAD_REF": "fork"}, {"READINESS": HEAD},
+                           {"READINESS": "a" * 64}, {"GITHUB_EVENT_NAME": "workflow_dispatch", "READINESS": "bad"},
+                           {"GITHUB_EVENT_NAME": "workflow_dispatch", "READINESS": "a" * 64, "GITHUB_RUN_ATTEMPT": "2"}):
                 with patch.dict(os.environ, env | change, clear=True):
                     readiness_github.main()
                     run.assert_not_called()
