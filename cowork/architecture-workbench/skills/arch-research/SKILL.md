@@ -95,8 +95,9 @@ spike, execute a sample, inspect a tenant, grant access or approve anything.
    JSON batching](https://learn.microsoft.com/en-us/graph/json-batching).
    Use `supported`, `contradicted` or `unresolved` for the question under
    review. Name the behavior explicitly. Separate inference as low-confidence
-   opinion. When sources conflict, preserve both references, mark the question
-   unresolved and return it to the orchestrator for `arch-context` conflict
+   opinion. When sources conflict, preserve both references, keep each claim
+   `unresolved`, link them through a `CFL` conflict in `conflictsWith`
+   (the helper refuses another conclusion) and return it to the orchestrator for `arch-context` conflict
    handling. Never infer customer readiness or raise topic depth.
 6. **Report the consequence.** For each material question show **Finding ·
    scope · citation · remaining uncertainty · recommendation**. Cite the

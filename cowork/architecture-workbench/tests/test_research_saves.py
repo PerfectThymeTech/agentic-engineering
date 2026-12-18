@@ -482,6 +482,48 @@ class PublicResearch(ProjectCase):
         with self.assertRaisesRegex(wb.WorkbenchError, "research"):
             wb.summarize_cycle(self.project, work)
 
+    def test_conflicting_public_references_stay_unresolved_with_both_citations(self):
+        work = self.start_cycle("Test Operator")
+        refs = []
+        for title, page in (("Graph JSON batching", "graph/json-batching"), ("Graph throttling", "graph/throttling")):
+            refs.append(wb.add_item_with_rules(work, "SRC", {"type": "web-public", "title": title, "status": "proposed",
+                        "location": f"https://learn.microsoft.com/en-us/{page}"})["id"])
+        wb.record_approval(work, "CP1", "Test Operator", "include", refs)
+        for ref in refs:
+            work.item(ref).update(status="included", includedBy={
+                "by": "Test Operator", "at": wb.iso(wb.now_utc()), "cycle": "C001"})
+        work.save_register(wb.PREFIX_REGISTER["SRC"])
+
+        def claim(ref, statement, conclusion, conflicts=()):
+            return {"sourceId": ref, "sourceType": "web-public", "sourceDate": "2025-02-26", "statement": statement,
+                    "statementType": "fact", "topics": ["TOP-integration"], "confidence": "medium",
+                    "freshness": "current", "conflictsWith": list(conflicts),
+                    "research": {"publisher": "Microsoft", "consulted": wb.today(), "scope": "Graph v1.0",
+                                 "conclusion": conclusion, "limitations": "Tenant limits unverified."}}
+
+        first = wb.add_item_with_rules(work, "EVD", claim(refs[0], "One batch supports 20 requests.",
+                                                          "unresolved"))["id"]
+        second = wb.add_item_with_rules(work, "EVD", claim(refs[1], "One batch supports 10 requests.",
+                                                           "unresolved"))["id"]
+        conflict = wb.add_item_with_rules(work, "CFL", {"topics": ["TOP-integration"], "evidence": [first, second],
+                                                        "description": "Batch size differs", "status": "open"})["id"]
+        for evidence in (first, second):
+            work.item(evidence)["conflictsWith"] = [conflict]
+        work.save_register(wb.PREFIX_REGISTER["EVD"])
+        with self.assertRaisesRegex(wb.WorkbenchError, "unresolved"):
+            wb.add_item_with_rules(work, "EVD", claim(refs[0], "One batch supports 20 requests.", "supported",
+                                                      [conflict]))
+        wb.render_handoff(work)
+        brief = work.path(wb.BRIEF).read_text("utf-8")
+        self.assertIn(f"{conflict} unresolved", brief)
+        for detail in ("20 requests", "10 requests", *(work.item(ref)["location"] for ref in refs)):
+            self.assertIn(detail, brief)
+        self.assertNotIn("supported)", brief)
+        work.item(first)["research"]["conclusion"] = "supported"
+        work.save_register(wb.PREFIX_REGISTER["EVD"])
+        with self.assertRaisesRegex(wb.WorkbenchError, "unresolved"):
+            wb.render_handoff(work)
+
     def test_invalid_public_references_and_research_writes_are_rejected(self):
         work = self.start_cycle("Test Operator")
         for location in ("file:///private", "https://tenant.sharepoint.com/sites/team",

@@ -2201,6 +2201,8 @@ def _check_research(item: dict, source: dict) -> None:
             or item.get("statementType") not in ("fact", "opinion")):
         raise WorkbenchError("public research needs publisher, consultation date, scope, conclusion and limitations; "
                              "it cannot confirm customer requirements or deployment")
+    if item.get("conflictsWith") and details["conclusion"] != "unresolved":
+        raise WorkbenchError("conflicting public references keep the claim unresolved until a person decides")
 
 
 def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
