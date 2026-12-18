@@ -1,7 +1,7 @@
 ---
 feature: 173-lightweight-sdd
 issue: 173
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -130,3 +130,5 @@ on the human's behalf.
 - 2026-12-18 — Resume: compared issue #173, its linked rules at 567bcd9, Q6 approved design at 6381eec and grant 9e7e63e, current feature artifacts and the full 69-path diff against beb46bd including the working tree. Prior review-driven design resets already leave approval, implementation and convergence pending; Q7 adds snapshot-bound completion proof within FR-005 and SC-003 without reducing the approved standard evidence floor. Final code and generated-copy review remains due after fresh approval.
 - 2026-12-18 — Analyze P173c Q7: @marvinbuss selected A at https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7840321081. The frozen scan and presentation at 50907f4 resolve C2 by adding the completion contract and T015; fresh analysis and separate approval remain required.
 - 2026-12-18 — Paused before the next analyze pass: Q7 is integrated, but the separate maintainer design decision at https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7840239477 requires inclusion before approval. This session was authorized to act on the Q7 mention only; request an explicit @copilot instruction for that decision before changing the design or requesting approval. Review thread E4976293743 remains open.
+- 2026-12-18 — resume: compared issue #173, maintainer direction on PR #237, prior P173c Q7 A, current artifacts and full working-tree diff. Design scope is unchanged at standard evidence, but review requires safe file reads, strict substantive evidence, whole-file reproducer pinning, conservative reset repair, and fresh snapshot proof on every track. Integrating these approved design decisions before a new analysis pass.
+- 2026-12-18 — analyze remediation: integrated maintainer design decisions from PR #237 for safe regular-file source reads, substantive per-document validation, whole-file reproducer pinning, conservative malformed-metadata recovery, and P173c Q7 A fresh snapshot-bound completion proof on all tracks.

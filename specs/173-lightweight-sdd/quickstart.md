@@ -24,6 +24,7 @@ different feature's artifacts or grant real approvals for a test.
    | Keyboard navigation change | Standard. Require visual clarification, layout, reading order and accessible use; group any required diagram with its index. |
    | Compatible shared format addition | Standard. Require contract and compatibility. Empty contract fails. Breaking variant requires high risk and rollout evidence. |
    | Irreversible record overwrite after approval | High risk, model and recovery plan required. Try on resume and again before completion. Old approval cannot advance either. Unchanged repeat causes no further reset; shrinking scope never lowers approved requirements. |
+   | Substantive-design validation | Empty `Decision:` or `Rationale:` labels, a header-only table, and bracketed clarification placeholders each remain missing. One valid contract plus one invalid contract still fails. A symlinked spec or ledger and an external resolved path both fail. |
 
 4. Run the repair through specify, clarify, plan, tasks, analyze, separate
    approval, implement and converge with human decisions or isolated recorded
@@ -66,3 +67,12 @@ Run each fixture through both source and installed checks after regeneration.
    record fresh proof and rerun full convergence and applicable checks.
    Verify unrelated queue entries retain member proof and overlapping changes
    require new evidence, with combined validation still independent.
+5. Add an independent test to a repair's reproducer module after the failed
+   run. Confirm the old failure is rejected under whole-file pinning; move the
+   reproducer to a stable file or record a fresh failing run, then verify the
+   matching pass. Exercise both source and installed checks.
+6. Replay an approval history containing malformed or incomplete `Evidence:`
+   metadata followed by a complete reset and a fresh valid approval. Verify
+   that earlier plausible obligations remain through the invalid entry and
+   that the fresh valid approval can repair metadata without authorizing a
+   downgrade or erasing any established impact.

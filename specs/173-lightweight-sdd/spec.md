@@ -29,6 +29,9 @@ Maintainer decisions on review (not implementation approval):
 - [E4975753427 and E4975753574](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7838024962): Bind proof to each PR head and check the combined queue separately. Retain all plausible obligations after a reset without verified historical scope.
 - [E4975914914 and E4975923745](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7838082594): Apply the same rule to the installed validator. Reassess and reconverge on the final changes, not before the fixes.
 - [E4976189335](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7838127164): Removing an approved task-list constraint reopens tasks and downstream gates, even if individual tasks are unchanged.
+- [Safe source verification](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7840239477): read the current spec and approval ledger only through the existing safe regular-file boundary; symlinks and paths outside the repository cannot establish eligibility.
+- [P173c Q7 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7840321081): bind completion proof to the checked snapshot and require fresh proof on every track.
+- [Resume direction](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7840541261): reject structural-only or placeholder evidence, pin the reproducer's whole file, allow malformed historical approval metadata to be repaired only after a complete reset and fresh valid approval, and retain all prior obligations conservatively.
 
 ```sdd-scope
 {"repair":false,"expected":"Scale evidence with risk without bypassing gates","source":null,"impact":{
@@ -124,7 +127,16 @@ restart and once just before completion without restarting.
    rely on unchanged proof; missing or ambiguous attribution blocks passage.
 6. **Given** fixes after convergence, **when** completion is checked,
    **then** the earlier result cannot clear the gate. Reassess the final
-   changes and complete a fresh full comparison after all fixes.
+   changes and complete a fresh snapshot-bound comparison after all fixes
+   on every evidence track.
+7. **Given** the required documents contain an empty labelled section,
+   a header-only table or a clarification placeholder, **when** each
+   document is checked, **then** substantive evidence is still missing even
+   if another required document is complete.
+8. **Given** a repair reproducer file changes independently of the named
+   test, **when** the original failure is reused, **then** completion is
+   blocked unless the module is isolated or a fresh failure reproduces the
+   original behavior.
 
 ### Edge Cases
 
@@ -146,8 +158,11 @@ restart and once just before completion without restarting.
   link, plan, tasks, decisions and gate ledger in its own feature directory.
   The first task must reproduce the failure with a test and identify the
   follow-up fix. Record actual failing and passing results for that test in
-  the ledger, not in approved task text. Do not generate or demand placeholder
-  research, contracts, data models, quickstarts or diagrams.
+  the ledger, not in approved task text. Pin the whole reproducer file: if
+  that file changes after the failure, isolate the case in a stable file or
+  record a new failing reproduction. Do not guess fixture dependencies.
+  Do not generate or demand placeholder research, contracts, data models,
+  quickstarts or diagrams.
 - **FR-003**: Use the existing full path for other work. Standard evidence
   must cover every applicable impact: visible interaction → intended flow,
   layout and accessible use; new or changed interface → contract and caller
@@ -170,10 +185,18 @@ restart and once just before completion without restarting.
   obligations, including work without a recorded track. A reset without
   verified historical scope retains all plausible obligations, including
   repair, interface and high-risk evidence. Loss of an approved task-list
-  constraint reopens tasks onward. Review fixes invalidate stale completion.
+  constraint reopens tasks onward. Preserve prior obligations conservatively
+  when approval metadata is incomplete or invalid. A complete reset followed
+  by fresh, valid approval may repair the metadata, but missing proof never
+  authorizes a downgrade. Review fixes invalidate stale completion, and every
+  track requires fresh snapshot-bound proof after all implementation changes.
 - **FR-006**: Generation, validation, reviewer guidance, documentation and
   status must agree on what is required, legitimately omitted and missing
-  at each stage. In the existing status summary, show the track, short
+  at each stage. Validate each required document for substantive content:
+  empty structural labels, header-only tables and clarification placeholders
+  remain missing, and each contract is checked independently. A valid
+  companion cannot hide an invalid one. In the existing status summary, show
+  the track, short
   reason and names of missing items (or “none due”) together. Keep the
   next action visible and put supporting links in gate details.
 - **FR-007**: Preserve one issue, directory, branch and pull request. Group
@@ -185,7 +208,9 @@ restart and once just before completion without restarting.
   obligations. No track bypasses clarification, analysis, explicit approval,
   test-first acceptance, convergence, required CI, independent reviews,
   queue checks or human merge. Attribute proof to the actual PR head.
-  Verify the queue base and membership, check for overlapping changes and
+  Read the current specification and approval ledger through the existing
+  safe regular-file boundary; reject symlinks and paths outside the
+  repository. Verify the queue base and membership, check for overlapping changes and
   independently validate the combined result. Never pass uncertain attribution.
 
 ### Key Entities

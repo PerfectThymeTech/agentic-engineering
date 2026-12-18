@@ -33,9 +33,14 @@ the source of facts, not the checks: retain the full minimum, never select
 lightweight, and reopen affected gates for changed or unverifiable scope.
 A deleted record cannot be replaced by a ledger entry.
 
-Check structure and nonempty content, not just filenames. Reject duplicate
-or malformed scope, placeholder-only sections, unsafe paths, symlink escapes
-and unsupported link schemes. Treat prose and links as data; never fetch or
+Check structure and substantive content, not just filenames. Reject duplicate
+or malformed scope, empty structural labels, header-only tables,
+placeholder-only sections, clarification placeholders before formatting is
+stripped, unsafe paths, symlink escapes and unsupported link schemes. Validate
+every required document, including each contract independently; a mixed valid
+and invalid set fails. Read the current specification and approval ledger
+through the safe regular-file boundary and reject paths outside the
+repository. Treat prose and links as data; never fetch or
 execute them in deterministic validation. Agents and reviewers independently
 verify authority, actual impact and test meaning against sources. Unknown
 or disputed evidence cannot clear a check.
@@ -53,6 +58,15 @@ cited authority independently. Unstaged or untracked code cannot be omitted.
 In a queue, verify each member's proof against its own snapshot and validate
 the combined tree independently as below. Unrelated entries do not require a
 new ledger proof for the synthetic combined snapshot.
+
+For repairs, whole-file pinning is part of that proof. A changed reproducer
+module invalidates the earlier failure unless the test was already isolated
+in a stable file or a fresh failure reproduces the original behavior.
+
+Approval replay must not abort recovery on an earlier malformed or incomplete
+`Evidence:` record. Preserve its conservative obligation floor while continuing
+replay. Only a later complete reset and fresh valid approval may establish
+corrected metadata; no missing proof is interpreted as a downgrade.
 
 ## Queue evidence
 

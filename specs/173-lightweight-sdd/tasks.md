@@ -95,7 +95,7 @@ compare source and installed behavior. Never edit the installed copy.
 - [ ] T012 [US3] Test then implement the [queue contract](contracts/evidence.md#queue-evidence) in `tooling/tests/test_lightweight_sdd.py`, `tooling/tests/test_gates.py`, `.github/workflows/sdd-gates.yml`, `tooling/ci/sdd_gates.py` and `A/scripts/python/gates.py` (FR-008, E4975753427). Document the two checks in `docs/process.md`. Preserve workflow permissions and existing non-queue behavior.
   Check: quickstart review case 1 preserves PR-head proof for unrelated entries but rejects a bad combined result, unverified base, membership or revision, ambiguous attribution and reuse on overlap. Cover both regressions and pre-scope reassessment, including renames and deletions. Run `python3 tooling/ci/check_action_pins.py` and the plan's actionlint check; expect no violations.
 - [ ] T013 [US3] Add failing reset/reapproval cases in `tooling/tests/test_lightweight_sdd.py` and `tooling/tests/test_reapproval.py`, then retain [historical obligations](data-model.md#approvals-that-predate-scope-records) in `A/scripts/python/gates.py` and document them in `docs/process.md` (FR-005, E4975753574 and installed duplicate E4975914914).
-  Check: quickstart review case 2 keeps repair, interface and high-risk evidence due for an inactive grant without verified facts. Only verified history resolves uncertainty; established obligations survive. Check local, PR and multi-entry queue paths.
+  Check: quickstart review case 2 keeps repair, interface and high-risk evidence due for an inactive grant without verified facts. Only verified history resolves uncertainty; established obligations survive. An earlier malformed or incomplete approval record does not abort replay: it retains the conservative floor, and only a complete reset followed by fresh valid approval repairs metadata. Check local, PR and multi-entry queue paths.
 - [ ] T014 [US3] Test loss of approved non-task lines across reapproval in `tooling/tests/test_reapproval.py` and `tooling/tests/test_lightweight_sdd.py`, then align `A/scripts/python/gates.py`, `tooling/ci/sdd_gates.py`, `A/commands/speckit.agentic.start.md`, `P/commands/speckit.converge.wrap.md`, `.github/copilot-instructions.md` and `docs/process.md` with the [reset rules](data-model.md#decision-and-transitions) (FR-005, E4976189335).
   Check: quickstart review case 3 detects loss even with intact IDs and indented lines, rejects partial resets and requires tasks onward with fresh approval. Ordinary ticks and in-scope additions still pass. Verify generated instructions and CI agree.
 
@@ -107,7 +107,22 @@ are reassessed. Record fresh snapshot evidence with `gates.py log`, run
 checks in quickstart case 4; any later substantive change invalidates stale
 results. Do not tick a task as a substitute for the convergence gate.
 
-## Phase 9: Fresh completion proof
+## Phase 9: Review evidence integrity
 
-- [ ] T015 [US3] After T014, test then enforce the [completion proof](contracts/evidence.md#completion-proof) for every track in `A/scripts/python/gates.py` and `tooling/ci/sdd_gates.py`, with `tooling/tests/test_lightweight_sdd.py` and `tooling/tests/test_gates.py` (FR-005, SC-003, C2). Regenerate the installed validator through Spec Kit in the same push.
+After fresh approval, execute T016 → T019 in order. These test-first tasks
+add the open review safeguards; preserve every earlier task and generated-copy
+rule.
+
+- [ ] T016 [US1] Test then implement substantive due-evidence validation in `A/scripts/python/gates.py` with `tooling/tests/test_lightweight_sdd.py` and `tooling/tests/test_gates.py` (FR-006, SC-002, E4976613223, E4976613350 and E4976694617). Reject empty structural labels, header-only tables and bracketed clarification placeholders before stripping Markdown. Validate every required document and each contract independently, including one valid contract plus one invalid contract. Regenerate the installed validator.
+  Check: focused negative and mixed sets fail at the due stage, populated documents pass, and source and installed checks match.
+- [ ] T017 [US1] Test then enforce the repair reproduction file pin in `A/scripts/python/gates.py` with `tooling/tests/test_lightweight_sdd.py` (FR-002, SC-004 and E4976613288). Keep whole-file pinning; an unrelated edit to the reproducer module invalidates the old failure. Accept either a separately isolated stable reproducer or a fresh failing reproduction, and document the rule in `docs/process.md`. Regenerate the installed validator.
+  Check: fixtures cover the same changed module, stable isolation and refreshed failure, with matching pass evidence.
+- [ ] T018 [US3] Test then use the existing safe regular-file reader for the current specification and approval ledger in `A/scripts/python/gates.py` and `tooling/ci/sdd_gates.py`, with `tooling/tests/test_lightweight_sdd.py` and `tooling/tests/test_gates.py` (FR-008 and E4976293743). Reject symlinked files and resolved paths outside the repository in local, PR and queue checks. Regenerate the installed validator.
+  Check: regular repository files still pass while symlink and escape fixtures cannot establish lightweight eligibility or approval history.
+- [ ] T019 [US3] Test then enforce conservative recovery from malformed approval metadata in `A/scripts/python/gates.py` and `tooling/ci/sdd_gates.py`, with `tooling/tests/test_lightweight_sdd.py`, `tooling/tests/test_reapproval.py` and `tooling/tests/test_gates.py` (FR-005 and E4976764452). Continue replaying after an invalid record while retaining its plausible obligations; permit corrected metadata only after a complete reset and fresh valid approval, without accepting missing proof as a downgrade. Regenerate the installed validator.
+  Check: historical invalid, complete-reset, fresh-valid-approval and multi-entry queue histories agree in source and installed checks; established obligations remain.
+
+## Phase 10: Fresh completion proof
+
+- [ ] T015 [US3] After T012–T014 and T016–T019, test then enforce the [completion proof](contracts/evidence.md#completion-proof) for every track in `A/scripts/python/gates.py` and `tooling/ci/sdd_gates.py`, with `tooling/tests/test_lightweight_sdd.py` and `tooling/tests/test_gates.py` (FR-005, SC-003, C2). Regenerate the installed validator through Spec Kit in the same push.
   Check: the fixture rejects an initial scope check or a stale final proof after a code change, including scoped non-repairs, and accepts a fresh final reassessment for the checked snapshot. Exercise local and PR checks, unrelated queue entries and overlapping changes; compare source and installed results and run the fixture, sync and harness checks above.

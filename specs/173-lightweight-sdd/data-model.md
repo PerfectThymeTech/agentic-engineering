@@ -14,6 +14,8 @@ Transition: A reset ends authorization, not the evidence floor. Until a recordle
   For lightweight, the source identifies one approved requirement or one
   binding versioned contract/manual statement. Check its original text,
   revision and approval or binding status; a quotation alone is insufficient.
+  Read the current spec through the safe regular-file boundary; reject a
+  symlink or a resolved path outside the repository before trusting scope.
 - **Impact**: for each of `internalOnly`, `intentChanged`, `interaction`,
   `interface`, `data`, `access`, `security`, `privacy`, `breaking`,
   `destructive`, `irreversible`, record yes/no/unknown and the supporting
@@ -23,14 +25,19 @@ Transition: A reset ends authorization, not the evidence floor. Until a recordle
 - **Approved obligations**: the plan records the resulting track, reason
   and required evidence names. Preserve this minimum and the scope from
   the approval revision when comparing current work. A pre-existing
-  approval without a track retains its full obligations. Don't rewrite
-  closed work or synthesize a new approval.
+  approval without a track retains its full obligations. The approval ledger
+  must be read through the same regular-file boundary. Incomplete or invalid
+  metadata remains a conservative obligation floor; only a complete reset
+  followed by a fresh valid approval can replace it. Don't rewrite closed
+  work or synthesize a new approval.
 - **Observations**: for repairs use `gates.py log` in the repair ledger.
   Each `reproduction` or `regression` entry identifies the requirement,
   stable test ID, checked revision, expected and actual result, and
   `fail` or `pass`. Require failure for the expected reason before the
   matching pass; unrelated failures, stale results and test changes that
-  invalidate comparison do not qualify. Keep logs short and free of secrets.
+  invalidate comparison do not qualify. Pin the whole reproducer file:
+  changing it after the failure requires a stable isolated file or a fresh
+  failing run. Keep logs short and free of secrets.
 
 ## Decision and transitions
 
@@ -61,6 +68,10 @@ Transition: A reset ends authorization, not the evidence floor. Until a recordle
    **including individual evidence items**, not just a track rank. Retain
    that floor across resets and reapproval. Do not infer a downgrade from
    fewer changed files, deletion of the scope record or a smaller final diff.
+   Incomplete `Evidence:` metadata is never treated as an empty obligation
+   set. A complete reset and fresh valid approval are required before
+   corrected metadata can be used; the earlier plausible obligations still
+   survive unless their original history is verified.
 
 ## Approvals that predate scope records
 

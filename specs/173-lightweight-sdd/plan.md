@@ -75,6 +75,16 @@ See [research](research.md), [scope and transitions](data-model.md),
    Preserve each grant's obligations after reset, even before reassessment;
    compare list-wide constraints as well as task blocks in both validators.
    Regenerate the installed validator from source in every affected push.
+   Validate the current specification and approval ledger through the safe
+   regular-file reader, rejecting symlinks and paths outside the repository.
+   Check every required document for substantive content before stripping
+   Markdown formatting, and validate each contract independently so a valid
+   document cannot hide an invalid companion.
+   Preserve the whole-file reproducer pin: changed modules need an isolated
+   reproducer or a fresh failure. Replay invalid historical metadata
+   conservatively, permitting correction only after a complete reset and
+   fresh valid approval. Require fresh snapshot-bound completion proof on
+   every track.
    After the last fix, reassess the actual final diff and run a fresh full
    convergence pass; prior green checks cannot certify later changes.
 4. **Review and status (FR-006).** Consume the same evidence in
