@@ -66,3 +66,4 @@ on the human's behalf.
 - 2026-12-18 — implement session: T002 (Phase 2: Foundation)
 - 2026-12-18 — T002 — Initial tests failed without classify_scope; 14 focused tests now pass. The four independent fixtures selected lightweight, standard (interaction), standard (contract) and high-risk (irreversible data), matching required and omitted evidence. Local history checks reject ambiguous or stale authority; unknown impacts retain plausible obligations. Gate and status integration follows in T003.
 - 2026-12-18 — T002 checks: installed script matches source; pinned sync skill and ledger smoke checks, manifest digests and action pins passed. Full local harness: 1109 passed, 1 skipped. CI-mode run failed only on missing PSScriptAnalyzer 1.24.0 (1.25.0 installed; PSGallery unavailable); hosted CI still required.
+- 2026-12-18 — paused after T002: Phase 2: Foundation done
