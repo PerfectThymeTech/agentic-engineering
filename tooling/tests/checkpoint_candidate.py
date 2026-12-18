@@ -804,10 +804,10 @@ def preflight(args, session: str, budget: dict, execution, runtime: Path) -> dic
     duration = args.duration_seconds
     if "commit" in events and "before" not in events and duration is None:
         duration = 0
-    reserve = budget["stop"] or (budget["limited"] and duration is not None
-                                 and duration > (budget["minutes_left"] - budget["reserve"]) * 60)
-    if reserve:
+    if budget["stop"] or (budget["limited"] and duration is not None
+                          and duration > (budget["minutes_left"] - budget["reserve"]) * 60):
         events += ("reserve",)
+    reserve = "reserve" in events
     publish = batch.publication(now, duration=duration, events=events)
     if execution.publish not in ("none", "due") or (execution.publish == "due" and not batch.commits):
         publish = "reconcile"
@@ -898,6 +898,11 @@ def preflight(args, session: str, budget: dict, execution, runtime: Path) -> dic
                                     "publish": decision.publish, "next": decision.next, "actor": decision.actor})
         if not saved and batch.commits and decision.can_work:
             decision = replace(decision, publish="due", reason="checkpoint timer unavailable")
+    # Keep the batch clock running across notifications, but never grant work from one.
+    request = set(events) - {"test", "local-dependency", "shared-state"}
+    if decision.next == "work" and request not in ({"resume"}, {"before"}):
+        reason = decision.reason if decision.publish != "none" or (base and base.recheck) else "work preflight required"
+        decision = replace(decision, next="handoff", reason=reason)
     start = batch.start
     left = max(0, policy.CHECKPOINT_SECONDS - (now - start)) if start is not None and 0 <= start <= now else None
     return {**asdict(decision), **details, "pending": len(batch.commits), "seconds_left": left,

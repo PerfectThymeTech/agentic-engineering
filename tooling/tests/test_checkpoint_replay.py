@@ -487,7 +487,7 @@ class RecoveryTest(unittest.TestCase):
         for event in ("resume", "handoff"):
             data = self.preflight(event)
             self.assertEqual((data["stop"], data["base"]["action"], data["base"]["sha"]),
-                             (False, "skip", first))
+                             (event == "handoff", "skip", first))
         second = self.advance_base("lib/source")
         for event in ("resume", "handoff"):
             data = self.preflight(event)
@@ -540,7 +540,8 @@ class RecoveryTest(unittest.TestCase):
         self.assertTrue(self.preflight("before")["stop"])
         checked = replace(self.state.base, validated_revision=self.session.expected_head)
         self.state = replace(self.state, base=checked)
-        self.assertFalse(self.preflight("handoff")["stop"])
+        self.assertEqual(self.preflight("handoff")["base"]["action"], "skip")
+        self.assertFalse(self.preflight("before")["stop"])
         for change in ("local", "shared"):
             self.state = replace(self.state, base=replace(checked, dependency_change=change))
             data = self.preflight("before", "--duration-seconds", "1")
@@ -578,7 +579,8 @@ class RecoveryTest(unittest.TestCase):
         self.advance_base("unrelated")
         self.assertFalse(self.preflight("resume")["stop"])
         batch = self.pending(1)
-        self.assertFalse(self.preflight("commit", "--pending", batch.commits[0])["stop"])
+        commit = self.preflight("commit", "--pending", batch.commits[0])
+        self.assertEqual((commit["stop"], commit["publish"], commit["pending"]), (True, "none", 1))
         before = ("before", "--duration-seconds", "1")
         self.assertFalse(self.preflight(*before, "--event", "local-dependency")["stop"])
         original = self.state
@@ -660,9 +662,9 @@ class TimerTest(unittest.TestCase):
         both = (*first, "--pending", "b" * 40)
         self.assertEqual(self.preflight(state, 0, "--event", "before")[0], 0)
         code, data = self.preflight(state, 720, "--event", "commit", *first)
-        self.assertEqual((code, data["publish"], data["next"], data["pending"]), (0, "none", "work", 1))
+        self.assertEqual((code, data["publish"], data["next"], data["pending"]), (1, "none", "handoff", 1))
         code, data = self.preflight(state, 1260, "--event", "commit", *both)
-        self.assertEqual((code, data["seconds_left"]), (0, 60))
+        self.assertEqual((code, data["seconds_left"]), (1, 60))
         env = {"SDD_SESSION_ID": "run-1"}
         with patch.object(gates.time, "monotonic", return_value=1319):
             self.assertEqual(self.hook(0, environ=env), "")
@@ -683,7 +685,8 @@ class TimerTest(unittest.TestCase):
         pending = ("--pending", "a" * 40)
         self.preflight(state, 0, "--event", "before")
         self.preflight(state, 1, "--event", "commit", *pending)
-        self.assertEqual(self.preflight(state, 541, "--event", "test", *pending, "--duration-seconds", "59")[0], 0)
+        self.assertEqual(self.preflight(state, 541, "--event", "before", "--event", "test",
+                                        *pending, "--duration-seconds", "59")[0], 0)
         for extra in (("--duration-seconds", "60"), (), ("--event", "shared-state", "--duration-seconds", "1")):
             code, data = self.preflight(state, 541, "--event", "before", *pending, *extra)
             self.assertEqual((code, data["publish"]), (1, "due"))
@@ -716,7 +719,8 @@ class TimerTest(unittest.TestCase):
         self.assertIn("publish=reconcile", self.hook(0, "report_progress", {"SDD_SESSION_ID": "run-1"}))
         self.assertEqual(self.preflight(replace(state, hold=True), 3, "--event", "confirmed")[0], 1)
         self.assertEqual(self.preflight(state, 3, "--event", "before")[1]["publish"], "reconcile")
-        self.assertEqual(self.preflight(state, 4, "--event", "confirmed")[1]["pending"], 0)
+        code, data = self.preflight(state, 4, "--event", "confirmed")
+        self.assertEqual((code, data["pending"], data["next"]), (1, 0, "handoff"))
         self.assertEqual(self.hook(0, environ={"SDD_SESSION_ID": "run-1"}), "")
 
     def test_preflight_cannot_clear_blockers_from_the_snapshot(self):
@@ -747,12 +751,12 @@ class TimerTest(unittest.TestCase):
         for i in range(1, 4):
             pending.extend(("--pending", str(i) * 40))
             code, data = self.preflight(state, i, "--event", "commit", *pending)
-            self.assertEqual((code, data["pending"]), (int(i == 3), i))
-        self.assertEqual(self.preflight(state, 4, "--event", "confirmed")[0], 0)
+            self.assertEqual((code, data["pending"], data["publish"]), (1, i, "due" if i == 3 else "none"))
+        self.assertEqual(self.preflight(state, 4, "--event", "confirmed")[1]["pending"], 0)
         code, data = self.preflight(state, 5, "--event", "commit", "--event", "phase", "--pending", "d" * 40)
         self.assertEqual((code, data["publish"]), (1, "due"))
         self.assertEqual(self.preflight(state, 6, "--event", "before", "--duration-seconds", "1")[0], 1)
-        self.assertEqual(self.preflight(state, 7, "--event", "confirmed")[0], 0)
+        self.assertEqual(self.preflight(state, 7, "--event", "confirmed")[1]["next"], "handoff")
         self.assertEqual(self.preflight(state, 8, "--event", "before", "--duration-seconds", "1")[0], 0)
 
     def test_unwritable_timer_and_invalid_durations_do_not_allow_work(self):
@@ -1167,6 +1171,30 @@ class CommandTest(RecordedFixture):
             self.assertEqual(status["reason"], result["reason"])
             self.assertIn("context: " + ("0 tokens" if reason == "exhausted" else "unknown"),
                           status["details"]["capacity"])
+
+    def test_funded_notifications_never_grant_work(self):
+        self.fund_session()
+        self.assertEqual(self.command("budget", "--event", "resume", code=0)["next"], "work")
+        for event in ("handoff", "reserve", "completion", "phase"):
+            with self.subTest(event=event):
+                for extra in ((), ("--event", "before")):
+                    result = self.command("budget", "--event", event, *extra)
+                    self.assertEqual((result["publish"], result["next"], result["actor"]),
+                                     ("none", "handoff", "agent"))
+                    reason = "shutdown reserve" if event == "reserve" else "work preflight required"
+                    self.assertEqual(result["reason"], reason)
+
+        tip = self.commit_tested_task()
+        with self.subTest(event="commit"):
+            result = self.command("budget", "--event", "commit", "--pending", tip)
+            self.assertEqual((result["publish"], result["next"], result["pending"]), ("none", "handoff", 1))
+            self.assertEqual(result["seconds_left"], policy.CHECKPOINT_SECONDS)
+        mixed = self.command("budget", "--event", "commit", "--event", "before", "--duration-seconds", "60")
+        self.assertEqual((mixed["publish"], mixed["next"]), ("none", "handoff"))
+        before = self.command("budget", "--event", "before", "--duration-seconds", "60", code=0)
+        self.assertEqual((before["publish"], before["next"], before["pending"]), ("none", "work", 1))
+        save = self.command("budget", "--event", "phase")
+        self.assertEqual((save["publish"], save["next"], save["recovery"]["action"]), ("due", "handoff", "publish"))
 
     def test_rejected_publication_and_stale_checks_cannot_admit_or_retry(self):
         tip = self.commit_tested_task()

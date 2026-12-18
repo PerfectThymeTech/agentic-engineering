@@ -11,7 +11,7 @@ analyze_passes: 6
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 1
 converge_gap_passes: 1
@@ -134,3 +134,5 @@ on the human's behalf.
 - 2026-12-18 — resumed: T020 from 0b77700. Run 50261765492 attempt 1; pass 6 approval unchanged. Verified ordinary da212878636310652b7ab2d8a4748d9dae540526 against fetched main, startup skills, hooks, scripts, decision helper/template and 11 manifest entries. Hook from first tool; original 08:59:46 UTC start matched both copies (59 minutes, 12-minute reserve).
 - 2026-12-18 — implement session: T020–T021 (Phase 10: Convergence)
 - 2026-12-18 — T020: four malformed approvals reproduced publish=due instead of none. After binding the command to one reviewed revision, python3 -m unittest tooling.tests.test_checkpoint_replay passed all 65 tests. Work and saves blocked on ambiguity; confirmed status and the valid save remained available.
+- 2026-12-18 — T021: funded commit, handoff, reserve, completion and phase notifications reproduced next=work. After separating notifications from explicit work checks, python3 -m unittest tooling.tests.test_checkpoint_replay tooling.tests.test_execution_policy passed 92 tests, including mixed events, unchanged deadlines, verified saves and fresh resume/before.
+- 2026-12-18 — implementation complete

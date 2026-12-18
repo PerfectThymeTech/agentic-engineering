@@ -86,7 +86,8 @@ def main():
     parser.add_argument("command", choices=("progress", "budget", "status"))
     parser.add_argument("--feature-dir", type=Path)
     parser.add_argument("--format", choices=("json", "text", "hook"), default="text")
-    parser.add_argument("--event", action="append", default=[])
+    parser.add_argument("--event", action="append", default=[],
+                        help="Only resume and before request work; checkpoint notifications do not.")
     parser.add_argument("--pending", action="append", default=[])
     parser.add_argument("--duration-seconds", type=int)
     parser.add_argument("--outcome", choices=("pending", "failed", "unknown"), default="pending")
