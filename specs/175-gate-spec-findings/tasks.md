@@ -573,3 +573,32 @@ off and follow the workflow and lock checks above.
   scheduling and deliberate retries subject to verified history and all
   required failures. Run the sweep and finding suites and record results
   in ledger history. (FR-007, US2/AC6, T006, T008, T038; partial)
+
+## Phase 17: Convergence
+
+- [ ] T041 [US2] CRITICAL: First replay successful PR and queue checks
+  followed by a damaged reservation and unavailable receipt in
+  `tooling/tests/test_sweep_replay.py`. In `tooling/ci/triage_sweep.py`
+  and `tooling/ci/spec_findings.py`, invalidate stale successes when the
+  reservation exists but cannot be parsed, validated or restored. Recheck
+  live targets, attempts and evidence before rerunning; keep recovery
+  actionable, preserve known findings and avoid dispatch or repeated
+  reruns of unchanged failures. Verify the sweep and finding suites and
+  record results in ledger history. (FR-005, FR-006, US2/AC2, T039; partial)
+- [ ] T042 [US2] First replay loss of the reservation and PR evaluation
+  after dispatch with a surviving active queue evaluation in
+  `tooling/tests/test_sweep_replay.py`. In `tooling/ci/spec_findings.py`
+  and `tooling/ci/triage_sweep.py`, reconcile prior requests across the
+  required targets before automatic scheduling. Verify queue membership,
+  ref, SHA, repository, PR, full reviewed head and attempt; do not use a
+  queue SHA as the reviewed head. Block a duplicate or ambiguous request
+  with manual recovery guidance while preserving legitimate first reviews,
+  new heads and authorized retries. Verify the sweep and finding suites and
+  record results in ledger history. (FR-007, US2/AC3, US2/AC6, T040; partial)
+- [ ] T043 [US3] Compare `CHANGELOG.md`, `docs/assessment.md` and
+  `docs/process.md` with the recovery procedure in `docs/setup.md`.
+  Correct guidance that suggests a fresh review for unverifiable legacy
+  history. Distinguish retrying a failed start from restoring original
+  authenticated evidence. Verify all four guides preserve known findings
+  and require irreconcilable history to stay blocked; record the walkthrough
+  in ledger history. (FR-010, US3/AC3, T012, T026; contradicts)

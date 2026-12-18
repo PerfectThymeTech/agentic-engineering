@@ -11,10 +11,10 @@ analyze_passes: 12
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
+implement: in-progress
 converge: in-progress
-converge_passes: 12
-converge_gap_passes: 3
+converge_passes: 13
+converge_gap_passes: 4
 review_rounds: 3
 updated: 2026-12-18
 ---
@@ -210,3 +210,5 @@ on the human's behalf.
 - 2026-12-17 — T039: reproduced zero reruns for a lost reservation after clean review 81 with intact and expired receipts. Sweep now reruns verified stale PR 70 and active queue 71 successes even when a review cannot start, skips changed attempts, and still refreshes the queue if the PR run is missing. Replay observed no repeat on failure and no paid dispatch. All 166 sweep and finding tests passed.
 - 2026-12-18 — T040: first reproduced a second automatic dispatch for one PR head after reservation loss before publication. Prior PR gate evaluations, including superseded attempts, now veto automatic repeats; they never establish review success. Replay blocked malformed evidence, overlapping bot dispatches and stale retries, allowed a distinct head and another PR, and permitted a fresh authorized retry only after the PR and queue failures. All 433 quickstart tests passed, including 170 sweep and finding tests. ShellCheck, action pins and pinned actionlint passed. No activation or live trial.
 - 2026-12-18 — implementation complete
+- 2026-12-18 — Converge pass 13: checked 11 requirements, 5 success criteria, 18 scenarios, 5 integration steps, 40 tasks and 7 constitutional principles. CRITICAL partial T041: with invalid outstanding history and no receipt, CoordinatorTest reported restoration but left successes 70 and 71 untouched. HIGH partial T042: after dispatch, removing the reservation and PR evaluation 70/2 but retaining active queue evaluation 71/2 led to a second automatic dispatch for the same head. MEDIUM contradiction T043: CHANGELOG.md:20 and docs/assessment.md:148 still direct fresh review for unverifiable records; align recovery links and guidance with FR-010.
+- 2026-12-18 — Phase 16 verification: CI 50187984924 attempt 1 passed on 40186cd and CI 50188724605 attempt 1 passed on ab412ecfbdcdc6ae531ab2b15a6bbe389fdb9ff5 including full discovery, lint, pinned gh-aw lock validation, project checks and dependency review. Local discovery ran 1,155 tests with two missing CI prerequisites (pinned dependency review checkout and PSScriptAnalyzer 1.24.0). CodeQL reported no Python alerts. SDD gates 50188724632 reported pending convergence and 13 unresolved threads. Enforcement remains off; live enforcement not verified.
