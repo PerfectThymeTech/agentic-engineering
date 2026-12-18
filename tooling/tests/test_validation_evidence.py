@@ -349,6 +349,13 @@ class EvidenceTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.observe()
 
+    def test_conflicting_target_marker_cannot_prove_a_start_or_completion(self):
+        self.jobs[-1]["steps"].append(dict(name="Validation target " + "0" * 64,
+                                           status="completed", conclusion="success"))
+        proof = self.observe()
+        self.assertFalse(proof.started or proof.passed)
+        self.assertEqual(self.checks()[-1].freshness, "stale")
+
     def test_setup_is_not_a_start_and_started_is_not_passed(self):
         project = self.jobs[-1]
         with patch.dict(project, status="in_progress", conclusion=None, steps=project["steps"][:3]):

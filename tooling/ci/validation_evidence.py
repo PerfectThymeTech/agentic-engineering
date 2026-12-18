@@ -164,13 +164,35 @@ def prerequisites(run, jobs):
                  or _step(dependency, "Resolve workflow-dispatch pull request refs")))
 
 
+def checkout_freshness(target, project):
+    marker = f"Validation target {target.binding}"
+    if any(s["name"].startswith("Validation target ") and s["name"] != marker
+           for s in (project.get("steps") or [])):
+        return "stale"
+    if _step(project, "Verify project checkout") and _step(project, marker):
+        return "current"
+    return "unavailable"
+
+
+def dispatch_checkout(api, handoff, run, project):
+    """Bind a tracked start to the tested head without waiting for the suites to finish."""
+    if run.get("display_title") != f"sdd-ci-merge-{handoff.head}":
+        return False
+    commit = api.request([f"repos/{api.repo}/git/commits/{handoff.head}"])
+    tree = commit["tree"]["sha"]
+    if commit["sha"] != handoff.head or not re.fullmatch("[0-9a-f]{40}", tree):
+        return False
+    target = Target(handoff.repo_id, handoff.number, handoff.branch, handoff.head, handoff.base,
+                    handoff.head, tree, "workflow_dispatch", handoff.event.id)
+    return checkout_freshness(target, project) == "current"
+
+
 def inspect_jobs(target, run, jobs):
     harness, dependency, project = (_job(jobs, name, run) for name in (HARNESS, DEPENDENCY, PROJECT))
     ids = tuple(j["id"] for j in (harness, dependency, project))
     if len(set(ids)) != len(ids):
         raise ValueError("Conflicting job IDs")
-    checkout = (_step(project, "Verify project checkout")
-                and _step(project, f"Validation target {target.binding}"))
+    checkout = checkout_freshness(target, project) == "current"
     started = (checkout and _step(harness, UNIT, started=True)
                and (target.event not in ("pull_request", "workflow_dispatch")
                     or _step(dependency, REVIEW, started=True))
@@ -256,11 +278,8 @@ def _observations(target, run, jobs):
         raise ValueError("Conflicting job IDs")
     project = found.get(PROJECT, {"steps": []})
     steps = project.get("steps") or []
-    marker = f"Validation target {target.binding}"
-    bound = _step(project, "Verify project checkout") and _step(project, marker)
-    stale = any(s["name"].startswith("Validation target ") and s["name"] != marker for s in steps)
-    current = bound and not stale
-    freshness = "stale" if stale else "current" if current else "unavailable"
+    freshness = checkout_freshness(target, project)
+    current = freshness == "current"
     environment = {"pull_request": "candidate-merge", "workflow_dispatch": "pr-head",
                    "merge_group": "queue", "push": "push"}[target.event]
     applicable = target.event in ("pull_request", "workflow_dispatch")

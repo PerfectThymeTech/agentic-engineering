@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 1
 converge_gap_passes: 1
@@ -99,3 +99,5 @@ on the human's behalf.
 - 2026-12-18 — implement session: T015–T017 (Phase 7: Convergence)
 - 2026-12-18 — T015: two regressions accepted stale pre-reopen proof before the fix. All 53 validation and evidence tests now pass, including fresh same-head work. Action pins and pinned actionlint passed.
 - 2026-12-18 — T016: two retry regressions failed in seven cases before enforcing current native routing. All 93 validation, evidence and status tests now pass, including ordinary three-job CI and partial retry coverage. Action pins and pinned actionlint passed.
+- 2026-12-18 — T017: 12 invalid checkout/target cases counted as started or passed before the fix. All 200 readiness, evidence, status and workflow tests now pass, including an executing bound dispatch and no duplicate requests. Pins and pinned actionlint passed.
+- 2026-12-18 — implementation complete

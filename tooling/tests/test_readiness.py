@@ -19,6 +19,7 @@ import readiness  # noqa: E402
 import readiness_github  # noqa: E402
 import status_block  # noqa: E402
 import triage_sweep  # noqa: E402
+import validation_evidence as evidence  # noqa: E402
 
 
 class PolicyTest(unittest.TestCase):
@@ -1117,13 +1118,21 @@ class DispatchTest(HandoffFixture):
             "Dependency review": "Review dependency changes",
             "Project checks": "Build and test",
         })
-        self.dispatched = dict(self.runs.pop(41), event="workflow_dispatch", pull_requests=[])
+        self.dispatched = dict(self.runs.pop(41), event="workflow_dispatch", pull_requests=[],
+                               display_title=f"sdd-ci-merge-{HEAD}")
         self.dispatches = []
         self.receipt = {"workflow_run_id": 41}
         self.prs = [self.pr]
         self.handoff = self.read_event()
+        self.target = evidence.Target(18, 7, BRANCH, HEAD, BASE, HEAD, "d" * 40, "workflow_dispatch", self.ready["id"])
+        self.head_commit = {"sha": HEAD, "tree": {"sha": self.target.tree}}
+        self.jobs[41][-1]["steps"][:0] = [
+            dict(name=name, status="completed", conclusion="success")
+            for name in ("Verify project checkout", f"Validation target {self.target.binding}")]
 
     def request(self, args, *, timeout):
+        if args[-1] == f"repos/{REPO}/git/commits/{HEAD}":
+            return json.dumps(self.head_commit)
         if args[-1].startswith(f"repos/{REPO}/commits/{HEAD}/pulls?"):
             return json.dumps([self.prs])
         if any(arg.endswith("/dispatches") for arg in args):
@@ -1198,7 +1207,7 @@ class DispatchTest(HandoffFixture):
         with patch.object(readiness_github, "datetime") as clock:
             clock.now.return_value.strftime.return_value = self.now
             for job in self.jobs[41]:
-                for target in (job, job["steps"][0]):
+                for target in (job, job["steps"][-1]):
                     with self.subTest(target=target["name"]), patch.dict(target, conclusion="skipped"):
                         item = readiness_github._starts(self.store, 51, 1)
                         self.assertEqual([s.state for s in item.starts], ["started", "started", "suppressed"])
@@ -1206,6 +1215,25 @@ class DispatchTest(HandoffFixture):
             with patch.dict(self.jobs[41][0], status="queued", conclusion=None):
                 self.assertEqual(readiness_github._starts(self.store, 51, 1).starts[2].state, "pending")
             self.assertEqual(readiness_github._starts(self.store, 51, 1).starts[2].state, "started")
+        self.assertEqual(len(self.dispatches), 1)
+
+    def test_reserved_start_requires_current_checkout_and_unique_target(self):
+        project = self.jobs[41][-1]
+        checkout, marker, build = project["steps"]
+        wrong = dict(marker, name="Validation target " + replace(self.target, base="e" * 40).binding)
+        for steps in ([build], [checkout, build], [marker, build], [checkout, wrong, build],
+                      [checkout, marker, wrong, build], [checkout, marker, marker, build],
+                      [dict(checkout, conclusion="skipped"), marker, build],
+                      [checkout, dict(marker, conclusion="failure"), build]):
+            with self.subTest(steps=steps), patch.dict(project, steps=steps):
+                self.assertIsNone(self.verify())
+        for obj, change in ((self.head_commit, dict(sha=BASE)), (self.head_commit, dict(tree={"sha": BASE})),
+                            (self.dispatched, dict(display_title=f"sdd-ci-merge-{BASE}"))):
+            with self.subTest(change=change), patch.dict(obj, change):
+                self.assertIsNone(self.verify())
+        for item in (project, build, self.dispatched):
+            item.update(status="in_progress", conclusion=None)
+        self.assertEqual(self.verify().jobs, (410, 411, 412))
         self.assertEqual(len(self.dispatches), 1)
 
     def test_no_push_receipt_is_persisted_and_rechecked_without_redispatch(self):

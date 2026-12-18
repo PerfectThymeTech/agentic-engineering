@@ -333,8 +333,8 @@ def _controls(policy, sha, directory):
             Path(directory, Path(path).name).write_bytes(_git("show", f"{policy}:{path}"))
     if "tooling/ci/validation.py" not in paths:
         for name, digest in {
-            "validation_evidence.py": "9a2228d45a6a886bb0effd09157d388b28475afb066d2c80734826ed6d2ff682",
-            "readiness_github.py": "8a59e6821d24452a2ae7efa3b8b5a870082b6672b3c04fb2fb65c48793985b82",
+            "validation_evidence.py": "51715473bfb1b3f0c25ab98d7c6c2f803aad2532feafed96684c9c5409477c80",
+            "readiness_github.py": "7c58bada167dd37a9ac39cfa76842d216dddccf2ac00f15b0642d5b4ec4d2f53",
         }.items():
             data = _git("show", f"{sha}:tooling/ci/{name}")
             if hashlib.sha256(data).hexdigest() != digest:

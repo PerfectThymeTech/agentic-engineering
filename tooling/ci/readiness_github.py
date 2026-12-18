@@ -20,6 +20,7 @@ import notify
 import readiness
 import status_block
 import triage_sweep
+import validation_evidence as validation
 from ci_recovery import Ineligible, Pending, Stop, Unavailable
 from ci_recovery_github import TRUSTED_EVENTS, BotCommentStore, GitHub, _actions_bot, _check_run, _id, _rows, _transport
 
@@ -657,6 +658,8 @@ def _execution(api: GitHub, handoff: readiness.ReadyHandoff, run: dict, kind: st
         work = [s for s in required if s["status"] in ("in_progress", "completed") and s["conclusion"] != "skipped"]
         if len(work) != 1:
             continue
+        if kind == "ci" and name == validation.PROJECT and not validation.dispatch_checkout(api, handoff, run, job):
+            continue
         stamp = work[0]["started_at"]
         earliest = run["run_started_at"] if kind == "gates" and attempt > 1 else run["created_at"]
         if not (recovery._timestamp(earliest) <= recovery._timestamp(job["started_at"])
@@ -668,6 +671,7 @@ def _execution(api: GitHub, handoff: readiness.ReadyHandoff, run: dict, kind: st
     latest = api.request([f"repos/{api.repo}/actions/runs/{run_id}"])
     if (any(latest[key] != run[key] for key in ("id", "run_attempt", "workflow_id", "path", "event", "head_sha",
                                                 "head_branch", "created_at", "pull_requests"))
+            or kind == "ci" and latest.get("display_title") != run.get("display_title")
             or kind == "gates" and latest.get("run_started_at") != run.get("run_started_at")
             or any(latest[key]["id"] != handoff.repo_id for key in ("repository", "head_repository"))):
         return None
