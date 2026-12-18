@@ -1,13 +1,13 @@
 ---
 feature: 178-preserve-sdd-approval
 issue: 178
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 5
+analyze: passed
+analyze_passes: 6
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -141,3 +141,4 @@ on the human's behalf.
 - 2026-12-18 — Analyze pass 5: revision 15db0b1031e251f9e01452b829121de6991c5bcc, finding_ids=[]; 10/10 requirements, 5/5 success criteria, 16 scenarios, 60/60 fields, 20/20 tasks with checks, checklist 16/16. No unresolved design findings or accepted risks. Awaiting fresh approval of installation only; no activation, permission change or merge.
 - 2026-12-18 — Pass 5 request acbbd2355e4bfb13292728b1699b8dcdf2732c8a superseded without approval. Verified @marvinbuss decision https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7846798063: bind each competing notice to its actual historical request and require independently trusted workflow wiring for any future activation. No implementation or activation authorized.
 - 2026-12-18 — Clarify rescan clean after explicit decisions, 16/16 checklist items. Updated rollout and competing identity obligations: T020 requires independently trusted workflow wiring before any separate activation, T018 validates full historical identities. No change to completed T001–T016 or installation-only scope.
+- 2026-12-18 — Analyze pass 6: revision 98304b48dc291cdaccc4da9f551dd7638bfe4968, finding_ids=[]; 10/10 requirements, 5/5 success criteria, 18 scenarios, 60/60 fields, 20/20 tasks with checks, checklist 16/16. No unresolved design findings or accepted risks. Awaiting a new installation-only decision including E4979961206 and E4980125627; pass 5 is superseded.
