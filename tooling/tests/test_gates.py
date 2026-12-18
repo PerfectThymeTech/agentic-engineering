@@ -49,6 +49,19 @@ PASSED = [
 ]
 
 
+def standard_design(directory):
+    impact = {key: {"value": "no", "fact": f"No change to {key} in the reporting tool"}
+              for key in gates.IMPACTS}
+    scope = {"repair": False, "expected": "Report the count", "source": None, "impact": impact}
+    (directory / "spec.md").write_text(f"# Count\n```sdd-scope\n{json.dumps(scope)}\n```\n")
+    decision = gates.classify_scope(directory)
+    inputs = {key: decision[key] for key in ("track", "reason", "required")}
+    (directory / "plan.md").write_text("Rationale: Use Python to reuse existing counting code.\n"
+                                       "Checks: Run unittest.\nEvidence: " + json.dumps(inputs) + "\n")
+    for name in ("research", "data-model", "quickstart"):
+        (directory / f"{name}.md").write_text("Count unique items in the report.\n")
+
+
 def run(*argv):
     out = StringIO()
     with redirect_stdout(out):
@@ -98,6 +111,7 @@ class GatesLedgerTest(unittest.TestCase):
         self.assertEqual(self.phase()["label"], "sdd:approval")
 
     def test_merge_check_requires_every_gate_and_clean_artifacts(self):
+        standard_design(self.dir)
         (self.dir / "tasks.md").write_text("- [x] T001 done\n- [ ] T002 open\n", encoding="utf-8")
         run("set", "--feature-dir", str(self.dir), *PASSED)
         code, output = run("check", "--feature-dir", str(self.dir), "--require", "merge")

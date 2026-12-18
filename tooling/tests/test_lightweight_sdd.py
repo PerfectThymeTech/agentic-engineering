@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-from tooling.tests.test_gates import gates
+from tooling.tests.test_gates import PASSED, gates, run
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -140,7 +140,7 @@ class EvidenceBaselineTest(FeatureHistory):
         self.assertTrue({"data model", "rollout", "recovery"} <= set(cases["escalation"]["due"]["plan"]))
 
 
-class ScopeTest(FeatureHistory):
+class ScopeHistory(FeatureHistory):
     def setUp(self):
         super().setUp()
         self.cases = fixture("cases.json")
@@ -162,6 +162,8 @@ class ScopeTest(FeatureHistory):
         self.spec.write_text(f"# Scope\n```sdd-scope\n{json.dumps(scope)}\n```\n", encoding="utf-8")
         return gates.classify_scope(self.feature)
 
+
+class ScopeTest(ScopeHistory):
     def test_tracks_and_stage_obligations_match_independent_cases(self):
         inputs = {"repair": self.scope("internalOnly"), "interaction": self.scope("interaction", repair=False),
                   "contract": self.scope("interface", repair=False),
@@ -312,3 +314,205 @@ class ScopeTest(FeatureHistory):
         self.git("add", link.name)
         self.source.update(kind="manual", reference="manual.md#fr-001", revision=self.commit("Link"))
         self.assertNotEqual(self.classify(self.scope("internalOnly"))["track"], "lightweight")
+
+
+class StageTest(ScopeHistory):
+    def setUp(self):
+        super().setUp()
+        self.gates("init")
+
+    def evidence(self):
+        code, output = run("status", "--feature-dir", str(self.feature), "--format", "json")
+        self.assertEqual(code, 0)
+        return json.loads(output)["evidence"]
+
+    def check(self, *args, missing=None):
+        code, output = run("check", "--feature-dir", str(self.feature), *args)
+        self.assertEqual(code, int(bool(missing)), output)
+        if missing:
+            self.assertIn(missing, output)
+
+    def plan(self, decision):
+        inputs = {key: decision[key] for key in ("track", "reason", "required")}
+        (self.feature / "plan.md").write_text(
+            "Rationale: Python set instead of global state for batch isolation.\n"
+            "Checks: python3 -m unittest in Linux CI.\nEvidence: " + json.dumps(inputs) + "\n")
+
+    def test_prospective_stage_never_advances_a_gate(self):
+        self.spec.write_text("# Count\n")
+        self.check()
+        self.check("--through", "clarify", missing="scope")
+        self.assertEqual(self.evidence()["missing"], [])
+        self.gates("set", "clarify=passed")
+        self.check(missing="scope")
+        decision = self.classify(self.scope("internalOnly"))
+        self.check()
+        self.check("--through", "plan", missing="plan")
+        self.plan(decision)
+        self.check("--through", "plan")
+        self.gates("set", "plan=done")
+        self.check()
+        evidence = self.evidence()
+        self.assertEqual(evidence["missing"], [])
+        self.assertEqual(evidence["required"], decision["required"])
+        self.assertIn("specs/002-count-once/plan.md", evidence["links"])
+        self.assertFalse(set(evidence["omitted"]) & set(evidence["required"]))
+        (self.feature / "plan.md").write_text("## Rationale\nTODO\n## Checks\n[NEEDS CLARIFICATION]\n")
+        self.check(missing="rationale")
+        self.assertIn("checks", self.evidence()["missing"])
+
+    def test_full_evidence_is_cumulative(self):
+        decision = self.classify(self.scope("interface", "interaction", "data", "intentChanged", "privacy",
+                                            repair=False))
+        self.plan(decision)
+        self.gates("set", "clarify=passed", "plan=done")
+        self.check(missing="visual decision")
+        self.assertIn("acceptance scenarios", self.evidence()["missing"])
+        self.spec.write_text(self.spec.read_text() + "\nVisual decision: Q1 choose keyboard first.\n"
+                             "Acceptance scenarios: Given focus, Tab reaches results.\n")
+        documents = {"research.md": "Compared keyboard traversal options.", "quickstart.md": "Run the demo.",
+                     "data-model.md": "Integrity: Unique IDs.\nTransition: Backfill IDs.",
+                     "contracts/result.md": "Compatibility: Existing optional fields retained.",
+                     "plan.md": "Flow: Filter to result.\nLayout: Filter above results.\nReading order: Filter first.\n"
+                                "Accessible use: Tab between items.\nImpact: Sensitive IDs.\nRollout: Pilot.\n"
+                                "Success and failure checks: Monitor rejects.\nRecovery: Restore backup."}
+        for name, text in documents.items():
+            path = self.feature / name
+            path.parent.mkdir(exist_ok=True)
+            with path.open("a") as handle:
+                handle.write(text + "\n")
+        self.check()
+        for name in documents:
+            with self.subTest(name=name):
+                path = self.feature / name
+                content = path.read_text()
+                path.write_text("## Placeholder\n<!-- not evidence -->\nTODO\n")
+                self.assertTrue(self.evidence()["missing"])
+                path.write_text(content)
+        contract = self.feature / "contracts/result.md"
+        contract.unlink()
+        contract.symlink_to(self.feature / "plan.md")
+        self.check(missing="contract")
+
+    def test_repair_requires_the_first_test_then_matching_observations(self):
+        decision = self.classify(self.scope("internalOnly"))
+        self.plan(decision)
+        tasks = self.feature / "tasks.md"
+        first = "- [ ] T001 Reproduce FR-001 in test_count.py::test_once before fix T002.\n"
+        fix = "- [ ] T002 Restore count once; run test_count.py.\n"
+        self.gates("set", "clarify=passed", "plan=done", "tasks=done")
+        for invalid in (fix + first, first.replace("T002", "T0021") + fix, first.replace("FR-001", "FR-0011") + fix):
+            tasks.write_text(invalid)
+            self.check(missing="reproducer and linked fix")
+        tasks.write_text(first + fix)
+        self.check()
+        tasks.write_text(first.replace("[ ]", "[X]") + fix)
+        self.check(missing="failed reproduction")
+        test = self.root / "test_count.py"
+        test.write_text("def test_once(): assert count(['a', 'a']) == 1\n")
+        self.git("add", test.name)
+        red = {"requirement": self.source["reference"], "test": "test_count.py::test_once",
+               "revision": self.commit("Regression test"), "expected": "Count one ID once",
+               "actual": "Counted twice", "result": "fail"}
+        self.gates("log", "reproduction " + json.dumps(red))
+        self.check()
+        tasks.write_text(tasks.read_text().replace("[ ]", "[X]"))
+        self.gates("set", *PASSED)
+        self.check(missing="passing regression")
+        (self.root / "count.py").write_text("def count(batch): return len(set(batch))\n")
+        self.git("add", "count.py")
+        green = red | {"revision": self.commit("Restore count"), "actual": red["expected"], "result": "pass"}
+        self.gates("log", "regression " + json.dumps(green))
+        self.check("--require", "merge")
+        ledger = self.feature / "gates.md"
+        saved = ledger.read_text()
+        for key in green:
+            with self.subTest(key=key):
+                ledger.write_text(saved.replace(json.dumps(green), json.dumps(green | {key: "mismatch"})))
+                self.check(missing="passing regression")
+        lines = saved.splitlines(keepends=True)
+        ledger.write_text("".join(lines[:-2] + lines[-2:][::-1]))
+        self.check(missing="passing regression")
+        ledger.write_text(saved)
+        test.write_text("def test_once(): pass\n")
+        self.check(missing="failed reproduction")
+        test.write_text("def test_once(): assert count(['a', 'a']) == 1\n")
+        (self.root / "count.py").write_text("def count(batch): return len(batch)\n")
+        self.check(missing="passing regression")
+
+    def test_prior_approval_needs_verifiable_unchanged_design_and_reassessment(self):
+        scope = self.scope("internalOnly", repair=False)
+        installed = self.root / ".specify/extensions/agentic/scripts/python/gates.py"
+        installed.parent.mkdir(parents=True)
+        installed.write_text('"""Gate helper before scope enforcement."""\n')
+        self.git("add", ".specify")
+        self.spec.write_text("# Count\nCount a batch once.\n")
+        self.plan({"track": "standard", "reason": "Full plan", "required": []})
+        for name in ("quickstart", "research", "data-model"):
+            (self.feature / f"{name}.md").write_text("Count each distinct ID once.")
+        (self.feature / "tasks.md").write_text("- [ ] T001 Count distinct IDs and test.\n")
+        self.commit("Initial design")
+        self.gates("set", *PASSED[:-3])
+        revision = self.commit("Approve design")
+        self.check(missing="scope")
+        record = {"approval": revision, "changes": "Checked issue and count implementation", "scope": scope}
+        self.gates("log", "reassessment " + json.dumps(record))
+        self.check()
+        self.assertEqual(self.evidence()["track"], "standard")
+        self.gates("set", "approved_by=different")
+        self.check(missing="scope")
+        self.gates("set", "approved_by=octocat")
+        (self.root / "new.py").write_text("print('unreviewed')\n")
+        self.check(missing="scope")
+        (self.root / "new.py").unlink()
+        (self.feature / "research.md").unlink()
+        self.check(missing="research")
+        self.spec.write_text("# Changed\n")
+        self.check(missing="scope")
+        self.spec.write_text("# Count\nCount a batch once.\n")
+        self.gates("log", "reassessment " + json.dumps(record | {"approval": "f" * 40}))
+        self.check(missing="scope")
+        self.classify(scope)
+        self.commit("Add scope")
+        self.spec.write_text("# Count\nCount a batch once.\n")
+        self.commit("Remove scope")
+        self.gates("log", "reassessment " + json.dumps(record))
+        self.check(missing="scope")
+
+    def test_new_approval_without_scope_cannot_claim_a_pre_scope_design(self):
+        self.spec.write_text("# Count\nCount a batch once.\n")
+        (self.feature / "plan.md").write_text("Use Python in CI.")
+        installed = self.root / ".specify/extensions/agentic/scripts/python/gates.py"
+        installed.parent.mkdir(parents=True)
+        shutil.copyfile(gates.__file__, installed)
+        self.git("add", ".specify")
+        self.commit("Scope enforcement already in place")
+        self.gates("set", *PASSED[:-3])
+        revision = self.commit("Approval without scope")
+        record = {"approval": revision, "changes": "Count implementation", "scope": self.scope(repair=False)}
+        self.gates("log", "reassessment " + json.dumps(record))
+        self.check(missing="scope")
+
+    def test_staged_revision_remains_verifiable_after_each_task_commit(self):
+        self.plan(self.classify(self.scope("internalOnly")))
+        tasks = self.feature / "tasks.md"
+        tasks.write_text("- [X] T001 Reproduce FR-001 in test.py::once before T002.\n- [ ] T002 Fix count.\n")
+        self.gates("set", *PASSED[:-3], "implement=in-progress")
+        (self.root / "test.py").write_text("def once(): assert count([1, 1]) == 1\n")
+        self.git("add", "test.py")
+        obs = {"requirement": self.source["reference"], "test": "test.py::once", "revision": "staged",
+               "expected": "Count one ID once", "actual": "Counted twice", "result": "fail"}
+        self.gates("log", "reproduction " + json.dumps(obs))
+        self.check()
+        self.commit("Red")
+        self.check()
+        (self.root / "count.py").write_text("def count(ids): return len(set(ids))\n")
+        self.git("add", "count.py")
+        obs.update(actual=obs["expected"], result="pass")
+        self.gates("log", "regression " + json.dumps(obs))
+        self.check("--through", "completion")
+        tasks.write_text(tasks.read_text().replace("[ ]", "[X]"))
+        self.commit("Green")
+        self.check("--through", "completion")
+        (self.root / "count.py").write_text("def count(ids): return len(ids)\n")
+        self.check("--through", "completion", missing="passing regression")

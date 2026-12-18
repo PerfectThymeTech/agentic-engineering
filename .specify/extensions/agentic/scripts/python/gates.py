@@ -17,7 +17,7 @@ Usage:
   gates.py log      --feature-dir DIR MESSAGE
   gates.py phase    --feature-dir DIR
   gates.py status   --feature-dir DIR [--format markdown|json]
-  gates.py check    --feature-dir DIR [--require any|merge]
+  gates.py check    --feature-dir DIR [--require any|merge] [--through STAGE]
   gates.py progress --feature-dir DIR [--format text|json]
   gates.py converge-limit --feature-dir DIR
   gates.py budget   [--feature-dir DIR] [--reserve MIN] [--format text|json|hook]
@@ -266,7 +266,10 @@ def _scope_record(feature_dir: Path) -> dict:
     end = re.search(r"(?m)^ {0,3}```[ \t]*$", body)
     if not end:
         raise ValueError("unterminated sdd-scope")
-    record = json.loads(body[:end.start()], object_pairs_hook=_unique_fields)
+    return _validate_scope(json.loads(body[:end.start()], object_pairs_hook=_unique_fields))
+
+
+def _validate_scope(record: object) -> dict:
     if not isinstance(record, dict) or set(record) != {"repair", "expected", "source", "impact"}:
         raise ValueError("invalid scope fields")
     return record
@@ -391,12 +394,15 @@ def _impact_values(impact: object, problems: list[str]) -> dict[str, str]:
 
 def classify_scope(feature_dir: Path) -> dict:
     """Select cumulative evidence by stage without advancing gates or trusting a requested track."""
-    problems = []
     try:
         scope = _scope_record(feature_dir)
     except (OSError, ValueError, RecursionError):
         scope = {}
-        problems.append("Missing, malformed or duplicate sdd-scope")
+    return _classify(feature_dir, scope)
+
+
+def _classify(feature_dir: Path, scope: dict, *, prior: bool = False) -> dict:
+    problems = [] if scope else ["Missing, malformed or duplicate sdd-scope"]
 
     repair = scope.get("repair")
     if scope and (not isinstance(repair, bool) or not _substantive(scope["expected"])):
@@ -420,7 +426,7 @@ def classify_scope(feature_dir: Path) -> dict:
 
     if possible.intersection(HIGH_RISK):
         track = "high-risk"
-    elif repair is True and proven and values["internalOnly"] == "yes" and not possible and not problems:
+    elif not prior and repair is True and proven and values["internalOnly"] == "yes" and not possible and not problems:
         track = "lightweight"
     else:
         track = "standard"
@@ -431,6 +437,8 @@ def classify_scope(feature_dir: Path) -> dict:
                            for key in IMPACTS if key in possible)
     elif track == "lightweight":
         reason = "Internal repair of one documented requirement"
+    elif prior:
+        reason = "Previously approved full design"
     else:
         reason = problems[0] if problems else "No proven internal repair"
 
@@ -463,6 +471,244 @@ def _obligations(track: str, possible: set[str], repair: bool) -> dict[str, list
         plan.extend(["impact", "rollout", "success and failure checks", "recovery"])
     due["completion"] = ["passing regression", "current scope"] if repair else ["current scope"]
     return due
+
+
+STAGES = ("clarify", "plan", "tasks", "first task", "completion")
+EVIDENCE_ERRORS = (OSError, ValueError, RuntimeError, RecursionError, subprocess.SubprocessError)
+ARTIFACTS = {"spec": "spec.md", "plan": "plan.md", "tasks": "tasks.md", "ledger": LEDGER,
+             "research": "research.md", "data model": "data-model.md", "quickstart": "quickstart.md"}
+
+
+def _regular_text(path: Path) -> str:
+    try:
+        if path.absolute() == path.resolve() and path.is_file():
+            return path.read_text(encoding="utf-8")
+    except EVIDENCE_ERRORS:
+        pass
+    return ""
+
+
+def _document(path: Path) -> str:
+    return re.sub(r"<!--.*?(?:-->|\Z)", "", _regular_text(path), flags=re.S)
+
+
+def _entries(body: str, name: str) -> list[str]:
+    return [entry[len(name) + 1:] for entry in HISTORY_ENTRY_RE.findall(body.partition("## History")[2])
+            if entry.startswith(name + " ")]
+
+
+def _history() -> str:
+    ref = os.environ.get("APPROVAL_HISTORY") or "HEAD"
+    if ref != "HEAD" and not re.fullmatch("[0-9a-f]{40}", ref):
+        raise ValueError("Invalid PR history")
+    return ref
+
+
+def _snapshot(feature: Path, revision: str = "") -> str:
+    """Identify checked code before the task/ledger commit, excluding the feature's own evidence."""
+    root = feature.parent.parent
+    exclude = f":(exclude){feature.parent.name}/{feature.name}/"
+    if revision:
+        files = _local_git(root, "ls-tree", "-r", "--format=%(objectmode) %(objectname) %(path)", revision)
+    else:
+        _local_git(root, "diff", "--quiet", "--", ".", exclude)
+        if _local_git(root, "ls-files", "--others", "--exclude-standard", "--", ".", exclude):
+            raise ValueError("Unstaged files")
+        files = _local_git(root, "ls-files", "--format=%(objectmode) %(objectname) %(path)")
+    prefix = f"{feature.parent.name}/{feature.name}/"
+    records = [line for line in files.splitlines() if not line.split(" ", 2)[2].startswith(prefix)]
+    return "snapshot:" + hashlib.sha256("\n".join(records).encode()).hexdigest()
+
+
+def _prior_scope(feature: Path, data: dict, body: str) -> dict:
+    """Accept facts, never a track override, for an unchanged pre-scope approval."""
+    entries = _entries(body, "reassessment")
+    if not entries or data.get("approval") != "approved":
+        return {}
+    record = json.loads(entries[-1], object_pairs_hook=_unique_fields)
+    if not isinstance(record, dict) or not _substantive(record.get("changes")):
+        return {}
+    revision = record.get("approval")
+    if not isinstance(revision, str) or not re.fullmatch("[0-9a-f]{40}", revision):
+        return {}
+    root, name = feature.parent.parent, f"specs/{feature.name}"
+    ref = _history()
+    if _local_git(root, "rev-parse", "--is-shallow-repository").strip() != "false":
+        return {}
+    history = _local_git(root, "log", "--format=%H", ref, "--", f"{name}/{LEDGER}").splitlines()
+    if revision not in history or record.get("snapshot") != _snapshot(feature):
+        return {}
+    installed = ".specify/extensions/agentic/scripts/python/gates.py"
+    if "sdd-scope" in _local_git(root, "cat-file", "blob", f"{revision}:{installed}"):
+        return {}
+    # A later reapproval, or a random commit while approval was set, is not the original grant.
+    index = history.index(revision)
+    for i, commit in enumerate(history[:index + 2]):
+        ledger = _pinned_document(root, commit, f"{name}/{LEDGER}")
+        if _has_approval(ledger) != (i <= index):
+            return {}
+        if i <= index and f"approved_by: {data.get('approved_by')}" not in FRONT_RE.match(ledger)[1].splitlines():
+            return {}
+    if _local_git(root, "log", "-G", "sdd-scope", "--format=%H", ref, "--", f"{name}/spec.md"):
+        return {}
+    for file in ("spec.md", "plan.md"):
+        original = _pinned_document(root, revision, f"{name}/{file}")
+        if not original.strip() or original != (feature / file).read_text(encoding="utf-8"):
+            return {}
+    _validate_scope(record.get("scope"))
+    return record
+
+
+def _label(text: str, name: str) -> str:
+    matches = re.findall(rf"(?im)^{re.escape(name)}:[ \t]*(.*)$", text)
+    return matches[0].strip() if len(matches) == 1 else ""
+
+
+def _filled(text: str) -> bool:
+    return any(_substantive(line.strip(" \t*-`[]")) for line in text.splitlines()
+               if not line.lstrip().startswith(("#", "```")))
+
+
+def _observation_revision(feature: Path, observation: dict, entry: str) -> str:
+    root = feature.parent.parent
+    revision = observation["revision"]
+    if re.fullmatch("[0-9a-f]{40}", revision):
+        _local_git(root, "merge-base", "--is-ancestor", revision, _history())
+        return revision
+    if not re.fullmatch("snapshot:[0-9a-f]{64}", revision):
+        raise ValueError("Invalid checked revision")
+    # Before the task push this is the index. Afterwards verify the tree of the recording commit.
+    commit = _local_git(root, "log", "-1", "--format=%H", "-S" + entry, _history(),
+                        "--", f"specs/{feature.name}/{LEDGER}").strip()
+    if revision != _snapshot(feature, commit):
+        raise ValueError("Stale checked revision")
+    return commit
+
+
+def _observations(feature: Path, body: str, scope: dict, first: str) -> tuple[bool, bool]:
+    root = feature.parent.parent
+    red = None
+    passed = False
+    for entry in HISTORY_ENTRY_RE.findall(body.partition("## History")[2]):
+        name, _, payload = entry.partition(" ")
+        if name not in ("reproduction", "regression"):
+            continue
+        passed = False
+        failing = name == "reproduction"
+        if failing:
+            red = None
+        try:
+            obs = json.loads(payload, object_pairs_hook=_unique_fields)
+            if (not isinstance(obs, dict) or set(obs) != {"requirement", "test", "revision", "expected",
+                                                         "actual", "result"}
+                    or not all(_substantive(value) for value in obs.values())
+                    or obs["requirement"] != scope["source"]["reference"] or obs["expected"] != scope["expected"]
+                    or obs["result"] != ("fail" if failing else "pass")
+                    or (obs["actual"] == obs["expected"]) == failing
+                    or not re.search(rf"(?<![\w./]){re.escape(obs['test'])}(?![\w:])", first)):
+                continue
+            file = obs["test"].partition("::")[0]
+            if not re.fullmatch(r"(?:[\w-]+/)*[\w.-]+\.\w+", file) or file.startswith("specs/"):
+                continue
+            revision = _observation_revision(feature, obs, entry)
+            test = _regular_text(root / file)
+            if not test.strip() or (revision and _pinned_document(root, revision, file) != test):
+                continue
+            if failing:
+                red = (obs["test"], revision)
+            elif red and red[0] == obs["test"] and red[1] and red[1] != revision:
+                if revision:
+                    _local_git(root, "merge-base", "--is-ancestor", red[1], revision)
+                passed = _snapshot(feature, revision) == _snapshot(feature)
+        except EVIDENCE_ERRORS:
+            continue
+    return red is not None, passed
+
+
+def _due_stage(data: dict, tasks: list[str], through: str) -> int:
+    stage = STAGES.index(through) + 1 if through else 0
+    if data.get("clarify") == "passed":
+        stage = max(stage, 1)
+    if data.get("plan") == "done":
+        stage = max(stage, 2)
+    if (data.get("tasks") == "done" or data.get("analyze") == "passed"
+            or data.get("approval") == "approved" or data.get("implement") != "pending"):
+        stage = max(stage, 3)
+    if any(TASK_RE.match(line)[1].lower() == "x" for line in tasks):
+        stage = max(stage, 4)
+    if data.get("implement") == "done" or data.get("converge") == "converged":
+        stage = 5
+    return stage
+
+
+def _design_evidence(docs: dict, decision: dict, prior: dict) -> dict:
+    plan = docs["plan"]
+    valid = {key: _filled(value) for key, value in docs.items()}
+    if not prior:
+        try:
+            inputs = json.loads(_label(plan, "Evidence"), object_pairs_hook=_unique_fields)
+            valid["plan"] &= inputs == {key: decision[key] for key in ("track", "reason", "required")}
+        except EVIDENCE_ERRORS:
+            valid["plan"] = False
+    locations = {"visual decision": "spec", "acceptance scenarios": "spec", "compatibility": "contract",
+                 "integrity": "data model", "transition": "data model"}
+    excerpts = prior.get("excerpts", {})
+    for item in decision["due"]["plan"] + ["visual decision", "acceptance scenarios"]:
+        if item in ARTIFACTS or item == "contract":
+            continue
+        text = docs.get(locations.get(item, "plan"), "")
+        valid[item] = _filled(_label(text, item))
+        # Older designs have no standard field labels. Check their exact excerpts in the same document.
+        excerpt = excerpts.get(item) if isinstance(excerpts, dict) else None
+        if _substantive(excerpt) and excerpt in " ".join(text.split()):
+            valid[item] = True
+    return valid
+
+
+def evidence(feature: Path, data: dict, body: str, through: str = "") -> dict:
+    """Report obligations for generation, but enforce only claimed or prospective stages."""
+    feature = feature.absolute()
+    prior = {}
+    try:
+        scope = _scope_record(feature)
+    except EVIDENCE_ERRORS:
+        try:
+            prior = _prior_scope(feature, data, body)
+        except EVIDENCE_ERRORS:
+            prior = {}
+        scope = prior.get("scope", {})
+    decision = _classify(feature, scope, prior=bool(prior))
+    docs = {key: _document(feature / name) for key, name in ARTIFACTS.items()}
+    files = [name for key, name in ARTIFACTS.items() if docs[key]]
+    contracts = feature / "contracts"
+    if not contracts.is_symlink() and contracts.is_dir():
+        for path in sorted(contracts.glob("*.md")):
+            if re.fullmatch(r"[\w.-]+\.md", path.name) and _filled(text := _document(path)):
+                files.append("contracts/" + path.name)
+                docs["contract"] = docs.get("contract", "") + text + "\n"
+    tasks = [line for line in docs["tasks"].splitlines() if TASK_RE.match(line)]
+    first = tasks[0] if tasks else ""
+    stage = _due_stage(data, tasks, through)
+
+    valid = _design_evidence(docs, decision, prior)
+    valid["scope"] = valid["current scope"] = not decision["problems"]
+    valid["expected outcome"] = _substantive(scope.get("expected"))
+    source = scope.get("source")
+    valid["requirement link"] = bool(source) and "Unverified requirement source" not in decision["problems"]
+    valid["tasks"] = bool(tasks) and all(_filled(line[TASK_RE.match(line).end():]) for line in tasks)
+    if valid["requirement link"]:
+        anchor = source["reference"].split("#")[1]
+        valid["reproducer and linked fix"] = bool(
+            re.search(r"\b(reproduce|reproducer|failing test)\b", first, re.I)
+            and re.search(rf"(?<!\w){re.escape(anchor)}(?!\w)", first, re.I)
+            and any(re.search(rf"\b{TASK_RE.match(line)[2]}\b", first) for line in tasks[1:]))
+        if stage >= 4 and scope.get("repair"):
+            valid["failed reproduction"], valid["passing regression"] = _observations(feature, body, scope, first)
+
+    decision["missing"] = [item for key in STAGES[:stage] for item in decision["due"].get(key, [])
+                           if not valid.get(item)]
+    decision["links"] = [f"specs/{feature.name}/{name}" for name in files]
+    return decision
 
 
 def decision_verdict(feature_dir: Path) -> str:
@@ -556,11 +802,11 @@ def merge_problems(feature_dir: Path, data: dict[str, str]) -> list[str]:
             if data.get(key) != expected:
                 problems.append(f"gate `{key}` is `{data.get(key)}` (needs `{expected}`)")
         spec = feature_dir / "spec.md"
-        if spec.exists() and "[NEEDS CLARIFICATION" in spec.read_text(encoding="utf-8"):
+        if "[NEEDS CLARIFICATION" in _regular_text(spec):
             problems.append("spec.md still contains [NEEDS CLARIFICATION] markers")
         tasks = feature_dir / "tasks.md"
         if tasks.exists():
-            unchecked = re.findall(r"^\s*- \[ \] (T\d+)", tasks.read_text(encoding="utf-8"), re.MULTILINE)
+            unchecked = re.findall(r"^\s*- \[ \] (T\d+)", _regular_text(tasks), re.MULTILINE)
             if unchecked:
                 problems.append(f"tasks.md has {len(unchecked)} unchecked task(s): {', '.join(unchecked[:10])}")
         else:
@@ -580,7 +826,7 @@ def task_progress(feature_dir: Path) -> dict:
     if not tasks.exists():
         return result
     section, sections = "", {}
-    for line in tasks.read_text(encoding="utf-8").splitlines():
+    for line in _regular_text(tasks).splitlines():
         heading = SECTION_RE.match(line)
         if heading:
             section = heading.group(1)
@@ -852,7 +1098,19 @@ def cmd_set(args: argparse.Namespace) -> int:
 def cmd_log(args: argparse.Namespace) -> int:
     path = _ledger(args.feature_dir)
     data, body = _read(path)
-    entry = f"- {_today()} — {args.message.strip()}\n"
+    message = args.message.strip()
+    name, _, payload = message.partition(" ")
+    if (kind_of(data) == "sdd" and name in ("reassessment", "reproduction", "regression")
+            and payload.startswith("{")):
+        try:
+            record = json.loads(payload, object_pairs_hook=_unique_fields)
+            if name == "reassessment" or record.get("revision") == "staged":
+                key = "snapshot" if name == "reassessment" else "revision"
+                record[key] = _snapshot(path.absolute().parent)
+                message = name + " " + json.dumps(record, separators=(",", ":"))
+        except EVIDENCE_ERRORS:
+            raise SystemExit("error: invalid evidence JSON or unstaged changes outside the feature")
+    entry = f"- {_today()} — {message}\n"
     if "## History" in body:
         trimmed = body.rstrip("\n")
         separator = "\n\n" if trimmed.endswith("## History") else "\n"
@@ -892,6 +1150,7 @@ def cmd_status(args: argparse.Namespace) -> int:
             progress = task_progress(feature_dir)
             payload["tasks_done"], payload["tasks_total"] = progress["done"], progress["total"]
             payload["paused"] = paused_entry(data, body)
+            payload["evidence"] = evidence(feature_dir, data, body)
         print(json.dumps(payload, indent=2))
     else:
         print(render_status(feature_dir, data, body))
@@ -980,10 +1239,15 @@ def cmd_check(args: argparse.Namespace) -> int:
     if not path.exists():
         print(f"FAIL {feature_dir.as_posix()}: missing {LEDGER}")
         return 1
-    data, _ = _read(path)
+    data, body = _read(path)
     problems = [f"invalid value {e}" for e in _validate(data)]
-    if kind_of(data) == "sdd" and not (feature_dir / "spec.md").exists():
-        problems.append("spec.md is missing")
+    if kind_of(data) == "sdd":
+        if not (feature_dir / "spec.md").exists():
+            problems.append("spec.md is missing")
+        result = evidence(feature_dir, data, body, "completion" if args.require == "merge" else args.through)
+        problems.extend(f"missing evidence: {item}" for item in result["missing"])
+        if "scope" in result["missing"]:
+            problems.extend(result["problems"])
     if args.require == "merge":
         problems += merge_problems(feature_dir, data)
     if problems:
@@ -1015,7 +1279,9 @@ def main(argv: list[str] | None = None) -> int:
     add("log", cmd_log).add_argument("message")
     add("phase", cmd_phase)
     add("status", cmd_status).add_argument("--format", choices=["markdown", "json"], default="markdown")
-    add("check", cmd_check).add_argument("--require", choices=["any", "merge"], default="any")
+    check = add("check", cmd_check)
+    check.add_argument("--require", choices=["any", "merge"], default="any")
+    check.add_argument("--through", choices=STAGES, default="")
     add("progress", cmd_progress).add_argument("--format", choices=["text", "json"], default="text")
     add("converge-limit", cmd_converge_limit)
     budget = sub.add_parser("budget")
