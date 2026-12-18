@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 2
 converge_gap_passes: 1
-review_rounds: 1
+review_rounds: 2
 updated: 2026-12-18
 ---
 
@@ -113,3 +113,4 @@ on the human's behalf.
 - 2026-12-18 — Pass 2: checked 8 FRs, 4 SCs, 7 acceptance scenarios, 5 plan areas, T001–T011 and 7 constitutional principles. F1 closed; no remaining findings. Local rerun 1134 passed, 1 PowerShell skip. CI 50211966216 (including pinned PowerShell checks) and SDD gates 50211966213 passed on 5bf42c5. CodeQL: 0 alerts.
 - 2026-12-18 — converged after 2 pass(es); tests green
 - 2026-12-18 — review round 1: 2 applied, 0 rejected, 0 escalated
+- 2026-12-18 — review round 2: 1 applied, 0 rejected, 0 escalated
