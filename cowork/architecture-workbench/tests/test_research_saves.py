@@ -403,6 +403,28 @@ class TechnicalRounds(ProjectCase):
         self.assertEqual(wb.question_budget(current)["roundAsked"], 1)
         self.assertTrue(wb.lint_tree(current)["ok"], wb.lint_tree(current)["problems"])
 
+    def test_new_information_survives_resume_alongside_existing_context(self):
+        known = "Existing delivery constraints apply."
+        fact = "The pilot uses API Management."
+        qid = self.add_question(title="Which pattern fits?", audience="technical-lead", whatWeKnow=known)
+        self.command("start")
+        original = self.ask(qid)
+        result = self.command("answer", "--id", qid, "--by", self.lead, "--choice", "6",
+                              "--text", fact, "--classification", "new-information")
+        resumed = self.resume()
+        self.assertEqual(resumed["pendingCard"], qid)
+        self.assertEqual(resumed["nativeCard"], result["card"])
+        self.assertEqual(resumed["nativeCard"]["options"], original["options"])
+        self.assertIn(known, resumed["nativeCard"]["message"])
+        self.assertEqual(resumed["nativeCard"]["message"].count(fact), 1)
+        self.answer(qid, "5")
+        self.assertEqual(self.resume()["nativeCard"], result["card"])
+        self.answer(qid)
+        current = self.reload()
+        self.assertEqual(wb.question_budget(current)["roundAsked"], 1)
+        self.assertTrue(wb._attributed_statement(current, current.item(result["created"][0])))
+        self.assertEqual(current.item(qid)["answer"]["pos"], 2)
+
     def test_customer_requirements_stay_off_lead_cards_and_vice_versa(self):
         need = self.add_question(title="Which residency restrictions apply?", audience="customer",
                                  verifyWith={"stakeholderRole": "Data protection officer", "targetMeeting": "TBD"})

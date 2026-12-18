@@ -192,6 +192,10 @@ explicit continuation (cumulative count, name, actual zoned time).
      or "I think…" answers, record the words as uncertain, not a fact.
      Without explicit consent to an assumption keep it unknown. If the
      person wants an assumption, use `question-contract.md`.
+     When **Other** adds `new-information` on a live lead card, retain
+     the attributed evidence and present the returned `card` again with
+     the original context and choices. The question is still pending,
+     even on the last slot. Do not advance the round or charge a second slot.
 6. **Stop and say why.** For technical rounds use Technical round control,
    never end a round automatically at its limit. For legacy interviews only,
    when `ask` is empty, the person stops, or the live limit is reached, record it:

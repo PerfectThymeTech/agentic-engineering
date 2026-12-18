@@ -75,3 +75,4 @@ on the human's behalf.
 - 2026-12-18 — converged after 1 pass(es); tests green. All 12 FRs, 5 SCs, 12 acceptance scenarios, 5 plan decisions and 7 constitutional principles checked against the 8 tasks. No remaining implementation gaps. All 283 Workbench tests passed on this payload; 27 focused checks, schemas, lint and package checks passed again. Live tenant validation and independent review remain separate.
 - 2026-12-18 — review round 1: 3 applied, 0 rejected, 1 escalated
 - 2026-12-18 — review round 2: 1 applied, 0 rejected, 0 escalated
+- 2026-12-18 — Review follow-up: verified all four individual dispositions at a6f655a, including the authorized triage: apply on the pending-card thread. Reproduced a remaining display gap when whatWeKnow was populated. The focused 11 tests now pass on the same local patch, including the four review cases, resumption with old and new evidence, and the integrated journey. No approved intent changed.

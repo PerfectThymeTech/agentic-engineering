@@ -128,6 +128,8 @@ checks the proposed terms offline. It does **not** search or certify the
 text as safe. The host must support approved public search in isolation.
 Source inclusion still requires CP1. If unavailable, use an already
 authorized reference or keep a named gap rather than inventing a citation.
+If two sources disagree, cite both, link the evidence to the open conflict
+and keep both claims **unresolved**. Do not present either as verified.
 
 Expect the claim, source title and URL, publisher, consultation date,
 scope, trade-off and remaining uncertainty. Tell the lead which Microsoft
@@ -232,6 +234,14 @@ after the final review, envelope logging and pack. Only a successful final
 check indicates a verified pending draft. Match its `draftDigest`,
 `baseDigest` and `buildId` at import. Receipt integrity does not establish
 independence. A failed check is not permission to edit history or approvals.
+
+For a helper-created draft, retain `baseFilesDigest` from `cycle start
+--draft-only` alongside `baseDigest`, `buildId` and the role versions.
+This binds files such as the brief to the moment drafting began. If any
+base file changed, start again from the current record. A missing original
+digest requires unverified private staging and a fresh review; never fill
+it in at import time. Private `.workbench-work.json` markers are excluded
+at every folder depth.
 
 ### One reviewed transfer, one local commit
 
@@ -372,6 +382,11 @@ check or leave it unverified. Only a named `question continue --root WORK
 person-stopped --by "Lead Name"` ends the interview, not the project. Resume
 the same pending card or decision after an interruption; no filler when
 there are no remaining gaps. Saving still needs separate confirmation.
+
+If **Other** supplies a new fact rather than an answer, the lead's original
+card stays pending. The new fact appears alongside prior context and remains
+attributed after the lead answers, skips or asks for an explanation. Resume
+that card without spending another slot or starting a new round.
 
 | Step | What you see | What you decide |
 | --- | --- | --- |

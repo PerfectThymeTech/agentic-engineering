@@ -1745,9 +1745,11 @@ def card_context(project: Project, question: dict) -> tuple[str, dict[str, str]]
         if len(sides) != 3 or len(set(conflict["evidence"][:2])) != 2:
             raise WorkbenchError("a conflict card requires both original statements and their sources")
         known = f"Source A ({sides['source-a']}) · Source B ({sides['source-b']})"
-    if not known:
-        evidence = [project.item(e) for e in question.get("currentEvidence", [])]
-        known = "; ".join(_attributed(e) for e in evidence if e)
+    if not known or question.get("technicalRound"):
+        evidence = (project.item(ref) for ref in question.get("currentEvidence", []))
+        # A prepared context paragraph predates facts volunteered on this card.
+        extra = [_attributed(e) for e in evidence if e and (not known or e.get("answerQuestion") == question["id"])]
+        known = "; ".join(filter(None, [known, *extra]))
     return known, sides
 
 
