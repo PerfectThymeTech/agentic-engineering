@@ -1,13 +1,13 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: in-progress
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -50,3 +50,5 @@ on the human's behalf.
 - 2026-12-18 — clarify passed after 2 rounds; fresh scan of 23ceeb6 found no remaining questions, 4 verified human choices, no deferrals, 16/16 checklist items.
 - 2026-12-18 — plan created or updated: project-only mapping, full validation routes, receipt checks and evidence contract. Constitution checked before and after design; no exception.
 - 2026-12-18 — tasks created or updated: 14 tasks across six phases; full validation before draft activation.
+- 2026-12-18 — analysis started for a0941cb; approval reset to pending, no prior approval.
+- 2026-12-18 — analyze pass 1: 3 findings posted as questions (P179c, a0941cb): I1 → Q5 manual CI change ownership, I2 → Q6 partial reruns, U1 → Q7 queue proof. All HIGH; no risks accepted. Q1–Q4 verified, no approval requested.
