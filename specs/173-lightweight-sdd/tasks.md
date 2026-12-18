@@ -1,0 +1,76 @@
+# Tasks: Scale SDD evidence with repair risk
+
+**Input**: [Plan](plan.md), [scope](data-model.md), [contract](contracts/evidence.md)
+and [validation cases](quickstart.md). One push per task, tests first within
+that task. Do not start without recorded constitutional review of the proposed
+obligation change and separate implementation approval. If an amendment is
+needed, stop for the governance process in the plan.
+
+## Checks and path conventions
+
+- `A` = `tooling/speckit/extensions/agentic`; `P` = `tooling/speckit/presets/agentic-sdd`.
+  For **each** change under either, include the corresponding generated
+  `.specify/extensions/agentic/`, `.specify/presets/agentic-sdd/`,
+  `.github/skills/speckit-*/SKILL.md` and affected registry/manifest entries
+  in that push. Follow `.github/workflows/speckit-sync.yml` (upgrade Copilot,
+  install extension, compose preset, materialize skills, verify and smoke-test).
+  Expect matching installed content and manifest hashes, no placeholders or
+  symlinks, and unchanged assessment checks. No hand edits to generated files.
+- **Fixture check** (quickstart): `python3 -m unittest discover -s tooling/tests -p 'test_lightweight_sdd.py' -v`.
+  **Harness** (`.github/workflows/ci.yml`): `python3 -m unittest discover -s tooling/tests -v`.
+  Every task runs the harness after its focused check; expect all green.
+  No separate failing push for this framework feature. The red task in the
+  repair fixture belongs to that simulated bug, not this task list.
+
+## Phase 1: Setup
+
+- [ ] T001 Establish the pre-change comparison in `tooling/tests/test_lightweight_sdd.py` with temporary feature histories and fixtures under `tooling/tests/fixtures/` for the four quickstart cases. Pin the full-flow input, answers and file/question inventory from `da21287`; keep expected outcomes independent of production code (SC-001–002).
+  Check: fixture check reproduces the baseline, counts repeated prompts by distinct ID and leaves the checkout untouched. Preserve actual baseline observations in this feature's ledger history.
+
+## Phase 2: Foundation
+
+- [ ] T002 Test then implement shared classification and obligation calculation in `A/scripts/python/gates.py` and `tooling/tests/test_lightweight_sdd.py` (FR-001, FR-003–004). Validate `Scope.repair`, `Scope.expected`, `Scope.source`, `Scope.impact` and `Impact.internalOnly`, `Impact.intentChanged`, `Impact.interaction`, `Impact.interface`, `Impact.data`, `Impact.access`, `Impact.security`, `Impact.privacy`, `Impact.breaking`, `Impact.destructive`, `Impact.irreversible` per [data-model.md](data-model.md#records-in-existing-documents).
+  Check: fixture check selects the lightest proven track, unions impacts and rejects unsupported reductions for malformed, duplicate, absent, conflicting or hostile inputs, including unsafe references and symlinks. No network access.
+
+## Phase 3: US1 — Restore one documented behavior (P1, MVP)
+
+**Independent check:** count once, retaining the requirement and both results without placeholder designs.
+
+- [ ] T003 [US1] Test and integrate the [stage contract](contracts/evidence.md) into `A/scripts/python/gates.py` status JSON and check operations with `tooling/tests/test_lightweight_sdd.py` and `tooling/tests/test_gates.py` (FR-002–004, FR-008). Validate [data-model.md](data-model.md#records-in-existing-documents) Observations.requirement, Observations.test ID, Observations.revision, Observations.expected, Observations.actual and Observations.result in ledger history, not task text. Keep existing gate and assessment checks.
+  Check: fixture check accepts justified omissions and future evidence not yet due; rejects empty due evidence and stale, reversed, missing or mismatched results. Draft and merge checks retain their other requirements.
+- [ ] T004 [US1] Test then align `.github/copilot-instructions.md` (shared SDD block), `A/commands/speckit.agentic.start.md`, `P/commands/speckit.specify.prepend.md`, `P/preset.yml` and `P/commands/speckit.plan.append.md` (convert to plan wrapper) with automatic scope capture and pre-generation selection. Update `P/README.md`, `tooling/tests/test_agent_rules.py` and `tooling/tests/test_lightweight_sdd.py` together. Replace the blanket artifact assertion with positive full and narrow requirements, retaining constitution checks, common plan reset and sync markers (FR-001–003, FR-008).
+  Check: fixture check and sync checks show a short spec and plan for each proven source kind, no placeholder creation or deletion, and full planning otherwise. Inspect generated plan ordering before core and ledger update after core.
+- [ ] T005 [US1] Test and adapt `P/commands/speckit.{clarify,tasks,analyze,implement,converge}.wrap.md`, `tooling/tests/test_validator_tasks.py` and `tooling/tests/test_lightweight_sdd.py` to consult the same obligations, preserve applicable questions and validator companions and require the first failing reproducer, linked fix and ledger results (FR-002, FR-007–008).
+  Check: fixture check verifies generated and appended tasks, observed results outside tasks, no questions solely about omissions, and no bypass of clarification, analysis, approval or convergence. Harness retains decision and #156 coverage.
+
+## Phase 4: US2 — Explain and verify evidence (P2)
+
+**Independent check:** compare navigation and shared-format changes against an internal repair.
+
+- [ ] T006 [US2] Test and render the same evidence in `A/scripts/python/gates.py`, `tooling/ci/status_block.py`, `tooling/tests/test_pr_state.py` and `tooling/tests/test_lightweight_sdd.py` (FR-006). Preserve Next, open choices, author content and assessment output.
+  Check: fixture check shows track, reason and named gaps or “none due” together without expanding details; links resolve at the checked revision in gate details. Hostile text cannot inject markup, rows or mentions.
+- [ ] T007 [US2] Test independent reviewer expectations in `tooling/tests/test_lightweight_sdd.py`, then align `REVIEW.md` and `.github/workflows/sdd-spec-review.md` with the contract, source verification, full diff, visual/accessibility and index rules. Regenerate `.github/workflows/sdd-spec-review.lock.yml` in the same push (FR-003–004, FR-006–008).
+  Check: fixture check distinguishes an allowed omission from a missing design or unsafe downgrade. Per CI, `gh aw compile --validate --no-check-update` yields no further workflow drift and `python3 tooling/ci/check_action_pins.py` passes. Keep independent review and permissions unchanged.
+
+## Phase 5: US3 — Reassess changed scope (P2)
+
+**Independent check:** introduce the irreversible overwrite on resume and before completion.
+
+- [ ] T008 [US3] Test then enforce the [approval floor and resets](data-model.md#decision-and-transitions) in `A/scripts/python/gates.py` and `tooling/ci/sdd_gates.py` with `tooling/tests/test_lightweight_sdd.py`, `tooling/tests/test_gates.py` and `tooling/tests/test_reapproval.py`. Compare Approved obligations.track, Approved obligations.reason and Approved obligations.required evidence names per [data-model.md](data-model.md#records-in-existing-documents) using PR approval history, including in the queue (FR-005, FR-008).
+  Check: fixture check rejects reductions, stale approval and lost history, preserves pre-track approved obligations and does not reset for an unchanged scope, tick or in-scope addition.
+- [ ] T009 [US3] Test then require reassessment in `A/commands/speckit.agentic.start.md`, `P/commands/speckit.implement.wrap.md`, `P/commands/speckit.converge.wrap.md` and `.github/copilot-instructions.md` with `tooling/tests/test_lightweight_sdd.py`. Check issue, authority and actual diff before further work, follow-ups and final completion, logging escalation and reopening affected human gates (FR-005, FR-008).
+  Check: fixture check covers both escalation points and direct entries, repeated checks and concurrent impacts. The rewrite needs a model, rollout and recovery; no stale approval advances.
+
+## Phase 6: Cross-cutting validation
+
+- [ ] T010 Exercise [quickstart.md](quickstart.md) end to end with installed commands, extend `tooling/tests/test_lightweight_sdd.py` for cross-surface agreement and document usage, limitations and examples in `docs/process.md` and `CHANGELOG.md` (SC-001–004). Record the paired file and clarification lists, counts, differences and actual verification in `gates.py log` ledger history.
+  Check: fixture check and manual comparison show fewer repair files, zero placeholders, no irrelevant questions, matching stage requirements across all four surfaces and all existing gates retained. Run the remaining [CI checks](plan.md#technical-context); expect clean generated files and green checks.
+
+## Dependencies and implementation strategy
+
+T001 → T002 → T003 → T004 → T005 establishes the narrow path first.
+T006 → T007 verifies its explanation and review, T008 → T009 protects
+resumption, then T010 compares the complete paths. Execute in order: each
+phase builds on the previous fixtures. No parallel pushes: US1 shares
+generated commands, US2 shares status expectations and US3 shares the
+approval fixtures. Independent case inspections may run concurrently.
