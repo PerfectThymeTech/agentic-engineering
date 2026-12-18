@@ -61,10 +61,15 @@ evidence sources; [research](research.md) records rejected alternatives.
    original live event non-mutation and two pre-publication rate-limit
    memberships rely solely on Harness. Use the [full inventory audit](research.md#whole-suite-observability-audit)
    to trace each assertion through helpers, captures and fixtures.
-   Project checks the same cases' disclosures, returns, emitted gaps and
-   every other applicable expectation. Host request fixtures in the driver
-   so it judges actual calls, options, ordering and non-calls directly,
-   never a subject's trace. Only a first-attempt,
+   Apply [Q18](contracts/validation.md#complete-observation-inventory)
+   to both suites: Harness keeps exact in-memory checks. For each remaining
+   expectation the driver checks the corresponding observable behavior.
+   Bind linked returns to logical inputs, collect in-place results through
+   live destinations, own stream captures and serve real fixture operations.
+   Verify every comparison independently, including nested callbacks and
+   repeated uses. A matching total, earlier copy or successful exit cannot
+   substitute for a required observation. Reject missing counterparts
+   before crediting a suite. Only a first-attempt,
    verified draft PR with an isolated edit
    to `tooling/repo/actions_latency.py` can run just the latency suite.
    The full selection also runs the delivery-duration suite. Never select
@@ -104,8 +109,8 @@ evidence sources; [research](research.md) records rejected alternatives.
      keep `Build and test` on execution. Update the tracked start reader
      to observe actual work, not the waiting confirmation. A separate
      read-only runner checks the trusted driver records, complete expected
-     Project assertion identities and exact preparation/execution jobs for
-     this attempt. Require the same attempt's full Harness too. Neither a
+     Project expectation-to-observation mapping and exact preparation/execution
+     jobs for this attempt. Require the same attempt's full Harness too. Neither a
      Project verdict nor a green job substitutes for missing obligations.
 
    Never broaden #165 recovery, change required names or relax queue rules.
@@ -115,7 +120,8 @@ evidence sources; [research](research.md) records rejected alternatives.
    safe fields at the existing refresh points. Count each verified suite
    independently of aggregate success. Count only independently established
    Project verdicts as Project coverage. Show Harness-only obligations
-   separately, preserving failure and missing work.
+   separately. Identify each unavailable counterpart without leaking
+   captured data. Preserve failures, sibling coverage and remaining work.
    Leave `sdd-gates.yml` enforcement and write authority alone.
 4. **Verification and rollout.** Put regression and parity tests under
    `tooling/tests/`. Update `docs/setup.md` and `docs/process.md` for the

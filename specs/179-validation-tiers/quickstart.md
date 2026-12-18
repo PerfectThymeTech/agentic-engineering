@@ -118,8 +118,19 @@ python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest
     after counting, evidence populated in place with a `None` return, a
     changed captured stream, a suppressed callback, mutated fixture data,
     an option mismatch and a repeated cursor. Hold adjacent outputs and
-    totals constant. Each affected obligation must be detected or identified
-    as unprovable; never award coverage by count or infer hidden state.
+    totals constant. Compare each observable counterpart independently;
+    leave exact same-object and in-memory checks in Harness. A purely
+    private change need not change a Project result but must still block
+    final success if Harness fails.
+18. Expand the [counterpart map](research.md#project-counterpart-map)
+    over both complete suites. Confirm 439 latency and 413 duration
+    non-exempt direct sites at the audited revision, with separate records
+    per variant and occurrence. Swap points at equal count, omit the
+    final output after a `None` return, drop a combined capture or skip
+    one inherited callback. Each must expose the affected identity and
+    missing point as unavailable, preserve sibling evidence and prevent
+    a pass. A map alone is not execution proof. Never accept a sixth
+    exception or use a private snapshot to fill a gap.
 
 ## Paired measurements
 

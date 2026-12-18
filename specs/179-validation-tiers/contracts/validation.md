@@ -208,22 +208,46 @@ state or mock expectations; stop on any additional independent observation gap.
 
 ### Complete observation inventory
 
-For the [audited suites](../research.md#whole-suite-observability-audit),
-trace each variant from its trusted setup to the assertion's actual
-observation point. Record the producer, operation, object or stream,
-sequence and expected value. A helper call is not a second verdict.
+**[P179d Q18 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7848561494).**
+Harness runs the unmodified tests, including exact object identity,
+mutation, references and mock semantics. Project independently evaluates
+the **behavior** of every non-exempt expectation, not the subject's heap.
+This is a second way of checking the same requirement, not a second list of
+exceptions. A hidden-only change can fail Harness even when all observable
+behavior agrees. Either failure blocks confirmation.
 
-| Source | Required independent observation |
+For each selected case and variant carry the original predicate, operands,
+units, multiplicity, ordering and expected failure through the
+[counterpart map](../research.md#project-counterpart-map). The driver
+chooses inputs and owns the expected values. Freeze them before transfer,
+including nested fixtures. Identify each operation and each comparison
+point, including repeated calls and callbacks inside helpers. Multiple
+assertions may inspect one result, but each needs its own verdict. A
+helper invocation is not a second verdict.
+
+| Route | Driver-owned observation and comparison |
 | --- | --- |
-| Typed return, error or report | Compare the actual fields, identity, units, ordering, sanitized representation and exception details against driver-held expectations. Check declarations such as the full query set separately from transmitted values. |
-| Reused input or previously returned object | Distinguish the original, each nested alias, its earlier value and any later change. A frozen copy is a comparison baseline, not proof of the later state. |
-| In-place output | Verify the actual enriched evidence, including replacements, deletions, final gaps and the disclosure checks. Never substitute a `None` return or an append count. |
-| Captured output | The driver owns captures and scratch fixtures. Preserve stdout/stderr separation or combined order as specified, actual exit behavior and caught exceptions. Do not let a later call overwrite an earlier capture. |
-| Indirect fixture or callback | Own the actual request handler, side effects, cursors, per-call records and response order. Verify option values, mutations of the fixture during requests, retries, cache reuse, partial results and absent calls. Freeze expected data before handing over inputs; never derive expected answers from candidate-mutated references. |
+| V — value | Evaluate the original predicate on the complete typed return, error or public representation. Preserve field absence versus null, identifiers, units, sequence, sanitized messages and precise exceptions. Derive expected values independently, never from the candidate's answer. |
+| L — linked values | Bind the input and successive typed results to the same logical record. Check exposed fields at production and every applicable downstream observation. For example, check cutoff conclusions on exported runs, nested jobs in samples and matching counts independently. For a count-only call do not invent a post-call record: check the exported run and its resulting counts; only Harness asserts what happened to the original reference. |
+| O — output destination | Give each invocation a live driver-owned destination initialized from its verified input. Observe ordered writes, replacements, deletions and final contents at completion, including events, actions, gaps and the disclosed representation. Check the resulting data again where consumed. A `None` return, earlier copy, append count or retrospective snapshot from the subject is insufficient. |
+| C — capture | Own the scratch inputs and capture exit behavior, output and errors directly. Preserve separate channels or combined ordering as the case specifies. Seal each capture before the next invocation and evaluate all positive and negative report, exception and privacy checks against it. |
+| F — fixture | Serve the actual dependency outside the subject. Observe requests before responding, including arguments, options, cursor, host, order, retries and multiplicity. Drive side effects during the specified call; check absent requests only after the observation window closes. Count operations at this fixture, never a candidate call log. |
+| D — declaration | Independently inspect the complete declared query set in the verified source as data and compare it with reviewed query expectations. Check transmitted queries and variables separately at F. Reject unresolvable declarations rather than checking only the subset sent. |
 
-Reject any missing observation at its required point. Do not replace
-in-process evidence with a secondary subject-generated trace or silently
-promote additional checks to Harness-only.
+Apply every relevant route when a comparison spans sources. For example,
+check a report derived from a callback against both the captured text and
+the actual fixture interaction. Do not accept two aliases of the same
+candidate-controlled value as independent inputs.
+
+**Fail closed:** before running, compare each suite's reviewed expectations
+and counterparts in both directions. At execution, require every applicable
+point, including finalization of captures and destinations. If no independent
+counterpart exists, the mapping is ambiguous or evidence is missing, mark
+that obligation `unavailable`, identify the suite, case, variant, assertion
+and missing point without raw data, and withhold the affected suite and
+final pass. Keep known failures visible. Report all gaps together for a
+human decision; do not skip, silently substitute a weaker check, infer
+private state or create a sixth Harness-only site.
 
 ## Independent suite execution (Q10, E4976519737)
 
@@ -232,8 +256,9 @@ promote additional checks to Harness-only.
    parameterized variant and required assertion in `test_actions_latency`
    and `test_sdlc_duration` to a stable identity, fixture and expectation.
    Check the mapping in both directions against the reviewed suites; catch
-   drift even at equal counts. Bind Q12, Q14 and Q16 scope for every assertion before
-   deriving the required Project set. Never substitute CLI smoke tests.
+   drift even at equal counts. Bind Q12, Q14 and Q16 scope and the Q18
+   counterpart for every Project expectation before deriving the required
+   Project set. Never substitute CLI smoke tests.
 2. **Separate the subject.** Run each driver outside a fresh OS isolation
    boundary for its subject. Inside it expose only the verified candidate
    tree read-only, the current input, a disposable scratch area and a
@@ -249,9 +274,9 @@ promote additional checks to Harness-only.
    requests from a driver-controlled fixture and observe calls, ordering
    and non-calls there. Never accept a reported assertion, call trace,
    count, exit code or verdict from the subject. Reject malformed,
-   unsolicited, duplicate, missing or timed-out responses. If a Project assertion
-   cannot be observed independently, stop and report the gap; do not
-   weaken it. This proves evaluation of specified behavior, not arbitrary
+   unsolicited, duplicate, missing or timed-out responses. If the behavioral
+   counterpart cannot be observed independently, stop and report the gap.
+   This proves evaluation of specified behavior, not arbitrary
    internal control flow in the candidate.
 4. **Record each verdict independently.** The trusted driver alone tracks
    executed case/assertion IDs and outcomes. After isolating subject output
@@ -260,7 +285,7 @@ promote additional checks to Harness-only.
    `Suite proof` fields are defined in the [model](../data-model.md).
    Use a versioned digest of the canonical record in the step name, not
    raw observations. For success the verifier can independently reconstruct
-   the exact expected digest from the scope-bound inventory, all-pass
+   the exact expected digest from the scope- and counterpart-bound inventory, all-pass
    Project outcomes and observed attempt identities. A digest alone authenticates nothing:
    require the authorized producer and exclusive driver output channel.
    A failure remains failed without a completion record. Never expose

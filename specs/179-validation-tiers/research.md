@@ -182,6 +182,76 @@ adjacent evidence privacy assertion at latency line 943 also ran 56 times.
   without the corresponding operation, or a final subject-supplied trace,
   cannot establish any of these checks.
 
+### Project counterpart map
+
+[P179d Q18 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7848561494)
+resolves O1 by checking behavior at the boundary owned by the driver.
+Requiring the driver to reconstruct a Python heap would conflate a public
+result with an internal fact. Dropping the entire assertion would lose
+observable coverage. Harness retains the exact original checks in both
+cases; Project applies the [observation rules](contracts/validation.md#complete-observation-inventory)
+below to **every** other expectation.
+
+The tables index the pinned sources in the audit above. For each class,
+apply the main route to every direct assertion except the five named
+Harness-only sites and the listed overrides. Ranges select assertion
+start lines inclusively. These are review locators, not runtime selectors:
+bind the reviewed expression and its caller, inputs, variant and occurrence.
+Expand `assert_invalid` at each call to the checks in its body. Run the
+same rule inside inherited fixtures, generators, loops and callback
+invocations. Preserve the original comparison, including all operands;
+`+` requires both observations. An unrecognized or changed site requires
+remapping, never a catch-all pass.
+
+**Latency** ([source](https://github.com/PerfectThymeTech/agentic-engineering/blob/83fdf1fb33cd74006c4ed838010925793520a198/tooling/tests/test_actions_latency.py)).
+V = typed value, L = linked values, O = live output destination,
+C = capture, F = fixture, D = declaration.
+
+| Defining class | Project sites | Main | Override sites | Independently checked behavior |
+| --- | ---: | --- | --- | --- |
+| ArgumentsTest | 16 | V | C:46-52,89-91 | Parsed arguments, paths and windows; rejection, exit, usage and disclosure |
+| GitHubPagesTest | 30 | V | F:110-121,128,150,173; C:192 | Page records, bounds, errors and gaps; actual methods, endpoints, options and non-calls |
+| EvidenceTest | 65 | V | F:230; L:268,289,307,313; C:441-443 | Returned records, origins, counts, cutoffs and invalid supplements; compare the exported run/job, downstream counts and exposed samples, not a claim about a retained input |
+| CollectionTest | 23 | V | F:466,470-471,489,494,505,516 | Observable groups, jobs, gaps and spillover; split windows, attempt paths and cache behavior at the fixture |
+| ComparisonTest | 42 | C | F:675 | Both report captures, reordering, outliers, partial coverage and shared discovery requests |
+| TimingTest | 30 | V | none | Denominators, allocations, sample values, order and reasons |
+| ReportTest | 41 | C | F:816,902 | Exit, stdout, stderr, errors, redaction, report contents and absence of network work |
+| LiveHandoffTest | 89 | O | F:935,954,966,985-987,1004,1017-1020,1047,1101-1102,1182,1294; V:999-1001; O+V:992-993,1032-1037,1203,1227,1231,1247,1255,1268; C:1190-1192 | Final evidence after each enrichment, including privacy at 943, events, actions and gaps; linked measurements, reader returns, permission and discovery requests |
+| HandoffReportTest | 62 | V | C:1420-1426; O:1467-1468; O+V:1469 | Counts, links and timings; compare repeated CLI output, returned baseline text and the enriched action destination |
+| WorkloadTest | 41 | V | O:1603-1605; F:1606 | Measured rates and unknowns; independently inspect the final event, gaps and representation after each call and the actual request count |
+
+**Duration** ([source](https://github.com/PerfectThymeTech/agentic-engineering/blob/83fdf1fb33cd74006c4ed838010925793520a198/tooling/tests/test_sdlc_duration.py)).
+
+| Defining class | Project sites | Main | Override sites | Independently checked behavior |
+| --- | ---: | --- | --- | --- |
+| IntervalTest | 21 | V | L:26-28,43,47,62 | Typed timestamps, endpoint values, gaps and overlap. Match keys and references to the driver-supplied facts and returned interval, not object addresses |
+| IdentityTest | 24 | V | C:138-142; F:143,154,157; L+F:216-217 | Resolution results and errors, head and merge time from the exposed change, and actual subsequent recheck transactions |
+| ReportFixture | 6 | F | C:292,297 | Query, variables, method and revision before responding; captured report exit and exactly one matching row |
+| PublicationTest | 29 | C | none | Published revision, stage rows, gaps, ordering and redaction |
+| HumanWaitTest | 72 | C | none | Request and answer windows, reviewer waits and exclusions |
+| ReviewTest | 59 | C | none | Review rounds, timing, links and missing or contradictory evidence |
+| ReadinessTest | 47 | C | F:875 | Readiness and queue rows; verify the driver-owned starting review fixture before the specified insertion |
+| AttemptTest | 36 | C | F:1059 | Per-attempt check/job rows and actual commit-list reads |
+| SessionTest | 49 | C | F:1157,1208 | Session rows, detail paths and absent requests, including changing archive pages |
+| CoverageTest | 36 | C | F:1312-1317,1328,1352,1400; F+D:1318 | Status, partial rows and redaction; request shape, approved query set, changes during requests and the artifact-read limit |
+| TransportTest | 34 | V | F:1413-1419,1429,1437,1463,1466,1468,1487,1500,1515; F+D:1467; D:1470-1471; C:1520 | Responses and sanitized failures, actual methods, options, cursor callbacks and non-retries; inspect all query definitions independently of the requests observed |
+
+For L, independently compare the exported record with the expected
+fixture and evaluate the subsequent operation's effect on exposed values.
+For O, use a new driver-owned output destination per call, including calls
+through `collect`. Require the full final observable record and its
+representation, not an echo of the expected input. The driver decides
+privacy, order and link predicates itself. For F, assertions in `query`,
+`request`, `page` and `load` are evaluated as the driver serves the real
+interaction. The driver's retained `reads` list must reflect those
+operations, not a report about the subject's mock. A fixture precondition
+cannot replace its dependent behavior checks.
+
+This accounts for 439 latency and 413 duration Project sites. No additional
+site lacks a defined behavioral counterpart in this design. This is not
+runtime evidence: a missing, inaccessible or ambiguous counterpart in any
+variant must be flagged as unavailable and block completion.
+
 ## Queue evidence
 
 [Run 50322554343](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50322554343)

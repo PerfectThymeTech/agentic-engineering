@@ -14,6 +14,7 @@ database. Never fill a missing value from another attempt.
 | Check | Fixed name, job ID, attempt, environment, actual suite IDs or verified steps, applicability, verified start flag, outcome, freshness, evidence link and remaining work. Optional start/end times and runner allocation support comparison. |
 | Project evidence | One prepared binding per target/run/attempt. Distinct preparation, execution and confirmation job IDs. For each selected suite: fixed suite ID, execution job ID, unique step and observed outcome. Confirmation's verified execution job ID and binding must match those observations. Required outcome and suite coverage are separate. |
 | Suite proof | Trusted driver revision, inventory digest, suite ID, prepared binding, run ID, attempt number, execution job ID, step identity, assertion digest and verdict. The inventory digest binds all ordered cases, variants, assertion identities, expectations and proof scope. The assertion digest covers only the driver's actual ordered Project identities and outcomes. Require a unique record for each selected suite. |
+| Counterpart | Expectation ID (suite, case, variant, assertion and occurrence), observation route, operation, observation point and predicate. The reviewed inventory binds the full ordered mapping, including required combinations of routes. Actual evidence links the same expectation and point to the execution job and attempt, never to a raw memory address. |
 
 `Suite proof.proof scope` is `harness-only` for the five exact
 [Q12, Q14 and Q16 sites](contracts/validation.md#assertion-ownership) in every
@@ -21,8 +22,15 @@ variant and `harness-and-project` otherwise. Scope is reviewed policy, not
 an observation, a skip or a selectable input. Unknown or changed mappings
 invalidate the binding. A retained membership and an emitted gap with the
 same value have distinct assertion identities, as do original input and
-returned origin. Tier selection never changes
-assertion ownership.
+returned origin. Tier selection never changes assertion ownership.
+
+For every `harness-and-project` expectation, require a nonempty set of
+[Q18 observations](contracts/validation.md#complete-observation-inventory).
+Sharing a capture does not merge identities. A repeated operation must
+not reuse an earlier observation. Only the five `harness-only` sites have
+no Project counterpart. Include the counterpart identities in the
+inventory and assertion digests so evidence cannot be replayed after a
+change to a route, comparison point or predicate.
 
 Environments: `local`, `restored`, `pr-head`, `candidate-merge`, `queue`.
 Default-branch CI records its push target explicitly, never as a PR result.
@@ -46,6 +54,9 @@ inapplicable IDs and `unavailable` for missing facts.
   required in the same attempt. A failure is not erased by later missing
   observations. Missing verdicts, duplicate proof or conflicting identities
   earn no passing coverage. No subject-created field establishes these facts.
+- An unmapped or unobservable expectation is `unavailable`, not skipped,
+  deferred or exempt. Report its safe identity, missing observation and
+  remaining work. Preserve actual failures and independent sibling results.
 - `pending` includes queued and running work. Keep a separate verified
   start flag. A receipt, runner allocation or setup alone never sets it.
 - Terminal outcomes: `successful`, `failed`, `cancelled`, `skipped`.
