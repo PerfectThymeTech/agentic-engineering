@@ -681,6 +681,63 @@ def _execution(api: GitHub, handoff: readiness.ReadyHandoff, run: dict, kind: st
 CI_PATH = ".github/workflows/ci.yml"
 
 
+def _workflow_changed(api: GitHub, handoff: readiness.ReadyHandoff) -> bool:
+    blobs = [api.request([f"repos/{api.repo}/contents/{CI_PATH}?ref={rev}"])
+             for rev in (handoff.base, handoff.head)]
+    if any(b["type"] != "file" or not re.fullmatch("[a-f0-9]{40}", b["sha"]) for b in blobs):
+        raise Unavailable("Incomplete workflow source")
+    return blobs[0]["sha"] != blobs[1]["sha"]
+
+
+def ready_route(api: GitHub, event_pr: dict, default: str, enabled: bool) -> str:
+    """Read only. Native CI must not compete with a reserved or uncertain transition."""
+    number = _id(event_pr["number"])
+    pr = api.request([f"repos/{api.repo}/pulls/{number}"])
+    head, base = pr["head"], pr["base"]
+    if (pr["number"] != number or pr["draft"] is not False or pr["state"] != "open"
+            or event_pr["draft"] is not False or base["repo"]["full_name"] != api.repo
+            or any(pr[side][k] != event_pr[side][k] for side in ("head", "base") for k in ("ref", "sha"))
+            or any(_id(pr[side]["repo"]["id"]) != _id(event_pr[side]["repo"]["id"])
+                   for side in ("head", "base"))):
+        raise Ineligible("Ready event no longer current")
+    if head["repo"]["id"] != base["repo"]["id"]:
+        return "native"
+    store = ReadinessStore(api, base["repo"]["id"], number)
+    state = store.existing()
+    labels = {row["name"].casefold() for row in _rows(pr["labels"])}
+    if (not enabled or base["ref"] != default or not head["ref"].startswith("copilot/")
+            or "sdd:exempt" in labels):
+        if state:
+            raise Ineligible("Tracked handoff outside sweep scope", Stop.MANUAL)
+        return "native"
+    handoff = ready_handoff(store)
+    try:
+        _, issue, approver, paused = api.feature(pr)
+        types = {row["name"] for row in api.pages(f"issues/{_id(issue)}/labels")}
+        if paused or "sdd:feature" not in types or "assess:idea" in types:
+            raise Ineligible("Not a completed SDD feature")
+        status_block.with_handoff(pr["body"], None)
+    except ValueError as exc:
+        if state or isinstance(exc, (Unavailable, Pending)) or getattr(exc, "stop", None) == Stop.ACCESS:
+            raise
+        return "native"
+    if not api.can_write(approver) or not notify.valid_branch_ref(head["ref"]):
+        raise Ineligible("Cannot confirm sweep eligibility")
+    try:
+        _ci_target(api, handoff)
+    except Ineligible as exc:
+        if state or isinstance(exc, Unavailable) or exc.stop == Stop.ACCESS or not _workflow_changed(api, handoff):
+            raise
+        route = "native"
+    else:
+        _session(api, pr)
+        _draft_labels(pr)
+        route = "sweep"
+    if ready_handoff(store) != handoff or store.existing() != state:
+        raise Ineligible("Readiness changed during routing")
+    return route
+
+
 def _ci_target(api: GitHub, handoff: readiness.ReadyHandoff) -> int:
     workflow = api.request([f"repos/{api.repo}/actions/workflows/ci.yml"])
     if workflow["path"] != CI_PATH or workflow["state"] != "active":
@@ -1010,6 +1067,10 @@ def sweep(api: GitHub, number: int, *, root: Path, branch: str, checkout_sha: st
     if kind == "confirmed":
         if live["draft"] or not api.can_write(approver):
             raise Ineligible("Readiness or approval changed")
+        # Publishing even a notice creates tracking. Leave a native-only
+        # transition unclaimed, including while its jobs recheck ownership.
+        if not state and _workflow_changed(api, ready_handoff(store)):
+            return
         try:
             _session(api, live)
             _draft_labels(live)

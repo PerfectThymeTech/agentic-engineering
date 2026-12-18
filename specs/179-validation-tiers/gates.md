@@ -78,3 +78,4 @@ on the human's behalf.
 - 2026-12-18 — resumed: T006
 - 2026-12-18 — implement session: T006–T010 (Phase 4: US2 — fresh final validation)
 - 2026-12-18 — T006: new tests failed without validation_evidence. All 23 evidence and dispatch tests now pass. Offline fixtures reject stale attempts, partial pages, changes to the tree, transition or workflow and missing completion steps independently of the run title.
+- 2026-12-18 — T007: reproduced missing route and a sweep claiming an untracked transition despite a workflow edit. Read-only routing now distinguishes confirmed edits from unavailable evidence; the sweep leaves native transitions untracked. All 135 readiness and evidence tests passed including lost receipts, holds, setup-only and replay cases.
