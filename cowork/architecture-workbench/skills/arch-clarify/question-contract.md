@@ -28,14 +28,21 @@ contract tests CT-01 to CT-07 check it.
 - Explanations (choice 5) can be requested again. After two, suggest
   choice 1. An explanation repeats the same question; it isn't a new one
   (`explainRepeats` in `question budget`).
-- **Ask live only what blocks, one at a time** (design v3.1). `question next`
+- **Technical rounds.** `question start` enables one eligible technical-lead
+  question at a time. Five slots by default, ten maximum. After a full round
+  with more useful gaps, wait for explicit Stop or Continue. Record the
+  named continuation with `question continue`, or a named early or boundary
+  stop with `question stop`. This is a process choice, never CP8 or an
+  information answer. Skip or silence grants no continuation. No filler.
+  Recover the same pending card or boundary when resuming.
+- **Legacy interviews without rounds** (design v3.1). `question next`
   puts a question in `ask` only when it blocks the next step: it blocks an
   open or proposed decision point, it was raised by an open blocking finding,
   or it resolves an open conflict that design work relies on (outside
   discovery). Every other question goes to the meeting's question sheet and
   the backlog (`forMeeting`). `ask` contains at most one card. `batch`
   ranks up to three candidates; never present that list.
-- **The live limit counts what was asked.** In sparse context, at most eight
+- **The live limit counts what was asked.** In legacy sparse cycles, at most eight
   questions are asked live per cycle. Questions written for the meeting,
   checkpoint prompts, explanation repeats, and answers the person gave
   unprompted don't count. `question budget` gives the numbers and the one

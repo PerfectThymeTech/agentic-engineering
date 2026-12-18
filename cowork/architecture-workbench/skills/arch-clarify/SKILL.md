@@ -1,6 +1,6 @@
 ---
 name: arch-clarify
-description: Turns the gaps in an architecture project into questions with the fixed six-choice contract and progressive depth, and asks live only the ones that block the next step, one at a time. Invoked by arch-orchestrator for open topics with gaps, for the reviewer routes AMBIGUOUS_REQUIREMENT, CONFLICT, and QUESTION_QUALITY, and to ask the special variants (spike, demo, conflict resolution, finding disposition, source inclusion) for other skills. Every question shows exactly six choices in a fixed order, "I don't know yet – mark for verification" is the default and never creates an assumption, and questions that don't block go to the meeting's question sheet and the backlog instead of the person.
+description: Ask the technical lead focused questions one at a time in repeatable rounds of five to ten. Preserve answers, pause at Stop or Continue, and keep customer requirements on the meeting sheet. Uses the six-choice contract, progressive depth, reviewer routes and separate human checkpoints.
 compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3 where the environment allows it.
 metadata:
   author: PerfectThymeTech/agentic-engineering
@@ -11,10 +11,9 @@ metadata:
 # Clarification
 
 You turn the project's gaps into good questions, with the same six choices
-every time (design §13). You ask the person in Cowork only what blocks the
-next step, one question at a time; everything else goes to the meeting's
-question sheet and the verification backlog for the stakeholder who can
-answer it. You record exactly what the person chose. You never answer a
+every time (design §13). Ask one useful technical question at a time.
+Keep customer gaps on the meeting sheet and technical gaps in the lead's
+backlog. Record exactly what the person chose. You never answer a
 question yourself, and an unknown stays an unknown: it goes to the backlog,
 not into the design as an assumption.
 
@@ -49,18 +48,15 @@ the three options: `question add` rejects anything else.
   + 1; L1 in sparse context). An L3 question must block a decision point
   (`blocks`), and an L4 question needs maturity M3 or above. The helper
   filters and refuses the others and says why (CT-07).
-- **Ask only what blocks, one at a time.** Ask live only the question in
-  `question next`'s `ask` list: it blocks a decision point, a blocking
-  finding, or design work that relies on an open conflict. Ask it, apply the
-  answer, then call `question next` again. Never ask the person to confirm
-  a batch, to "continue", or to restate what the record or their request
-  already says. With enough context, ask nothing.
+- **One at a time.** Use only `question next`'s `ask` item. Reassess the
+  gaps after every answer. Never ask for a batch of answers, duplicate a
+  known fact or add filler. No gaps means no questions.
 - **Write, don't ask, the rest.** Questions in `forMeeting` stay `open`, go to
   the meeting's question sheet and the backlog, and aren't shown to the
   person in Cowork unless they ask to go through open questions
   (`--include-non-blocking`, then `card --mark-asked --person-requested`).
-- **Count what was asked, not what was written.** The sparse-mode limit (8)
-  counts questions asked live. Checkpoint prompts, explanation repeats, and
+- **Count what was asked, not what was written.** Technical limits apply
+  per round, even on sparse input. Checkpoint prompts, explanation repeats, and
   answers the person gave unprompted don't count. Report the numbers only
   with the `statement` from `question budget`.
 - **Every open question has an owner.** Set `verifyWith.stakeholderRole`
@@ -96,6 +92,39 @@ levels raised by answers in `topic-depth-map.json`, and the regenerated
 
 ## Procedure
 
+### Technical round control
+
+Use `audience: technical-lead` for guidance and `audience: customer` for
+requirements. Do not put an audience or round on checkpoint cards. Before
+any live information question run `question budget --root <work>`. If this
+cycle has no `round` and there are useful technical gaps, run `question
+start --root <work>` once (default five; `--round-size 5` through `10`).
+Do not restart on resume. Unmarked legacy cycles keep their existing
+limits; never reset a live interview by changing modes.
+
+- `active`: ask one eligible lead card. Reassess evidence and the permitted
+  depth before the next. `pending`: recover the exact same card. An
+  explanation repeats it, Skip consumes only that original slot.
+- `decision`: summarize progress and ask **Stop or Continue** as one
+  process choice, not an information card. Do not preselect Continue.
+  Wait on silence, Skip, or an ambiguous reply. Only an explicit Continue
+  permits `question continue --root <work> --by "<lead name>"`. A new
+  budget retains all prior answers and cumulative counts.
+- On explicit Stop, including early stop between cards, use `question stop
+  --root <work> --reason person-stopped --by "<lead name>"`. `stopped`
+  ends the interview for this cycle. Never auto-continue or use a cap
+  reason instead. Keep open gaps with their owners and proceed to the
+  normal review and separate save decision.
+- `complete`: no eligible gaps remain. Record `question stop --root <work>
+  --reason no-blocking-questions` without filler or another prompt.
+
+In manual drafts keep `technicalRounds.limit` and `boundaries` on the
+cycle, `technicalRound` (one-based) and `askedBecause: technical lead
+discovery round` on each live lead card. Append `{after, by, at}` for each
+explicit continuation (cumulative count, name, actual zoned time).
+
+### Information cards
+
 1. **Allowed depth.** `workbench.py assess --root <work>`: per topic, the
    allowed depth and whether context is sparse.
 2. **Candidates.** First check the evidence, answered questions, and accepted
@@ -115,14 +144,15 @@ levels raised by answers in `topic-depth-map.json`, and the regenerated
    that duplicates an open one: extend the existing one instead. If the
    person's request already answers one, record it as theirs:
    `question answer --id Q-### --choice N --by "<name>" --from-request`.
-3. **What blocks.** `workbench.py question next --root <work>`: `ask` holds
-   the one blocking question to ask now (highest priority, within the live
+3. **What to ask.** `workbench.py question next --root <work>`: `ask` holds
+   the one eligible technical question to ask now (highest priority, within the live
    limit), `forMeeting` the non-blocking ones, `filteredDeeperThanAllowed`
    the ones not allowed yet (with a `reason`). Checkpoint questions
    (including `purpose: CP3`, spike and demo cards on any topic) never
    appear here; the skill that needs one asks it directly. Link a conflict
    to the DP or blocking finding that actually needs it; otherwise carry
-   both positions to the meeting. A pending card takes priority. If `ask`
+   both positions to the meeting. A pending card takes priority. If
+   `roundState` is set, follow Technical round control above. Otherwise, if `ask`
    is empty, check `blockers` and `remaining` before step 6: a cap is not
    a resolution. Don't re-ask skipped facts.
 4. **Ask it.** `workbench.py question card --root <work> --id Q-### --mark-asked --format native`
@@ -157,8 +187,9 @@ levels raised by answers in `topic-depth-map.json`, and the regenerated
      or "I think…" answers, record the words as uncertain, not a fact.
      Without explicit consent to an assumption keep it unknown. If the
      person wants an assumption, use `question-contract.md`.
-6. **Stop and say why.** When `ask` is empty, the person stops, or the live
-   limit is reached, record it:
+6. **Stop and say why.** For technical rounds use Technical round control,
+   never end a round automatically at its limit. For legacy interviews only,
+   when `ask` is empty, the person stops, or the live limit is reached, record it:
    `workbench.py question stop --root <work> --reason no-blocking-questions|person-stopped|cap-reached --by "<name>"`.
    The helper refuses a reason the counts contradict (for example
    `cap-reached` with slots left). Put its `statement` in your envelope's

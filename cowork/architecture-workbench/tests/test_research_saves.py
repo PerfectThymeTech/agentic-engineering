@@ -80,6 +80,102 @@ class Destinations(ProjectCase):
         self.assertFalse(new.exists())
 
 
+class TechnicalRounds(ProjectCase):
+    lead = "Test Architect"
+
+    def setUp(self):
+        super().setUp()
+        self.record = self.project
+        self.project = self.start_cycle(self.lead)
+        self.root = self.project.root
+
+    def questions(self, count):
+        return [self.add_question(title=f"Which technical approach fits scenario {i}?", audience="technical-lead",
+                                  verifyWith={"stakeholderRole": "Technical lead", "targetMeeting": "TBD"})
+                for i in range(count)]
+
+    def command(self, action, *args, ok=True):
+        code, result = self.cli("question", action, "--root", str(self.root), *args)
+        self.assertEqual(code == 0, ok, result)
+        return result
+
+    def resume(self):
+        return wb.start_cycle(self.record, wb.Project(self.root), self.lead, None, False, True, False)
+
+    def ask(self, qid):
+        return self.command("card", "--id", qid, "--mark-asked", "--format", "native")
+
+    def answer(self, qid, pos="2"):
+        self.command("answer", "--id", qid, "--by", self.lead, "--choice", pos)
+
+    def test_two_rounds_with_pending_card_and_decision_restored(self):
+        ids = self.questions(11)
+        self.command("start")
+        self.command("continue", "--by", self.lead, ok=False)
+        for qid in ids[:5]:
+            self.assertEqual(self.command("next")["ask"][0]["id"], qid)
+            card = self.ask(qid)
+            if qid == ids[4]:
+                self.answer(qid, "5")
+                self.assertEqual(self.resume()["nativeCard"], card)
+                self.assertEqual(self.command("next")["ask"][0]["id"], qid)
+                self.command("continue", "--by", self.lead, ok=False)
+            self.answer(qid)
+        self.assertEqual(self.resume()["phase"], "round-decision")
+        self.assertEqual(self.command("next", "--include-non-blocking")["ask"], [])
+        self.command("card", "--id", ids[5], "--mark-asked", "--person-requested", ok=False)
+        self.command("answer", "--id", ids[5], "--choice", "2", "--by", self.lead, ok=False)
+        self.command("start", ok=False)
+        self.command("continue", ok=False)
+        budget = self.command("continue", "--by", self.lead)
+        self.assertEqual((budget["round"], budget["roundAsked"], budget["asked"]), (2, 0, 5))
+        for qid in ids[5:10]:
+            self.ask(qid)
+            self.answer(qid)
+        budget = self.command("stop", "--reason", "person-stopped", "--by", self.lead)
+        self.assertEqual((budget["asked"], budget["answered"], budget["explainRepeats"]), (10, 10, 1))
+        self.assertEqual(self.command("next")["ask"], [])
+        self.command("continue", "--by", self.lead, ok=False)
+        current = self.reload()
+        self.assertTrue(wb.lint_tree(current)["ok"], wb.lint_tree(current)["problems"])
+        self.assertEqual(current.item(ids[0])["answer"]["by"], self.lead)
+        self.assertEqual(current.item(ids[-1])["status"], "open")
+        entry = current.cycle_record("C001")
+        self.assertEqual(entry["technicalRounds"]["boundaries"][0]["by"], self.lead)
+        entry["technicalRounds"]["boundaries"].clear()
+        current.save_cycle_record(entry)
+        self.assertFalse(wb.lint_tree(current)["ok"])
+
+    def test_ten_is_the_maximum_and_no_filler_is_needed(self):
+        ids = self.questions(10)
+        for size in ("4", "11"):
+            self.command("start", "--round-size", size, ok=False)
+        self.command("start", "--round-size", "10")
+        for qid in ids:
+            self.ask(qid)
+            self.answer(qid)
+        result = self.command("next")
+        self.assertEqual((result["ask"], result["roundState"]), ([], "complete"))
+        self.command("continue", "--by", self.lead, ok=False)
+        self.assertEqual(self.command("stop", "--reason", "no-blocking-questions")["asked"], 10)
+
+    def test_skip_early_stop_volunteered_fact_and_checkpoint_are_distinct(self):
+        qid, volunteered, remaining = self.questions(3)
+        gate = self.add_question(variant="demo", title="Which demo?", topic="TOP-process")
+        self.command("start")
+        self.ask(gate)
+        self.answer(gate, "1")
+        self.command("answer", "--id", volunteered, "--by", self.lead, "--choice", "3", "--from-request")
+        self.ask(qid)
+        self.command("answer", "--id", qid, "--by", self.lead, "--skip")
+        budget = self.command("stop", "--reason", "person-stopped", "--by", self.lead)
+        self.assertEqual((budget["roundAsked"], budget["answeredFromRequest"], budget["checkpointPrompts"],
+                          budget["unknown"], budget["remaining"]), (1, 1, 1, 1, 4))
+        self.command("card", "--id", remaining, "--person-requested", "--mark-asked", ok=False)
+        self.assertEqual(self.command("next")["roundState"], "stopped")
+        self.assertEqual(self.reload().item(qid)["status"], "unknown-verify")
+
+
 class PublicResearch(ProjectCase):
     def test_public_query_excludes_customer_material_and_respects_policy(self):
         args = ["research", "--root", str(self.root), "--product", "Microsoft Graph", "--capability"]

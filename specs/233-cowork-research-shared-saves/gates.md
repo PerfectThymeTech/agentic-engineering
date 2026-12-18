@@ -58,3 +58,6 @@ on the human's behalf.
 - 2026-12-18 — implement session: T003 (Phase 4: Research before experiments)
 - 2026-12-18 — T003: six pre-change regressions reproduced. All 11 focused and 8 additional routing/package tests pass, along with skill lint and schema checks. All 13 role archives and the single fallback were extracted and verified for build 0bbb7bd8f212955b832b7e30e8da7b2bbed15e19c9f542a64785a8eabc75d365 and research-first routing. Fallback uses 20 companions and 19702 characters. Synthetic checks only; no tenant, live Cowork search, publication or installation.
 - 2026-12-18 — paused after T003: Phase 4 done; resume T004 and T005 on the Cowork feature base. No pull request requested.
+- 2026-12-18 — resumed: T004 repeat technical rounds
+- 2026-12-18 — implement session: T004-T005 (Phase 5: Repeat technical rounds)
+- 2026-12-18 — T004: reproduced three missing-round command failures. Thirteen round, depth, pending, stop and legacy tests passed. Schema and skill checks passed. Two five-card rounds and one ten-card round retained distinct counts and named continuations.

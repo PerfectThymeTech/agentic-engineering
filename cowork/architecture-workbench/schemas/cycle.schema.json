@@ -85,6 +85,25 @@
         "remaining": { "type": ["integer", "null"], "minimum": 0 }
       }
     },
+    "technicalRounds": {
+      "type": "object",
+      "required": ["limit", "boundaries"],
+      "properties": {
+        "limit": { "type": "integer", "minimum": 5, "maximum": 10 },
+        "boundaries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["after", "by", "at"],
+            "properties": {
+              "after": { "type": "integer", "minimum": 5 },
+              "by": { "type": "string", "minLength": 1 },
+              "at": { "type": "string", "format": "date-time" }
+            }
+          }
+        }
+      }
+    },
     "clarification": {
       "description": "Why clarification stopped this cycle (`question stop`, design v3.1). cap-reached is valid only when no live slot is left.",
       "type": "object",
