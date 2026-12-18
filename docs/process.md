@@ -292,7 +292,12 @@ For repairs, the first task names the requirement anchor, test ID
 before the fix, after it and on the final code. Record `reproduction`
 then `regression` with `gates.py log` in the repair ledger: same requirement,
 test and expected outcome, checked revision, actual result and fail/pass.
-An unrelated failure, a changed test or a stale pass doesn't count.
+An unrelated failure or a stale pass doesn't count. The whole reproducer
+file is pinned, not just the named case. Even adding an unrelated test to
+that file invalidates the earlier failure. Isolate the reproducer in a
+stable file from the start, or rerun the changed module against the
+original behavior, record a fresh failure, then verify the matching pass.
+Both the working copy and staged file must match the checked module.
 
 ### When scope changes
 

@@ -827,6 +827,11 @@ def _observations(feature: Path, body: str, scope: dict, test_id: str) -> tuple[
             test = _regular_text(root / file)
             if not test.strip() or (revision and _pinned_document(root, revision, file) != test):
                 continue
+            # Restoring only the working copy must not hide a different staged module.
+            if revision:
+                _local_git(root, "--literal-pathspecs", "diff", "--cached", "--quiet", revision, "--", file)
+            else:
+                _local_git(root, "--literal-pathspecs", "ls-files", "--error-unmatch", "--", file)
             if failing:
                 red = revision
             elif red and red != revision:
