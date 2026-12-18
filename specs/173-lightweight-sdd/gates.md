@@ -1,13 +1,13 @@
 ---
 feature: 173-lightweight-sdd
 issue: 173
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: in-progress
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -48,3 +48,5 @@ on the human's behalf.
 - 2026-12-18 — clarify passed after 1 round; fresh scan of f57daeb verified P173a Q1–Q3 against the original reply, no remaining questions, 16/16 checklist items.
 - 2026-12-18 — plan created or updated: shared evidence contract, approval floor, four scenarios and matched baseline. Constitutional review required before changing obligations.
 - 2026-12-18 — tasks created or updated: T001–T010 in six phases. Test-first within each change; shared validators and generated companions grouped.
+- 2026-12-18 — analyze cycle started for c5b8f40; approval reset to pending. P173a Q1–Q3 answered: https://github.com/PerfectThymeTech/agentic-engineering/blob/f57daebb511cf6b1ff7f2afcf8efe9864000f99f/specs/173-lightweight-sdd/questions.md
+- 2026-12-18 — analyze pass 1: 2 finding(s) posted as questions. P173b on c5b8f40: U1 HIGH → Q4 (existing approvals), C1 HIGH → Q5 (sync fixture). 12/12 FR/SC mapped to 10 tasks; no accepted risks. Constitutional review and implementation approval outstanding.
