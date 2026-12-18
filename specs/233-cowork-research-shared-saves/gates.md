@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 2
 converge_gap_passes: 0
-review_rounds: 2
+review_rounds: 3
 updated: 2026-12-18
 ---
 
@@ -77,3 +77,4 @@ on the human's behalf.
 - 2026-12-18 — review round 2: 1 applied, 0 rejected, 0 escalated
 - 2026-12-18 — Review follow-up: verified all four individual dispositions at a6f655a, including the authorized triage: apply on the pending-card thread. Reproduced a remaining display gap when whatWeKnow was populated. The focused 11 tests now pass on the same local patch, including the four review cases, resumption with old and new evidence, and the integrated journey. No approved intent changed.
 - 2026-12-18 — converged after 2 pass(es); 288 Windows Workbench tests green across seven modules at cf4db5b, including the previously reported portable-fixtures case. Remote triage reported eight portability subtest failures on Linux already present at 21ac2d6; no Linux rerun claimed. All four original threads individually resolved. Skill lint, schema self-check, matching identity for 14 archives and five checks per extracted layout passed. Candidate build 83ec1330fa982a806df728dfb0d143d3b89f86e6d28520074301364f00b0a347. Independent pilot and live services untouched.
+- 2026-12-18 — review round 3: 1 applied, 0 rejected, 3 escalated
