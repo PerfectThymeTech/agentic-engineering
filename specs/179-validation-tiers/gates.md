@@ -1,7 +1,7 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -11,7 +11,7 @@ analyze_passes: 6
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 3
 converge_gap_passes: 2
@@ -158,3 +158,6 @@ on the human's behalf.
 - 2026-12-18 — Analyze passed after 6 passes; waiting for approval. Scan: {"revision":"30892211ae19d17b1d459d766a0846ad1e416773","pass":6,"finding_ids":[]}. Matched all four exact assertions to the original suites, including the two distinct retained memberships. Verified Project obligations for emitted gaps, returns and driver-owned request behavior. All 9 FRs and 4 SCs covered; 25 tasks, 0 unmapped, 0 accepted risks, 16/16 checklist items.
 - 2026-12-18 — Q15: request separate approval for local T021-T025 at the head publishing this prompt. Compare against design 30892211ae19d17b1d459d766a0846ad1e416773. No implementation, installation, activation, permission changes or merge authorized by Q14.
 - 2026-12-18 — Approved for local implementation by [@marvinbuss, Q15 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7846862375) at f572a6e078d708fa7a6ae6cb5369c56c11763f45. Design 30892211ae19d17b1d459d766a0846ad1e416773 unchanged. Checklist 16/16; T021-T025, four exact Harness-only assertions, no installation, activation, permission changes or merge.
+- 2026-12-18 — Implement session: T021-T025 (Phase 9: Review revision), resuming after Q15 approval.
+- 2026-12-18 — T021: count-only regression reproduced false success. Driver inventory and split job tests fail against the old implementation as expected; retained no failing test on the branch. Stopped at [E4980382309](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4980382309). Post-call mutation of the actual live event changed test_actions_latency.py:346 alone, not returned evidence, driver copy, requests or output. The original unmodified test passed. Q16 is outside the four approved exceptions.
+- 2026-12-18 — Q17: verified [E4980382403](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4980382403) using [group run 50322554343](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50322554343) and PR 221: queue suffix beb46bd, PR head c25ab9c, group commit 332def3. No scope change, code update, rollout or resolution assumed.
