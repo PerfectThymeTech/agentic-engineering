@@ -2,16 +2,14 @@
 feature: 238-recheck-draft-readiness
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P7M4K
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-**P7M4K** · Reply on [PR #246](https://github.com/PerfectThymeTech/agentic-engineering/pull/246)
-with `@copilot P7M4K Q1: A, Q2: A` to accept both recommendations.
-Change either letter, use `yes` for a recommendation or give a short answer
-of at most five words per question. Omitted questions stay open.
+**P7M4K** · [@marvinbuss answered Q1: B and Q2: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/246#issuecomment-7849885491)
+on 2026-12-18. The original choices are preserved below.
 
 ## Ready
 
@@ -61,7 +59,8 @@ None.
 
 ## Settled
 
-None. No prior answers, findings or accepted decisions.
+- Q1: B — Add a separate line for verified gate script changes in both summaries.
+- Q2: A — Monitor for up to five minutes per handoff.
 
 ## Presentation record
 

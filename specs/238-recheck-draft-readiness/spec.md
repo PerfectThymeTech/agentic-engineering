@@ -13,6 +13,17 @@ Restores FR-003 (re-evaluate when evidence arrives) and FR-005 (accurate
 next action) of [the cloud readiness contract](../182-promote-cloud-drafts/spec.md#functional-requirements).
 The defect is the stale wait, not the refusal to promote a change to gate scripts.
 
+## Clarifications
+
+### Session 2026-12-18
+
+[@marvinbuss replied](https://github.com/PerfectThymeTech/agentic-engineering/pull/246#issuecomment-7849885491)
+to [P7M4K](https://github.com/PerfectThymeTech/agentic-engineering/blob/ad82cc70eb6f2c0ca1389e174dda63bcfc3ae05c/specs/238-recheck-draft-readiness/questions.md)
+on spec `053b60f`:
+
+- Q1 (FR-004, SC-001): How should a verified gate script difference appear? → B: Keep the compact summary and add a separate line naming the changed gate scripts on both surfaces.
+- Q2 (FR-002, SC-004): How long should targeted monitoring last? → A: Up to five minutes, ending sooner when inactivity is confirmed.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Tell the maintainer when to act (Priority: P1)
@@ -38,7 +49,8 @@ with a separate manual recheck of the same evidence.
    finishes ten seconds later without a push, **Then** automatically recheck
    that PR. Both the original notice and PR status must identify the current
    revision, the maintainer and what to verify before marking it ready.
-   Leave it in draft without starting full CI or review.
+   Add a separate line identifying the verified gate script change. Leave
+   it in draft without starting full CI or review.
 
 ---
 
@@ -84,8 +96,9 @@ all other requirements satisfied. Vary one condition at a time.
 - **FR-002**: Share the existing per-PR serialization and recovery. Bound
   the extra work per PR, head, draft round and session. Duplicate and delayed
   signals must not restart that budget or block other work while waiting.
-  [NEEDS CLARIFICATION: How long should a still-active session receive
-  targeted coverage before falling back to normal recovery?]
+  Monitor for at most five minutes from the start of targeted monitoring.
+  Stop waiting as soon as inactivity is confirmed and request a fresh
+  evaluation. If activity persists at expiry, fall back to normal recovery.
 - **FR-003**: Before any promotion, verify the live draft, revision, session,
   author and writer authority, inactivity, policy, both holds, approval,
   completed gates and tasks, convergence, absence of open questions,
@@ -93,8 +106,10 @@ all other requirements satisfied. Vary one condition at a time.
   disqualifiers. Never use the finish signal itself as authorization.
 - **FR-004**: Refresh the existing notice and PR status in place with the
   actual state, revision, reason, next actor and action. Distinguish waiting,
-  held, manual verification and ready. If publication is denied, retain the
-  existing check guidance rather than attempting a replacement notice.
+  held, manual verification and ready. Keep the compact summary first on
+  both surfaces. Only when a gate script difference is verified, add a
+  separate line naming the changed gate scripts. If publication is denied,
+  retain the existing check guidance rather than attempting a replacement notice.
 - **FR-005**: Preserve #182's protections for denied, uncertain and disputed
   writes. Never repeat or reverse them automatically. Verify actual starts
   of full CI and both independent reviews separately; a request or green
@@ -114,13 +129,16 @@ all other requirements satisfied. Vary one condition at a time.
 - **SC-001**: In the ten-second replay, both surfaces match the targeted
   manual outcome before any scheduled recovery, with zero pushes, human
   interventions, replacement notices or promotions of the changed-source PR.
+  Each shows the verified gate script change on its own line exactly once;
+  incomplete evidence or a different check failure alone shows no such line.
 - **SC-002**: The eligible control reaches ready exactly once with no
   duplicate CI or review requests, even with repeated or reordered signals.
 - **SC-003**: All stale, held, unverified and uncertain cases produce zero
   unauthorized transitions, repeated writes or stale status updates.
-- **SC-004**: When activity persists through the agreed bound, extra work
-  stops, no unrelated PR is targeted and the next ordinary recovery can
-  still reconcile the draft once the author finishes.
+- **SC-004**: Confirmed inactivity before five minutes ends the wait early.
+  With activity still present at five minutes, monitoring stops even under
+  duplicate signals. No unrelated PR is targeted and the next ordinary
+  recovery can still reconcile the draft once the author finishes.
 
 ## Assumptions
 
