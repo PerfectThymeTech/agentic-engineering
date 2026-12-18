@@ -197,6 +197,47 @@ class ApprovalDriftTest(unittest.TestCase):
             self.assertFalse(result["ok"], result["messages"])
             self.assertIn("requirement link", " ".join(result["messages"]))
 
+    def test_partial_reset_cannot_repair_missing_approval_metadata(self):
+        from tooling.tests.test_gates import PASSED, standard_design
+
+        directory = Path("specs/008-count")
+        directory.mkdir()
+        target = Path(sdd_gates.GATES)
+        target.parent.mkdir(parents=True)
+        target.write_bytes(GATES.read_bytes())
+        standard_design(directory)
+        (directory / "tasks.md").write_text("- [ ] T001 Count\n")
+        plan = directory / "plan.md"
+        good = plan.read_text()
+        plan.write_text(good.split("Evidence:")[0])
+
+        def gate(*args):
+            subprocess.run([sys.executable, str(GATES), *args, "--feature-dir", str(directory)],
+                           capture_output=True, check=True)
+
+        gate("init")
+        gate("set", *PASSED[:-3])
+        self.commit("Missing evidence metadata")
+        plan.write_text(good)
+        paths = [plan.as_posix()]
+        result = sdd_gates.evaluate(paths, draft=True, exempt=False)
+        self.assertFalse(result["ok"])
+        drift = next(line for line in result["messages"] if "changed after" in line)
+        self.assertIn("clarify=pending", drift)
+        gate("set", "tasks=pending", "analyze=pending", "approval=pending", "approved_by=")
+        self.commit("Partial reset and corrected plan")
+        gate("set", *PASSED[:-3])
+        self.commit("Reapproval without a complete reset")
+        self.assertFalse(sdd_gates.evaluate(paths, draft=True, exempt=False)["ok"])
+        gate("set", "clarify=pending", "plan=pending", "tasks=pending", "analyze=pending",
+             "approval=pending", "approved_by=")
+        self.commit("Complete reset")
+        gate("set", *PASSED[:-3])
+        self.commit("Reapprove the corrected metadata")
+        head = self.squash_for_queue()
+        result = sdd_gates.evaluate(paths, draft=True, exempt=False, approval_history=head)
+        self.assertTrue(result["ok"], result["messages"])
+
     def test_approved_ledger_without_history_blocks_advancement(self):
         self.git("checkout", "-q", "--orphan", "fresh")
         self.assertIn("approval history", sdd_gates.approval_drift(FEATURE)[0])

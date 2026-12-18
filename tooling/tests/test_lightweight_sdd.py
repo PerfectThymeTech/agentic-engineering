@@ -925,6 +925,40 @@ class StageTest(ScopeHistory):
                 self.check(missing="approval history")
                 self.git("reset", "--soft", "HEAD^")
 
+    def test_invalid_plan_can_recover_only_after_full_reset_with_original_impacts(self):
+        self.classify(self.scope("interface", "privacy", repair=False))
+        (self.feature / "plan.md").write_text("Evidence: {malformed\n")
+        (self.feature / "tasks.md").write_text("- [ ] T001 Return optional counts.\n")
+        self.gates("set", *PASSED[:-3])
+        self.commit("Approve with malformed metadata")
+        self.check(missing="clarify=pending")
+        self.classify(self.scope(repair=False))
+        self.reset_from("clarify")
+        floor = self.evidence()
+        self.assertEqual(floor["track"], "high-risk")
+        self.assertIn("compatibility", floor["required"])
+        self.assertIn("recovery", floor["required"])
+        self.assertNotIn("failed reproduction", floor["required"])
+        self.plan(floor)
+        with (self.feature / "plan.md").open("a") as plan:
+            plan.write("Impact: Private data.\nRollout: Pilot first.\n"
+                       "Success and failure checks: Check error rates.\nRecovery: Restore backup.\n")
+        for name in ("research", "quickstart", "data-model"):
+            (self.feature / f"{name}.md").write_text("Keep counts private to each batch.")
+        contracts = self.feature / "contracts"
+        contracts.mkdir()
+        (contracts / "counts.md").write_text("Compatibility: Existing callers ignore optional counts.\n")
+        self.gates("log", "Corrected plan with earlier interface and privacy obligations")
+        self.commit("Keep tasks pending for the corrected plan")
+        self.check("--through", "tasks")
+        self.gates("set", *PASSED[:-3])
+        head = self.commit("Fresh valid approval")
+        self.check()
+        self.assertEqual(self.evidence()["required"], floor["required"])
+        self.check_group(head, draft=True)
+        (contracts / "counts.md").unlink()
+        self.check(missing="contract")
+
     def test_grants_keep_their_own_citation_while_current_scope_needs_todays(self):
         self.plan(self.classify(self.scope("internalOnly")))
         (self.feature / "tasks.md").write_text(

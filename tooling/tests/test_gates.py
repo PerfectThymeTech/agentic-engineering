@@ -381,6 +381,23 @@ class GatesLedgerTest(unittest.TestCase):
         (self.dir / "data-model.md").write_text(table + "| count | integer |\n")
         self.assertEqual(run(*args)[0], 0)
 
+    def test_invalid_metadata_reapproval_without_correction_stays_blocked(self):
+        standard_design(self.dir)
+        (self.dir / "tasks.md").write_text("- [ ] T001 Count once.\n")
+        (self.dir / "plan.md").write_text("Evidence: {}\n")
+        feature = ("--feature-dir", str(self.dir))
+        run("set", *feature, *PASSED[:-3])
+        commit_design(self.dir)
+        run("set", *feature, "clarify=pending", "plan=pending", "tasks=pending", "analyze=pending",
+            "approval=pending", "approved_by=")
+        commit_design(self.dir)
+        run("set", *feature, *PASSED[:-3])
+        commit_design(self.dir)
+        code, output = run("check", *feature)
+        self.assertEqual(code, 1)
+        self.assertIn("invalid Evidence:", output)
+        self.assertIn("clarify=pending", output)
+
     def test_converge_limit_survives_pauses_until_the_human_answers(self):
         feature = ("--feature-dir", str(self.dir))
         ledger = self.dir / "gates.md"

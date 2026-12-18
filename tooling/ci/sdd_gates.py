@@ -234,7 +234,7 @@ def _task_blocks(text: str) -> tuple[dict[str, list[str]], list[str]]:
     return blocks, other
 
 
-def approval_drift(feature_dir: str, history: str = "HEAD") -> list[str]:
+def approval_drift(feature_dir: str, history: str = "HEAD", *, gate_output: str = "") -> list[str]:
     """The approved artifacts in the working tree that changed since approval
     while the ledger still says `approved`. `history` is the commit whose history
     records the approval: the pull request's head in the merge queue, where a
@@ -279,9 +279,12 @@ def approval_drift(feature_dir: str, history: str = "HEAD") -> list[str]:
         return []
     shown = ", ".join(f"`{name}`" for name in changed)
     reset = "analyze=pending approval=pending approved_by= implement=pending converge=pending"
-    if "spec.md" in changed:
+    # Replay may require an earlier reset than the current diff alone. Only
+    # strengthen the advice; the independent drift check still fails.
+    replay = re.search(r"(?m)^  - Stale approval history; reopen (clarify|tasks)=pending\b", gate_output)
+    if "spec.md" in changed or (replay and replay[1] == "clarify"):
         reset = "clarify=pending plan=pending tasks=pending " + reset
-    elif "plan.md" in changed or lost_constraint:
+    elif "plan.md" in changed or lost_constraint or replay:
         reset = "tasks=pending " + reset
     return [f"{shown} changed after the implementation was approved (`{sha[:7]}`). Set `{reset}` in the ledger, "
             "log the change and resume the affected gates before implementing under fresh approval."]
@@ -389,7 +392,7 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
         if code != 0:
             result["ok"] = False
         if kind == "feature":
-            for problem in approval_drift(d, approval_history):
+            for problem in approval_drift(d, approval_history, gate_output=output):
                 fail(problem)
         if (Path(d) / "gates.md").exists():
             result["ledger_dir"] = result["ledger_dir"] or d
@@ -458,7 +461,7 @@ def main() -> int:
             for directory in feature_dirs(earlier):
                 code, output = run_gates("check", "--feature-dir", directory, "--require", "merge",
                                          history=revision, queue_head=head)
-                drift = approval_drift(directory, revision)
+                drift = approval_drift(directory, revision, gate_output=output)
                 if code or drift:
                     print(output, *drift, sep="\n", file=sys.stderr)
                     return 1

@@ -704,6 +704,7 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
     unresolved = []
     previous, resets = None, []
     outstanding = ""
+    invalid_metadata = ""
 
     def design_at(revision: str) -> dict:
         return {key: _local_git(root, "cat-file", "blob", f"{revision}:{name}/{key}.md")
@@ -722,6 +723,8 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
         design = design_at(revision)
         if previous:
             outstanding = replay(previous, design, {})
+            if not outstanding:
+                invalid_metadata = ""
         previous, resets = design, grant["resets"]
         if re.search(r"(?m)^[ \t]*(`{3,}|~{3,})[ \t]*sdd-scope\b", design["spec"]):
             original = _parse_scope(design["spec"])
@@ -729,7 +732,10 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
             approved = _classify(feature, original, prior=full,
                                  approved_impacts=impacts, approved_repair=repair, at=revision)
             if not _plan_matches(design["plan"], approved):
-                raise ValueError("unverified approved evidence")
+                # Keep the obligations derived from the actual approved scope.
+                # A later full reset can repair the metadata, not erase that scope.
+                outstanding = "clarify"
+                invalid_metadata = revision
             full = approved["track"] != "lightweight"
             scopes = [original]
         else:
@@ -754,6 +760,8 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
     for revision in unresolved:
         decision["problems"].append(f"Unverified historical scope for {revision}")
     if outstanding:
+        if invalid_metadata:
+            decision["problems"].append(f"Unverified approval history: invalid Evidence: at {invalid_metadata}")
         keys = RESET_STAGES[RESET_STAGES.index(outstanding):]
         reset = " ".join(f"{key}=pending" for key in keys) + " approved_by="
         decision["reopen"] = reset
