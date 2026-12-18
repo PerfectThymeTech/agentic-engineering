@@ -64,3 +64,6 @@ on the human's behalf.
 - 2026-12-18 — T003: The comparison test failed on the missing --compare flag, then all 14 feature-size tests passed. On #176, story_phases was added versus total alone but not versus both answered limits. #103 returned no exceeded or added limits. git diff --check passed.
 - 2026-12-18 — T004: Verified keep initially failed the restart test as reappeared after remediation. All 78 decision tests now pass. CLI pass 3 settled the single MEDIUM SIZE keep with original evidence and escalated a recurring trim. The size-delivery options are A: Split, B: Keep one PR with #176 checkpoints, C: Trim scope. git diff --check passed.
 - 2026-12-18 — paused after T004: Phase 5 done
+- 2026-12-18 — resumed: T005
+- 2026-12-18 — implement session: T005–T006 (Phase 6: Cross-cutting integration and verification)
+- 2026-12-18 — T005: The generation contract failed before the wrappers invoked measure. All 102 size, decision and validator tests now pass; 41→42 retains the original keep source and a 16-task phase reopens Q1. Installed helpers measured #103 at 6/3/2 and grouped exports A+B before C with AC4 checked by C. git diff --check passed.

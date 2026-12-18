@@ -47,7 +47,7 @@ and a restart. Separate changed measurements from a changed decision basis.
 
 ## Phase 6: Cross-cutting integration and verification
 
-- [ ] T005 Test the source wrapper contracts in `tooling/tests/test_feature_size.py`, then wire `tooling/speckit/presets/agentic-sdd/commands/speckit.tasks.wrap.md` and `tooling/speckit/presets/agentic-sdd/commands/speckit.analyze.wrap.md` together per `contracts/size.md` (FR-001–008, SC-001–004).
+- [X] T005 Test the source wrapper contracts in `tooling/tests/test_feature_size.py`, then wire `tooling/speckit/presets/agentic-sdd/commands/speckit.tasks.wrap.md` and `tooling/speckit/presets/agentic-sdd/commands/speckit.analyze.wrap.md` together per `contracts/size.md` (FR-001–008, SC-001–004).
   Replace the conversion suggestion, measure on generation and each scan, inventory one `SIZE` before grouping and preserve unrelated findings. Validate against independent parent criteria, verify semantic independence, escape untrusted text and show counts, choices and one grouped table. Handle incomplete splits, versioned handoff and stop on resume, verified keep, explicit trim and separate approval. Exercise the helper and real decision reconciler together on the ordinary, oversized and revised plans.
   Run `python3 -m unittest tooling.tests.test_feature_size tooling.tests.test_sdd_decisions tooling.tests.test_validator_tasks`. Expect the quickstart outcomes without issue writes, a second prompt or changes to convergence.
 - [ ] T006 Document the thresholds, worked example, manual split handoff, keep and trim behavior and decision reuse in `docs/process.md` and the Unreleased section of `CHANGELOG.md` (FR-001–008). Distinguish the standalone issue conversion command.
