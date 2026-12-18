@@ -1,7 +1,7 @@
 ---
 feature: 178-preserve-sdd-approval
 issue: 178
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -110,3 +110,4 @@ on the human's behalf.
 - 2026-12-18 — Regenerated tasks after the review reset: T001–T011 unchanged, T012–T018 open. T013 covers the standalone-command case in discussion 4976311972 under the earlier verified per-request decision https://github.com/PerfectThymeTech/agentic-engineering/pull/224#discussion_r4970596809. Prior pass 2 and its approval are superseded; no work resumes without a new decision.
 - 2026-12-18 — Analyze pass 3: revision 4976dba3a0f48347ed2f4127b01edf5d4b662040, finding_ids=[]; 9/9 requirements, 4/4 success criteria, 13 scenarios, 57/57 fields, 18/18 tasks with checks, 16/16 checklist items. No unresolved findings or accepted risks. Renewed human approval required before T012. Round 13 preserved; no thread disposition inferred.
 - 2026-12-18 — Pass 3 approval: verified reply 7840321142 by @marvinbuss for request 992fdf8c9dd836591041b641e2fa2c6ac449a3cc and design 4976dba3a0f48347ed2f4127b01edf5d4b662040 (https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7840321142).
+- 2026-12-18 — Paused before T012: the plan requires authenticated server push-event evidence for both publication of R and recording of C; current reads verify the request, reply and writer but do not expose those boundaries. The local verifier could not authenticate, and Git commit times or the retained result alone are insufficient.
