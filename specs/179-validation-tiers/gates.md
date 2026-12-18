@@ -67,3 +67,4 @@ on the human's behalf.
 - 2026-12-18 — resumed: T002
 - 2026-12-18 — implement session: T002–T003 (Phase 2: Foundation — full work by default)
 - 2026-12-18 — T002: runner tests failed before the CLI existed. A direct stdout write followed by early exit also reproduced false completion; isolating the result pipe fixed it. All 5 validation tests passed, including seven negative cases. Local full run: latency 111, duration 110 tests passed without a mapping.
+- 2026-12-18 — T003: workflow tests failed on the placeholder and reproduced an untracked import on a matching checkout. Now 289 scoped tests pass including pinned supply-chain fixtures, readiness, setup and recovery. Action pin check (18 files) and pinned actionlint passed. Project runs full only. The base predates validation.py: keep the first-install SHA-256 in ci.yml synchronized when changing the runner (see docs/setup.md).

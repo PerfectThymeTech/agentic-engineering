@@ -811,7 +811,22 @@ shell command that isn't in `tools.bash`, and every URL, with
 `git`, `python3`, and `python`. With checks in another language, triage
 can't verify its fixes and escalates them instead (#131).
 
-**Your project checks.** For each command your `Project checks` job runs
+**Your project checks.** Run `python3 -I tooling/ci/validation.py full`
+from the repository root to exercise the template's latency and duration
+suites. Both must run nonempty tests without skips or failures. For details
+on a failure, rerun the named module with `python3 -m unittest`.
+
+`Project checks` verifies the checkout and runs the base revision's
+controller against the candidate, without persisted checkout credentials.
+On first installation, when the base lacks the controller, the workflow
+checks the initial runner's SHA-256 instead. If changing the runner during
+that installation, review the change and update the bootstrap checksum
+with `sha256sum tooling/ci/validation.py` in the same push.
+
+Keep the `Project checks` job and `Build and test` step names. Customize
+the fixed suites in the shared runner, not in PR text. Keep the full entry
+independent of path selection and match completion steps to the work done.
+For each command your `Project checks` job runs
 (`.github/workflows/ci.yml`), add its name to `tools.bash` in
 `.github/workflows/sdd-review-triage.md`, for example `"npm:*"`,
 `"pwsh:*"`, `"dotnet:*"`, `"go:*"`, or `"make:*"`. The CLI matches rules
@@ -1827,7 +1842,7 @@ organization):
    the `constitution` label. Keep principles I–VI and fill in *Technology
    Constraints*.
 6. When `/speckit-plan` picks a stack for the first feature, put its build and
-   test commands in the `Project checks` job (`.github/workflows/ci.yml`) and
+   test commands in the shared `Project checks` runner (`tooling/ci/validation.py`) and
    any tools the agent needs in `copilot-setup-steps.yml`. Add those
    commands' names to `tools.bash` in `.github/workflows/sdd-review-triage.md`
    (and, for package installs, their ecosystem to its `network.allowed`),

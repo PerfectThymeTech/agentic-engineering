@@ -1,10 +1,13 @@
 """Offline Git and Actions fixtures for validation tiers."""
 
+import os
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+
+from tooling.tests.test_supply_chain import CI, job_block, run_script, step_block
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -77,7 +80,10 @@ class ValidationFixture(unittest.TestCase):
         latency = self.repo / LATENCY
         latency.parent.mkdir(parents=True)
         latency.write_bytes((ROOT / LATENCY).read_bytes())
-        self.git("add", LATENCY)
+        runner = self.repo / RUNNER.relative_to(ROOT)
+        runner.parent.mkdir(parents=True)
+        runner.write_bytes(RUNNER.read_bytes())
+        self.git("add", LATENCY, str(runner))
         self.git("commit", "-qm", "base")
         self.base = self.git("rev-parse", "HEAD")
         self.git("checkout", "-qb", "topic")
@@ -148,3 +154,97 @@ class ValidationFixtureTest(ValidationFixture):
         self.assertEqual(self.git("rev-parse", f'{group["head_sha"]}^1'), self.base)
         self.assertNotIn(group["head_sha"], (self.head, self.ready["sha"]))
         self.assertEqual(self.tree(self.ready), self.tree(self.queue))
+
+
+class ProjectWorkflowTest(ValidationFixture):
+    project = job_block("Project checks")
+
+    def setUp(self):
+        super().setUp()
+        self.temp = Path(self.enterContext(TemporaryDirectory()))
+
+    def step(self, name, run):
+        event = run["event"]
+        pr = event.get("pull_request", {})
+        group = event.get("merge_group", {})
+        env = {
+            "PATH": os.environ["PATH"], "RUNNER_TEMP": str(self.temp),
+            "GITHUB_SHA": run["sha"], "GITHUB_EVENT_NAME": run["event_name"], "GITHUB_REF": run["ref"],
+            "BASE_SHA": pr["base"]["sha"] if pr else group.get("base_sha", ""),
+            "HEAD_SHA": pr["head"]["sha"] if pr else group.get("head_sha", ""),
+            "QUEUE_REF": group.get("head_ref", ""), "DEFAULT_BRANCH": "main",
+        }
+        script = run_script(step_block(self.project, name))
+        return subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=self.repo,
+                              env=env, capture_output=True, text=True, timeout=30)
+
+    def test_project_keeps_start_signal_and_marks_completed_suites_only_after_success(self):
+        self.assertIn("\nrun-name: sdd-ci-merge-${{ github.sha }}\n", CI)
+        checkout = step_block(self.project, "Check out")
+        self.assertIn("persist-credentials: false", checkout)
+        self.assertIn("fetch-depth: 0", checkout)
+        self.assertNotIn("github.token", self.project)
+        self.assertNotIn("continue-on-error", self.project)
+        self.assertIn(" full", step_block(self.project, "Build and test"))
+        for marker in ("Latency suite completed", "Duration suite completed"):
+            self.assertGreater(self.project.index(f"- name: {marker}"), self.project.index("- name: Build and test"))
+            self.assertNotIn("if:", step_block(self.project, marker))
+
+    def test_assertion_rejects_stale_checkout_parents_and_dirty_files(self):
+        verify = "Verify project checkout"
+        self.assertEqual(self.step(verify, self.draft).returncode, 0)
+        self.assertNotEqual(self.step(verify, self.updated).returncode, 0)
+        self.assertNotEqual(self.step(verify, dict(self.updated, sha=self.ready["sha"])).returncode, 0)
+        self.assertNotEqual(self.step(verify, self.queue).returncode, 0)
+        self.git("checkout", "-q", "--detach", self.queue["sha"])
+        self.assertEqual(self.step(verify, self.queue).returncode, 0)
+        (self.repo / LATENCY).write_text("changed\n", encoding="utf-8")
+        self.assertNotEqual(self.step(verify, self.queue).returncode, 0)
+        self.git("restore", "--", LATENCY)
+        (self.repo / "tooling/__init__.py").touch()
+        self.assertNotEqual(self.step(verify, self.queue).returncode, 0)
+
+    def test_first_install_requires_the_pinned_full_runner(self):
+        self.git("checkout", "-q", "--detach", self.base)
+        runner = RUNNER.relative_to(ROOT)
+        self.git("rm", "-q", str(runner))
+        self.git("commit", "-qm", "base without project runner")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "-q", "topic")
+        run = {"event": {}, "event_name": "workflow_dispatch", "ref": "refs/heads/topic", "sha": self.head}
+        verify = self.step("Verify project checkout", run)
+        self.assertEqual(verify.returncode, 0, verify.stderr)
+        self.assertEqual((self.temp / "validation.py").read_bytes(), RUNNER.read_bytes())
+        (self.repo / runner).write_text("raise SystemExit(0)\n", encoding="utf-8")
+        self.git("commit", "-qam", "replace first-install runner")
+        run["sha"] = self.git("rev-parse", "HEAD")
+        self.assertNotEqual(self.step("Verify project checkout", run).returncode, 0)
+
+    def test_project_runs_base_controller_on_candidate_and_rechecks_checkout(self):
+        self.git("checkout", "-q", "topic")
+        (self.repo / RUNNER.relative_to(ROOT)).write_text("raise SystemExit(0)\n", encoding="utf-8")
+        tests = self.repo / "tooling/tests"
+        tests.mkdir()
+        for module in ("test_actions_latency", "test_sdlc_duration"):
+            (tests / f"{module}.py").write_text(
+                "import os, unittest\nclass Test(unittest.TestCase):\n"
+                "    def test_isolated(self): self.assertNotIn('GITHUB_SHA', os.environ)\n", encoding="utf-8")
+        self.git("add", ".")
+        self.git("commit", "-qm", "replace controller and provide candidate tests")
+        run = pr_run(105, "opened", self.base, self.git("rev-parse", "HEAD"), self.merge_topic(self.base))
+        verify = self.step("Verify project checkout", run)
+        self.assertEqual(verify.returncode, 0, verify.stderr)
+        build = self.step("Build and test", run)
+        self.assertEqual(build.returncode, 0, build.stderr)
+        self.assertIn("latency: 1 tests passed", build.stdout)
+        self.assertIn("duration: 1 tests passed", build.stdout)
+        with (tests / "test_sdlc_duration.py").open("a", encoding="utf-8") as test:
+            test.write(f"from pathlib import Path\nPath('{LATENCY}').write_text('dirty')\n")
+        self.git("restore", "--source", self.base, "--", str(RUNNER.relative_to(ROOT)))
+        self.git("commit", "-qam", "modify the checkout during a passing test")
+        push = {"event": {}, "event_name": "push", "ref": "refs/heads/main", "sha": self.git("rev-parse", "HEAD")}
+        verify = self.step("Verify project checkout", push)
+        self.assertEqual(verify.returncode, 0, verify.stderr)
+        build = self.step("Build and test", push)
+        self.assertIn("duration: 1 tests passed", build.stdout)
+        self.assertNotEqual(build.returncode, 0)
