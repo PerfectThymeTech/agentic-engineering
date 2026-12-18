@@ -2,7 +2,7 @@
 feature: 179-validation-tiers
 issue: 179
 awaiting: agent
-clarify: pending
+clarify: passed
 clarify_rounds: 2
 plan: pending
 tasks: pending
@@ -151,3 +151,4 @@ on the human's behalf.
 - 2026-12-18 — T021 after Q13: temporary count-only worker regression still failed as expected without assertions. Local baseline: 221 original tests passed, 0 errors/skips. AST and line-event inventory reached 448 latency and 414 duration assertion-call start lines (not proof of execution). Q12 sites were reached by 18 and 6 distinct tests respectively. Kept both suites unchanged; no red test pushed.
 - 2026-12-18 — Q14: stopped per contract, no new exception assumed. LiveHandoffTest.test_rate_limit_skips_uncached_run_and_permission_but_reuses_cached_permission checks retained reader.gaps at test_actions_latency.py:1002-1003. Independent append capture recorded both entries; dropping either from the final receiver alone reversed one verdict with unchanged returns, stdout/stderr and requests. No publishing call in the original case. T021-T025 remain unchecked. [T020 resolved after independent verification](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4979651227); six threads remain.
 - 2026-12-18 — Q14 answered before publication: [@marvinbuss directed a design revision](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7846474555) for the 69e3950 inventory. Add only the two retained reader.gaps memberships to the Q12 Harness-only sites. Reopened clarify through converge; cleared Q13 approval. No implementation or rollout authorized.
+- 2026-12-18 — Clarify passed after 2 published rounds; fresh scan of spec blob ca15cc71a8c254c3fad11a9590372a70b2d0ab9a. Reconciled original choices and the Q14 addition to Q12. No new questions or deferrals; all categories clear and requirements checklist 16/16 unchanged.
