@@ -1,13 +1,13 @@
 ---
 feature: 178-preserve-sdd-approval
 issue: 178
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 2
+analyze: passed
+analyze_passes: 3
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -108,3 +108,4 @@ on the human's behalf.
 - 2026-12-18 — Clarify passed: prior round 1 answers and explicit review decisions integrated, fresh scan found no remaining questions or deferrals. Requirements checklist 16/16 unchanged. Prior approval round 2 remains historical only (reply 7811328855).
 - 2026-12-18 — Plan and evidence contract revised for the seven maintainer decisions. No new permissions or deployment. At 3355ca4 Spec Kit sync and CI passed; SDD gates 50278119107 retained the earlier design and blocked on 11 escalations, not collection.
 - 2026-12-18 — Regenerated tasks after the review reset: T001–T011 unchanged, T012–T018 open. T013 covers the standalone-command case in discussion 4976311972 under the earlier verified per-request decision https://github.com/PerfectThymeTech/agentic-engineering/pull/224#discussion_r4970596809. Prior pass 2 and its approval are superseded; no work resumes without a new decision.
+- 2026-12-18 — Analyze pass 3: revision 4976dba3a0f48347ed2f4127b01edf5d4b662040, finding_ids=[]; 9/9 requirements, 4/4 success criteria, 13 scenarios, 57/57 fields, 18/18 tasks with checks, 16/16 checklist items. No unresolved findings or accepted risks. Renewed human approval required before T012. Round 13 preserved; no thread disposition inferred.
