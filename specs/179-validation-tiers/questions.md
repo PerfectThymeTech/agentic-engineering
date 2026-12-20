@@ -2,7 +2,7 @@
 feature: 179-validation-tiers
 gate: implement
 round: 1
-status: open
+status: answered
 revision: cb1b4d026c26011b87cdffdeb0c277edb675213e
 ---
 
@@ -31,3 +31,10 @@ Do not treat this question as authorization for installation, activation,
 permission changes or merge.
 
 Previous decision: [Q19 A and its approved design](https://github.com/PerfectThymeTech/agentic-engineering/blob/cb1b4d026c26011b87cdffdeb0c277edb675213e/specs/179-validation-tiers/questions.md).
+
+**Answer:** [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7887792980)
+directed the affected design gates to reopen for a supported, independently
+reviewed hosted isolation approach. Implementation remains blocked pending
+the reviewed design and fresh human approval. Preserve the approved trust
+boundary, full Harness suites and independent Project evidence; do not weaken
+checks, install base controls, change permissions, activate or merge.

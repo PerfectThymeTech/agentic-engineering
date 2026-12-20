@@ -1,17 +1,17 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 8
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: in-progress
+approval: pending
+approved_by:
+implement: pending
 converge: pending
 converge_passes: 3
 converge_gap_passes: 2
@@ -181,3 +181,4 @@ on the human's behalf.
 - 2026-12-20 — T021 local Linux (WSL): targeted test_validation, test_validation_evidence, test_readiness, test_supply_chain and test_pr_state.StatusBlockTest ran 251 tests: 249 passed, two existing fixture skips (pinned dependency-review distribution and PSScriptAnalyzer 1.24.0 absent). Used session-only Python 3.10 compatibility for chdir and enterContext in the test runner. Action pins and actionlint v1.7.12 at 914e7df passed. No hosted result claimed. Missing base controls intentionally block execution; preserve full-only and no activation.
 - 2026-12-20 — paused after T021: maintainer-directed cloud handoff. Resume T022-T025 in Phase 9 under Q19; do not install base controls, activate, change permissions or merge.
 - 2026-12-20 — T021 blocked before T022: hosted Harness run 50630851062 job 156229075865 failed five tests; UID mapping denied (Operation not permitted), reproduced by the isolation probe in this session. No equivalent reviewed boundary established with available rootful Docker; trusted base controls also absent. Asked Q20 for a reviewed approach or safe next step. No permissions changed or controls installed.
+- 2026-12-20 — Q20 answered by @marvinbuss in PR #234 comment 7887792980: reopen hosted isolation design gates; preserve the approved boundary, full Harness suites and independent Project evidence. Reopen plan, tasks, analyze, approval, implementation and convergence pending a supported independently reviewed approach and fresh human approval; no permission changes, base-control installation, activation or merge.
