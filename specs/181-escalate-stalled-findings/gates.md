@@ -1,8 +1,8 @@
 ---
 feature: 181-escalate-stalled-findings
 issue: 181
-awaiting: agent
-clarify: pending
+awaiting: human
+clarify: in-progress
 clarify_rounds: 0
 plan: pending
 tasks: pending
@@ -42,3 +42,5 @@ on the human's behalf.
 <!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
 
 ## History
+
+- 2026-12-20 — clarify round 1: 5 questions posted (P7K4M, Q1–Q5, spec 46d7c4b); awaiting human decisions on budget, failed attempts, layout, reminders and identity.
