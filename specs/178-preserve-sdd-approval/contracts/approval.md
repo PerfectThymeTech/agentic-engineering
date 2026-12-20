@@ -123,9 +123,9 @@ contents and ancestry, never as a clock. Resolve two distinct boundaries:
    timeline times, check creation, run start or local time. Until an
    authenticated source with a verifiable complete-coverage guarantee is
    established, the existing repository events endpoint alone cannot
-   produce a retained decision. Return `review required` and require a
-   fresh, revision-specific human decision under the trusted SDD process;
-   that decision does not itself prove coverage or permit runtime retention.
+   produce a retained decision. Return `review required` and require fresh,
+   revision-specific human approval under the trusted SDD process; that
+   approval does not itself prove coverage or permit runtime retention.
 3. Before recording, verify publication, the unedited reply strictly after
    publication, all intervening decisions and an unchanged live head.
    A pending request has no C: do not invent an upper bound or claim

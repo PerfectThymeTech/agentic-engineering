@@ -60,7 +60,7 @@ process independently of the verifier under construction:
    Exhausting the available event pages, waiting for delivery, or checking
    Git commit timestamps does not establish coverage. If no authenticated
    source proves complete coverage of the decision window, report
-   `review required` and require a fresh, revision-specific human decision
+   `review required` and require fresh, revision-specific human approval
    under trusted SDD. That decision cannot substitute for coverage or
    authorize runtime retention. Never use a synthetic event, exception
    flag, successful check or permission to merge. Report that result

@@ -157,3 +157,4 @@ on the human's behalf.
 - 2026-12-20 — plan created or updated: fail closed with review required when complete authenticated push coverage cannot be proven
 - 2026-12-20 — tasks created or updated: T018-T019 now require complete authenticated push-coverage proof and fail closed otherwise
 - 2026-12-20 — Restarted analysis after the Q1:B coverage design revision; fresh approval required before T018-T019
+- 2026-12-20 — tasks revalidated after clarifying fresh human approval as the action for unproven coverage
