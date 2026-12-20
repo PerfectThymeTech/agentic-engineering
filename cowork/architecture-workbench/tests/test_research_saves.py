@@ -150,6 +150,20 @@ class CrashRecovery(ProjectCase):
         with self.assertRaisesRegex(wb.WorkbenchError, "inventory or lock"):
             self.restart()
 
+    def test_later_ordinal_crash_reverted_earlier_item_is_blocked(self):
+        wb.write_text(self.work.path(wb.BRIEF), "later brief")
+        wb.write_text(self.work.path(wb.CURRENT_STATUS), "later status")
+        wb.write_text(self.work.path(wb.BACKLOG), "later backlog")
+        review_and_pack(self.work)
+        prior = self.project.path(wb.BRIEF).read_bytes()
+        crash_commit(self, self.project, self.work, self.operator, "after-progress", item=2)
+        brief = self.project.path(wb.BRIEF)
+        self.assertNotEqual(brief.read_bytes(), prior)
+        brief.write_bytes(prior)
+        with self.assertRaises(wb.WorkbenchError):
+            self.restart()
+        self.assertEqual(brief.read_bytes(), prior)
+
     def test_failed_intent_checkpoint_does_not_dispatch_or_spend_another_approval(self):
         original = wb._durable_replace
 
@@ -342,6 +356,24 @@ class SharedVerification(ProjectCase):
         self.assertTrue(result["alreadyCommitted"])
         self.assertFalse(result["cloudVerified"])
         self.assertEqual(sum(a["checkpoint"] == "CP8" for a in self.project.cycle_record("C001")["approvals"]), 1)
+
+    def test_terminal_receipt_mismatch_blocks_every_writer_but_allows_readonly_status(self):
+        result = wb.commit_cycle(self.project, self.work, self.operator)
+        self.assertTrue(result["localVerified"])
+        manifest = self.project.require_manifest()
+        manifest["project"]["testRecord"] = False
+        wb.write_json(self.project.path(wb.MANIFEST), manifest)
+        wb.write_text(self.project.path(wb.BRIEF), "tampered after terminal publication")
+        manifest = self.project.require_manifest()
+        status = wb._terminal_publication_status(self.project, manifest)
+        self.assertEqual(status["state"], "terminal-verification-pending")
+        code, rendered = self.cli("render", "current-status", "--root", str(self.root))
+        self.assertEqual(code, 0)
+        self.assertIn("terminal-verification-pending", rendered)
+        other = str(self.tmp / "other")
+        code, status = self.cli("cycle", "start", "--record", str(self.root),
+                                "--work", other, "--user", "Second Operator")
+        self.assertNotEqual(code, 0)
 
     def test_only_owner_can_finalize_a_fully_restored_base(self):
         crash_commit(self, self.project, self.work, self.operator, "after-write")

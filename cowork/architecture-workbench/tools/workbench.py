@@ -5452,6 +5452,10 @@ def _guard_record(project: Project, manifest: dict | None = None, *, writing: bo
     recovery = _recovery_state(manifest)
     if recovery:
         raise WorkbenchError(f"{recovery['state']}: {recovery['next']}", EXIT_LOCKED, recovery)
+    terminal = _terminal_publication_status(project, manifest)
+    if (terminal and terminal["state"] != "terminal-verified"
+            and not manifest["project"].get("testRecord", False)):
+        raise WorkbenchError(f"{terminal['state']}: {terminal['next']}", EXIT_LOCKED, terminal)
     if writing and manifest and not manifest["project"].get("testRecord"):
         if not project.exists(WORK_MARKER) or _in_sync_folder(project.root.resolve()):
             _mapping_access(project, manifest, write=True, onboarding=onboarding, inspect_tree=True)
@@ -5465,6 +5469,9 @@ def lock_status(record: Project) -> dict:
     recovery = _recovery_state(manifest)
     if recovery:
         return {**result, **recovery}
+    terminal = _terminal_publication_status(record, manifest)
+    if terminal:
+        return {**result, **terminal}
     if lock.get("heldBy") and lock.get("since"):
         age = (now_utc() - parse_ts(lock["since"])).total_seconds() / 3600
         result["ageHours"] = round(age, 1)
@@ -5787,6 +5794,60 @@ def _resume_state(work: Project, entry: dict, lock: dict) -> dict:
             "nativeCard": render_card(work, work.item(pending[0]), "native") if phase == "awaiting-answer" else None}
 
 
+def _terminal_payload_files(project: Project, cycle: str) -> dict[str, str]:
+    files = _local_files(project)
+    rel = f"11-Cycle-History/{cycle}/cycle.json"
+    if project.exists(rel):
+        files.pop(rel, None)
+    return files
+
+
+def _terminal_publication_status(record: Project, manifest: dict | None = None) -> dict | None:
+    """Verify an exact terminal publication receipt or report terminal uncertainty.
+
+    The receipt lives in the final manifest itself, so it is not a sidecar or
+    a second shared write.  Exact inventory and manifest fingerprints prove
+    completion; an absent or mismatched receipt keeps the record blocked.
+    """
+    manifest = manifest if manifest is not None else record.require_manifest()
+    if record.exists(WORK_MARKER):
+        return None
+    receipt = manifest.get("lastPublication")
+    if not isinstance(receipt, dict):
+        return None
+    cycle = receipt.get("cycle")
+    entry = record.cycle_record(cycle) if isinstance(cycle, str) else None
+    canonical = copy.deepcopy(manifest)
+    canonical.pop("lastPublication", None)
+    cp8 = receipt.get("cp8")
+    inventory = {**_terminal_payload_files(record, cycle), "manifestDigest": _fingerprint(canonical)}
+    exact = (
+        isinstance(cp8, dict)
+        and cp8.get("checkpoint") == "CP8"
+        and is_named_person(cp8.get("by"))
+        and isinstance(entry, dict)
+        and receipt.get("recordId") == manifest["project"].get("recordId")
+        and receipt.get("previousCycle") == entry.get("baseCycle")
+    )
+    exact = bool(exact and isinstance(entry, dict)
+                 and entry.get("publishedWorkId") == receipt.get("workId")
+                 and entry.get("commit", {}).get("status") == "committed"
+                 and entry.get("approvals")
+                 and entry["approvals"][-1].get("checkpoint") == "CP8"
+                 and entry["approvals"][-1].get("by") == cp8.get("by")
+                 and manifest["state"].get("currentCycle") == cycle
+                 and receipt.get("manifestDigest") == _fingerprint(canonical)
+                 and receipt.get("inventoryDigest") == _fingerprint(inventory))
+    if exact:
+        return {"state": "terminal-verified", "access": "read-only", "cloudVerified": False,
+                "currentCycle": cycle, "pendingCycle": None,
+                "next": "The exact terminal publication is verified; no replay or second CP8 is required."}
+    return {"state": "terminal-verification-pending", "access": "read-only", "cloudVerified": False,
+            "currentCycle": manifest["state"].get("currentCycle"), "pendingCycle": cycle,
+            "next": "Terminal receipt or inventory is uncertain. Do not start or overwrite another cycle; "
+                    "the owner must reconcile the exact publication or restore and verify the complete base."}
+
+
 def _published(record: Project, work: Project, cycle: str | None) -> bool:
     """A committed record wins over a stale local copy, but not another writer's same-numbered cycle."""
     if not cycle or not work.exists(WORK_MARKER):
@@ -5794,6 +5855,10 @@ def _published(record: Project, work: Project, cycle: str | None) -> bool:
     manifest = record.require_manifest()
     if _recovery_state(manifest):
         return False
+    terminal = _terminal_publication_status(record, manifest)
+    if (terminal and terminal["state"] != "terminal-verified"
+            and not manifest["project"].get("testRecord", False)):
+        raise WorkbenchError("terminal publication is uncertain; reconcile with the owner", EXIT_PARTIAL)
     if cycle_number(manifest["state"]["currentCycle"]) < cycle_number(cycle):
         return False
     marker = read_json(work.path(WORK_MARKER))
@@ -7029,6 +7094,17 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
             "lock": {"heldBy": None, "since": None, "cycle": None, "flag": None}})
         build = build_info()
         manifest.update(skillVersions=build["skillVersions"], buildId=build["buildId"])
+        canonical = copy.deepcopy(manifest)
+        canonical.pop("lastPublication", None)
+        manifest["lastPublication"] = {
+            "workId": marker["workId"],
+            "recordId": record.require_manifest()["project"]["recordId"],
+            "previousCycle": entry["baseCycle"],
+            "cycle": cycle,
+            "cp8": {"by": confirmed_by, "at": stamp, "checkpoint": "CP8"},
+            "manifestDigest": _fingerprint(canonical),
+            "inventoryDigest": "0" * 64,
+        }
         work.save_manifest(manifest)
         icon_text = icon_version_text(manifest["capabilities"].get("iconPackageVersion"))
         if not work.exists(ICON_VERSION) or work.path(ICON_VERSION).read_text(encoding="utf-8") != icon_text:
@@ -7038,6 +7114,11 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
         if not check["ok"]:
             raise WorkbenchError("schema validation failed: nothing was written to the record (§23)", EXIT_FAIL,
                                  check["problems"])
+        manifest = work.require_manifest()
+        receipt = manifest["lastPublication"]
+        receipt["inventoryDigest"] = _fingerprint({
+            **_terminal_payload_files(work, cycle), "manifestDigest": receipt["manifestDigest"]})
+        work.save_manifest(manifest)
         files = changed_files(record, work)
         groups = commit_groups(files, cycle)
         entry["artifactsChanged"] = sorted(set(entry.get("artifactsChanged", [])) | set(
@@ -7413,6 +7494,10 @@ def cmd_destination(args: argparse.Namespace) -> int:
         recovery = _recovery_state(manifest)
         if recovery:
             emit(recovery)
+            return EXIT_OK
+        terminal = _terminal_publication_status(project, manifest)
+        if terminal and terminal["state"] != "terminal-verified":
+            emit(terminal)
             return EXIT_OK
         capability = _mapping_access(project, manifest, inspect_tree=True)
         identity = _identity(manifest)
@@ -8404,7 +8489,14 @@ def cmd_diagrams(args: argparse.Namespace) -> int:
 def cmd_render(args: argparse.Namespace) -> int:
     project = _project(args)
     if args.what == "current-status":
-        emit(render_current_status(project), "text")
+        manifest = project.require_manifest()
+        terminal = _terminal_publication_status(project, manifest)
+        if terminal and terminal["state"] != "terminal-verified":
+            text = render_current_status(project)
+            text += f"\n\n## Terminal publication recovery\n\n`{terminal['state']}` — {terminal['next']}\n"
+            emit(text, "text")
+        else:
+            emit(render_current_status(project), "text")
         return EXIT_OK
     if not project.exists(WORK_MARKER) and lock_status(project)["heldBy"]:
         raise WorkbenchError("locked record: use read-only current-status instead", EXIT_LOCKED)
@@ -8657,9 +8749,10 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     args = build_parser().parse_args(argv)
     try:
-        if getattr(args, "root", None) and args.command not in ("destination", "diagnose", "init", "readiness"):
+        read_only_render = args.command == "render" and getattr(args, "what", None) == "current-status"
+        if getattr(args, "root", None) and not read_only_render and args.command not in ("destination", "diagnose", "init", "readiness"):
             project = _project(args)
-            _guard_record(project, writing=True)
+            _guard_record(project, writing=not read_only_render)
         return args.func(args)
     except WorkbenchError as exc:
         payload = {"error": str(exc)}

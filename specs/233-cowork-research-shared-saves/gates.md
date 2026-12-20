@@ -1,7 +1,7 @@
 ---
 feature: 233-cowork-research-shared-saves
 issue: 233
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -9,14 +9,14 @@ tasks: done
 analyze: passed
 analyze_passes: 4
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
+approval: approved
+approved_by: marvinbuss
+implement: in-progress
 converge: pending
 converge_passes: 3
 converge_gap_passes: 0
 review_rounds: 3
-updated: 2026-12-18
+updated: 2026-12-20
 ---
 
 # Gate ledger: 233-cowork-research-shared-saves
@@ -99,3 +99,6 @@ on the human's behalf.
 - 2026-12-18 — Integrated @marvinbuss Q1:A from PR comment 7850259089: T013 now includes manifest schema self-check, both package layouts, and extracted helper/schema identity outcomes. Revised plan; implementation remains unapproved.
 - 2026-12-18 — tasks created or updated: T013 adds schema self-check and both-layout extracted helper/schema identity validation.
 - 2026-12-18 — analyze passed after 4 passes; no unresolved findings. Revised T013 includes schema and package identity verification. Waiting for fresh approval before implementation.
+- 2026-12-20 — approved for implementation of revised design T013-T016 by @marvinbuss via PR #240 comment 7887528630; synthetic verification only, no live tenant activity, installation, pilot update, rollout, permission change, thread closure or merge.
+- 2026-12-20 — implement session: T013-T016 (Phase 9: Convergence)
+- 2026-12-20 — T013: terminal receipt and mismatch recovery implemented; 52 focused save tests passed, schema self-check passed, and 14 extracted archives matched build 76deb13c4817226412b5a9aa05a0d91b0dbb255d683bca88d9887ec594dbcccc.
