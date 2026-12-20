@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 2
 accepted_risks: 0
@@ -65,3 +65,4 @@ on the human's behalf.
 - 2026-12-20 — Reopened clarification and all later gates for [@marvinbuss’s procedure change](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7896903367). It replaces only the inspection method in [P241b Q3](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7850230380). Q6 applied to the old design only. Q7 still stops T001; no private comparison, report approval or hosted verification asserted.
 - 2026-12-20 — Clarify passed after the two published rounds and explicit Q3 revision. Fresh scan of 584c718 reconciled Q1–Q3, superseding only the original Q3 review method. No new questions, deferrals or reply issues; checklist 16/16. Q7 still stops T001.
 - 2026-12-20 — Plan updated for revised Q3: private automated comparison and independent source review, exact-report maintainer approval and matching sanitized input. No comparison performed here. Q7 and separate hosted authorization remain in force; tasks and approval reopened.
+- 2026-12-20 — Tasks updated for the revised verification procedure: T001 remains stopped by Q7, T002 validates sanitized input and rejection cases, T008 retains separately authorized hosted proof. No tasks executed.

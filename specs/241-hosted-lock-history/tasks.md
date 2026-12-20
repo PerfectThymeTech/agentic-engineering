@@ -8,11 +8,17 @@ Keep #185's patch and rechecks on hold.
 
 ## Phase 1: Setup — failing reproducer
 
-- [ ] T001 In `tooling/tests/test_gates.py`, add the failing offline incident
-  replay regression (FR-001/002/007). Require the original replay or the
-  verified reconstruction per [data-model.md](data-model.md) `Reference.starts`,
-  `Reference.boundaries` and `Reference.head`; stop if unavailable. Sanitize
-  the two seven-page observations separately. Preserve the first omission
+- [ ] T001 **Stopped by Q7.** Before creating any fixture, require fresh
+  design approval and check [offline reference acceptance](contracts/incident-reference.md#offline-reference-acceptance).
+  Verify explicit maintainer approval of the independent agent's exact
+  passing report on the reconstruction, sources and automated comparison.
+  Match [data-model.md](data-model.md) `Report.id`, `Reference.version`,
+  `Reference.digest`, `Reference.head` and `Reference.observations` to the
+  sign-off and supplied sanitized input. Do not repeat the private review.
+  Stop on uncertainty or change; require renewed verification and approval.
+  Only then add the failing offline incident replay regression in
+  `tooling/tests/test_gates.py` (FR-001/002/007). Keep the two seven-page
+  observations separate. Preserve the first omission
   39735483882 and start 39825376520 before reply 4975170524 as stable aliases.
   Check: `python3 -m unittest discover -s tooling/tests -v` (Harness CI)
   fails the new comparison because the current replay stops at the first
@@ -24,14 +30,17 @@ Keep #185's patch and rechecks on hold.
 - [ ] T002 Extend the test harness only in `tooling/tests/test_gates.py`.
   Before comparing replies, validate [data-model.md](data-model.md)
   `Reference.head`, `Reference.starts` and `Reference.boundaries` against
-  the #185 incident head and verified traces for all 19 ordered starts
-  and seven reply-to-start pairs. Add negative cases for a wrong head,
+  the approved sanitized input for the #185 incident head, all 19 ordered
+  starts and seven reply-to-start pairs. Never load private evidence.
+  Add negative cases for a mismatched version or digest, stale or absent
+  approval, self-review, conflated observations, changed eligibility, a wrong head,
   a missing start, a missing boundary and a duplicate replacing an entry
   at equal totals. Each must reject the reference before replay, not
   mistake an invalid reference for an omission in the reader under test.
   Compare each reply independently using the original reader rules and
   [data-model.md](data-model.md) `Start.event`, `Start.actor`, `Start.action`,
-  `Start.label`, `Start.time`, `Start.order`, `Boundary.reply` and `Boundary.start`.
+  `Start.label`, `Start.time`, `Start.order`, `Boundary.eligibility`,
+  `Boundary.reply` and `Boundary.start`.
   Reject unverified reconstruction, uncertain traces and substitutions.
   Check: repeat T001's Harness CI command; five pairs differ, two match,
   the first affected reply selects the cited decisive start on the complete
@@ -83,7 +92,9 @@ Keep #185's patch and rechecks on hold.
 
 ## Phase 6: Cross-cutting verification
 
-- [ ] T008 Follow `specs/241-hosted-lock-history/quickstart.md`. Require
+- [ ] T008 Follow `specs/241-hosted-lock-history/quickstart.md`. Recheck
+  T001's evidence binding. Neither report approval nor offline results
+  establish hosted recovery or authorize a hosted read. Require
   green Harness CI and separate authorization for read-only
   [hosted identity proof](contracts/incident-reference.md#hosted-identity-proof).
   Manually verify a fresh match result from each of the five actual readers:
