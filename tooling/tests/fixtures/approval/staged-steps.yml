@@ -11,9 +11,15 @@
         run: |
           set -euo pipefail
           umask 077
+          pr="${RUNNER_TEMP}/pr.json"
+          # Only the originating PR has approval history. A queue commit supplies the candidate tree.
+          history="${APPROVAL_HISTORY:-$HEAD_SHA}"
+          if [[ "$history" != "$(jq -er .head.sha "$pr")" || ( -n "$CHANGED_FILES" && -z "$APPROVAL_HISTORY" ) ]]; then
+            echo "Approval history does not match the live PR head." >&2
+            exit 1
+          fi
           evidence="$(mktemp "${RUNNER_TEMP}/approval.XXXXXXXX")"
           echo "file=${evidence}" >> "${GITHUB_OUTPUT}"
-          pr="${RUNNER_TEMP}/pr.json"
           echo '{}' > "${evidence}"
           jq -e '.head.repo.full_name == .base.repo.full_name and
                  (.comments > 0 and .comments <= 5000) and
@@ -31,7 +37,7 @@
           }
           feature="$(paths | awk -F/ '$1 == "specs" && NF > 2 {print $2}' | sort -u)"
           [[ "$feature" =~ ^[0-9]{3,}-[a-z0-9-]+$ ]] || exit 0
-          git grep -q '^approval_reply:' "${APPROVAL_HISTORY:-$HEAD_SHA}" -- "specs/${feature}/gates.md" || exit 0
+          git grep -q '^approval_reply:' "$history" -- "specs/${feature}/gates.md" || exit 0
 
           comments="$(mktemp "${RUNNER_TEMP}/comments.XXXXXXXX")"
           access="$(mktemp "${RUNNER_TEMP}/permissions.XXXXXXXX")"
@@ -39,12 +45,15 @@
           root="repos/${GITHUB_REPOSITORY}"
           gh api --paginate --slurp "${root}/issues/${PR}/comments?per_page=100" |
             jq 'map(map({id, created_at, updated_at, issue_url, user: (.user | {id, login, type}),
-                         body: (if .user.login == "github-actions[bot]" or (.body | startswith("@copilot"))
+                         body: (if .user.login == "github-actions[bot]" or (.body | ascii_downcase | startswith("@copilot"))
                                 then .body else "" end)}))' > "${comments}"
-          event_pages="$(for page in 1 2 3; do
-            gh api "${root}/events?per_page=100&page=${page}"
-          done | jq -s '.')"
-          jq -r '[.[][] | select(.user.type == "User" and (.body | startswith("@copilot"))) |
+          events="$(mktemp "${RUNNER_TEMP}/events.XXXXXXXX")"
+          trap 'rm -f -- "$comments" "$access" "$events"' EXIT
+          for page in 1 2 3; do
+            gh api "${root}/events?per_page=100&page=${page}" >> "${events}"
+            printf '\n' >> "${events}"
+          done
+          jq -r '[.[][] | select(.user.type == "User" and (.body | ascii_downcase | startswith("@copilot"))) |
                   .user.login] | unique[]' "${comments}" |
             while IFS= read -r login; do
               if [[ "$login" =~ ^[a-zA-Z0-9-]{1,39}$ ]] &&
@@ -58,7 +67,7 @@
               fi
             done > "${access}"
           gh api "${root}/pulls/${PR}" |
-              jq -e --argjson event_pages "${event_pages}" --slurpfile before "${pr}" --slurpfile pages "${comments}" \
+              jq -e --slurpfile event_pages "${events}" --slurpfile before "${pr}" --slurpfile pages "${comments}" \
                 --slurpfile access "${access}" '
                 def pull: {number, body, comments, created_at, updated_at,
                            head: {sha: .head.sha, ref: .head.ref,

@@ -119,7 +119,10 @@ Decide once, at the start, and reuse the answer for every gate in this session:
    On resume with `approval=approved`, verify the original human decision
    and current design under trusted SDD. Use the existing `approved_commit`
    and `approval_drift` rules in `tooling/ci/sdd_gates.py` and the reset
-   rules in `.github/copilot-instructions.md`. Stop on uncertainty or
+   rules in `.github/copilot-instructions.md`. Independently compare
+   `data-model.md`, all of `contracts/` (including untracked files) and
+   each added task against the approved design D and its exact checks.
+   These are not covered by the drift guard. Stop on uncertainty or
    missing evidence. Never treat a continuation as approval or use the
    staged verifier to authorize work.
 

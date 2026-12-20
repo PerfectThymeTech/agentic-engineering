@@ -29,7 +29,7 @@ Adding a note to an approved task reopens approval.
    A routine `@copilot continue` is not an
    answer. When integrating the decision, set `status: answered` and log it.
    - **A scope change reopens the design.** Record it in `spec.md`, then run
-     `gates.py set clarify=pending plan=pending tasks=pending analyze=pending approval=pending approved_by= implement=pending converge=pending converge_gap_passes=0 awaiting=agent`
+     `gates.py set clarify=pending plan=pending tasks=pending analyze=pending approval=pending approved_by= approval_request= approval_reply= implement=pending converge=pending converge_gap_passes=0 awaiting=agent`
      and `gates.py log "converge answer changed scope; design gates reopened"`.
      Commit and push, then continue with `__SPECKIT_COMMAND_AGENTIC_START__`.
      Never keep converging under the previous approval, even if clarify
@@ -47,13 +47,17 @@ Adding a note to an approved task reopens approval.
    or latest commit carrying approval. Missing or uncertain authority stops
    for human review (record the blocker, set `awaiting=human`, push and
    refresh the PR). Compare the working design with the approved one.
-   Task ticks and genuinely new in-scope additions alone do not change intent.
+   Independently compare `data-model.md` and the complete `contracts/`
+   tree (including untracked files, deletions and renames) against the
+   approved design D. Review each added task against the rule in step 4,
+   including preservation of earlier additions. The drift guard does not
+   check these. Only ticks and proven in-scope additions preserve approval.
    For drift, stop repairs, apply the earliest affected reset below, log why
    with `gates.py log`, push and return to `__SPECKIT_COMMAND_AGENTIC_START__`
    for the human gates. Never reset counters for ordinary drift.
-   - Spec or scope: `gates.py set clarify=pending plan=pending tasks=pending analyze=pending approval=pending approved_by= implement=pending converge=pending awaiting=agent`
-   - Plan: `gates.py set tasks=pending analyze=pending approval=pending approved_by= implement=pending converge=pending awaiting=agent`
-   - Removed or reworded task (including indented checks): `gates.py set analyze=pending approval=pending approved_by= implement=pending converge=pending awaiting=agent`
+   - Spec or scope: `gates.py set clarify=pending plan=pending tasks=pending analyze=pending approval=pending approved_by= approval_request= approval_reply= implement=pending converge=pending awaiting=agent`
+   - Plan, model or contracts: `gates.py set tasks=pending analyze=pending approval=pending approved_by= approval_request= approval_reply= implement=pending converge=pending awaiting=agent`
+   - Removed or reworded task (including indented checks): `gates.py set analyze=pending approval=pending approved_by= approval_request= approval_reply= implement=pending converge=pending awaiting=agent`
 2. **Start each pass, including final.** Run `gates.py converge-limit` first.
    Exit 1 goes directly to step 5, any other error stops. For open tasks or
    `implement` other than `done`, return to `__SPECKIT_COMMAND_IMPLEMENT__`
@@ -175,8 +179,16 @@ Adding a note to an approved task reopens approval.
    For `repair`, use `repairs.keep_open` unchanged and `repairs.reopen` to
    change only the matching checkbox to `[ ]`. Preserve ID, wording, indented
    lines and order. Apply `repairs.append` once for genuinely new in-scope
-   outcomes only, following core step 7's format, severity order and IDs above
-   the existing maximum. Never create an empty phase. For `implement` resume
+   outcomes only, using core step 7's severity order and sequential IDs
+   above the existing maximum. In the next `## Phase N: Convergence`, write
+   `- [ ] T### Test FR-###: <obligation> Check: <check and expected outcome>`.
+   Use only `Complete`, `Correct` or `Test` and one unique `FR-###` or
+   `SC-###` at D. Copy the complete obligation without its label, joining
+   ordinary wrapped lines with one space. Append one space and the entire
+   `Check:` line verbatim from the single approved task linked only to
+   that source at D. No extra wording or continuations. Stop for human
+   review on missing, ambiguous or altered linkage. Never create an empty phase.
+   For `implement` resume
    existing open tasks. Run `gates.py set implement=in-progress`, then
    `gates.py progress` to locate the first open phase, including reopened
    work. Push the task changes and ledger together. If this session already

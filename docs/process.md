@@ -317,7 +317,10 @@ Only comments from people with write, maintain or admin permission count
 as competing answers or disputes. Verify each relevant commenter's actual
 repository permission, and a missing permission record requires review.
 Treat a later generic answer as unrelated only when it can be linked
-to a different open question. An explicit
+to a different open question. The staged check requires an unedited
+`Q1: A` or `Q1: B` naming the full subsequent implement or converge
+question commit and a matching authenticated publication before the
+answer. A later timestamp alone is not linkage. An explicit
 `withdraw`, `revoke`, `reject` or `request changes`, or a reply naming this R,
 still disputes it.
 
@@ -338,7 +341,12 @@ arguments. `approved_commit` and `approval_drift` use the PR's approval
 history even when checking a queued tree. Drafts still need a valid ledger
 and pass the drift check; ready PRs also need completed gates and reviews.
 An agent verifies the original decision independently and reopens affected
-gates on design changes. CI never edits the ledger.
+gates on design changes. The existing drift check covers the spec, plan
+and approved tasks, not added scope, the model or contracts. At every
+authority check, separately compare the model and all contracts against D,
+including untracked files, and verify each added task against its approved
+obligation and check. Stop for human review if uncertain. CI never edits
+the ledger.
 
 **Staged verifier, not live enforcement.** Installation alone does not
 change these rules. CI exercises the new reader and explicit
@@ -366,9 +374,11 @@ evidence.
 The staged history comparison walks every first-parent commit from R through
 the current PR head, including C and merge results. It compares each complete
 design snapshot with D and keeps the earliest material revision and artifact,
-so a later revert cannot restore approval. A proven removal of a required
-design artifact is material; an unreadable snapshot or incomplete walk instead
-requires review because the comparison cannot establish what changed.
+so a later revert cannot restore approval. Side-branch commits are not
+independent revisions in this walk. A queue uses the live PR head for
+history and checks the synthetic tree as the candidate. A proven removal
+of a required design artifact is material. Unavailable evidence requires
+review but never cancels an independently established reset.
 
 - `identical`: unchanged bytes or LF/CRLF conversion, without trimming.
 - In standalone ordinary paragraphs of the spec, plan or data model only:

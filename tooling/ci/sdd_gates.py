@@ -38,12 +38,16 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
+from contextlib import contextmanager
+from functools import cache
 from pathlib import Path
 from typing import Callable, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-GATES = Path(__file__).resolve().parents[2] / ".specify/extensions/agentic/scripts/python/gates.py"
+LEDGER_CLI = ".specify/extensions/agentic/scripts/python/gates.py"
+GATES = Path(__file__).resolve().parents[2] / LEDGER_CLI
 CLOSING_RE = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)")
 REFERENCE_RE = re.compile(r"(?i)\b(?:refs?|references|part of|close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)")
 ASSESSMENTS = ".specify/assessments"
@@ -114,11 +118,45 @@ def existed_at(base: str) -> Callable[[str], bool]:
     return check
 
 
+@cache
+def _archived_helper() -> bytes:
+    """Old workflows export only tooling/ci from the fetched default branch."""
+    directory = Path(__file__).resolve().parent
+    if directory != Path(os.environ["RUNNER_TEMP"]).resolve() / "harness/tooling/ci":
+        raise RuntimeError("Missing trusted ledger helper; update the SDD gates workflow")
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+    branch = event["repository"]["default_branch"]
+    ref = f"refs/remotes/origin/{branch}"
+
+    def git(*args):
+        return subprocess.check_output(["git", "--no-replace-objects", *args], timeout=15)
+
+    git("check-ref-format", ref)
+    revision = git("rev-parse", "--verify", f"{ref}^{{commit}}").decode().strip()
+    for script in ("sdd_gates.py", "status_block.py", "notify.py"):
+        if git("cat-file", "blob", f"{revision}:tooling/ci/{script}") != (directory / script).read_bytes():
+            raise RuntimeError("Extracted gate scripts do not match the trusted default branch")
+    return git("cat-file", "blob", f"{revision}:{LEDGER_CLI}")
+
+
+@contextmanager
+def ledger_script(path: Path):
+    if path.is_file():
+        yield path
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        trusted = Path(tmp) / LEDGER_CLI
+        trusted.parent.mkdir(parents=True)
+        trusted.write_bytes(_archived_helper())
+        yield trusted
+
+
 def run_gates(*args: str) -> tuple[int, str]:
     env = {key: value for key, value in os.environ.items()
            if key not in {"EVIDENCE", "GH_TOKEN", "GITHUB_TOKEN", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY"}}
-    proc = subprocess.run([sys.executable, "-I", str(GATES), *args], capture_output=True, text=True,
-                          encoding="utf-8", env={**env, "PYTHONIOENCODING": "utf-8"}, stdin=subprocess.DEVNULL)
+    with ledger_script(GATES) as script:
+        proc = subprocess.run([sys.executable, "-I", str(script), *args], capture_output=True, text=True,
+                              encoding="utf-8", env={**env, "PYTHONIOENCODING": "utf-8"}, stdin=subprocess.DEVNULL)
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 

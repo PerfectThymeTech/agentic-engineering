@@ -733,12 +733,20 @@ def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
     if approval_due:
         head = os.environ.get("HEAD_SHA", "")
         request = approval_question(Path(os.environ.get("LEDGER_DIR", "")), repo, args.number, head)
-        if request and any((c.get("user") or {}).get("login") == NOTIFIER and request.notice() in (c.get("body") or "")
-                           for c in comments):
-            request = None
-            awaiting = False
-            if not (escalated or args.needs_info or args.assign):
-                return 0
+        if request:
+            import approval
+
+            matching = [c for c in comments if (c.get("user") or {}).get("login") == NOTIFIER
+                        and request.notice() in (c.get("body") or "")]
+            if any(approval.intact_notice(c, request) for c in matching):
+                request = None
+                awaiting = False
+                if not (escalated or args.needs_info or args.assign):
+                    return 0
+            elif matching or any(item.get("round") == request.question for item in prior):
+                print("::warning::Approval notice is invalid or edited. Use the full question revision.")
+                # An invalid notice's marker cannot suppress the corrective notification.
+                prior = [item for item in prior if item.get("round") != request.question]
     reasons = waiting_reasons(args.phase or "", awaiting, escalated, args.needs_info,
                               docs_base(repo), args.assign)
     if approval_due and awaiting:
@@ -850,8 +858,11 @@ def merge_ready(ledger_dir: str) -> bool:
     """Whether the ledger passes the merge check: every gate, every task, no open question."""
     if not ledger_dir:
         return False
-    proc = subprocess.run([sys.executable, str(GATES), "check", "--feature-dir", ledger_dir, "--require", "merge"],
-                          capture_output=True, text=True, encoding="utf-8")
+    import sdd_gates
+
+    with sdd_gates.ledger_script(GATES) as script:
+        proc = subprocess.run([sys.executable, "-I", str(script), "check", "--feature-dir", ledger_dir,
+                               "--require", "merge"], capture_output=True, text=True, encoding="utf-8")
     return proc.returncode == 0
 
 

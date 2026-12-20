@@ -230,6 +230,55 @@ class ApprovalHistoryTest(ApprovalHistory):
             self.assertEqual((result.decision, result.D), ("review required", self.design))
             self.assertIn("coverage", result.unavailable_reason.lower())
 
+    def test_publication_and_recording_must_strictly_surround_the_reply(self):
+        self.record_approval()
+        # The Git recording time is 12:03, but GitHub published C at 12:04.
+        later_push = dict(self.events[-1], created_at="2026-01-01T12:04:00Z")
+        objection = dict(self.later(3, "@copilot Q1: B change the plan"), created_at="2026-01-01T12:03:30Z",
+                         updated_at="2026-01-01T12:03:30Z")
+        with self.assertRaisesRegex(approval.ReviewRequired, "Disputed"):
+            self.verify(events=[self.events[0], later_push], comments=[self.reply, objection])
+        for event in self.events:
+            tied = dict(self.reply, created_at=event["created_at"], updated_at=event["created_at"])
+            with self.subTest(event=event["id"]), self.assertRaises(approval.ReviewRequired):
+                self.verify(comments=[tied])
+        for key in ("id", "ref", "sha"):
+            with self.subTest(key=key):
+                pr = dict(self.pr, comments=1)
+                live = json.loads(json.dumps(pr))
+                if key == "id":
+                    live["head"]["repo"]["id"] += 1
+                else:
+                    live["head"][key] = "other"
+                snapshot = dict(pr=pr, live=live, pages=[[self.reply]], permissions={"reviewer": self.permission},
+                                event_pages=[self.events])
+                with self.assertRaises(approval.ReviewRequired):
+                    approval.collect(FEATURE, self.repository, self.number, self.candidate, snapshot=snapshot)
+
+    def test_mixed_case_mentions_cannot_hide_a_withdrawal(self):
+        self.record_approval()
+        for body in ("@Copilot withdraw", "@COPILOT+model:high revoke approval"):
+            comment = self.later(5, body)
+            with self.subTest(body=body), self.assertRaisesRegex(approval.ReviewRequired, "Disputed"):
+                self.verify(comments=[self.reply, comment])
+        with self.assertRaises(approval.ReviewRequired):
+            self.verify(comments=[dict(self.reply, body=f"@COPILOT APPROVE {self.request}")])
+
+    def test_corrected_notice_supports_only_revision_specific_recovery(self):
+        self.record_approval()
+        edited = dict(self.notice(), id=98, updated_at="2026-01-01T12:01:40Z")
+        self.assertEqual(self.verify(comments=[edited, self.notice(), self.reply]), self.design)
+        with self.assertRaises(approval.ReviewRequired):
+            self.verify(comments=[edited, self.notice(), dict(self.reply, body="@copilot approve")])
+
+    def test_pending_request_checks_intervening_edits_even_after_reversion(self):
+        self.write("plan.md", self.plan.replace("30", "90"))
+        self.revision("change scope", 2)
+        self.write("plan.md", self.plan)
+        head = self.revision("restore plan", 3)
+        with self.assertRaises(approval.ReviewRequired):
+            approval.pending_request(FEATURE, self.repository, self.number, head)
+
     def test_untrusted_incomplete_or_conflicting_evidence_requires_review(self):
         self.record_approval()
         reply = self.reply
@@ -256,17 +305,37 @@ class ApprovalHistoryTest(ApprovalHistory):
             with self.subTest(fields=fields), self.assertRaises(approval.ReviewRequired):
                 self.verify(comments=[dict(reply, **fields)])
 
-    def test_later_generic_answers_belong_to_later_questions(self):
+    def test_later_generic_answers_require_proof_of_a_distinct_question(self):
         self.record_approval()
         notice = self.notice()
         for reply in (self.reply, dict(self.reply, body="@copilot Q1: A")):
-            for body in ("@copilot Q1: A", "@copilot Q1: B stop after this pass", f"@copilot approve {self.design}"):
-                with self.subTest(reply=reply["body"], body=body):
-                    self.assertEqual(self.verify(comments=[notice, reply, self.later(5, body)]), self.design)
+            for body in ("@copilot Q1: A", "@copilot Q1: B stop after this pass"):
+                with self.subTest(reply=reply["body"], body=body), self.assertRaises(approval.ReviewRequired):
+                    self.verify(comments=[notice, reply, self.later(5, body)])
             for body in ("@copilot withdraw", "@copilot revoke approval", f"@copilot Q1: B reject {self.request}",
                          f"@copilot approve {self.request}"):
                 with self.subTest(reply=reply["body"], body=body), self.assertRaises(approval.ReviewRequired):
                     self.verify(comments=[notice, reply, self.later(5, body)])
+
+    def test_later_answer_must_name_a_verified_subsequent_work_question(self):
+        self.record_approval()
+        previous = self.candidate
+        self.write("questions.md", "---\nfeature: 007-login\ngate: converge\nround: 2\nstatus: open\n---\n"
+                   "## Q1: Continue convergence?\n")
+        self.pr["head"]["sha"] = self.candidate = self.revision("ask about convergence", 5)
+        event = dict(self.events[-1], id="3", created_at="2026-01-01T12:05:00Z",
+                     payload=dict(self.events[-1]["payload"], push_id=13, before=previous, head=self.candidate))
+        for option in ("A", "B"):
+            answer = self.later(6, f"@copilot Q1: {option} {self.candidate}")
+            with self.subTest(option=option):
+                self.assertEqual(self.verify(comments=[self.reply, answer], events=[*self.events, event]), self.design)
+                with self.assertRaises(approval.ReviewRequired):
+                    self.verify(comments=[self.reply, answer])
+                for changed in (dict(answer, updated_at="2026-01-01T12:07:00Z"),
+                                dict(answer, body=f"@copilot Q1: {option} {previous}"),
+                                dict(answer, body=f"@copilot withdraw {self.candidate}")):
+                    with self.assertRaises(approval.ReviewRequired):
+                        self.verify(comments=[self.reply, changed], events=[*self.events, event])
 
     def test_only_authenticated_writers_compete_with_the_recorded_answer(self):
         self.record_approval()
@@ -322,6 +391,17 @@ class ApprovalHistoryTest(ApprovalHistory):
         self.assertEqual(self.verify(comments=[notice, dict(self.reply, body="@copilot approve"), later]),
                          self.design)
 
+    def test_decline_must_name_the_competing_request_to_settle_it(self):
+        self.record_approval()
+        request = approval.pending_request(FEATURE, self.repository, self.number, self.request)
+        older = self.later(1, "@copilot Q1: B")
+        time = approval._comment_time(older)
+        for command, expected in (("Q1: B", False), (f"Q1: B {self.request}", True),
+                                  ("approve", True), ("approve only if accepted", False)):
+            with self.subTest(command=command):
+                self.assertEqual(approval._settled([(time - 1, request)], [time + 1], [(older, command)],
+                                                   time + 2, {"reviewer": self.permission}), expected)
+
     def test_answer_naming_one_competing_request_does_not_settle_another(self):
         self.record_approval()
 
@@ -363,7 +443,8 @@ class ApprovalHistoryTest(ApprovalHistory):
     def test_feature_ids_are_posix_and_native_windows_fails_closed(self):
         self.assertEqual(approval.feature_id("specs\\007-login", sep="\\"), FEATURE)
         self.record_approval()
-        with patch.object(approval, "NATIVE_WINDOWS", True), redirect_stdout(StringIO()) as out:
+        with patch.dict(os.environ, GITHUB_REPOSITORY=self.repository), \
+                patch.object(approval, "NATIVE_WINDOWS", True), redirect_stdout(StringIO()) as out:
             self.assertEqual(approval.main(["--feature-dir", FEATURE, "--pr", "42"]), 1)
         self.assertIn("WSL", out.getvalue())
         self.assertIn("Approval: review required", out.getvalue())
@@ -466,7 +547,7 @@ MATERIAL_CASES = (
 
 class ApprovalIntegrationTest(ApprovalHistory):
     plan = (ApprovalHistory.plan + '\nWe don\'t say "keep records".\n\nSelect "name" from "users";\n\n'
-            'Say "yes" today.\n\nCopy user\'s file.\n\n'
+            'Say "yes" today.\n\nCopy user\'s file.\n\nThe shell command is "git status".\n\n'
             "```text\nalpha\n\nbeta\n```\n\n| table entry |\n\nRun git status.\n\n"
             "Use user_id here.\n\nMeasure 12 cm carefully.\n\nExample:\n\nKeep this example.\n")
 
@@ -531,6 +612,7 @@ class ApprovalIntegrationTest(ApprovalHistory):
             ("plan.md", self.plan.replace('"name" from "users"', '“name” from “users”'),
              "review required", None, "ambiguous"),
             ("plan.md", self.plan.replace('"yes"', '“yes”'), "review required", None, "ambiguous"),
+            ("plan.md", self.plan.replace('"git status"', '“git status”'), "review required", None, "ambiguous"),
             ("contracts/new.md", "New contract", "reopened", "tasks", "structure"),
             ("contracts/nested/retention.md", None, "reopened", "tasks", "structure"),
             ("tasks.md", self.tasks.replace("[ ]", "[x]"), "retained", None, "task-tick"),
@@ -542,6 +624,7 @@ class ApprovalIntegrationTest(ApprovalHistory):
             ("tasks.md", self.tasks.split("  Check:")[0], "reopened", "analyze", "material"),
             ("tasks.md", self.tasks + "- [ ] T001 Duplicate\n", "review required", None, "unsupported"),
             ("spec.md", None, "reopened", "clarify", "material"),
+            ("tasks.md", None, "reopened", "analyze", "material"),
         ]
         for word in ("table", "git", "user_id", "cm", "this"):
             rows.append(("plan.md", self.plan.replace(word, "changed"), "reopened", "tasks", None))
@@ -657,12 +740,12 @@ class ApprovalIntegrationTest(ApprovalHistory):
         }
         """
         pages = [[dict(self.reply, id=100, body="unrelated text"),
-                  self.later(1, "@copilot continue", "absent"),
+                  self.later(1, "@Copilot continue", "absent"),
                   self.later(2, "@copilot continue", "malformed")], [self.reply]]
         queue = self.git("rev-parse", "HEAD")
         for candidate, history, paths, code, decision in (
                 (head, "", "", 1, "review required"),
-                (queue, head, str(runner / "paths"), 1, "review required")):
+                (queue, head, str(runner / "paths"), 1, "reopened")):
             with self.subTest(decision=decision):
                 self.git("switch", "-q", "--detach", candidate)
                 Path("outputs").write_text("")
@@ -695,8 +778,14 @@ class ApprovalIntegrationTest(ApprovalHistory):
                 self.assertFalse(evidence.exists())
                 summary = Path(decision).read_text()
                 self.assertIn(f"Approval: {decision}", summary)
+                self.assertIn("complete-coverage", summary.lower())
                 if history:
-                    self.assertIn("complete-coverage", summary.lower())
+                    self.assertIn("30 → 90", summary)
+                    self.assertIn("Earliest gate: tasks", summary)
+                    stale = subprocess.run(["bash", "-c", fake + step("Collect approval evidence")],
+                                           env=dict(reader, APPROVAL_HISTORY=queue), capture_output=True, text=True)
+                    self.assertNotEqual(stale.returncode, 0)
+                    self.assertIn("live PR head", stale.stderr)
                 self.assertLess(summary.index("Next action:"), summary.index("Current validation:"))
                 self.assertNotIn(self.reply["body"], summary)
 
@@ -776,6 +865,7 @@ class ApprovalIntegrationTest(ApprovalHistory):
 
     def test_fresh_approval_advances_baseline_only_after_new_reply(self):
         self.record_approval()
+        first_notice = self.notice()
         self.write("plan.md", self.plan.replace("30", "90"))
         self.write("gates.md", self.analyzed.replace("analyze: passed", "analyze: in-progress")
                    + "approval: pending\nawaiting: agent\n---\n")
@@ -793,6 +883,17 @@ class ApprovalIntegrationTest(ApprovalHistory):
                           created_at="2026-01-01T12:07:00Z", updated_at="2026-01-01T12:07:00Z")
         self.record_approval(tick=False, minute=8)
         self.oracle("retained", comments=[original, self.reply])
+        notice = dict(self.notice(), id=100, body=self.notice()["body"].replace("pass 1", "pass 2"),
+                      created_at="2026-01-01T12:06:30Z", updated_at="2026-01-01T12:06:30Z")
+        short = dict(self.reply, body="@copilot approve")
+        self.assertEqual(self.verify(comments=[first_notice, original, notice, short]), self.design)
+        for prior, settlement in (
+                (first_notice, dict(original, body=original["body"] + " only if scope shrinks")),
+                (first_notice, dict(original, updated_at="2026-01-01T12:08:30Z")),
+                (dict(first_notice, body=first_notice["body"].replace(old_design, self.design)), original)):
+            with self.subTest(prior=prior["id"], settlement=settlement["body"]), \
+                    self.assertRaises(approval.ReviewRequired):
+                self.verify(comments=[prior, settlement, notice, short])
 
     def test_repeat_wrap_and_quoted_ledger_do_not_move_baseline(self):
         self.record_approval()
@@ -825,7 +926,7 @@ class ApprovalIntegrationTest(ApprovalHistory):
         reader = self.later(3, "@copilot withdraw", "reader")
         access = dict(user=reader["user"], permission="read", role_name="read")
         for missing in (approval.ReviewRequired("timeout"), {}, {"permission": "invalid"}):
-            for body in ("@copilot continue", "@copilot withdraw"):
+            for body in ("@copilot continue", "@copilot withdraw", "@Copilot withdraw"):
                 comments = [[self.reply, self.later(2, body, "absent"), reader]]
                 with self.subTest(body=body, missing=missing), patch.object(
                         approval, "_api", side_effect=[pr, comments, self.events, self.permission, missing, access, pr]):
@@ -848,6 +949,19 @@ class ApprovalIntegrationTest(ApprovalHistory):
                                        dict(pr, head={"sha": self.design})]):
             with patch.object(approval, "_api", side_effect=responses), self.assertRaises(approval.ReviewRequired):
                 approval.collect(FEATURE, self.repository, self.number, self.candidate)
+
+    def test_unknown_author_permission_cannot_erase_known_queue_drift(self):
+        self.record_approval()
+        self.write("plan.md", self.plan.replace("30", "90"))
+        head = self.squash_for_queue()
+        pr = dict(self.pr, comments=1)
+        snapshot = dict(pr=pr, live=pr, pages=[[self.reply]], event_pages=[self.events],
+                        permissions={"reviewer": None})
+        with patch.dict(os.environ, PR="42"), patch.object(staged_approval, "_api", side_effect=AssertionError):
+            evidence = sdd_gates.collect_approval([f"{FEATURE}/plan.md"], head, snapshot)
+            result = staged_approval.evaluate(FEATURE, candidate=self.git("rev-parse", "HEAD"), **evidence)
+        self.assertEqual((result.decision, result.earliest_gate), ("reopened", "tasks"))
+        self.assertIn("permission", result.unavailable_reason.lower())
 
     def test_verify_before_recording_is_read_only(self):
         pr = {"number": 42, "body": "Closes #7", "comments": 1, "created_at": "2026-01-01T11:00:00Z",
@@ -986,16 +1100,61 @@ class ApprovalDecisionTest(ApprovalHistory):
         self.assertEqual([(item.path, item.revision) for item in result.differences],
                          [("plan.md", merged)])
 
+    def test_side_branch_change_not_in_merge_result_is_not_an_active_revision(self):
+        main_branch = self.git("branch", "--show-current")
+        self.git("switch", "-q", "-c", "side")
+        self.write("plan.md", self.plan.replace("30", "90"))
+        side = self.revision("side-only edit", 5)
+        self.git("switch", "-q", main_branch)
+        self.git("merge", "--no-ff", "-s", "ours", "-qm", "keep approved tree", "side")
+        self.pr["head"]["sha"] = self.candidate = self.git("rev-parse", "HEAD")
+        revisions = approval._history_revisions(self.request, self.candidate)
+        self.assertNotIn(side, revisions)
+        self.assertEqual(revisions[-1], self.candidate)
+        self.assertEqual(self.evaluate().decision, "retained")
+
     def test_incomplete_design_history_requires_review_without_reset(self):
         head = self.git("rev-parse", "HEAD")
         self.pr["head"]["sha"] = self.candidate = head
         self.pr["body"] = "Closes #7"
         request_snapshot = approval._snapshot(FEATURE, self.request)
         with patch.object(approval, "_historical_inventory",
-                          side_effect=[request_snapshot, approval.ReviewRequired("missing history")]):
+                          side_effect=[request_snapshot, approval.ReviewRequired("missing history"), request_snapshot]):
             result = approval.evaluate(FEATURE, **self.evidence())
         self.assertEqual((result.decision, result.D, result.earliest_gate), ("review required", self.design, None))
         self.assertIn("History unavailable", result.unavailable_reason)
+
+    def test_known_change_resets_even_when_history_and_coverage_are_incomplete(self):
+        self.write("plan.md", self.plan.replace("30", "90"))
+        first = self.revision("change plan", 5)
+        self.write("plan.md", self.plan)
+        Path(FEATURE, "contracts/opaque").write_bytes(b"\xff")
+        self.pr["head"]["sha"] = self.candidate = self.revision("unreadable artifact", 6)
+        with patch.object(approval, "_verify_coverage", side_effect=VERIFY_COVERAGE):
+            result = self.evaluate()
+        self.assertEqual((result.decision, result.earliest_gate), ("reopened", "tasks"))
+        self.assertIn(first, [d.revision for d in result.differences if d.path == "plan.md"])
+        self.assertIn("contracts/opaque", [d.path for d in result.differences])
+        self.assertIn("coverage", approval.render_report(result, repository=self.repository))
+        approval.apply_reset(FEATURE, result)
+        state = self.gates("get")
+        self.assertEqual([state[k] for k in ("tasks", "analyze", "approval")], ["pending"] * 3)
+        self.assertFalse(any(state[k] for k in ("approved_by", "approval_request", "approval_reply")))
+
+    def test_later_known_change_is_not_lost_after_an_unavailable_revision(self):
+        self.write("spec.md", "# Material change\n")
+        self.pr["head"]["sha"] = self.candidate = self.revision("spec change", 5)
+        read = approval._historical_inventory
+
+        def incomplete(feature, revision):
+            if revision == self.recording:
+                raise approval.ReviewRequired("missing history")
+            return read(feature, revision)
+
+        with patch.object(approval, "_historical_inventory", side_effect=incomplete):
+            result = self.evaluate()
+        self.assertEqual((result.decision, result.earliest_gate), ("reopened", "clarify"))
+        self.assertIn("History unavailable", approval.render_report(result, repository=self.repository))
 
     def test_plan_reflow_and_queue_only_contract_change_share_the_original_design(self):
         self.write("plan.md", self.plan.replace("records for", "records\nfor"))
@@ -1165,6 +1324,9 @@ class TaskApprovalTest(ApprovalHistory):
                 self.assertEqual(self.compare(candidate).decision, "review required")
                 self.assertEqual(self.compare(ticked).decision, "review required")
                 self.assertEqual(self.compare(appended).decision, "review required")
+        for name in ("T1", "T1234567890"):
+            duplicate = f"  - [ ] {name} first\n* [X] {name} second\n"
+            self.assertEqual(self.compare(duplicate, tasks=duplicate).decision, "review required")
 
     def test_generate_and_compare_the_same_exact_approved_line(self):
         for verb in ("Complete", "Correct", "Test"):
@@ -1418,6 +1580,8 @@ class ProseComparisonTest(unittest.TestCase):
             differences = self.compare(old, new)
             self.assertTrue(differences and all(d.allowed for d in differences))
         for old, new in (
+            ('We say "keep records".', 'We say "keep records”.'),
+            ('We say "keep records".', 'We say “keep records".'),
             ('Say "yes".', 'Say “yes".'), ('Say "yes".', 'Say “yes“.'), ('Say "yes".', 'Say “no”.'),
             ('Say "yes".', 'Say ”yes“.'), ('Say "yes" or "no".', 'Say “yes” or “no”.'),
             ('Select "name" from "users";', 'Select “name” from “users”;'),
@@ -1432,6 +1596,14 @@ class ProseComparisonTest(unittest.TestCase):
         ):
             with self.subTest(old=old, new=new):
                 self.assertTrue(any(not d.allowed for d in self.compare(old, new)))
+
+    def test_quote_pairs_cannot_normalize_command_literals(self):
+        for text in ('The shell command is "git status".', 'We use "git status".',
+                     'The field is "first name".', 'We invoke "custom tool".'):
+            changed = text.replace('"', '“', 1).replace('"', '”')
+            for old, new in ((text, changed), (changed, text)):
+                with self.subTest(text=old):
+                    self.assertEqual([d.rule for d in self.compare(old, new)], ["ambiguous"])
 
     def test_protected_contexts_are_exact_even_across_blank_lines(self):
         for template in (

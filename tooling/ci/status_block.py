@@ -365,9 +365,10 @@ def gh(*args: str, input_text: str | None = None) -> str:
 
 
 def gate_status(ledger_dir: Path, *args: str) -> str:
-    return subprocess.run([sys.executable, str(GATES), "status", "--feature-dir", str(ledger_dir), *args],
-                          check=True, capture_output=True, text=True, encoding="utf-8",
-                          env={**os.environ, "PYTHONIOENCODING": "utf-8"}).stdout
+    with sdd_gates.ledger_script(GATES) as script:
+        return subprocess.run([sys.executable, "-I", str(script), "status", "--feature-dir", str(ledger_dir), *args],
+                              check=True, capture_output=True, text=True, encoding="utf-8",
+                              env={**os.environ, "PYTHONIOENCODING": "utf-8"}).stdout
 
 
 def matches_issue(body: str, snapshot: dict) -> bool:

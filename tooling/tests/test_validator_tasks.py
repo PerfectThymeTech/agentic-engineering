@@ -49,6 +49,12 @@ class ApprovalGuidanceTest(unittest.TestCase):
         for term in ("approved_commit", "approval_drift", "human review", "before every pass"):
             self.assertIn(term, text)
         self.assertIn("before each task", " ".join(wrapper("implement")[0].split()))
+        for command in ("implement", "converge"):
+            rules = " ".join(wrapper(command)[0].split())
+            for term in ("data-model.md", "contracts/", "each added task", "human review"):
+                self.assertIn(term, rules)
+        for term in ("Check:", "verbatim", "at D", "FR-###", "SC-###"):
+            self.assertIn(term, text)
 
 
 class TaskGenerationTest(unittest.TestCase):

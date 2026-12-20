@@ -184,8 +184,13 @@ approve, merge or enqueue the PR as part of a repair.
   before handoff, check the original human decision and current design
   under the existing trusted SDD process. Use `approved_commit` and
   `approval_drift` from trusted `tooling/ci/sdd_gates.py` and independently
-  verify the actual reply, writer and approved revision. If uncertain,
-  stop for human review. The staged verifier is not live authority.
+  verify the actual reply, writer and approved revision D. This guard
+  does not check the model, contracts or added scope. Separately compare
+  `data-model.md` and the entire `contracts/` tree against D, including
+  untracked files, deletions and renames. Review each added task against
+  its approved obligation and exact check at D using the convergence rules.
+  Stop for human review on missing or ambiguous evidence. The staged
+  verifier is not live authority.
 - Changing an approved design reopens its gates. Use `gates.py set --feature-dir <dir>`
   and log why. A spec or scope change reopens clarification and all later
   gates. A plan, `data-model.md` or contracts change reopens tasks and

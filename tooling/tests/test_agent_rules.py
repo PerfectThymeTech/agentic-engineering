@@ -138,6 +138,8 @@ class AgentRulesTest(unittest.TestCase):
             self.assertIn("human", text)
         for term in ("before each task", "approval_request", "approval_reply", "contracts", "data-model.md"):
             self.assertIn(term, rules)
+        for term in ("does not check", "untracked", "each added task", "approved obligation", "human review"):
+            self.assertIn(term, rules)
 
     def test_rules_carry_the_assessors_essentials(self):
         text = part("idea-assessor")

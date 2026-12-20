@@ -24,7 +24,10 @@ In this section, `gates.py <subcommand>` means
    or drift reset before any repair. Stop on other errors.
    On entry, before each task, after design edits and before handoff, verify
    the original human decision and apply the existing `approval_drift`
-   rules from trusted `tooling/ci/sdd_gates.py`. On drift reopen the
+   rules from trusted `tooling/ci/sdd_gates.py`. Separately compare
+   `data-model.md` and all of `contracts/` (including untracked files)
+   with the approved revision D. Verify each added task against D using
+   the convergence rules; a new ID does not prove scope. On drift reopen the
    affected gates; if evidence is uncertain stop for human review.
 2. Run `gates.py set implement=in-progress awaiting=agent`.
 3. **Checklist gate (core step 2).** The human's approval in the analyze loop

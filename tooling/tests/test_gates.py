@@ -545,6 +545,46 @@ class GateScriptsSourceTest(unittest.TestCase):
 
     WORKFLOW = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
 
+    def test_legacy_ci_only_archive_recovers_the_pinned_helper_not_the_checkout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout, extracted = root / "checkout", root / "runner/harness/tooling/ci"
+            checkout.mkdir()
+            extracted.mkdir(parents=True)
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=checkout, text=True).strip()
+
+            git("init", "-q", "-b", "main")
+            git("config", "user.email", "test@example.com")
+            git("config", "user.name", "Test")
+            git("config", "commit.gpgsign", "false")
+            for name in ("sdd_gates.py", "status_block.py", "notify.py", "auto_continue.py"):
+                shutil.copyfile(ROOT / "tooling/ci" / name, extracted / name)
+            shutil.copytree(extracted, checkout / "tooling/ci")
+            helper = checkout / ".specify/extensions/agentic/scripts/python/gates.py"
+            helper.parent.mkdir(parents=True)
+            helper.write_text("print('trusted')\n")
+            git("add", ".")
+            git("commit", "-qm", "trusted harness")
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+            helper.write_text("raise AssertionError('checkout helper executed')\n")
+            event = root / "event.json"
+            event.write_text(json.dumps({"repository": {"default_branch": "main"}}))
+            env = dict(os.environ, GITHUB_EVENT_PATH=str(event), RUNNER_TEMP=str(root / "runner"))
+            code = ("import sys; sys.path.insert(0, sys.argv[1]); import sdd_gates, status_block, notify; "
+                    "assert sdd_gates.run_gates('check') == (0, 'trusted'); "
+                    "assert status_block.gate_status(status_block.Path('specs/007-login')).strip() == 'trusted'; "
+                    "assert notify.merge_ready('specs/007-login')")
+            run = subprocess.run([sys.executable, "-I", "-c", code, str(extracted)], cwd=checkout, env=env,
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            git("update-ref", "-d", "refs/remotes/origin/main")
+            failed = subprocess.run([sys.executable, "-I", "-c", code, str(extracted)], cwd=checkout, env=env,
+                                    capture_output=True, text=True)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertNotIn("checkout helper executed", failed.stderr)
+
     @unittest.skipUnless(shutil.which("bash") and shutil.which("jq"), "workflow requires bash and jq")
     def test_manual_dispatch_requires_live_head_and_checkout_to_match(self):
         block = self.WORKFLOW.split("      - name: Load the pull request", 1)[1].split("\n      - name:", 1)[0]
@@ -3972,6 +4012,18 @@ class NotifyTest(unittest.TestCase):
             self.assertIn(f"/blob/{history.request}/{FEATURE}/questions.md", body)
             self.assertIn(f"/tree/{history.design}/{FEATURE}", body)
             self.assertIn(f"`@copilot approve {history.request}`", body)
+            for fields in ({"updated_at": "2026-01-01T12:02:00Z"}, {"user": dict(history.notice()["user"], id=99)},
+                           {"body": body.replace("Approval: ", "Quoted Approval: ")}):
+                with self.subTest(invalid=fields):
+                    comments[:] = [dict(dict(history.notice(), body=body), **fields)]
+                    with patch.object(notify, "post") as recovery:
+                        notify.main(args)
+                        recovery.assert_called_once()
+                        self.assertIn(f"@copilot approve {history.request}", recovery.call_args.args[2])
+                        comments.append(dict(history.notice(), id=102, body=recovery.call_args.args[2]))
+                        notify.main(args)
+                        recovery.assert_called_once()
+            comments.clear()
             comments.append(dict(history.notice(), body=body))
             history.write("research.md", "Unrelated evidence")
             os.environ["HEAD_SHA"] = pr["head"]["sha"] = history.revision("evidence", 2)

@@ -696,12 +696,15 @@ class ConvergenceWrapperTest(unittest.TestCase):
         self.assertIn("approved_commit", self.rules)
         self.assertIn("approval_drift", self.rules)
         self.gate("set", "converge_passes=7", "converge_gap_passes=3")
-        reset = "analyze=pending approval=pending approved_by= implement=pending converge=pending awaiting=agent"
+        reset = ("analyze=pending approval=pending approved_by= approval_request= approval_reply= "
+                 "implement=pending converge=pending awaiting=agent")
         for prefix in ("", "tasks=pending ", "clarify=pending plan=pending tasks=pending "):
             with self.subTest(prefix=prefix):
+                self.gate("set", "approval_request=" + "a" * 40, "approval_reply=101")
                 self.transition(prefix + reset)
                 data = json.loads(self.gate("get"))
-                self.assertEqual(data["approved_by"], "")
+                for field in ("approved_by", "approval_request", "approval_reply"):
+                    self.assertEqual(data[field], "")
                 for field in ("analyze", "approval", "implement", "converge", "tasks", "plan", "clarify"):
                     self.assertEqual(data[field] == "pending", f"{field}=pending" in prefix + reset)
                 self.assertEqual((data["converge_passes"], data["converge_gap_passes"]), ("7", "3"))
