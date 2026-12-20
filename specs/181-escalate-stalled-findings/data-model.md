@@ -6,12 +6,12 @@ revision before deriving state. Do not expose unreadable reviewer content.
 
 | Record | Identity and evidence | Transition |
 | --- | --- | --- |
-| Report | Thread and root IDs or verified #185 finding reference; original revision, cited requirement and failing case | Link to one finding; retain all original threads and their independent decisions. |
-| Finding | Stable reference or proven common requirement **and** failing behavior | New → eligible, stopped or awaiting proof. A confirmed recurrence reopens the same history. |
-| Evaluation | Finding, preceding assessment and substantive input change or retry cause; source run and attempt for audit | Reserved → assessed with or without correction. Never use a new head, run or event ID alone as a new cause. |
-| Correction | Finding, normalized change and supporting patch/check references | Proposed → verified failed, verified fixed or unknown. A repeated check, push or second report of that change is not a distinct correction. |
-| Decision | Thread, latest eligible instruction, evidence, disposition and next actor | Needs person → needs triage → verified outcome or explicit obstacle. Preserve resolved rejections, explanations and grouped claims under existing rules. |
-| Effect | Target, decision version, action and observed GitHub object | Pending → confirmed by read-back. Record push, reply, resolution, index and notification separately. |
+| Report | Thread and `root` IDs or verified #185 finding reference; original `revision`, cited requirement and failing case | Link to one finding; retain all original threads and their independent decisions. |
+| Finding | Stable `reference` or proven common requirement **and** failing behavior | New → eligible, stopped or awaiting proof. A confirmed recurrence reopens the same history. |
+| Evaluation | Finding, preceding assessment and `cause` (substantive input change or retry); `source_run` and `attempt` for audit | `state`: reserved → assessed with or without correction. Never use a new head, run or event ID alone as a new cause. |
+| Correction | Finding, normalized `change` and supporting patch/check references | `outcome`: proposed → verified failed, verified fixed or unknown. A repeated check, push or second report of that change is not a distinct correction. |
+| Decision | Thread, latest eligible `instruction`, evidence, `disposition` and `next_actor` | Needs person → needs triage → verified outcome or explicit obstacle. Preserve resolved rejections, explanations and grouped claims under existing rules. |
+| Effect | `target`, `decision_version`, `action` and observed GitHub object | Pending → confirmed by read-back. Record push, reply, resolution, index and notification separately. |
 
 ## Identity and accounting
 
