@@ -61,9 +61,21 @@ or run again. Neither establishes the decision window. The authenticated
 returned push records with event ID, creation time, repository ID, ref,
 before and head. Its first page did **not** establish this PR's boundaries.
 The feed is delayed and bounded, not an audit log. Require positive,
-unambiguous evidence under the [contract](contracts/approval.md#publication-and-recording);
-never infer completeness from a successful response or accept missing
-events. No new token, webhook or retained evidence cache.
+unambiguous event evidence under the
+[contract](contracts/approval.md#publication-and-recording); never infer
+completeness from a successful response or accept missing events. No new
+token, webhook or retained evidence cache.
+
+**Decision window coverage, 2026-12-20.** The maintainer chose to revisit
+the design and require fresh human approval whenever complete authenticated
+push coverage cannot be proven
+([PR comment 7887612752](https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7887612752)).
+The documented event cap, retention window and delivery latency do not
+establish that guarantee. Neither exhausting the currently visible pages,
+waiting, nor Git commit timestamps proves that no relevant update was
+omitted. Until an authenticated source provides an independently verifiable
+complete-coverage guarantee for the whole decision window, report
+`review required`; do not claim retention from the existing event feed alone.
 
 **Existing protections versus remaining work.** At the [merged revision](https://github.com/PerfectThymeTech/agentic-engineering/commit/3355ca4b20aefadfd349268af2629dfeafc56992):
 

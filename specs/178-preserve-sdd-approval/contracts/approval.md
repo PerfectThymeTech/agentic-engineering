@@ -101,17 +101,31 @@ contents and ancestry, never as a clock. Resolve two distinct boundaries:
    in PR history. For these separate pushes the after SHA must equal R or
    C respectively and the before SHA its parent. Verify the intervening
    chain and reject replay, ref reuse, force pushes or conflicting records.
-   Paginate up to the service's accessible event limit; stop earlier only
-   on a verified end of results. Never use a partial first page as proof.
+   Paginate within the service's accessible limits to collect positive
+   event records. Exhausting the pages, reaching a verified end of results
+   or waiting for delayed events does not prove complete coverage of the
+   decision window. Never use a partial first page or a complete page scan
+   as proof of coverage.
 2. Use the repository events endpoint with bounded pagination under the
    existing job deadline. Verify that the source covers the relevant
-   interval and establishes the transition time and ordering; never use
-   page order, a generic timestamp or the absence of a competing event
-   as proof. If event semantics, visibility, coverage or identity cannot
-   be established, report `review required` with the missing boundary.
+   interval and establishes the transition time and ordering; complete
+   coverage must be established by an independently verifiable guarantee
+   from the authenticated source, not inferred from pagination or an
+   elapsed interval. The documented event cap, retention window and
+   delivery latency do not provide that guarantee. Never use page order,
+   a generic timestamp or the absence of a competing event as proof. If
+   event semantics, visibility, complete coverage or identity cannot be
+   established, report `review required` with the missing boundary.
    The same applies to delayed, expired, truncated, ambiguous or tied
-   evidence. No fallback to Git dates, timeline `committed` entries,
-   unchecked timeline times, check creation, run start or local time.
+   evidence. A complete scan of the currently exposed event pages, elapsed
+   time, and Git commit timestamps are not proof of complete coverage.
+   No fallback to Git dates, timeline `committed` entries, unchecked
+   timeline times, check creation, run start or local time. Until an
+   authenticated source with a verifiable complete-coverage guarantee is
+   established, the existing repository events endpoint alone cannot
+   produce a retained decision. Return `review required` and require a
+   fresh, revision-specific human decision under the trusted SDD process;
+   that decision does not itself prove coverage or permit runtime retention.
 3. Before recording, verify publication, the unedited reply strictly after
    publication, all intervening decisions and an unchanged live head.
    A pending request has no C: do not invent an upper bound or claim

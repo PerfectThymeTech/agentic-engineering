@@ -55,11 +55,17 @@ process independently of the verifier under construction:
    scope may proceed. The new verifier's push-event proof is not a
    prerequisite to implementing or testing it. No automatic restart.
 4. **Runtime is separate.** Whenever the staged verifier is exercised, the
-   proposed verifier still requires both authenticated boundaries to
-   retain approval. Missing evidence means `review required`, not a
-   synthetic event, exception flag, successful check or permission to
-   merge. Report that result independently of build authorization and of
-   the existing mandatory gate. No staged result replaces the live check.
+   proposed verifier still requires both authenticated boundaries and
+   independently verified complete push coverage to retain approval.
+   Exhausting the available event pages, waiting for delivery, or checking
+   Git commit timestamps does not establish coverage. If no authenticated
+   source proves complete coverage of the decision window, report
+   `review required` and require a fresh, revision-specific human decision
+   under trusted SDD. That decision cannot substitute for coverage or
+   authorize runtime retention. Never use a synthetic event, exception
+   flag, successful check or permission to merge. Report that result
+   independently of build authorization and of the existing mandatory
+   gate. No staged result replaces the live check.
 
 ### Review safeguards
 

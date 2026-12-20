@@ -51,10 +51,12 @@ Use the candidate only as input, not as the authority for either check.
 ## Manual inspection
 
 Only for a separate read-only inspection of the staged CLI, use a test
-feature with a verifiable request, authorized answer and both authenticated
-boundaries. If either boundary is unavailable, expect review, not a
-retained result; use synthetic controls for the positive case. In a disposable working tree,
-run `python3 tooling/ci/approval.py --feature-dir specs/NNN-slug --pr NUMBER`
+feature with a verifiable request, authorized answer, both authenticated
+boundaries and an independently verifiable complete-coverage guarantee. If
+either boundary or the coverage guarantee is unavailable, expect review,
+not a retained result; use synthetic controls for the positive case. In a
+disposable working tree, run
+`python3 tooling/ci/approval.py --feature-dir specs/NNN-slug --pr NUMBER`
 with the real feature path and PR number, without `--apply`. Inspect
 `git diff` before and after: the comparison must not edit files.
 
@@ -81,10 +83,14 @@ perform this dry check.
 Use the focused commands above plus
 `python3 -m unittest tooling.tests.test_gates.GateScriptsSourceTest tooling.tests.test_convergence -v`.
 Exercise both workflow steps in a disposable checkout with synthetic
-paginated reads. Run the [fixture oracle](contracts/approval.md#shared-fixture-oracle)
+paginated reads and an explicit synthetic complete-coverage guarantee. Run
+the [fixture oracle](contracts/approval.md#shared-fixture-oracle)
 through agent, PR and squash queue. Include a valid direct answer with
-both server events, then change only Git dates: the result must not change.
-Remove one boundary at a time and expect an actionable review reason.
+both server events and the coverage guarantee, then change only Git dates:
+the result must not change. Remove one boundary or the coverage guarantee
+at a time and expect an actionable review reason. An exhausted page scan,
+elapsed time or Git dates without the guarantee must still return
+`review required`.
 Before recording, expect verification of publication only, not retention.
 
 Build two real request commits in the temporary PR history. Change each

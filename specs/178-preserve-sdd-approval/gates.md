@@ -1,24 +1,24 @@
 ---
 feature: 178-preserve-sdd-approval
 issue: 178
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: passed
+analyze: in-progress
 analyze_passes: 6
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: in-progress
+approval: pending
+approved_by:
+implement: pending
 converge: pending
 converge_passes: 2
 converge_gap_passes: 0
 review_rounds: 24
 updated: 2026-12-20
-approval_reply: 7847581244
-approval_request: 07b5d1fb840f40177ad6dff468fea3cf4fd9064d
+approval_reply:
+approval_request:
 ---
 
 # Gate ledger: 178-preserve-sdd-approval
@@ -153,3 +153,7 @@ on the human's behalf.
 - 2026-12-18 — paused after Phase 9: T017 complete; Phase 10 T018–T019 remain within approved scope and require a later session
 - 2026-12-18 — review round 24: 0 applied, 0 rejected, 2 escalated
 - 2026-12-20 — Blocked before T018: authenticated repository event read failed and documented event limits and latency do not establish complete decision-window coverage. Asked for an existing verifiable source or a design decision; no runtime retention, activation or scope change inferred.
+- 2026-12-20 — Integrated Q1:B from https://github.com/PerfectThymeTech/agentic-engineering/pull/224#issuecomment-7887612752; require authenticated proof of complete decision-window push coverage and fresh approval after design analysis
+- 2026-12-20 — plan created or updated: fail closed with review required when complete authenticated push coverage cannot be proven
+- 2026-12-20 — tasks created or updated: T018-T019 now require complete authenticated push-coverage proof and fail closed otherwise
+- 2026-12-20 — Restarted analysis after the Q1:B coverage design revision; fresh approval required before T018-T019
