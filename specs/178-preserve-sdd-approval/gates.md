@@ -15,7 +15,7 @@ implement: done
 converge: pending
 converge_passes: 2
 converge_gap_passes: 0
-review_rounds: 36
+review_rounds: 37
 updated: 2026-12-20
 approval_reply: 7890555222
 approval_request: e46ca894bba00045c2be56e94a8f7ca09d082419
@@ -179,3 +179,4 @@ on the human's behalf.
 - 2026-12-20 — review round 34: 0 applied, 0 rejected, 1 escalated
 - 2026-12-20 — review round 35: 0 applied, 0 rejected, 1 escalated
 - 2026-12-20 — review round 36: 0 applied, 0 rejected, 2 escalated
+- 2026-12-20 — review round 37: 0 applied, 0 rejected, 1 escalated
