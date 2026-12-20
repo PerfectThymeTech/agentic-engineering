@@ -143,6 +143,8 @@ merged `main` baseline before adding advisory behavior.
 
 - [ ] T026 Restore branch-only execution changes to `origin/main` in `.github/workflows/ci.yml`, `.github/workflows/ci-ready.yml`, `docs/process.md`, `docs/setup.md`, `tooling/ci/readiness_github.py`, `tooling/ci/status_block.py`, `tooling/ci/validation.py`, `tooling/ci/validation_drivers.py`, `tooling/ci/validation_evidence.py`, `tooling/ci/validation_subject.py`, `tooling/tests/test_pr_state.py`, `tooling/tests/test_readiness.py`, `tooling/tests/test_supply_chain.py`, `tooling/tests/test_validation.py` and `tooling/tests/test_validation_evidence.py`. Remove only branch-added execution files and workflow; preserve merged #246/#248 changes and all feature artifacts. Check: `python3 -m unittest tooling.tests.test_pr_state tooling.tests.test_readiness tooling.tests.test_supply_chain` passes (existing CI Harness suite in `.github/workflows/ci.yml`); the restored execution/workflow/readiness files match `origin/main`.
 
+- [ ] T032 Restore and test the read-only PR-status evidence summary and expandable check details after T026, independently of advisory execution controls. Add fixtures for the required coverage summary and expandable details in `tooling/tests/test_pr_state.py`, then restore `tooling/ci/status_block.py` rendering. Cite `A-FR-002`/`A-FR-003` and preserve tested revision, coverage, evidence and remaining work; no advice or execution control may create a pass or readiness claim. Check: `python3 -m unittest tooling.tests.test_pr_state` passes and the existing evidence summary and expandable details remain visible.
+
 ---
 
 ## Phase 11: User Story 1 — get a draft classification suggestion (Priority: P1)
@@ -154,7 +156,7 @@ from the complete changed-path input and the single reviewed mapping.
 the mapped path, mixed/unknown/shared/policy changes, incomplete inputs, and
 draft versus ready status; advice never selects or suppresses work.
 
-- [ ] T027 [US1] Add classifier regression tests first in `tooling/tests/test_pr_state.py`, then implement the pure advisory classifier in `tooling/ci/status_block.py` for the sole `tooling/repo/actions_latency.py` mapping. Require complete identity and changed paths; unknown, mixed, shared, policy-changing, empty, incomplete or ambiguous input must not receive focused advice, and a ready PR is not a draft suggestion. Check: `python3 -m unittest tooling.tests.test_pr_state` (quickstart classifier tests) passes every classification case without launching or skipping checks.
+- [ ] T027 [US1] Add classifier regression tests first in `tooling/tests/test_pr_state.py`, then implement the pure advisory classifier in `tooling/ci/status_block.py` for the sole `tooling/repo/actions_latency.py` mapping. Cite applicable `Draft classification.Repository`, `.Pull request`, `.Draft state`, `.Base and head`, `.Changed paths`, `.Mapping revision`, `.Advice`, `.Reason`, `.Change status`, and `.Old/new file modes` fields and require trusted change status plus old/new modes for one regular-file content modification with unchanged permissions. Unknown, mixed, shared, policy-changing, deletion, symlink, mode-change, empty, incomplete or ambiguous input must not receive focused advice, and a ready PR is not a draft suggestion. Check: `python3 -m unittest tooling.tests.test_pr_state` (quickstart classifier tests) passes every classification case, including deletion, symlink, mode-change and unknown-metadata fixtures, without launching or skipping checks.
 
 ---
 
@@ -167,7 +169,7 @@ remaining work and readiness.
 that rendered advice cannot change a check result, create evidence or imply
 readiness.
 
-- [ ] T028 [US2] Add status-rendering and no-authority regressions first in `tooling/tests/test_pr_state.py`, then render the classifier result in the existing PR status in `tooling/ci/status_block.py`. Preserve actual check outcomes, evidence links and remaining-work details; never create a check, pass, readiness claim or execution directive. Check: `python3 -m unittest tooling.tests.test_pr_state` (quickstart status tests) passes while the existing evidence and readiness fields remain unchanged.
+- [ ] T028 [US2] Add status-rendering and no-authority regressions first in `tooling/tests/test_pr_state.py`, then render only the classifier result as advisory text in the existing PR status in `tooling/ci/status_block.py`. Keep T032's restored coverage summary and expandable check details intact; never create a check, pass, readiness claim or execution directive. Check: `python3 -m unittest tooling.tests.test_pr_state` (quickstart status tests) passes while the read-only evidence display remains unchanged.
 
 ---
 
@@ -180,7 +182,7 @@ available timing observations without inferring savings.
 to the cohort size, timing fields are derived from actual run/job timestamps,
 and missing observations remain unavailable.
 
-- [ ] T029 [P] [US3] Audit every candidate PR in the fixed 2026-11-20 through 2026-12-20 cohort and record its historical draft state, complete diff eligibility, available runs/attempts, outcomes and timing availability in `specs/179-validation-tiers/research.md`. Calculate queue delay, elapsed execution and summed actual runner time separately; preserve cancellations and missing values and make no speedup claim without comparable measured runs. Check: manually reconcile all 20 IDs in the research cohort exactly once, verify eligibility totals sum to 20, and recompute each reported duration from its source run/job timestamps; unresolved fields are explicitly unavailable.
+- [ ] T029 [P] [US3] Audit every candidate PR in the fixed 2026-11-20 through 2026-12-20 cohort and record its historical draft state, complete diff eligibility, available runs/attempts, outcomes and timing availability in `specs/179-validation-tiers/research.md`. Cite applicable `Retrospective sample.Sample window`, `.Candidate PRs`, `.Eligibility`, `.Included/excluded reason`, `.Observation completeness`, and `.Outcome` fields, plus `Attempt timing observation.PR and target`, `.Run and attempt`, `.Queue delay`, `.Elapsed execution time`, `.Job runner time`, `.Outcome`, and `.Comparable pair`. Record the collection timestamp and why each candidate is included or excluded. Use original-run creation time for attempt-1 queue delay only; leave retry queue delay unavailable without a verified attempt-specific origin. Calculate elapsed execution and summed actual runner time separately; preserve cancellations and missing values and make no speedup claim without comparable measured runs. Check: manually reconcile all 20 IDs in the research cohort exactly once, verify eligibility totals sum to 20, and recompute each reported duration from its source run/job timestamps; unresolved fields are explicitly unavailable.
 
 ---
 
@@ -190,7 +192,7 @@ and missing observations remain unavailable.
 changing required CI behavior.
 
 - [ ] T030 [P] Update `docs/setup.md` and `docs/process.md` to describe the fixed advisory label, its non-authoritative status, and the unchanged required validation, review, readiness and merge-queue obligations; do not document activation or independent execution. Check: `git diff --check` passes and a manual read confirms no wording suggests advice can skip work, authorize readiness or claim measured savings.
-- [ ] T031 Run final verification for `tooling/ci/status_block.py`, `tooling/tests/test_pr_state.py`, `.github/workflows/ci.yml` and the full advisory artifact set. Check: `python3 -m unittest discover -s tooling/tests -v` (CI Harness job in `.github/workflows/ci.yml`), `python3 tooling/ci/check_action_pins.py` and `git diff --check` pass; required workflow/readiness behavior matches `origin/main`, and no experimental execution or activation path remains.
+- [ ] T031 Run final verification for `tooling/ci/status_block.py`, `tooling/tests/test_pr_state.py`, `.github/workflows/ci.yml` and the full advisory artifact set. Check: `python3 -m unittest discover -s tooling/tests -v` (CI Harness job in `.github/workflows/ci.yml`), `python3 tooling/ci/check_action_pins.py` and `git diff --check` pass; the existing required Harness and Project checks both pass on the final head; required workflow/readiness behavior matches `origin/main`, and no experimental execution or activation path remains.
 
 ## Dependencies & Execution Order
 
@@ -198,7 +200,7 @@ changing required CI behavior.
 
 - **Phase 10 (Foundation)**: T026 must complete before advisory implementation.
 - **Phase 11 (US1)**: T027 depends on T026.
-- **Phase 12 (US2)**: T028 depends on T027 because it renders the classifier result.
+- **Phase 12 (US2)**: T032 follows T026 and restores baseline evidence presentation; T028 depends on T027 and T032 because it renders advisory text without replacing the evidence display.
 - **Phase 13 (US3)**: T029 depends on T026 and can proceed independently of T027–T028.
 - **Phase 14 (Polish)**: T030 depends on T026 and can proceed independently of T027–T029; T031 depends on all prior active tasks.
 

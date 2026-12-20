@@ -12,6 +12,8 @@ are not check evidence, validation results or authority to change CI.
 | Draft state | Live draft state read for the same PR head. A ready PR receives no draft-focused suggestion. Missing state is unavailable. |
 | Base and head | Immutable commit IDs used to derive the complete changed-path set. A changed or unreadable base/head invalidates classification. |
 | Changed paths | Complete path set for the change, including both sides of renames. Empty, partial or ambiguous input never qualifies for focused advice. |
+| Change status | Trusted status for each changed path, such as modification or deletion. Missing, unknown or mixed status never qualifies. |
+| Old/new file modes | Trusted old and new modes for the sole changed file. Focused advice requires an ordinary regular file before and after with unchanged permissions. |
 | Mapping revision | Reviewed, fixed mapping revision. Initially the only entry is `tooling/repo/actions_latency.py`; other paths are not inferred from directory or name similarity. |
 | Advice | `focused-suggestion`, `full-coverage`, `not-a-draft` or `unavailable`. This is display-only and never a check result. |
 | Reason | Stable explanation such as `sole-mapped-path`, `unknown-path`, `mixed-change`, `shared-or-policy-path`, `incomplete-input` or `not-a-draft`. |
@@ -39,7 +41,7 @@ execute.
 | --- | --- |
 | PR and target | Candidate PR number, head and tested tree, plus the workflow event and attempt. Never combine different targets. |
 | Run and attempt | Actual workflow run ID and attempt number; include retries as distinct observations. |
-| Queue delay | `run_started_at - created_at`, when both exist. A missing timestamp is unavailable, not zero. |
+| Queue delay | For attempt 1, `run_started_at - created_at` when both exist. For retries, unavailable unless an independently verified attempt-specific origin exists. A missing timestamp or origin is unavailable, not zero. |
 | Elapsed execution time | `completed_at - run_started_at`. It excludes queue delay and is separate from runner time. |
 | Job runner time | Sum of actual job intervals for jobs that acquired a runner. Parallel jobs may make the sum exceed elapsed time. |
 | Outcome | Successful, failed, cancelled, skipped, pending or unavailable as observed. A cancellation retains observed runner consumption. |

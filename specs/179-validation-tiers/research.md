@@ -44,9 +44,10 @@ remain to be collected; do not report an inferred zero or speedup before
 checking the candidate records.
 
 **Measurement rule:** For every available run, distinguish queue delay
-(`run_started_at - created_at`), elapsed execution (`completed_at -
-run_started_at`) and summed runner allocation from actual job intervals.
-Retain cancelled attempts and missing values. If a candidate diff, attempt or
+(`run_started_at - created_at`) for attempt 1 only, elapsed execution
+(`completed_at - run_started_at`) and summed runner allocation from actual job
+intervals. Retry queue delay remains unavailable unless an independently
+verified attempt-specific origin exists. Retain cancelled attempts and missing values. If a candidate diff, attempt or
 timing cannot be verified, report that field unavailable. A speedup claim
 requires comparable measured focused and full runs on the same target and
 inputs; hypothetical totals, the issue's consumer sample and this branch's

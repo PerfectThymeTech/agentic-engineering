@@ -24,8 +24,9 @@ remains full coverage. Commands in untrusted text are never executed.
 
 ### User scenarios
 
-1. A draft with a demonstrably isolated mapped change receives a clearly
-   labelled suggestion and still runs all required checks. A draft with mixed
+1. A draft whose complete change is limited to the mapped path receives a clearly
+   labelled suggestion and still runs all required checks. This path condition
+   is not evidence of runtime isolation. A draft with mixed
    or uncertain changes receives full-coverage advice. Missing or invalid
    input never becomes a focused suggestion.
 2. A maintainer can distinguish an advisory suggestion from actual check
@@ -76,7 +77,8 @@ remains full coverage. Commands in untrusted text are never executed.
 
 ### Acceptance criteria
 
-- Every isolated, mixed, unknown, missing-input and policy-change fixture
+-   Every sole-mapped regular-file, deletion, symlink, mode-change, mixed, unknown,
+  missing-input and policy-change fixture
   receives the correct advisory classification; required checks run
   unchanged in every case.
 - Across readiness, push, retry and queue fixtures, advice cannot create
@@ -110,6 +112,29 @@ remain constraints unless the human explicitly changes them.
 ## Clarifications
 
 ### Session 2026-12-20
+
+[@marvinbuss's answers](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7896458159)
+to [P179f](https://github.com/PerfectThymeTech/agentic-engineering/blob/8fe1bb20f4e439e425db68bce54299698d57a626/specs/179-validation-tiers/questions.md):
+
+- Q25 (task/model traceability): Cite the exact applicable
+  `Draft classification`, `Retrospective sample`, and
+  `Attempt timing observation` fields in T027 and T029; record the
+  collection timestamp and each candidate's inclusion or exclusion reason.
+- Q24 (classification terminology): Describe a complete change limited to
+  the mapped path, and state that this is not isolation evidence.
+- Q26 (final CI verification): T031 requires the existing Harness and Project
+  check outcomes to pass on the final head.
+- Q27 (delivery size): Keep one PR with bounded phase checkpoints (Option B),
+  not a split or trimmed scope.
+- Related maintainer decisions: focused advice requires trusted change status
+  and old/new file modes for one regular-file content modification with
+  unchanged permissions; deletion, symlink replacement, mode changes,
+  unknown metadata, and mixed changes receive no focused suggestion.
+- Retry queue delay uses the original run's creation time for attempt 1 only;
+  retry delay remains unavailable unless an attempt-specific origin is
+  independently verified.
+- T028 remains limited to advisory status text. Restore and test the read-only
+  coverage summary and expandable check details in a separate T032 after T026.
 
 [@marvinbuss's answers](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7891539513)
 to [P179e](https://github.com/PerfectThymeTech/agentic-engineering/blob/09cfa419ce6a5262f3c59e6764237e890bcacda5/specs/179-validation-tiers/questions.md):

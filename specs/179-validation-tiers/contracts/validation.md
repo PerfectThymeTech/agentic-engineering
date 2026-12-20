@@ -18,6 +18,7 @@ The classifier consumes:
 - the live pull request's repository identity, number, draft state, base and
   head;
 - the complete base-to-head changed-path set, with both sides of renames;
+- trusted change status and old/new file modes;
 - the fixed mapping revision.
 
 Inputs come from the trusted status refresh, not issue or PR text. No path,
@@ -30,7 +31,8 @@ focused suggestion.
 | Condition | Advice |
 | --- | --- |
 | PR is not a draft | `not-a-draft`; no focused draft suggestion |
-| Draft, complete identity and diff, sole changed path is `tooling/repo/actions_latency.py` | `focused-suggestion` |
+| Draft, complete identity and diff, sole changed path is `tooling/repo/actions_latency.py`, change status is a content modification of an ordinary regular file, and old/new modes are regular-file modes with unchanged permissions | `focused-suggestion` |
+| Deletion, symlink replacement, mode/permission change, unknown metadata or mixed change | `full-coverage` |
 | Any unknown, mixed, shared, policy-changing or other path | `full-coverage` |
 | Empty, incomplete, ambiguous or unreadable path/identity input | `unavailable` or `full-coverage`; never focused |
 
@@ -66,7 +68,7 @@ counts, exclusions and missing data.
 
 For each available run, report these independently:
 
-- **Queue delay**: `run_started_at - created_at`.
+- **Queue delay**: For attempt 1, `run_started_at - created_at` when both timestamps exist. For retries, unavailable unless an independently verified attempt-specific origin exists.
 - **Elapsed execution time**: `completed_at - run_started_at`.
 - **Actual runner time**: sum of actual job start-to-completion intervals.
 

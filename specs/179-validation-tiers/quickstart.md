@@ -52,6 +52,7 @@ Confirm the eventual feature diff leaves mandatory CI behavior unchanged:
   path or activation control;
 - no advice-derived pass, check conclusion, evidence or readiness claim.
 
-Run the repository's existing Harness checks and CI checks after
-implementation approval. No code or test changes are authorized by this
+Run the repository's existing Harness and Project checks on the completed
+head after implementation approval. Both required outcomes must pass on that
+head, in addition to the local commands and `git diff --check`. No code or test changes are authorized by this
 guide before the SDD analysis and fresh approval gates pass.

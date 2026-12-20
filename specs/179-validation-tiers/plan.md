@@ -50,11 +50,13 @@ not approve implementation.
 ## Design
 
 1. Implement a pure classifier over the complete base-to-head changed-path
-   list and the confirmed PR draft state. It may return only an advisory
-   label and reason. A complete isolated change to the single mapped path
-   may receive a focused suggestion; every unknown, mixed, shared,
+   list, trusted change status and old/new file modes, plus the confirmed PR
+   draft state. It may return only an advisory label and reason. A complete
+   single regular-file content modification with unchanged permissions to the
+   one mapped path may receive a focused suggestion; deletion, symlink
+   replacement, mode changes, unknown metadata and every mixed, shared,
    policy-changing, incomplete, empty or ambiguous input receives full-
-   coverage advice. Missing PR identity or draft state yields unavailable
+   coverage advice. The path condition is not isolation evidence. Missing PR identity or draft state yields unavailable
    advice, never a focused suggestion.
 2. Render the advice in the existing PR status without creating a check,
    changing its conclusion, hiding remaining work or implying validation
@@ -66,9 +68,11 @@ not approve implementation.
    including it in eligibility or timing counts. Record the cohort and
    exclusions in `research.md`; report zero or unavailable observations
    explicitly.
-4. For available attempts, report queue delay (`run_started_at - created_at`),
-   elapsed execution time (`completed_at - run_started_at`) and summed
-   runner time from actual job intervals separately. Preserve attempts,
+4. For available attempts, report queue delay (`run_started_at - created_at`)
+   for attempt 1 only; retry queue delay is unavailable unless an
+   attempt-specific origin is independently verified. Report elapsed execution
+   (`completed_at - run_started_at`),
+   and summed runner time from actual job intervals separately. Preserve attempts,
    cancellations and missing values. A focused/full comparison is valid only
    for comparable measured work on the same target and input; this baseline
    has no trusted focused execution, so do not infer savings from simulations,

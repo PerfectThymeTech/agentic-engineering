@@ -6,8 +6,8 @@ clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 9
+analyze: passed
+analyze_passes: 10
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -202,3 +202,6 @@ on the human's behalf.
 - 2026-12-20 — analyze pass 9: 4 findings posted as questions (P179f, scan 8fe1bb20f4e439e425db68bce54299698d57a626)
 - 2026-12-20 — review round 12: 0 applied, 0 rejected, 2 escalated (triage round limit reached)
 - 2026-12-20 — review round 13: 0 applied, 0 rejected, 3 escalated (triage round limit reached)
+- 2026-12-20 — integrated P179f human answers: Q24/Q26/Q27 resolved and Q25 remediation applied; design revision reopened clarify, plan, tasks, and analyze
+- 2026-12-20 — P179f answers integrated; cleared stale questions and reopened analysis against the revised design
+- 2026-12-20 — analyze pass 10: P179f remediation verified; C1/I1/U1 resolved; Q27 Keep resolves SIZE advisory; waiting separately for implementation approval
