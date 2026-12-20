@@ -1,12 +1,12 @@
 # Tasks: Validation tiers
 
-> **Historical task list; do not execute.** Q21's
+> **Task history and current work.** Q21's
 > [advisory-only rescope](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7891079884)
 > invalidates the former execution plan and approval. Preserve these stable
-> IDs and checked history; after clarification and replanning, generate new
-> tasks for advisory classification, actual measurements and separation of
-> experimental execution from the deliverable. No implementation starts
-> without fresh approval. T022–T025 are not authorization to continue.
+> IDs and checked history. T001–T021 are completed historical work; T022–T025
+> are preserved below as superseded, not completed or active. Advisory work
+> starts at T026. No implementation starts without clean analysis and fresh
+> human approval.
 
 Use the [spec](spec.md), [plan](plan.md), [contract](contracts/validation.md)
 and [quickstart](quickstart.md). Paths are from the repository root. Write
@@ -15,7 +15,7 @@ and task tick together. Record observations only in ledger history,
 [research](research.md) or the PR. All checks below are from the quickstart;
 for workflow edits also run its Harness pin check and pinned actionlint.
 
-T001–T019 record the earlier implementation. The [review decisions](spec.md#clarifications)
+T001–T021 record the earlier implementation. The [review decisions](spec.md#clarifications)
 and Phase 9 replace their assumptions about immediate activation, first-install
 pins, three-job completion, retries and suite markers. Do not repeat or
 retick earlier tasks. Resume only after renewed approval.
@@ -101,12 +101,11 @@ and offline and remote status examples for US3.
 - [X] T019 Test a tracked same-head reopen in `tooling/tests/test_validation_evidence.py` first. In `tooling/ci/validation_evidence.py`, distinguish the original reserved start from the later reopen obligation in both PR status and queue proof. A confirmed older dispatch must not hide the new candidate run. Never substitute a different run for the original start, resend a request or bypass unresolved tracking (FR-003/004/006, T015; partial).
   Check: `python3 -m unittest tooling.tests.test_validation_evidence tooling.tests.test_readiness tooling.tests.test_pr_state.StatusBlockTest` selects fresh complete full work after reopening, rejects missing, partial or stale reopen results and retains receipt-only start verification for the tracked transition.
 
-## Phase 9: Review revision — full-only installation and trusted evidence
+## Phase 9: User Story 2 — Historical validation-evidence revisions (completed)
 
-Work in order: the jobs, bindings and fixtures are shared. Carry any affected
-workflow pins and parity assertions in the same change as their inputs.
-The installation is the deployable increment; exercise activation only in
-fixtures. No task enables enforcement, changes permissions or bypasses CI.
+The checked tasks in this phase are preserved as implementation history from
+the superseded design. Do not repeat their execution, installation or
+activation work; the current advisory-only scope is defined by the tasks below.
 
 - [X] T020 [US2] E4974914217 (FR-004): In `tooling/tests/test_supply_chain.py` and `tooling/tests/test_readiness.py`, test the routing truth table before changing `.github/workflows/ci-ready.yml`. Apply the contract's positive native predicate to every required name and execution guard. Preserve non-required fallbacks, visible uncertainty, tracked reservations and native evaluation after prerequisite failure.
   Check: `python3 -m unittest tooling.tests.test_supply_chain tooling.tests.test_readiness` verifies quickstart 8, including failed-with-native and success-without-owner; no skipped required names or competing work.
@@ -117,13 +116,100 @@ fixtures. No task enables enforcement, changes permissions or bypasses CI.
   In `.github/workflows/ci.yml` and `.github/workflows/ci-ready.yml` separate preparation, both driver steps and fresh read-only `Project checks`. Never use candidate-controlled bootstrap code or issue a metadata-only pass. Require independently trusted sources before installation; test with protected-base fixtures, not a rollout. Preserve T020, full execution retries, mixed outcomes and tracked receipt-only starts.
   Update pre-ready, start and completion readers together in `tooling/ci/readiness_github.py` and `tooling/ci/validation_evidence.py` per [data-model.md](data-model.md) `Project evidence.prepared binding`, `Project evidence.preparation, execution and confirmation job IDs`, `Project evidence.verified execution job ID` and `Suite proof.trusted driver revision`, `Suite proof.inventory digest`, `Suite proof.suite ID`, `Suite proof.prepared binding`, `Suite proof.run ID`, `Suite proof.attempt number`, `Suite proof.execution job ID`, `Suite proof.step identity`, `Suite proof.assertion digest`, `Suite proof.verdict`.
   Check: `python3 -m unittest tooling.tests.test_validation tooling.tests.test_validation_evidence tooling.tests.test_supply_chain tooling.tests.test_readiness tooling.tests.test_pr_state.StatusBlockTest` verifies quickstart 3–5, 8–9, 11–15 and 17–18. Reject forged completion, green jobs without proof, unavailable or swapped observations, incomplete inventories, expanded exceptions, altered scope and swapped job IDs within one attempt. Each of the five internal failures blocks through Harness; incorrect observable counterparts independently block through Project. Waiting confirmation neither proves nor delays a start.
-- [ ] T022 [US2] Q17, E4974826919, E4976373619 and E4980382403 (FR-001/003–007): Reproduce missing/different ready workflow blobs and a real-shaped ref suffix unequal to the PR head through execution and status in `tooling/tests/test_validation.py`, `tooling/tests/test_validation_evidence.py` and `tooling/tests/test_pr_state.py`. In `tooling/tests/test_supply_chain.py` replace byte equality with independent checks of each producer against the contract's mandatory behavior matrix. Cover one compatible producer change at a time, a weakened guard or missing driver, and identical but insufficient workflows.
+## Superseded tasks — preserved for history, not active
+
+The following tasks belonged to the former independent-execution design.
+Their unchecked state did not mean they were completed; the Q21 rescope
+superseded them. They are retained as plain historical entries so the gate
+ledger does not send implementation back to excluded work.
+
+- T022 [US2] Q17, E4974826919, E4976373619 and E4980382403 (FR-001/003–007): Reproduce missing/different ready workflow blobs and a real-shaped ref suffix unequal to the PR head through execution and status in `tooling/tests/test_validation.py`, `tooling/tests/test_validation_evidence.py` and `tooling/tests/test_pr_state.py`. In `tooling/tests/test_supply_chain.py` replace byte equality with independent checks of each producer against the contract's mandatory behavior matrix. Cover one compatible producer change at a time, a weakened guard or missing driver, and identical but insufficient workflows.
   In `tooling/ci/validation.py`, `tooling/ci/validation_evidence.py` and `tooling/ci/status_block.py` share the [queue resolver](contracts/validation.md#queue-identity-q17-e4980382403) and distinguish PR and group revisions. Bind [data-model.md](data-model.md) `Queue entry.entry ID`, `Queue entry.repository ID`, `Queue entry.PR number`, `Queue entry.source repository ID`, `Queue entry.PR head SHA`, `Queue entry.base ref`, `Queue entry.base SHA`, `Queue entry.live group ref`, `Queue entry.group SHA` and `Queue entry.tested tree SHA`. Discover the live ref, never derive it from the PR head. Revalidate both identities before success and status publication.
   Implement [data-model.md](data-model.md) `Target.rollout stage` in `tooling/ci/validation.py`, `tooling/ci/validation_evidence.py`, `.github/workflows/ci.yml` and `.github/workflows/ci-ready.yml`. Preserve T021's trusted controls and full-only installation; separate the extra proof gate from group validation. Never substitute behavioral parity for exact active proof-source verification. Document the independent source prerequisite, compatible upgrades and rollback in `docs/setup.md`.
   Check: `python3 -m unittest tooling.tests.test_validation tooling.tests.test_validation_evidence tooling.tests.test_supply_chain tooling.tests.test_pr_state.StatusBlockTest` verifies quickstart 1, 5, 7 and 16. Full installation work runs with trusted controls even before ready producers exist. Missing controls, weaker behavior or active proof from changed sources block; compatible changes pass via an unchanged eligible producer. Both readers accept a distinct opaque suffix and reject ambiguous or stale entry, PR, ref, base, commit, tree and attempt evidence.
-- [ ] T023 [US2] E4975131729 (FR-003/004/006): Add equal-time same-head tests in `tooling/tests/test_validation.py`, `tooling/tests/test_validation_evidence.py` and `tooling/tests/test_readiness.py`. Update production and verification of the binding in `tooling/ci/validation.py`, `tooling/ci/validation_evidence.py` and `tooling/ci/readiness_github.py` per [data-model.md](data-model.md) `Target.latest lifecycle key`, `Lifecycle.latest transition kind`, `Lifecycle.unique timeline ID`, `Lifecycle.immutable PR ID` and `Lifecycle.original ready event ID`. Cover preparation, confirmation, `require_ready`, `for_pr` and the tracked receipt separately.
+- T023 [US2] E4975131729 (FR-003/004/006): Add equal-time same-head tests in `tooling/tests/test_validation.py`, `tooling/tests/test_validation_evidence.py` and `tooling/tests/test_readiness.py`. Update production and verification of the binding in `tooling/ci/validation.py`, `tooling/ci/validation_evidence.py` and `tooling/ci/readiness_github.py` per [data-model.md](data-model.md) `Target.latest lifecycle key`, `Lifecycle.latest transition kind`, `Lifecycle.unique timeline ID`, `Lifecycle.immutable PR ID` and `Lifecycle.original ready event ID`. Cover preparation, confirmation, `require_ready`, `for_pr` and the tracked receipt separately.
   Check: `python3 -m unittest tooling.tests.test_validation tooling.tests.test_validation_evidence tooling.tests.test_readiness` verifies quickstart 10. Both readers reject the sole old run, accept the newly bound equal-time run and reject another transition during verification.
-- [ ] T024 [US3] E4974827019 (FR-007/008): Test both mixed outcomes and missing or contradictory proofs first in `tooling/tests/test_validation_evidence.py` and `tooling/tests/test_pr_state.py`. In `tooling/ci/validation_evidence.py` and `tooling/ci/status_block.py` project T021's independently verified driver verdicts per [data-model.md](data-model.md) `Project evidence.fixed suite ID`, `Project evidence.execution job ID`, `Project evidence.unique step` and `Project evidence.observed outcome`. Preserve aggregate failure, deferred work and safe links in both views.
+- T024 [US3] E4974827019 (FR-007/008): Test both mixed outcomes and missing or contradictory proofs first in `tooling/tests/test_validation_evidence.py` and `tooling/tests/test_pr_state.py`. In `tooling/ci/validation_evidence.py` and `tooling/ci/status_block.py` project T021's independently verified driver verdicts per [data-model.md](data-model.md) `Project evidence.fixed suite ID`, `Project evidence.execution job ID`, `Project evidence.unique step` and `Project evidence.observed outcome`. Preserve aggregate failure, deferred work and safe links in both views.
   Check: `python3 -m unittest tooling.tests.test_validation_evidence tooling.tests.test_pr_state.StatusBlockTest` verifies quickstart 6, 9 and 12–18. Show the five Q12, Q14 and Q16 sites as Harness-only, not Project coverage or a skip. For Q18 report an unobservable counterpart as unavailable by safe identity and missing point without exposing captured data. Preserve known failures, sibling coverage and remaining work.
-- [ ] T025 [US1] Repeat the paired comparison (FR-009, SC-001) with the revised job topology in `tooling/tests/test_validation_evidence.py`, adjusting `tooling/ci/validation_evidence.py` if necessary. Record allocations and limits in `specs/179-validation-tiers/research.md`. Update `docs/process.md` and `docs/setup.md` with the staged upgrade, retry, mixed-result and receipt examples. Explain separate review before activation and full-only rollback.
+- T025 [US1] Repeat the paired comparison (FR-009, SC-001) with the revised job topology in `tooling/tests/test_validation_evidence.py`, adjusting `tooling/ci/validation_evidence.py` if necessary. Record allocations and limits in `specs/179-validation-tiers/research.md`. Update `docs/process.md` and `docs/setup.md` with the staged upgrade, retry, mixed-result and receipt examples. Explain separate review before activation and full-only rollback.
   Check: `python3 -m unittest tooling.tests.test_validation_evidence` includes all allocated runners exactly once; replay the offline quickstart and its final checks. Compare both workflow paths against the contract and record observed results in ledger history. No live rollout.
+
+---
+
+## Phase 10: Foundation — separate the superseded execution work
+
+**Purpose**: Restore the experimental execution and readiness changes to the
+merged `main` baseline before adding advisory behavior.
+
+- [ ] T026 Restore branch-only execution changes to `origin/main` in `.github/workflows/ci.yml`, `.github/workflows/ci-ready.yml`, `docs/process.md`, `docs/setup.md`, `tooling/ci/readiness_github.py`, `tooling/ci/status_block.py`, `tooling/ci/validation.py`, `tooling/ci/validation_drivers.py`, `tooling/ci/validation_evidence.py`, `tooling/ci/validation_subject.py`, `tooling/tests/test_pr_state.py`, `tooling/tests/test_readiness.py`, `tooling/tests/test_supply_chain.py`, `tooling/tests/test_validation.py` and `tooling/tests/test_validation_evidence.py`. Remove only branch-added execution files and workflow; preserve merged #246/#248 changes and all feature artifacts. Check: `python3 -m unittest tooling.tests.test_pr_state tooling.tests.test_readiness tooling.tests.test_supply_chain` passes (existing CI Harness suite in `.github/workflows/ci.yml`); the restored execution/workflow/readiness files match `origin/main`.
+
+---
+
+## Phase 11: User Story 1 — get a draft classification suggestion (Priority: P1)
+
+**Goal**: Give a draft a non-authoritative focused or full-coverage suggestion
+from the complete changed-path input and the single reviewed mapping.
+
+**Independent Test**: `python3 -m unittest tooling.tests.test_pr_state` covers
+the mapped path, mixed/unknown/shared/policy changes, incomplete inputs, and
+draft versus ready status; advice never selects or suppresses work.
+
+- [ ] T027 [US1] Add classifier regression tests first in `tooling/tests/test_pr_state.py`, then implement the pure advisory classifier in `tooling/ci/status_block.py` for the sole `tooling/repo/actions_latency.py` mapping. Require complete identity and changed paths; unknown, mixed, shared, policy-changing, empty, incomplete or ambiguous input must not receive focused advice, and a ready PR is not a draft suggestion. Check: `python3 -m unittest tooling.tests.test_pr_state` (quickstart classifier tests) passes every classification case without launching or skipping checks.
+
+---
+
+## Phase 12: User Story 2 — distinguish advice from validation (Priority: P1)
+
+**Goal**: Show the suggestion separately from actual checks, evidence,
+remaining work and readiness.
+
+**Independent Test**: `python3 -m unittest tooling.tests.test_pr_state` proves
+that rendered advice cannot change a check result, create evidence or imply
+readiness.
+
+- [ ] T028 [US2] Add status-rendering and no-authority regressions first in `tooling/tests/test_pr_state.py`, then render the classifier result in the existing PR status in `tooling/ci/status_block.py`. Preserve actual check outcomes, evidence links and remaining-work details; never create a check, pass, readiness claim or execution directive. Check: `python3 -m unittest tooling.tests.test_pr_state` (quickstart status tests) passes while the existing evidence and readiness fields remain unchanged.
+
+---
+
+## Phase 13: User Story 3 — see actual draft eligibility and timings (Priority: P2)
+
+**Goal**: Report the fixed retrospective cohort, verified eligible counts and
+available timing observations without inferring savings.
+
+**Independent Test**: Every candidate is accounted for once; counts reconcile
+to the cohort size, timing fields are derived from actual run/job timestamps,
+and missing observations remain unavailable.
+
+- [ ] T029 [P] [US3] Audit every candidate PR in the fixed 2026-11-20 through 2026-12-20 cohort and record its historical draft state, complete diff eligibility, available runs/attempts, outcomes and timing availability in `specs/179-validation-tiers/research.md`. Calculate queue delay, elapsed execution and summed actual runner time separately; preserve cancellations and missing values and make no speedup claim without comparable measured runs. Check: manually reconcile all 20 IDs in the research cohort exactly once, verify eligibility totals sum to 20, and recompute each reported duration from its source run/job timestamps; unresolved fields are explicitly unavailable.
+
+---
+
+## Phase 14: Polish & Cross-Cutting Concerns
+
+**Purpose**: Explain the advisory boundary and verify the feature without
+changing required CI behavior.
+
+- [ ] T030 [P] Update `docs/setup.md` and `docs/process.md` to describe the fixed advisory label, its non-authoritative status, and the unchanged required validation, review, readiness and merge-queue obligations; do not document activation or independent execution. Check: `git diff --check` passes and a manual read confirms no wording suggests advice can skip work, authorize readiness or claim measured savings.
+- [ ] T031 Run final verification for `tooling/ci/status_block.py`, `tooling/tests/test_pr_state.py`, `.github/workflows/ci.yml` and the full advisory artifact set. Check: `python3 -m unittest discover -s tooling/tests -v` (CI Harness job in `.github/workflows/ci.yml`), `python3 tooling/ci/check_action_pins.py` and `git diff --check` pass; required workflow/readiness behavior matches `origin/main`, and no experimental execution or activation path remains.
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- **Phase 10 (Foundation)**: T026 must complete before advisory implementation.
+- **Phase 11 (US1)**: T027 depends on T026.
+- **Phase 12 (US2)**: T028 depends on T027 because it renders the classifier result.
+- **Phase 13 (US3)**: T029 depends on T026 and can proceed independently of T027–T028.
+- **Phase 14 (Polish)**: T030 depends on T026 and can proceed independently of T027–T029; T031 depends on all prior active tasks.
+
+### Parallel Opportunities
+
+- After T026, T029 (the retrospective audit) and T027 (classification) can proceed independently.
+- T030 (documentation) can proceed independently after T026; T028 follows T027 and T031 is the final integrated verification.
+
+## Implementation Strategy
+
+1. Restore the branch to the reviewed advisory boundary (T026).
+2. Deliver classification and non-authoritative status as independently tested increments (T027–T028).
+3. Audit the fixed real-draft cohort and document the observed limitations (T029–T030).
+4. Run all existing Harness tests and checks; keep implementation blocked until analysis is clean and a human records fresh approval.
