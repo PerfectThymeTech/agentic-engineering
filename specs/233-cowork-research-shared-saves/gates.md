@@ -102,3 +102,4 @@ on the human's behalf.
 - 2026-12-20 — approved for implementation of revised design T013-T016 by @marvinbuss via PR #240 comment 7887528630; synthetic verification only, no live tenant activity, installation, pilot update, rollout, permission change, thread closure or merge.
 - 2026-12-20 — implement session: T013-T016 (Phase 9: Convergence)
 - 2026-12-20 — T013: terminal receipt and mismatch recovery implemented; 52 focused save tests passed, schema self-check passed, and 14 extracted archives matched build 76deb13c4817226412b5a9aa05a0d91b0dbb255d683bca88d9887ec594dbcccc.
+- 2026-12-20 — T014: golden fixtures normalize local and SharePoint roots to stable fixture-only paths; 9 golden-project tests passed on Linux, including prepared-project portability.
