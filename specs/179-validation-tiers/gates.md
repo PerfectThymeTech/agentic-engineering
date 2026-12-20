@@ -1,7 +1,7 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -180,3 +180,4 @@ on the human's behalf.
 - 2026-12-20 — T021: count-only regression failed before the fix. Both isolated drivers passed 111 latency and 110 duration cases with the same ordered assertion/subtest observations as the reviewed baseline (1,745 and 9,546 events; 439 + 413 Project sites, five exact Harness-only sites). A temporary independently populated Git fixture with simulated Actions metadata passed preparation, token-free execution and fresh confirmation; a changed execution ID was rejected. No live controls installed.
 - 2026-12-20 — T021 local Linux (WSL): targeted test_validation, test_validation_evidence, test_readiness, test_supply_chain and test_pr_state.StatusBlockTest ran 251 tests: 249 passed, two existing fixture skips (pinned dependency-review distribution and PSScriptAnalyzer 1.24.0 absent). Used session-only Python 3.10 compatibility for chdir and enterContext in the test runner. Action pins and actionlint v1.7.12 at 914e7df passed. No hosted result claimed. Missing base controls intentionally block execution; preserve full-only and no activation.
 - 2026-12-20 — paused after T021: maintainer-directed cloud handoff. Resume T022-T025 in Phase 9 under Q19; do not install base controls, activate, change permissions or merge.
+- 2026-12-20 — T021 blocked before T022: hosted Harness run 50630851062 job 156229075865 failed five tests; UID mapping denied (Operation not permitted), reproduced by the isolation probe in this session. No equivalent reviewed boundary established with available rootful Docker; trusted base controls also absent. Asked Q20 for a reviewed approach or safe next step. No permissions changed or controls installed.
