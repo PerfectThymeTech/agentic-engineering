@@ -1,7 +1,7 @@
 ---
 feature: 173-lightweight-sdd
 issue: 173
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -13,8 +13,8 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: in-progress
-converge_passes: 3
-converge_gap_passes: 2
+converge_passes: 4
+converge_gap_passes: 3
 review_rounds: 17
 updated: 2026-12-20
 ---
@@ -174,3 +174,4 @@ on the human's behalf.
 - 2026-12-20 — review round 16: 0 applied, 1 rejected (maintainer decision), 3 escalated (T018 external feature-dir reproduced, fix blocked: installed-copy regeneration unavailable; T015 converged-ledger block not reproduced on the documented in-progress path)
 - 2026-12-20 — review round 17: 0 applied, 0 rejected, 1 escalated (triage round limit reached)
 - 2026-12-20 — reassessment {"approval":"d794b5acb92c0fc284b0beb1ea7be1f04db1b329","changes":"Fresh resume comparison: verified issue #173, linked policy 567bcd9, Q10 A at comment 7845817260, grant d794b5a and approved design 5e796b44 against the current full diff through fb3ed671, including the main sync. No feature spec, plan or approved task wording changed; all 19 approved tasks remain checked. The review fixes are limited to the approved T015/FR-005 handoff, T018/FR-008 checkout boundary and T016/FR-001/FR-006 substantive citation checks with regression fixtures. The base sync adds no new #173 obligation or impact; retain every standard evidence requirement and existing human gate.","scope":{"repair":false,"expected":"Scale evidence with risk without bypassing gates","source":null,"impact":{"internalOnly":{"value":"no","fact":"Maintainer workflow"},"intentChanged":{"value":"yes","fact":"Replace blanket artifact requests and specify evidence retention at review and in queues"},"interaction":{"value":"no","fact":"Existing status summary and gate details per Q3"},"interface":{"value":"yes","fact":"Add evidence to status and pass verified queue context to validation"},"data":{"value":"yes","fact":"Structured scope, approval history and ledger observations"},"access":{"value":"no","fact":"No permission changes"},"security":{"value":"no","fact":"Keep existing trusted queue inputs and read-only validation boundary"},"privacy":{"value":"no","fact":"No new personal data"},"breaking":{"value":"no","fact":"Additive status fields and unchanged ordinary PR invocation"},"destructive":{"value":"no","fact":"Preserve prior documents and approval records"},"irreversible":{"value":"no","fact":"Revertible rules and commands"}}},"snapshot":"snapshot:748137636f98c436cfd3c8c409f394d9a37986895894ebbc2e45be96e0ce7eab"}
+- 2026-12-20 — convergence pass 4 {"ordinal":4,"type":"full","purpose":"final","snapshot":{"feature":"173-lightweight-sdd","approval":"d794b5acb92c0fc284b0beb1ea7be1f04db1b329","head":"a6883bd6f0f74d06ec959d702c446e9998adae56","base":"7f46fc722dd4aeb4199533fc6b0cf2b5adefdf8f","tree":"5d4e60f147d644446297f61f31ed429baa6eec01","inputs":{"spec":"c6eb70c6760dac49737dbb240090f3b1b9959509bcd18e23d879106b1fd6878c","plan":"f40bc7526e8d0bdc09cbc4f5d188cec0c58b03a46d52e009d778d51432e97dbd","tasks":"d6744a73154ff08817b9097a824487033313e5b381ebc9e8bf64eaafaf5edaeb","constitution":"ad0b0dcad8946419a51ec2809395dcd90b57b146c6aef345eea514c0771dad52","implementation":"999484ed65517a6036544bcbd1ecfec5225344acd379cbe32b1902104c53c0db","tests":"3f1eeb786d96d1983cbbb5a897cafdad1cea186fe23f4cc01eddb81c9f73a488","config":"66d7f52b6d97d62ac2324eff8a9115ce4a474111cddde87468ba7d9c9ecb4f39"}},"coverage":{"source_keys":71,"selected":71,"omitted":0,"open_tasks":[],"checks":{"feature-suite":"success","full-harness":"success","sync-smoke":"success","action-pins":"success","shellcheck":"success","actionlint":"success","gh-aw-compile":"success","psscriptanalyzer":"success","dependency-review":"success","sdd-gates":"failure","codeql-actions":"success","codeql-python":"success"}},"selection_sha256":"13ce7511e6f0b24ab1370bb611096d0d2442204753ff95027d6fb87aa1b6468e","assessment_request_sha256":"4068cfcaf6bd0aa6eeffa900a639af218e82d5a008e8046411067e9f960220d0","gaps":{"action":"investigate"},"failed":["sdd-gates"],"next":"investigate","eligible":false,"human_blocker":"SDD gates run 50656221518 failed at Evaluate gates because six escalated review threads remain unresolved; preserve those threads for their owners. No task/code repair, final-reassessment record, or convergence claim is authorized until the decisions/check pass."}
