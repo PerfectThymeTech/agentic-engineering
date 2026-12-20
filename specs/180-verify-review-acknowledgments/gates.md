@@ -1,13 +1,13 @@
 ---
 feature: 180-verify-review-acknowledgments
 issue: 180
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 1
+analyze: passed
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -52,3 +52,6 @@ on the human's behalf.
 - 2026-12-20 — analyze pass 1: 3 HIGH findings posted as questions (Pd7a98363, Q6–Q8, design ed78d66): writer activation order, original inline revision evidence and constrained field references. All 10 requirements and 4 success criteria have tasks. No risks accepted.
 - 2026-12-20 — Resumed analysis at 8137916 for Pd7a98363. Approval remains pending; no earlier approval carried forward.
 - 2026-12-20 — Analyze pass 1: [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/250#issuecomment-7896962572) chose A for Q6–Q8 on [Pd7a98363](https://github.com/PerfectThymeTech/agentic-engineering/blob/81379161ff4f2e7fd3c115d668d1883dee2ac95a/specs/180-verify-review-acknowledgments/questions.md) at design ed78d66. I1: fixture only until T008; U1: confirm the original inline binding in the index; C1: cite canonical fields. Reset analysis and approval for reworded tasks; this is not implementation approval.
+- 2026-12-20 — Analysis pass 2 started at 352f56e after integrating all three decisions; approval pending.
+- 2026-12-20 — analyze passed after 2 passes; waiting for approval. [Answered round 1](https://github.com/PerfectThymeTech/agentic-engineering/blob/352f56e04763efdcd5dfceaa9d357cb3d49e2250/specs/180-verify-review-acknowledgments/questions.md) preserved. Pass 2 at 352f56e: no findings or accepted risks. I1 resolved by T006–T008 ordering, U1 by confirmed index readback and live rechecks, C1 by 50/50 field references. 14/14 requirements and success criteria mapped; 16/16 checklist items complete. 308 existing focused tests passed.
+- 2026-12-20 — Q9 posted separately for implementation approval at 352f56e04763efdcd5dfceaa9d357cb3d49e2250. Awaiting an explicit human response.
