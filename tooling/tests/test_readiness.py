@@ -1552,9 +1552,7 @@ class SweepFixture(TrackingFixture):
         self.pr["body"] += f"\n{status_block.START}\n### SDD status\n\nGate details\n{status_block.END}"
         self.timeline.append({"event": "committed", "sha": HEAD})
         self.summary = StringIO()
-        self.ci = self.enterContext(patch.object(readiness_github, "full_validation", return_value=None))
         self.ci_head = "f" * 40
-        self.enterContext(patch.object(readiness_github, "_workflow_start", return_value=None))
         self.during_write = self.ready
         self.watches = []
         self.reviews = []
