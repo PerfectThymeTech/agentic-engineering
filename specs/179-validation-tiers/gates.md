@@ -1,13 +1,13 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 8
+analyze_passes: 9
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -199,3 +199,4 @@ on the human's behalf.
 - 2026-12-20 — task headings clarified; active advisory tasks T026-T031
 - 2026-12-20 — classified documentation as cross-cutting work; retained story tasks and reported size limit
 - 2026-12-20 — started fresh analyze pass after advisory task generation; prior approval remains superseded
+- 2026-12-20 — analyze pass 9: 4 findings posted as questions (P179f, scan 8fe1bb20f4e439e425db68bce54299698d57a626)
