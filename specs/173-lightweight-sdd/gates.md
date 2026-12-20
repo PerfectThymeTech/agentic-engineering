@@ -15,8 +15,8 @@ implement: done
 converge: in-progress
 converge_passes: 3
 converge_gap_passes: 2
-review_rounds: 14
-updated: 2026-12-18
+review_rounds: 16
+updated: 2026-12-20
 ---
 
 # Gate ledger: 173-lightweight-sdd
@@ -171,3 +171,4 @@ on the human's behalf.
 - 2026-12-18 — resumed: fresh final reassessment and full converge on actual current head
 - 2026-12-18 — converge pass 3 (final): snapshot d20414283dc0efdac314170aedd77608feeef361; 52 focused tests passed; 1303 full harness tests passed locally with 2 skips; ShellCheck and pinned actionlint passed; hosted CI run 50362309052 remains queued for d2041428, so final completion proof is not yet eligible and proof remains collect_evidence
 - 2026-12-18 — review round 14: 0 applied, 0 rejected, 3 escalated (triage round limit reached)
+- 2026-12-20 — review round 16: 0 applied, 1 rejected (maintainer decision), 3 escalated (T018 external feature-dir reproduced, fix blocked: installed-copy regeneration unavailable; T015 converged-ledger block not reproduced on the documented in-progress path)
