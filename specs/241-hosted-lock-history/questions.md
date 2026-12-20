@@ -2,7 +2,7 @@
 feature: 241-hosted-lock-history
 gate: analyze
 round: 2
-status: open
+status: answered
 revision: 1260d0088181775ac5d170d9bcc990c79268c561
 ---
 
@@ -14,7 +14,7 @@ revision: 1260d0088181775ac5d170d9bcc990c79268c561
 {"revision":"1260d0088181775ac5d170d9bcc990c79268c561","pass":2,"finding_ids":[]}
 ```
 
-## Q6: Implementation approval
+### Q6: Implementation approval — A
 
 **Question:** Do you approve the spec, plan, and tasks for implementation?
 
@@ -29,11 +29,11 @@ The checklist is complete (16/16).
 | A | Approve: start the proposed offline investigation. |
 | B | Request changes: describe what should change. |
 
-On [draft #247](https://github.com/PerfectThymeTech/agentic-engineering/pull/247),
-comment `@copilot approve` separately to authorize implementation, or
-`@copilot Q6: B` with the requested changes. Hosted observation still
-requires separate authorization. Neither option changes runtime trust,
-authorizes dispatch, publication or merge, or lifts the #185 hold.
+[@marvinbuss approved](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7887627112)
+the offline investigation on 2026-12-20 for design `1260d00`.
+Hosted observation still requires separate authorization. Approval does
+not change runtime trust, authorize dispatch, publication or merge, or
+lift the #185 hold.
 
 <details>
 <summary>Archived decisions Q1–Q5 (answered; no reply needed)</summary>
