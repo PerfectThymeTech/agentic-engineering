@@ -317,7 +317,9 @@ the resets below to changed work.
    `implement=pending converge=pending`, so the changed tasks are implemented
    and converged again.
 3. Run `gates.py log --feature-dir <FEATURE_DIR> "tasks created or updated"`.
-4. For large features that several people or agents will build in parallel,
-   suggest `/speckit-github-taskstoissues` to turn independent `[P]` task
-   groups into sub-issues. Each sub-issue then gets its own branch and pull
-   request against the default branch and merges independently.
+4. After generation or regeneration run
+   `python3 .specify/extensions/agentic/scripts/python/size.py measure --feature-dir <FEATURE_DIR>`.
+   Report total tasks, story phases, largest phase(s) and exceeded limits.
+   Surface invalid or ambiguous input for analysis, never as a small plan.
+   Do not ask here or convert `[P]` tasks to issues. Only analysis raises
+   `SIZE`; in-scope convergence additions are not regeneration.

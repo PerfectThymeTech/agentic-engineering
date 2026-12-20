@@ -10,6 +10,10 @@ and how to upgrade a repository created from the template.
 
 ### Added
 
+- SDD analysis now proposes independently deliverable issues when a plan
+  exceeds 40 tasks, four story phases or 15 tasks in any phase. One `SIZE`
+  finding offers a manual split, one PR with checkpoints or a scope trim.
+  Verified choices carry forward while their basis still applies (#103).
 - Offline sweep tests now check empty, single and paginated discovery results
   directly against the production resolver.
 
