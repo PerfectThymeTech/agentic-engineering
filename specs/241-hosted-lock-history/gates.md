@@ -1,17 +1,17 @@
 ---
 feature: 241-hosted-lock-history
 issue: 241
-awaiting: none
-clarify: passed
+awaiting: agent
+clarify: in-progress
 clarify_rounds: 2
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 2
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: in-progress
+approval: pending
+approved_by:
+implement: pending
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -62,3 +62,4 @@ on the human's behalf.
 - 2026-12-20 — implement session: T001 (Phase 1: Setup — failing reproducer)
 - 2026-12-20 — T001 blocked before fixture creation: no original replay or maintainer-verified reconstruction found in the checkout, #241/#247 attachments or saved artifacts of the two cited runs. Two start anchors, one reply and totals cannot establish 19 ordered starts and seven boundaries. Q7 requests a sanitized reference. Four offline baseline tests passed; no incident reproduction, hosted verification or change to #185.
 - 2026-12-20 — [@marvinbuss answered Q7: stop](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7887751481). Implementation stopped before fixture creation. T001 remains open without a verified reference. No automatic continuation; #185 remains on hold.
+- 2026-12-20 — Reopened clarification and all later gates for [@marvinbuss’s procedure change](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7896903367). It replaces only the inspection method in [P241b Q3](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7850230380). Q6 applied to the old design only. Q7 still stops T001; no private comparison, report approval or hosted verification asserted.
