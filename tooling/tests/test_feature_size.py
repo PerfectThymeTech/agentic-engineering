@@ -168,6 +168,35 @@ class MeasurementTest(unittest.TestCase):
         result = self.measure(f"## {title}\n- [ ] T001 `touch injected`\n")
         self.assertEqual(result["largest_phases"], [{"title": title, "line": 1}])
 
+    def test_descriptive_phase_with_story_work_is_surfaced_not_counted_as_shared(self):
+        nested = "".join(
+            f"## Phase {phase}: Recover a paused handoff safely (P1)\n"
+            f"### US{phase} - Resume without a reminder\n"
+            + "".join(f"- [ ] T{phase * 5 + task:03d} Work\n" for task in range(5))
+            for phase in range(5))
+        tagged = "## Phase 1: Recover a paused handoff\n- [ ] T001 Reproduce\n- [ ] T002 [US2] Repair\n"
+        for text, line in ((nested, "line 1"), (tagged, "line 1"),
+                           ("## Setup\n- [ ] T001 Work\n## Review follow-ups\n### User Story 2\n"
+                            "- [ ] T002 Fix\n", "line 3")):
+            with self.subTest(text=text[:40]):
+                self.tasks.write_text(text, encoding="utf-8")
+                result = self.invoke()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertIn(f"{line}: unclear phase", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+
+    def test_descriptive_shared_phases_still_measure(self):
+        result = self.measure(
+            "## Phase 1: User Story 1\n- [ ] T001 [US1] Build\n"
+            "## Phase 2: Verify\n- [ ] T002 [US1] Check\n"
+            "## Phase 3: Docs and verification\n### Notes\n- [ ] T003 Write\n"
+            "## Phase 4: Integration\n### US1 wiring\n- [ ] T004 Wire\n"
+            "## Phase 5: Review remediation\n- [ ] T005 [US1] Fix\n"
+            "## Phase 6: Review follow-ups\n- [ ] T006 Tidy\n")
+        self.assertEqual((result["total"], result["story_phases"], result["largest"]), (6, 1, 1))
+        self.assertEqual(result["exceeded"], [])
+
     def test_missing_or_ambiguous_input_never_reports_a_small_plan(self):
         valid = "## Setup\n- [ ] T001 Real task\n"
         for text, diagnostic in (

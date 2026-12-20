@@ -310,7 +310,11 @@ more than four nonempty user-story phases, or more than 15 tasks in any
 phase** produces one advisory `SIZE` finding, even if several limits are
 exceeded. These limits are fixed. A phase covering two stories counts once.
 Shared work such as setup counts toward total and largest phase, not story
-phases. A plan at 40/4/15 gets no size question.
+phases. Descriptive verification, documentation, integration and
+remediation phases count as shared too. A phase whose `##` heading names
+neither a story nor shared work, but that holds `### US1`-style headings
+or `[USn]` tasks, stops measurement with a diagnostic: name the story in
+the `##` heading instead. A plan at 40/4/15 gets no size question.
 
 For example, a report export plan has **41 tasks, four story phases and
 15 tasks in the largest phase (CSV)**. Only the total exceeds its limit.

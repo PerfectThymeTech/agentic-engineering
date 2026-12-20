@@ -20,6 +20,10 @@ LIMITS = {"total": 40, "story_phases": 4, "largest": 15}
 STORY = re.compile(r"\b(?:US|User\s+Stor(?:y|ies)\s+)[0-9]+\b", re.I)
 SHARED = re.compile(r"^(?:Phase\s+\d+\s*[:–—-]\s*)?"
                     r"(?:Setup|Foundation(?:s|al)?|Polish|Convergence|Cross-cutting|Shared)\b", re.I)
+SHARED_WORK = re.compile(r"\b(?:Verif(?:y|ication)|Docs|Documentation|Document|"
+                         r"Integrat(?:e|ion)|Remediat(?:e|ion))\b", re.I)
+NESTED = re.compile(r"^\s{0,3}#{3,}\s+(.+)")
+TASK_STORY = re.compile(r"\[US\d+\]", re.I)
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 TASK_LIKE = re.compile(r"^\s*[-+*]\s*\[(?:[ x]\](?:\s|$)|[^]]*\]\s*T\d)", re.I)
 
@@ -53,13 +57,27 @@ def visible_lines(lines):
 
 
 def is_story(title, number):
+    """Return True for a story phase, False for shared work and None when unclear."""
     if SHARED.match(title):
         return False
     if STORY.search(title):
         return True
     if re.search(r"\b(?:User\s+Stor(?:y|ies)|US)\b", title, re.I):
         raise ValueError(f"line {number}: unclear story heading; use User Story 1 or US1")
-    return False
+    return False if SHARED_WORK.search(title) else None
+
+
+def check_unclear(heading):
+    """Reject a descriptive phase that holds story work instead of guessing it is shared."""
+    if heading and heading["story"] is None and heading["marked"]:
+        raise ValueError(
+            f"line {heading['line']}: unclear phase {heading['title']!r} contains story headings "
+            "or [USn] tasks; name the story in the ## heading (User Story 1 or US1) or use a "
+            "shared phase title")
+
+
+def location(heading):
+    return {"title": heading["title"], "line": heading["line"]}
 
 
 def measure(lines):
@@ -71,13 +89,17 @@ def measure(lines):
     for number, line in visible_lines(lines):
         section = SECTION_RE.match(line)
         if section:
-            heading = {"title": section[1], "line": number}
+            check_unclear(heading)
+            heading = {"title": section[1], "line": number, "story": False, "marked": False}
             count = 0
             continue
         task = TASK_RE.match(line)
         if not task:
             if TASK_LIKE.match(line):
                 raise ValueError(f"line {number}: malformed task; expected - [ ] T001 description")
+            nested = NESTED.match(line)
+            if heading and nested and STORY.search(nested[1]):
+                heading["marked"] = True
             continue
         if heading is None:
             raise ValueError(f"line {number}: task outside a ## phase")
@@ -85,15 +107,18 @@ def measure(lines):
         if task_id in seen:
             raise ValueError(f"line {number}: duplicate task {task_id}")
         seen.add(task_id)
+        heading["marked"] = heading["marked"] or bool(TASK_STORY.search(line))
         if count == 0:
-            stories += is_story(heading["title"], heading["line"])
+            heading["story"] = is_story(heading["title"], heading["line"])
+            stories += bool(heading["story"])
         count += 1
         if count > largest:
             largest = count
-            largest_phases = [heading]
+            largest_phases = [location(heading)]
         elif count == largest:
-            largest_phases.append(heading)
+            largest_phases.append(location(heading))
 
+    check_unclear(heading)
     if not seen:
         raise ValueError("no tasks found; expected - [ ] T001 description under a ## phase")
     counts = {"total": len(seen), "story_phases": stories, "largest": largest}
