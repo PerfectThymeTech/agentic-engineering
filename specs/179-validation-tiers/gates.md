@@ -1,9 +1,9 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: human
+awaiting: agent
 clarify: in-progress
-clarify_rounds: 2
+clarify_rounds: 3
 plan: pending
 tasks: pending
 analyze: pending
@@ -191,3 +191,5 @@ on the human's behalf.
 - 2026-12-20 — clarify round 3: 2 questions posted (P179e, spec 09cfa419ce6a5262f3c59e6764237e890bcacda5), initial advisory mapping and measured-draft population; Q3 status layout retained. Fresh approval remains separate.
 - 2026-12-20 — review round 10: 0 applied, 0 rejected, 1 escalated (triage round limit reached)
 - 2026-12-20 — review round 11: 0 applied, 0 rejected, 1 escalated
+- 2026-12-20 — Q22–Q23 answered in P179e; integrate advisory mapping and retrospective measurement choices, then rescan before plan.
+- 2026-12-20 — clarify round 3: 2 answered, 0 deferred; P179e Q22 and Q23 integrated from @marvinbuss; full rescope scan pending.

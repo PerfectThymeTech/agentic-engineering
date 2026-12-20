@@ -2,7 +2,7 @@
 feature: 179-validation-tiers
 gate: clarify
 round: 3
-status: open
+status: answered
 revision: 09cfa419ce6a5262f3c59e6764237e890bcacda5
 presentation_id: P179e
 ---
@@ -63,6 +63,11 @@ explicit. Consequence: the choice determines the sample, window and evidence.
 ## Blocked
 
 None.
+
+## Answers recorded
+
+- Q22: A — Retain only the existing latency path, reporting zero eligible drafts when applicable. Answered by [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7891539513).
+- Q23: A — Use a bounded retrospective sample of real repository drafts, reporting zero and missing data honestly. Answered by [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7891539513).
 
 ## Settled and historical context
 

@@ -42,6 +42,8 @@ remains full coverage. Commands in untrusted text are never executed.
 - **A-FR-001**: Classify the complete change against a defined mapping only
   when its inputs and identity are sufficient. Unknown, mixed, shared,
   policy-changing, incomplete or ambiguous changes are full coverage.
+  Initially map only `tooling/repo/actions_latency.py`; report zero eligible
+  drafts honestly when no real draft meets that scope.
 - **A-FR-002**: Present a suggestion as non-authoritative in the existing PR
   status. Preserve Q3's summary of tested revision, coverage, evidence and
   remaining work, with expandable check details. Advice must not select,
@@ -56,6 +58,9 @@ remains full coverage. Commands in untrusted text are never executed.
 - **A-FR-004**: Measure actual eligibility and actual work rather than
   assuming a mapped file was changed alone. Report the observation period,
   population, eligible and ineligible counts, missing data and limitations.
+  Use a bounded retrospective sample of real repository drafts; disclose
+  zero eligible drafts or unavailable observations rather than waiting for
+  future drafts or estimating eligibility.
 - **A-FR-005**: Report elapsed time, queue delay and actual runner time as
   separate observations, with attempts, cancellations and missing timings
   explicit. A savings or speedup claim requires comparable measured runs;
@@ -78,7 +83,8 @@ remains full coverage. Commands in untrusted text are never executed.
   successful or fresh evidence or bypass mandatory work and review. A queue
   suffix remains opaque; PR and group identities are independently checked.
 - Actual eligible-draft counts and observed elapsed, queue and runner times
-  are reported separately, including zero eligible drafts and unavailable
+  are reported separately for a bounded retrospective sample of real
+  repository drafts, including zero eligible drafts and unavailable
   observations. No speedup is claimed without comparable measured runs.
 - The advisory deliverable contains no independent execution or activation;
   the separation plan accounts for existing experimental changes without
@@ -102,6 +108,14 @@ installation or activation. Applicable protections and earlier decisions
 remain constraints unless the human explicitly changes them.
 
 ## Clarifications
+
+### Session 2026-12-20
+
+[@marvinbuss's answers](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7891539513)
+to [P179e](https://github.com/PerfectThymeTech/agentic-engineering/blob/09cfa419ce6a5262f3c59e6764237e890bcacda5/specs/179-validation-tiers/questions.md):
+
+- Q22 (A-FR-001): Which paths should the initial advisory mapping cover? → A: Retain only the existing latency path, reporting zero eligible drafts when applicable.
+- Q23 (A-FR-004/005): Which real drafts should the initial performance evaluation cover? → A: A bounded retrospective sample of real repository drafts, reporting zero and missing data honestly.
 
 ### Session 2026-12-18
 
@@ -145,6 +159,12 @@ to [Q16 and Q17](https://github.com/PerfectThymeTech/agentic-engineering/blob/83
 - Q16 ([E4980382309](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4980382309), FR-005): Who verifies the original live input remains unchanged? → A: Only Harness checks absence of the new origin field on the caller's first event. Project still verifies all observable supplement behavior.
 - Q17 ([E4980382403](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4980382403), FR-003/006/007): Does the end of the queue ref identify the PR head? → A: No. Treat it as opaque and verify the PR and queue revisions separately in execution and status.
 - [P179d Q18](https://github.com/PerfectThymeTech/agentic-engineering/blob/ecf5192174fbffa887ca7fc1e310b814e53dd44d/specs/179-validation-tiers/questions.md) (O1, FR-005/006, SC-003): What proves an indirect observation? → [@marvinbuss chose A](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7848561494): Harness keeps exact in-memory checks. Project independently verifies the corresponding observable behavior for every expectation outside the five named exceptions. A missing counterpart blocks success.
+
+> The following user scenarios, execution requirements and success criteria
+> are retained as history from the superseded execution scope. The current
+> requirements are A-FR-001–006 and the acceptance criteria above; this
+> historical material does not authorize independent execution, installation
+> or activation.
 
 ## Former user scenarios and requirements (superseded scope)
 
