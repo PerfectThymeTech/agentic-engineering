@@ -2,7 +2,7 @@
 feature: 233-cowork-research-shared-saves
 gate: analyze
 round: 4
-status: open
+status: answered
 revision: 2a31e43
 ---
 

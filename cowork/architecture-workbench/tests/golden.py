@@ -148,6 +148,12 @@ def build(name: str, dest: Path, stage: str = "seeded") -> Path:
     manifest["state"]["readiness"] = readiness["readiness"]
     manifest["onboarding"]["readinessChecks"] = readiness["checks"]
     project.save_manifest(manifest)
+    # Golden fixtures are synthetic and must remain portable after copying.
+    manifest = project.require_manifest()
+    fixture_location = f"fixtures/{name}/Architecture"
+    manifest["locations"]["localPath"] = fixture_location
+    manifest["locations"]["sharepointRoot"] = f"file:///{fixture_location}"
+    project.save_manifest(manifest)
     wb.render_all(project)
     return root
 
