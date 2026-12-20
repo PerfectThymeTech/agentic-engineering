@@ -1,5 +1,24 @@
 # Validation tiers: decisions and evidence
 
+## Advisory rescope baseline (2026-12-20)
+
+The [Q21 direction](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7891079884)
+supersedes immediate focused execution, not the existing protections or
+findings. At main revision `7f46fc7`, the only mapped path
+`tooling/repo/actions_latency.py` was added by
+[`9ec4833`](https://github.com/PerfectThymeTech/agentic-engineering/commit/9ec4833ce9b12bfc29df7a6343f999a784c06e1e)
+in a 14-file change; the main-path history contains no subsequent change to
+that file. This is not a qualifying isolated modification. The
+[base CI](https://github.com/PerfectThymeTech/agentic-engineering/blob/7f46fc722dd4aeb4199533fc6b0cf2b5adefdf8f/.github/workflows/ci.yml)
+runs discovery under Harness, including both suites; its Project build and
+test step only prints a placeholder. No comparable measured focused and
+full runs establish savings. The local and simulated figures below are not
+observed hosted speedups.
+
+The earlier decisions and investigation below remain historical evidence
+for any later independent execution. They do not authorize that work in the
+advisory deliverable.
+
 ## What can actually be focused?
 
 **Decision:** Use a modification to the regular file

@@ -1,8 +1,8 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: human
-clarify: passed
+awaiting: agent
+clarify: in-progress
 clarify_rounds: 2
 plan: pending
 tasks: pending
@@ -186,3 +186,4 @@ on the human's behalf.
 - 2026-12-20 — review round 7: 0 applied, 0 rejected, 3 escalated (round limit reached)
 - 2026-12-20 — review round 8: 0 applied, 0 rejected, 1 escalated (triage round limit reached)
 - 2026-12-20 — review round 9: 0 applied, 0 rejected, 2 escalated (triage round limit reached)
+- 2026-12-20 — Q21 revised direction: advisory-only rescope invalidates clarify and all later gates; prior implementation approval does not carry forward. Independent execution, installation, and activation remain on hold pending demonstrated benefit and independently reviewed isolation, trusted source, and base prerequisites. See PR #234 comment 7891079884.

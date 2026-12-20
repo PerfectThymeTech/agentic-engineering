@@ -1,5 +1,15 @@
 # Implementation Plan: Validation tiers
 
+> **Superseded design; not approved for implementation.** The
+> [Q21 rescope](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7891079884)
+> makes the deliverable advisory-only. After clarification, replan around
+> classification and measured actual performance, preserving all required
+> validation and review. Plan how to separate the existing experimental
+> execution changes before delivery; do not install or activate them.
+> Independent execution remains deferred until benefit and the isolation,
+> trusted-source and base prerequisites receive independent review and fresh
+> approval. The previous design below is retained as history.
+
 **Branch**: `copilot/run-focused-draft-checks` | **Date**: 2026-12-18 | **Spec**: [#179](spec.md)
 
 ## Summary

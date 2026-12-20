@@ -1,5 +1,13 @@
 # Tasks: Validation tiers
 
+> **Historical task list; do not execute.** Q21's
+> [advisory-only rescope](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7891079884)
+> invalidates the former execution plan and approval. Preserve these stable
+> IDs and checked history; after clarification and replanning, generate new
+> tasks for advisory classification, actual measurements and separation of
+> experimental execution from the deliverable. No implementation starts
+> without fresh approval. T022–T025 are not authorization to continue.
+
 Use the [spec](spec.md), [plan](plan.md), [contract](contracts/validation.md)
 and [quickstart](quickstart.md). Paths are from the repository root. Write
 each regression first, demonstrate the failure, then ship the passing change

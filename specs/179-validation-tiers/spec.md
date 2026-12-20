@@ -1,4 +1,4 @@
-# Feature Specification: Focus draft checks and require full validation at readiness
+# Feature Specification: Advisory draft classification and validation measurement
 
 **Feature Branch**: `copilot/run-focused-draft-checks`
 
@@ -8,9 +8,96 @@
 
 **Status**: Draft
 
-**Input**: [Issue #179](https://github.com/PerfectThymeTech/agentic-engineering/issues/179).
-Give authors faster feedback on isolated changes without lowering the bar for
-merge. Reviewers need to know what actually ran and what remains outstanding.
+**Input**: [Issue #179](https://github.com/PerfectThymeTech/agentic-engineering/issues/179)
+as rescoped by [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7891079884).
+Classify draft changes as advice and measure actual validation; do not reduce
+or replace required work.
+
+## Current scope and acceptance
+
+The advisory deliverable suggests a possible focus for a draft; it does not
+execute an independent project suite or change what runs. It cannot skip work,
+award a pass, authorize readiness or substitute for required checks. Keep
+existing mandatory full validation, review, readiness, queue and evidence
+requirements. Unknown, mixed, shared, policy-changing or incomplete scope
+remains full coverage. Commands in untrusted text are never executed.
+
+### User scenarios
+
+1. A draft with a demonstrably isolated mapped change receives a clearly
+   labelled suggestion and still runs all required checks. A draft with mixed
+   or uncertain changes receives full-coverage advice. Missing or invalid
+   input never becomes a focused suggestion.
+2. A maintainer can distinguish an advisory suggestion from actual check
+   outcomes, required work and readiness. Ready transitions, later changes,
+   reruns and queue entries retain their existing mandatory validation and
+   review obligations; stale, skipped, missing or no-op evidence does not
+   become a pass.
+3. A maintainer can see how many real drafts are eligible, what actually ran,
+   and which timing observations are unavailable. A hypothetical comparison
+   is labelled as such and cannot establish a speedup.
+
+### Functional requirements
+
+- **A-FR-001**: Classify the complete change against a defined mapping only
+  when its inputs and identity are sufficient. Unknown, mixed, shared,
+  policy-changing, incomplete or ambiguous changes are full coverage.
+- **A-FR-002**: Present a suggestion as non-authoritative. It must not select,
+  suppress or replace required work, create a passing result, grant readiness
+  or alter review, queue or protection behavior.
+- **A-FR-003**: Preserve required validation and evidence on draft and ready
+  transitions, material pushes, required reruns and each queue entry. Keep
+  actual check outcome, coverage, environment, tested revision and tree,
+  run and attempt, safe evidence and outstanding work distinguishable.
+  Stale, failed, cancelled, skipped, unavailable and pending work must not
+  be reported as a successful full check.
+- **A-FR-004**: Measure actual eligibility and actual work rather than
+  assuming a mapped file was changed alone. Report the observation period,
+  population, eligible and ineligible counts, missing data and limitations.
+- **A-FR-005**: Report elapsed time, queue delay and actual runner time as
+  separate observations, with attempts, cancellations and missing timings
+  explicit. A savings or speedup claim requires comparable measured runs;
+  hypothetical or simulated savings must be labelled and never substituted
+  for observed results.
+- **A-FR-006**: Exclude experimental independent execution, installation and
+  activation from this deliverable. Plan their separation from the branch
+  before delivery. Any later independent execution requires demonstrated
+  benefit, a supported isolation boundary and trusted source, and base
+  prerequisites, all independently reviewed, as well as fresh approval.
+  Preserve the previous boundary and Project-observation decisions for that
+  later work; this rescope is not an isolation approval.
+
+### Acceptance criteria
+
+- Every isolated, mixed, unknown, missing-input and policy-change fixture
+  receives the correct advisory classification; required checks run
+  unchanged in every case.
+- Across readiness, push, retry and queue fixtures, advice cannot create
+  successful or fresh evidence or bypass mandatory work and review. A queue
+  suffix remains opaque; PR and group identities are independently checked.
+- Actual eligible-draft counts and observed elapsed, queue and runner times
+  are reported separately, including zero eligible drafts and unavailable
+  observations. No speedup is claimed without comparable measured runs.
+- The advisory deliverable contains no independent execution or activation;
+  the separation plan accounts for existing experimental changes without
+  installing trusted base controls or changing permissions.
+
+### Entities and assumptions
+
+A **classification** identifies the draft and the reason for advice; it is
+not check evidence. A **measurement** identifies its population, target,
+attempt, observed work and timing availability. Consumers continue to own
+their project checks. The consumer sample in the issue is context, not a
+baseline or evidence of savings.
+
+## Historical design and decisions
+
+The following clarifications and the former specification are preserved as
+history, not current authority to implement focused execution. The Q21
+rescope supersedes the former focus-execution scope and Q19 implementation
+approval; it does not dismiss the prior findings or authorize isolation,
+installation or activation. Applicable protections and earlier decisions
+remain constraints unless the human explicitly changes them.
 
 ## Clarifications
 
@@ -57,7 +144,7 @@ to [Q16 and Q17](https://github.com/PerfectThymeTech/agentic-engineering/blob/83
 - Q17 ([E4980382403](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4980382403), FR-003/006/007): Does the end of the queue ref identify the PR head? → A: No. Treat it as opaque and verify the PR and queue revisions separately in execution and status.
 - [P179d Q18](https://github.com/PerfectThymeTech/agentic-engineering/blob/ecf5192174fbffa887ca7fc1e310b814e53dd44d/specs/179-validation-tiers/questions.md) (O1, FR-005/006, SC-003): What proves an indirect observation? → [@marvinbuss chose A](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7848561494): Harness keeps exact in-memory checks. Project independently verifies the corresponding observable behavior for every expectation outside the five named exceptions. A missing counterpart blocks success.
 
-## User Scenarios & Testing *(mandatory)*
+## Former user scenarios and requirements (superseded scope)
 
 ### User Story 1 - Get targeted draft feedback (Priority: P1)
 

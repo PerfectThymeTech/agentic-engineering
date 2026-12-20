@@ -1,5 +1,14 @@
 # CI and status contract
 
+> **Historical contract; not the advisory contract.** The
+> [Q21 direction](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7891079884)
+> supersedes focused execution for this deliverable. The revised contract
+> must keep suggestions non-authoritative, retain mandatory full validation,
+> review, readiness, queue identities and evidence, and distinguish actual
+> measurements from hypothetical savings. The contract below records the
+> deferred execution design and findings; it grants no implementation,
+> isolation, installation or activation approval.
+
 ## Input and execution
 
 | Event | Owner and required project work |
