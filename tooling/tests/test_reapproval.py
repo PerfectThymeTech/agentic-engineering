@@ -21,6 +21,7 @@ SPEC.loader.exec_module(sdd_gates)
 staged_approval = importlib.import_module("approval")
 GATES = ROOT / "tooling/speckit/extensions/agentic/scripts/python/gates.py"
 FEATURE = "specs/007-login"
+VERIFY_COVERAGE = approval._verify_coverage
 
 
 class ApprovalRepository(unittest.TestCase):
@@ -63,6 +64,8 @@ class ApprovalHistory(ApprovalRepository):
 
     def setUp(self):
         super().setUp()
+        self.enterContext(patch.object(approval, "_verify_coverage", return_value=None))
+        self.enterContext(patch.object(staged_approval, "_verify_coverage", return_value=None))
         self.repository = "example/project"
         self.number = 42
         self.write("spec.md", "# Spec\n\n- **FR-001**: Keep records for 30 days.\n")
@@ -84,6 +87,10 @@ class ApprovalHistory(ApprovalRepository):
                          f"**Question:** Approve the spec, plan, tasks, data model and contracts at {self.design}?\n")
         self.write("questions.md", self.question)
         self.request = self.revision("publish question", 1)
+        self.publication_event = {
+            "id": "1", "type": "PushEvent", "repo": {"id": 123},
+            "payload": {"push_id": 11, "ref": "refs/heads/feature", "before": self.design,
+                        "head": self.request}, "created_at": "2026-01-01T12:01:00Z"}
 
         author = {"login": "reviewer", "id": 17, "type": "User"}
         self.permission = {"user": author.copy(), "permission": "write", "role_name": "write"}
@@ -93,6 +100,7 @@ class ApprovalHistory(ApprovalRepository):
                       "created_at": "2026-01-01T12:02:00Z", "updated_at": "2026-01-01T12:02:00Z"}
 
     def record_approval(self, *, tick=True, minute=3):
+        publication_minute = max(1, minute - 2)
         self.write("questions.md", self.question.replace("status: open", "status: answered"))
         self.write("gates.md", self.analyzed + "approval: approved\nawaiting: agent\n"
                    f"approved_by: {self.reply['user']['login']}\napproval_request: {self.request}\n"
@@ -105,12 +113,24 @@ class ApprovalHistory(ApprovalRepository):
         else:
             self.write("research.md", "Implementation evidence.\n")
         self.candidate = self.revision("complete task", minute + 1)
-        self.pr = {"number": self.number, "body": "Closes #7",
-                   "head": {"sha": self.candidate, "repo": {"full_name": self.repository}}}
+        self.pr = {"number": self.number, "body": "Closes #7", "created_at": "2026-01-01T11:00:00Z",
+                   "updated_at": "2026-01-01T12:09:00Z",
+                   "head": {"sha": self.candidate, "ref": "feature",
+                            "repo": {"full_name": self.repository, "id": 123}}}
+        self.publication_event = {
+            "id": "1", "type": "PushEvent", "repo": {"id": 123},
+            "payload": {"push_id": 11, "ref": "refs/heads/feature", "before": self.design,
+                        "head": self.request}, "created_at": f"2026-01-01T12:{publication_minute:02d}:00Z"}
+        self.events = [
+            self.publication_event,
+            {"id": "2", "type": "PushEvent", "repo": {"id": 123},
+             "payload": {"push_id": 12, "ref": "refs/heads/feature", "before": self.request,
+                         "head": self.recording}, "created_at": f"2026-01-01T12:{minute:02d}:00Z"},
+        ]
 
     def evidence(self):
         return dict(repository=self.repository, number=self.number, head=self.candidate, pr=self.pr,
-                    comments=[self.reply], complete=True, permission=self.permission)
+                    comments=[self.reply], events=self.events, coverage=None, permission=self.permission)
 
     def verify(self, **changes):
         return approval.verified_design(FEATURE, **(self.evidence() | changes))
@@ -128,6 +148,21 @@ class ApprovalHistory(ApprovalRepository):
 
 
 class ApprovalHistoryTest(ApprovalHistory):
+    def test_recording_commit_is_the_first_transition_not_a_later_ledger_write(self):
+        self.record_approval()
+        request, ledger, recorded, _ = approval._history(FEATURE, self.repository, self.number, self.candidate)
+        self.assertEqual((recorded.C, recorded.approved_by, recorded.approval_request,
+                          recorded.approval_reply), (self.recording, "reviewer", self.request, "101"))
+        self.assertEqual(request.design, self.design)
+        self.write("gates.md", self.ledger_text() + "\n")
+        later = self.revision("append later ledger history", 5)
+        _, later_ledger, later_recorded, _ = approval._history(FEATURE, self.repository, self.number, later)
+        self.assertEqual(later_recorded.C, self.recording)
+        self.assertEqual(later_ledger["approval_reply"], ledger["approval_reply"])
+
+    def ledger_text(self):
+        return Path(FEATURE, "gates.md").read_text(encoding="utf-8")
+
     def test_direct_approval_survives_task_tick_and_squash_not_a_changed_baseline(self):
         self.write("plan.md", "Not the approved plan.\n")
         self.record_approval()
@@ -174,15 +209,32 @@ class ApprovalHistoryTest(ApprovalHistory):
                             [dict(notice, updated_at=reply["created_at"])],
                             [dict(notice, body=notice["body"].replace(self.request, self.design))],
                             [dict(notice, body=notice["body"].replace("pass 1", "pass 2"))],
+                            [dict(notice, body=notice["body"].replace("example/project#42",
+                                                                    "other/project#42"))],
+                            [dict(notice, body=notice["body"].replace("007-login pass 1",
+                                                                    "008-other pass 1"))],
                             [dict(notice, created_at=reply["created_at"], updated_at=reply["created_at"])]):
                 with self.subTest(command=command, notices=notices), self.assertRaises(approval.ReviewRequired):
                     self.verify(comments=[*notices, reply])
+
+    def test_partial_or_unverified_event_coverage_never_retains_approval(self):
+        self.record_approval()
+        interval = ("2026-01-01T12:01:00Z", "2026-01-01T12:03:00Z")
+        for coverage in (None,
+                         approval.Coverage("github-repository-events", interval, "page-exhaustion"),
+                         approval.Coverage("github-repository-events", interval, "elapsed-time"),
+                         approval.Coverage("github-repository-events", interval, "git-commit-timestamp")):
+            with self.subTest(coverage=coverage), patch.object(
+                    approval, "_verify_coverage", side_effect=VERIFY_COVERAGE):
+                result = approval.evaluate(FEATURE, **(self.evidence() | {"coverage": coverage}))
+            self.assertEqual((result.decision, result.D), ("review required", self.design))
+            self.assertIn("coverage", result.unavailable_reason.lower())
 
     def test_untrusted_incomplete_or_conflicting_evidence_requires_review(self):
         self.record_approval()
         reply = self.reply
         for changes in (
-            dict(complete=False), dict(comments=[]), dict(comments=[reply, reply]),
+            dict(events=[]), dict(comments=[]), dict(comments=[reply, reply]),
             dict(comments=[reply, dict(reply, id=102)]),
             dict(comments=[reply, dict(reply, id=102, body="@copilot Q1: B change the plan")]),
             dict(repository="other/project"), dict(number=43), dict(head=self.recording),
@@ -264,8 +316,8 @@ class ApprovalHistoryTest(ApprovalHistory):
             self.verify(comments=[older, notice, dict(self.reply, body="@copilot approve")])
         answered = dict(self.reply, id=97, body="@copilot Q1: B", created_at="2026-01-01T11:59:30Z",
                         updated_at="2026-01-01T11:59:30Z")
-        self.assertEqual(self.verify(comments=[older, answered, notice, dict(self.reply, body="@copilot approve")]),
-                         self.design)
+        with self.assertRaises(approval.ReviewRequired):
+            self.verify(comments=[older, answered, notice, dict(self.reply, body="@copilot approve")])
         later = dict(competing, created_at="2026-01-01T12:02:30Z", updated_at="2026-01-01T12:02:30Z")
         self.assertEqual(self.verify(comments=[notice, dict(self.reply, body="@copilot approve"), later]),
                          self.design)
@@ -287,10 +339,12 @@ class ApprovalHistoryTest(ApprovalHistory):
         short = dict(self.reply, body="@copilot approve")
         with self.assertRaisesRegex(approval.ReviewRequired, "another approval request"):
             self.verify(comments=[*notices, answer_c, self.notice(), short])
-        self.assertEqual(self.verify(comments=[*notices, answer_c, answer_b, self.notice(), short]), self.design)
+        with self.assertRaisesRegex(approval.ReviewRequired, "another approval request"):
+            self.verify(comments=[*notices, answer_c, answer_b, self.notice(), short])
         self.assertEqual(self.verify(comments=[*notices, answer_c, self.notice(), self.reply]), self.design)
         standalone = dict(answer_b, body=f"@copilot approve {b}")
-        self.assertEqual(self.verify(comments=[*notices, answer_c, standalone, self.notice(), short]), self.design)
+        with self.assertRaisesRegex(approval.ReviewRequired, "another approval request"):
+            self.verify(comments=[*notices, answer_c, standalone, self.notice(), short])
         edited = dict(notices[0], updated_at="2026-01-01T12:03:00Z")
         with self.assertRaises(approval.ReviewRequired):
             self.verify(comments=[edited, standalone, self.notice(), short])
@@ -487,7 +541,7 @@ class ApprovalIntegrationTest(ApprovalHistory):
             ("tasks.md", self.tasks + "  Observed results.\n", "reopened", "analyze", "material"),
             ("tasks.md", self.tasks.split("  Check:")[0], "reopened", "analyze", "material"),
             ("tasks.md", self.tasks + "- [ ] T001 Duplicate\n", "review required", None, "unsupported"),
-            ("spec.md", None, "review required", None, "missing"),
+            ("spec.md", None, "reopened", "clarify", "material"),
         ]
         for word in ("table", "git", "user_id", "cm", "this"):
             rows.append(("plan.md", self.plan.replace(word, "changed"), "reopened", "tasks", None))
@@ -505,7 +559,7 @@ class ApprovalIntegrationTest(ApprovalHistory):
 
     def test_incomplete_or_disputed_evidence(self):
         self.record_approval()
-        for changes in ({"complete": False}, {"comments": []}, {"head": self.design},
+        for changes in ({"events": []}, {"comments": []}, {"head": self.design},
                         {"comments": [dict(self.reply, updated_at="2026-01-01T12:03:00Z")]},
                         {"comments": [self.reply, dict(self.reply, id=102, body="@copilot withdraw")]},
                         {"permission": dict(self.permission, permission="read")}):
@@ -589,10 +643,11 @@ class ApprovalIntegrationTest(ApprovalHistory):
         env = dict(os.environ, PR="42", RUNNER_TEMP=str(runner), EVENT_BASE_SHA=self.design,
                    HARNESS=str(ROOT / "tooling/ci"), GITHUB_OUTPUT="outputs")
         env.pop("GH_TOKEN", None)
-        fake = """timeout() { shift; "$@"; }
+        fake = r"""timeout() { shift; "$@"; }
         gh() {
           case "$*" in
             *--paginate*--slurp*issues/42/comments*) echo "$PAGES" ;;
+            *events*) if [[ "$*" == *page=1 ]]; then echo "$EVENT_PAGE"; else echo '[]'; fi ;;
             *collaborators/absent/permission) echo '{"message":"Not Found"}'; return 1 ;;
             *collaborators/malformed/permission) echo 'invalid' ;;
             *collaborators/reviewer/permission) echo "$ACCESS" ;;
@@ -606,13 +661,15 @@ class ApprovalIntegrationTest(ApprovalHistory):
                   self.later(2, "@copilot continue", "malformed")], [self.reply]]
         queue = self.git("rev-parse", "HEAD")
         for candidate, history, paths, code, decision in (
-                (head, "", "", 0, "retained"), (queue, head, str(runner / "paths"), 1, "reopened")):
+                (head, "", "", 1, "review required"),
+                (queue, head, str(runner / "paths"), 1, "review required")):
             with self.subTest(decision=decision):
                 self.git("switch", "-q", "--detach", candidate)
                 Path("outputs").write_text("")
                 inputs = dict(env, HEAD_SHA=candidate, APPROVAL_HISTORY=history, CHANGED_FILES=paths,
                               GITHUB_STEP_SUMMARY=decision)
-                reader = dict(inputs, GH_TOKEN="fixture", PAGES=json.dumps(pages), ACCESS=json.dumps(self.permission))
+                reader = dict(inputs, GH_TOKEN="fixture", PAGES=json.dumps(pages), EVENT_PAGE=json.dumps(self.events),
+                              ACCESS=json.dumps(self.permission))
                 subprocess.run(["bash", "-c", fake + step("Collect approval evidence")], check=True, env=reader)
                 evidence = Path(Path("outputs").read_text().strip().removeprefix("file="))
                 self.assertEqual(evidence.parent, runner)
@@ -639,7 +696,7 @@ class ApprovalIntegrationTest(ApprovalHistory):
                 summary = Path(decision).read_text()
                 self.assertIn(f"Approval: {decision}", summary)
                 if history:
-                    self.assertIn("30 → 90", summary)
+                    self.assertIn("complete-coverage", summary.lower())
                 self.assertLess(summary.index("Next action:"), summary.index("Current validation:"))
                 self.assertNotIn(self.reply["body"], summary)
 
@@ -703,11 +760,14 @@ class ApprovalIntegrationTest(ApprovalHistory):
     def test_offline_reader_never_retries_missing_or_stale_evidence_with_github(self):
         self.record_approval()
         pr = dict(self.pr, comments=1)
-        snapshot = dict(pr=pr, live=pr, pages=[[self.reply]], permissions={"reviewer": self.permission})
+        snapshot = dict(pr=pr, live=pr, pages=[[self.reply]], event_pages=[self.events],
+                        permissions={"reviewer": self.permission})
         with patch.dict(os.environ, PR="42"), patch.object(staged_approval, "_api", side_effect=AssertionError):
             for data, expected in ((snapshot, "retained"), (None, "review required"),
                                    (dict(snapshot, permissions={}), "review required"),
                                    (dict(snapshot, pages=[[]]), "review required"),
+                                   (dict(snapshot, coverage={"source": "forged"}), "review required"),
+                                   (dict(snapshot, complete=True), "review required"),
                                    (dict(snapshot, live=dict(pr, updated_at="changed")), "review required")):
                 with self.subTest(expected=expected, data=data):
                     evidence = sdd_gates.collect_approval([f"{FEATURE}/spec.md"], self.candidate, data)
@@ -768,7 +828,7 @@ class ApprovalIntegrationTest(ApprovalHistory):
             for body in ("@copilot continue", "@copilot withdraw"):
                 comments = [[self.reply, self.later(2, body, "absent"), reader]]
                 with self.subTest(body=body, missing=missing), patch.object(
-                        approval, "_api", side_effect=[pr, comments, self.permission, missing, access, pr]):
+                        approval, "_api", side_effect=[pr, comments, self.events, self.permission, missing, access, pr]):
                     result = approval.collect(FEATURE, self.repository, self.number, self.candidate)
                     self.assertIsNone(result["permissions"]["absent"])
                     self.assertEqual(result["permissions"]["reader"], access)
@@ -778,18 +838,24 @@ class ApprovalIntegrationTest(ApprovalHistory):
     def test_authenticated_collection_requires_complete_pages_and_stable_head(self):
         self.record_approval()
         pr = dict(self.pr, comments=1)
-        with patch.object(approval, "_api", side_effect=[pr, [[self.reply]], self.permission, pr]) as api:
+        with patch.object(approval, "_api", side_effect=[pr, [[self.reply]], [*self.events],
+                                                         self.permission, pr]) as api:
             evidence = approval.collect(FEATURE, self.repository, self.number, self.candidate)
             self.assertEqual(approval.verified_design(FEATURE, **evidence), self.design)
             self.assertIn("--paginate", api.call_args_list[1].args)
-        for responses in ([pr, [[]]], [pr, [[self.reply]], self.permission, dict(pr, head={"sha": self.design})]):
+            self.assertIsNone(evidence["coverage"])
+        for responses in ([pr, [[]]], [pr, [[self.reply]], [*self.events], self.permission,
+                                       dict(pr, head={"sha": self.design})]):
             with patch.object(approval, "_api", side_effect=responses), self.assertRaises(approval.ReviewRequired):
                 approval.collect(FEATURE, self.repository, self.number, self.candidate)
 
     def test_verify_before_recording_is_read_only(self):
-        pr = {"number": 42, "body": "Closes #7", "comments": 1,
-              "head": {"sha": self.request, "repo": {"full_name": self.repository}}}
-        with patch.object(approval, "_api", side_effect=[pr, [[self.reply]], self.permission, pr]), \
+        pr = {"number": 42, "body": "Closes #7", "comments": 1, "created_at": "2026-01-01T11:00:00Z",
+              "updated_at": "2026-01-01T12:03:00Z",
+              "head": {"sha": self.request, "ref": "feature",
+                       "repo": {"full_name": self.repository, "id": 123}}}
+        with patch.object(approval, "_api", side_effect=[pr, [[self.reply]], [self.publication_event],
+                                                         self.permission, pr]), \
                 redirect_stdout(StringIO()) as out:
             self.assertEqual(approval.main(self.args + ["--verify-reply", "101"]), 0)
         for ref in (self.request, self.design, "reviewer", "101"):
@@ -881,6 +947,56 @@ class ApprovalDecisionTest(ApprovalHistory):
         self.assertEqual((result.D, result.earliest_gate), (self.design, "tasks"))
         self.assertEqual([d.change for d in result.differences], ["not → ∅"])
 
+    def test_reverted_material_edit_preserves_earliest_revision_and_reset(self):
+        changed = self.plan.replace("30", "90")
+        self.write("plan.md", changed)
+        first_material = self.revision("change retention", 5)
+        self.write("plan.md", self.plan)
+        self.candidate = self.revision("revert retention", 6)
+        self.pr["head"]["sha"] = self.candidate
+        result = self.evaluate()
+        self.assertEqual((result.decision, result.earliest_gate), ("reopened", "tasks"))
+        self.assertEqual([(item.path, item.revision) for item in result.differences],
+                         [("plan.md", first_material)])
+        self.assertIn(first_material, approval.render_report(result, repository=self.repository))
+
+    def test_required_design_removal_is_material_with_its_offending_revision(self):
+        Path(FEATURE, "data-model.md").unlink()
+        removed = self.revision("remove required model", 5)
+        self.candidate = removed
+        self.pr["head"]["sha"] = removed
+        result = self.evaluate()
+        self.assertEqual((result.decision, result.earliest_gate), ("reopened", "tasks"))
+        self.assertEqual([(item.path, item.revision) for item in result.differences],
+                         [("data-model.md", removed)])
+
+    def test_merge_result_is_included_in_the_first_parent_history(self):
+        main_branch = self.git("branch", "--show-current")
+        base = self.candidate
+        self.git("switch", "-q", "-c", "approval-history-side", base)
+        self.write("plan.md", self.plan.replace("30", "90"))
+        self.revision("change plan on side branch", 5)
+        self.git("switch", "-q", main_branch)
+        self.git("merge", "--no-ff", "-qm", "merge material design change", "approval-history-side")
+        merged = self.git("rev-parse", "HEAD")
+        self.candidate = merged
+        self.pr["head"]["sha"] = merged
+        result = self.evaluate()
+        self.assertEqual((result.decision, result.earliest_gate), ("reopened", "tasks"))
+        self.assertEqual([(item.path, item.revision) for item in result.differences],
+                         [("plan.md", merged)])
+
+    def test_incomplete_design_history_requires_review_without_reset(self):
+        head = self.git("rev-parse", "HEAD")
+        self.pr["head"]["sha"] = self.candidate = head
+        self.pr["body"] = "Closes #7"
+        request_snapshot = approval._snapshot(FEATURE, self.request)
+        with patch.object(approval, "_historical_inventory",
+                          side_effect=[request_snapshot, approval.ReviewRequired("missing history")]):
+            result = approval.evaluate(FEATURE, **self.evidence())
+        self.assertEqual((result.decision, result.D, result.earliest_gate), ("review required", self.design, None))
+        self.assertIn("History unavailable", result.unavailable_reason)
+
     def test_plan_reflow_and_queue_only_contract_change_share_the_original_design(self):
         self.write("plan.md", self.plan.replace("records for", "records\nfor"))
         before = self.ledger.read_bytes()
@@ -897,9 +1013,9 @@ class ApprovalDecisionTest(ApprovalHistory):
         self.assertEqual(self.ledger.read_bytes(), before)
 
     def test_uncertainty_stops_work_without_changing_attribution(self):
-        result = self.evaluate(complete=False)
-        self.assertEqual((result.decision, result.D, result.earliest_gate), ("review required", None, None))
-        self.assertIn("Incomplete evidence", result.unavailable_reason)
+        result = self.evaluate(events=[])
+        self.assertEqual((result.decision, result.D, result.earliest_gate), ("review required", self.design, None))
+        self.assertIn("boundary", result.unavailable_reason.lower())
         approval.apply_reset(FEATURE, result)
         state = self.gates("get")
         self.assertEqual(state["awaiting"], "human")

@@ -41,6 +41,9 @@
             jq 'map(map({id, created_at, updated_at, issue_url, user: (.user | {id, login, type}),
                          body: (if .user.login == "github-actions[bot]" or (.body | startswith("@copilot"))
                                 then .body else "" end)}))' > "${comments}"
+          event_pages="$(for page in 1 2 3; do
+            gh api "${root}/events?per_page=100&page=${page}"
+          done | jq -s '.')"
           jq -r '[.[][] | select(.user.type == "User" and (.body | startswith("@copilot"))) |
                   .user.login] | unique[]' "${comments}" |
             while IFS= read -r login; do
@@ -55,9 +58,13 @@
               fi
             done > "${access}"
           gh api "${root}/pulls/${PR}" |
-            jq -e --slurpfile before "${pr}" --slurpfile pages "${comments}" --slurpfile access "${access}" '
-              def pull: {number, body, comments, updated_at, head: {sha: .head.sha, repo: {full_name: .head.repo.full_name}}};
-              {pr: ($before[0] | pull), pages: $pages[0], permissions: ($access | from_entries), live: pull}
+              jq -e --argjson event_pages "${event_pages}" --slurpfile before "${pr}" --slurpfile pages "${comments}" \
+                --slurpfile access "${access}" '
+                def pull: {number, body, comments, created_at, updated_at,
+                           head: {sha: .head.sha, ref: .head.ref,
+                                  repo: {full_name: .head.repo.full_name, id: .head.repo.id}}};
+                {pr: ($before[0] | pull), pages: $pages[0], event_pages: $event_pages, coverage: null,
+                 permissions: ($access | from_entries), live: pull}
             ' > "${evidence}"
 
       - name: Evaluate gates

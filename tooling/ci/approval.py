@@ -17,6 +17,11 @@ from typing import NamedTuple
 class ReviewRequired(ValueError):
     """The evidence is insufficient to rely on an existing approval."""
 
+    def __init__(self, reason, design=None, history=None):
+        super().__init__(reason)
+        self.design = design
+        self.history = history
+
 
 def _require(condition, reason):
     if not condition:
@@ -59,6 +64,36 @@ class Artifact(NamedTuple):
 
 class _Unreadable(NamedTuple):
     path: str
+
+
+class Boundary(NamedTuple):
+    kind: str
+    event_id: str
+    push_id: str
+    repository_id: int
+    ref: str
+    before: str
+    head: str
+    time: str
+
+
+class Coverage(NamedTuple):
+    source: str
+    interval: tuple[str, str]
+    guarantee: str
+
+
+class Approval(NamedTuple):
+    C: str
+    approved_by: str
+    approval_request: str
+    approval_reply: str
+
+
+class History(NamedTuple):
+    revisions: tuple[str, ...]
+    first_material: dict[str, tuple[str, "Difference"]]
+    uncertain: tuple[tuple[str, "Difference"], ...] = ()
 
 
 def _check_name(name):
@@ -174,6 +209,7 @@ class Difference(NamedTuple):
     new_location: tuple[int, int] | None
     change: str
     rule: str
+    revision: str | None = None
 
     @property
     def allowed(self):
@@ -546,13 +582,15 @@ def _span(artifact):
     return (1, max(1, len(artifact.bytes.splitlines()))) if artifact else None
 
 
-def _file_changes(path, approved, new, task_history):
+def _file_changes(path, approved, new, task_history, *, historical=False):
     old = approved.get(path)
     if isinstance(new, _Unreadable):
         yield Difference(path, _span(old), None, "Unreadable design file", "unsupported")
         return
     if old is None or new is None:
-        if path in REQUIRED:
+        if path in REQUIRED and old is not None and new is None and historical:
+            rule, change = "material", "Required design file removed"
+        elif path in REQUIRED:
             rule, change = "missing", "Missing required design file"
         else:
             rule, change = "structure", "File added" if new else "File removed"
@@ -567,12 +605,13 @@ def _file_changes(path, approved, new, task_history):
         yield from compare_prose(old, new)
 
 
-def compare_design(design, approved, candidate, *, task_history=()):
+def compare_design(design, approved, candidate, *, task_history=(), historical=False):
     """Compose every file decision in stable order, even when one comparison is uncertain."""
     _revision(design)
     paths = (*REQUIRED, *sorted((approved.keys() | candidate.keys()) - set(REQUIRED)))
     differences = tuple(diff for path in paths
-                        for diff in _file_changes(path, approved, candidate.get(path), task_history))
+                        for diff in _file_changes(path, approved, candidate.get(path), task_history,
+                                                  historical=historical))
     resets = set()
     uncertain = False
     for diff in differences:
@@ -590,6 +629,45 @@ def compare_design(design, approved, candidate, *, task_history=()):
     if uncertain:
         return Result("review required", design, _REVIEW, None, differences)
     return Result("retained", design, "No new approval needed. Continue normal checks.", None, differences)
+
+
+def _apply_history(result, history):
+    if not history.first_material and not history.uncertain:
+        return result
+    differences = list(result.differences)
+    for path, (revision, historical) in history.first_material.items():
+        matching = next((index for index, diff in enumerate(differences)
+                         if diff.path == path and not diff.allowed), None)
+        if matching is not None and differences[matching].rule == "missing":
+            differences[matching] = historical._replace(revision=revision)
+        elif matching is not None and differences[matching].rule in {
+                "scope", "material", "structure", "protected"}:
+            differences[matching] = differences[matching]._replace(revision=revision)
+        elif matching is None:
+            differences.append(historical._replace(revision=revision))
+    for revision, uncertain in history.uncertain:
+        if not any(diff.path == uncertain.path and not diff.allowed for diff in differences):
+            differences.append(uncertain._replace(revision=revision))
+    if history.uncertain:
+        return Result("review required", result.D,
+                      "An active history change is ambiguous; request review.", None, tuple(differences),
+                      "Ambiguous change in active design history")
+    if result.decision == "review required" and any(
+            not diff.allowed and diff.rule not in {"scope", "material", "structure", "protected"}
+            for diff in differences):
+        return result._replace(differences=tuple(differences))
+    resets = set()
+    for difference in differences:
+        if difference.allowed:
+            continue
+        if difference.rule == "scope":
+            resets.add("clarify")
+        elif difference.rule in ("material", "structure", "protected"):
+            resets.add({"spec.md": "clarify", "tasks.md": "analyze"}.get(difference.path, "tasks"))
+    if not resets:
+        return result._replace(differences=tuple(differences))
+    first = next(gate for gate in _GATES if gate in resets)
+    return Result("reopened", result.D, _ACTIONS[first], first, tuple(differences))
 
 
 def _display(text):
@@ -621,8 +699,9 @@ def _detail(diff):
         marker = r"(?:∅|[0-9]{1,9}|not|never|no|must|may|should|can|cannot)[.,!?;]?"
         if not re.fullmatch(rf"{marker} → {marker}", change, re.I):
             change = "Prose changed; inspect the indicated lines"
+    revision = f" · first material at {_revision(diff.revision)}" if diff.revision is not None else ""
     return (f"- {_display(diff.path)} (old {_location(diff.old_location)} → new {_location(diff.new_location)}): "
-            f"{_display(diff.rule)} — {_display(change)}\n")
+            f"{_display(diff.rule)} — {_display(change)}{revision}\n")
 
 
 def render_report(result: Result, *, repository: str, candidate=None, validation="not evaluated") -> str:
@@ -689,7 +768,6 @@ class Request(NamedTuple):
     round: int
     question: str
     design: str
-    published: int
     direct_only: bool
 
     @property
@@ -701,7 +779,7 @@ class Request(NamedTuple):
                 f"Question: {self.question}\nDesign: {self.design}")
 
 
-def _request(feature, repository, number, revision, published, round_number):
+def _request(feature, repository, number, revision, round_number):
     parents = _git("show", "-s", "--format=%P", revision).decode().split()
     _require(len(parents) == 1, "Approval question needs one design parent")
     design = _revision(parents[0])
@@ -733,18 +811,17 @@ def _request(feature, repository, number, revision, published, round_number):
     else:
         _require(body.strip() == f"{identity}\n\n## Q1: Approve implementation\n\n**Question:** {compact}",
                  "Approval request identity or scope mismatch")
-    return Request(repository, number, feature, round_number, revision, design, published, direct_only)
+    return Request(repository, number, feature, round_number, revision, design, direct_only)
 
 
 def pending_request(feature, repository, number, head):
     """Resolve the still-open publication, not an unrelated later push."""
     issue = _feature_issue(feature)
     gates, questions = f"{feature}/gates.md", f"{feature}/questions.md"
-    history = _git("log", "--first-parent", "--format=%H %ct", _commit(head), "--", gates, questions)
+    history = _git("log", "--first-parent", "--format=%H", _commit(head), "--", gates, questions)
     current, _ = _record(head, gates)
     round_number = int(current["analyze_passes"])
-    for entry in history.decode().splitlines():
-        revision, timestamp = entry.split()
+    for revision in history.decode().splitlines():
         state, _ = _record(revision, gates)
         _require(round_number > 0 and state["analyze_passes"] == str(round_number)
                  and state["feature"] == feature.split("/")[1] and state["issue"] == str(issue)
@@ -753,16 +830,68 @@ def pending_request(feature, repository, number, head):
                  and not any(state.get(key) for key in ("approval_request", "approval_reply", "approved_by")),
                  "Not awaiting a published approval")
         if _git("diff", "--name-only", revision + "^", revision, "--", questions):
-            return _request(feature, repository, number, revision, int(timestamp), round_number)
+            request = _request(feature, repository, number, revision, round_number)
+            _require(inventory(feature, request.design) == inventory(feature, head),
+                     "Design changed after approval request")
+            return request
     raise ReviewRequired("No published approval request")
 
 
+def _historical_inventory(feature, revision):
+    result = _snapshot(feature, revision)
+    _require(all(isinstance(file, Artifact) for file in result.values()), "Unreadable historical design file")
+    return result
+
+
+def _history_revisions(request, head):
+    _require(_git("merge-base", request, head).strip() == request.encode(),
+             "Approval request is not an ancestor of the PR head")
+    first_parent = _git("rev-list", "--first-parent", "--reverse", f"{request}..{head}").decode().splitlines()
+    revisions = (request, *first_parent)
+    _require(revisions[-1] == head and len(revisions) == len(set(revisions)),
+             "Incomplete or ambiguous originating PR history")
+    previous = request
+    for revision in first_parent:
+        parents = _git("show", "-s", "--format=%P", revision).decode().split()
+        _require(parents and parents[0] == previous, "Incomplete first-parent approval history")
+        previous = revision
+    return revisions
+
+
+def _design_history(feature, design, revisions):
+    approved = inventory(feature, design)
+    snapshots = []
+    first_material = {}
+    uncertain = []
+    for revision in revisions:
+        try:
+            snapshot = _historical_inventory(feature, revision)
+        except ReviewRequired as exc:
+            raise ReviewRequired(f"History unavailable at {revision}: {exc}",
+                                 design, History(revisions, first_material, tuple(uncertain))) from exc
+        previous_tasks = tuple(item["tasks.md"].bytes for item in snapshots if "tasks.md" in item)
+        result = compare_design(design, approved, snapshot, task_history=previous_tasks, historical=True)
+        task_material = any(diff.path == "tasks.md" and diff.rule == "material"
+                            for diff in result.differences)
+        for difference in result.differences:
+            if difference.allowed:
+                continue
+            if difference.rule in {"scope", "material", "structure", "protected"}:
+                first_material.setdefault(difference.path, (revision, difference))
+            elif difference.path == "tasks.md" and task_material:
+                continue
+            else:
+                uncertain.append((revision, difference))
+        snapshots.append(snapshot)
+    return History(revisions, first_material, tuple(uncertain))
+
+
 def _history(feature, repository, number, head):
-    gates, questions, tasks = f"{feature}/gates.md", f"{feature}/questions.md", f"{feature}/tasks.md"
+    gates, questions, tasks = (f"{feature}/gates.md", f"{feature}/questions.md",
+                               f"{feature}/tasks.md")
     # Collect task versions in the same originating-PR walk, never from a synthetic squash.
-    history = _git("log", "--first-parent", "--format=%x00%H %ct", "--name-only", head,
+    history = _git("log", "--first-parent", "--format=%x00%H", "--name-only", head,
                    "--", gates, questions, tasks)
-    task_revisions = []
     current, _ = _record(head, gates)
     _require(current["approval"] == "approved", "No active approval")
     refs = ("approval_request", "approval_reply", "approved_by")
@@ -771,12 +900,10 @@ def _history(feature, repository, number, head):
     round_number = int(current["analyze_passes"])
     _require(round_number > 0 and re.fullmatch("[1-9][0-9]*", current["approval_reply"]),
              "Invalid approval pass or reply ID")
-    recorded = None
+    recording = None
     pending = False
     for entry in history.decode().split("\0")[1:]:
-        revision, timestamp, *paths = entry.split()
-        if tasks in paths:
-            task_revisions.append(revision)
+        revision, *paths = entry.split()
         if gates not in paths and questions not in paths:
             continue
         state, _ = _record(revision, gates)
@@ -793,10 +920,11 @@ def _history(feature, repository, number, head):
             _require(answered or (question["feature"] == state["feature"]
                                   and question["gate"] in ("implement", "converge")),
                      "Approval question superseded")
-            # Walking backwards: only the actual transition must still carry the answered question.
-            recorded = int(timestamp) if answered else None
+            # Walking backwards leaves the oldest approved child as the transition C.
+            if answered:
+                recording = revision
         else:
-            _require(recorded is not None, "Missing answered approval at recording")
+            _require(recording is not None, "Missing answered approval at recording")
             _require(state["approval"] == "pending" and state["awaiting"] == "human"
                      and not any(state.get(key) for key in refs), "Invalid approval transition")
             pending = True
@@ -804,10 +932,21 @@ def _history(feature, repository, number, head):
                 _require(not _git("diff", "--name-only", request, revision, "--", questions),
                          "Question changed before approval")
         if revision == request:
-            _require(pending and recorded is not None and state["approval"] == "pending",
+            _require(pending and recording is not None and state["approval"] == "pending",
                      "Missing approval transition")
-            asked = _request(feature, repository, number, request, int(timestamp), round_number)
-            return asked, current, recorded, tuple(reversed(task_revisions))
+            asked = _request(feature, repository, number, request, round_number)
+            parents = _git("show", "-s", "--format=%P", recording).decode().split()
+            _require(len(parents) == 1, "Recording commit needs one first parent")
+            parent, _ = _record(parents[0], gates)
+            _require(parent["approval"] == "pending" and parent["awaiting"] == "human"
+                     and not any(parent.get(key) for key in refs)
+                     and parent["analyze_passes"] == str(round_number),
+                     "Recording C is not the first approval transition")
+            approval_record = Approval(recording, current["approved_by"], request,
+                                       current["approval_reply"])
+            revisions = _history_revisions(request, _commit(head))
+            _require(recording in revisions, "Recording commit is outside the approval window")
+            return asked, current, approval_record, _design_history(feature, asked.design, revisions)
     raise ReviewRequired("Request not found on originating PR")
 
 
@@ -816,9 +955,85 @@ def _comment_time(comment, field="created_at"):
     return value.replace(tzinfo=timezone.utc).timestamp()
 
 
-_NOTICE = re.compile(r"Approval: [\w.-]+/[\w.-]+#[0-9]+ \S+ pass [0-9]+\n"
-                     r"Question: ([0-9a-f]{40})\nDesign: [0-9a-f]{40}")
+_NOTICE = re.compile(r"Approval: ([\w.-]+/[\w.-]+)#([1-9][0-9]*) "
+                     r"((?:specs/)?(?:[0-9]{3,}-)?[a-z0-9-]+) pass ([1-9][0-9]*)\n"
+                     r"Question: ([0-9a-f]{40})\nDesign: ([0-9a-f]{40})")
 _NOTIFIER = {"login": "github-actions[bot]", "type": "Bot", "id": 41898282}
+_EVENT_PAGE_LIMIT = 3
+
+
+def _event_pages(repository, snapshot):
+    if snapshot is not None:
+        pages = snapshot["event_pages"]
+    else:
+        pages = []
+        for page in range(1, _EVENT_PAGE_LIMIT + 1):
+            events = _api(f"repos/{repository}/events?per_page=100&page={page}")
+            _require(isinstance(events, list), "Malformed repository event page")
+            pages.append(events)
+            if len(events) < 100:
+                break
+    _require(isinstance(pages, list) and all(isinstance(page, list) for page in pages)
+             and 0 < len(pages) <= _EVENT_PAGE_LIMIT, "Incomplete repository event history")
+    events = [event for page in pages for event in page]
+    ids = [str(event.get("id", "")) for event in events if isinstance(event, dict)]
+    _require(len(ids) == len(events) and all(re.fullmatch(r"[1-9][0-9]*", value) for value in ids)
+             and len(ids) == len(set(ids)), "Malformed or duplicate repository events")
+    push_ids = [str(event["payload"].get("push_id", "")) for event in events
+                if event.get("type") == "PushEvent" and isinstance(event.get("payload"), dict)]
+    _require(all(re.fullmatch(r"[1-9][0-9]*", value) for value in push_ids)
+             and len(push_ids) == len(set(push_ids)), "Malformed or replayed push events")
+    return events
+
+
+def _push_boundary(events, kind, before, head, repository_id, ref, created_at, updated_at):
+    matches = []
+    for event in events:
+        if event.get("type") != "PushEvent":
+            continue
+        payload = event.get("payload")
+        repo = event.get("repo")
+        if not isinstance(payload, dict) or not isinstance(repo, dict):
+            continue
+        if (repo.get("id") != repository_id or payload.get("ref") != ref
+                or payload.get("head") != head):
+            continue
+        event_id, push_id = str(event.get("id", "")), str(payload.get("push_id", ""))
+        _require(re.fullmatch(r"[1-9][0-9]*", event_id) and
+                 re.fullmatch(r"[1-9][0-9]*", push_id), "Malformed push event identity")
+        time = event.get("created_at")
+        _comment_time({"created_at": time})
+        _require(created_at <= time <= updated_at and payload.get("before") == before,
+                 "Push event does not match the PR transition")
+        matches.append(Boundary(kind, event_id, push_id, repository_id, ref, before, head, time))
+    _require(len(matches) == 1, f"Missing or ambiguous {kind} push boundary")
+    return matches[0]
+
+
+def _verified_boundaries(events, request, approval, pr):
+    repository_id = pr["head"]["repo"]["id"]
+    ref = f"refs/heads/{pr['head']['ref']}"
+    published = _push_boundary(events, "publication", request.design, request.question,
+                               repository_id, ref, pr["created_at"], pr["updated_at"])
+    parents = _git("show", "-s", "--format=%P", approval.C).decode().split()
+    _require(len(parents) == 1, "Recording commit needs one first parent")
+    recorded = _push_boundary(events, "recording", parents[0], approval.C,
+                              repository_id, ref, pr["created_at"], pr["updated_at"])
+    _require(published.event_id != recorded.event_id and published.push_id != recorded.push_id
+             and _comment_time({"created_at": published.time}) < _comment_time({"created_at": recorded.time}),
+             "Push boundaries are replayed or out of order")
+    return published, recorded
+
+
+def _verify_coverage(coverage, boundaries):
+    if not isinstance(coverage, Coverage):
+        raise ReviewRequired("No authenticated complete-coverage source is available")
+    _require(coverage.source == "github-repository-events"
+             and isinstance(coverage.interval, tuple) and len(coverage.interval) == 2
+             and coverage.interval == (boundaries[0].time, boundaries[1].time)
+             and isinstance(coverage.guarantee, str) and coverage.guarantee,
+             "Mismatched decision-window coverage")
+    raise ReviewRequired("GitHub repository events do not prove complete push coverage")
 
 
 def _writer(comment, permissions):
@@ -839,10 +1054,24 @@ def _writer(comment, permissions):
 _DECISION = re.compile(r"(approve|Q1: B)(?: ([0-9a-f]{40}))?|Q1: A")
 
 
-def _verify_comments(request, ledger, recorded, comments, permission, permissions=None):
+def _notice_request(match, active, head):
+    repository, number, name, round_number, question, design = match.groups()
+    feature = name if name.startswith("specs/") else f"specs/{name}"
+    _require(repository == active.repository and int(number) == active.number,
+             "Competing notice belongs to another PR")
+    candidate = _request(feature, repository, int(number), question, int(round_number))
+    _require(candidate.design == design and candidate.feature == active.feature
+             and _git("merge-base", question, _commit(head)).strip() == question.encode(),
+             "Competing notice does not identify a published request")
+    return candidate
+
+
+def _verify_comments(request, ledger, published, recorded, comments, permission, permissions=None, head=None):
     if permissions is None:
         permissions = {permission["user"]["login"]: permission}
     issue_url = f"https://api.github.com/repos/{request.repository}/issues/{request.number}"
+    published_time = _comment_time({"created_at": published.time})
+    recorded_time = _comment_time({"created_at": recorded.time}) if recorded else None
     seen = set()
     notices = []
     others = []
@@ -860,10 +1089,15 @@ def _verify_comments(request, ledger, recorded, comments, permission, permission
                      "Ambiguous or edited approval notice")
             notices.append(_comment_time(comment))
         elif all(user[k] == v for k, v in _NOTIFIER.items()) and any(map(_NOTICE.fullmatch, body.split("\n\n"))):
-            # Keep each competing request's own question so only an answer naming it can settle it.
-            asked = {match[1] for match in map(_NOTICE.fullmatch, body.split("\n\n")) if match}
+            candidates = [match for match in map(_NOTICE.fullmatch, body.split("\n\n")) if match]
             intact = comment["created_at"] == comment["updated_at"] and body.count("Approval: ") == 1
-            others.append((_comment_time(comment), asked.pop() if intact and len(asked) == 1 else None))
+            competing = None
+            if intact and len(candidates) == 1:
+                try:
+                    competing = _notice_request(candidates[0], request, head)
+                except ReviewRequired:
+                    pass
+            others.append((_comment_time(comment), competing))
         # The GitHub model picker qualifies the mention, not the command.
         command = re.fullmatch(r"@copilot(?:\+[a-z0-9.-]+:[a-z]+)? (.+)", body, re.S)
         if command:
@@ -873,13 +1107,13 @@ def _verify_comments(request, ledger, recorded, comments, permission, permission
     answers = []
     for comment, text in commands:
         created = _comment_time(comment)
-        if created < request.published:
+        if created < published_time:
             if (re.match(r"(?:reject|withdraw|revoke|request changes)\b", text, re.I)
-                    and _comment_time(comment, "updated_at") >= request.published
+                    and _comment_time(comment, "updated_at") >= published_time
                     and _writer(comment, permissions)):
                 raise ReviewRequired("Disputed approval: withdrawal edited after publication")
             continue
-        if created <= recorded:
+        if recorded_time is None or created <= recorded_time:
             decision = _DECISION.fullmatch(text)
             answer = decision and decision[1] != "Q1: B" and decision[2] in (None, request.question)
             dispute = not answer and re.match(r"(?:approve|Q1: B|reject|withdraw|revoke|request changes)\b", text, re.I)
@@ -908,11 +1142,12 @@ def _verify_comments(request, ledger, recorded, comments, permission, permission
     roles = {permission.get("permission"), permission.get("role_name")}
     _require(roles & {"write", "maintain", "admin"} and not roles & {"none", "read", "triage"},
              "Approval requires confirmed write access")
-    _require(reply["created_at"] == reply["updated_at"] and request.published < _comment_time(reply) <= recorded,
+    replied = _comment_time(reply)
+    _require(reply["created_at"] == reply["updated_at"] and published_time < replied
+             and (recorded_time is None or replied < recorded_time),
              "Edited or mistimed approval reply")
     if text in ("approve", "Q1: A"):
-        replied = _comment_time(reply)
-        _require(not request.direct_only and len(notices) == 1 and request.published < notices[0] < replied,
+        _require(not request.direct_only and len(notices) == 1 and published_time < notices[0] < replied,
                  "Short reply requires a unique preceding approval notice")
         # Another request still unanswered at the reply makes a short answer ambiguous, even after a history
         # rollback. A writer's answer settles a competing request only when it names that request's question,
@@ -922,8 +1157,8 @@ def _verify_comments(request, ledger, recorded, comments, permission, permission
 
 
 def _settled(others, notices, commands, replied, permissions):
-    pending = [(time, question) for time, question in others if time < replied]
-    if any(question is None for _, question in pending):
+    pending = [(time, request) for time, request in others if time < replied]
+    if any(request is None for _, request in pending):
         return False
     answers = []
     for comment, command in commands:
@@ -936,7 +1171,7 @@ def _settled(others, notices, commands, replied, permissions):
     for created, named in sorted(answers, key=lambda item: item[0]):
         open_before = [item for item in pending if item[0] < created]
         if named:
-            pending = [item for item in pending if not (item[0] < created and item[1] == named)]
+            pending = [item for item in pending if not (item[0] < created and item[1].question == named)]
         elif len(open_before) == 1 and not any(time < created for time in notices):
             pending.remove(open_before[0])
     return not pending
@@ -944,26 +1179,39 @@ def _settled(others, notices, commands, replied, permissions):
 
 def _check_pr(feature, repository, number, head, pr):
     issue = _feature_issue(feature)
-    _require(pr["head"]["repo"]["full_name"] == repository,
+    _require(pr["head"]["repo"]["full_name"] == repository
+             and type(pr["head"]["repo"]["id"]) is int and pr["head"]["repo"]["id"] > 0
+             and isinstance(pr["head"]["ref"], str) and pr["head"]["ref"],
              "Approval retention isn't supported for fork pull requests; a maintainer reviews them by hand")
+    _comment_time({"created_at": pr["created_at"]})
+    _comment_time({"created_at": pr["updated_at"]})
     _require(type(number) is int and number > 0 and pr["number"] == number
              and re.fullmatch(r"[\w.-]+/[\w.-]+", repository, re.ASCII) and pr["head"]["sha"] == head
              and re.search(rf"(?im)^(?:- )?(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#{issue}\b", pr["body"]),
              "Incomplete evidence or mismatched PR, issue or head")
 
 
-def _verified_history(feature, *, repository, number, head, pr, comments, complete, permission, permissions=None):
+def _verified_history(feature, *, repository, number, head, pr, comments, events, coverage,
+                      permission, permissions=None):
     """Resolve D and subsequent task revisions using authenticated, fully paginated reads."""
+    design = None
+    history = None
     try:
-        _require(complete is True, "Incomplete evidence for approval")
         _check_pr(feature, repository, number, head, pr)
-        request, ledger, recorded, revisions = _history(feature, repository, number, _commit(head))
-        _verify_comments(request, ledger, recorded, comments, permission, permissions)
-        return request.design, revisions
-    except ReviewRequired:
+        request, ledger, recorded, history = _history(feature, repository, number, _commit(head))
+        design = request.design
+        published, recording = _verified_boundaries(events, request, recorded, pr)
+        _verify_comments(request, ledger, published, recording, comments, permission, permissions, head)
+        _verify_coverage(coverage, (published, recording))
+        return request.design, history
+    except ReviewRequired as exc:
+        if exc.design is None:
+            exc.design = design
+        if exc.history is None:
+            exc.history = history
         raise
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError) as exc:
-        raise ReviewRequired("Malformed approval evidence") from exc
+        raise ReviewRequired("Malformed approval evidence", design, history) from exc
 
 
 def verified_design(feature, **evidence):
@@ -1014,6 +1262,7 @@ def original_ledger(feature, candidate):
 def evaluate(feature, *, candidate=None, **evidence):
     """Read only. Use PR history for evidence, never the candidate tree as the baseline."""
     design = None
+    history = None
     try:
         _feature_issue(feature)
         path = f"{feature}/gates.md"
@@ -1022,19 +1271,31 @@ def evaluate(feature, *, candidate=None, **evidence):
             return Result("not approved", None, "Request approval through analysis.", None, (),
                           "No current approval")
         _require(current.get("approval") == "approved", "Unknown approval state")
-        design, revisions = _verified_history(feature, **evidence)
+        design, history = _verified_history(feature, **evidence)
         recorded, _ = _record(evidence["head"], path)
         keys = ("feature", "issue", "clarify", "plan", "tasks", "analyze", "analyze_passes",
                 "approved_by", "approval_request", "approval_reply")
         _require(all(current.get(key) == recorded[key] for key in keys), "Candidate approval record changed")
-        history = (_git("cat-file", "blob", f"{revision}:{feature}/tasks.md") for revision in revisions)
-        return compare_design(design, inventory(feature, design), _snapshot(feature, candidate), task_history=history)
+        task_history = (_git("cat-file", "blob", f"{revision}:{feature}/tasks.md")
+                        for revision in history.revisions)
+        result = compare_design(design, inventory(feature, design), _snapshot(feature, candidate),
+                                task_history=task_history)
+        return _apply_history(result, history)
     except ReviewRequired as exc:
+        design = exc.design or design
         reason = str(exc)
+        history = exc.history
     except (TypeError, KeyError, UnicodeError):
         reason = "Incomplete or malformed approval inputs"
     action = f"{reason}. {_REVIEW}" if design else _REVIEW
-    return Result("review required", design, action, None, (), reason)
+    differences = ()
+    if history is not None:
+        details = [difference._replace(revision=revision)
+                   for revision, difference in history.uncertain]
+        details.extend(difference._replace(revision=revision)
+                       for revision, difference in history.first_material.values())
+        differences = tuple(details)
+    return Result("review required", design, action, None, differences, reason)
 
 
 def apply_reset(feature, result):
@@ -1113,6 +1374,7 @@ def collect(feature, repository, number, head, reply_id=None, *, snapshot=None):
                  _api(f"{root}/issues/{number}/comments?per_page=100", "--paginate", "--slurp"))
         _require(isinstance(pages, list) and all(isinstance(page, list) for page in pages)
                  and sum(map(len, pages)) == pr["comments"], "Incomplete PR comment history")
+        events = _event_pages(repository, snapshot)
         comments = []
         for page in pages:
             for item in page:
@@ -1134,9 +1396,12 @@ def collect(feature, repository, number, head, reply_id=None, *, snapshot=None):
         _require(live["comments"] == len(comments) and live.get("updated_at") == pr.get("updated_at"),
                  "PR changed during approval verification")
         _require(permission is not None, "Approval author permission unavailable")
-        return dict(repository=repository, number=number, head=head, complete=True, permission=permission,
-                    permissions=permissions,
-                    pr={"number": number, "body": live["body"], "head": {"sha": head, "repo": {"full_name": repository}}},
+        return dict(repository=repository, number=number, head=head, permission=permission,
+                    permissions=permissions, events=events, coverage=None,
+                    pr={"number": number, "body": live["body"], "created_at": live["created_at"],
+                        "updated_at": live["updated_at"],
+                        "head": {"sha": head, "ref": live["head"]["ref"],
+                                 "repo": {"full_name": repository, "id": live["head"]["repo"]["id"]}}},
                     comments=comments)
     except ReviewRequired:
         raise
@@ -1149,10 +1414,14 @@ def verify_reply(feature, reply_id, evidence):
     request = pending_request(feature, evidence["repository"], evidence["number"], evidence["head"])
     _require(not _git("diff", "--name-only", request.question, "--", f"{feature}/questions.md"),
              "Question changed before approval")
+    pr = evidence["pr"]
+    published = _push_boundary(evidence["events"], "publication", request.design, request.question,
+                               pr["head"]["repo"]["id"], f"refs/heads/{pr['head']['ref']}",
+                               pr["created_at"], pr["updated_at"])
     login = evidence["permission"]["user"]["login"]
     _verify_comments(request, {"approval_reply": str(reply_id), "approved_by": login},
-                     datetime.now(timezone.utc).timestamp(), evidence["comments"], evidence["permission"],
-                     evidence.get("permissions"))
+                     published, None, evidence["comments"], evidence["permission"],
+                     evidence.get("permissions"), evidence["head"])
     approved = inventory(feature, request.design)
     _require(approved == inventory(feature, evidence["head"]) == inventory(feature),
              "Design changed before recording approval")

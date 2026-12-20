@@ -348,6 +348,28 @@ Missing or ambiguous evidence blocks retention. Test working-tree checks
 in a disposable WSL, Linux or macOS checkout, not on native Windows.
 The following rules and reports describe that staged comparison only.
 
+Runtime retention additionally requires authenticated publication and
+recording push boundaries for R and C, bound to the originating repository,
+PR, head ref, exact before/after revisions and server event times. It also
+requires an independently verifiable guarantee that every relevant push in
+the decision window was exposed. The bounded repository-events reader can
+locate candidate boundaries but does not establish complete coverage; its
+page exhaustion, elapsed time, or Git commit timestamps are not substitutes.
+Until a trusted source provides that guarantee, the staged evaluator must
+report `review required`. A fresh, revision-specific approval through the
+trusted SDD process does not prove event coverage or permit runtime retention.
+Before recording, the answer must be strictly after publication; after
+recording, the answer must also be strictly before C. A pending request has
+no recording boundary. Build authorization is separate from this runtime
+evidence.
+
+The staged history comparison walks every first-parent commit from R through
+the current PR head, including C and merge results. It compares each complete
+design snapshot with D and keeps the earliest material revision and artifact,
+so a later revert cannot restore approval. A proven removal of a required
+design artifact is material; an unreadable snapshot or incomplete walk instead
+requires review because the comparison cannot establish what changed.
+
 - `identical`: unchanged bytes or LF/CRLF conversion, without trimming.
 - In standalone ordinary paragraphs of the spec, plan or data model only:
   `soft-wrap` exchanges one

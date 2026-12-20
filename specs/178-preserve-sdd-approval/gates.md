@@ -11,7 +11,7 @@ analyze_passes: 7
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: done
 converge: pending
 converge_passes: 2
 converge_gap_passes: 0
@@ -170,3 +170,6 @@ on the human's behalf.
 - 2026-12-20 — review round 30: 0 applied, 0 rejected, 1 escalated (round limit reached)
 - 2026-12-20 — review round 31: 0 applied, 0 rejected, 1 escalated (round limit reached)
 - 2026-12-20 — Pass 7 build authorization verified under trusted pre-change SDD: clean analysis at D=a13e86d7a0301c00bca7831a11b91630047be671, standalone admin approval of R=e46ca894bba00045c2be56e94a8f7ca09d082419 in PR comment 7890555222. This authorizes implementation only; runtime retention still requires authenticated boundaries and complete coverage.
+- 2026-12-20 — T018: targeted approval, gate-source and convergence suites pass; staged evidence without independently verifiable complete coverage fails closed, and the live workflow remains unchanged.
+- 2026-12-20 — T019: full approval suite passes; first-parent history checks C and merge results, preserves the earliest material SHA through reversion, and treats proven required-artifact removal as material while incomplete history requires review.
+- 2026-12-20 — Implementation complete. Repository-wide unittest discovery: 1379 tests passed; two pre-existing environment-dependent supply-chain tests require CI dependency-review configuration and PSScriptAnalyzer 1.24.0.

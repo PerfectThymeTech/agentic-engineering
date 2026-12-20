@@ -586,6 +586,10 @@ class GateScriptsSourceTest(unittest.TestCase):
         self.assertLess(steps.index(reader), steps.index(evaluator))
         self.assertIn("GH_TOKEN: ${{ github.token }}", reader)
         self.assertNotRegex(reader, r"HARNESS|\.specify/|tooling/ci|python3")
+        self.assertIn('events?per_page=100&page=${page}', reader)
+        self.assertIn("event_pages: $event_pages", reader)
+        self.assertIn("coverage: null", reader)
+        self.assertNotIn("complete: true", reader)
         self.assertNotRegex(evaluator, r"GH_TOKEN|GITHUB_TOKEN|github\.token|secrets\.|gh api")
         self.assertIn('python3 -I "${HARNESS}/sdd_gates.py" --approval-stdin <', evaluator)
 

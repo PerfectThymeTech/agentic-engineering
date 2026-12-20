@@ -235,6 +235,8 @@ def collect_approval(paths, history, snapshot):
     if not isinstance(snapshot, dict) or not snapshot or len(dirs) != 1 or assessment_dirs(paths):
         return {}
     try:
+        approval._require("complete" not in snapshot and snapshot.get("coverage") is None,
+                          "Caller-supplied completeness evidence is not trusted")
         ledger, _ = approval._record(approval._commit(history), f"{dirs[0]}/gates.md")
         if ledger.get("approval") != "approved":
             return {}
