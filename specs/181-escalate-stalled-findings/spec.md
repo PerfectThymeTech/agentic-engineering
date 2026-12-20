@@ -12,6 +12,20 @@
 reports 163 mentions of 48 distinct threads in 27 notices. Those totals
 alone cannot tell us which prompts were avoidable.
 
+## Clarifications
+
+### Session 2026-12-20
+
+[@marvinbuss’s reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/249#issuecomment-7896777913)
+to [P7K4M, round 1](https://github.com/PerfectThymeTech/agentic-engineering/blob/e36a50933b6ee2bf34fd85fa496743b12292bdaf/specs/181-escalate-stalled-findings/questions.md)
+on specification `46d7c4b`:
+
+- Q1 (FR-005, FR-006): How much automatic work per PR? → A: 30 distinct finding evaluations, including retries, across all revisions.
+- Q2 (FR-003, FR-004): Do failed fixes count before a push? → A: Yes, when trusted history records the correction and failed check.
+- Q3 (FR-007, FR-008): What appears first? → A: A short change summary above one current list with reasons and next actors.
+- Q4 (FR-008): When may a request repeat? → A: Once per unchanged decision, only at an authorized maintainer’s explicit request.
+- Q5 (FR-002, FR-003): When do threads share repair history? → A: A trusted shared finding reference or independent proof of the same failure and requirement.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Judge a new finding on its merits (Priority: P1)
@@ -49,15 +63,17 @@ and a reopened report. Separately replay a reversal after the first fix.
 
 **Acceptance Scenarios**:
 
-1. **Given** two failed attempts, **When** a third fails and the same
-   defect reappears, **Then** show all three attempts and evidence, ask for
-   one specific action and make no fourth automatic attempt.
+1. **Given** two failed attempts, one documented before a push, **When**
+   a third fails and a new thread independently proves the same failure
+   of the same requirement after a rename, **Then** show all three attempts
+   and evidence, ask for one action and make no fourth automatic attempt.
 2. **Given** the next proposal would undo the previous correction and
    restore a known failure, **When** that conflict becomes apparent,
    **Then** escalate before applying it, even below the limit.
-3. **Given** the PR budget is exhausted, **When** an authorized decision
-   arrives alongside a new defect, **Then** process the decision under
-   existing safeguards and identify what still needs human action.
+3. **Given** 29 automatic evaluations, **When** a retry uses the last slot
+   without producing a fix, **Then** a duplicate event costs nothing and
+   a new defect after a push stays visible without a 31st evaluation.
+   Still process an authorized decision under existing safeguards.
 
 ---
 
@@ -75,10 +91,14 @@ add a human reply, then deliver the earlier events again in reverse order.
 
 1. **Given** one unchanged request, one answered request and a new one,
    **When** the notice is about to go out, **Then** ask only about the new
-   decision and show each thread's current status in **Review decisions**.
+   decision and show changes first in **Review decisions**, followed by
+   the full list with each thread's reason, status and next actor.
 2. **Given** a published reply but missing resolution, **When** publication
    resumes, **Then** preserve the reply, show the outstanding action and
    keep the gate blocked until required work is verified complete.
+3. **Given** an unchanged pending request, **When** an authorized maintainer
+   explicitly requests a reminder twice and both events are replayed,
+   **Then** send one reminder in total. An unauthorized request sends none.
 
 ---
 
@@ -101,45 +121,56 @@ add a human reply, then deliver the earlier events again in reverse order.
   applying a verified fix or rejecting a report with evidence.
 - **FR-002**: Triage, the sweep, notifications and SDD gates MUST agree on
   finding identity and outstanding actions for the same trusted history.
-  Match the violated requirement and failure against evidence across
-  revisions. Preserve prior attempts and unresolved decisions, including
-  those predating this change. Missing or contradictory evidence MUST
-  block affected action and gate success, naming the gap and recovery step.
+  Share repair history across threads only with a trusted shared finding
+  reference or independent proof of the same failure and violated
+  requirement. Never transfer human decisions between threads. Preserve
+  prior attempts and unresolved decisions, including those predating this
+  change. Missing or contradictory evidence MUST block affected action
+  and gate success, naming the gap and recovery step.
 - **FR-003**: Count each distinct substantive automatic repair once for
   its finding across duplicate reports, pushes, renames and reopenings.
-  Replayed events and bookkeeping MUST neither consume nor reset attempts.
-  Stop immediately after three unsuccessful attempts.
-  [NEEDS CLARIFICATION: Which unsuccessful corrections count before publication?]
+  Count a pushed correction shown not to fix the defect or a distinct
+  pre-push correction whose relevant failed check and change are recorded
+  in trusted history. Do not count the same correction twice. Rerunning
+  checks, replaying events and bookkeeping MUST neither consume nor reset
+  attempts. Stop immediately after three unsuccessful attempts.
 - **FR-004**: Escalate immediately for oscillation, uncertain identity,
   unavailable proof, a protected path, an unsafe change or an intent or
   scope decision. Each escalation MUST give the reason, attempted fixes
   (or none), supporting or missing evidence and one concrete next action.
-- **FR-005**: Enforce a finite PR-wide ceiling on automatic work across
-  revisions, in addition to existing workflow limits. Never start work
-  beyond it. Surface exhaustion and the remaining decisions.
-  [NEEDS CLARIFICATION: What unit and limit bound automatic work per PR?]
+- **FR-005**: Allow at most 30 distinct automatic finding evaluations per
+  PR across all revisions, subject to existing workflow limits. Assessing
+  one finding for automatic action consumes one evaluation, including
+  retries and assessments without a fix. Reading duplicate reports or
+  replaying the same assessment consumes none. At exhaustion, stop new
+  automatic work and surface the limit and remaining decisions.
 - **FR-006**: Neither limit cancels a maintainer instruction. Continue to
   process authorized inline and grouped decisions with current evidence,
   attribution and existing safeguards. Explain blocked instructions.
   An explanation, a closed conversation alone or a new revision MUST NOT
   satisfy an outstanding decision.
-- **FR-007**: Refresh the existing **Review decisions** index, retaining
-  thread links, dispositions, next actors, grouped eligibility, inline
-  fallback and the separate thread audit. Recheck current evidence and
-  decisions before publishing. If a publication partially succeeds,
+- **FR-007**: Refresh the existing **Review decisions** index with a short
+  summary of changes since the last confirmed notice above one current
+  list of thread links, reasons, dispositions and next actors. Retain
+  grouped eligibility, inline fallback and the separate thread audit.
+  Recheck current evidence and decisions before publishing. If a
+  publication partially succeeds,
   reconcile what landed and finish only missing effects. An unverified
   outcome MUST NOT clear a blocker or authorize repeating a repair.
 - **FR-008**: Notify only for a new request, a material change to what a
   person must decide (reason, relevant proof, actor or required action),
-  or a bounded explicit reminder. Show a short delta since the last
-  confirmed notice. Do not repeat settled requests. Formatting, a round
-  increment, a refreshed selection code or a push alone is not material.
-  [NEEDS CLARIFICATION: What explicit reminder, if any, may repeat an unchanged request?]
+  or one reminder per unchanged pending decision explicitly requested by
+  an authorized maintainer. A reminder is not a decision. Show a short
+  delta since the last confirmed notice. Do not repeat settled requests.
+  Formatting, reruns, round increments, refreshed selection codes and
+  pushes alone are neither material changes nor reminder requests.
 
 ### Key Entities *(include if feature involves data)*
 
 - **Finding**: One underlying defect on a PR, its evidence and all reports
   of it. Sharing an attempt history does not transfer a human decision.
+- **Evaluation**: An assessment of one finding for automatic action. It
+  consumes PR budget even when no correction is attempted.
 - **Attempt**: A distinct correction with a target finding, revision,
   evidence and outcome. Unknown is neither success nor a clean slate.
 - **Decision**: A thread's current disposition, supporting history and
@@ -152,9 +183,9 @@ add a human reply, then deliver the earlier events again in reverse order.
 - **SC-001**: In the round comparison, 100% of otherwise identical new
   findings receive the same disposition. In a mixed batch, every finding
   has its own outcome and every escalation names one next action.
-- **SC-002**: Deterministic replays show zero fourth automatic attempts,
-  zero attempts after an earlier stop or beyond the PR ceiling, and no
-  skipped authorized decisions because of either limit.
+- **SC-002**: Deterministic replays show no fourth automatic attempt, no
+  repair after an earlier stop, no 31st automatic evaluation on a PR and
+  no skipped authorized decisions because of either limit.
 - **SC-003**: Replaying duplicate, delayed, reopened and partially published
   cases yields the same outstanding decisions as an uninterrupted history:
   zero dropped decisions, duplicate reminders or false gate successes.

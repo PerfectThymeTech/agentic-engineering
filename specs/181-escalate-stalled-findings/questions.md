@@ -2,20 +2,16 @@
 feature: 181-escalate-stalled-findings
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P7K4M
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-**Presentation `P7K4M`** — Answer any or all five in one comment on
-[PR #249](https://github.com/PerfectThymeTech/agentic-engineering/pull/249).
-For example, to select all recommendations:
-`@copilot P7K4M Q1: A, Q2: A, Q3: A, Q4: A, Q5: A`.
-Use a letter, `recommended` or a short alternative (up to five words)
-per named question. Omitted choices remain open.
+**Presentation `P7K4M`** — [@marvinbuss answered Q1–Q5](https://github.com/PerfectThymeTech/agentic-engineering/pull/249#issuecomment-7896777913)
+on 2026-12-20. [Integrated answers](spec.md#clarifications).
 
-## Ready
+## Original options
 
 ## Q1: Aggregate ceiling
 
@@ -113,8 +109,8 @@ None.
 
 ## Settled
 
-None. The [issue comment](https://github.com/PerfectThymeTech/agentic-engineering/issues/181#issuecomment-7778901104)
-separates guidance from escalation policy; it does not select these options.
+Q1: A, Q2: A, Q3: A, Q4: A, Q5: A. These choices apply to the scope
+and premises above at `46d7c4b`. They are not implementation approval.
 
 ## Frozen presentation
 
