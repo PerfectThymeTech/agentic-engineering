@@ -1,8 +1,8 @@
 ---
 feature: 228-verify-preflight-evidence
 issue: 228
-awaiting: agent
-clarify: pending
+awaiting: human
+clarify: in-progress
 clarify_rounds: 0
 plan: pending
 tasks: pending
@@ -44,3 +44,4 @@ on the human's behalf.
 ## History
 
 - 2026-12-20 — Reproduced #228 on clean detached b464af46c2172813fee0ea525649911cbb520df0. Installed agentic Python scripts matched source. For #176 the installed gates.py budget --event resume and --event before --duration-seconds 60 subprocesses each exited 1 (execution evidence unavailable, next=human, publish=none); status in JSON and Markdown exited 0 (13/19 locally, published progress and capacity unknown). No task, retry or publication. Post-#221 main 7f46fc7 has ordinary budget without --event; 332def3 isolated the candidate. #244 owns enablement.
+- 2026-12-20 — clarify round 1: 2 questions posted (P228a, spec 022844ad8ca025814eb493247562b6855e3f761f). Q1 required sessions; Q2 missing capacity contract. No replies or prior decisions. Native proof and implementation approval remain outstanding.
