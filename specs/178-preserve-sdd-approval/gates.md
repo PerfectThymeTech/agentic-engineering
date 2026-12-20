@@ -1,7 +1,7 @@
 ---
 feature: 178-preserve-sdd-approval
 issue: 178
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -159,3 +159,4 @@ on the human's behalf.
 - 2026-12-20 — Restarted analysis after the Q1:B coverage design revision; fresh approval required before T018-T019
 - 2026-12-20 — tasks revalidated after clarifying fresh human approval as the action for unproven coverage
 - 2026-12-20 — Analyze pass 7: revision d4a249df98241c8a330ba437137901b24afc87ec, finding_ids=[]; 10/10 requirements, 5/5 success criteria, 20/20 unique tasks, 60/60 constrained fields, requirements checklist 16/16; no unresolved findings or accepted risks; fresh approval pending
+- 2026-12-20 — Requested fresh approval of design D=a13e86d7a0301c00bca7831a11b91630047be671 after clean analyze pass 7; requirements checklist has 0 unchecked items
