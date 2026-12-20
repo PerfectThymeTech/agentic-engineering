@@ -12,6 +12,35 @@ result for incident comparison only. Never feed it into a live decision.
 | Locked snapshot | Recheck decisions under lock | No agent start; retain cleanup |
 | Publication | Revalidate live decisions and handoffs | No publication; retain cleanup |
 
+## Offline reference acceptance
+
+This is a private prerequisite, not a request to run the comparison here.
+
+1. Automate comparison of the reconstruction with authenticated original
+   GitHub events and replies **and** the archived replay. Keep the sweep
+   (649 timeline events) and gate rerun (650) separate by reader revision,
+   incident head and interval. Never fill an omission from another view,
+   the later local read or totals.
+2. Trace all 19 ordered starts on every [start field](../data-model.md)
+   and account for each view's actual presence or absence. For all seven
+   boundaries verify thread, instruction and reply identities, authority,
+   UTC times, tie order and [eligibility](../../215-fix-review-history/data-model.md).
+   Recompute the latest applicable start at or before each trusted reply
+   per view, including escalations. Compare each result with the archive;
+   five differences and two matches alone do not establish which pairs differ.
+3. A separate agent independent of the reconstruction author reviews the
+   reconstruction, source evidence and automated results. Require a
+   [sanitized report](../data-model.md) with an immutable identifier,
+   reference version, digest algorithm and digest of the sanitized bytes,
+   incident revision, observation keys, coverage and outcomes per observation.
+   Keep private trace links, identities and raw records off GitHub and out of logs.
+4. Require explicit maintainer approval naming that exact passing report.
+   Before offline use, match the supplied sanitized input to its version,
+   recomputed digest, incident revision and observation set. Missing,
+   conflicting or ambiguous evidence, self-review or uncertain approval
+   stops acceptance. Any change to sources, input or report requires fresh
+   comparison, independent review and approval. No offline result is hosted proof.
+
 ## Hosted identity proof
 
 Only with separate authorization, each actual reader above compares both

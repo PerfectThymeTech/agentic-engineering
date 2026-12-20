@@ -16,9 +16,16 @@ These tests do **not** reproduce #185 or prove hosted recovery.
 
 ## Future validation, only after separate authorization
 
-1. Check the [reference](data-model.md) first. Reject one missing trace,
-   unverified reconstruction, wrong actor or ambiguous order. Never make
-   up the remaining entries from counts.
+1. **Stop before T001** unless the revised design has fresh approval and
+   [Q7](questions.md#q7-verified-incident-reference--stop) is satisfied.
+   Do not repeat the private comparison. Check the [independent report](contracts/incident-reference.md#offline-reference-acceptance)
+   for passing automated and source review results covering 19 ordered starts
+   and seven boundaries, with each observation separate. Verify explicit
+   maintainer sign-off on its exact ID. Match the sanitized input version,
+   recomputed digest, #185 head and observation keys. Missing input,
+   self-review, uncertain evidence or a mismatch means stop. Any change
+   requires renewed verification and approval. Never post private traces,
+   identities or raw records to GitHub or logs.
 2. Replay sanitized input with the first and decisive omissions. Check
    five mismatches and two matches by reply, then seven matches on the
    control. Shift page breaks and confirm unchanged decisions and read counts.
@@ -26,7 +33,8 @@ These tests do **not** reproduce #185 or prove hosted recovery.
    pages, changed head and equal totals with substituted events. Confirm
    no action on incomplete evidence and no leaked lock. Check budget refusal
    offline; do not start a repository scan.
-4. Compare separately authorized actual hosted results with the reference.
+4. Offline results are not runtime proof. Require separate authorization
+   for [in-memory proof in all five hosted readers](contracts/incident-reference.md#hosted-identity-proof).
    If any stage lacks proof, leave #185 on hold. Record sanitized outcomes
    in ledger history, not in the task list. Never trigger triage as a test.
 

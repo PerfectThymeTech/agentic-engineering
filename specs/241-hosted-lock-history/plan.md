@@ -38,13 +38,29 @@ trusted source. No exceptions.
 [Findings](research.md) · [Evidence model](data-model.md) ·
 [Verification contract](contracts/incident-reference.md) · [Validation](quickstart.md)
 
+### Before T001
+
+Keep the [Q7 stop](questions.md#q7-verified-incident-reference--stop).
+The [private comparison](contracts/incident-reference.md#offline-reference-acceptance)
+is an external prerequisite, not a task to repeat here. It checks authenticated
+original events and replies against the reconstruction and archived replay
+separately for each observation. An independent agent reviews the sources
+and reconstruction, then reports the automated 19-start and seven-boundary
+checks without private traces, identities or raw data.
+
+Require fresh design approval, explicit maintainer approval of that exact
+passing report and matching sanitized input before creating fixtures.
+Recheck version, digest, incident head and observations before use. Missing,
+conflicting, ambiguous or changed evidence blocks work; changes require
+renewed comparison, independent review and sign-off.
+
 ### Source Code (repository root)
 
 1. After separate authorization, use `tooling/tests/test_gates.py` to
    compare a verified reference against both omitted and complete histories.
    Before replaying replies, validate the incident head and every expected
-   start and boundary against the verified reference. Keep original evidence
-   outside the fixture. Stop if it cannot be verified.
+   start and boundary against the approved sanitized reference. Never fetch
+   private sources from the harness. Stop if validation fails.
 2. Exercise gates, sweep and publication in `tooling/ci/triage_sweep.py`
    and the pre-check and locked snapshot in `.github/workflows/sdd-review-triage.md`.
    Compare REST continuations and GraphQL cursors independently, including

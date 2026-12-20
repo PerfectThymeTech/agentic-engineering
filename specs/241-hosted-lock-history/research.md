@@ -22,9 +22,18 @@ account's later success cannot verify any hosted observation.
 
 ## Keep incident evidence separate
 
-**Decision:** Use the [Q3 reference rule](spec.md#session-2026-12-18).
+**Decision:** Use the [revised Q3 reference rule](spec.md#session-2026-12-20).
 The two cited event links and one reply anchor the replay but cannot supply
-all 19 starts and seven boundaries. No verified reference is attached here.
+all 19 starts and seven boundaries. Automated comparison with authenticated
+originals and the archived replay, followed by independent agent review,
+is being handled privately. No result or approval is assumed here.
+
+**Rationale:** A maintainer can sign off on one exact sanitized report
+without manually inspecting every source record. A digest identifies the
+reviewed input, not its accuracy. Self-review or reusing approval after an
+evidence change would leave the reconstruction unchecked. Q7 still stops T001.
+
+## Hosted proof is separate
 
 **Rationale:** In [triage_sweep.py](../../tooling/ci/triage_sweep.py),
 `LABELS_QUERY` requests event ID, time and label, not actor; `_label_locks`
