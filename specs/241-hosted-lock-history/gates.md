@@ -1,13 +1,13 @@
 ---
 feature: 241-hosted-lock-history
 issue: 241
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 1
+analyze: passed
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -55,3 +55,6 @@ on the human's behalf.
 - 2026-12-20 — Resumed analysis with approval reset to pending; no prior approval or accepted risk. Plan and tasks reopened for the two P241c corrections.
 - 2026-12-20 — [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7887528598) answered [P241c](https://github.com/PerfectThymeTech/agentic-engineering/blob/d4c7b07f2ecb0de12ade775098efa9e58405b1ba/specs/241-hosted-lock-history/questions.md) on design c70f374: Q4 A (U1) requires separate authorization and in-memory identity proof in each hosted reader; Q5 A (C1) requires reference checks and negative cases in T002. Neither authorizes implementation, hosted activity or resuming #185.
 - 2026-12-20 — Plan, verification contract and tasks updated for P241c. T002 rejects invalid references before replay; T008 requires safe results from each reader. All eight tasks remain proposed only.
+- 2026-12-20 — Analyze pass 2 started on 1260d00 after task regeneration. Approval reset to pending; no prior implementation approval.
+- 2026-12-20 — Analysis passed after 2 passes on 1260d0088181775ac5d170d9bcc990c79268c561: U1 and C1 resolved, no new findings or accepted risks. All 7 requirements and 4 success criteria mapped to 8 proposed tasks. [Q1–Q5 and original sources](https://github.com/PerfectThymeTech/agentic-engineering/blob/1260d0088181775ac5d170d9bcc990c79268c561/specs/241-hosted-lock-history/questions.md) verified. Waiting for separate approval.
+- 2026-12-20 — Q6: awaiting separate implementation approval on 1260d00. Checklist 16/16; 130 focused tests passed, not hosted proof. No tasks executed, no authorization for hosted verification, #185 hold unchanged.

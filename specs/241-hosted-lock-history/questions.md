@@ -1,12 +1,44 @@
 ---
 feature: 241-hosted-lock-history
 gate: analyze
-round: 1
-status: answered
-presentation_id: P241c
+round: 2
+status: open
+revision: 1260d0088181775ac5d170d9bcc990c79268c561
 ---
 
-# Answered questions: analysis pass 1
+# Implementation decision for #241
+
+### Analysis scan
+
+```json
+{"revision":"1260d0088181775ac5d170d9bcc990c79268c561","pass":2,"finding_ids":[]}
+```
+
+## Q6: Implementation approval
+
+**Question:** Do you approve the spec, plan, and tasks for implementation?
+
+Why it matters: [#241](https://github.com/PerfectThymeTech/agentic-engineering/issues/241)
+is tracking only. Explicit approval of [design 1260d00](https://github.com/PerfectThymeTech/agentic-engineering/tree/1260d0088181775ac5d170d9bcc990c79268c561/specs/241-hosted-lock-history)
+starts implementation automatically, beginning with T001. Without a
+verified incident reference, work stops before creating the replay.
+The checklist is complete (16/16).
+
+| Option | Description |
+| --- | --- |
+| A | Approve: start the proposed offline investigation. |
+| B | Request changes: describe what should change. |
+
+On [draft #247](https://github.com/PerfectThymeTech/agentic-engineering/pull/247),
+comment `@copilot approve` separately to authorize implementation, or
+`@copilot Q6: B` with the requested changes. Hosted observation still
+requires separate authorization. Neither option changes runtime trust,
+authorizes dispatch, publication or merge, or lifts the #185 hold.
+
+<details>
+<summary>Archived decisions Q1–Q5 (answered; no reply needed)</summary>
+
+## Analysis pass 1
 
 **P241c** — [@marvinbuss answered Q4: A, Q5: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7887528598)
 on 2026-12-20 for design `c70f374`. Neither answer authorizes
@@ -176,3 +208,5 @@ were presented against specification `947a46c` with no prior evidence, findings 
   ]
 }
 ```
+
+</details>
