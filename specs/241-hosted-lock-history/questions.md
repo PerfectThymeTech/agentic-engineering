@@ -2,12 +2,12 @@
 feature: 241-hosted-lock-history
 gate: implement
 round: 1
-status: open
+status: answered
 ---
 
 # T001: Offline replay evidence
 
-## Q7: Verified incident reference
+### Q7: Verified incident reference — stop
 
 **Question:** Where can we access a sanitized copy of the original #185 replay or a maintainer-verified reconstruction covering all 19 starts and seven reply boundaries?
 
@@ -16,18 +16,10 @@ status: open
 the regression. The two cited acquisitions, one reply and aggregate counts
 cannot establish the other events or which five boundaries differed.
 
-Reply on [PR #247](https://github.com/PerfectThymeTech/agentic-engineering/pull/247)
-with `@copilot Q7: <sanitized reference location and version>`. Identify
-the [incident head](spec.md#evidence-at-pr-185-head-e4da6d6a27fd785ac900f8a6c038a26613ab2869)
-and keep the gate and sweep observations separate. Preserve ordering,
-relative times, consistent event and actor aliases, and the reply-to-start
-mapping for each view. For a reconstruction, include a maintainer's
-confirmation that every start and boundary in that version was checked
-against the original events and replies. Keep raw history, identities
-and private trace links out of the PR.
-
-If unavailable, reply `@copilot Q7: stop`. T001 stays open without
-verified evidence. No hosted read, retry or change to the #185 hold is requested.
+**Answer:** [@marvinbuss chose stop](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7887751481)
+on 2026-12-20 in response to [Q7](https://github.com/PerfectThymeTech/agentic-engineering/blob/1b821ef099232ce3767af7338c8a9b305b63867e/specs/241-hosted-lock-history/questions.md#q7-verified-incident-reference).
+Implementation stopped before fixture creation. T001 remains unchecked
+and the #185 hold remains in force.
 
 ## Prior approval (answered)
 

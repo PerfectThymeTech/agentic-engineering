@@ -1,7 +1,7 @@
 ---
 feature: 241-hosted-lock-history
 issue: 241
-awaiting: human
+awaiting: none
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -61,3 +61,4 @@ on the human's behalf.
 - 2026-12-20 — Approved for implementation by @marvinbuss: [Q6 reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7887627112) to the [sole approval prompt](https://github.com/PerfectThymeTech/agentic-engineering/blob/4e942461a14243f9beb747f3118696f4634ca444/specs/241-hosted-lock-history/questions.md#q6-implementation-approval) for unchanged design 1260d0088181775ac5d170d9bcc990c79268c561. Offline investigation only; T001 requires verified evidence. No hosted observation, policy change or lifting the #185 hold.
 - 2026-12-20 — implement session: T001 (Phase 1: Setup — failing reproducer)
 - 2026-12-20 — T001 blocked before fixture creation: no original replay or maintainer-verified reconstruction found in the checkout, #241/#247 attachments or saved artifacts of the two cited runs. Two start anchors, one reply and totals cannot establish 19 ordered starts and seven boundaries. Q7 requests a sanitized reference. Four offline baseline tests passed; no incident reproduction, hosted verification or change to #185.
+- 2026-12-20 — [@marvinbuss answered Q7: stop](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7887751481). Implementation stopped before fixture creation. T001 remains open without a verified reference. No automatic continuation; #185 remains on hold.
