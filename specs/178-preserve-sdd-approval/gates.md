@@ -15,7 +15,7 @@ implement: pending
 converge: pending
 converge_passes: 2
 converge_gap_passes: 0
-review_rounds: 30
+review_rounds: 31
 updated: 2026-12-20
 approval_reply:
 approval_request:
@@ -168,3 +168,4 @@ on the human's behalf.
 - 2026-12-20 — review round 28: 0 applied, 0 rejected, 2 escalated
 - 2026-12-20 — review round 29: 0 applied, 0 rejected, 1 escalated
 - 2026-12-20 — review round 30: 0 applied, 0 rejected, 1 escalated (round limit reached)
+- 2026-12-20 — review round 31: 0 applied, 0 rejected, 1 escalated (round limit reached)
