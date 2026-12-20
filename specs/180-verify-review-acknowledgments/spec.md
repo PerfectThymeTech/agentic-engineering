@@ -12,6 +12,19 @@
 fixes without asking a model to review them again or changing the branch.
 Keep what the person asked for distinct from what triage proved and published.
 
+## Clarifications
+
+### Session 2026-12-20
+
+[@marvinbuss's reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/250#issuecomment-7896778004)
+selected A for Q1–Q5 in [P57057207](https://github.com/PerfectThymeTech/agentic-engineering/blob/e78b3a234e272f63ddc8dd9b84e7a4b973660889/specs/180-verify-review-acknowledgments/questions.md).
+
+- Q: Q1 (FR-003) What proves a fix without a model? → A: A prior authenticated review record linking the thread, landed fix and passing checks at this head.
+- Q: Q2 (FR-008) How should the index read? → A: Counts and revision first, then group by next actor, human actions first, with state and links per thread.
+- Q: Q3 (FR-001, FR-010) Which dismissals skip the model? → A: Authorized, unambiguous inline or grouped dismissals with an explicit reason. Count them separately from fixes.
+- Q: Q4 (FR-001, FR-002, FR-007) What if only five of six fixes have proof? → A: Validate the whole group first, acknowledge the five, then send only the sixth for normal verification.
+- Q: Q5 (FR-004, FR-006) When does publication resume? → A: At the next eligible automated triage check or manual retry, for confirmed missing effects only.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Acknowledge fixes together (Priority: P1)
@@ -37,7 +50,11 @@ eligible inline `apply` rechecks. Observe actual requests and publications.
    not an assertion that the fix was verified.
 3. **Given** a dismissal without a reason or a request for explanation,
    **when** triage reads it, **then** neither closes the finding. A valid
-   dismissal retains its author's reason and never counts as a fix.
+   unambiguous dismissal retains its author's reason without a model call
+   and never counts as a fix.
+4. **Given** a valid six-thread group with five proven fixes, **when**
+   the sixth needs judgment, **then** the five receive their outcomes
+   before normal triage sees only the sixth, which continues to block.
 
 ---
 
@@ -56,7 +73,8 @@ or a new head between publications.
 **Acceptance Scenarios**:
 
 1. **Given** a confirmed reply and a failed resolution, **when** the same
-   work resumes with unchanged authority and proof, **then** only the
+   work resumes at the next eligible automated check or manual retry
+   with unchanged authority and proof, **then** only the
    resolution is retried for that thread. Completed threads get no writes;
    untouched threads still get their own replies and resolutions.
 2. **Given** a lost reply confirmation, **when** triage cannot establish
@@ -107,8 +125,10 @@ event sequence, including the author's push.
 ### Functional Requirements
 
 - **FR-001**: Before any model request, check eligible inline and grouped
-  instructions together. Complete fully evidenced acknowledgments
-  deterministically. Leave edits, free-form judgment and ambiguous proof
+  instructions together. Complete proven fixes and unambiguous authorized
+  dismissals with explicit reasons without a model. After validating a
+  whole group, publish proven outcomes first. Leave only outstanding
+  edits, free-form judgment and ambiguous proof
   to normal triage without republishing completed effects. A grouped
   `resolve` never authorizes a push.
 - **FR-002**: Preserve the existing decision rules: original authorized,
@@ -117,9 +137,10 @@ event sequence, including the author's push.
   eligible IDs per grouped response. Validate the entire selection and
   index context before acting. Never combine commands, accept a grouped tie
   or fall back to an older decision when authority or ordering is uncertain.
-- **FR-003**: Require trusted evidence connecting each finding to its
-  landed fix and relevant passing checks covering the exact current head.
-  Neither a person's assertion, a green merge check alone, a closed thread
+- **FR-003**: Model-free verification requires a prior authenticated review
+  record linking the original thread to its landed fix and relevant passing
+  checks at the exact current head. A check alone, even one naming the
+  finding, is insufficient. Neither a person's assertion, a closed thread
   nor a later revision proves that connection. Never reuse success across
   revisions. Require an explicit reason for every dismissal, shared across
   a grouped rejection. Explanations are not decisions.
@@ -134,8 +155,9 @@ event sequence, including the author's push.
   dismissal reason. Confirm the reply before resolving an open thread.
   Preserve existing resolved-thread exceptions, including an already
   resolved inline rejection with a reason.
-- **FR-006**: Reconcile each effect independently from authenticated history
-  on retry. Only proven effects of the same instruction on the same revision
+- **FR-006**: At the next eligible automated triage check or manual retry,
+  reconcile each effect independently from authenticated history. Only
+  proven effects of the same instruction on the same revision
   may explain changes to the original selection during recovery. Finish
   only confirmed missing effects; never consume the command a second time.
   Uncertain publication stays pending. Pending instructions must block
@@ -145,6 +167,8 @@ event sequence, including the author's push.
   Preserve existing ordering, report overflow and do not start a new round
   solely because a limit was reached.
 - **FR-008**: Refresh the existing **Review decisions** index in place.
+  Lead with counts and revision, then group threads by next actor, human
+  actions first. Put each thread's state and links together.
   Distinguish verified, awaiting proof, publication pending and
   reconfirmation required. Show the affected revision, next actor and
   missing step, linking the thread, original response, evidence and
@@ -165,7 +189,8 @@ event sequence, including the author's push.
 
 - **Instruction**: The original human response, actor, action, reason when
   required, selected threads and decision context at a revision.
-- **Proof**: Attributable evidence for one finding, fix and tested revision.
+- **Proof**: An authenticated review record for one thread, landed fix and
+  relevant passing checks on the current revision.
 - **Publication receipt**: Trusted history tying an observed effect to the
   instruction, thread and revision. A reply and a resolution are separate effects.
 

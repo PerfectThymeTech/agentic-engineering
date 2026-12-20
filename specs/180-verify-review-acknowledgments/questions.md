@@ -2,18 +2,17 @@
 feature: 180-verify-review-acknowledgments
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P57057207
 ---
 
-# Open questions: clarify round 1
+# Answered questions: clarify round 1
 
-**P57057207** · Reply on [PR #250](https://github.com/PerfectThymeTech/agentic-engineering/pull/250)
-with `@copilot P57057207` followed by the question IDs and choices.
-Choose `A` or `B`, or use `yes` to accept a named recommendation. You can
-answer any subset; omitted items stay open.
+**P57057207** · [@marvinbuss answered Q1–Q5](https://github.com/PerfectThymeTech/agentic-engineering/pull/250#issuecomment-7896778004)
+on 2026-12-20: Q1 A, Q2 A, Q3 A, Q4 A, Q5 A.
+See the [integrated requirements](spec.md#clarifications).
 
-## Ready
+## Original choices
 
 ## Q1: Proof of a fix
 
@@ -114,7 +113,8 @@ None.
 
 ## Settled
 
-None. [Issue #180](https://github.com/PerfectThymeTech/agentic-engineering/issues/180)
+Q1–Q5 are settled by the linked reply for spec `9791c2b`.
+[Issue #180](https://github.com/PerfectThymeTech/agentic-engineering/issues/180)
 limits recovery to the same revision. The [existing decision rules](https://github.com/PerfectThymeTech/agentic-engineering/blob/7f46fc722dd4aeb4199533fc6b0cf2b5adefdf8f/docs/process.md#L579-L617)
 provide context, not answers to this round.
 
