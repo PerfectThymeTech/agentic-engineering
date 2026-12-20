@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from functools import cache
 from pathlib import Path
-from typing import TextIO
+from typing import NoReturn, TextIO
 from urllib.parse import quote
 
 import auto_continue
@@ -474,6 +474,19 @@ def _ready_denied(response: object) -> bool:
             and all(isinstance(error, dict) and error.get("type") == "FORBIDDEN" for error in errors))
 
 
+def _late_activity(api: GitHub, draft: Candidate, timeline: list[dict]) -> NoReturn:
+    """Re-attribute a session that started after the candidate read; anything else stays generic."""
+    try:
+        pr = api.request([f"repos/{api.repo}/pulls/{draft.number}"])
+        if pr["node_id"] == draft.node_id and pr["head"]["sha"] == draft.head and pr["draft"] is True:
+            _session(api, pr, timeline=timeline)
+    except AuthorActivity:
+        raise
+    except notify.REVIEW_READ_ERRORS:
+        pass
+    raise Pending("Cloud activity is pending", "activity")
+
+
 def promote(api: GitHub, number: int, *, root: Path, checkout_sha: str,
             reserve: Callable[[Eligibility], ReadyAttempt], read_holds: HoldReader = read_holds) -> readiness.Outcome:
     """Under the per-PR queue, attempt one reserved transition; never retry here."""
@@ -483,8 +496,9 @@ def promote(api: GitHub, number: int, *, root: Path, checkout_sha: str,
         except ValueError:
             raise Ineligible("Readiness policy unavailable", Stop.MANUAL) from None
         # Cloud work can start after the candidate's activity check, during its authority read.
-        if notify.copilot_working(api.pages(f"issues/{draft.number}/timeline")):
-            raise Pending("Cloud activity is pending", "activity")
+        timeline = api.pages(f"issues/{draft.number}/timeline")
+        if notify.copilot_working(timeline):
+            _late_activity(api, draft, timeline)
         live = _live_state(api, draft, read_holds)
         if live.holds is None or not readiness.permits_ready(policy, draft.base, draft.head, live):
             raise Ineligible("Automatic readiness disabled, held or no longer current", Stop.MANUAL)

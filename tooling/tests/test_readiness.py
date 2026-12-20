@@ -1614,6 +1614,38 @@ class SweepTest(SweepFixture):
         self.resume_watch()
         self.assertEqual(len(self.writes), 1)
 
+    def test_author_session_starting_during_authority_read_arms_watch(self):
+        self.store.open()
+
+        def start(api, draft):
+            self.agent.update(status="in_progress", conclusion=None, run_attempt=1)
+            self.event("copilot_work_started")
+            return self.checks
+
+        self.check_reader.side_effect = start
+        self.sweep()
+        self.assertIn("author activity", self.pr["body"])
+        self.assertEqual(len(self.watches), 1, "late author session left without a targeted recheck")
+        self.assertFalse(self.writes)
+        self.check_reader.side_effect = lambda api, draft: self.checks
+        self.finish_watch()
+        self.assertTrue(self.observe())
+        self.resume_watch()
+        self.assertEqual(len(self.writes), 1)
+
+    def test_unattributed_activity_during_authority_read_arms_no_watch(self):
+        self.store.open()
+
+        def start(api, draft):
+            self.triage.append({"status": "queued", "display_title": "Triage PR #7"})
+            self.event("copilot_work_started")
+            return self.checks
+
+        self.check_reader.side_effect = start
+        self.sweep()
+        self.assertFalse(self.watches)
+        self.assertFalse(self.writes)
+
     def idle_watch(self):
         self.start_watch()
         self.sweep()
