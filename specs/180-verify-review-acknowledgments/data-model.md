@@ -4,11 +4,12 @@ These are projections of GitHub history, not new tables or ledger keys.
 
 | Record | Identity and fields | Validation |
 | --- | --- | --- |
-| Instruction | Repository, PR, branch, full head, original comment ID/URL, creation time, human login, action, exact reason, ordered root IDs | Re-read the original, not a quote. Check current access, blocked actors, edits, visibility, ordering and thread membership. A dispatch input is only a locator. |
-| Group claim | Existing index ID, issued time, nonce, code, original response ID, complete context digest, selected IDs | Bind the whole selection, including unselected context. A claim narrows a response; it cannot grant authority. Never expose a new code for an in-flight claim. |
-| Fix proof | Original thread/root, authenticated review reply ID/URL, full landed commit, exact tested head, linked workflow/run/attempt/job IDs | Require an unmodified trusted prior verdict connecting this finding to that fix and the relevant successful jobs. Revalidate job identity, result and tested checkout. No merge-only, patch-only, ambiguous short revision or handoff evidence. |
-| Effect | Instruction identity + thread node/root + effect kind (reply or resolution), originating run/attempt, observed reply ID/URL or resolution evidence | Separate intended, confirmed, absent and uncertain writes. A new attempt does not create a new effect. Authenticate the reply, source, action, reason or proof and revision before using it. |
-| Operational summary | PR, logical round, source run/attempt, distinct effect keys and actual request/write counts | Deduplicate authenticated summaries and receipts by logical work, not workflow starts. Never reset a guard to zero when history is unavailable. |
+| `Instruction` | `repo`, `pr`, `branch`, `head`, `sourceId`, `sourceUrl`, `createdAt`, `actor`, `action`, `reason`, `rootIds` | Match the full head, original visible, unedited human comment and ordered thread roots. Recheck ordering, write access and blocked actors. Preserve the exact reason; `reject` requires a nonblank one. Dispatch inputs are locators only. |
+| `InlineBinding` | `indexId`, `sourceId`, `threadId`, `rootId`, `head` | In the single authenticated PR index, bind the original inline comment to its thread node, root and full head. Confirm by readback before any thread write. Never replace the head for that source. |
+| `GroupClaim` | `indexId`, `issuedAt`, `nonce`, `code`, `sourceId`, `contextDigest`, `selectedIds` | Bind the original response to one current code and 1–30 distinct eligible IDs. Include unselected context in the digest. Never expose a new code for an in-flight claim. |
+| `FixProof` | `threadId`, `rootId`, `reviewId`, `reviewUrl`, `landedCommit`, `testedHead`, `workflowId`, `runId`, `attempt`, `jobIds` | Require an unmodified trusted prior review reply linking the finding and full landed commit to successful jobs at the exact current head. Revalidate job identity, result and checkout. No merge-only, patch-only, ambiguous short revision or handoff evidence. |
+| `Effect` | `instruction`, `threadId`, `rootId`, `kind`, `runId`, `attempt`, `state`, `replyId`, `replyUrl`, `resolutionEvidence` | Key by instruction identity, thread node/root and kind (`reply` or `resolution`), not producing run/attempt. State is `intended`, `confirmed`, `absent` or `uncertain`. Confirmation requires the authenticated reply ID and URL or resolution evidence respectively, matching the instruction, reason or proof and revision. |
+| `OperationalSummary` | `pr`, `round`, `runId`, `attempt`, `effectKeys`, `requestCounts`, `writeCounts` | Deduplicate authenticated summaries and distinct effect keys by logical round, not workflow starts. Count actual requests and attempted versus confirmed writes by kind. Unknown is not zero. |
 
 ## State transitions
 
@@ -17,8 +18,11 @@ These are projections of GitHub history, not new tables or ledger keys.
    block action. Missing or ambiguous fix evidence means **awaiting proof**,
    not a lost response. Only normal triage may establish new proof.
 2. A proven fix or authorized reasoned dismissal enters **publication
-   pending** until the required effects are confirmed. Record the original
-   linkage before writing. An interrupted attempt with unknown outcome
+   pending** until the required effects are confirmed. Neither an inline
+   binding nor a group claim grants authority or proves publication. On retry,
+   even before the first reply, compare the saved binding with live history
+   using the [publication contract](contracts/publication.md#inline-revision-binding).
+   An interrupted attempt with unknown outcome
    remains pending until complete fresh history proves presence or absence.
 3. After the reply is confirmed, resolve only a still-open thread. Require
    confirmation for a requested resolution. For an already closed thread,

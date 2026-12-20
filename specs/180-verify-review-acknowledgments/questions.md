@@ -2,17 +2,14 @@
 feature: 180-verify-review-acknowledgments
 gate: analyze
 round: 1
-status: open
+status: answered
 presentation_id: Pd7a98363
 ---
 
-# Open questions: analyze round 1
+# Answered questions: analyze round 1
 
-**Pd7a98363** · Answer any or all ready questions in one comment on
-[PR #250](https://github.com/PerfectThymeTech/agentic-engineering/pull/250).
-For example, to choose all recommendations:
-`@copilot Pd7a98363 Q6: A, Q7: A, Q8: A`.
-Omitted questions stay open. Implementation approval is separate.
+**Pd7a98363** · [@marvinbuss answered Q6–Q8](https://github.com/PerfectThymeTech/agentic-engineering/pull/250#issuecomment-7896962572)
+on 2026-12-20: Q6 A, Q7 A, Q8 A. Implementation approval is separate.
 
 ### Analysis scan
 
@@ -20,7 +17,7 @@ Omitted questions stay open. Implementation approval is separate.
 {"revision":"ed78d66bd9bd042fb5ef60920ac25e25bde31f60","pass":1,"finding_ids":["I1","U1","C1"]}
 ```
 
-## Ready
+## Original choices
 
 ## Q6: Enable publication only with recovery
 

@@ -19,7 +19,11 @@ fixture trace, including the workflow step and actual write boundaries:
    verified fixes, zero model requests and zero branch pushes. A reasoned
    rejection adds a dismissal only. Remove one prior verdict but keep a
    green job: five replies precede normal verification of only the sixth.
-2. Stop before and after a reply, lose its response, then fail resolution.
+2. For inline work, confirm the index binding before the first thread write.
+   Interrupt after saving it, refresh the index and retry. Missing, altered
+   or wrong-head bindings must block without rewriting the original head.
+   With an intact binding, recheck the author's access and original decision.
+   Stop before and after a reply, lose its response, then fail resolution.
    Check pending state and gate counts. Replay automatically and manually
    on the same head: exactly one confirmed reply and resolution per open
    thread in total. An additional replay makes no thread writes.

@@ -18,6 +18,28 @@ Do not trust a PR-supplied script, index prose or a dispatch actor in place
 of the original author. Treat all text as data: escape markup, mentions,
 commands and footer lookalikes, and construct links only to verified targets.
 
+## Inline revision binding
+
+For a new eligible inline acknowledgment, the sweep uses its existing
+writer checks to save the [binding](../data-model.md) in the single
+Actions-bot **Review decisions** index. Confirm the index ID, source ID,
+thread node and root, and full head by fresh readback. Preserve pending
+bindings across refreshes without replacing a grouped claim or rotating
+its code. A binding is neither consent nor a thread outcome.
+
+Absence from the index alone does not identify new work. Check the original
+comment against authenticated PR and run history. If a prior attempt or
+intervening head change cannot be ruled out, require reconfirmation rather
+than creating a binding for the current head.
+
+Before any inline thread write, including on native-event dispatch and
+manual retry, the locked publisher must match that record to the original
+human comment and current PR and repeat the live checks above. If interrupted
+before the first reply, resume only with the same confirmed binding and
+proven absence of the reply. An uncertain save or incomplete read blocks
+publication. A missing or conflicting retry binding, changed head or changed
+instruction requires fresh confirmation, never rebinding to the latest head.
+
 ## Locked batch
 
 | Case | Result |
