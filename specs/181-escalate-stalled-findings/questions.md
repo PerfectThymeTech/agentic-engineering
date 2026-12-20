@@ -1,55 +1,91 @@
 ---
 feature: 181-escalate-stalled-findings
-gate: clarify
-round: 2
-status: answered
-presentation_id: P8V2N
+gate: analyze
+round: 1
+status: open
+presentation_id: P3J9R
 ---
 
-# Answered questions: clarify round 2
+# Open questions: analysis pass 1
 
-**Presentation `P8V2N`** — [@marvinbuss answered Q6 and Q7](https://github.com/PerfectThymeTech/agentic-engineering/pull/249#issuecomment-7896948314)
-on 2026-12-20 against `b76ce18`. [Integrated answers](spec.md#clarifications).
+**Presentation `P3J9R`** · [Design and tasks reviewed](https://github.com/PerfectThymeTech/agentic-engineering/tree/6ad5341c628d8d1f1aa57e4cfa213a6b3f8c7dcd/specs/181-escalate-stalled-findings)
 
-## Original options
+Reply on [PR #249](https://github.com/PerfectThymeTech/agentic-engineering/pull/249)
+with the presentation ID and any named choices. To select all three
+recommendations: `@copilot P3J9R Q8: A, Q9: A, Q10: A`. Omitted items
+stay open. All three findings require fixes, not risk acceptance.
 
-## Q6: Round-based model selection
+### Analysis scan
 
-**Question:** Should the PR round number still force the stronger model from round three onward? (FR-001)
+```json
+{"revision":"6ad5341c628d8d1f1aa57e4cfa213a6b3f8c7dcd","pass":1,"finding_ids":["U1","U2","U3"]}
+```
 
-Why it matters: Today even a short, routine correction gets a different model in round four than in round one.
+## Ready
 
-**Recommended:** Option A — use the round for reporting only, without changing when workflows run or removing other safeguards.
+## Q8: Pre-push proof source
 
-| Option | Description |
-| --- | --- |
-| A | No. Remove only the round-based tier rule; keep all other model and workflow rules. |
-| B | Yes. Keep the stronger model from round three as an exception to reporting only. |
+**Question:** Which record proves that an unpushed correction failed? (U1, HIGH)
 
-Depends on: none. Covers: [FR-001](spec.md#functional-requirements) and
-[scope](spec.md#assumptions). [Issue #181](https://github.com/PerfectThymeTech/agentic-engineering/issues/181)
-asks for reporting only and no routing redesign. The [existing model rule](https://github.com/PerfectThymeTech/agentic-engineering/blob/7f46fc722dd4aeb4199533fc6b0cf2b5adefdf8f/docs/setup.md#L782-L783)
-uses the same threshold as the cutoff. Neither choice allows a round
-number to trigger escalation.
+Why it matters: [Starting checks](https://github.com/PerfectThymeTech/agentic-engineering/blob/6ad5341c628d8d1f1aa57e4cfa213a6b3f8c7dcd/.github/workflows/sdd-review-triage.md#L1960-L1966)
+cover the original head. The agent's account alone cannot verify a later
+local change. Counting the original check can exhaust retries incorrectly.
 
-## Q7: Reminder targets
-
-**Question:** Should a maintainer request a reminder in one thread or also for several named decisions at once? (FR-008)
-
-Why it matters: A request must identify exactly which people need a notice without being mistaken for a decision or displacing a pending instruction.
-
-**Recommended:** Option A — the thread identifies one target even when grouped decisions are unavailable.
+**Recommended:** Option A — reuse trusted history without executing additional code. Test both exact and mismatched records.
 
 | Option | Description |
 | --- | --- |
-| A | Only in the affected thread, using a distinct reminder request. |
-| B | Also allow one PR comment naming eligible decisions from the current index. |
+| A | Specify an existing independent check record tied to the exact change, run and failed assertion. Without that match, stop for missing proof. |
+| B | Add a read-only, isolated check step for supported changes and verify its run-bound result before counting. Stop when unsupported. |
+| Short | Another resolution in ten words or fewer. |
 
-Depends on: Q4 (settled). Covers: [FR-008](spec.md#functional-requirements).
-The [current inline and grouped actions](https://github.com/PerfectThymeTech/agentic-engineering/blob/7f46fc722dd4aeb4199533fc6b0cf2b5adefdf8f/docs/process.md#L552-L601)
-have different targeting rules. Both choices require an authorized
-maintainer, permit at most one reminder per unchanged pending decision
-and leave the decision, its evidence and its gate status untouched.
+Depends on: none. Covers: [FR-003](spec.md#functional-requirements),
+[U1 · HIGH · contract lines 23–28](https://github.com/PerfectThymeTech/agentic-engineering/blob/6ad5341c628d8d1f1aa57e4cfa213a6b3f8c7dcd/specs/181-escalate-stalled-findings/contracts/triage.md#L23-L28).
+The contract and T006/T009 need a producer or lookup for a verified
+failure. Q2 already determines what counts; missing proof stops repair.
+
+## Q9: Publication without admission
+
+**Question:** Who records a stop when no finding can go to the agent? (U2, HIGH)
+
+Why it matters: The lock may admit no work. [The normal agent path skips](https://github.com/PerfectThymeTech/agentic-engineering/blob/6ad5341c628d8d1f1aa57e4cfa213a6b3f8c7dcd/.github/workflows/sdd-review-triage.md#L1494-L1506)
+when there is nothing to run. An exhausted batch can leave the gate
+blocked without telling a maintainer what to do.
+
+**Recommended:** Option A — no extra thread notifications or model work. Test an entirely stopped batch and a mixed batch with an authorized instruction.
+
+| Option | Description |
+| --- | --- |
+| A | Derive a per-thread stop from verified history in the sweep, index and gates. Preserve the audit with a durable thread-keyed stop record and link to the original thread. |
+| B | Have the existing locked workflow post a fixed, non-model reply on each stopped thread, with a distinct validated receipt and bounded recovery. |
+| Short | Another resolution in ten words or fewer. |
+
+Depends on: none. Covers: [FR-004, FR-005, FR-007](spec.md#functional-requirements),
+[U2 · HIGH · model lines 51–58](https://github.com/PerfectThymeTech/agentic-engineering/blob/6ad5341c628d8d1f1aa57e4cfa213a6b3f8c7dcd/specs/181-escalate-stalled-findings/data-model.md#L51-L58).
+The model and T007–T009 require a visible per-thread outcome but name
+no publisher for a batch with no admitted work.
+
+## Q10: Interrupted notice delivery
+
+**Question:** How should a replacement run recognize a notice still in flight? (U3, HIGH)
+
+Why it matters: [Gate runs cancel older runs](https://github.com/PerfectThymeTech/agentic-engineering/blob/6ad5341c628d8d1f1aa57e4cfa213a6b3f8c7dcd/.github/workflows/sdd-gates.yml#L55-L59).
+A receipt in the posted notice may not yet be visible when the next run
+reads history. A second writer can repeat the same mention or spend the
+one reminder twice.
+
+**Recommended:** Option A — track uncertainty per decision so unrelated notices can still go out. Test cancellation before and after the request with delayed visibility.
+
+| Option | Description |
+| --- | --- |
+| A | Record and verify a non-mentioning send intent before posting. Match it to the notice receipt; surface unmatched intents for reconciliation instead of resending. |
+| B | Use the prior gate attempt and notification-step outcome to distinguish a proven non-start from uncertain delivery. Require manual reconciliation for any unconfirmed send. |
+| Short | Another resolution in ten words or fewer. |
+
+Depends on: none. Covers: [FR-007, FR-008](spec.md#functional-requirements),
+[U3 · HIGH · contract lines 65–74](https://github.com/PerfectThymeTech/agentic-engineering/blob/6ad5341c628d8d1f1aa57e4cfa213a6b3f8c7dcd/specs/181-escalate-stalled-findings/contracts/triage.md#L65-L74).
+Read-back alone cannot distinguish a canceled in-flight post from a
+notice never sent. Specify the recovery rule in the contract and T011–T012.
 
 ## Blocked
 
@@ -57,26 +93,31 @@ None.
 
 ## Settled
 
-Q6: A, Q7: A. Only the round-based model rule goes away; reminders
-are requested individually in the affected thread.
+[@marvinbuss selected A for Q6–Q7](https://github.com/PerfectThymeTech/agentic-engineering/pull/249#issuecomment-7896948314)
+in [P8V2N on spec `b76ce18`](https://github.com/PerfectThymeTech/agentic-engineering/blob/4b5034e660e2f2dc10efa8f64a62940fb0cebe19/specs/181-escalate-stalled-findings/questions.md).
+Only the round-based model rule goes away; reminders are requested
+individually in the affected thread. The [integrated answers](spec.md#clarifications)
+still apply because these findings concern proof and publication, not
+model selection or reminder eligibility.
 
 [@marvinbuss selected A for Q1–Q5](https://github.com/PerfectThymeTech/agentic-engineering/pull/249#issuecomment-7896777913)
 in [P7K4M on spec `46d7c4b`](https://github.com/PerfectThymeTech/agentic-engineering/blob/b76ce18e7755783a011efd6e103ab72e083915a3/specs/181-escalate-stalled-findings/questions.md).
 The [integrated answers](https://github.com/PerfectThymeTech/agentic-engineering/blob/b76ce18e7755783a011efd6e103ab72e083915a3/specs/181-escalate-stalled-findings/spec.md#clarifications)
 still govern the same budget, failed attempts, layout, reminder limit and
-cross-thread identity. Neither new question changes those choices.
+cross-thread identity. None of the three findings changes those choices.
 
 ## Frozen presentation
 
-The ready choices have no analysis findings or prior answers. The headings
-name the decisions; options and recommendations above are frozen.
+The headings name the decisions. No prior answer covers U1–U3.
+The options and recommendations above are frozen for this presentation.
 
 ```json
 {
-  "presentation": {"gate":"clarify","revision":"b76ce18e7755783a011efd6e103ab72e083915a3","presentation_id":"P8V2N","ready_ids":["Q6","Q7"],"prior_ids":["P7K4M"]},
+  "presentation": {"gate":"analyze","revision":"6ad5341c628d8d1f1aa57e4cfa213a6b3f8c7dcd","presentation_id":"P3J9R","ready_ids":["Q8","Q9","Q10"],"prior_ids":["P7K4M","P8V2N"]},
   "presented": {
-    "Q6": {"gate":"clarify","revision":"b76ce18e7755783a011efd6e103ab72e083915a3","presentation_id":"P8V2N","status":"ready"},
-    "Q7": {"gate":"clarify","revision":"b76ce18e7755783a011efd6e103ab72e083915a3","presentation_id":"P8V2N","status":"ready"}
+    "Q8": {"gate":"analyze","revision":"6ad5341c628d8d1f1aa57e4cfa213a6b3f8c7dcd","presentation_id":"P3J9R","status":"ready"},
+    "Q9": {"gate":"analyze","revision":"6ad5341c628d8d1f1aa57e4cfa213a6b3f8c7dcd","presentation_id":"P3J9R","status":"ready"},
+    "Q10": {"gate":"analyze","revision":"6ad5341c628d8d1f1aa57e4cfa213a6b3f8c7dcd","presentation_id":"P3J9R","status":"ready"}
   }
 }
 ```

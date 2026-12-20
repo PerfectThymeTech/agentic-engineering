@@ -1,13 +1,13 @@
 ---
 feature: 181-escalate-stalled-findings
 issue: 181
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: in-progress
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -50,3 +50,5 @@ on the human's behalf.
 - 2026-12-20 — clarify passed after 2 rounds: fresh scan of 4b5034e verified both original replies, Q1–Q7 settled, no outstanding questions or markers, 16/16 checklist items complete.
 - 2026-12-20 — plan created: bounded per-finding decisions and thread-only reminder contract. Recheck the actual #185 integration before implementation; #180 fast path excluded.
 - 2026-12-20 — tasks created: 14 test-first pushes across 3 stories; named model fields for traceability. Existing quickstart baselines: 100 decision/replay tests and 137 workflow/sweep/notification tests passed, not evidence of new behavior.
+- 2026-12-20 — analysis started at 6ad5341 with approval pending; no prior approval or open analysis presentation.
+- 2026-12-20 — analyze pass 1: 3 HIGH findings posted as questions P3J9R (U1/Q8 pre-push proof, U2/Q9 no-agent audit, U3/Q10 interrupted notices) on 6ad5341. Q1–Q7 verified and settled; no accepted risks. Prior P8V2N and P7K4M answers archived at https://github.com/PerfectThymeTech/agentic-engineering/blob/4b5034e660e2f2dc10efa8f64a62940fb0cebe19/specs/181-escalate-stalled-findings/questions.md
