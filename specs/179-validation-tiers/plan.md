@@ -1,146 +1,122 @@
-# Implementation Plan: Validation tiers
+# Implementation Plan: Advisory draft classification and validation measurement
 
-> **Superseded design; not approved for implementation.** The
-> [Q21 rescope](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7891079884)
-> makes the deliverable advisory-only. After clarification, replan around
-> classification and measured actual performance, preserving all required
-> validation and review. Plan how to separate the existing experimental
-> execution changes before delivery; do not install or activate them.
-> Independent execution remains deferred until benefit and the isolation,
-> trusted-source and base prerequisites receive independent review and fresh
-> approval. The previous design below is retained as history.
+**Branch**: `copilot/run-focused-draft-checks` | **Date**: 2026-12-20 | **Spec**: [#179](spec.md)
 
-**Branch**: `copilot/run-focused-draft-checks` | **Date**: 2026-12-18 | **Spec**: [#179](spec.md)
+**Input**: Rescoped issue #179 and accepted clarifications Q22–Q23 in
+[spec.md](spec.md#clarifications).
 
 ## Summary
 
-Run a smaller set of real project tests only for a proven isolated draft.
-Preserve the other required checks, require fresh full work at readiness
-and in the queue, and show what actually ran in the existing PR status.
-The [human decisions](spec.md#clarifications) govern the design. Target
-full-only installation and test both policy states offline. Installation
-depends on independent trust in the controls, not merely their presence
-in this PR. Activation is a separate reviewed change, not an implementation
-task or a permission to deploy.
+Add a non-authoritative draft classification to the existing PR status and
+record a bounded retrospective measurement of real repository drafts. Keep
+the only initial mapping at `tooling/repo/actions_latency.py`; unknown,
+mixed, shared, incomplete or policy-changing scope recommends full coverage.
+No advice changes executed jobs, required checks, readiness, review, queue
+behavior or evidence. The measurement distinguishes eligibility, elapsed
+time, queue delay and actual runner time, and makes no speedup claim without
+comparable observations.
+
+The current branch also contains an experimental execution and readiness
+implementation from the superseded design. After fresh human approval,
+separate that work from this deliverable by restoring its production wiring
+and tests to the merged `main` baseline, then add only advisory behavior.
+Preserve changes already merged from #246 and #248. Do not install controls,
+change permissions, activate independent execution or merge this PR.
 
 ## Technical Context
 
-- **Runtime:** Python 3 standard library, Git and existing `gh` reads on
-  GitHub-hosted Ubuntu. Use the existing Actions framework and `unittest`;
-  no new service, dependency or consumer build definition.
-- **Storage:** Existing Actions metadata, Git objects, readiness record
-  and advisory PR status. No reusable result store.
-- **Scope:** One mapping, one PR or queue target per evaluation. Bound
-  reads to that target and fail closed on incomplete pagination. Compare
-  actual runner seconds, not workflow wall time or promised savings.
-- **Checks:** [Quickstart](quickstart.md) names targeted commands, the
-  Harness suite, pin check, ShellCheck, PowerShell analysis, actionlint
-  and lock validation. No separate application build in the template.
+- **Language/Version**: Python 3, using the repository's existing standard-library conventions.
+- **Primary Dependencies**: No new dependency. Reuse existing Git and read-only GitHub/Actions metadata access.
+- **Storage**: No new database, cache or workflow artifact. Keep the bounded report in this feature's `research.md`.
+- **Testing**: Existing `unittest` suite; add focused classifier and PR-status tests to `tooling/tests/test_pr_state.py`.
+- **Target Platform**: Existing GitHub-hosted Ubuntu CI and the current SDD status-block refresh.
+- **Project Type**: Repository CI template and Python status tooling.
+- **Performance Goals**: Advisory generation must not launch work or add required jobs. Report observations only; no target speedup or savings claim.
+- **Constraints**: Preserve all required check names and semantics, independent review, readiness, queue and evidence behavior. Do not alter workflow triggers or permissions. Treat incomplete path or timing data as unavailable/full-coverage advice.
+- **Scale/Scope**: One mapped path and one bounded 30-day retrospective cohort of real repository drafts. No general mapping system, result cache or consumer build definition.
 
 ## Constitution Check
 
-Before research and after design: no exception requested. I–II: #179 and
-two answered rounds precede design; analysis and explicit approval precede
-code. III: write failing assertions first within each implementation push.
-IV: one dedicated template-CI PR; no generated copies or other feature
-directories. V: keep required contexts, independent reviews, queue and human
-merge authority. VI: no privileged PR execution, new write grants or secrets;
-pin actions and test hostile inputs. VII: one fixed mapping and existing
-evidence sources; [research](research.md) records rejected alternatives.
+- **I–II**: The approved specification and clarifications precede implementation; implementation remains blocked until clean analysis and fresh human approval.
+- **III**: Add failing tests for advisory classification and status rendering before code changes. Existing required checks must retain their current behavior.
+- **IV**: Keep all feature artifacts in `specs/179-validation-tiers/`; make shared-asset changes only for this feature. Restore superseded execution changes without reverting merged #246/#248 work.
+- **V**: Preserve independent review and human merge authority. Advice is not a check result or approval.
+- **VI**: No new permissions, secrets, dependency, privileged execution or untrusted command handling.
+- **VII**: Use the existing status path and a fixed one-entry mapping; reject broader execution, new infrastructure and hypothetical performance estimates.
+
+No constitutional exception is requested. Recheck after design. This plan does
+not approve implementation.
+
+## Design
+
+1. Implement a pure classifier over the complete base-to-head changed-path
+   list and the confirmed PR draft state. It may return only an advisory
+   label and reason. A complete isolated change to the single mapped path
+   may receive a focused suggestion; every unknown, mixed, shared,
+   policy-changing, incomplete, empty or ambiguous input receives full-
+   coverage advice. Missing PR identity or draft state yields unavailable
+   advice, never a focused suggestion.
+2. Render the advice in the existing PR status without creating a check,
+   changing its conclusion, hiding remaining work or implying validation
+   started. Keep check evidence separate and preserve its existing summary
+   and expanded details.
+3. Use a fixed historical cohort: all repository pull requests returned by
+   the draft search created from 2026-11-20 through 2026-12-20. Verify each
+   candidate's history, changed paths and available workflow attempts before
+   including it in eligibility or timing counts. Record the cohort and
+   exclusions in `research.md`; report zero or unavailable observations
+   explicitly.
+4. For available attempts, report queue delay (`run_started_at - created_at`),
+   elapsed execution time (`completed_at - run_started_at`) and summed
+   runner time from actual job intervals separately. Preserve attempts,
+   cancellations and missing values. A focused/full comparison is valid only
+   for comparable measured work on the same target and input; this baseline
+   has no trusted focused execution, so do not infer savings from simulations,
+   workflow counts or consumer observations.
+5. Remove the superseded experimental execution path from this feature's
+   eventual diff. Restore the workflow, readiness, independent driver and
+   evidence changes to the current `main` baseline, preserving the existing
+   required CI. Do not leave a new ready workflow, execution dependency,
+   permission or activation control in the advisory deliverable.
+
+### Alternatives considered
+
+- **Keep experimental execution but select full coverage only**: rejected.
+  Mandatory CI would still depend on experimental preparation, execution
+  and confirmation.
+- **Use the advisory to skip jobs or confer readiness**: rejected because it
+  would replace required validation and cross the human-approved scope.
+- **Expand the mapping or use directory globs**: rejected by Q22 and because
+  neither proves the requested single-path scope.
+- **Claim a speedup from estimated suite duration, cancelled runs or the
+  consumer sample in the issue**: rejected; those are not comparable measured
+  runs for this repository.
+- **Add a new workflow, service, persistent cache or permissions**: rejected
+  because the existing status path and read-only observations are sufficient
+  for this advisory deliverable.
 
 ## Project Structure
 
 ### Documentation (this feature)
 
-[Data model](data-model.md) · [CI and status contract](contracts/validation.md)
-· [Validation guide](quickstart.md) · [Tasks](tasks.md)
+`spec.md`, `research.md`, `data-model.md`, `contracts/validation.md`,
+`quickstart.md`, `tasks.md`, and `gates.md`.
 
 ### Source Code (repository root)
 
-1. **US1 — selection and execution (FR-001/002/005/009).**
-   `tooling/ci/validation.py` separates a pure selector from a fixed test
-   runner. `tooling/ci/validation_drivers.py` supplies separate latency
-   and duration drivers. Keep a complete reviewed inventory with an
-   explicit [Q12, Q14 and Q16 proof scope](contracts/validation.md#assertion-ownership)
-   for every variant. Each driver owns its fixtures, all Project assertions
-   and the suite verdict. `validation.py` launches
-   the candidate only as an isolated, unprivileged subject. The trusted
-   process never imports candidate modules or accepts a reported pass.
-   Retain both complete original `unittest` modules in mandatory Harness.
-   Only the private reader-state privacy check, mocked `open` non-call,
-   original live event non-mutation and two pre-publication rate-limit
-   memberships rely solely on Harness. Use the [full inventory audit](research.md#whole-suite-observability-audit)
-   to trace each assertion through helpers, captures and fixtures.
-   Apply [Q18](contracts/validation.md#complete-observation-inventory)
-   to both suites: Harness keeps exact in-memory checks. For each remaining
-   expectation the driver checks the corresponding observable behavior.
-   Bind linked returns to logical inputs, collect in-place results through
-   live destinations, own stream captures and serve real fixture operations.
-   Verify every comparison independently, including nested callbacks and
-   repeated uses. A matching total, earlier copy or successful exit cannot
-   substitute for a required observation. Reject missing counterparts
-   before crediting a suite. Only a first-attempt,
-   verified draft PR with an isolated edit
-   to `tooling/repo/actions_latency.py` can run just the latency suite.
-   The full selection also runs the delivery-duration suite. Never select
-   commands from paths. Keep focusing off until the additional queue proof
-   is active. Rollback to full selection never disables a protection.
-2. **US2 — lifecycle and enforcement (FR-003–006).**
-   Keep `ci.yml` for ordinary PR updates, pushes, dispatch and merge groups.
-   Add `.github/workflows/ci-ready.yml` only for `ready_for_review`, with
-   a read-only routing step and full jobs for ordinary PRs. Check each
-   workflow against the same behavior, not against the other's text.
-   Follow the [contract](contracts/validation.md):
-   - Check dispatch eligibility in `tooling/ci/readiness_github.py` before
-     claiming a manual handoff. A changed workflow can rule out dispatch;
-     use native full validation for proven untracked, unreserved cases
-     rather than requiring a maintainer to select the route (Q5).
-   - Use one positive native predicate for names and execution, including
-     the required confirmation job. Leave uncertain routing visible only
-     under non-required names. A negative test for sweep is insufficient.
-   - Keep partial retries diagnostic. Schedule both suites on a project
-     execution rerun, not a duplicate Harness. Require
-     **Re-run all jobs** for a complete attempt (Q6).
-   - Test each group SHA. In the active stage, also verify the named
-     queue entry's ready result against the trusted base workflow.
-     Rely on `ALLGREEN` for the other builds; the ref does not identify
-     every earlier entry in a combined commit (Q7).
-   - Share [Q17 queue resolution](contracts/validation.md#queue-identity-q17-e4980382403)
-     between `validation.py` and `validation_evidence.py`. Parse only the
-     PR number from the observed branch, treating its suffix as opaque.
-     Cross-check the PR head and current queue entry independently of the
-     live ref, base, group commit and tested tree. Never substitute the PR
-     checkout or derive the status branch from the PR head.
-   - Bind the latest lifecycle event separately from the reserved ready
-     event in `validation.py`, `validation_evidence.py` and
-     `readiness_github.py`. Reject time-only matches in all readers.
-   - In both workflows separate trusted preparation, checkout execution
-     and fresh final confirmation. Only confirmation owns `Project checks`;
-     keep `Build and test` on execution. Update the tracked start reader
-     to observe actual work, not the waiting confirmation. A separate
-     read-only runner checks the trusted driver records, complete expected
-     Project expectation-to-observation mapping and exact preparation/execution
-     jobs for this attempt. Require the same attempt's full Harness too. Neither a
-     Project verdict nor a green job substitutes for missing obligations.
+- `tooling/ci/status_block.py`: pure draft advice and non-authoritative status rendering.
+- `tooling/tests/test_pr_state.py`: classifier, rendering and no-authority regressions.
+- `docs/setup.md` and `docs/process.md`: explain the advisory label and its separation from required checks.
+- `.github/workflows/ci.yml`, `.github/workflows/ci-ready.yml`, validation drivers/readers and related tests: restore the superseded execution changes to the current base behavior; no new execution workflow remains.
 
-   Never broaden #165 recovery, change required names or relax queue rules.
-3. **US3 — evidence (FR-006–008).**
-   `tooling/ci/validation_evidence.py` normalizes observed runs and
-   optional workspace reports. `tooling/ci/status_block.py` renders only
-   safe fields at the existing refresh points. Count each verified suite
-   independently of aggregate success. Count only independently established
-   Project verdicts as Project coverage. Show Harness-only obligations
-   separately. Identify each unavailable counterpart without leaking
-   captured data. Preserve failures, sibling coverage and remaining work.
-   Leave `sdd-gates.yml` enforcement and write authority alone.
-4. **Verification and rollout.** Put regression and parity tests under
-   `tooling/tests/`. Update `docs/setup.md` and `docs/process.md` for the
-   project entry point, status interpretation, rollback and safe comparison.
-   Exercise the real verifier against different base and candidate sources,
-   not a mock returning identical blobs. Stage compatible producer upgrades
-   before switching base policy; do not add a bootstrap trust exception.
-   Test the initial state with and without separately reviewed base
-   controls. Missing trusted controls block installation; never fall back
-   to checkout drivers. No new permissions or activation here.
-   [Research](research.md#review-decisions-why-the-contract-changes)
-   records why pins, bypasses and same-runner confirmation were rejected.
+**Structure Decision**: Extend the existing status-block implementation and
+tests. Keep sample observations as feature research, not a new runtime
+service or evidence store.
+
+## Delivery Gate
+
+The artifacts define advisory classification and measurement only. Generate
+tasks and run analysis next. Stop for every open analyze finding and request
+fresh implementation approval after a clean analysis. No implementation,
+installation, activation, permission change, required-check change or merge
+is authorized by this plan.

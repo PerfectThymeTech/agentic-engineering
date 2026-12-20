@@ -19,6 +19,43 @@ The earlier decisions and investigation below remain historical evidence
 for any later independent execution. They do not authorize that work in the
 advisory deliverable.
 
+## Advisory measurement sample
+
+**Decision:** Use a bounded retrospective frame of repository pull requests
+created from 2026-11-20 through 2026-12-20 that GitHub reports as drafts at
+the 2026-12-20 snapshot. The query
+[`repo:PerfectThymeTech/agentic-engineering is:pr is:draft created:2026-11-20..2026-12-20`](https://github.com/PerfectThymeTech/agentic-engineering/pulls?q=is%3Apr+is%3Adraft+created%3A2026-11-20..2026-12-20)
+returned 20 candidates: #247, #236, #150, #147, #136, #134, #129, #126,
+#123, #120, #107, #85, #71, #70, #66, #65, #28, #9, #6 and #2. This is the
+candidate denominator only; each candidate's historical draft state, full
+diff, eligibility and available workflow attempts must be verified before
+final counts are reported. Missing history stays unknown, not eligible.
+
+**Evidence:** The only mapped path on `main`,
+`tooling/repo/actions_latency.py`, entered in the multi-file #208 change
+[`9ec4833`](https://github.com/PerfectThymeTech/agentic-engineering/commit/9ec4833ce9b12bfc29df7a6343f999a784c06e1e);
+the main-path history contains no later modification. Base `ci.yml` runs
+the reporting suites under Harness, while its required Project build-and-test
+step only prints a placeholder. Therefore the base supplies no observed
+focused-versus-full Project execution pair. Existing CI job timings may be
+reported as actual observations, but they do not prove a tier comparison.
+Eligibility within the 20-candidate frame and actual timing availability
+remain to be collected; do not report an inferred zero or speedup before
+checking the candidate records.
+
+**Measurement rule:** For every available run, distinguish queue delay
+(`run_started_at - created_at`), elapsed execution (`completed_at -
+run_started_at`) and summed runner allocation from actual job intervals.
+Retain cancelled attempts and missing values. If a candidate diff, attempt or
+timing cannot be verified, report that field unavailable. A speedup claim
+requires comparable measured focused and full runs on the same target and
+inputs; hypothetical totals, the issue's consumer sample and this branch's
+unreviewed experimental execution are excluded.
+
+**Rejected:** Waiting for future drafts, treating all 20 candidates as
+eligible, counting the Project placeholder as suite execution, or deriving
+saved runner time from estimated suite sizes.
+
 ## What can actually be focused?
 
 **Decision:** Use a modification to the regular file

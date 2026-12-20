@@ -4,7 +4,7 @@ issue: 179
 awaiting: agent
 clarify: passed
 clarify_rounds: 3
-plan: pending
+plan: done
 tasks: pending
 analyze: pending
 analyze_passes: 8
@@ -194,3 +194,4 @@ on the human's behalf.
 - 2026-12-20 — Q22–Q23 answered in P179e; integrate advisory mapping and retrospective measurement choices, then rescan before plan.
 - 2026-12-20 — clarify round 3: 2 answered, 0 deferred; P179e Q22 and Q23 integrated from @marvinbuss; full rescope scan pending.
 - 2026-12-20 — clarify passed after 3 rounds; fresh scan of 38ac891 found no remaining questions. Q22–Q23 verified against the current spec and constitution; 16/16 requirements checks.
+- 2026-12-20 — plan created or updated: advisory-only classifier in existing status, bounded retrospective sample, no CI execution or activation changes; separation of superseded execution edits is required.
