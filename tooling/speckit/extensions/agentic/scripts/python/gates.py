@@ -353,18 +353,17 @@ def _anchored_statement(text: str, anchor: str, spec: bool) -> bool:
         return _filled("\n".join(lines))
 
     marker = re.compile(r"^(?:#{1,6} |[-*] )\*{0,2}(FR-\d+)\b\*{0,2}:?\s*(.*)$")
-    lines = [line for line in lines if line.strip()]
-    statements = []
-    for i, line in enumerate(lines):
-        match = marker.match(line)
-        if match and (line_range or match[1].lower() == anchor.lower()):
-            statement = match[2]
-            if not statement and i + 1 < len(lines):
-                statement = lines[i + 1].strip()
-            if not _substantive(statement) or statement.startswith("#") or marker.match(statement):
-                return False
-            statements.append(statement)
-    return len(statements) == 1
+    matches = [(index, marker.match(line)) for index, line in enumerate(lines)
+               if marker.match(line) and (line_range or marker.match(line)[1].lower() == anchor.lower())]
+    if len(matches) != 1:
+        return False
+    index, match = matches[0]
+    if line_range:
+        end = len(lines)
+    else:
+        end = next((position for position in range(index + 1, len(lines))
+                    if re.match(r"^#{1,6} ", lines[position]) or marker.match(lines[position])), len(lines))
+    return _filled("\n".join([match[2], *lines[index + 1:end]]))
 
 
 def _source_verified(feature_dir: Path, source: object, at: str = "") -> bool:
@@ -387,13 +386,15 @@ def _source_verified(feature_dir: Path, source: object, at: str = "") -> bool:
     is_spec = kind == "spec"
     if is_spec != bool(re.fullmatch(r"specs/\d{3,}-[a-z0-9-]+/spec\.md", name)):
         return False
-    root = feature_dir.absolute().parent.parent
     ledger = Path(name).with_name(LEDGER).as_posix()
 
     def current(path: str) -> str:
         return _historical_document(root, at, path) if at else _regular_text(root / path)
 
     try:
+        root = _checkout_root(Path.cwd())
+        if root is None or not feature_dir.resolve().is_relative_to(root):
+            return False
         _local_git(root, "merge-base", "--is-ancestor", revision, at or _history())
         text = (_historical_document if at else _pinned_document)(root, revision, name)
         if text != current(name) or not _anchored_statement(text, anchor, is_spec):
@@ -960,7 +961,9 @@ def _design_evidence(docs: dict, decision: dict, prior: dict, contracts: list[st
         excerpt = excerpts.get(item) if isinstance(excerpts, dict) else None
         # Older designs may supply an exact excerpt, but only for the document it came from.
         valid[item] = bool(texts) and all(
-            _filled(_label(text, item)) or (_substantive(excerpt) and excerpt in " ".join(text.split()))
+            _filled(_label(text, item)) or (
+                isinstance(excerpt, str) and _filled(excerpt) and excerpt in " ".join(text.split())
+            )
             for text in texts
         )
     return valid

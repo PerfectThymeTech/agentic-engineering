@@ -380,6 +380,41 @@ class ScopeTest(ScopeHistory):
             self.source["reference"] = f"specs/001-count/spec.md#{anchor}"
             self.assertNotEqual(self.classify(self.scope("internalOnly"))["track"], "lightweight")
 
+    def test_empty_requirement_blocks_cannot_borrow_neighboring_content(self):
+        spec = self.root / "specs/001-count/spec.md"
+        for requirement in (
+                "## FR-001\nDecision:\nRationale:\n\n## FR-002\nPreserve order.\n",
+                "## FR-001\n| Field | Meaning |\n| --- | --- |\n\n## FR-002\nPreserve order.\n"):
+            with self.subTest(requirement=requirement):
+                spec.write_text(requirement, encoding="utf-8")
+                self.source["revision"] = self.commit("Empty requirement block")
+                self.source["reference"] = "specs/001-count/spec.md#fr-001"
+                self.assertNotEqual(self.classify(self.scope("internalOnly"))["track"], "lightweight")
+
+        spec.write_text("## FR-001\nCount each ID once.\n\n## FR-002\nPreserve order.\n", encoding="utf-8")
+        self.source["revision"] = self.commit("Substantive requirement block")
+        self.assertEqual(self.classify(self.scope("internalOnly"))["track"], "lightweight")
+
+    def test_source_verification_uses_the_invoking_checkout_boundary(self):
+        foreign_root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        source_spec = foreign_root / "specs/001-count/spec.md"
+        source_spec.parent.mkdir(parents=True)
+        source_spec.write_text("## FR-001\nCount each ID once.\n", encoding="utf-8")
+        source_ledger = source_spec.with_name("gates.md")
+        source_ledger.write_text("---\napproval: approved\napproved_by: fixture\n---\n", encoding="utf-8")
+        subprocess.run(["git", "init", "-q"], cwd=foreign_root, check=True)
+        subprocess.run(["git", "config", "user.name", "Foreign Fixture"], cwd=foreign_root, check=True)
+        subprocess.run(["git", "config", "user.email", "foreign@example.com"], cwd=foreign_root, check=True)
+        subprocess.run(["git", "add", "specs"], cwd=foreign_root, check=True)
+        subprocess.run(["git", "commit", "-qm", "Foreign checkout"], cwd=foreign_root, check=True)
+        revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=foreign_root, check=True,
+                                  capture_output=True, text=True).stdout.strip()
+        foreign_feature = foreign_root / "specs/002-external"
+        source = {"kind": "spec", "revision": revision,
+                  "reference": "specs/001-count/spec.md#fr-001", "authority": "Approved count requirement"}
+
+        self.assertFalse(gates._source_verified(foreign_feature, source, revision))
+
     def test_changes_to_the_cited_requirement_or_approval_stop_reuse(self):
         spec = self.root / "specs/001-count/spec.md"
         spec.write_text("## FR-001\nCount every occurrence.\n")
@@ -542,6 +577,17 @@ class GenerationTest(ScopeHistory):
                 else:
                     self.assertIn("before each task", before.lower())
 
+    def test_converged_repairs_reenter_convergence_before_any_repair(self):
+        instruction = ("When the ledger says `converge=converged`, start a fresh convergence pass and set "
+                       "`converge=in-progress` before checking tasks or applying any repair.")
+        source = (ROOT / "tooling/speckit/presets/agentic-sdd/commands/speckit.converge.wrap.md").read_text()
+        installed = (ROOT / ".github/skills/speckit-converge/SKILL.md").read_text()
+        for text in (source, installed):
+            with self.subTest(source=text is source):
+                self.assertIn(instruction, " ".join(text.split()))
+                self.assertLess(text.index("set `converge=in-progress` before checking tasks"),
+                                text.index("4. **Apply repairs.**"))
+
     def test_installed_loops_consult_evidence_without_shortcutting_gates(self):
         for command, core, gate in (
                 ("clarify", "Core clarify", "clarify=passed"),
@@ -562,7 +608,8 @@ class GenerationTest(ScopeHistory):
                 if command in ("implement", "converge"):
                     self.assertIn("approval=approved", before)
                     stage = "implementation" if command == "implement" else "completion"
-                    self.assertLess(before.index(f"check --through {stage}"), before.index(gate))
+                    gate_command = f"gates.py set {gate}" if command == "converge" else gate
+                    self.assertLess(before.index(f"check --through {stage}"), before.index(gate_command))
                 if command == "implement":
                     for item in ("reproduction", "regression", "requirement", "test", "revision", "expected",
                                  "actual", "result", "staged", "check --through \"first task\""):
@@ -798,6 +845,18 @@ class StageTest(ScopeHistory):
         contract.unlink()
         contract.symlink_to(self.feature / "plan.md")
         self.check(missing="contract")
+
+    def test_pre_scope_recovery_excerpt_must_be_substantive_and_present(self):
+        docs = {"spec": "", "plan": "Recovery:\n", "tasks": "", "ledger": "", "research": "",
+                "data model": "", "quickstart": ""}
+        decision = {"due": {"plan": ["recovery"]}}
+        empty_excerpt = {"excerpts": {"recovery": "Recovery:"}}
+        valid_excerpt = {"excerpts": {"recovery": "Recovery: Restore the previous backup."}}
+
+        self.assertFalse(gates._design_evidence(docs, decision, empty_excerpt)["recovery"])
+        self.assertFalse(gates._design_evidence(docs, decision, valid_excerpt)["recovery"])
+        docs["plan"] = "Recovery: Restore the previous backup.\n"
+        self.assertTrue(gates._design_evidence(docs, decision, valid_excerpt)["recovery"])
 
     def test_recovery_placeholder_cannot_become_evidence_by_stripping_brackets(self):
         self.plan(self.classify(self.scope("privacy", repair=False)))
