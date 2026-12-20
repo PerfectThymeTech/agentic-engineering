@@ -2,7 +2,7 @@
 feature: 179-validation-tiers
 issue: 179
 awaiting: agent
-clarify: in-progress
+clarify: passed
 clarify_rounds: 3
 plan: pending
 tasks: pending
@@ -193,3 +193,4 @@ on the human's behalf.
 - 2026-12-20 — review round 11: 0 applied, 0 rejected, 1 escalated
 - 2026-12-20 — Q22–Q23 answered in P179e; integrate advisory mapping and retrospective measurement choices, then rescan before plan.
 - 2026-12-20 — clarify round 3: 2 answered, 0 deferred; P179e Q22 and Q23 integrated from @marvinbuss; full rescope scan pending.
+- 2026-12-20 — clarify passed after 3 rounds; fresh scan of 38ac891 found no remaining questions. Q22–Q23 verified against the current spec and constitution; 16/16 requirements checks.
