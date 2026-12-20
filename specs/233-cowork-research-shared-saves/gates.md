@@ -104,3 +104,4 @@ on the human's behalf.
 - 2026-12-20 — T013: terminal receipt and mismatch recovery implemented; 52 focused save tests passed, schema self-check passed, and 14 extracted archives matched build 76deb13c4817226412b5a9aa05a0d91b0dbb255d683bca88d9887ec594dbcccc.
 - 2026-12-20 — T014: golden fixtures normalize local and SharePoint roots to stable fixture-only paths; 9 golden-project tests passed on Linux, including prepared-project portability.
 - 2026-12-20 — T015: later-ordinal child-process crash/reversion coverage passed in the 52-test focused save suite and remains fail-closed.
+- 2026-12-20 — T016: render current-status remains read-only for unresolved terminal receipts; mismatch status and mutation blocking passed in the 52-test focused suite.
