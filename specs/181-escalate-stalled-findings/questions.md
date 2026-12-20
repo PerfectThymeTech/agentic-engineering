@@ -1,107 +1,57 @@
 ---
 feature: 181-escalate-stalled-findings
 gate: clarify
-round: 1
-status: answered
-presentation_id: P7K4M
+round: 2
+status: open
+presentation_id: P8V2N
 ---
 
-# Answered questions: clarify round 1
+# Open questions: clarify round 2
 
-**Presentation `P7K4M`** — [@marvinbuss answered Q1–Q5](https://github.com/PerfectThymeTech/agentic-engineering/pull/249#issuecomment-7896777913)
-on 2026-12-20. [Integrated answers](spec.md#clarifications).
+**Presentation `P8V2N`** — Reply on [PR #249](https://github.com/PerfectThymeTech/agentic-engineering/pull/249)
+using the displayed ID and the question numbers. To select both
+recommendations, comment `@copilot P8V2N Q6: A, Q7: A`. Use a letter,
+`recommended` or up to five words per answer. Omitted items stay open.
 
-## Original options
+## Ready
 
-## Q1: Aggregate ceiling
+## Q6: Round-based model selection
 
-**Question:** How much automatic triage work should one PR allow across all revisions? (FR-005)
+**Question:** Should the PR round number still force the stronger model from round three onward? (FR-001)
 
-Why it matters: A limit on repairs alone leaves reviews that produce no fix uncounted.
+Why it matters: Today even a short, routine correction gets a different model in round four than in round one.
 
-**Recommended:** Option A — 30 finding evaluations. This accommodates one full batch of 30 independent threads while counting work even when no fix results.
-
-| Option | Description |
-| --- | --- |
-| A | 30 distinct automatic finding evaluations, including retries. |
-| B | 15 distinct automatic finding evaluations, including retries. |
-| C | 30 substantive automatic repair attempts; evaluation alone is free. |
-| Short | Other limit and unit (up to five words). |
-
-Depends on: none. Covers: [FR-005, FR-006](spec.md#functional-requirements).
-An evaluation means assessing one finding for automatic action, not reading
-another copy of the same report. Stop new automatic work at the ceiling
-and surface remaining items. Existing workflow limits and explicit
-maintainer decisions still apply.
-
-## Q2: Unsuccessful correction
-
-**Question:** Should a distinct fix that fails a relevant check before it is pushed count toward the three attempts? (FR-003)
-
-Why it matters: Counting only pushed fixes could allow repeated unsuccessful work.
-
-**Recommended:** Option A — count a documented failure even without a push.
+**Recommended:** Option A — use the round for reporting only, without changing when workflows run or removing other safeguards.
 
 | Option | Description |
 | --- | --- |
-| A | Yes, if trusted history records the correction and failed check. |
-| B | No, count only published corrections shown to have failed. |
+| A | No. Remove only the round-based tier rule; keep all other model and workflow rules. |
+| B | Yes. Keep the stronger model from round three as an exception to reporting only. |
 
-Depends on: none. Covers: [FR-003, FR-004](spec.md#functional-requirements).
-Both options count a pushed correction shown not to fix the defect.
-Running the same check again is not a new correction. Missing proof
-remains an immediate stop, not a failed check.
+Depends on: none. Covers: [FR-001](spec.md#functional-requirements) and
+[scope](spec.md#assumptions). [Issue #181](https://github.com/PerfectThymeTech/agentic-engineering/issues/181)
+asks for reporting only and no routing redesign. The [existing model rule](https://github.com/PerfectThymeTech/agentic-engineering/blob/7f46fc722dd4aeb4199533fc6b0cf2b5adefdf8f/docs/setup.md#L782-L783)
+uses the same threshold as the cutoff. Neither choice allows a round
+number to trigger escalation.
 
-## Q3: Decision list layout
+## Q7: Reminder targets
 
-**Question:** What should maintainers see first in Review decisions after an update? (FR-007)
+**Question:** Should a maintainer request a reminder in one thread or also for several named decisions at once? (FR-008)
 
-Why it matters: Maintainers need to distinguish new requests from outstanding work at a glance.
+Why it matters: A request must identify exactly which people need a notice without being mistaken for a decision or displacing a pending instruction.
 
-**Recommended:** Option A — show changes first, then the full list, as proposed in #181.
-
-| Option | Description |
-| --- | --- |
-| A | A short change summary above one current list with reasons and next actors. |
-| B | One list grouped by next actor with changes marked on rows; summary in the notice only. |
-
-Depends on: none. Covers: [FR-007, FR-008](spec.md#functional-requirements).
-Both retain individual thread links, inline fallback and the per-thread
-audit. This choice changes reading order, not who can decide.
-
-## Q4: Explicit reminder
-
-**Question:** When may an unchanged pending decision prompt another notice? (FR-008)
-
-Why it matters: Repeated reminders can bury requests that really changed.
-
-**Recommended:** Option A — allow one deliberate follow-up without periodic nudges.
+**Recommended:** Option A — the thread identifies one target even when grouped decisions are unavailable.
 
 | Option | Description |
 | --- | --- |
-| A | Once per unchanged decision, only on an explicit reminder request by an authorized maintainer. |
-| B | Never; keep unchanged items in the index only. |
+| A | Only in the affected thread, using a distinct reminder request. |
+| B | Also allow one PR comment naming eligible decisions from the current index. |
 
-Depends on: none. Covers: [FR-008](spec.md#functional-requirements).
-New or materially changed decisions can notify independently. Duplicate
-events, reruns and pushes are not explicit reminders.
-
-## Q5: Cross-thread identity
-
-**Question:** When may a different thread inherit a finding’s repair history? (FR-002)
-
-Why it matters: A mistaken match can stop a new fix or give a stalled one another three tries.
-
-**Recommended:** Option A — require a trusted link or independent proof, so a rename need not force human intervention.
-
-| Option | Description |
-| --- | --- |
-| A | A trusted shared finding reference or independent proof of the same failure and requirement. |
-| B | Only a trusted shared finding reference; ask about other plausible matches. |
-
-Depends on: none. Covers: [FR-002, FR-003](spec.md#functional-requirements).
-For different reports, similar prose alone is insufficient. Escalate
-uncertain matches. Never transfer a human decision to another thread.
+Depends on: Q4 (settled). Covers: [FR-008](spec.md#functional-requirements).
+The [current inline and grouped actions](https://github.com/PerfectThymeTech/agentic-engineering/blob/7f46fc722dd4aeb4199533fc6b0cf2b5adefdf8f/docs/process.md#L552-L601)
+have different targeting rules. Both choices require an authorized
+maintainer, permit at most one reminder per unchanged pending decision
+and leave the decision, its evidence and its gate status untouched.
 
 ## Blocked
 
@@ -109,24 +59,23 @@ None.
 
 ## Settled
 
-Q1: A, Q2: A, Q3: A, Q4: A, Q5: A. These choices apply to the scope
-and premises above at `46d7c4b`. They are not implementation approval.
+[@marvinbuss selected A for Q1–Q5](https://github.com/PerfectThymeTech/agentic-engineering/pull/249#issuecomment-7896777913)
+in [P7K4M on spec `46d7c4b`](https://github.com/PerfectThymeTech/agentic-engineering/blob/b76ce18e7755783a011efd6e103ab72e083915a3/specs/181-escalate-stalled-findings/questions.md).
+The [integrated answers](https://github.com/PerfectThymeTech/agentic-engineering/blob/b76ce18e7755783a011efd6e103ab72e083915a3/specs/181-escalate-stalled-findings/spec.md#clarifications)
+still govern the same budget, failed attempts, layout, reminder limit and
+cross-thread identity. Neither new question changes those choices.
 
 ## Frozen presentation
 
-All choices above share this feature, gate and revision. Each has no
-prerequisites, findings or prior answer evidence. The headings name the
-decisions; the options and recommendations above are the original choices.
+The ready choices have no analysis findings or prior answers. The headings
+name the decisions; options and recommendations above are frozen.
 
 ```json
 {
-  "presentation": {"gate":"clarify","revision":"46d7c4bcdd7df622f4c71607b4fca29239ab4227","presentation_id":"P7K4M","ready_ids":["Q1","Q2","Q3","Q4","Q5"],"prior_ids":[]},
+  "presentation": {"gate":"clarify","revision":"b76ce18e7755783a011efd6e103ab72e083915a3","presentation_id":"P8V2N","ready_ids":["Q6","Q7"],"prior_ids":["P7K4M"]},
   "presented": {
-    "Q1": {"gate":"clarify","revision":"46d7c4bcdd7df622f4c71607b4fca29239ab4227","presentation_id":"P7K4M","status":"ready"},
-    "Q2": {"gate":"clarify","revision":"46d7c4bcdd7df622f4c71607b4fca29239ab4227","presentation_id":"P7K4M","status":"ready"},
-    "Q3": {"gate":"clarify","revision":"46d7c4bcdd7df622f4c71607b4fca29239ab4227","presentation_id":"P7K4M","status":"ready"},
-    "Q4": {"gate":"clarify","revision":"46d7c4bcdd7df622f4c71607b4fca29239ab4227","presentation_id":"P7K4M","status":"ready"},
-    "Q5": {"gate":"clarify","revision":"46d7c4bcdd7df622f4c71607b4fca29239ab4227","presentation_id":"P7K4M","status":"ready"}
+    "Q6": {"gate":"clarify","revision":"b76ce18e7755783a011efd6e103ab72e083915a3","presentation_id":"P8V2N","status":"ready"},
+    "Q7": {"gate":"clarify","revision":"b76ce18e7755783a011efd6e103ab72e083915a3","presentation_id":"P8V2N","status":"ready"}
   }
 }
 ```

@@ -1,9 +1,9 @@
 ---
 feature: 181-escalate-stalled-findings
 issue: 181
-awaiting: agent
+awaiting: human
 clarify: in-progress
-clarify_rounds: 0
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -45,3 +45,4 @@ on the human's behalf.
 
 - 2026-12-20 — clarify round 1: 5 questions posted (P7K4M, Q1–Q5, spec 46d7c4b); awaiting human decisions on budget, failed attempts, layout, reminders and identity.
 - 2026-12-20 — clarify round 1: 5 answered, 0 deferred. Integrated @marvinbuss’s P7K4M reply https://github.com/PerfectThymeTech/agentic-engineering/pull/249#issuecomment-7896777913 against spec 46d7c4b and questions e36a509. FR-002–FR-008 clarified; downstream gates remain pending for rescan.
+- 2026-12-20 — clarify round 2: 2 questions posted (P8V2N, Q6–Q7, spec b76ce18). Rechecked the round-based model rule and reminder targeting; Q1–Q5 remain settled in b76ce18.
