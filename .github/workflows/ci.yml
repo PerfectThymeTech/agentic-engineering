@@ -154,10 +154,45 @@ jobs:
           fail-on-severity: high
           fail-on-scopes: runtime, development, unknown
 
-  project:
-    name: Project checks
-    needs: [harness, dependency-review]
-    if: always()
+  prepare:
+    name: Project preparation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      binding: ${{ steps.target.outputs.binding }}
+      tier: ${{ steps.target.outputs.tier }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Bind validation target
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          POLICY: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || (github.event_name == 'push' && github.sha) || format('refs/remotes/origin/{0}', github.event.repository.default_branch) }}
+          AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+          SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
+          BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+        run: |
+          set -euo pipefail
+          git show "$POLICY:tooling/ci/validation.py" > "$RUNNER_TEMP/validation.py"
+          python3 -I -B "$RUNNER_TEMP/validation.py" prepare >> "$GITHUB_OUTPUT"
+      - name: Prepared target ${{ steps.target.outputs.binding }} ${{ steps.target.outputs.tier }}
+        env:
+          BINDING: ${{ steps.target.outputs.binding }}
+        run: test -n "$BINDING"
+
+  execution:
+    name: Project execution
+    needs: prepare
     permissions:
       actions: read
       contents: read
@@ -167,6 +202,8 @@ jobs:
       AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
       SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
       BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+      EXPECTED_BINDING: ${{ needs.prepare.outputs.binding }}
+      TIER: ${{ github.run_attempt > 1 && 'full' || needs.prepare.outputs.tier }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -206,50 +243,74 @@ jobs:
           # Never import the candidate's controller in place of the base's.
           policy="$(git rev-parse --verify "$policy^{commit}")"
           runner="$RUNNER_TEMP/validation.py"
-          if git cat-file -e "$policy:tooling/ci/validation.py" 2>/dev/null; then
-            git show "$policy:tooling/ci/validation.py" > "$runner"
-          else
-            # First installation only: the base predates the full runner.
-            git show "$GITHUB_SHA:tooling/ci/validation.py" > "$runner"
-            echo "8c3eca87bf25b0a65d7b76b747efbcfc5ce949697f1fb1c11516609250287d02  $runner" | sha256sum --check
-          fi
+          git show "$policy:tooling/ci/validation.py" > "$runner"
 
-      - name: Bind validation target
-        id: target
+      - name: Identify execution job
+        id: identity
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -I -B "$RUNNER_TEMP/validation.py" prepare >> "$GITHUB_OUTPUT"
+        run: python3 -I -B "$RUNNER_TEMP/validation.py" identify >> "$GITHUB_OUTPUT"
 
-      - name: Validation target ${{ steps.target.outputs.binding }}
-        env:
-          BINDING: ${{ steps.target.outputs.binding }}
-        run: test -n "$BINDING"
+      - name: Validation target ${{ needs.prepare.outputs.binding }}
+        id: verified
+        run: test -n "$EXPECTED_BINDING"
 
       - name: Build and test
+        id: latency
         env:
-          TIER: ${{ steps.target.outputs.tier }}
-        run: |
-          set -euo pipefail
-          if [[ "${TIER:-}" == focused ]]; then
-            python3 -I "$RUNNER_TEMP/validation.py" focused
-          else
-            python3 -I "$RUNNER_TEMP/validation.py" full
-          fi
-          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          changes="$(git status --porcelain --untracked-files=all)"
-          [[ -z "$changes" ]]
+          EXECUTION_ID: ${{ steps.identity.outputs.job }}
+        run: python3 -I -B "$RUNNER_TEMP/validation.py" latency >> "$GITHUB_OUTPUT"
+      - name: Suite proof latency ${{ steps.latency.outputs.proof }}
+        if: ${{ !cancelled() && steps.latency.outcome == 'success' }}
+        env:
+          PROOF: ${{ steps.latency.outputs.proof }}
+        run: test -n "$PROOF"
+      - name: Duration suite
+        id: duration
+        if: ${{ !cancelled() && steps.verified.outcome == 'success' && env.TIER != 'focused' }}
+        env:
+          EXECUTION_ID: ${{ steps.identity.outputs.job }}
+        run: python3 -I -B "$RUNNER_TEMP/validation.py" duration >> "$GITHUB_OUTPUT"
+      - name: Suite proof duration ${{ steps.duration.outputs.proof }}
+        if: ${{ !cancelled() && steps.duration.outcome == 'success' }}
+        env:
+          PROOF: ${{ steps.duration.outputs.proof }}
+        run: test -n "$PROOF"
 
-      - name: Latency suite completed
-        run: echo "Latency suite passed"
-
-      - name: Duration suite completed
-        if: steps.target.outputs.tier != 'focused'
-        run: echo "Duration suite passed"
-
+  project:
+    name: Project checks
+    needs: [prepare, harness, dependency-review, execution]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
       - name: Confirm current validation target
+        id: confirm
         env:
           GH_TOKEN: ${{ github.token }}
-          EXPECTED_BINDING: ${{ steps.target.outputs.binding }}
-          TIER: ${{ steps.target.outputs.tier }}
+          POLICY: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || (github.event_name == 'push' && github.sha) || format('refs/remotes/origin/{0}', github.event.repository.default_branch) }}
+          AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+          SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
+          BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+          EXPECTED_BINDING: ${{ needs.prepare.outputs.binding }}
+          TIER: ${{ needs.prepare.outputs.tier }}
           DISPATCH_BASE: ${{ needs.dependency-review.outputs.base }}
-        run: python3 -I -B "$RUNNER_TEMP/validation.py" confirm
+        run: |
+          set -euo pipefail
+          git show "$POLICY:tooling/ci/validation.py" > "$RUNNER_TEMP/validation.py"
+          python3 -I -B "$RUNNER_TEMP/validation.py" confirm >> "$GITHUB_OUTPUT"
+      - name: Confirmed execution ${{ steps.confirm.outputs.marker }}
+        env:
+          MARKER: ${{ steps.confirm.outputs.marker }}
+        run: test -n "$MARKER"

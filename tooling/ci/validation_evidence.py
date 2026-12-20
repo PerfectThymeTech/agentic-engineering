@@ -13,11 +13,21 @@ READY = ".github/workflows/ci-ready.yml"
 HARNESS = "Harness checks"
 DEPENDENCY = "Dependency review"
 PROJECT = "Project checks"
+PREPARE = "Project preparation"
+EXECUTE = "Project execution"
 ROUTE = "Determine validation owner"
 UNIT = "Unit tests (gate ledger, SDD gates, action pins, agent rules)"
 LOCKS = "Check that agentic workflow lock files are up to date"
 REVIEW = "Review dependency changes"
 SUITES = ("latency", "duration")
+DRIVER_STEPS = {"latency": "Build and test", "duration": "Duration suite"}
+# Reviewed suite source, complete method count and per-case observation inventory.
+INVENTORIES = {
+    "latency": ("ccc242d915f7653657659e9d619ee91fd8476770a7ec8aedbd179821ac776eb8", 111,
+                "0085a8211e4f2021acf575740b17536a1c2b5e41afac0d8046019077b38a6fce"),
+    "duration": ("70b6694f1796bdc6ae83ca3877de3215908eaef52e22051c023dc4f2e6308f87", 110,
+                 "51e8995cf0ff0b63752a4de026854a9699fb99c66be7d32a6c7cdaa82d8e9b77"),
+}
 OUTCOMES = {"success": "successful", "failure": "failed", "timed_out": "failed",
             "cancelled": "cancelled", "skipped": "skipped"}
 
@@ -45,7 +55,7 @@ class Target:
     @property
     def binding(self):
         # The immutable tree covers all files; the base pins policy and suite definitions.
-        return hashlib.sha256(json.dumps(astuple(self)).encode()).hexdigest()
+        return hashlib.sha256(json.dumps([astuple(self), INVENTORIES]).encode()).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -145,6 +155,55 @@ def _success(job):
     return job["status"] == "completed" and job["conclusion"] == "success"
 
 
+def _digest(*parts):
+    return hashlib.sha256(json.dumps(parts, separators=(",", ":")).encode()).hexdigest()
+
+
+def proof(binding, run, job_id, suite):
+    return _digest("validation-v2", binding, run["path"], positive(run["id"]), positive(run["run_attempt"]),
+                   positive(job_id), suite, DRIVER_STEPS[suite], INVENTORIES[suite])
+
+
+def _unique_marker(job, prefix, value):
+    return ([s["name"] for s in job.get("steps") or [] if s["name"].startswith(prefix)] == [prefix + value]
+            and _step(job, prefix + value))
+
+
+def completed_suites(target, run, execution):
+    if checkout_freshness(target, execution) != "current":
+        return ()
+    return tuple(s for s in SUITES if _step(execution, DRIVER_STEPS[s]) and _unique_marker(
+        execution, f"Suite proof {s} ", proof(target.binding, run, execution["id"], s)))
+
+
+def confirmation(target, run, jobs, tier):
+    """The final job is still running. Verify only real, completed prerequisites here."""
+    prep, execution, final = (_job(jobs, name, run) for name in (PREPARE, EXECUTE, PROJECT))
+    focused = tier == "focused"
+    relevant = [j for j in jobs if j["name"] in (PREPARE, EXECUTE, PROJECT, ROUTE, HARNESS, DEPENDENCY)]
+    if (len({positive(j["id"]) for j in relevant}) != len(relevant) or not prerequisites(run, jobs)
+            or tier not in ("focused", "full") or not _success(prep) or not _success(execution)
+            or not _step(prep, "Bind validation target")
+            or not _unique_marker(prep, "Prepared target ", f"{target.binding} {tier}")
+            or completed_suites(target, run, execution) != (SUITES[:1] if focused else SUITES)
+            or focused and (not target.draft or run["run_attempt"] != 1 or run["path"] != CI
+                            or [_outcome(s) for s in execution["steps"]
+                                if s["name"] == DRIVER_STEPS["duration"]] != ["skipped"])):
+        raise ValueError("Incomplete driver evidence. Re-run all jobs")
+    return _digest("confirmed-v2", target.binding, run["path"], run["id"], run["run_attempt"],
+                   prep["id"], execution["id"], final["id"], tier)
+
+
+def confirmed(target, run, jobs, tier):
+    try:
+        marker = confirmation(target, run, jobs, tier)
+        final = _job(jobs, PROJECT, run)
+        return (_success(final) and _step(final, "Confirm current validation target")
+                and _unique_marker(final, "Confirmed execution ", marker))
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def prerequisites(run, jobs):
     if run["path"] == READY:
         try:
@@ -188,8 +247,8 @@ def dispatch_checkout(api, handoff, run, project):
 
 
 def inspect_jobs(target, run, jobs):
-    harness, dependency, project = (_job(jobs, name, run) for name in (HARNESS, DEPENDENCY, PROJECT))
-    ids = tuple(j["id"] for j in (harness, dependency, project))
+    harness, dependency, project = (_job(jobs, name, run) for name in (HARNESS, DEPENDENCY, EXECUTE))
+    ids = tuple(_job(jobs, n, run)["id"] for n in (HARNESS, DEPENDENCY, PREPARE, EXECUTE, PROJECT))
     if len(set(ids)) != len(ids):
         raise ValueError("Conflicting job IDs")
     checkout = checkout_freshness(target, project) == "current"
@@ -197,11 +256,8 @@ def inspect_jobs(target, run, jobs):
                and (target.event not in ("pull_request", "workflow_dispatch")
                     or _step(dependency, REVIEW, started=True))
                and _step(project, "Build and test", started=True))
-    suites = tuple(name for name in SUITES
-                   if checkout and _step(project, f"{name.title()} suite completed"))
-    passed = (not target.draft and started and len(suites) == 2 and prerequisites(run, jobs)
-              and _success(run) and _success(project) and _step(project, "Build and test")
-              and _step(project, "Confirm current validation target"))
+    suites = completed_suites(target, run, project)
+    passed = not target.draft and started and _success(run) and confirmed(target, run, jobs, "full")
     return Attempt(target, run["id"], run["run_attempt"], ids, suites, started, passed)
 
 
@@ -273,10 +329,10 @@ def observe(api, target, run, *, reserved_id=None):
 
 def _observations(target, run, jobs):
     names = (HARNESS, DEPENDENCY, PROJECT)
-    found = {n: _job(jobs, n, run) for n in names if any(j["name"] == n for j in jobs)}
+    found = {n: _job(jobs, n, run) for n in (*names, PREPARE, EXECUTE) if any(j["name"] == n for j in jobs)}
     if len({j["id"] for j in found.values()}) != len(found):
         raise ValueError("Conflicting job IDs")
-    project = found.get(PROJECT, {"steps": []})
+    project = found.get(EXECUTE, {"steps": []})
     steps = project.get("steps") or []
     freshness = checkout_freshness(target, project)
     current = freshness == "current"
@@ -285,24 +341,26 @@ def _observations(target, run, jobs):
     applicable = target.event in ("pull_request", "workflow_dispatch")
     focused = (current and target.draft and run["path"] == CI and target.event == "pull_request"
                and run["run_attempt"] == 1 and _step(project, "Build and test")
-               and [_outcome(s) for s in steps if s["name"] == "Duration suite completed"] == ["skipped"])
-    suites = tuple(s for s in SUITES if current and _step(project, "Build and test")
-                   and _step(project, f"{s.title()} suite completed"))
-    complete = (current and len(found) == len(names) and prerequisites(run, jobs)
-                and suites == SUITES and _step(project, "Confirm current validation target")
-                and _success(project) and _success(run))
+               and [_outcome(s) for s in steps if s["name"] == DRIVER_STEPS["duration"]] == ["skipped"])
+    suites = completed_suites(target, run, project)
+    has_confirmation = confirmed(target, run, jobs, "focused" if focused else "full")
+    complete = has_confirmation and not focused and _success(run)
     pending = _outcome(run) == "pending"
     checks = []
     for name, step in zip(names, (UNIT, REVIEW, "Build and test")):
-        job = found.get(name)
+        job = found.get(EXECUTE if name == PROJECT else name)
         outcome = _outcome(job) if job else "pending" if pending else "unavailable"
         exempt = name == DEPENDENCY and not applicable
         started = bool(current and job and not exempt and _step(job, step, started=True))
         scope = ()
         if name == PROJECT:
             scope = suites
-            covered = (suites == (SUITES[:1] if focused else SUITES)
-                       and _step(project, "Confirm current validation target"))
+            covered = has_confirmation
+            final = found.get(PROJECT)
+            if final and _outcome(final) in ("failed", "cancelled") and outcome == "successful":
+                outcome = _outcome(final)
+            elif pending and outcome == "successful" and not has_confirmation:
+                outcome = "pending"
         else:
             covered = started and _step(job, step)
             if name == HARNESS:
@@ -355,7 +413,9 @@ def _seconds(job):
 
 def measure(target, run, jobs):
     """Replay one complete attempt page for comparison only, never as CI proof."""
-    names = (HARNESS, DEPENDENCY, PROJECT) if target.draft else (ROUTE, HARNESS, DEPENDENCY, PROJECT)
+    names = (HARNESS, DEPENDENCY, PREPARE, EXECUTE, PROJECT)
+    if not target.draft:
+        names = (ROUTE, *names)
     if (target.event != "pull_request" or run["event"] != target.event or run["head_sha"] != target.head
             or run["path"] != (CI if target.draft else READY)
             or len(jobs) != len(names) or len({positive(j["id"]) for j in jobs}) != len(names)):

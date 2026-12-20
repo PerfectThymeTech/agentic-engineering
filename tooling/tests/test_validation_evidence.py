@@ -18,6 +18,25 @@ import readiness
 import validation_evidence as evidence
 
 
+def stamp_project(target, run, jobs, tier="full"):
+    def step(name, conclusion="success"):
+        return dict(name=name, status="completed", conclusion=conclusion)
+
+    by_name = {job["name"]: job for job in jobs}
+    prep, final, work = (by_name[n] for n in (evidence.PREPARE, evidence.PROJECT, evidence.EXECUTE))
+    prep["steps"] = [step("Bind validation target"), step(f"Prepared target {target.binding} {tier}")]
+    work["steps"] = [step("Verify project checkout"), step(f"Validation target {target.binding}")]
+    for suite in evidence.SUITES:
+        skipped = tier == "focused" and suite == "duration"
+        work["steps"].append(step(evidence.DRIVER_STEPS[suite], "skipped" if skipped else "success"))
+        if not skipped:
+            proof = evidence.proof(target.binding, run, work["id"], suite)
+            work["steps"].append(step(f"Suite proof {suite} {proof}"))
+    marker = evidence._digest("confirmed-v2", target.binding, run["path"], run["id"], run["run_attempt"],
+                              prep["id"], work["id"], final["id"], tier)
+    final["steps"] = [step("Confirm current validation target"), step(f"Confirmed execution {marker}")]
+
+
 class RunnerComparisonTest(ValidationFixture):
     def setUp(self):
         super().setUp()
@@ -45,20 +64,21 @@ class RunnerComparisonTest(ValidationFixture):
             job("Determine validation owner", 0, 4, "Check readiness ownership")
         job(evidence.HARNESS, 5, 35, evidence.UNIT, evidence.LOCKS)
         job(evidence.DEPENDENCY, 5, 12, evidence.REVIEW)
-        job(evidence.PROJECT, 36, 44 if t.draft else 49, "Verify project checkout",
-            f"Validation target {target.binding}", "Build and test", "Latency suite completed",
-            "Duration suite completed", "Confirm current validation target")
-        if "duration" in selection.deferred_ids:
-            jobs[-1]["steps"][-2]["conclusion"] = "skipped"
+        job(evidence.PREPARE, 5, 7)
+        job(evidence.PROJECT, 50, 53)
+        job(evidence.EXECUTE, 36, 44 if t.draft else 49)
+        stamp_project(target, run, jobs, selection.tier)
         return target, run, jobs
 
     def test_parallel_allocations_exclude_wait_and_include_routing(self):
         draft, ready = (evidence.measure(*a) for a in (self.focused, self.full))
-        self.assertEqual(draft.jobs, (("Harness checks", 30), ("Dependency review", 7), ("Project checks", 8)))
+        self.assertEqual(draft.jobs, (("Harness checks", 30), ("Dependency review", 7), ("Project preparation", 2),
+                                      ("Project execution", 8), ("Project checks", 3)))
         self.assertEqual(ready.jobs, (("Determine validation owner", 4), ("Harness checks", 30),
-                                      ("Dependency review", 7), ("Project checks", 13)))
+                                      ("Dependency review", 7), ("Project preparation", 2),
+                                      ("Project execution", 13), ("Project checks", 3)))
         self.assertEqual((draft.suites, ready.suites), (("latency",), ("latency", "duration")))
-        self.assertEqual((draft.seconds, ready.seconds, evidence.delta(draft, ready)), (45, 54, 9))
+        self.assertEqual((draft.seconds, ready.seconds, evidence.delta(draft, ready)), (50, 59, 9))
         self.full[2][1]["completed_at"] = "2026-12-18T01:01:20Z"
         self.assertEqual(evidence.delta(draft, evidence.measure(*self.full)), -6)
 
@@ -67,23 +87,23 @@ class RunnerComparisonTest(ValidationFixture):
         project.update(conclusion="cancelled", steps=[])
         self.full[1]["conclusion"] = "cancelled"
         cancelled = evidence.measure(*self.full)
-        self.assertEqual((cancelled.seconds, cancelled.cancelled_seconds), (54, 13))
+        self.assertEqual((cancelled.seconds, cancelled.cancelled_seconds), (59, 13))
         self.assertFalse(cancelled.suites)
         with self.assertRaises(ValueError):
             evidence.delta(evidence.measure(*self.focused), cancelled)
         with patch.dict(project, runner_id=None):
             unknown = evidence.measure(*self.full)
             self.assertIsNone(unknown.cancelled_seconds)
-            self.assertNotIn(evidence.PROJECT, dict(unknown.jobs))
+            self.assertNotIn(evidence.EXECUTE, dict(unknown.jobs))
         with patch.dict(project, runner_id=0):
             before_start = evidence.measure(*self.full)
-            self.assertEqual((before_start.seconds, before_start.cancelled_seconds), (41, 0))
-            self.assertEqual(before_start.cancelled, (evidence.PROJECT,))
+            self.assertEqual((before_start.seconds, before_start.cancelled_seconds), (46, 0))
+            self.assertEqual(before_start.cancelled, (evidence.EXECUTE,))
         project.update(conclusion="skipped", runner_id=0)
         skipped = evidence.measure(*self.full)
-        self.assertEqual(skipped.skipped, (evidence.PROJECT,))
-        self.assertEqual(skipped.seconds, 41)
-        self.assertNotIn(evidence.PROJECT, dict(skipped.jobs))
+        self.assertEqual(skipped.skipped, (evidence.EXECUTE,))
+        self.assertEqual(skipped.seconds, 46)
+        self.assertNotIn(evidence.EXECUTE, dict(skipped.jobs))
         with self.assertRaises(ValueError):
             evidence.delta(evidence.measure(*self.focused), skipped)
 
@@ -136,13 +156,14 @@ class EvidenceTest(unittest.TestCase):
                 ("Harness checks", ["Unit tests (gate ledger, SDD gates, action pins, agent rules)",
                                     "Check that agentic workflow lock files are up to date"]),
                 ("Dependency review", ["Review dependency changes"]),
-                ("Project checks", ["Verify project checkout", f"Validation target {self.target.binding}",
-                                    "Build and test", "Latency suite completed", "Duration suite completed",
-                                    "Confirm current validation target"]),
+                (evidence.EXECUTE, []),
             ], 1)
         ]
+        self.jobs[2:2] = [dict(self.jobs[-1], id=5, name=evidence.PREPARE),
+                          dict(self.jobs[-1], id=6, name=evidence.PROJECT)]
+        stamp_project(self.target, self.run, self.jobs)
         self.source = "e" * 40
-        self.total = 3
+        self.total = len(self.jobs)
         self.runs = [self.run]
         self.timeline = [dict(event="ready_for_review", id=42, created_at="2026-12-18T10:59:00Z")]
 
@@ -164,6 +185,43 @@ class EvidenceTest(unittest.TestCase):
 
     def observe(self):
         return evidence.verify(self.api, self.target, self.run)
+
+    def test_execution_needs_exact_driver_proof_and_a_distinct_confirmation(self):
+        execution = next(j for j in self.jobs if j["name"] == "Project execution")
+        confirmation = next(j for j in self.jobs if j["name"] == evidence.PROJECT)
+        for suite in ("latency", "duration"):
+            marker = next(s for s in execution["steps"] if s["name"].startswith(f"Suite proof {suite} "))
+            with patch.dict(marker, name=f"Suite proof {suite} " + "0" * 64):
+                self.assertFalse(self.observe().passed)
+        for job in (execution, confirmation):
+            with patch.dict(job, id=77):
+                self.assertFalse(self.observe().passed)
+        with patch.dict(confirmation, id=execution["id"]), self.assertRaises(ValueError):
+            self.observe()
+        with patch.dict(confirmation, steps=[]):
+            self.assertFalse(self.observe().passed)
+
+    def test_each_driver_is_verified_even_when_the_other_fails(self):
+        work = self.jobs[-1]
+        work["conclusion"] = self.run["conclusion"] = "failure"
+        for index, passed in ((2, "duration"), (4, "latency")):
+            with (patch.dict(work["steps"][index], conclusion="failure"),
+                  patch.dict(work["steps"][index + 1], conclusion="skipped")):
+                proof = self.observe()
+                self.assertEqual(proof.suites, (passed,))
+                self.assertFalse(proof.passed)
+                self.assertEqual(self.checks()[-1].outcome, "failed")
+
+    def test_proof_cannot_move_to_another_attempt_or_be_duplicated(self):
+        work = self.jobs[-1]
+        marker = work["steps"][3]
+        for run in (dict(self.run, id=12), dict(self.run, run_attempt=3), dict(self.run, path=evidence.READY)):
+            token = evidence.proof(self.target.binding, run, work["id"], "latency")
+            with patch.dict(marker, name="Suite proof latency " + token):
+                self.assertNotIn("latency", self.observe().suites)
+                self.assertFalse(self.observe().passed)
+        work["steps"].append(dict(marker))
+        self.assertFalse(self.observe().passed)
 
     def checks(self):
         return evidence.observe(self.api, self.target, self.run)
@@ -194,7 +252,7 @@ class EvidenceTest(unittest.TestCase):
                         created_at="2026-12-18T11:00:00Z")
         for job in self.jobs:
             job["head_sha"] = group
-        self.jobs[-1]["steps"][1]["name"] = f"Validation target {self.target.binding}"
+        stamp_project(self.target, self.run, self.jobs)
         ref = dict(ref="refs/heads/" + branch, object=dict(sha=group))
 
         def request(args, *, timeout):
@@ -232,9 +290,8 @@ class EvidenceTest(unittest.TestCase):
         self.run.update(run_attempt=1, path=evidence.CI)
         for job in self.jobs:
             job.update(run_attempt=1)
+        stamp_project(self.target, self.run, self.jobs, "focused")
         steps = self.jobs[-1]["steps"]
-        steps[1]["name"] = f"Validation target {self.target.binding}"
-        steps[4]["conclusion"] = "skipped"
         project = self.checks()[-1]
         self.assertEqual((project.tier, project.scope), ("focused", ("latency",)))
         self.assertIn("duration", project.remaining)
@@ -246,6 +303,7 @@ class EvidenceTest(unittest.TestCase):
     def test_native_ready_retry_requires_current_routing_for_status_and_queue(self, store):
         self.assertTrue(self.observe().passed)
         self.run["path"] = evidence.READY
+        stamp_project(self.target, self.run, self.jobs)
         required = self.jobs
         step = dict(name="Check readiness ownership", status="completed", conclusion="success")
         route = dict(required[0], name=evidence.ROUTE, id=4, steps=[step])
@@ -303,7 +361,7 @@ class EvidenceTest(unittest.TestCase):
             self.target = replace(self.target, event=event, commit=self.target.head)
             self.run.update(event=event, path=evidence.CI, display_title="sdd-ci-merge-" + self.target.head)
             self.commit["sha"] = self.target.head
-            self.jobs[-1]["steps"][1]["name"] = f"Validation target {self.target.binding}"
+            stamp_project(self.target, self.run, self.jobs)
             self.jobs[1]["steps"].append(dict(name="Resolve workflow-dispatch pull request refs",
                                               status="completed", conclusion="success"))
             if event == "merge_group":
@@ -420,7 +478,7 @@ class EvidenceTest(unittest.TestCase):
             self.assertTrue(evidence.require_ready(self.api, pr, 42).passed)
             with self.assertRaises(ValueError):
                 evidence.require_ready(self.api, pr, 43)
-            self.jobs[2]["steps"][4]["conclusion"] = "skipped"
+            self.jobs[-1]["steps"][4]["conclusion"] = "skipped"
             with self.assertRaises(ValueError):
                 evidence.require_ready(self.api, pr, 42)
 
@@ -503,7 +561,7 @@ class EvidenceTest(unittest.TestCase):
     def test_fork_without_actions_pr_links_needs_verified_fork_and_exact_marker(self):
         target = replace(self.target, head_repo_id=10)
         self.run.update(pull_requests=[], head_repository={"id": 10})
-        self.jobs[2]["steps"][1]["name"] = f"Validation target {target.binding}"
+        stamp_project(target, self.run, self.jobs)
         self.assertTrue(evidence.verify(self.api, target, self.run).passed)
         with self.assertRaises(ValueError):
             evidence.verify(self.api, replace(target, head_repo_id=11), self.run)

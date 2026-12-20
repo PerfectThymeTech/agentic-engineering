@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from tooling.ci import validation
+from tooling.ci import validation, validation_drivers as drivers
 from tooling.tests.test_supply_chain import CI, job_block, run_script, step_block
 
 
@@ -24,9 +24,26 @@ sys.path.insert(0, str(ROOT / "tooling/ci"))
 
 
 class SuiteRunnerTest(unittest.TestCase):
+    def test_count_only_completion_cannot_prove_either_suite(self):
+        claimed = subprocess.CompletedProcess([], 0, stdout=b"1\n")
+        with patch.object(validation.subprocess, "run", return_value=claimed):
+            self.assertNotEqual(validation.run_suites(validation.FULL), 0)
+
+    def test_inventory_covers_only_the_reviewed_projection(self):
+        for suite, expected, excluded in (("latency", 439, 4), ("duration", 413, 1)):
+            path = ROOT / (validation.SUITES[suite].replace(".", "/") + ".py")
+            source = path.read_text(encoding="utf-8")
+            inventory = drivers.inventory(suite, source)
+            self.assertEqual(len(inventory.project), expected)
+            self.assertEqual(len(inventory.harness), excluded)
+            self.assertIn("repr(evidence)" if suite == "latency" else "options['check']",
+                          "\n".join(inventory.project.values()))
+            with self.assertRaises(ValueError):
+                drivers.inventory(suite, source.replace("assertNotIn", "assertIn", 1))
+
     def full(self, root):
         return subprocess.run([sys.executable, "-I", "-B", RUNNER, "full"], cwd=root,
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True, timeout=240)
 
     def test_full_runs_both_shipped_suites(self):
         result = self.full(ROOT)
@@ -35,6 +52,8 @@ class SuiteRunnerTest(unittest.TestCase):
             self.assertRegex(result.stdout, rf"(?m)^{suite}: [1-9]\d* tests passed$")
 
     def test_full_requires_completion_of_each_suite_without_a_mapping(self):
+        from validation_evidence import INVENTORIES
+
         passing = "import unittest\nclass Tests(unittest.TestCase):\n    def test_one(self): pass\n"
         cases = {
             "failure": passing.replace("pass", "self.fail()"),
@@ -47,16 +66,39 @@ class SuiteRunnerTest(unittest.TestCase):
             "interrupted": "import os\nos.write(1, b'1\\n')\nos._exit(0)\n",
         }
         for name, source in cases.items():
-            with self.subTest(name=name), TemporaryDirectory() as root:
-                tests = Path(root, "tooling/tests")
-                tests.mkdir(parents=True)
-                (tests / "test_actions_latency.py").write_text(passing, encoding="utf-8")
-                (tests / "test_sdlc_duration.py").write_text(source, encoding="utf-8")
-                result = self.full(root)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("latency: 1 tests passed", result.stdout)
-                self.assertIn("duration", result.stderr)
-                self.assertNotIn("duration:", result.stdout)
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                drivers.inventory("duration", source)
+        _, count, digest = INVENTORIES["latency"]
+        good = subprocess.CompletedProcess([], 0, stdout=f"{count} {digest}\n".encode())
+        for code, data in ((1, good.stdout), (0, b""), (0, b"0\n"), (0, b"1\n"),
+                           (0, good.stdout), (0, good.stdout * 2)):
+            failed = subprocess.CompletedProcess([], code, stdout=data)
+            out, err = StringIO(), StringIO()
+            with (self.subTest(code=code, size=len(data)), patch.object(validation, "MAPPING", {}),
+                  patch.object(validation.subprocess, "run", side_effect=[good, failed]),
+                  redirect_stdout(out), redirect_stderr(err)):
+                self.assertNotEqual(validation.run_suites(validation.FULL), 0)
+                self.assertIn(f"latency: {count} tests passed", out.getvalue())
+                self.assertIn("duration", err.getvalue())
+                self.assertNotIn("duration:", out.getvalue())
+
+    def test_malformed_observation_cannot_satisfy_expected_exception(self):
+        driver = drivers.Driver(ROOT, ROOT, "latency")
+        with patch.object(driver, "exchange", side_effect=ValueError("missing data")):
+            with self.assertRaises(drivers.ObservationError):
+                driver.call("latency.parse_args", [])
+
+    def test_missing_destination_writes_or_replayed_observations_cannot_pass(self):
+        driver = drivers.Driver(ROOT, ROOT, "latency")
+        driver.api()
+        driver.stream = Mock()
+        driver.captures = []
+        dest = drivers.wire.Record("Evidence", {"events": [], "actions": [], "gaps": []})
+        data = ["record", "Evidence", drivers.wire.encode(dest.values), ["dict", []], "same"]
+        for seq in (1, 1):
+            with patch.object(drivers.wire, "receive", return_value=[seq, "value", data]):
+                with self.assertRaises(drivers.ObservationError):
+                    driver.call("reader.add_to", 1, dest)
 
 
 def pr_run(run_id, action, base, head, candidate):
@@ -331,8 +373,11 @@ class PairedExecutionTest(ValidationFixture):
 
     def inject_failure(self, module):
         self.git("checkout", "-q", "main")
-        with (self.repo / f"tooling/tests/test_{module}.py").open("a", encoding="utf-8") as source:
-            source.write("\nclass InjectedFailure(unittest.TestCase):\n    def test_failure(self): self.fail()\n")
+        path = self.repo / f"tooling/repo/{module}.py"
+        source = path.read_text(encoding="utf-8")
+        signature = next(line for line in source.splitlines() if line.startswith("def parse_args("))
+        path.write_text(source.replace(signature, signature + "\n    raise ValueError('injected failure')"),
+                        encoding="utf-8")
         self.git("commit", "-qam", "failing test in both tiers' base")
         base = self.git("rev-parse", "HEAD")
         self.git("checkout", "-q", "-B", "topic")
@@ -358,6 +403,30 @@ class PairedExecutionTest(ValidationFixture):
         with patch.object(validation, "MAPPING", {}):
             _, err = self.execute(self.draft, 1)
             self.assertIn("duration failed", err)
+
+    def test_subject_is_read_only_and_has_no_runner_environment(self):
+        probe = """
+import os, pathlib, sys
+assert not any(k.startswith(("GH_", "GITHUB_", "RUNNER_")) for k in os.environ)
+assert not pathlib.Path("/subject/.git").exists()
+assert not pathlib.Path(sys.argv[1]).exists()
+assert os.statvfs("/subject/tooling").f_flag & os.ST_RDONLY
+assert os.statvfs("/").f_flag & os.ST_RDONLY
+assert not os.statvfs("/tmp").f_flag & os.ST_RDONLY
+"""
+        with TemporaryDirectory() as jail:
+            result = subprocess.run(drivers.isolated(jail, self.repo, "-c", probe, str(ROOT)),
+                                    capture_output=True, text=True, timeout=30,
+                                    env=drivers.Driver(self.repo, ROOT, "latency").env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_interrupted_subject_cannot_complete_the_driver_or_expose_output(self):
+        (self.repo / LATENCY).write_text("print('private fixture')\nraise SystemExit(0)\n", encoding="utf-8")
+        result = subprocess.run([sys.executable, "-I", "-B", RUNNER, "focused"], cwd=self.repo,
+                                capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("private fixture", result.stdout + result.stderr)
+        self.assertNotIn("tests passed", result.stdout)
 
 
 class LifecycleTest(ValidationFixture):
@@ -526,7 +595,7 @@ class LifecycleTest(ValidationFixture):
 
 
 class ProjectWorkflowTest(ValidationFixture):
-    project = job_block("Project checks")
+    project = job_block("Project execution")
 
     def setUp(self):
         super().setUp()
@@ -554,37 +623,25 @@ class ProjectWorkflowTest(ValidationFixture):
         self.assertIn("persist-credentials: false", checkout)
         self.assertIn("fetch-depth: 0", checkout)
         self.assertNotIn("github.token", step_block(self.project, "Build and test"))
-        self.assertIn("if: always()", self.project)
-        self.assertIn("needs: [harness, dependency-review]", self.project)
-        self.assertLess(self.project.index("Duration suite completed"),
-                        self.project.index("Confirm current validation target"))
+        final = job_block("Project checks")
+        self.assertIn("if: always()", final)
+        self.assertIn("needs: [prepare, harness, dependency-review, execution]", final)
+        self.assertNotIn("Confirm current validation target", self.project)
+        self.assertIn("Confirm current validation target", final)
         self.assertNotIn("continue-on-error", self.project)
-        self.assertIn(" full", step_block(self.project, "Build and test"))
-        for marker in ("Latency suite completed", "Duration suite completed"):
-            self.assertGreater(self.project.index(f"- name: {marker}"), self.project.index("- name: Build and test"))
-        self.assertNotIn("if:", step_block(self.project, "Latency suite completed"))
-        self.assertIn("if: steps.target.outputs.tier != 'focused'", step_block(self.project, "Duration suite completed"))
+        for suite, name in (("latency", "Build and test"), ("duration", "Duration suite")):
+            self.assertIn(f'validation.py" {suite}', step_block(self.project, name))
+            self.assertGreater(self.project.index(f"- name: Suite proof {suite}"), self.project.index("- name: " + name))
+            self.assertIn(f"!cancelled() && steps.{suite}.outcome == 'success'", self.project)
         self.assertIn("github.event.pull_request.draft", CI.split("concurrency:")[1].split("jobs:")[0])
         for name in ("Harness checks", "Dependency review"):
             self.assertNotIn("focused", job_block(name))
 
-    def test_workflow_build_runs_only_the_selected_suites(self):
-        self.git("checkout", "-q", "topic")
-        tests = self.repo / "tooling/tests"
-        tests.mkdir()
-        for module in ("test_actions_latency", "test_sdlc_duration"):
-            (tests / f"{module}.py").write_text(
-                "import unittest\nclass Test(unittest.TestCase):\n    def test_ok(self): pass\n")
-        self.git("add", ".")
-        self.git("commit", "-qm", "suite fixture")
-        run = pr_run(106, "opened", self.base, self.git("rev-parse", "HEAD"), self.merge_topic(self.base))
-        self.assertEqual(self.step("Verify project checkout", run).returncode, 0)
-        for tier in ("focused", "full", "unknown"):
-            result = self.step("Build and test", run, TIER=tier)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("latency: 1 tests passed", result.stdout)
-            self.assertEqual("duration: 1 tests passed" in result.stdout, tier != "focused")
-            self.assertEqual("deferred: duration" in result.stdout, tier == "focused")
+    def test_duration_runs_after_latency_failure_but_not_after_bad_setup(self):
+        step = step_block(self.project, "Duration suite")
+        self.assertIn("!cancelled() && steps.verified.outcome == 'success' && env.TIER != 'focused'", step)
+        self.assertNotIn("steps.latency", step)
+        self.assertIn("github.run_attempt > 1 && 'full'", self.project)
 
     def test_assertion_rejects_stale_checkout_parents_and_dirty_files(self):
         verify = "Verify project checkout"
@@ -600,7 +657,7 @@ class ProjectWorkflowTest(ValidationFixture):
         (self.repo / "tooling/__init__.py").touch()
         self.assertNotEqual(self.step(verify, self.queue).returncode, 0)
 
-    def test_first_install_requires_the_pinned_full_runner(self):
+    def test_first_install_never_loads_a_candidate_runner(self):
         self.git("checkout", "-q", "--detach", self.base)
         runner = RUNNER.relative_to(ROOT)
         self.git("rm", "-q", str(runner))
@@ -609,14 +666,14 @@ class ProjectWorkflowTest(ValidationFixture):
         self.git("checkout", "-q", "topic")
         run = {"event": {}, "event_name": "workflow_dispatch", "ref": "refs/heads/topic", "sha": self.head}
         verify = self.step("Verify project checkout", run)
-        self.assertEqual(verify.returncode, 0, verify.stderr)
-        self.assertEqual((self.temp / "validation.py").read_bytes(), RUNNER.read_bytes())
+        self.assertNotEqual(verify.returncode, 0)
+        self.assertFalse((self.temp / "validation.py").read_bytes())
         (self.repo / runner).write_text("raise SystemExit(0)\n", encoding="utf-8")
         self.git("commit", "-qam", "replace first-install runner")
         run["sha"] = self.git("rev-parse", "HEAD")
         self.assertNotEqual(self.step("Verify project checkout", run).returncode, 0)
 
-    def test_first_install_queue_checks_lifecycle_with_only_trusted_controls(self):
+    def test_queue_checks_lifecycle_with_only_independently_installed_controls(self):
         controls = self.repo / "tooling/ci"
         self.git("rm", "-q", str(RUNNER.relative_to(ROOT)))
         controls.mkdir(exist_ok=True)
@@ -628,6 +685,11 @@ class ProjectWorkflowTest(ValidationFixture):
         policy = self.git("rev-parse", "HEAD")
         for name in ("validation.py", "validation_evidence.py"):
             (controls / name).write_bytes((RUNNER.parent / name).read_bytes())
+        for path in ("tooling/tests/test_actions_latency.py", "tooling/tests/test_sdlc_duration.py",
+                     "tooling/tests/fixtures/actions_latency/comparison.json"):
+            dest = self.repo / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes((ROOT / path).read_bytes())
         self.git("add", ".")
         self.git("commit", "-qm", "install validation tiers")
         (controls / "validation.py").write_text("raise AssertionError('untrusted checkout')\n")
@@ -636,7 +698,16 @@ import runpy, sys
 from unittest.mock import Mock, patch
 
 runner, policy, directory = sys.argv[1:]
-runpy.run_path(runner)["_controls"](policy, "HEAD", directory)
+controller = runpy.run_path(runner)
+extract = controller["_controls"]
+try:
+    extract(policy, directory)
+except ValueError:
+    pass
+else:
+    raise AssertionError("Absent base controls must block")
+scripts = extract("HEAD", directory)
+controller["check_inventory"]("HEAD", scripts)
 import validation_evidence as evidence
 
 api = Mock()
@@ -657,7 +728,7 @@ with (patch.object(evidence, "_pr_selection", return_value=(Mock(), run, None)),
 """, RUNNER, policy, self.temp], cwd=self.repo, capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_project_runs_base_controller_on_candidate_and_rechecks_checkout(self):
+    def test_project_loads_base_controller_and_rejects_missing_driver(self):
         self.git("checkout", "-q", "topic")
         (self.repo / RUNNER.relative_to(ROOT)).write_text("raise SystemExit(0)\n", encoding="utf-8")
         tests = self.repo / "tooling/tests"
@@ -671,17 +742,6 @@ with (patch.object(evidence, "_pr_selection", return_value=(Mock(), run, None)),
         run = pr_run(105, "opened", self.base, self.git("rev-parse", "HEAD"), self.merge_topic(self.base))
         verify = self.step("Verify project checkout", run)
         self.assertEqual(verify.returncode, 0, verify.stderr)
-        build = self.step("Build and test", run)
-        self.assertEqual(build.returncode, 0, build.stderr)
-        self.assertIn("latency: 1 tests passed", build.stdout)
-        self.assertIn("duration: 1 tests passed", build.stdout)
-        with (tests / "test_sdlc_duration.py").open("a", encoding="utf-8") as test:
-            test.write(f"from pathlib import Path\nPath('{LATENCY}').write_text('dirty')\n")
-        self.git("restore", "--source", self.base, "--", str(RUNNER.relative_to(ROOT)))
-        self.git("commit", "-qam", "modify the checkout during a passing test")
-        push = {"event": {}, "event_name": "push", "ref": "refs/heads/main", "sha": self.git("rev-parse", "HEAD")}
-        verify = self.step("Verify project checkout", push)
-        self.assertEqual(verify.returncode, 0, verify.stderr)
-        build = self.step("Build and test", push)
-        self.assertIn("duration: 1 tests passed", build.stdout)
-        self.assertNotEqual(build.returncode, 0)
+        self.assertEqual((self.temp / "validation.py").read_bytes(), RUNNER.read_bytes())
+        with chdir(self.repo), self.assertRaisesRegex(ValueError, "not installed"):
+            validation._controls(self.base, self.temp)

@@ -33,6 +33,17 @@ def run_script(step):
 
 
 class DependencyReviewTests(unittest.TestCase):
+    def test_isolated_confirmation_owns_the_required_result(self):
+        for text in (CI, (ROOT / ".github/workflows/ci-ready.yml").read_text(encoding="utf-8")):
+            execution, confirm = text.split("\n  execution:\n", 1)[1].split("\n  project:\n", 1)
+            self.assertIn("Build and test", execution)
+            self.assertIn("Duration suite", execution)
+            self.assertNotIn("Confirm current validation target", execution)
+            self.assertIn("Confirm current validation target", confirm)
+            self.assertNotIn("Build and test", confirm)
+            self.assertNotIn("download-artifact", confirm)
+            self.assertNotIn("continue-on-error", execution + confirm)
+
     def test_ready_jobs_require_successful_explicit_native_route(self):
         ready = (ROOT / ".github/workflows/ci-ready.yml").read_text(encoding="utf-8")
         predicate = "needs.route.result == 'success' && needs.route.outputs.owner == 'native'"

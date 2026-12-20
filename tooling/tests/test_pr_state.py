@@ -1662,7 +1662,7 @@ and record lower-severity findings as risks.
         steps = [dict(name=name, status="completed", conclusion="success")
                  for name in ("Verify project checkout", f"Validation target {target.binding}")]
         steps.append(dict(name="Build and test", status="in_progress", conclusion=None))
-        job = dict(id=33, name="Project checks", run_id=11, run_attempt=1, head_sha=head, steps=steps,
+        job = dict(id=33, name="Project execution", run_id=11, run_attempt=1, head_sha=head, steps=steps,
                    status="in_progress", conclusion=None, html_url="https://bad.invalid/private")
         page = dict(jobs=[job], total_count=1)
         responses = {

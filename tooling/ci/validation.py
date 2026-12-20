@@ -9,7 +9,6 @@ import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-import unittest
 
 
 SUITES = {
@@ -138,24 +137,19 @@ def select(run: dict, live: dict | None) -> Selection:
         return replace(FULL, reason="incomplete-inputs")
 
 
-def worker(suite_id: str) -> int:
-    # Reserve the pipe for completion before importing checkout code. Even
-    # subprocesses and direct writes to fd 1 must not supply a test count.
-    with os.fdopen(os.dup(1), "w") as completion:
-        os.dup2(2, 1)
-        sys.path.insert(0, os.getcwd())
-        loader = unittest.TestLoader()
-        suite = loader.loadTestsFromName(SUITES[suite_id])
-        expected = suite.countTestCases()
-        if loader.errors or not expected:
-            return 1
-        result = unittest.TestResult()
-        suite.run(result)
-        if (not result.wasSuccessful() or result.skipped or result.expectedFailures
-                or result.shouldStop or result.testsRun != expected):
-            return 1
-        print(result.testsRun, file=completion)
-    return 0
+def run_driver(suite_id, driver):
+    if __package__:
+        from .validation_evidence import INVENTORIES
+    else:
+        from validation_evidence import INVENTORIES
+
+    _, count, digest = INVENTORIES[suite_id]
+    result = subprocess.run([sys.executable, "-I", "-B", driver, suite_id],
+                            env={"PATH": os.environ["PATH"]}, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, timeout=480)
+    if result.returncode or result.stdout != f"{count} {digest}\n".encode():
+        raise ValueError(f"{suite_id} failed or incomplete")
+    return count
 
 
 def run_suites(selection: Selection) -> int:
@@ -165,17 +159,13 @@ def run_suites(selection: Selection) -> int:
         print(f"deferred: {', '.join(selection.deferred_ids)}; full validation required at readiness")
     failed = False
     for suite_id in selection.suite_ids:
-        # An early exit (even with status zero) is not a completed suite.
-        run = subprocess.run(
-            [sys.executable, "-I", "-B", __file__, "--worker", suite_id],
-            env={"PATH": os.environ["PATH"]}, stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-        )
-        if run.returncode or not re.fullmatch(rb"[1-9]\d*\n", run.stdout):
+        try:
+            count = run_driver(suite_id, Path(__file__).with_name("validation_drivers.py"))
+        except (ValueError, OSError, subprocess.SubprocessError):
             print(f"{suite_id} failed or incomplete; rerun python3 -m unittest {SUITES[suite_id]}", file=sys.stderr)
             failed = True
         else:
-            print(f"{suite_id}: {run.stdout.decode().strip()} tests passed")
+            print(f"{suite_id}: {count} tests passed")
     return int(failed)
 
 
@@ -302,22 +292,36 @@ def confirm(api, run, created, binding, tier):
         raise ValueError("Target or draft eligibility changed during validation")
 
 
-def _controls(policy, sha, directory):
-    # Import siblings only from immutable base blobs, outside the tested working tree.
+def _controls(policy, directory):
+    """Extract the independently installed controller and reviewed suite inventories."""
     paths = _git("ls-tree", "-r", "--name-only", policy, "tooling/ci").decode().splitlines()
+    required = {"tooling/ci/" + name + ".py" for name in
+                ("validation", "validation_drivers", "validation_subject", "validation_evidence", "readiness_github")}
+    if not required.issubset(paths):
+        raise ValueError("Trusted validation controls are not installed")
+    scripts = Path(directory, "tooling/ci")
+    scripts.mkdir(parents=True)
     for path in paths:
         if re.fullmatch(r"tooling/ci/\w+\.py", path):
-            Path(directory, Path(path).name).write_bytes(_git("show", f"{policy}:{path}"))
-    if "tooling/ci/validation.py" not in paths:
-        for name, digest in {
-            "validation_evidence.py": "3d6ef9c5ba2118a8f01326bf723c92530ecb60c153f8337a1acdbd21af28c1c5",
-            "readiness_github.py": "7c58bada167dd37a9ac39cfa76842d216dddccf2ac00f15b0642d5b4ec4d2f53",
-        }.items():
-            data = _git("show", f"{sha}:tooling/ci/{name}")
-            if hashlib.sha256(data).hexdigest() != digest:
-                raise ValueError("Unexpected bootstrap policy")
-            Path(directory, name).write_bytes(data)
-    sys.path.insert(0, directory)
+            (scripts / Path(path).name).write_bytes(_git("show", f"{policy}:{path}"))
+    for path in [*(s.replace(".", "/") + ".py" for s in SUITES.values()),
+                 "tooling/tests/fixtures/actions_latency/comparison.json"]:
+        dest = Path(directory, path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(_git("show", f"{policy}:{path}"))
+    sys.path.insert(0, str(scripts))
+    return scripts
+
+
+def check_inventory(revision, scripts):
+    from validation_evidence import INVENTORIES
+
+    for suite, module in SUITES.items():
+        path = module.replace(".", "/") + ".py"
+        source = _git("show", f"{revision}:{path}")
+        if (source != (scripts.parents[1] / path).read_bytes()
+                or hashlib.sha256(source).hexdigest() != INVENTORIES[suite][0]):
+            raise ValueError("Unreviewed Harness assertion inventory")
 
 
 def workflow(command):
@@ -334,9 +338,30 @@ def workflow(command):
               "workflow_dispatch": f"refs/remotes/origin/{default}", "push": sha,
               "merge_group": event.get("merge_group", {}).get("base_sha")}[kind]
     with TemporaryDirectory() as directory:
-        _controls(_git("rev-parse", "--verify", f"{policy}^{{commit}}").decode().strip(), sha, directory)
+        policy = _git("rev-parse", "--verify", f"{policy}^{{commit}}").decode().strip()
+        scripts = _controls(policy, directory)
+        import validation_evidence as evidence
         import readiness_github as ready
 
+        native = kind == "pull_request" and event["action"] == "ready_for_review"
+        path = evidence.READY if native else evidence.CI
+        if command != "route":
+            check_inventory(sha, scripts)
+            if _git("rev-parse", f"{policy}:{path}") != _git("rev-parse", f"{sha}:{path}"):
+                raise ValueError("Unverified validation producer")
+        if command in SUITES:
+            binding = env["EXPECTED_BINDING"]
+            job_id = _id(int(env["EXECUTION_ID"]))
+            if not re.fullmatch("[0-9a-f]{64}", binding) or not _matches_checkout(run):
+                raise ValueError("Missing execution target")
+            count = run_driver(command, scripts / "validation_drivers.py")
+            if not _matches_checkout(run):
+                raise ValueError("Checkout changed during execution")
+            receipt = evidence.proof(binding, dict(id=run["run_id"], run_attempt=run["run_attempt"],
+                                                   path=path), job_id, command)
+            print(f"proof={receipt}")
+            print(f"{command}: {count} tests passed", file=sys.stderr)
+            return
         api = ready.GitHub(env["GITHUB_REPOSITORY"], ready._transport(env["GH_TOKEN"]), ready.triage_sweep,
                            blocked_users=env.get("BLOCKED_USERS", ""))
         if command == "route":
@@ -345,7 +370,11 @@ def workflow(command):
             return
         print("Checking current Actions run and attempt", file=sys.stderr)
         current = api.request([f"repos/{api.repo}/actions/runs/{run['run_id']}"])
-        if (current["run_attempt"] != run["run_attempt"] or current["event"] != kind
+        registered = api.request([f"repos/{api.repo}/actions/workflows/{path.split('/')[-1]}"])
+        if (current["run_attempt"] != run["run_attempt"] or current["event"] != kind or current["path"] != path
+                or registered["path"] != path or registered["state"] != "active"
+                or _id(registered["id"]) != _id(current["workflow_id"])
+                or current["repository"]["id"] != run["repository_id"]
                 or current["id"] != run["run_id"] or current["display_title"] != f"sdd-ci-merge-{sha}"):
             raise ValueError("Stale attempt")
         print("Checking immutable checkout", file=sys.stderr)
@@ -353,27 +382,38 @@ def workflow(command):
         if current["head_sha"] != head:
             raise ValueError("Wrong run head")
         if command == "prepare":
-            binding, tier = prepare(api, run, current["created_at"])
-            print(f"binding={binding}\ntier={tier}")
+            binding, _ = prepare(api, run, current["created_at"])
+            # Installation is full-only. A candidate cannot activate focusing.
+            print(f"binding={binding}\ntier=full")
+            return
+        jobs = api.pages(f"actions/runs/{current['id']}/attempts/{current['run_attempt']}/jobs", "jobs")
+        if command == "identify":
+            execution = evidence._job(jobs, evidence.EXECUTE, current)
+            confirm(api, run, current["created_at"], env["EXPECTED_BINDING"], env["TIER"])
+            print(f"job={execution['id']}")
             return
         print("Checking same-attempt prerequisite jobs", file=sys.stderr)
-        require_attempt(api, run, head)
+        target = current_target(api, run, current["created_at"])
+        marker = evidence.confirmation(target, current, jobs, env["TIER"])
+        latest = api.request([f"repos/{api.repo}/actions/runs/{run['run_id']}"])
+        if any(latest[k] != current[k] for k in ("id", "run_attempt", "workflow_id", "path", "head_sha")):
+            raise ValueError("Superseded execution")
         confirm(api, run, current["created_at"], env["EXPECTED_BINDING"], env["TIER"])
-        if kind == "workflow_dispatch" and env["DISPATCH_BASE"] != _git("rev-parse", policy).decode().strip():
+        if kind == "workflow_dispatch" and env["DISPATCH_BASE"] != policy:
             raise ValueError("Dispatch base changed")
+        print(f"marker={marker}")
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] in (["route"], ["prepare"], ["confirm"]):
+    if len(sys.argv) == 2 and sys.argv[1] in ("route", "prepare", "identify", "confirm", *SUITES):
         try:
             workflow(sys.argv[1])
         except (ValueError, LookupError, TypeError, AttributeError, OSError, subprocess.SubprocessError):
             sys.exit("Validation incomplete. Reconcile readiness or Re-run all jobs for a current complete attempt.")
         sys.exit(0)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     if sys.argv[1:] == ["full"]:
         sys.exit(run_suites(FULL))
     if sys.argv[1:] == ["focused"]:
         sys.exit(run_suites(FOCUSED))
-    if len(sys.argv) == 3 and sys.argv[1] == "--worker" and sys.argv[2] in SUITES:
-        sys.exit(worker(sys.argv[2]))
     sys.exit("Usage: python3 -I tooling/ci/validation.py full|focused")

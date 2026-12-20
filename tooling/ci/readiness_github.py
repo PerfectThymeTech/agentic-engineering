@@ -249,6 +249,19 @@ def _workflow_checks(api: GitHub, draft: Candidate, filename: str, required: set
                             run_id, attempt, _id(job["id"])))
     if len({check.job_id for check in checks}) != len(checks):
         raise Ineligible("Conflicting mandatory job identities")
+    if validation.PROJECT in required:
+        commit = api.request([f"repos/{api.repo}/git/commits/{merge}"])
+        tree = commit["tree"]["sha"]
+        if (commit["sha"] != merge or not re.fullmatch("[a-f0-9]{40}", tree)
+                or run["display_title"] != f"sdd-ci-merge-{merge}"):
+            raise Ineligible("Unverified draft project checkout")
+        lifecycle = validation.transition_history(api, draft.number, True)
+        target = validation.Target(draft.repo_id, draft.number, draft.branch, draft.head, draft.base,
+                                   merge, tree, "pull_request", lifecycle.at(run["created_at"]), True)
+        if not validation.confirmed(target, run, jobs, "full"):
+            raise Pending("No verified draft project execution and confirmation")
+        if validation.transition_history(api, draft.number, True) != lifecycle:
+            raise Pending("Draft changed during project verification")
     latest = _latest_run(api, draft, path, workflow_id)
     if any(latest[key] != run[key] for key in ("id", "run_attempt", "check_suite_id", "conclusion")):
         raise Pending("Draft workflow changed during verification")
@@ -621,7 +634,7 @@ START_STEPS = {
     "ci": {
         "Harness checks": ("Unit tests (gate ledger, SDD gates, action pins, agent rules)",),
         "Dependency review": ("Review dependency changes",),
-        "Project checks": ("Build and test",),
+        validation.EXECUTE: ("Build and test",),
     },
 }
 
@@ -658,7 +671,7 @@ def _execution(api: GitHub, handoff: readiness.ReadyHandoff, run: dict, kind: st
         work = [s for s in required if s["status"] in ("in_progress", "completed") and s["conclusion"] != "skipped"]
         if len(work) != 1:
             continue
-        if kind == "ci" and name == validation.PROJECT and not validation.dispatch_checkout(api, handoff, run, job):
+        if kind == "ci" and name == validation.EXECUTE and not validation.dispatch_checkout(api, handoff, run, job):
             continue
         stamp = work[0]["started_at"]
         earliest = run["run_started_at"] if kind == "gates" and attempt > 1 else run["created_at"]

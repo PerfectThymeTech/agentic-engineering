@@ -11,12 +11,12 @@ analyze_passes: 8
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 3
 converge_gap_passes: 2
 review_rounds: 6
-updated: 2026-12-18
+updated: 2026-12-20
 ---
 
 # Gate ledger: 179-validation-tiers
@@ -176,3 +176,7 @@ on the human's behalf.
 - 2026-12-18 — Analyze passed after 8 passes; waiting for approval. Scan: {"revision":"4fe4052ac3d42b147c83bec69cb5ebcf182eeca5","pass":8,"finding_ids":[]}. O1 resolved per P179d A: complete behavioral counterpart map plus blocking unavailable cases, not exact heap claims. Original local replay with in-memory observation counters passed 221 tests (298 subtest exits), reaching all 857 direct sites: 439 latency + 413 duration mapped, five exact Harness-only. No unmapped design sites, no accepted risks; this is not isolated runtime verification. All 13 FR/SC covered, 16/16 checklist items.
 - 2026-12-18 — Q19: request separate approval for local T021-T025 at the head publishing this prompt. Compare design 4fe4052ac3d42b147c83bec69cb5ebcf182eeca5; no implementation, activation, installation, permission change or merge authorized by Q18.
 - 2026-12-18 — Approved for local implementation by [@marvinbuss, Q19 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7848924323) at 53fe573957bd9efe711dba5a444955b13fc90958. Verified clean design 4fe4052ac3d42b147c83bec69cb5ebcf182eeca5 unchanged, all 16 checklist items complete, T021-T025 only. No activation, installation, permission changes or merge.
+- 2026-12-18 — Implement session: T021-T025 (Phase 9 review revision), after Q19 approval.
+- 2026-12-20 — T021: count-only regression failed before the fix. Both isolated drivers passed 111 latency and 110 duration cases with the same ordered assertion/subtest observations as the reviewed baseline (1,745 and 9,546 events; 439 + 413 Project sites, five exact Harness-only sites). A temporary independently populated Git fixture with simulated Actions metadata passed preparation, token-free execution and fresh confirmation; a changed execution ID was rejected. No live controls installed.
+- 2026-12-20 — T021 local Linux (WSL): targeted test_validation, test_validation_evidence, test_readiness, test_supply_chain and test_pr_state.StatusBlockTest ran 251 tests: 249 passed, two existing fixture skips (pinned dependency-review distribution and PSScriptAnalyzer 1.24.0 absent). Used session-only Python 3.10 compatibility for chdir and enterContext in the test runner. Action pins and actionlint v1.7.12 at 914e7df passed. No hosted result claimed. Missing base controls intentionally block execution; preserve full-only and no activation.
+- 2026-12-20 — paused after T021: maintainer-directed cloud handoff. Resume T022-T025 in Phase 9 under Q19; do not install base controls, activate, change permissions or merge.

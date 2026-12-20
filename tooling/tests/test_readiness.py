@@ -285,12 +285,14 @@ class CandidateTest(DraftFixture):
 
 class ChecksTest(unittest.TestCase):
     def setUp(self):
+        from tooling.tests.test_validation_evidence import stamp_project
+
         self.api = github.GitHub(REPO, self.request, triage_sweep)
         self.draft = readiness_github.Candidate(18, 7, BRANCH, HEAD, BASE, "main", 42, "042-example",
                                                55, "owner", "PR_7", 33, 81)
         self.merge = "c" * 40
         self.pr = {"number": 7, "head": {"sha": HEAD}, "base": {"sha": BASE}, "merge_commit_sha": self.merge}
-        self.commit = {"sha": self.merge, "parents": [{"sha": BASE}, {"sha": HEAD}]}
+        self.commit = {"sha": self.merge, "tree": {"sha": "d" * 40}, "parents": [{"sha": BASE}, {"sha": HEAD}]}
         self.required = [{"context": "SDD gates"}, {"context": "Project checks", "integration_id": 15368},
                          {"context": "Dependency review"}, {"context": "Harness checks"}]
         self.rules = [{"type": "required_status_checks", "parameters": {"required_status_checks": self.required}}]
@@ -307,7 +309,8 @@ class ChecksTest(unittest.TestCase):
         self.jobs = {}
         for workflow, filename, names in (
             (10, "sdd-gates.yml", {"SDD gates": "Evaluate gates"}),
-            (20, "ci.yml", {"Project checks": "Build and test", "Harness checks": "Unit tests",
+            (20, "ci.yml", {evidence.PROJECT: "Confirm current validation target", evidence.HARNESS: evidence.UNIT,
+                            evidence.PREPARE: "Bind validation target", evidence.EXECUTE: "Build and test",
                             "Dependency review": "Review dependency changes"}),
         ):
             path = ".github/workflows/" + filename
@@ -327,6 +330,10 @@ class ChecksTest(unittest.TestCase):
                 for i, (job, step) in enumerate(names.items())]
         self.jobs[11][0]["steps"].append({"name": "Refresh the status block", "status": "completed",
                                           "conclusion": "failure"})
+        self.runs[20][0].update(created_at="2026-12-18T01:00:00Z", display_title="sdd-ci-merge-" + self.merge)
+        self.jobs[21][1]["steps"].append(dict(name=evidence.LOCKS, status="completed", conclusion="success"))
+        target = evidence.Target(18, 7, BRANCH, HEAD, BASE, self.merge, "d" * 40, "pull_request", None, True)
+        stamp_project(target, self.runs[20][0], self.jobs[21])
 
     def request(self, args, *, timeout):
         self.assertNotIn("--method", args)
@@ -336,6 +343,8 @@ class ChecksTest(unittest.TestCase):
             self.assertIn(f"source={self.merge}:{path}", args)
             return json.dumps({"data": {"repository": self.sources[path]}})
         path = args[-1].removeprefix(f"repos/{REPO}/")
+        if path == "issues/7/timeline?per_page=100":
+            return json.dumps([[]])
         if path.startswith("rules/branches/main?"):
             return json.dumps([self.rules])
         if path.startswith("actions/workflows/"):
@@ -368,13 +377,18 @@ class ChecksTest(unittest.TestCase):
 
     def test_live_inventory_excludes_advisory_and_post_ready_work_but_always_requires_gates(self):
         self.required[:] = [{"context": "Project checks"}]
-        self.jobs[21][1]["conclusion"] = "failure"
+        self.jobs[21].append({"name": "Optional analysis", "status": "completed", "conclusion": "failure"})
         self.jobs[21].append({"name": "Post-ready validation", "status": "queued"})
         self.runs[20][0]["conclusion"] = "failure"
         self.assertEqual({c.name for c in self.read()}, {"SDD gates", "Project checks"})
         self.runs[20][0].update(status="in_progress", conclusion=None)
         self.assertEqual({c.name for c in self.read()}, {"SDD gates", "Project checks"})
         self.runs[10].clear()
+        with self.assertRaises(recovery.Pending):
+            self.read()
+
+    def test_green_draft_confirmation_without_its_driver_execution_is_not_proof(self):
+        self.jobs[21][3]["steps"] = []
         with self.assertRaises(recovery.Pending):
             self.read()
 
@@ -1116,7 +1130,7 @@ class DispatchTest(HandoffFixture):
         self.add_run(40, ".github/workflows/ci.yml", {
             "Harness checks": "Unit tests (gate ledger, SDD gates, action pins, agent rules)",
             "Dependency review": "Review dependency changes",
-            "Project checks": "Build and test",
+            "Project execution": "Build and test",
         })
         self.dispatched = dict(self.runs.pop(41), event="workflow_dispatch", pull_requests=[],
                                display_title=f"sdd-ci-merge-{HEAD}")
@@ -1229,6 +1243,8 @@ class DispatchTest(HandoffFixture):
 
     def test_reserved_start_requires_current_checkout_and_unique_target(self):
         project = self.jobs[41][-1]
+        with patch.dict(project, name="Project checks"):
+            self.assertIsNone(self.verify())
         checkout, marker, build = project["steps"]
         wrong = dict(marker, name="Validation target " + replace(self.target, base="e" * 40).binding)
         for steps in ([build], [checkout, build], [marker, build], [checkout, wrong, build],
