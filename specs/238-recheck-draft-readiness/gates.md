@@ -15,8 +15,8 @@ implement: done
 converge: converged
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 0
-updated: 2026-12-18
+review_rounds: 1
+updated: 2026-12-20
 ---
 
 # Gate ledger: 238-recheck-draft-readiness
@@ -72,3 +72,4 @@ on the human's behalf.
 - 2026-12-18 — Inventory v1: checked 36/36, omitted none. Constitution I–VII → FR-001–005 → US1/AC1–2, US2/AC1–2, SC-001–004 and plan:reserve, observe, publish, recovery → T001–T005. All non-test keys use all inputs and feed all checks. Each test key uses tests, implementation and config and maps to its namesake check. Full local results (no remote run/attempt): readiness-sweep 201, continuation 46, harness 1267 passed; pins 18 files, actionlint 914e7df on 8 workflows, ShellCheck 0.9.0 and PSScriptAnalyzer 1.24.0 passed (one existing resolve-feature.ps1 warning). Python 3.12.3, Go 1.26.11, PowerShell 7.6.10, Node 24.22.1; dependency review fixture bbc44d1.
 - 2026-12-18 — Pass 1: automatic +10s and manual rechecks kept the draft and notice 90 with matching verified script details. Both queue orders advanced the eligible control once with one CI dispatch. Stale or uncertain signals caused no repeat writes. Idle accepted at 299s, rejected at 300s; ordinary recovery remained available. No gaps, open tasks or repairs; next=eligible.
 - 2026-12-18 — converged after 1 pass(es); tests green
+- 2026-12-20 — review round 1: 1 applied, 0 rejected, 0 escalated
