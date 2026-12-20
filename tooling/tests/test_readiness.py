@@ -21,7 +21,6 @@ import readiness  # noqa: E402
 import readiness_github  # noqa: E402
 import status_block  # noqa: E402
 import triage_sweep  # noqa: E402
-import validation_evidence as evidence  # noqa: E402
 
 
 class PolicyTest(unittest.TestCase):
@@ -292,14 +291,12 @@ def gate_tree(sha, files=None):
 
 class ChecksTest(unittest.TestCase):
     def setUp(self):
-        from tooling.tests.test_validation_evidence import stamp_project
-
         self.api = github.GitHub(REPO, self.request, triage_sweep)
         self.draft = readiness_github.Candidate(18, 7, BRANCH, HEAD, BASE, "main", 42, "042-example",
                                                55, "owner", "PR_7", 33, 81)
         self.merge = "c" * 40
         self.pr = {"number": 7, "head": {"sha": HEAD}, "base": {"sha": BASE}, "merge_commit_sha": self.merge}
-        self.commit = {"sha": self.merge, "tree": {"sha": "d" * 40}, "parents": [{"sha": BASE}, {"sha": HEAD}]}
+        self.commit = {"sha": self.merge, "parents": [{"sha": BASE}, {"sha": HEAD}]}
         self.required = [{"context": "SDD gates"}, {"context": "Project checks", "integration_id": 15368},
                          {"context": "Dependency review"}, {"context": "Harness checks"}]
         self.rules = [{"type": "required_status_checks", "parameters": {"required_status_checks": self.required}}]
@@ -317,8 +314,7 @@ class ChecksTest(unittest.TestCase):
         self.jobs = {}
         for workflow, filename, names in (
             (10, "sdd-gates.yml", {"SDD gates": "Evaluate gates"}),
-            (20, "ci.yml", {evidence.PROJECT: "Confirm current validation target", evidence.HARNESS: evidence.UNIT,
-                            evidence.PREPARE: "Bind validation target", evidence.EXECUTE: "Build and test",
+            (20, "ci.yml", {"Project checks": "Build and test", "Harness checks": "Unit tests",
                             "Dependency review": "Review dependency changes"}),
         ):
             path = ".github/workflows/" + filename
@@ -338,10 +334,6 @@ class ChecksTest(unittest.TestCase):
                 for i, (job, step) in enumerate(names.items())]
         self.jobs[11][0]["steps"].append({"name": "Refresh the status block", "status": "completed",
                                           "conclusion": "failure"})
-        self.runs[20][0].update(created_at="2026-12-18T01:00:00Z", display_title="sdd-ci-merge-" + self.merge)
-        self.jobs[21][1]["steps"].append(dict(name=evidence.LOCKS, status="completed", conclusion="success"))
-        target = evidence.Target(18, 7, BRANCH, HEAD, BASE, self.merge, "d" * 40, "pull_request", None, True)
-        stamp_project(target, self.runs[20][0], self.jobs[21])
 
     def request(self, args, *, timeout):
         self.assertNotIn("--method", args)
@@ -351,8 +343,6 @@ class ChecksTest(unittest.TestCase):
             self.assertIn(f"source={self.merge}:{path}", args)
             return json.dumps({"data": {"repository": self.sources[path]}})
         path = args[-1].removeprefix(f"repos/{REPO}/")
-        if path == "issues/7/timeline?per_page=100":
-            return json.dumps([[]])
         if path.startswith("git/trees/"):
             self.assertTrue(path.endswith("?recursive=1"))
             return json.dumps(self.trees[path.split("/")[2].split("?")[0]])
@@ -388,18 +378,13 @@ class ChecksTest(unittest.TestCase):
 
     def test_live_inventory_excludes_advisory_and_post_ready_work_but_always_requires_gates(self):
         self.required[:] = [{"context": "Project checks"}]
-        self.jobs[21].append({"name": "Optional analysis", "status": "completed", "conclusion": "failure"})
+        self.jobs[21][1]["conclusion"] = "failure"
         self.jobs[21].append({"name": "Post-ready validation", "status": "queued"})
         self.runs[20][0]["conclusion"] = "failure"
         self.assertEqual({c.name for c in self.read()}, {"SDD gates", "Project checks"})
         self.runs[20][0].update(status="in_progress", conclusion=None)
         self.assertEqual({c.name for c in self.read()}, {"SDD gates", "Project checks"})
         self.runs[10].clear()
-        with self.assertRaises(recovery.Pending):
-            self.read()
-
-    def test_green_draft_confirmation_without_its_driver_execution_is_not_proof(self):
-        self.jobs[21][3]["steps"] = []
         with self.assertRaises(recovery.Pending):
             self.read()
 
@@ -1217,23 +1202,15 @@ class DispatchTest(HandoffFixture):
         self.add_run(40, ".github/workflows/ci.yml", {
             "Harness checks": "Unit tests (gate ledger, SDD gates, action pins, agent rules)",
             "Dependency review": "Review dependency changes",
-            "Project execution": "Build and test",
+            "Project checks": "Build and test",
         })
-        self.dispatched = dict(self.runs.pop(41), event="workflow_dispatch", pull_requests=[],
-                               display_title=f"sdd-ci-merge-{HEAD}")
+        self.dispatched = dict(self.runs.pop(41), event="workflow_dispatch", pull_requests=[])
         self.dispatches = []
         self.receipt = {"workflow_run_id": 41}
         self.prs = [self.pr]
         self.handoff = self.read_event()
-        self.target = evidence.Target(18, 7, BRANCH, HEAD, BASE, HEAD, "d" * 40, "workflow_dispatch", self.ready["id"])
-        self.head_commit = {"sha": HEAD, "tree": {"sha": self.target.tree}}
-        self.jobs[41][-1]["steps"][:0] = [
-            dict(name=name, status="completed", conclusion="success")
-            for name in ("Verify project checkout", f"Validation target {self.target.binding}")]
 
     def request(self, args, *, timeout):
-        if args[-1] == f"repos/{REPO}/git/commits/{HEAD}":
-            return json.dumps(self.head_commit)
         if args[-1].startswith(f"repos/{REPO}/commits/{HEAD}/pulls?"):
             return json.dumps([self.prs])
         if any(arg.endswith("/dispatches") for arg in args):
@@ -1254,71 +1231,11 @@ class DispatchTest(HandoffFixture):
         return readiness_github.full_validation(self.store, self.handoff, run_id=51, run_attempt=1,
                                                 receipt_supported=supported)
 
-    def route(self, enabled=True):
-        self.pr["body"] = f"Closes #42\n{status_block.START}\n### SDD status\n\nGate details\n{status_block.END}"
-        return readiness_github.ready_route(self.api, self.pr, "main", enabled)
-
-    def test_read_only_route_for_manual_and_tracked_handoffs(self):
-        with patch.object(readiness_github, "_session", return_value=55):
-            self.assertEqual(self.route(), "sweep")
-            self.assertFalse(self.calls or self.dispatches)
-            self.assertEqual(self.route(False), "native")
-            self.store.open()
-            self.assertEqual(self.route(), "sweep")
-            with self.assertRaises(recovery.Ineligible):
-                self.route(False)
-            self.comments.clear()
-            with self.assertRaises(recovery.Ineligible):
-                self.route()
-
-    def test_uncertain_route_neither_claims_native_nor_dispatches(self):
-        for error in (recovery.Unavailable("missing source"),
-                      recovery.Ineligible("uncertain owner")):
-            with self.subTest(error=error), \
-                    patch.object(readiness_github, "_ci_target", side_effect=error), \
-                    patch.object(readiness_github, "_workflow_changed", return_value=False):
-                with self.assertRaises(type(error)):
-                    self.route()
-                self.assertFalse(self.calls or self.dispatches)
-
-    def test_untracked_changed_workflow_only_routes_native_on_confirmed_difference(self):
-        self.source.side_effect = recovery.Ineligible("unreviewed")
-        with patch.object(readiness_github, "_session", return_value=55), \
-                patch.object(readiness_github, "_workflow_changed", return_value=True) as changed:
-            self.assertEqual(self.route(), "native")
-            with self.assertRaises(recovery.Ineligible):
-                self.verify()
-            self.assertFalse(self.calls or self.dispatches)
-            changed.return_value = False
-            with self.assertRaises(recovery.Ineligible):
-                self.route()
-            changed.side_effect = recovery.Unavailable("missing")
-            with self.assertRaises(recovery.Unavailable):
-                self.route()
-            self.store.open()
-            changed.side_effect = None
-            changed.return_value = True
-            with self.assertRaises(recovery.Ineligible):
-                self.route()
-
-    def test_ordinary_and_fork_routes_and_unconfirmed_tracking(self):
-        with patch.dict(self.pr["head"], ref="feature/topic"):
-            self.assertEqual(self.route(), "native")
-        with patch.dict(self.pr["head"]["repo"], id=99):
-            self.assertEqual(self.route(), "native")
-        with patch.dict(self.pr, labels=[{"name": readiness.TRACKING_LABEL}]):
-            with self.assertRaises(recovery.Ineligible):
-                self.route()
-        self.event("labeled")
-        with self.assertRaises(recovery.Ineligible):
-            self.route()
-        self.assertFalse(self.dispatches)
-
     def test_receipt_bound_skipped_work_reports_recovery_without_redispatch(self):
         with patch.object(readiness_github, "datetime") as clock:
             clock.now.return_value.strftime.return_value = self.now
             for job in self.jobs[41]:
-                for target in (job, job["steps"][-1]):
+                for target in (job, job["steps"][0]):
                     with self.subTest(target=target["name"]), patch.dict(target, conclusion="skipped"):
                         item = readiness_github._starts(self.store, 51, 1)
                         self.assertEqual([s.state for s in item.starts], ["started", "started", "suppressed"])
@@ -1326,27 +1243,6 @@ class DispatchTest(HandoffFixture):
             with patch.dict(self.jobs[41][0], status="queued", conclusion=None):
                 self.assertEqual(readiness_github._starts(self.store, 51, 1).starts[2].state, "pending")
             self.assertEqual(readiness_github._starts(self.store, 51, 1).starts[2].state, "started")
-        self.assertEqual(len(self.dispatches), 1)
-
-    def test_reserved_start_requires_current_checkout_and_unique_target(self):
-        project = self.jobs[41][-1]
-        with patch.dict(project, name="Project checks"):
-            self.assertIsNone(self.verify())
-        checkout, marker, build = project["steps"]
-        wrong = dict(marker, name="Validation target " + replace(self.target, base="e" * 40).binding)
-        for steps in ([build], [checkout, build], [marker, build], [checkout, wrong, build],
-                      [checkout, marker, wrong, build], [checkout, marker, marker, build],
-                      [dict(checkout, conclusion="skipped"), marker, build],
-                      [checkout, dict(marker, conclusion="failure"), build]):
-            with self.subTest(steps=steps), patch.dict(project, steps=steps):
-                self.assertIsNone(self.verify())
-        for obj, change in ((self.head_commit, dict(sha=BASE)), (self.head_commit, dict(tree={"sha": BASE})),
-                            (self.dispatched, dict(display_title=f"sdd-ci-merge-{BASE}"))):
-            with self.subTest(change=change), patch.dict(obj, change):
-                self.assertIsNone(self.verify())
-        for item in (project, build, self.dispatched):
-            item.update(status="in_progress", conclusion=None)
-        self.assertEqual(self.verify().jobs, (410, 411, 412))
         self.assertEqual(len(self.dispatches), 1)
 
     def test_no_push_receipt_is_persisted_and_rechecked_without_redispatch(self):
@@ -1552,14 +1448,11 @@ class SweepFixture(TrackingFixture):
         self.pr["body"] += f"\n{status_block.START}\n### SDD status\n\nGate details\n{status_block.END}"
         self.timeline.append({"event": "committed", "sha": HEAD})
         self.summary = StringIO()
-        self.ci_head = "f" * 40
         self.during_write = self.ready
         self.watches = []
         self.reviews = []
 
     def request(self, args, *, timeout):
-        if args[-1].startswith(f"repos/{REPO}/contents/{readiness_github.CI_PATH}?ref="):
-            return json.dumps(dict(type="file", sha=self.ci_head if args[-1].endswith(HEAD) else "f" * 40))
         if args[1:4] == ["--method", "POST", f"repos/{REPO}/actions/workflows/sdd-triage-sweep.yml/dispatches"]:
             self.assertIn("ref=main", args)
             self.watches.append(dict(arg[7:].split("]=", 1) for arg in args if arg.startswith("inputs[")))
@@ -2165,13 +2058,6 @@ class SweepTest(SweepFixture):
         self.assertFalse(self.writes)
         self.assertIn("Reconcile manually; do not resend", self.pr["body"])
         self.assertNotIn("raw diagnostic", self.pr["body"])
-
-    def test_untracked_manual_workflow_edit_does_not_open_a_tracking_record(self):
-        self.ready()
-        self.ci_head = "d" * 40
-        self.sweep()
-        self.ci.assert_not_called()
-        self.assertFalse(self.calls or self.comments or self.writes)
 
     def test_manual_ready_during_triage_observes_then_resumes_when_idle(self):
         self.ready()

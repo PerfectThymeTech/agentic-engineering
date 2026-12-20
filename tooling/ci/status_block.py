@@ -29,7 +29,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import auto_continue  # noqa: E402  (tooling/ci, next to this script)
 import notify  # noqa: E402
 import sdd_gates  # noqa: E402
-import validation_evidence as validation  # noqa: E402
 
 if TYPE_CHECKING:
     from readiness import Holds, ReadyHandoff, Start
@@ -50,7 +49,6 @@ QUESTION_ESCAPES = {ord(c): f"&#{ord(c)};" for c in r"\[]`@#/*_~"}
 MAX_QUESTION_CHARS = 12000
 PRIORITY_CHECKS = ("SDD gates", "Harness checks", "Project checks", "Dependency review")
 MAX_CHECK_LINKS = 4
-MAX_LEDGER_CHARS = 256 * 1024
 FEATURE_FILES = ["spec.md", "plan.md", "tasks.md", "gates.md", "questions.md"]
 ASSESSMENT_FILES = ["intake.md", "research.md", "problem.md", "concept.md", "decision.md", "gates.md",
                     "questions.md"]
@@ -247,7 +245,7 @@ def check_evidence(server: str, repo: str, head: str, *, offline: bool = False) 
         url, name = run.get("html_url"), run.get("name")
         if not isinstance(url, str) or not allowed.fullmatch(url):
             continue
-        if name not in PRIORITY_CHECKS:
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,39}", name):
             name = "Check " + url.rsplit("/", 1)[-1]
         # Several suites can report the same job. Prefer the newest check ID.
         identifier = run.get("id")
@@ -262,88 +260,6 @@ def check_evidence(server: str, repo: str, head: str, *, offline: bool = False) 
     partial = len(shown) != len(runs) or page.get("total_count") != len(runs)
     label = "Checks (partial)" if partial else "Checks"
     return f"{revision_link} · {label}: " + " · ".join(f"[{name}]({links[name][1]})" for name in shown)
-
-
-def validation_summary(checks: tuple[validation.Check, ...], root: str, draft: bool) -> str:
-    project = next(c for c in checks if c.name == validation.PROJECT)
-    tier = "Tier unavailable" if project.tier == "unavailable" else project.tier.title()
-    if draft:
-        tier += " draft"
-    revision = f"`{project.commit[:7]}`" if project.commit else "revision unavailable"
-    scope = ", ".join(project.scope) or "coverage unavailable"
-    result = f"[{project.name}]({root}/{project.link}) {project.outcome} ({scope})"
-    if project.freshness == "stale":
-        result += " · stale"
-    gaps = [f"{c.name}: {c.outcome}" for c in checks if c != project and c.outcome != "successful"
-            and c.remaining != "not applicable"]
-    remaining = "none for this CI attempt" if project.remaining == "none" else project.remaining
-    return " · ".join([f"**{tier}**", f"{project.environment} {revision}", result, *gaps,
-                       f"**Still required:** {remaining}"])
-
-
-def validation_details(checks: list[validation.Check], root: str, ledger: str) -> str:
-    lines = ["<details>", "<summary>Validation details</summary>", "",
-             "| Check · tier | Environment · coverage | Revision | Run / attempt | "
-             "Outcome · freshness | Still required |", "| --- | --- | --- | --- | --- | --- |"]
-    for check in checks:
-        link = f"{root}/{check.link}" if check.link else ledger
-        attempt = f"{check.run_id} / {check.attempt}" if check.run_id else "not applicable"
-        coverage = ", ".join(check.scope) or ("not applicable" if check.remaining == "not applicable"
-                                               else "unavailable")
-        revisions = "<br>".join(f"{label}: `{sha}`" if sha else f"{label}: unavailable"
-                                for label, sha in (("head", check.head), ("tested", check.commit),
-                                                   ("tree", check.tree), ("base", check.base)))
-        if check.run_id and check.remaining != "not applicable":
-            attempt += "<br>start verified" if check.started else "<br>start unverified"
-        lines.append(f"| [{check.name}]({link}) · {check.tier} | {check.environment} · {coverage} | "
-                     f"{revisions} | {attempt} | {check.outcome} · {check.freshness} | {check.remaining} |")
-    lines += ["", "Workspace reports are advisory. SDD gates and each queue build are independently required.",
-              "", "</details>"]
-    return "\n".join(lines)
-
-
-def validation_report(ledger_dir: Path, server: str, repo: str, head: str, pr: dict | None, offline: bool) -> str:
-    """A bounded read-only snapshot. Never retain an old result when evidence is unavailable."""
-    root = f"{server}/{repo}"
-    ledger = f"{root}/blob/{head}/specs/{quote(ledger_dir.name)}/gates.md"
-    lines, checks = [], []
-    unavailable = "Validation unavailable" + (" (offline)" if offline else "")
-    remaining = "verify full remote CI"
-    if pr and not offline and (pr["base"].get("repo") or {}).get("id"):
-        import triage_sweep
-        from ci_recovery_github import GitHub
-
-        api = GitHub(repo, triage_sweep.gh_text, triage_sweep, timeout=30,
-                     blocked_users=os.environ.get("BLOCKED_USERS", ""))
-        try:
-            current = validation.for_pr(api, pr)
-            lines.append(validation_summary(current, root, pr["draft"]))
-            checks.extend(current)
-        except notify.REVIEW_READ_ERRORS:
-            if any(isinstance(label, dict) and label.get("name") == "sdd:ready-tracked"
-                   for label in pr.get("labels") or []):
-                remaining = "reconcile readiness manually; verify full remote CI"
-        try:
-            queue = validation.for_queue(api, pr)
-            if queue:
-                lines.append(validation_summary(queue, root, False))
-                checks.extend(queue)
-        except notify.REVIEW_READ_ERRORS:
-            lines.append("Queue evidence unavailable · **Still required:** verify the queue build")
-    if not any(c.environment in ("candidate-merge", "pr-head") for c in checks):
-        lines.insert(0, f"{unavailable} · **Still required:** {remaining}")
-    try:
-        with (ledger_dir / "gates.md").open(encoding="utf-8") as stream:
-            history = stream.read(MAX_LEDGER_CHARS + 1)
-        if len(history) <= MAX_LEDGER_CHARS:
-            checks.extend(validation.workspace(history, head))
-        else:
-            lines.append("Workspace evidence unavailable")
-    except (OSError, UnicodeError):
-        lines.append("Workspace evidence unavailable")
-    if checks:
-        lines.append(validation_details(checks, root, ledger))
-    return "\n\n".join(lines)
 
 
 def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict | None = None,
@@ -465,9 +381,7 @@ def revision(pr: dict) -> tuple:
     head, base = pr.get("head") or {}, pr.get("base") or {}
     return (pr.get("number"), pr.get("state"), pr.get("draft"), pr.get("labels"),
             pr.get("title"), pr.get("body"), pr.get("updated_at"),
-            (head.get("repo") or {}).get("full_name"), head.get("sha"), base.get("sha"), base.get("ref"),
-            (head.get("repo") or {}).get("id"), (base.get("repo") or {}).get("id"), head.get("ref"),
-            pr.get("merge_commit_sha"))
+            (head.get("repo") or {}).get("full_name"), head.get("sha"), base.get("sha"), base.get("ref"))
 
 
 def with_handoff(body: str, item: notify.Handoff | None) -> str:
@@ -636,7 +550,7 @@ def move_footer(body: str, issue: str) -> str:
 
 def build_block(ledger_dir: Path, snapshot: dict, repo: str, head_sha: str, base_sha: str, *,
                 number: str = "", legacy: bool = False, offline: bool = False,
-                handoff: notify.Handoff | None = None, pr: dict | None = None) -> str:
+                handoff: notify.Handoff | None = None) -> str:
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
     note = continuation_note(repo, number, ledger_dir, head_sha) if number else ""
     status_md = auto_continue.apply_note(gate_status(ledger_dir), note)
@@ -644,7 +558,6 @@ def build_block(ledger_dir: Path, snapshot: dict, repo: str, head_sha: str, base
     if snapshot["kind"] == "sdd":
         paths = changed_paths(base_sha, head_sha)
         evidence = check_evidence(server, repo, head_sha, offline=offline)
-        evidence += "\n\n" + validation_report(ledger_dir, server, repo, head_sha, pr, offline)
     block = render(status_md, ledger_dir, f"{server}/{repo}/blob/{head_sha}", snapshot=snapshot,
                    paths=paths, note=note, pr_url=f"{server}/{repo}/pull/{number}" if number else "",
                    evidence=evidence, legacy=legacy, handoff=handoff)
@@ -711,7 +624,7 @@ def main(argv: list[str] | None = None) -> int:
             with_handoff(body, None)  # Reject ambiguous ownership before replacing the outer region.
         proposal = move_footer(body, snapshot["issue"]) if managed else body
         block = build_block(ledger_dir, snapshot, repo, head_sha, pr["base"].get("sha", ""),
-                            number=args.number, legacy=not managed, handoff=handoff, pr=pr)
+                            number=args.number, legacy=not managed, handoff=handoff)
     except ValueError as error:
         print(f"Skipping #{args.number}: {error}.", file=sys.stderr)
         return 0
