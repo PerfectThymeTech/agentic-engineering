@@ -1,8 +1,10 @@
 """Contract checks for validator-aware prompts and their task examples."""
 
 import re
+import subprocess
 import tempfile
 import unittest
+from contextlib import chdir
 from pathlib import Path
 
 from tooling.tests.test_agent_rules import IMPLEMENTATION_EVIDENCE
@@ -68,10 +70,13 @@ class TaskGenerationTest(unittest.TestCase):
         legacy = "## Story\n- [X] T011 [US1] Prepare docs\n"
         later = "\n## Polish\n- [ ] T013 Proofread docs\n"
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "tasks.md"
-            path.write_text(legacy + example + later, encoding="utf-8")
-            progress = gates.task_progress(path.parent)
-            self.assertEqual((progress["total"], progress["done"], progress["scope"]), (3, 1, ["T012"]))
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
+            with chdir(root):
+                path = root / "tasks.md"
+                path.write_text(legacy + example + later, encoding="utf-8")
+                progress = gates.task_progress(path.parent)
+                self.assertEqual((progress["total"], progress["done"], progress["scope"]), (3, 1, ["T012"]))
 
         def approved_lines(text):
             return sdd_gates._task_blocks(text)[0]["T012"]

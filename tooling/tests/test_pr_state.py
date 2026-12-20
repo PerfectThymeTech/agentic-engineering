@@ -1,15 +1,18 @@
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+
+from tooling.tests.test_gates import copy_gate_extension
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -26,6 +29,17 @@ status_block = load("status_block", "tooling/ci/status_block.py")
 GATES = ROOT / ".specify/extensions/agentic/scripts/python/gates.py"
 
 BOT = {"login": "github-actions[bot]"}
+
+
+class CheckoutTestCase(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
+        copy_gate_extension(root, ROOT / ".specify/extensions/agentic")
+        (root / ".github").mkdir()
+        shutil.copyfile(ROOT / ".github/pull_request_template.md", root / ".github/pull_request_template.md")
+        self.enterContext(chdir(root))
+        self.enterContext(patch("tempfile.gettempdir", return_value=str(root)))
 
 
 def pull(number=7, mergeable=False, state="dirty", ref="copilot/x", sha="a" * 40, repo="o/r",
@@ -634,7 +648,7 @@ class HeldRunsNoticeTest(unittest.TestCase):
         self.assertEqual(len(self.run_held(agent_token="false", started=[self.held_run(4, "CI", repo="fork/r")])), 1)
 
 
-class DivertedNoticeTest(unittest.TestCase):
+class DivertedNoticeTest(CheckoutTestCase):
     def run_diverted(self, reviews=(), comments=(), state="open"):
         """Runs `notify.py diverted` for #7 (branch `copilot/x`) with these open pull requests into the branch."""
         pr = {**pull(mergeable=True, state="blocked"), "state": state}
@@ -1087,7 +1101,7 @@ class HandoffTest(unittest.TestCase):
         self.assertNotIn("unsafe diagnostic", self.summary.getvalue())
 
 
-class StatusBlockTest(unittest.TestCase):
+class StatusBlockTest(CheckoutTestCase):
     QUESTIONS = "---\nfeature: 003-x\ngate: analyze\nround: 2\nstatus: open\n---\n\n# Open questions\n\n## Q1: Keep the review trigger?\n"
     CHECKED_OUT_SHA = "a" * 40
 

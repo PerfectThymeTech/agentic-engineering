@@ -83,6 +83,11 @@ expected outcome. Do not invent a command or waive other checks.
    On non-zero exit pause (step 6). A skipped pass changes neither counter.
    Use `gates.py get converge_passes` plus one as lifetime ordinal `<n>`.
 
+   For review-driven repairs after convergence, enter through this convergence
+   pass before repairing code. Set `converge=in-progress` before checking tasks;
+   do not start directly at implementation while the ledger still claims this
+   stage is complete and its final proof remains due.
+
    Run core prerequisites and steps 1–3. For each operation below send one
    JSON object on stdin to `python3 .specify/extensions/agentic/scripts/python/convergence.py`
    from the repository root. Read one JSON object on stdout. Stop on error,

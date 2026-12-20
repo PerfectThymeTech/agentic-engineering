@@ -33,6 +33,12 @@ def load(name, path):
     return module
 
 
+def copy_gate_extension(checkout, source):
+    target = checkout / source.relative_to(ROOT)
+    shutil.copytree(source, target)
+    return target / "scripts/python/gates.py"
+
+
 gates = load("gates", GATES_PATH)
 sdd_gates = load("sdd_gates", SDD_GATES_PATH)
 pins = load("check_action_pins", PINS_PATH)
@@ -93,6 +99,14 @@ def write_breadcrumbs(runtime_dir, worker, rounds, barrier):
 class GatesLedgerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.enterContext(chdir(self.tmp.name))
+        subprocess.run(["git", "init", "-q"], check=True, capture_output=True)
+        gate_script = copy_gate_extension(Path(self.tmp.name), ROOT / "tooling/speckit/extensions/agentic")
+        self.enterContext(patch.object(gates, "__file__", str(gate_script)))
+        subprocess.run(["git", "config", "user.name", "Fixture"], check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "fixture@example.com"], check=True, capture_output=True)
+        subprocess.run(["git", "add", "tooling/speckit/extensions/agentic"], check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-qm", "Fixture checkout"], check=True, capture_output=True)
         self.dir = Path(self.tmp.name) / "specs" / "042-photo-albums"
         self.dir.mkdir(parents=True)
         (self.dir / "spec.md").write_text("# Spec\n", encoding="utf-8")
@@ -389,6 +403,31 @@ class GatesLedgerTest(unittest.TestCase):
         (self.dir / "data-model.md").write_text(table + "| count | integer |\n")
         self.assertEqual(run(*args)[0], 0)
 
+    def test_feature_evidence_outside_the_invoking_checkout_is_rejected(self):
+        with tempfile.TemporaryDirectory(prefix="outside-feature-", dir=ROOT.parent) as tmp:
+            feature = Path(tmp) / "specs/042-outside"
+            feature.mkdir(parents=True)
+            (feature / "gates.md").write_text("---\nfeature: 042-outside\nissue: 42\n---\n")
+            impact = {key: {"value": "no", "fact": f"No {key} change"}
+                      for key in gates.IMPACTS}
+            scope = {"repair": False, "expected": "External evidence", "source": None, "impact": impact}
+            impact["intentChanged"] = {"value": "yes", "fact": "External scope"}
+            (feature / "spec.md").write_text(
+                f"# Outside\n```sdd-scope\n{json.dumps(scope)}\n```\n", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                gates._read(feature / "gates.md")
+            with self.assertRaises(ValueError):
+                gates._scope_record(feature)
+            scripts = (GATES_PATH, ROOT / ".specify/extensions/agentic/scripts/python/gates.py")
+            for script in scripts:
+                for command in ("get", "status"):
+                    with self.subTest(script=script, command=command):
+                        result = subprocess.run(
+                            [sys.executable, str(script), command, "--feature-dir", str(feature)],
+                            cwd=self.tmp.name, capture_output=True, text=True,
+                        )
+                        self.assertNotEqual(result.returncode, 0, result.stdout)
+
     def test_invalid_metadata_reapproval_without_correction_stays_blocked(self):
         standard_design(self.dir)
         (self.dir / "tasks.md").write_text("- [ ] T001 Count once.\n")
@@ -468,6 +507,10 @@ class GatesLedgerTest(unittest.TestCase):
         self.assertEqual(run("check", *args, "--require", "merge")[0], 0)
         (self.dir.parent.parent / "change.py").write_text("changed = True\n")
         self.assertIn("current scope", run("check", *args, "--through", "implementation")[1])
+        self.assertIn("current scope", run("check", *args, "--through", "tasks")[1])
+        run("set", *args, "converge=in-progress")
+        self.assertEqual(run("check", *args, "--through", "tasks")[0], 0)
+        self.assertIn("current scope", run("check", *args, "--through", "completion")[1])
         self.assertIn("current scope", run("check", *args, "--require", "merge")[1])
 
     def test_merge_check_rejects_unresolved_clarification_markers(self):
@@ -481,9 +524,9 @@ class SddGatesTest(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
         self.enterContext(chdir(directory))
-        target = Path(".specify/extensions/agentic/scripts/python")
-        target.mkdir(parents=True)
-        (target / "gates.py").write_bytes(GATES_PATH.read_bytes())
+        subprocess.run(["git", "init", "-q"], check=True, capture_output=True)
+        gate_script = copy_gate_extension(Path(directory), ROOT / ".specify/extensions/agentic")
+        target = gate_script.parent
         self.feature = Path("specs/007-login")
         self.feature.mkdir(parents=True)
         (self.feature / "spec.md").write_text("# Spec\n", encoding="utf-8")
@@ -786,6 +829,10 @@ class GateScriptsSourceTest(unittest.TestCase):
 class AssessLedgerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.enterContext(chdir(self.tmp.name))
+        subprocess.run(["git", "init", "-q"], check=True, capture_output=True)
+        gate_script = copy_gate_extension(Path(self.tmp.name), ROOT / "tooling/speckit/extensions/agentic")
+        self.enterContext(patch.object(gates, "__file__", str(gate_script)))
         self.dir = Path(self.tmp.name) / ".specify" / "assessments" / "042-offline-sync"
         run("init", "--feature-dir", str(self.dir), "--kind", "assess")
 

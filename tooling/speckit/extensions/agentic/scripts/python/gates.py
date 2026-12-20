@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
+from functools import lru_cache
 import hashlib
 import json
 import math
@@ -203,8 +204,8 @@ def _template_path(kind: str) -> Path:
     return Path(__file__).resolve().parents[2] / "templates" / SCHEMAS[kind]["template"]
 
 
-def _read(path: Path) -> tuple[dict[str, str], str]:
-    text = _regular_text(path)
+def _read(path: Path, *, trusted: bool = False) -> tuple[dict[str, str], str]:
+    text = _regular_text(path, trusted=trusted)
     if not text:
         raise SystemExit(f"error: {path} must be a readable, nonempty regular file without symlinks")
     return _parse_ledger(text, path)
@@ -349,7 +350,7 @@ def _anchored_statement(text: str, anchor: str, spec: bool) -> bool:
         end = next((i for i in headings if i > matches[0]), len(lines))
         lines = lines[matches[0] + 1:end]
     if not spec:
-        return any(_substantive(line.strip()) for line in lines if not line.lstrip().startswith("#"))
+        return _filled("\n".join(lines))
 
     marker = re.compile(r"^(?:#{1,6} |[-*] )\*{0,2}(FR-\d+)\b\*{0,2}:?\s*(.*)$")
     lines = [line for line in lines if line.strip()]
@@ -517,10 +518,25 @@ ARTIFACTS = {"spec": "spec.md", "plan": "plan.md", "tasks": "tasks.md", "ledger"
              "research": "research.md", "data model": "data-model.md", "quickstart": "quickstart.md"}
 
 
-def _regular_text(path: Path) -> str:
+@lru_cache(maxsize=32)
+def _checkout_root(cwd: Path) -> Path | None:
     try:
-        if path.absolute() == path.resolve() and path.is_file():
-            return path.read_text(encoding="utf-8")
+        result = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True,
+                                check=True, encoding="utf-8", timeout=10,
+                                env={key: value for key, value in os.environ.items()
+                                     if not key.startswith("GIT_")})
+        return Path(result.stdout.strip()).resolve()
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _regular_text(path: Path, *, trusted: bool = False) -> str:
+    try:
+        resolved = path.resolve()
+        root = _checkout_root(Path.cwd())
+        inside_checkout = root is not None and resolved.is_relative_to(root)
+        if path.absolute() == resolved and (trusted or inside_checkout) and resolved.is_file():
+            return resolved.read_text(encoding="utf-8")
     except EVIDENCE_ERRORS:
         pass
     return ""
@@ -1342,7 +1358,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     template = _template_path(args.kind)
     body = "\n# Gate ledger\n\n## History\n\n"
     if template.exists():
-        _, body = _read(template)
+        _, body = _read(template, trusted=True)
     data = dict(schema["defaults"])
     data[schema["name_key"]] = feature_dir.name
     issue = args.issue

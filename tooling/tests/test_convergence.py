@@ -6,13 +6,17 @@ import sys
 import tempfile
 import unittest
 from copy import deepcopy
+from contextlib import chdir
 from pathlib import Path
 from unittest.mock import patch
 
 from tooling.ci import sdd_gates
 from tooling.speckit.extensions.agentic.scripts.python import convergence, gates
-from tooling.tests.test_gates import run as run_gate
+from tooling.tests.test_gates import copy_gate_extension, gates as gate_cli, run as run_gate
 from tooling.tests.test_validator_tasks import wrapper
+
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 UNCHANGED = (
@@ -325,6 +329,11 @@ def match(finding, *tasks):
 
 class RepairRoutingTest(unittest.TestCase):
     def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True, capture_output=True)
+        self.enterContext(chdir(self.root))
         self.sources = initial_request()["sources"]
         self.original = gap("plan:encoding", "utf8")
         self.follow_up = gap("US2/AC1", "preserve-accents")
@@ -332,7 +341,7 @@ class RepairRoutingTest(unittest.TestCase):
     def test_reverted_original_and_follow_up_resume_their_own_phase(self):
         for finding, task, phase in ((self.original, "T001", "Phase 1: Export"),
                                      (self.follow_up, "T003", "Phase 2: Convergence")):
-            with self.subTest(task=task), tempfile.TemporaryDirectory() as tmp:
+            with self.subTest(task=task), tempfile.TemporaryDirectory(dir=self.root) as tmp:
                 path = Path(tmp) / "tasks.md"
                 matches = [match(finding, task)]
                 result = convergence.route_repairs(self.sources, [finding], matches, [])
@@ -651,6 +660,15 @@ class ConvergenceWrapperTest(unittest.TestCase):
         self.implement = " ".join(wrapper("implement")[0].split())
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        self.enterContext(chdir(tmp.name))
+        subprocess.run(["git", "init", "-q"], check=True, capture_output=True)
+        gate_script = copy_gate_extension(Path(tmp.name), ROOT / "tooling/speckit/extensions/agentic")
+        self.enterContext(patch.object(gates, "__file__", str(gate_script)))
+        subprocess.run(["git", "config", "user.name", "Fixture"], check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "fixture@example.com"], check=True, capture_output=True)
+        subprocess.run(["git", "add", "tooling/speckit/extensions/agentic"], check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-qm", "Fixture checkout"], check=True, capture_output=True)
+        self.enterContext(patch.object(gate_cli, "__file__", str(gate_script)))
         self.feature = Path(tmp.name) / "042-exports"
         self.gate("init")
         self.tasks = self.feature / "tasks.md"
@@ -695,6 +713,12 @@ class ConvergenceWrapperTest(unittest.TestCase):
                  "set converge=converged"]
         positions = [self.rules.index(step) for step in order]
         self.assertEqual(positions, sorted(positions))
+
+    def test_review_repairs_reenter_convergence_before_the_task_check(self):
+        self.assertIn("For review-driven repairs after convergence", self.rules)
+        enter = self.rules.index("set converge=in-progress")
+        task_check = self.rules.index("check --through tasks")
+        self.assertLess(enter, task_check)
 
     def test_mixed_changes_reset_the_affected_design_gates_not_the_counters(self):
         self.assertIn("original human approval", self.rules)
@@ -837,18 +861,21 @@ class ConvergenceBaselineTest(unittest.TestCase):
 
     def test_original_and_follow_up_tasks_use_ordinary_progress(self):
         with tempfile.TemporaryDirectory() as tmp:
-            feature = Path(tmp) / "specs" / "042-exports"
-            feature.mkdir(parents=True)
-            tasks = feature / "tasks.md"
-            tasks.write_text(TASKS.replace("[X]", "[ ]"), encoding="utf-8")
-            progress = gates.task_progress(feature)
-            self.assertEqual((progress["total"], progress["scope"]), (3, ["T001", "T002"]))
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
+            with chdir(root):
+                feature = root / "specs" / "042-exports"
+                feature.mkdir(parents=True)
+                tasks = feature / "tasks.md"
+                tasks.write_text(TASKS.replace("[X]", "[ ]"), encoding="utf-8")
+                progress = gates.task_progress(feature)
+                self.assertEqual((progress["total"], progress["scope"]), (3, ["T001", "T002"]))
 
-            tasks.write_text(TASKS.replace("[X] T003", "[ ] T003"), encoding="utf-8")
-            progress = gates.task_progress(feature)
-            self.assertEqual((progress["done"], progress["phase"], progress["scope"]),
-                             (2, "Phase 2: Convergence", ["T003"]))
+                tasks.write_text(TASKS.replace("[X] T003", "[ ] T003"), encoding="utf-8")
+                progress = gates.task_progress(feature)
+                self.assertEqual((progress["done"], progress["phase"], progress["scope"]),
+                                 (2, "Phase 2: Convergence", ["T003"]))
 
-            tasks.write_text(TASKS, encoding="utf-8")
-            progress = gates.task_progress(feature)
-            self.assertEqual((progress["done"], progress["scope"]), (3, []))
+                tasks.write_text(TASKS, encoding="utf-8")
+                progress = gates.task_progress(feature)
+                self.assertEqual((progress["done"], progress["scope"]), (3, []))

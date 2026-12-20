@@ -13,7 +13,7 @@ from contextlib import chdir
 from unittest.mock import patch
 
 from tooling.ci import sdd_gates, status_block
-from tooling.tests.test_gates import PASSED, gates, run
+from tooling.tests.test_gates import PASSED, copy_gate_extension, gates, run
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,6 +35,12 @@ class FeatureHistory(unittest.TestCase):
         self.git("config", "user.name", "Fixture")
         self.git("config", "user.email", "fixture@example.com")
         self.git("config", "commit.gpgsign", "false")
+        self.gates_script = copy_gate_extension(self.root, ROOT / "tooling/speckit/extensions/agentic")
+        self.enterContext(patch.object(gates, "__file__", str(self.gates_script)))
+        self.enterContext(patch.object(status_block, "GATES", self.gates_script))
+        self.git("add", "tooling/speckit/extensions/agentic")
+        self.git("commit", "-qm", "Fixture checkout")
+        self.enterContext(chdir(self.root))
 
     def command(self, *args):
         result = subprocess.run(args, cwd=self.root, env=self.env, capture_output=True, text=True)
@@ -48,11 +54,11 @@ class FeatureHistory(unittest.TestCase):
         return json.loads(self.command("bash", ROOT / ".specify/scripts/bash" / script, "--json", *args))
 
     def gates(self, command, *args):
-        return self.command(sys.executable, ROOT / sdd_gates.GATES, command, "--feature-dir", self.feature, *args)
+        return self.command(sys.executable, self.gates_script, command, "--feature-dir", self.feature, *args)
 
     def ci(self, *, draft, history="HEAD"):
         paths = self.git("diff", "--name-only", self.source["revision"]).splitlines()
-        with chdir(self.root), patch.object(sdd_gates, "GATES", ROOT / sdd_gates.GATES):
+        with chdir(self.root), patch.object(sdd_gates, "GATES", self.gates_script):
             return sdd_gates.evaluate(paths, draft=draft, exempt=False, closes={2}, approval_history=history)
 
     def commit(self, message):
@@ -337,6 +343,13 @@ class ScopeTest(ScopeHistory):
                 self.source.update(kind=kind, reference=f"{path.name}#counting",
                                    authority=f"Binding {kind} for all batches", revision=self.commit(kind))
                 self.assertEqual(self.classify(self.scope("internalOnly"))["track"], "lightweight")
+                for label in ("## Counting\nDecision:\nRationale:\n",
+                              "## Counting\n| Field | Meaning |\n| --- | --- |\n"):
+                    with self.subTest(evidence=label):
+                        path.write_text(label, encoding="utf-8")
+                        self.git("add", path.name)
+                        self.source["revision"] = self.commit(f"Empty {kind} evidence")
+                        self.assertNotEqual(self.classify(self.scope("internalOnly"))["track"], "lightweight")
 
     def test_quoted_source_approval_is_accepted(self):
         ledger = self.root / "specs/001-count/gates.md"
@@ -1085,7 +1098,7 @@ class StageTest(ScopeHistory):
 
     def test_reset_before_first_reassessment_keeps_every_plausible_obligation(self):
         installed = self.root / ".specify/extensions/agentic/scripts/python/gates.py"
-        installed.parent.mkdir(parents=True)
+        installed.parent.mkdir(parents=True, exist_ok=True)
         installed.write_text("# Before scope enforcement\n")
         self.git("add", ".specify")
         self.spec.write_text("Count one ID once.\n")
@@ -1119,7 +1132,7 @@ class StageTest(ScopeHistory):
     def test_prior_approval_needs_verifiable_unchanged_design_and_reassessment(self):
         scope = self.scope("internalOnly", repair=False)
         installed = self.root / ".specify/extensions/agentic/scripts/python/gates.py"
-        installed.parent.mkdir(parents=True)
+        installed.parent.mkdir(parents=True, exist_ok=True)
         installed.write_text('"""Gate helper before scope enforcement."""\n')
         self.git("add", ".specify")
         self.spec.write_text("# Count\nCount a batch once.\n")
@@ -1167,7 +1180,7 @@ class StageTest(ScopeHistory):
 
     def test_historical_reassessment_cannot_drop_an_interface_at_the_same_track(self):
         installed = self.root / ".specify/extensions/agentic/scripts/python/gates.py"
-        installed.parent.mkdir(parents=True)
+        installed.parent.mkdir(parents=True, exist_ok=True)
         installed.write_text("# Gate helper before scope enforcement\n")
         self.git("add", ".specify")
         self.spec.write_text("Return an optional count field.\n")
@@ -1192,7 +1205,7 @@ class StageTest(ScopeHistory):
         self.spec.write_text("# Count\nCount a batch once.\n")
         (self.feature / "plan.md").write_text("Use Python in CI.")
         installed = self.root / ".specify/extensions/agentic/scripts/python/gates.py"
-        installed.parent.mkdir(parents=True)
+        installed.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(gates.__file__, installed)
         self.git("add", ".specify")
         self.commit("Scope enforcement already in place")

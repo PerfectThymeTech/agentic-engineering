@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from copy import deepcopy
 from dataclasses import asdict, replace
+from contextlib import chdir
 from pathlib import Path
 from unittest.mock import patch
 
@@ -417,7 +418,7 @@ class RecoveryTest(unittest.TestCase):
         run = self.run_git
         state = replace(self.state, session=self.session)
         env = {"SDD_SESSION_ID": "run-1", **environment}
-        with patch.object(gates, "RUNTIME_DIR", run.work.parent / ".runtime"), \
+        with chdir(run.work), patch.object(gates, "RUNTIME_DIR", run.work.parent / ".runtime"), \
                 patch.dict(os.environ, env, clear=True):
             _, out = budget("--feature-dir", str(run.work), "--format", "json",
                             "--event", *args, execution=state)
@@ -426,10 +427,11 @@ class RecoveryTest(unittest.TestCase):
     def add_ledger(self):
         run = self.run_git
         feature = ("--feature-dir", str(run.work))
-        gate("init", *feature, "--issue", "176")
-        gate("set", *feature, *PASSED[:5], "approved_by=maintainer", "implement=in-progress")
-        (run.work / "spec.md").touch()
-        run.commit("docs(replay): record test approval Refs #176")
+        with chdir(run.work):
+            gate("init", *feature, "--issue", "176")
+            gate("set", *feature, *PASSED[:5], "approved_by=maintainer", "implement=in-progress")
+            (run.work / "spec.md").touch()
+            run.commit("docs(replay): record test approval Refs #176")
 
     def prepare_boundary(self):
         self.add_ledger()
@@ -619,6 +621,8 @@ def budget(*argv, execution=None):
 class TimerTest(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
+        self.enterContext(chdir(root))
         self.dir = root / "042-photo-albums"
         self.dir.mkdir()
         self.enterContext(patch.object(gates, "RUNTIME_DIR", root / ".runtime"))
