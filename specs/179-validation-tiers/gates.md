@@ -15,7 +15,7 @@ implement: pending
 converge: pending
 converge_passes: 3
 converge_gap_passes: 2
-review_rounds: 7
+review_rounds: 8
 updated: 2026-12-20
 ---
 
@@ -184,3 +184,4 @@ on the human's behalf.
 - 2026-12-20 — Q20 answered by @marvinbuss in PR #234 comment 7887792980: reopen hosted isolation design gates; preserve the approved boundary, full Harness suites and independent Project evidence. Reopen plan, tasks, analyze, approval, implementation and convergence pending a supported independently reviewed approach and fresh human approval; no permission changes, base-control installation, activation or merge.
 - 2026-12-20 — Q20 investigation: independent review found no demonstrated replacement for the failed hosted namespace boundary or the absent trusted base controls. Documented a Docker candidate and its unresolved review requirements; asked Q21 for independently reviewed hosted design and image source or another safe direction. Plan and subsequent gates remain pending; no installation, permissions change or implementation.
 - 2026-12-20 — review round 7: 0 applied, 0 rejected, 3 escalated (round limit reached)
+- 2026-12-20 — review round 8: 0 applied, 0 rejected, 1 escalated (triage round limit reached)
