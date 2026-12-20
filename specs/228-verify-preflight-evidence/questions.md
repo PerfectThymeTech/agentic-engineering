@@ -2,21 +2,20 @@
 feature: 228-verify-preflight-evidence
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P228a
 revision: 022844ad8ca025814eb493247562b6855e3f761f
 ---
 
 # Clarify round 1 · P228a
 
-Reply on [PR #251](https://github.com/PerfectThymeTech/agentic-engineering/pull/251)
-with **`@copilot P228a Q1: A, Q2: A`** to select both recommendations,
-or change either letter. Omitted questions stay open. This is not approval
-to implement or activate checkpoints.
+[@marvinbuss answered on PR #251](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7896777826)
+on 2026-12-20 for `022844a`. Both answers are [recorded in the spec](spec.md#clarifications).
+Neither authorizes implementation or activation.
 
-## Ready
+## Settled
 
-## Q1: Required environments
+### Q1: Required environments — A
 
 **Question:** Which sessions must demonstrate a positive result from the installed command for this prerequisite?
 
@@ -33,7 +32,7 @@ Depends on: none. Covers: [FR-001, FR-002, FR-008](spec.md#functional-requiremen
 Scope: Native proof for #228. The reported stop was in the cloud.
 The merged candidate simulates both local and cloud sessions.
 
-## Q2: Missing native capacity contract
+### Q2: Missing native capacity contract — A
 
 **Question:** If no existing source can prove session capacity, how far should this change proceed?
 

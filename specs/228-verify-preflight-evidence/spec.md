@@ -24,6 +24,16 @@ rules](../176-batch-sdd-pushes/contracts/execution.md). Do not retry, reopen
 or patch #221. Its successor [#244](https://github.com/PerfectThymeTech/agentic-engineering/issues/244)
 owns separately reviewed enablement.
 
+## Clarifications
+
+### Session 2026-12-20
+
+[P228a](https://github.com/PerfectThymeTech/agentic-engineering/blob/0045500a8785a09465296ab3bde166ec035e3e4a/specs/228-verify-preflight-evidence/questions.md)
+on `022844a` · [Answers from @marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7896777826).
+
+- Q1 (FR-001, FR-002, FR-008, SC-001): Which sessions must demonstrate a positive result? → A: Copilot cloud agent first. Report local sessions as unsupported until separately proven.
+- Q2 (FR-002, FR-004, FR-005, FR-008, SC-001): What if planning cannot verify a native capacity source? → A: Stop before implementation and keep #228 open for native proof.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Check the next action (Priority: P1)
@@ -126,8 +136,9 @@ inspect status, then repeat after a takeover.
   budget changes.
 - **FR-008**: Give #244 the reviewed prerequisite revision, supported
   environments, reproducible installed results and unresolved inputs.
-  Distinguish simulation from verified native evidence. If proof is missing,
-  identify the exact contract for human decision and keep enablement blocked.
+  If planning cannot verify an existing source for FR-004 in the Copilot
+  cloud agent, identify the missing contract and stop before implementation.
+  Keep #228 open and #244 blocked. Diagnostics alone do not satisfy SC-001.
 
 ### Key Entities
 
@@ -141,9 +152,11 @@ inspect status, then repeat after a takeover.
 
 ### Measurable Outcomes
 
-- **SC-001**: Both work checks reproduce the original refusal and both
-  accept a fully verified eligible observation in each supported environment.
-  Zero environments are declared supported on simulated evidence alone.
+- **SC-001**: Reproduce both historical refusals, then demonstrate that
+  the installed resume and before-action checks both return `next=work`
+  and exit 0 with verified native evidence for an eligible Copilot cloud
+  agent session. Simulation alone cannot establish support. Report local
+  sessions as unsupported until separately proven.
 - **SC-002**: Independently invalidate each required fact and test exact
   and insufficient capacity. No unsafe case admits work; every refusal
   identifies what the next actor must verify.
