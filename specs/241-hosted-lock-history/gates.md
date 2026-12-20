@@ -1,7 +1,7 @@
 ---
 feature: 241-hosted-lock-history
 issue: 241
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -59,3 +59,5 @@ on the human's behalf.
 - 2026-12-20 — Analysis passed after 2 passes on 1260d0088181775ac5d170d9bcc990c79268c561: U1 and C1 resolved, no new findings or accepted risks. All 7 requirements and 4 success criteria mapped to 8 proposed tasks. [Q1–Q5 and original sources](https://github.com/PerfectThymeTech/agentic-engineering/blob/1260d0088181775ac5d170d9bcc990c79268c561/specs/241-hosted-lock-history/questions.md) verified. Waiting for separate approval.
 - 2026-12-20 — Q6: awaiting separate implementation approval on 1260d00. Checklist 16/16; 130 focused tests passed, not hosted proof. No tasks executed, no authorization for hosted verification, #185 hold unchanged.
 - 2026-12-20 — Approved for implementation by @marvinbuss: [Q6 reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7887627112) to the [sole approval prompt](https://github.com/PerfectThymeTech/agentic-engineering/blob/4e942461a14243f9beb747f3118696f4634ca444/specs/241-hosted-lock-history/questions.md#q6-implementation-approval) for unchanged design 1260d0088181775ac5d170d9bcc990c79268c561. Offline investigation only; T001 requires verified evidence. No hosted observation, policy change or lifting the #185 hold.
+- 2026-12-20 — implement session: T001 (Phase 1: Setup — failing reproducer)
+- 2026-12-20 — T001 blocked before fixture creation: no original replay or maintainer-verified reconstruction found in the checkout, #241/#247 attachments or saved artifacts of the two cited runs. Two start anchors, one reply and totals cannot establish 19 ordered starts and seven boundaries. Q7 requests a sanitized reference. Four offline baseline tests passed; no incident reproduction, hosted verification or change to #185.

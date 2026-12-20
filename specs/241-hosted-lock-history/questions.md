@@ -1,12 +1,38 @@
 ---
 feature: 241-hosted-lock-history
-gate: analyze
-round: 2
-status: answered
-revision: 1260d0088181775ac5d170d9bcc990c79268c561
+gate: implement
+round: 1
+status: open
 ---
 
-# Implementation decision for #241
+# T001: Offline replay evidence
+
+## Q7: Verified incident reference
+
+**Question:** Where can we access a sanitized copy of the original #185 replay or a maintainer-verified reconstruction covering all 19 starts and seven reply boundaries?
+
+[T001](tasks.md#phase-1-setup--failing-reproducer) requires the
+[incident reference](data-model.md#incident-evidence-model) before writing
+the regression. The two cited acquisitions, one reply and aggregate counts
+cannot establish the other events or which five boundaries differed.
+
+Reply on [PR #247](https://github.com/PerfectThymeTech/agentic-engineering/pull/247)
+with `@copilot Q7: <sanitized reference location and version>`. Identify
+the [incident head](spec.md#evidence-at-pr-185-head-e4da6d6a27fd785ac900f8a6c038a26613ab2869)
+and keep the gate and sweep observations separate. Preserve ordering,
+relative times, consistent event and actor aliases, and the reply-to-start
+mapping for each view. For a reconstruction, include a maintainer's
+confirmation that every start and boundary in that version was checked
+against the original events and replies. Keep raw history, identities
+and private trace links out of the PR.
+
+If unavailable, reply `@copilot Q7: stop`. T001 stays open without
+verified evidence. No hosted read, retry or change to the #185 hold is requested.
+
+## Prior approval (answered)
+
+[Original Q6 record](https://github.com/PerfectThymeTech/agentic-engineering/blob/735feb55eae58db4d33a669d7eff8558a6f533c6/specs/241-hosted-lock-history/questions.md)
+— analyze round 2, approved offline scope only.
 
 ### Analysis scan
 
