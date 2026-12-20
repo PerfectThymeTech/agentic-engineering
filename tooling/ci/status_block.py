@@ -517,9 +517,9 @@ def current_handoff(item: notify.Handoff, holds: Holds) -> notify.Handoff:
         raise ValueError("Ready event changed")
     if item.actual == "draft" and item.kind not in ("disputed", "record", "uncertain"):
         if holds.return_held:
-            return item._replace(kind="return")
+            return item._replace(kind="return", scripts=())
         if holds.label_held:
-            return item._replace(kind="hold")
+            return item._replace(kind="hold", scripts=())
     return item
 
 
