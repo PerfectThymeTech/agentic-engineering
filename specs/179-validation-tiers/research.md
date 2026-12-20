@@ -296,3 +296,35 @@ or timestamps leave totals incomplete; mismatched targets have no delta.
 
 No authorized disposable adopter repository was available for a hosted
 pair. These numbers are neither observed GitHub timings nor a savings estimate.
+
+## Hosted isolation investigation after Q20
+
+**Status:** No supported, independently reviewed replacement has been
+established. The [hosted Harness job](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50630851062/job/156229075865)
+denied the user-namespace UID map and failed five tests. The cause of the
+denial is not established. Independent review of the current driver found
+no alternative implementation of the required boundary; Project preparation
+also lacks independently trusted base controls. Both remain blockers.
+
+**Candidate for independent review, not a decision:** A trusted host driver
+could potentially isolate each subject in a fresh Docker container. Docker
+documents [namespace isolation and the rootful daemon's authority](https://docs.docker.com/engine/security/):
+default capabilities and mounts can provide incomplete isolation, and only
+trusted users should control the daemon. A network-disabled container still
+has [loopback](https://docs.docker.com/engine/network/drivers/none/); sockets,
+handles and mounts require separate scrutiny. A review would have to establish
+an independently trusted image and source, effective runtime configuration,
+unprivileged identity, read-only verified candidate, disposable scratch,
+bounded driver-controlled channel, no host processes, credentials, runner
+commands or shared writable state, and no external network. It must assess
+host-kernel and daemon risks and verify negative and positive isolation probes
+on the actual hosted runner. No image, configuration or hosted proof has been
+reviewed or approved, and none was installed or executed for this investigation.
+
+**Other options:** Separate standard hosted jobs get fresh VMs, but do not
+alone establish the required live driver-controlled interaction. GitHub
+describes [nested virtualization as experimental and unsupported](https://docs.github.com/en/actions/concepts/runners/github-hosted-runners#preinstalled-software-for-github-owned-images).
+Another user-namespace sandbox is unproven after the observed UID-map denial.
+The [existing contract](contracts/validation.md#independent-suite-execution-q10-e4976519737)
+continues to fail closed. No option authorizes installing base controls,
+changing permissions, weakening Harness or Project evidence, or activation.
