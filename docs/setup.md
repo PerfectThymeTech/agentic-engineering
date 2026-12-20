@@ -487,6 +487,22 @@ or CI repair. Workflow and check completions, human PR comments, scheduled
 scans and ordinary manual rechecks share the same per-PR queue. Review waits,
 continuation callbacks and merge queue runs cannot promote drafts.
 
+**Waiting for the author.** When the sweep identifies the active Copilot
+session on a tracked, converged draft, it starts one read-only watch outside
+the PR queue. The watch checks the run and PR timeline immediately, then
+every 30 seconds for up to five minutes from the start of monitoring.
+Duplicate signals for the same revision, draft round and session don't
+restart the clock. Once both sources show inactivity, the sweep rechecks
+all prerequisites in the PR queue without another push. An eligible draft
+can advance once; finishing the session alone doesn't make it ready.
+
+When the sweep verifies that gate scripts differ from the trusted default
+branch, the PR stays in draft. Both the existing bot comment and PR status
+show **Manual action required** followed by a **Changed gate scripts:** line.
+It lists up to five paths, using the affected directory when file names
+can't be listed safely. Inspect the changes, verify the other prerequisites
+and confirm no holds remain before selecting **Ready for review**.
+
 **Policy and rollback.** The default branch ships `.github/sdd-readiness.json`
 as `{"mode":"auto"}`. To stop promotion, change it to `{"mode":"manual"}`
 on the default branch. Missing or invalid policy also prevents promotion.
@@ -506,10 +522,10 @@ repository and a harmless cloud feature, not a production PR.
    writer who can update this PR (`viewerCanUpdate`). Only the trusted
    readiness step uses that identity for the ready call. The job token must
    already support reading rules, workflow runs, jobs and history, writing
-   PR labels, comments and status, and dispatching `ci.yml`. Confirm the
-   template's draft SDD gates and every mandatory pre-ready job passed at
-   this head and applicable base. Unknown required contexts, providers or
-   changed workflow sources require manual verification.
+   PR labels, comments and status, and dispatching `sdd-triage-sweep.yml`
+   and `ci.yml`. Confirm the template's draft SDD gates and every mandatory
+   pre-ready job passed at this head and applicable base. Unknown required
+   contexts, providers or changed workflow sources require manual verification.
 3. Install the two labels in `tooling/repo/labels.txt`. Apply `sdd:hold-ready`
    first and recheck with **Actions → SDD triage sweep → Run workflow** on
    the default branch, entering only the PR number. Expect **Held**. Have a
@@ -526,6 +542,12 @@ repository and a harmless cloud feature, not a production PR.
    or the receipt alone proves no start. Do not merge as a test.
 
 **Recovery.** Read the PR status, bot comment and sweep check summary.
+If the watch expires or its dispatch can't be confirmed, ordinary sweeps
+can still recheck the draft. To recheck now, run **Actions → SDD triage
+sweep → Run workflow** on the default branch with only the PR number (`pr`).
+Leave the other inputs at their defaults. Don't resend the watch or repeat
+an uncertain ready or CI request.
+
 Never remove the tracking label, edit or recreate the bot record. If history
 is missing or conflicts, inspect the timeline and Actions manually. A push
 or hold racing the ready call is a dispute: check the actual state and
@@ -538,8 +560,8 @@ history since reservation. Any push, hold (even if removed), conversion or
 gap in that evidence requires manual reconciliation, not a validation dispatch.
 
 Known suppression is actionable immediately. Otherwise the first recheck
-at or after five minutes flags missing starts; scheduled checks are best
-effort. Check for active work first. Request Copilot review if idle, check
+at least five minutes after readiness flags missing starts; scheduled checks
+are best effort. Check for active work first. Request Copilot review if idle, check
 workflow policy and apply `sdd:re-review` for missing spec review, or inspect
 the reserved CI jobs and refresh missing SDD gates. A review-triggered
 gates run or a rerun that starts after readiness can count. For a recovery

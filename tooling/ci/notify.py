@@ -452,6 +452,7 @@ class Handoff(NamedTuple):
     actual: str = "draft"
     ready_event: int | None = None
     starts: tuple[StartRow, ...] = ()
+    scripts: tuple[str, ...] = ()
 
 
 START_GUIDANCE = (
@@ -493,6 +494,7 @@ MANUAL_REASONS = {
     "access": "The writer's existing permissions could not be verified.",
     "session": "Copilot involvement could not be verified.",
     "evidence": "The mandatory checks or workflow sources need manual verification.",
+    "scripts": "Gate scripts differ from the trusted default branch.",
     "status": "The status block is missing or ambiguous.",
 }
 HANDOFF_GUIDANCE = {
@@ -509,6 +511,30 @@ HANDOFF_GUIDANCE = {
                  "Do not retry or dispatch validation."),
     "ready": ("Ready", "Reviewers: check independent review and validation starts. Readiness is not approval."),
 }
+
+
+GATE_DIRECTORIES = ("tooling/ci", ".specify/extensions/agentic/scripts/python")
+SCRIPT_PREFIX = "**Changed gate scripts:** "
+SCRIPT_LIMIT = 5
+SCRIPT_OVERFLOW = "…"
+
+
+def valid_script_path(path: str) -> bool:
+    if path in (root + "/" for root in GATE_DIRECTORIES):
+        return True
+    return (len(path) <= 160 and any(path.startswith(root + "/") for root in GATE_DIRECTORIES)
+            and all(part not in (".", "..") and re.fullmatch(r"[A-Za-z0-9_.-]+", part)
+                    for part in path.split("/")))
+
+
+def script_details(scripts: tuple[str, ...]) -> str:
+    overflow = scripts[-1:] == (SCRIPT_OVERFLOW,)
+    names = scripts[:-1] if overflow else scripts
+    if (not 1 <= len(names) <= SCRIPT_LIMIT or overflow and len(names) != SCRIPT_LIMIT
+            or tuple(sorted(set(names))) != names or not all(map(valid_script_path, names))):
+        raise ValueError("Invalid gate script detail")
+    suffix = " " + SCRIPT_OVERFLOW if overflow else ""
+    return "\n\n" + SCRIPT_PREFIX + ", ".join(f"`{name}`" for name in names) + suffix
 
 
 def handoff_body(item: Handoff) -> str:
@@ -531,7 +557,10 @@ def handoff_body(item: Handoff) -> str:
         raise ValueError("Handoff disagrees with the PR state")
     if any(row.state in ("missing", "suppressed") for row in item.starts):
         action = "Maintainer: check the missing starts below before requesting any work."
-    return (f"**{state}** · `{item.head[:12]}` · {action}{start_details(item)}\n"
+    if bool(item.scripts) != (item.kind == "scripts"):
+        raise ValueError("Gate script detail disagrees with handoff")
+    detail = script_details(item.scripts) if item.scripts else ""
+    return (f"**{state}** · `{item.head[:12]}` · {action}{start_details(item)}{detail}\n"
             f"<!-- sdd-readiness-observation {item.head} {item.round_id} {item.kind} {item.actual} -->")
 
 
@@ -542,14 +571,23 @@ def saved_handoff(text: str, head: str, round_id: str, draft: bool) -> Handoff |
     match = re.search(r"<!-- sdd-readiness-observation \S+ \S+ ([a-z]+) [a-z]+ -->\Z", text)
     if match:
         item = Handoff(head, round_id, match[1], "draft" if draft else "ready")
+        if item.kind == "scripts":
+            detail = text.partition("\n\n" + SCRIPT_PREFIX)[2].partition("\n")[0]
+            names = tuple(re.findall(r"`([^`]+)`", detail))
+            if detail.endswith(" " + SCRIPT_OVERFLOW):
+                names += (SCRIPT_OVERFLOW,)
+            item = item._replace(scripts=names)
         event = re.search(r"<!-- sdd-starts:([1-9]\d*) -->", text)
         if event:
             rows = re.findall(r"(?m)^- \*\*[^*\n]+\*\*: (\w+)(.*)$", text)
             item = item._replace(ready_event=int(event[1]),
                                  starts=tuple(StartRow(state, tuple(START_LINK.findall(detail)))
                                               for state, detail in rows))
-        if handoff_body(item) == text:
-            return item
+        try:
+            if handoff_body(item) == text:
+                return item
+        except ValueError:
+            return None
     return None
 
 
