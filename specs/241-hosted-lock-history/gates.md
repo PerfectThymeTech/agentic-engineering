@@ -1,12 +1,12 @@
 ---
 feature: 241-hosted-lock-history
 issue: 241
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: in-progress
+analyze: pending
 analyze_passes: 1
 accepted_risks: 0
 approval: pending
@@ -16,7 +16,7 @@ converge: pending
 converge_passes: 0
 converge_gap_passes: 0
 review_rounds: 0
-updated: 2026-12-18
+updated: 2026-12-20
 ---
 
 # Gate ledger: 241-hosted-lock-history
@@ -52,3 +52,6 @@ on the human's behalf.
 - 2026-12-18 — tasks created: eight proposed tasks, none executed. Added field labels to the evidence model for direct task references. Tracking-only restrictions remain.
 - 2026-12-18 — analyze pass 1 started on c70f374; approval reset to pending, no earlier approval or risk acceptance.
 - 2026-12-18 — analyze pass 1: 2 findings posted as questions (P241c, design c70f374). U1 → Q4 hosted actor evidence; C1 → Q5 offline reference validation. Both HIGH, no risk accepted. Tracking only; #185 remains blocked.
+- 2026-12-20 — Resumed analysis with approval reset to pending; no prior approval or accepted risk. Plan and tasks reopened for the two P241c corrections.
+- 2026-12-20 — [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7887528598) answered [P241c](https://github.com/PerfectThymeTech/agentic-engineering/blob/d4c7b07f2ecb0de12ade775098efa9e58405b1ba/specs/241-hosted-lock-history/questions.md) on design c70f374: Q4 A (U1) requires separate authorization and in-memory identity proof in each hosted reader; Q5 A (C1) requires reference checks and negative cases in T002. Neither authorizes implementation, hosted activity or resuming #185.
+- 2026-12-20 — Plan, verification contract and tasks updated for P241c. T002 rejects invalid references before replay; T008 requires safe results from each reader. All eight tasks remain proposed only.

@@ -12,13 +12,22 @@ result for incident comparison only. Never feed it into a live decision.
 | Locked snapshot | Recheck decisions under lock | No agent start; retain cleanup |
 | Publication | Revalidate live decisions and handoffs | No publication; retain cleanup |
 
-For separately authorized verification, compare both complete original
-views against the same incident reference at every stage. Validate scope,
-trusted identity, ordering, UTC times and all boundaries before reporting a
-match. Missing actor data, skipped reads, changing evidence or a different
-head cannot count as incident success. Keep routine skips for decisions
-insensitive to history. Preserve independent review and all other blockers.
-Report only #215 diagnostic fields, never raw events, identities or replies.
+## Hosted identity proof
+
+Only with separate authorization, each actual reader above compares both
+complete original views in memory against the same verified incident
+reference. Check repository, PR, head and interval first. For each view,
+match all 19 ordered starts one-to-one by original event ID, trusted actor
+ID, action, label and UTC time. Verify all seven reply-to-start boundaries.
+Use equivalent stable IDs across APIs, never display names or timestamps
+as identity. Do not borrow a result from another stage.
+
+Report a match to T008 only if both views pass every comparison. Missing
+or ambiguous IDs, skipped or partial reads, changed evidence, exceeded
+limits or any mismatch leave the stage unverified. Discard the comparison
+inputs; hand off only the result as a fixed coverage category with #215
+diagnostics for that observation. Never log identities, raw events or
+replies. Preserve routine skips, independent review and all other blockers.
 
 ## Separate assessment only
 

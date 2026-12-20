@@ -42,7 +42,9 @@ trusted source. No exceptions.
 
 1. After separate authorization, use `tooling/tests/test_gates.py` to
    compare a verified reference against both omitted and complete histories.
-   Keep original evidence outside the fixture. Stop if it cannot be verified.
+   Before replaying replies, validate the incident head and every expected
+   start and boundary against the verified reference. Keep original evidence
+   outside the fixture. Stop if it cannot be verified.
 2. Exercise gates, sweep and publication in `tooling/ci/triage_sweep.py`
    and the pre-check and locked snapshot in `.github/workflows/sdd-review-triage.md`.
    Compare REST continuations and GraphQL cursors independently, including
@@ -53,10 +55,12 @@ trusted source. No exceptions.
    difference with a failing test. Bring a specific fix back for review
    in a dedicated change. A missing observation or unknown cause alone
    cannot establish that restoration is impossible.
-4. Require separate authorization for side-effect-free hosted verification;
-   compare original event and actor identities in memory for each stage.
-   If a stage cannot be observed safely, leave it unverified. Document
-   only safe results. A maintainer alone decides whether to lift the hold.
+4. Only with separate authorization, perform the [incident check](contracts/incident-reference.md#hosted-identity-proof)
+   inside each actual hosted reader, without side effects. Request stable
+   actor IDs alongside event IDs in the incident-only GraphQL selection
+   and retain the corresponding REST identities in memory before reducing
+   events to times. Leave routine queries and permissions unchanged.
+   Only a maintainer can lift the hold.
 
 ## Alternatives
 
@@ -65,6 +69,9 @@ trusted source. No exceptions.
   or run times: they cannot recover original events.
 - Reject local replay as hosted proof and reconstruction as runtime input:
   neither establishes hosted visibility. Reject raw logging for privacy.
+- Existing reports cannot prove actor identity. Check it at the reader,
+  not downstream. Keep reference validation in T002 so the first passing
+  replay already rejects incomplete inputs.
 - Reject unions, majority votes and automatic corroboration: contradictions
   must block. An unbounded repository scan or elevated token violates the
   existing resource and permission limits.

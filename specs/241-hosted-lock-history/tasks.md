@@ -22,6 +22,13 @@ Keep #185's patch and rechecks on hold.
 ## Phase 2: Foundation — offline comparison
 
 - [ ] T002 Extend the test harness only in `tooling/tests/test_gates.py`.
+  Before comparing replies, validate [data-model.md](data-model.md)
+  `Reference.head`, `Reference.starts` and `Reference.boundaries` against
+  the #185 incident head and verified traces for all 19 ordered starts
+  and seven reply-to-start pairs. Add negative cases for a wrong head,
+  a missing start, a missing boundary and a duplicate replacing an entry
+  at equal totals. Each must reject the reference before replay, not
+  mistake an invalid reference for an omission in the reader under test.
   Compare each reply independently using the original reader rules and
   [data-model.md](data-model.md) `Start.event`, `Start.actor`, `Start.action`,
   `Start.label`, `Start.time`, `Start.order`, `Boundary.reply` and `Boundary.start`.
@@ -77,10 +84,14 @@ Keep #185's patch and rechecks on hold.
 ## Phase 6: Cross-cutting verification
 
 - [ ] T008 Follow `specs/241-hosted-lock-history/quickstart.md`. Require
-  green Harness CI and manually check separately authorized, read-only
-  hosted evidence against FR-007 for each actual reader. Record sanitized
-  results in ledger history. Missing authorization, unavailable identity
-  evidence or any mismatch leaves this task open and recovery unverified.
+  green Harness CI and separate authorization for read-only
+  [hosted identity proof](contracts/incident-reference.md#hosted-identity-proof).
+  Manually verify a fresh match result from each of the five actual readers:
+  both original views must independently match 19/19 starts by event ID,
+  trusted actor ID and UTC time in memory, plus 7/7 boundaries (FR-007).
+  Record only safe per-stage results in ledger history, never identities.
+  If authorization or proof is missing, only counts are available or any
+  comparison fails, leave this task open and recovery unverified.
   Never resume #185 on the strength of this check.
 
 ## Dependencies and delivery

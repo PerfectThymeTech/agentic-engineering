@@ -2,16 +2,14 @@
 feature: 241-hosted-lock-history
 gate: analyze
 round: 1
-status: open
+status: answered
 presentation_id: P241c
 ---
 
-# Open questions: analysis pass 1
+# Answered questions: analysis pass 1
 
-**P241c** — Answer on [draft #247](https://github.com/PerfectThymeTech/agentic-engineering/pull/247)
-using `@copilot P241c Q4: A, Q5: B` (example only). Name either or both;
-omissions stay open. You can also give your own fix in up to ten words
-per question. Both findings require fixes. Neither answer authorizes
+**P241c** — [@marvinbuss answered Q4: A, Q5: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7887528598)
+on 2026-12-20 for design `c70f374`. Neither answer authorizes
 implementation, hosted activity, a trust change or lifting the #185 hold.
 
 ### Analysis scan
@@ -20,9 +18,9 @@ implementation, hosted activity, a trust change or lifting the #185 hold.
 {"revision":"c70f3740e51afc54a75f631bff7bf5ba64619b5a","pass":1,"finding_ids":["U1","C1"]}
 ```
 
-## Ready
+## Settled
 
-## Q4: Hosted identity proof
+### Q4: Hosted identity proof — A
 
 **Question:** How should the plan establish who acquired each lock without exposing identities in logs? (U1, HIGH)
 
@@ -43,7 +41,7 @@ lacks a defined evidence handoff. Update the hosted verification design,
 contract and T008 to specify the proof and how to reject missing evidence.
 Neither option changes routine reads, permissions or diagnostic limits.
 
-## Q5: Offline reference validation
+### Q5: Offline reference validation — A
 
 **Question:** Where should the replay verify that the reference covers the right revision and every expected start and boundary? (C1, HIGH)
 
@@ -64,11 +62,7 @@ and `Reference.boundaries`. Only the failing test T001 cites these fields.
 Either fix must link the implementing task to the model and reject incomplete
 or wrong-head input. This applies only to offline comparison.
 
-## Blocked
-
-None.
-
-## Settled
+## Earlier decisions
 
 The [two clarification rounds](https://github.com/PerfectThymeTech/agentic-engineering/blob/f070e8f260ed4d86fe3faadd9daa53515b23c9d4/specs/241-hosted-lock-history/questions.md)
 remain binding. Q1 sets the recovery threshold, Q2 limits assessment entry
@@ -142,7 +136,7 @@ and pagination first. The cause is unknown. This choice determines whether
 the assessment must wait for a confirmed cause; all corroboration requirements
 and separate approval still apply.
 
-## Frozen presentation: P241c
+## Frozen presentation: P241c (answered)
 
 ```json
 {
