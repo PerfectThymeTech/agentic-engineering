@@ -1,7 +1,7 @@
 ---
 feature: 241-hosted-lock-history
 issue: 241
-awaiting: human
+awaiting: none
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -9,9 +9,9 @@ tasks: done
 analyze: passed
 analyze_passes: 3
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
+approval: approved
+approved_by: marvinbuss
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -69,3 +69,5 @@ on the human's behalf.
 - 2026-12-20 — Analyze pass 3 started on 5fdc968. Approval reset to pending; [Q6 and Q7 history](https://github.com/PerfectThymeTech/agentic-engineering/blob/a0a241b56c31f2f39b079dee61443575c97813fe/specs/241-hosted-lock-history/questions.md) preserved. Q6 is superseded, Q7 remains in force.
 - 2026-12-20 — Analysis passed after 3 passes on 5fdc96811f261d22e519c51a27ea6617dc5fa044. No findings or accepted risks; Q4/Q5 safeguards retained. All seven requirements and four success criteria covered by eight proposed tasks. Waiting for fresh design approval, not report sign-off.
 - 2026-12-20 — Q8: awaiting separate approval for the revised offline design. 16/16 checklist items pass. Q7 stops T001 until exact-report maintainer approval and matching sanitized input are available. Private review unverified here; #185 remains on hold.
+- 2026-12-20 — Q8: approved for implementation by @marvinbuss in the [standalone approval](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7897054566) of the [Q8 prompt](https://github.com/PerfectThymeTech/agentic-engineering/blob/b87f7ebbf90495b03d8aba6f4bb0ef0a593c1b9e/specs/241-hosted-lock-history/questions.md#q8-implementation-approval) for unchanged offline design 5fdc96811f261d22e519c51a27ea6617dc5fa044. Neither report approval nor authorization for hosted verification.
+- 2026-12-20 — Implement session: T001 (Phase 1) remains stopped by [Q7](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7887751481) before fixture creation. Separate maintainer approval of the exact passing independent report and matching sanitized input are still required. No automatic continuation, private comparison or hosted verification. #185 remains on hold.

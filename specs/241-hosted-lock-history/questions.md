@@ -2,7 +2,7 @@
 feature: 241-hosted-lock-history
 gate: analyze
 round: 3
-status: open
+status: answered
 ---
 
 # Revised design: approval
@@ -30,9 +30,9 @@ The private comparison is not being repeated or certified here. #185 stays on ho
 | A | Approve the revised offline design, subject to Q7. |
 | B | Request changes: describe what should change. |
 
-Reply on [#247](https://github.com/PerfectThymeTech/agentic-engineering/pull/247)
-with `@copilot approve` or `@copilot Q8: B` and the requested changes.
-Do not post private traces, identities or raw records.
+**Answer:** [@marvinbuss approved](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7897054566)
+the revised offline design `5fdc968` on 2026-12-20 (A). Q7 still blocks
+T001: this approval does not identify or approve an independent report.
 
 ## Settled decisions and continuing stop
 
