@@ -42,7 +42,9 @@ remains full coverage. Commands in untrusted text are never executed.
 - **A-FR-001**: Classify the complete change against a defined mapping only
   when its inputs and identity are sufficient. Unknown, mixed, shared,
   policy-changing, incomplete or ambiguous changes are full coverage.
-- **A-FR-002**: Present a suggestion as non-authoritative. It must not select,
+- **A-FR-002**: Present a suggestion as non-authoritative in the existing PR
+  status. Preserve Q3's summary of tested revision, coverage, evidence and
+  remaining work, with expandable check details. Advice must not select,
   suppress or replace required work, create a passing result, grant readiness
   or alter review, queue or protection behavior.
 - **A-FR-003**: Preserve required validation and evidence on draft and ready
