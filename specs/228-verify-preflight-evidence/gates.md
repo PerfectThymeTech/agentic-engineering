@@ -1,0 +1,46 @@
+---
+feature: 228-verify-preflight-evidence
+issue: 228
+awaiting: agent
+clarify: pending
+clarify_rounds: 0
+plan: pending
+tasks: pending
+analyze: pending
+analyze_passes: 0
+accepted_risks: 0
+approval: pending
+approved_by:
+implement: pending
+converge: pending
+converge_passes: 0
+converge_gap_passes: 0
+review_rounds: 0
+updated: 2026-12-20
+---
+
+# Gate ledger: 228-verify-preflight-evidence
+
+This file records the human-gated loops for this feature. Agents update the
+front matter with `.specify/extensions/agentic/scripts/python/gates.py`, and
+the `SDD gates` CI check reads it before merge. Don't mark a gate as passed
+on the human's behalf.
+
+| Key | Meaning |
+| --- | --- |
+| `awaiting` | Who must act next: `human` (open questions), `agent`, or `none` |
+| `clarify` | `passed` only when a fresh clarify scan finds **no** remaining questions |
+| `analyze` | `passed` only when a fresh analyze pass reports **no** unresolved findings |
+| `accepted_risks` | LOW/MEDIUM analyze findings that the human explicitly accepted (listed below) |
+| `approval` | The human approved the plan and tasks for implementation |
+| `converge` | `/speckit-converge` reported `Converged` |
+| `converge_gap_passes` | Nonconverging passes since the last explicit answer to the converge gate, across sessions |
+| `review_rounds` | Rounds of automated review triage on the pull request (decisions are in the PR's triage summary comments) |
+
+## Accepted risks
+
+<!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
+
+## History
+
+- 2026-12-20 — Reproduced #228 on clean detached b464af46c2172813fee0ea525649911cbb520df0. Installed agentic Python scripts matched source. For #176 the installed gates.py budget --event resume and --event before --duration-seconds 60 subprocesses each exited 1 (execution evidence unavailable, next=human, publish=none); status in JSON and Markdown exited 0 (13/19 locally, published progress and capacity unknown). No task, retry or publication. Post-#221 main 7f46fc7 has ordinary budget without --event; 332def3 isolated the candidate. #244 owns enablement.
