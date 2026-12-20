@@ -1548,7 +1548,7 @@ and record lower-severity findings as risks.
                           "| **Next** | Ask agent to republish the decision list |\n"
                           "| **Changes** | Feature artifacts only (1) |\n\n<details open>\n"
                           "<summary>Gate details</summary>\n\n", body)
-            details, supporting = body.split("\n\n</details>\n\n")
+            details, supporting = body.split("\n\n</details>\n\n", 1)
             self.assertTrue(details.endswith(status_block.gate_status(d).strip()))
             self.assertTrue(supporting.startswith("Revision:"))
             self.assertLess(supporting.index("Checks unavailable"), supporting.index("Artifacts:"))
@@ -1606,7 +1606,7 @@ and record lower-severity findings as risks.
             with patch.dict(os.environ, {"UNRESOLVED_THREADS": "", "ESCALATED_THREADS": ""}):
                 self.assertIn("counts unavailable", status_block.feature_summary(d, {"phase": "review"}, [], "", ""))
 
-    def test_refresh_replaces_previous_evidence_with_exact_revision_links_only(self):
+    def test_refresh_replaces_previous_evidence_with_current_revision_details(self):
         sha = self.CHECKED_OUT_SHA
         previous = "b" * 40
         url = "https://github.com/o/r/actions/runs/77/job/"
@@ -1623,13 +1623,17 @@ and record lower-severity findings as risks.
             self.assertIn(f"https://github.com/o/r/commit/{sha}", body)
             for job in ("2", "3", "4"):
                 self.assertIn(url + job, body)
-            for stale in (previous, url + "1", "success", "failure", "in_progress"):
+            for stale in (previous, url + "1", "success", "failure"):
                 self.assertNotIn(stale, body)
+            self.assertIn("in_progress | pending", body)
             self.assertLess(body.index(url + "2"), body.index("**Q1**"))
             self.assertIn("partial", body.lower())
             checks[2].update(status="completed", conclusion="success")
-            self.assertEqual(self.refresh(d, first={"body": body},
-                                          checks={"total_count": 4, "check_runs": checks[::-1]}), [])
+            updated, = self.refresh(d, first={"body": body},
+                                    checks={"total_count": 4, "check_runs": checks[::-1]})
+            self.assertIn("completed | success", updated)
+            self.assertEqual(self.refresh(d, first={"body": updated},
+                                          checks={"total_count": 4, "check_runs": checks}), [])
 
     def test_missing_or_denied_evidence_keeps_revision_link_and_removes_stale_claim(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1641,6 +1645,40 @@ and record lower-severity findings as risks.
                     self.assertIn("checks unavailable", body.lower())
                     self.assertNotIn("\nold\n", body)
                     self.assertIn("| **Tasks** | No tasks listed |", body)
+
+    def test_check_evidence_displays_read_only_coverage_summary_and_details(self):
+        sha = self.CHECKED_OUT_SHA
+        base = "https://github.com/o/r"
+        checks = [
+            {"name": "SDD gates", "head_sha": sha, "id": 10, "status": "completed", "conclusion": "cancelled",
+             "html_url": f"{base}/actions/runs/77/job/10"},
+            {"name": "Harness checks", "head_sha": sha, "id": 11, "status": "completed", "conclusion": "success",
+             "html_url": f"{base}/actions/runs/77/job/11"},
+            {"name": "Project checks", "head_sha": sha, "id": 12, "status": "in_progress", "conclusion": None,
+             "html_url": f"{base}/actions/runs/77/job/12"},
+            {"name": "Dependency review", "head_sha": sha, "id": 13, "status": "completed",
+             "conclusion": "failure", "html_url": f"{base}/actions/runs/77/job/13"},
+        ]
+        with patch.object(status_block, "gh", return_value=json.dumps({"total_count": 4, "check_runs": checks})):
+            evidence = status_block.check_evidence("https://github.com", "o/r", sha)
+
+        self.assertIn(f"Revision: [`{sha[:7]}`]", evidence)
+        self.assertIn("Coverage: unavailable from check-run metadata", evidence)
+        self.assertIn("**Still required:** verify full remote CI", evidence)
+        self.assertIn("[Harness checks]", evidence)
+        self.assertIn("<details>", evidence)
+        self.assertIn("<summary>Check details</summary>", evidence)
+        self.assertIn("| Check | Check revision | Status | Outcome | Evidence |", evidence)
+        self.assertIn("| Harness checks |", evidence)
+        self.assertIn("completed | success", evidence)
+        self.assertIn("| Project checks |", evidence)
+        self.assertIn("in_progress | pending", evidence)
+        self.assertIn("| SDD gates |", evidence)
+        self.assertIn("completed | cancelled", evidence)
+        self.assertIn("| Dependency review |", evidence)
+        self.assertIn("completed | failure", evidence)
+        self.assertNotIn("readiness", evidence.lower())
+        self.assertNotIn(" pass", evidence.lower())
 
     def test_partial_evidence_is_bounded_and_never_trusts_external_links_or_markup(self):
         sha = self.CHECKED_OUT_SHA

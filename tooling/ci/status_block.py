@@ -217,28 +217,55 @@ def feature_summary(ledger_dir: Path, snapshot: dict, paths: list[str] | None, n
 
 
 def check_evidence(server: str, repo: str, head: str, *, offline: bool = False) -> str:
-    """Link observed runs, not conclusions that can change on a rerun."""
+    """Show current-revision check runs without asserting required coverage."""
     base = f"{server}/{repo}"
     revision_link = f"Revision: [`{head[:7]}`]({base}/commit/{head})"
-    unavailable = f"{revision_link} · Checks unavailable"
+
+    def render(label: str, links: dict[str, tuple[int, str, str, str]] | None = None,
+               partial: bool = False) -> str:
+        links = links or {}
+        names = [name for name in PRIORITY_CHECKS if name in links]
+        names.extend(sorted(links.keys() - set(PRIORITY_CHECKS)))
+        shown = names[:MAX_CHECK_LINKS]
+        if len(shown) != len(names):
+            partial = True
+        if partial:
+            label = "Checks (partial)" if label == "Checks" else f"{label} (partial)"
+        summary = f"{revision_link} · {label}"
+        if shown:
+            summary += ": " + " · ".join(
+                f"[{name}]({links[name][1]}) ({links[name][3]})" for name in shown)
+        summary += " · Coverage: unavailable from check-run metadata"
+        summary += " · **Still required:** verify full remote CI"
+        if not shown:
+            return summary
+        details = ["<details>", "<summary>Check details</summary>", ""]
+        details += ["| Check | Check revision | Status | Outcome | Evidence |", "| --- | --- | --- | --- | --- |"]
+        for name in shown:
+            identifier, _, status, outcome = links[name]
+            evidence = f"#{identifier}" if identifier else "link in summary"
+            details.append(f"| {name} | `{head}` | {status} | {outcome} | {evidence} |")
+        details += ["", "</details>"]
+        return summary + "\n\n" + "\n".join(details)
+
     if offline:
-        return unavailable + " (offline)"
+        return render("Checks unavailable (offline)")
     try:
         page = json.loads(gh("api", f"repos/{repo}/commits/{head}/check-runs?per_page=100"))
     except (FileNotFoundError, subprocess.CalledProcessError, json.JSONDecodeError, UnicodeDecodeError) as error:
         print(f"Check evidence unavailable: {type(error).__name__}.", file=sys.stderr)
-        return unavailable
+        return render("Checks unavailable")
     runs = page.get("check_runs") if isinstance(page, dict) else None
     if not isinstance(runs, list):
         print("Check evidence unavailable: invalid check-run response.", file=sys.stderr)
-        return unavailable
+        return render("Checks unavailable")
     if not runs:
-        return f"{unavailable} (no runs returned)"
+        return render("Checks unavailable (no runs returned)")
 
     # Never use details_url: apps can send readers to arbitrary destinations.
     allowed = re.compile(re.escape(base) + rf"/(?:actions/runs/[0-9]+(?:/job/[0-9]+)?|runs/[0-9]+|"
                          rf"commit/{head}/checks/[0-9]+)", re.I)
-    links: dict[str, tuple[int, str]] = {}
+    links: dict[str, tuple[int, str, str, str]] = {}
     for run in runs:
         if not isinstance(run, dict) or run.get("head_sha") != head:
             continue
@@ -249,17 +276,26 @@ def check_evidence(server: str, repo: str, head: str, *, offline: bool = False) 
             name = "Check " + url.rsplit("/", 1)[-1]
         # Several suites can report the same job. Prefer the newest check ID.
         identifier = run.get("id")
-        candidate = (identifier if isinstance(identifier, int) else 0, url)
-        if name not in links or candidate > links[name]:
+        identifier = identifier if type(identifier) is int and identifier > 0 else 0
+        status = run.get("status")
+        if status not in ("queued", "in_progress", "completed"):
+            status = "unavailable"
+        conclusion = run.get("conclusion")
+        if status == "completed" and conclusion in (
+                "action_required", "cancelled", "failure", "neutral", "skipped", "stale", "success",
+                "timed_out", "startup_failure"):
+            outcome = conclusion
+        elif status in ("queued", "in_progress"):
+            outcome = "pending"
+        else:
+            outcome = "unavailable"
+        candidate = (identifier, url, status, outcome)
+        if name not in links or candidate[0] > links[name][0]:
             links[name] = candidate
     if not links:
-        return f"{unavailable} (no matching links)"
-    names = [name for name in PRIORITY_CHECKS if name in links]
-    names.extend(sorted(links.keys() - set(PRIORITY_CHECKS)))
-    shown = names[:MAX_CHECK_LINKS]
-    partial = len(shown) != len(runs) or page.get("total_count") != len(runs)
-    label = "Checks (partial)" if partial else "Checks"
-    return f"{revision_link} · {label}: " + " · ".join(f"[{name}]({links[name][1]})" for name in shown)
+        return render("Checks unavailable (no matching links)")
+    partial = len(links) != len(runs) or page.get("total_count") != len(runs)
+    return render("Checks", links, partial)
 
 
 def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict | None = None,

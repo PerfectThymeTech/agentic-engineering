@@ -208,3 +208,5 @@ on the human's behalf.
 - 2026-12-20 — approved for implementation by @marvinbuss on reviewed design revision 3abe3a1797bfe0ad34339e78a980520047afa27e; source: https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7896778194
 - 2026-12-20 — implement session: T026–T032 (Phase 10: Foundation — separate the superseded execution work)
 - 2026-12-20 — T026 verified: execution/workflow/readiness files match origin/main; targeted PR-state, readiness and supply-chain tests passed (263 tests, 2 environment-dependent skips) after unsetting the sandbox GITHUB_ACTIONS marker.
+- 2026-12-20 — T032 verified for A-FR-002/A-FR-003: status evidence shows the head revision, safe check links, coverage unavailable from check-run metadata, and remaining full-CI work; expandable details show each current check status and outcome without readiness claims. tooling.tests.test_pr_state passed (101 tests).
+- 2026-12-20 — T032 final targeted verification: PR-state, readiness and supply-chain suites passed 264 tests; two local optional integrations skipped because their CI-provided fixtures/tools are absent.
