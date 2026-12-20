@@ -1,11 +1,45 @@
 ---
 feature: 241-hosted-lock-history
-gate: implement
-round: 1
-status: answered
+gate: analyze
+round: 3
+status: open
 ---
 
-# T001: Offline replay evidence
+# Revised design: approval
+
+### Analysis scan
+
+```json
+{"revision":"5fdc96811f261d22e519c51a27ea6617dc5fa044","pass":3,"finding_ids":[]}
+```
+
+## Q8: Implementation approval
+
+**Question:** Do you approve the spec, plan, and tasks for implementation?
+
+Why it matters: `@copilot approve` starts the offline implementation stage
+for [design 5fdc968](https://github.com/PerfectThymeTech/agentic-engineering/tree/5fdc96811f261d22e519c51a27ea6617dc5fa044/specs/241-hosted-lock-history).
+The checklist is complete (16/16). **Q7 still stops T001 before fixture
+creation** until a maintainer separately approves the independent agent's
+exact passing report and the matching sanitized input is available.
+Design approval is not report approval or permission for hosted verification.
+The private comparison is not being repeated or certified here. #185 stays on hold.
+
+| Option | Description |
+| --- | --- |
+| A | Approve the revised offline design, subject to Q7. |
+| B | Request changes: describe what should change. |
+
+Reply on [#247](https://github.com/PerfectThymeTech/agentic-engineering/pull/247)
+with `@copilot approve` or `@copilot Q8: B` and the requested changes.
+Do not post private traces, identities or raw records.
+
+## Settled decisions and continuing stop
+
+[@marvinbuss’s 2026-12-20 revision](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7896903367)
+supersedes only the inspection method in [P241b Q3](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7850230380).
+See the [revised procedure](spec.md#session-2026-12-20). Q6 applies only
+to the earlier design. [Previous decision record](https://github.com/PerfectThymeTech/agentic-engineering/blob/a0a241b56c31f2f39b079dee61443575c97813fe/specs/241-hosted-lock-history/questions.md).
 
 ### Q7: Verified incident reference — stop
 

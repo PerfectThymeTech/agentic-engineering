@@ -1,13 +1,13 @@
 ---
 feature: 241-hosted-lock-history
 issue: 241
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 2
+analyze: passed
+analyze_passes: 3
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -66,3 +66,6 @@ on the human's behalf.
 - 2026-12-20 — Clarify passed after the two published rounds and explicit Q3 revision. Fresh scan of 584c718 reconciled Q1–Q3, superseding only the original Q3 review method. No new questions, deferrals or reply issues; checklist 16/16. Q7 still stops T001.
 - 2026-12-20 — Plan updated for revised Q3: private automated comparison and independent source review, exact-report maintainer approval and matching sanitized input. No comparison performed here. Q7 and separate hosted authorization remain in force; tasks and approval reopened.
 - 2026-12-20 — Tasks updated for the revised verification procedure: T001 remains stopped by Q7, T002 validates sanitized input and rejection cases, T008 retains separately authorized hosted proof. No tasks executed.
+- 2026-12-20 — Analyze pass 3 started on 5fdc968. Approval reset to pending; [Q6 and Q7 history](https://github.com/PerfectThymeTech/agentic-engineering/blob/a0a241b56c31f2f39b079dee61443575c97813fe/specs/241-hosted-lock-history/questions.md) preserved. Q6 is superseded, Q7 remains in force.
+- 2026-12-20 — Analysis passed after 3 passes on 5fdc96811f261d22e519c51a27ea6617dc5fa044. No findings or accepted risks; Q4/Q5 safeguards retained. All seven requirements and four success criteria covered by eight proposed tasks. Waiting for fresh design approval, not report sign-off.
+- 2026-12-20 — Q8: awaiting separate approval for the revised offline design. 16/16 checklist items pass. Q7 stops T001 until exact-report maintainer approval and matching sanitized input are available. Private review unverified here; #185 remains on hold.
