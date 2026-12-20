@@ -1,111 +1,99 @@
 ---
 feature: 180-verify-review-acknowledgments
-gate: clarify
+gate: analyze
 round: 1
-status: answered
-presentation_id: P57057207
+status: open
+presentation_id: Pd7a98363
 ---
 
-# Answered questions: clarify round 1
+# Open questions: analyze round 1
 
-**P57057207** · [@marvinbuss answered Q1–Q5](https://github.com/PerfectThymeTech/agentic-engineering/pull/250#issuecomment-7896778004)
-on 2026-12-20: Q1 A, Q2 A, Q3 A, Q4 A, Q5 A.
-See the [integrated requirements](spec.md#clarifications).
+**Pd7a98363** · Answer any or all ready questions in one comment on
+[PR #250](https://github.com/PerfectThymeTech/agentic-engineering/pull/250).
+For example, to choose all recommendations:
+`@copilot Pd7a98363 Q6: A, Q7: A, Q8: A`.
+Omitted questions stay open. Implementation approval is separate.
 
-## Original choices
+### Analysis scan
 
-## Q1: Proof of a fix
+```json
+{"revision":"ed78d66bd9bd042fb5ef60920ac25e25bde31f60","pass":1,"finding_ids":["I1","U1","C1"]}
+```
 
-**Question:** What proof should let triage confirm a fix without asking a model? (FR-003)
+## Ready
 
-Why it matters: A passing check on the branch may not test the reported problem.
+## Q6: Enable publication only with recovery
 
-**Recommended:** Option A — A prior finding-specific verdict avoids guessing what a green check proves.
+**Question:** When should the workflow start posting real acknowledgments? (I1, HIGH)
 
-| Option | Description |
-| --- | --- |
-| A | Require a prior authenticated review record linking the thread, landed fix and passing checks at this head. |
-| B | Also accept a trusted passing check that explicitly identifies the thread and landed fix at this head without a prior review record. |
+Why it matters: An interruption at the T006 checkpoint could lose the original claim.
 
-Depends on: none. Covers: [FR-003](spec.md#functional-requirements), [SC-001](spec.md#measurable-outcomes).
-
-`proof-source` · Existing fixes. The fix and relevant passing checks must
-cover this finding at the current head. Determines which fixes need judgment.
-
-## Q2: Review decisions on mobile
-
-**Question:** How should the index show what landed and who acts next? (FR-008)
-
-Why it matters: A maintainer must be able to tell a pending publication from a request for fresh confirmation at a glance.
-
-**Recommended:** Option A — Keep human actions first and show the decision, proof and reply together.
+**Recommended:** Option A — Exercise the complete publisher without exposing partial writes before recovery works.
 
 | Option | Description |
 | --- | --- |
-| A | Show counts and revision first, then group by next actor with a state and links on each thread. |
-| B | Show counts and revision first, then group by state with next actor and links on each thread. |
+| A | Keep T006 in fixture-only mode with normal live routing; enable publication in T008 after reader and retry tests pass. |
+| B | Move the required reader, blocker and retry behavior into T006, leaving broader failure testing in T007–T008. |
+| Short | Your own resolution in up to ten words. |
 
-Depends on: none. Covers: [FR-008](spec.md#functional-requirements), [SC-003](spec.md#measurable-outcomes).
+Depends on: none. Covers: [FR-006](spec.md#functional-requirements), [reader-first order](tasks.md#dependencies-and-execution-order).
 
-`index-layout` · Review decisions index. One refreshed index must distinguish
-four states: verified, awaiting proof, publication pending and reconfirmation
-required. This sets mobile reading order and link placement.
+`writer-activation` · T005–T008 activation order.
+[I1: tasks.md:33–45](https://github.com/PerfectThymeTech/agentic-engineering/blob/ed78d66bd9bd042fb5ef60920ac25e25bde31f60/specs/180-verify-review-acknowledgments/tasks.md#L33-L45):
+T006 enables writes before T007 and T008 can recover them. This contradicts
+the reader-first dependency on lines 67–68. The current sweep rotates a
+partially published claim rather than retrying it.
 
-## Q3: Reasoned dismissals
+## Q7: Original revision of an inline instruction
 
-**Question:** Should an authorized dismissal with an explicit reason also skip the model? (FR-001)
+**Question:** How should a retry verify the original revision if an inline request was interrupted before its first reply? (U1, HIGH)
 
-Why it matters: Dismissals do not require a code edit, but the reason must remain attributable to the person who gave it.
+Why it matters: A later run must not attach old intent to a changed head.
 
-**Recommended:** Option A — The human already made the decision; preserve the reason and count it separately.
-
-| Option | Description |
-| --- | --- |
-| A | Publish unambiguous reasoned dismissals without a model. |
-| B | Keep all dismissals in normal triage. |
-
-Depends on: none. Covers: [FR-001, FR-003, FR-005 and FR-010](spec.md#functional-requirements).
-
-`dismissal-route` · Inline and grouped reject. A dismissal is not a verified
-fix. This changes which dispositions use model requests.
-
-## Q4: Mixed proof in one valid group
-
-**Question:** If five fixes are proven but a sixth needs judgment, when should the five be acknowledged? (FR-001)
-
-Why it matters: The sixth finding may need investigation even though the maintainer's selection is valid.
-
-**Recommended:** Option A — Avoid repeating proven work while keeping the sixth blocking.
+**Recommended:** Option A — Reuse the index to recover the original revision without granting it authority.
 
 | Option | Description |
 | --- | --- |
-| A | Acknowledge the five first and send only the sixth for normal verification. |
-| B | Send the whole valid group through normal verification before publishing any replies. |
+| A | Save and confirm a source, thread and head binding in the existing authenticated index before any thread write. Recheck live authority on retry. |
+| B | Use an authenticated existing run record binding source, thread and head; require reconfirmation when that binding cannot be proved. |
+| Short | Your own resolution in up to ten words. |
 
-Depends on: none. Covers: [FR-001, FR-002 and FR-007](spec.md#functional-requirements), [edge cases](spec.md#edge-cases).
+Depends on: none. Covers: [FR-004, FR-006](spec.md#functional-requirements), [state transitions](data-model.md#state-transitions).
 
-`mixed-proof` · Valid grouped resolve. The entire selection is valid and
-current; only proof varies. This defines publication order and work passed
-to normal triage. Neither choice permits splitting an invalid selection.
+`inline-revision-binding` · Inline acknowledgment before the first thread write.
+[U1: data-model.md:7–10,19–22](https://github.com/PerfectThymeTech/agentic-engineering/blob/ed78d66bd9bd042fb5ef60920ac25e25bde31f60/specs/180-verify-review-acknowledgments/data-model.md#L7-L22)
+and [plan.md:57–72](plan.md#source-code-repository-root): inline commands
+have no selection code and the first reply may be absent. Neither document
+identifies a durable source for the original head. T002 and T007–T008 need
+to reject an unprovable binding, never assume the latest head.
 
-## Q5: Resuming interrupted publication
+## Q8: Exact field references
 
-**Question:** When should triage retry a confirmed missing reply or resolution? (FR-006)
+**Question:** How should the tasks identify the exact evidence fields each check must validate? (C1, HIGH)
 
-Why it matters: A failed resolution can leave a verified fix blocking merge even after the reply has landed.
+Why it matters: Implementers could omit an identity or verification check.
 
-**Recommended:** Option A — Existing checks can finish missing work without another command or a new retry loop.
+**Recommended:** Option A — Short, consistent names make it easy to check that no binding was skipped.
 
 | Option | Description |
 | --- | --- |
-| A | Resume at the next eligible automated triage check or manual retry. |
-| B | Wait for a maintainer to request another triage run. |
+| A | Name the fields consistently in the data model and cite each constrained field directly in its implementing task. |
+| B | Keep the model table and use its exact full field labels in the implementing tasks, including the missing bindings. |
+| Short | Your own resolution in up to ten words. |
 
-Depends on: none. Covers: [FR-004 and FR-006](spec.md#functional-requirements), [SC-002](spec.md#measurable-outcomes).
+Depends on: none. Covers: [data-model.md:7–11](data-model.md#review-history-and-publication-state), [foundational prerequisites](tasks.md#phase-2-foundational-prerequisites).
 
-`retry-trigger` · Same-head publication interruption. The original
-instruction is still valid and the missing effect is known. This determines
-whether a maintainer must initiate recovery.
+`field-coverage` · T002, T003, T007, T008 and T011 field references.
+[C1: tasks.md:22–25](https://github.com/PerfectThymeTech/agentic-engineering/blob/ed78d66bd9bd042fb5ef60920ac25e25bde31f60/specs/180-verify-review-acknowledgments/tasks.md#L22-L25),
+42–45 and 55–56: the data model lists compound fields and the tasks use
+incomplete shorthand. Examples of missing or shortened citations:
+
+| Task | Fields to identify explicitly |
+| --- | --- |
+| T002 | `Instruction.original comment ID/URL`, `Instruction.human login`, `Instruction.full head`, `Group claim.original response ID`, `Group claim.complete context digest` |
+| T003 | `Fix proof.authenticated review reply ID/URL`, `Fix proof.exact tested head`, `Fix proof.linked workflow/run/attempt/job IDs` |
+| T003, T007–T008 | `Effect.originating run/attempt`, `Effect.observed reply ID/URL or resolution evidence` |
+| T011 | `Operational summary.source run/attempt`, `Operational summary.distinct effect keys`, `Operational summary.actual request/write counts` |
 
 ## Blocked
 
@@ -113,27 +101,26 @@ None.
 
 ## Settled
 
-Q1–Q5 are settled by the linked reply for spec `9791c2b`.
-[Issue #180](https://github.com/PerfectThymeTech/agentic-engineering/issues/180)
-limits recovery to the same revision. The [existing decision rules](https://github.com/PerfectThymeTech/agentic-engineering/blob/7f46fc722dd4aeb4199533fc6b0cf2b5adefdf8f/docs/process.md#L579-L617)
-provide context, not answers to this round.
+[@marvinbuss chose A for Q1–Q5](https://github.com/PerfectThymeTech/agentic-engineering/pull/250#issuecomment-7896778004)
+on [P57057207, spec 9791c2b](https://github.com/PerfectThymeTech/agentic-engineering/blob/784a07cf86e399eaa45a35f90fea3dedbf5e546a/specs/180-verify-review-acknowledgments/questions.md).
+Those [clarifications](spec.md#clarifications) still govern proof, layout,
+dismissals, mixed groups and retry timing. They do not decide Q6–Q8.
 
 ### Frozen presentation
 
-The questions, options and recommendations above are frozen at the
-[spec revision](https://github.com/PerfectThymeTech/agentic-engineering/blob/9791c2be678fed518769856d354a9cc744eef673/specs/180-verify-review-acknowledgments/spec.md).
-The `presented` record and empty arrays apply to each named choice.
+The `presented` record, empty prerequisites and empty evidence apply to
+each choice. Each linked finding belongs to the scan above.
 
 ```json
 {
   "presentation": {
-    "gate": "clarify", "revision": "9791c2be678fed518769856d354a9cc744eef673",
-    "presentation_id": "P57057207", "ready_ids": ["Q1", "Q2", "Q3", "Q4", "Q5"], "prior_ids": []
+    "gate": "analyze", "revision": "ed78d66bd9bd042fb5ef60920ac25e25bde31f60",
+    "presentation_id": "Pd7a98363", "ready_ids": ["Q6", "Q7", "Q8"], "prior_ids": ["P57057207"]
   },
   "presented": {
-    "gate": "clarify", "revision": "9791c2be678fed518769856d354a9cc744eef673",
-    "presentation_id": "P57057207", "status": "ready"
+    "gate": "analyze", "revision": "ed78d66bd9bd042fb5ef60920ac25e25bde31f60",
+    "presentation_id": "Pd7a98363", "status": "ready"
   },
-  "prerequisites": [], "findings": [], "evidence": []
+  "prerequisites": [], "evidence": []
 }
 ```

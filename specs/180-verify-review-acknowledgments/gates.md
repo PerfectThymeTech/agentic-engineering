@@ -1,13 +1,13 @@
 ---
 feature: 180-verify-review-acknowledgments
 issue: 180
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: in-progress
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -48,3 +48,5 @@ on the human's behalf.
 - 2026-12-20 — clarify passed after 1 round; fresh scan at 784a07c confirmed Q1–Q5 against the original reply, no remaining questions, checklist 16/16.
 - 2026-12-20 — plan created: design and publication contract follow Q1–Q5. Recheck #185 integration and coordinate #181 before implementation. Baseline: 81 ledger/status/decision tests and 121 triage tests passed.
 - 2026-12-20 — tasks created: tests first within each change; workflow compilation and checks travel with each source edit.
+- 2026-12-20 — analysis started at ed78d66; approval pending, no earlier approval carried forward.
+- 2026-12-20 — analyze pass 1: 3 HIGH findings posted as questions (Pd7a98363, Q6–Q8, design ed78d66): writer activation order, original inline revision evidence and constrained field references. All 10 requirements and 4 success criteria have tasks. No risks accepted.
