@@ -2,18 +2,16 @@
 feature: 181-escalate-stalled-findings
 gate: clarify
 round: 2
-status: open
+status: answered
 presentation_id: P8V2N
 ---
 
-# Open questions: clarify round 2
+# Answered questions: clarify round 2
 
-**Presentation `P8V2N`** — Reply on [PR #249](https://github.com/PerfectThymeTech/agentic-engineering/pull/249)
-using the displayed ID and the question numbers. To select both
-recommendations, comment `@copilot P8V2N Q6: A, Q7: A`. Use a letter,
-`recommended` or up to five words per answer. Omitted items stay open.
+**Presentation `P8V2N`** — [@marvinbuss answered Q6 and Q7](https://github.com/PerfectThymeTech/agentic-engineering/pull/249#issuecomment-7896948314)
+on 2026-12-20 against `b76ce18`. [Integrated answers](spec.md#clarifications).
 
-## Ready
+## Original options
 
 ## Q6: Round-based model selection
 
@@ -58,6 +56,9 @@ and leave the decision, its evidence and its gate status untouched.
 None.
 
 ## Settled
+
+Q6: A, Q7: A. Only the round-based model rule goes away; reminders
+are requested individually in the affected thread.
 
 [@marvinbuss selected A for Q1–Q5](https://github.com/PerfectThymeTech/agentic-engineering/pull/249#issuecomment-7896777913)
 in [P7K4M on spec `46d7c4b`](https://github.com/PerfectThymeTech/agentic-engineering/blob/b76ce18e7755783a011efd6e103ab72e083915a3/specs/181-escalate-stalled-findings/questions.md).

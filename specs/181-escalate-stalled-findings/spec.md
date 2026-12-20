@@ -26,6 +26,13 @@ on specification `46d7c4b`:
 - Q4 (FR-008): When may a request repeat? → A: Once per unchanged decision, only at an authorized maintainer’s explicit request.
 - Q5 (FR-002, FR-003): When do threads share repair history? → A: A trusted shared finding reference or independent proof of the same failure and requirement.
 
+[@marvinbuss’s reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/249#issuecomment-7896948314)
+to [P8V2N, round 2](https://github.com/PerfectThymeTech/agentic-engineering/blob/3072afad048eefb79fcad6bc4274724d263bffd0/specs/181-escalate-stalled-findings/questions.md)
+on specification `b76ce18`:
+
+- Q6 (FR-001): Should late rounds force the stronger model? → A: No. Remove only the round-based tier rule.
+- Q7 (FR-008): Where can a maintainer request a reminder? → A: Only in the affected thread, using a distinct reminder request.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Judge a new finding on its merits (Priority: P1)
@@ -37,7 +44,8 @@ other findings have already taken several rounds.
 this correction ambiguous.
 
 **Independent Test**: Present the same new defect in rounds one, four and
-twenty with equal evidence and sufficient budget. Compare dispositions.
+twenty with equal evidence and sufficient budget. Compare dispositions
+and model tiers for both routine and security-relevant findings.
 
 **Acceptance Scenarios**:
 
@@ -97,8 +105,10 @@ add a human reply, then deliver the earlier events again in reverse order.
    resumes, **Then** preserve the reply, show the outstanding action and
    keep the gate blocked until required work is verified complete.
 3. **Given** an unchanged pending request, **When** an authorized maintainer
-   explicitly requests a reminder twice and both events are replayed,
-   **Then** send one reminder in total. An unauthorized request sends none.
+   requests a reminder twice in that thread and both events are replayed,
+   **Then** send one reminder for that thread only. Unauthorized, top-level
+   and grouped requests send none. No reminder replaces an instruction,
+   supplies evidence or clears a blocker.
 
 ---
 
@@ -117,8 +127,11 @@ add a human reply, then deliver the earlier events again in reverse order.
 ### Functional Requirements
 
 - **FR-001**: By default, triage MUST decide each finding independently.
-  For escalation, the PR round is reporting only. Keep the usual rules for
-  applying a verified fix or rejecting a report with evidence.
+  The PR round is for reporting only. It MUST NOT trigger escalation or
+  select a model tier. Preserve all other model selection and workflow
+  routing rules, including stronger handling of security-relevant work.
+  Keep the usual rules for applying a verified fix or rejecting a report
+  with evidence.
 - **FR-002**: Triage, the sweep, notifications and SDD gates MUST agree on
   finding identity and outstanding actions for the same trusted history.
   Share repair history across threads only with a trusted shared finding
@@ -154,13 +167,15 @@ add a human reply, then deliver the earlier events again in reverse order.
   list of thread links, reasons, dispositions and next actors. Retain
   grouped eligibility, inline fallback and the separate thread audit.
   Recheck current evidence and decisions before publishing. If a
-  publication partially succeeds,
-  reconcile what landed and finish only missing effects. An unverified
+  publication partially succeeds, reconcile what landed and finish only
+  missing effects. An unverified
   outcome MUST NOT clear a blocker or authorize repeating a repair.
 - **FR-008**: Notify only for a new request, a material change to what a
   person must decide (reason, relevant proof, actor or required action),
   or one reminder per unchanged pending decision explicitly requested by
-  an authorized maintainer. A reminder is not a decision. Show a short
+  an authorized maintainer in the affected thread only. The request MUST
+  be distinct from a decision or explanation, never grouped, and leave
+  instructions, evidence and gate status unchanged. Show a short
   delta since the last confirmed notice. Do not repeat settled requests.
   Formatting, reruns, round increments, refreshed selection codes and
   pushes alone are neither material changes nor reminder requests.
@@ -181,7 +196,7 @@ add a human reply, then deliver the earlier events again in reverse order.
 ### Measurable Outcomes
 
 - **SC-001**: In the round comparison, 100% of otherwise identical new
-  findings receive the same disposition. In a mixed batch, every finding
+  findings receive the same disposition and model tier. In a mixed batch, every finding
   has its own outcome and every escalation names one next action.
 - **SC-002**: Deterministic replays show no fourth automatic attempt, no
   repair after an earlier stop, no 31st automatic evaluation on a PR and
