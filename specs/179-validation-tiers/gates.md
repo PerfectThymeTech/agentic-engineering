@@ -6,7 +6,7 @@ clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
-analyze: pending
+analyze: in-progress
 analyze_passes: 8
 accepted_risks: 0
 approval: pending
@@ -198,3 +198,4 @@ on the human's behalf.
 - 2026-12-20 — tasks regenerated for advisory-only scope; T022-T025 archived as superseded, not completed
 - 2026-12-20 — task headings clarified; active advisory tasks T026-T031
 - 2026-12-20 — classified documentation as cross-cutting work; retained story tasks and reported size limit
+- 2026-12-20 — started fresh analyze pass after advisory task generation; prior approval remains superseded
