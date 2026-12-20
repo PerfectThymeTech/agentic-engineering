@@ -2,8 +2,8 @@
 feature: 180-verify-review-acknowledgments
 issue: 180
 awaiting: agent
-clarify: in-progress
-clarify_rounds: 0
+clarify: passed
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -45,3 +45,4 @@ on the human's behalf.
 
 - 2026-12-20 — clarify round 1: 5 questions posted (P57057207, Q1–Q5, spec 9791c2b)
 - 2026-12-20 — clarify round 1: 5 answered, 0 deferred. [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/250#issuecomment-7896778004) chose A for Q1–Q5 on [P57057207](https://github.com/PerfectThymeTech/agentic-engineering/blob/e78b3a234e272f63ddc8dd9b84e7a4b973660889/specs/180-verify-review-acknowledgments/questions.md); update proof, layout, dismissal, mixed group and retry requirements before planning.
+- 2026-12-20 — clarify passed after 1 round; fresh scan at 784a07c confirmed Q1–Q5 against the original reply, no remaining questions, checklist 16/16.
