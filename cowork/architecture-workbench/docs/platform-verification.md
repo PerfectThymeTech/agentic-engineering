@@ -19,7 +19,7 @@ re-run the checklist after Message Center notices.
 
 | # | Assumption | Status | What the workbench does |
 | --- | --- | --- | --- |
-| A1 | Cowork loads custom skills (`SKILL.md` + supporting files) | **documented** | Twelve skills; `package-skills.py` checks Cowork's limits and builds upload zips |
+| A1 | Cowork loads custom skills (`SKILL.md` + supporting files) | **documented** | Thirteen skills; `package-skills.py` checks Cowork's limits and builds upload zips |
 | A2 | A skill can hand off to another skill | **verify in tenant** | The orchestrator names each sub-skill; the single-skill package (sub-skills as `references/`) is the fallback |
 | A3 | Cowork reads Microsoft 365 content | **documented** (mail, calendar, files, Teams, meetings); **verify in tenant** (transcripts); **fallback** (recordings) | `arch-context` asks the person to attach what it can't read |
 | A4 | Cowork creates and updates files in SharePoint | **verify in tenant** (Office files and folders documented; Markdown and JSON in a named library not documented) | Without writes, draft mode (design §21.3): Cowork drafts the cycle and the PC commits it to the OneDrive-synced record with `cycle import` and `cycle commit` |
@@ -79,9 +79,9 @@ the skill chip appears and the skill reads `routing-table.md`.
 composition" section tells the model to read `references/<sub-skill>.md` when
 the sub-skill isn't available.
 
-**Tenant check:** upload each of the twelve individual skill zips, run a cycle, and watch whether
-the `arch-context` and `arch-clarify` chips appear when the orchestrator
-names them. If they don't, delete the twelve skills and upload
+**Tenant check:** upload each of the thirteen individual skill zips, run a cycle, and watch whether
+the `arch-context`, `arch-research` and `arch-clarify` chips appear when the orchestrator
+names them. If they don't, remove the thirteen test skills and upload
 `arch-workbench-single-<version>.zip` instead.
 
 ## A3: Microsoft 365 content — documented, with gaps
@@ -109,6 +109,16 @@ transcript, read a channel thread, a mail thread, and a SharePoint file.
 
 ## A4: SharePoint writes — verify in tenant
 
+**Local checks only.** The helper checks a named operator's or authorized
+host's current [mapping evidence](operating-guide.md#open-a-colleagues-project-in-a-new-session).
+It cannot authenticate that assertion, follow a picker link, discover a
+revocation or guarantee the sync client is current. For a separately
+authorized tenant evaluation, verify the original group folder and a
+different participant's shortcut online. Check read-only behavior, a
+revoked mapping and visibility of a pending save from the second device
+before allowing another writer. Offline replicas are not a distributed
+lock. Never create a new record or change permissions to pass a check.
+
 - Documented: Cowork "creates documents: Word, Excel, PowerPoint, PDF", can
   create folders, and edits existing Office files with version history; files
   it creates go to "your OneDrive and SharePoint workspace"; it "can't delete
@@ -129,9 +139,22 @@ cycle as the draft's `baseCycle`, and stops at CP8. On the person's PC, with
 the library synced through the OneDrive client, `workbench.py cycle import`
 checks that nobody committed since the base cycle and nobody holds the lock,
 builds a working copy, and `cycle commit` writes it in protocol order,
-manifest last. The lock is optimistic in this mode: concurrent work is caught
-at import and commit. When Cowork can write the record **and** run the
-helper, it commits directly with no manual step.
+manifest last. These checks do not provide distributed locking. When Cowork
+can write the record **and** run the helper, it can commit locally after
+the named person's separate confirmation.
+
+### Grouping writes and approvals (checked 2026-12-18)
+
+| Documented support | What it means here |
+| --- | --- |
+| [SharePoint REST batching](https://learn.microsoft.com/en-us/sharepoint/dev/sp-add-ins/make-batch-requests-with-the-rest-apis) explicitly excludes multi-file upload and change sets do not guarantee rollback. | Do not use SharePoint `$batch` for the record. |
+| [Microsoft Graph JSON batching](https://learn.microsoft.com/en-us/graph/json-batching) groups up to 20 subrequests with individual outcomes. [Upload content](https://learn.microsoft.com/en-us/graph/api/driveitem-put-content?view=graph-rest-1.0) addresses one item. | This is not evidence of an authenticated Cowork batch-upload action, one permission prompt, or atomic publication. No such binding exists here. |
+| [Cowork Approve All](https://learn.microsoft.com/en-us/copilot/cowork/use-cowork#approve-actions) groups already pending approvals. | Use only when shown and every pending action is intended and independent. Never bypass prompts or combine the completion marker with payload writes. CP8 is separate. |
+| [Sync SharePoint files with OneDrive](https://support.microsoft.com/en-us/sharepoint/sync/sync-sharepoint-and-teams-files-with-your-computer) supports local edits even offline. | Prefer one reviewed folder transfer and one local commit to the authorized mapping. Local byte verification cannot prove remote contents, ordering or sync. |
+
+Actual grouping, identity, write access, synchronization and current cloud
+revision require separate tenant checks. No cloud save is inferred from a
+successful local command.
 
 **Tenant check:** ask Cowork to create `test.md` and `test.json` in a scratch
 folder of the test library, **not** in a project record (Cowork can't delete
@@ -304,7 +327,7 @@ copy of this table.
 | --- | --- | --- | --- |
 | 1 | Cowork opens for you; you have a Microsoft 365 Copilot license and the Cowork spending policy | A1 | |
 | 2 | Upload `arch-orchestrator.zip`; in a new conversation the skill chip appears and it reads `routing-table.md` | A1 | |
-| 3 | Upload all twelve individual zips; no validation errors. The combined archive is transport only, with no root `SKILL.md` | A1 | |
+| 3 | Upload all thirteen individual zips; no validation errors. The combined archive is transport only, with no root `SKILL.md` | A1 | |
 | 4 | The orchestrator's hand-off makes the `arch-context` chip appear; otherwise switch to the single-skill package | A2 | |
 | 5 | Cowork reads a channel thread, a mail thread, a SharePoint file, and a meeting transcript | A3 | |
 | 6 | Cowork writes `test.md` and `test.json` into a scratch folder of the test library (not a record: Cowork can't delete files) | A4 | |
@@ -314,6 +337,6 @@ copy of this table.
 | 10 | The **Code** tab is available; Cowork can or can't run `scripts/workbench.py validate --root <record>` on the record's files | A8 | |
 | 11 | Cowork can or can't render Mermaid to PNG | A9 | |
 | 12 | The workbench owner decides on an icon package with brand and legal guidance | A10 | |
-| 13 | Copilot CLI: `install-skills.py --target personal`, `/skills reload`, `/skills list` shows twelve `arch-*` skills | CLI | |
+| 13 | Copilot CLI: `install-skills.py --target personal`, `/skills reload`, `/skills list` shows thirteen `arch-*` skills | CLI | |
 | 14 | Keep Git as the source of truth for the skills and back up the OneDrive skills folder | A1 | |
 | 15 | Output-only: input remains unchanged and the summary stays pending. Otherwise verify the declared mode, actual review report and handoff. For a normal PC handoff check import and summary only; a distinct human decision is required for CP8 | A4, A8 | |

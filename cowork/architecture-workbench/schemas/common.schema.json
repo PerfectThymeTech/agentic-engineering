@@ -41,14 +41,14 @@
     "skillName": {
       "type": "string",
       "enum": [
-        "arch-orchestrator", "arch-onboarding", "arch-context", "arch-discovery", "arch-clarify",
+        "arch-orchestrator", "arch-onboarding", "arch-context", "arch-discovery", "arch-research", "arch-clarify",
         "arch-options", "arch-visualize", "arch-adr", "arch-spike", "arch-review", "arch-demo", "arch-meeting"
       ]
     },
     "route": {
       "type": "string",
       "enum": [
-        "arch-context", "arch-discovery", "arch-clarify", "arch-options", "arch-visualize",
+        "arch-context", "arch-discovery", "arch-research", "arch-clarify", "arch-options", "arch-visualize",
         "arch-adr", "spike-gate", "arch-meeting", "orchestrator-commit"
       ]
     },

@@ -3,7 +3,7 @@
 - **Topics:** `TOP-security` (Security & compliance)
 - **Practices:** STRIDE threat modeling per trust boundary, Zero Trust, Azure Well-Architected Framework (Security), Microsoft Cloud Adoption Framework (govern, secure), Microsoft cloud security benchmark, quality attribute scenarios
 - **Typically answered by:** Security / compliance officer, Data protection officer, Enterprise architect, Identity architect, Platform / infrastructure owner
-- **Version:** 1.3.1
+- **Version:** 2.0.0
 
 `arch-clarify` uses these questions as starting points. It picks questions for
 the topic's allowed depth (current level + 1; an L3 question only when it blocks a

@@ -150,7 +150,8 @@ class MediatedOnboarding(OnboardingCase):
             self.project.save_manifest(manifest)
             with self.subTest(section=section), self.assertRaises(wb.WorkbenchError):
                 self.prepare()
-            self.project.save_manifest(original)
+            # Restore the synthetic fixture, not a shared write through the deliberately invalid mapping.
+            wb.write_json(self.project.path(wb.MANIFEST), original)
         wb.acquire_lock(self.project, "Other Operator")
         with self.assertRaises(wb.WorkbenchError):
             self.prepare()

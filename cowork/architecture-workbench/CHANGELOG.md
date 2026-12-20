@@ -7,6 +7,29 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Workbench 2.0.0 candidate
+
+- Add `arch-research` to both layouts and route uncertain feasibility to
+  cited public documentation before considering a spike. Product evidence
+  does not establish customer requirements or deployment readiness.
+- Reopen an exact shared folder in a new session. Distinguish read-only
+  access, writable synced mappings and personal test records.
+- Ask the technical user as the lead, five questions per round by default
+  and ten maximum. Resume the same card or explicit Stop/Continue choice.
+  Separate Microsoft guidance from customer-owned requirements.
+- Allow a reviewed, provisional discovery brief without a fictional
+  diagram. Transfer one private reviewed folder and verify the named local
+  commit item by item, manifest last. No verified cloud write is implied.
+- Checkpoint each attempted write and its verified result. Keep the prior
+  cycle current and block other writers through `verification-pending`.
+  Recover the original save without replay, or verify a complete owner
+  restoration. A restored base is not a new commit.
+- Require current `--mapping-evidence` for shared helper operations. Bind
+  R5/R6 to the original group URL and record before reopening through an
+  organizational shortcut. Personal storage remains test-only.
+- Routing and question contracts changed. Finish pending cycles on their
+  original build before moving to this 13-role candidate.
+
 ### Workbench 1.3.1 candidate
 
 - Require explicit Skip instead of defaulting a missing reply. Preserve

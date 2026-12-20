@@ -1,11 +1,11 @@
 ---
 name: arch-spike
-description: Plans, gates, and records optional, timeboxed technical spikes that test whether an architecture option is feasible. Invoked by arch-orchestrator only when feasibility is uncertain, spikes are enabled in the manifest, and a person chose "Run a short technical spike" in the spike question; also for the reviewer route UNVERIFIED_FEASIBILITY through the spike gate. Writes a falsifiable spike plan, gets the plan and timebox approved (CP4), runs only through the coding capability interface after workbench.py gate spike allows it, and records the outcome. Spike code is never production-ready.
+description: Plans and records optional, timeboxed experiments for material uncertainties left after arch-research. Invoked by arch-orchestrator with spikes enabled and explicit opt-in. Requires plan and timebox approval (CP4) and the helper spike gate before execution. Spike code is never production-ready.
 compatibility: Microsoft 365 Copilot Cowork for planning and recording. Execution through Copilot Code, a repository with GitHub Copilot (CLI, VS Code, or the cloud agent), or a developer. Runs scripts/workbench.py with Python 3 where the environment allows it.
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.3.1
+  version: 2.0.0
 ---
 
 # Technical spikes (optional)
@@ -73,7 +73,11 @@ the decision point and ADR.
 
 The spike flow of §17.1:
 
-1. **Is it material?** If the uncertainty doesn't affect a decision, record a
+1. **Is it material?** Verify the research result and the remaining
+   testable gap. If absent, return to the orchestrator for `arch-research`
+   before proposing an experiment. Do not retest a published answer or
+   substitute a spike for customer requirements or a settings check.
+   If the uncertainty doesn't affect a decision, record a
    low risk and stop.
 2. **Spike question.** Create the spike question (`workbench.py question add`
    with `"variant": "spike"`, `ref` = the decision point or finding,
@@ -142,7 +146,7 @@ approval. Reviewing the result with the person is part of step 8.
 ```json
 {
   "skill": "arch-spike",
-  "version": "1.3.1",
+  "version": "2.0.0",
   "cycle": "C005",
   "status": "ok",
   "summary": "SPK-001 closed: partially-confirmed. Delegated auth works for runs under 60 minutes; DP-004 keeps OPT-011 with a condition.",

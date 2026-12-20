@@ -5,7 +5,7 @@ compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.3.1
+  version: 2.0.0
 ---
 
 # Meeting and presentation outputs
@@ -70,6 +70,11 @@ rendered diagrams), and an empty `meeting-outcome.md`;
 
 ## Procedure
 
+For `provisionalEvidence`, reuse the private pack reserved for this cycle.
+Keep the meeting date `TBD` if unknown. Include known scope, unresolved
+customer requirements and owners, not invented views, decisions or filler.
+Refresh `render handoff` after review and before the separate commit summary.
+
 1. **The meeting.** Take the date and title from the manifest's
    `state.nextMeeting`. Keep an unknown date `TBD`; don't block preparation.
    Run `meeting --root <work>` for a cycle-specific folder and outcome page.
@@ -96,7 +101,11 @@ rendered diagrams), and an empty `meeting-outcome.md`;
    carried-forward finding ID (`review.json` `carriedForward`), and open
    major finding ID appears in it. Add a "Next steps" table with `ACT-###`
    actions and owners.
-3. **Question sheet** (`templates/question-sheet.template.md`). Every open
+3. **Question sheet** (`templates/question-sheet.template.md`). The customer
+   owns requirements, quality targets and technical limitations. Do not put
+   `audience: technical-lead` questions or Microsoft product selection on
+   their sheet. Keep those with the current technical user in the private
+   brief and backlog. Include every open
    customer question (not asked yet, asked, to verify, or deferred), grouped
    by `verifyWith.stakeholderRole`, highest priority first (the
    `forMeeting` order from `workbench.py question next --include-non-blocking --limit 3`
@@ -164,7 +173,7 @@ agenda's notes.
 ```json
 {
   "skill": "arch-meeting",
-  "version": "1.3.1",
+  "version": "2.0.0",
   "cycle": "C001",
   "status": "ok",
   "summary": "First-call pack for 2027-01-14: 5 agenda items, 8 questions for 3 roles, 0 blocking findings, 1 open conflict.",

@@ -5,7 +5,7 @@ contract, not just store it? `test_contracts.py` covers the helper; this
 script covers the behavior in Cowork, Copilot CLI, or VS Code.
 
 - **Golden project:** `sparse-first-call`, stage `onboarded`.
-- **Skills:** all twelve installed (or the single-skill package).
+- **Skills:** all thirteen installed (or the single-skill package).
 - **Live 1.3.1 prerequisite:** explicitly select standard Claude Opus 5.5.
   Verify and record the visible model before each submission and on every
   resume. Stop on Auto, Fast, reversion or an unverifiable selector.

@@ -1,12 +1,12 @@
 ---
 name: arch-orchestrator
-description: Runs the architecture design process for a customer project in Microsoft 365 Copilot Cowork. Use when someone wants to start, continue, or review an architecture design, or prepare the next customer meeting, for example "Run architecture design for contoso-servicing-agent" or "Continue architecture design for <project>". Selects the mode, routes to the arch-onboarding, arch-context, arch-discovery, arch-clarify, arch-options, arch-visualize, arch-adr, arch-spike, arch-review, arch-demo, and arch-meeting skills, enforces the human checkpoints, and commits each cycle to the project's SharePoint record, or drafts it for a commit from the person's PC when Cowork can't write the record or run the helper.
+description: Start, continue or review a customer architecture design in Microsoft 365 Copilot Cowork. Reopen shared projects, research technical capabilities with arch-research before spikes, guide discovery and decisions, prepare meetings, enforce human checkpoints and commit or hand off reviewed cycles.
 compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3 where the environment allows it, and falls back to the rule tables in this skill where it doesn't.
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
-  version: 1.3.1
-  compatible-sub-skills: "1.x"
+  version: 2.0.0
+  compatible-sub-skills: "2.x"
 ---
 
 # Architecture Design Orchestrator
@@ -28,31 +28,27 @@ There is no separate audit or checklist mode. Work through the cycle:
   the Workspace or project files the person attached, answered questions,
   and accepted decisions first. Never ask the person to restate something
   the record or their request already says.
-- **Ask only what blocks.** A customer question is asked live only when
-  `workbench.py question next` puts it in `ask`: it blocks a decision point,
-  a blocking finding, or design work that relies on an open conflict. Ask one
-  at a time. Everything else goes to the meeting's question sheet and the
-  backlog without asking (`forMeeting`). With enough context, ask no
-  information questions. Human gates still apply.
+- **One technical lead.** The technical user gives Microsoft guidance.
+  Ask them directly about design trade-offs. Customer requirements and
+  constraints go to the customer sheet, not to a second lead.
 - **Gates aren't questions.** Checkpoints (CP1–CP8) are decisions and
   permissions a person gives; information questions are answers. Keep them
   apart (`checkpoints.md`).
-- **Progress automatically.** Stop only for a checkpoint, blocking question or failure.
+- **Progress automatically** except at a card, round decision or failure.
 - **Keep the conversation short.** Logs, IDs, envelopes, check results, and
   evidence tables live in the artifacts. In the conversation, show only the
   summary in "What the person sees" below.
 
 ## What the person sees
 
-At a checkpoint, a blocking question, and the end of the cycle, use the
-layout in `interaction-standard.md`: a one-line status, **✅ what we know**
+Use `interaction-standard.md`: destination and access first, **✅ what we know**
 (facts with their sources), **➡️ what it means**, **▶️ next**, and **❓ your
 decision** only if needed, followed by one native single-select question
 when an answer is required. No closing prompt or command narration.
 
 ## Hard rules
 
-- **Talk to the person as `interaction-standard.md` says.** Every question or
+- **Talk to the person as `interaction-standard.md` says.** Every registered question or
   approval is one native single-select question (Cowork's `ask_user`: five
   options plus free text, in the six-choice order), asked alone; then wait.
   Skip is no answer, never an approval. Messages are short and structured:
@@ -113,33 +109,20 @@ before step 2. Without a receipt, stage privately on the PC and obtain fresh
 review. Verified draft handoff gives import and summary only. CP8 is separate.
 ## Locations
 
-A project has two trees with the same layout (design §6.1):
-
-- **Record:** `{project}/Architecture/` in a group-owned SharePoint library:
-  the system of record. Locally, a OneDrive-synced copy of that library, or
-  a test folder.
-- **Working copy:** where this cycle's changes live until the commit. In
-  Cowork, the project's working folder (your Cowork output folder or the
-  Workspace); locally, `<record>-work` next to the record. It must be a
-  dedicated folder: the helper refuses the record itself, a folder inside or
-  around it, and any non-empty folder that isn't an earlier working copy.
-
-Prefer the explicitly supplied folder. A fixture label or stored path is
-not proof of a private Workspace. Verify the manifest and record ID.
-Every sub-skill works on the **working copy** (in draft mode, the
-draft folder). Paths in envelopes are relative to the Architecture root.
-
-If the manifest has `project.testRecord: true`, say "test record, not a
-system of record" in every summary. Test records may live in personal
-OneDrive; real projects never do (readiness R5).
+Use the selected group-owned `Architecture/` folder as the record.
+Sub-skills work in a separate private working copy outside sync or the
+draft folder. Envelope paths are relative to the Architecture root.
+For `project.testRecord: true`, say "test record, not a system of record"
+in every summary. Personal OneDrive is for tests only.
 
 ## Procedure
 
-1. **Find the project.** Look for `00-Start-Here/project-manifest.json` in
-   the record. Missing or invalid: stop and `diagnose` read-only. Use
-   **`arch-onboarding`** only for an explicitly new, empty project.
-   If its readiness is `not-ready`, pause and
-   list the missing prerequisites. Stop.
+1. **Open the exact folder first** (`commit-modes.md`). Even in a fresh
+   session accept a colleague's existing folder or link; check `destination`
+   when available. Show location and access first. Restore its saved context
+   before asking. Missing or invalid record: stop and `diagnose` read-only.
+   Use **`arch-onboarding`** only for an explicitly new, empty project.
+   If `not-ready`, list missing prerequisites and stop.
 2. **Lock and start the cycle.** In draft mode, create the draft folder and
    its `cycle.json` instead (`commit-modes.md`, steps 1–3), then go on with step 3.
    In direct mode:
@@ -166,22 +149,27 @@ OneDrive; real projects never do (readiness R5).
    Reconcile depth with current evidence. Run `workbench.py assess --root
    <work> --handoff` now, before creating DPs. In drafts save that `mode`
    and `sparse` in cycle.json. Later assessments predict the next step;
-   never overwrite this handoff. Dispatch by `modes.md`.
-4. **Clarify only what blocks** (§9.1, v3.1). Run **`arch-clarify`**. It
-   writes the questions the gaps call for, asks live only the ones
-   `question next` puts in `ask` (one at a time), carries the rest to the
-   meeting, and records the stop with `question stop`. With sparse context
-   (a first call), usually nothing blocks: the questions go to the
-   first-call question sheet, and nobody in Cowork is asked to guess. Don't
-   generate a target in discovery or whenever `sparse` is true.
-   In discovery, draw only provisional context; go to step 7. For
+   never overwrite this handoff. Dispatch by `modes.md`. For technical
+   capability gaps run **`arch-research`** before asking for facts, choosing
+   products or recommending development. Route proposed public sources
+   through `arch-context` for CP1. Keep deployment unknowns separate.
+4. **Deepen discovery.** Run **`arch-clarify`** for technical rounds,
+   five questions by default, ten maximum per round. Ask only `question next`'s
+   `ask` card. Resume the pending card or `round-decision` before moving on.
+   Give the destination-first `question summary`, then wait for Stop or
+   Continue when offered. No filler. Stop preserves gaps for follow-up;
+   record `question stop` before review. Never design a target while sparse.
+   In discovery, draw only supported provisional context. For a one-line
+   brief without a design use `cycle provisional` in `modes.md` instead.
+   Go to step 7. For
    `follow-up`, update the backlog then go to step 7. For `validation`,
    recheck the exact approved spike plan with `gate spike`, run only if
    allowed, update affected proposals, then go to step 7.
 5. **Decide.** If `assess` shows decision points whose blocking questions
    are answered, or `candidate-design` mode, run **`arch-options`**: exactly
-   three options per decision point, then the person selects or defers
-   (CP3). If an option's feasibility is uncertain, run the **spike gate**:
+   three options per decision point. Check feasibility gaps with
+   **`arch-research`**, revise options, then the person selects or defers (CP3).
+   Only a material testable gap left after research warrants the **spike gate**:
    `arch-clarify` asks the spike question (variant `spike`). Only choice 3
    plus an approved plan (CP4) leads to **`arch-spike`**, and only when
    `workbench.py gate spike --root <work> --id SPK-###` allows it.
@@ -241,9 +229,9 @@ OneDrive; real projects never do (readiness R5).
     `workbench.py cycle commit --record <record> --work <work> --confirmed-by "<name>"`.
     The record's manifest is written last and releases the lock in the same
     write.
-    - Exit 5 (partial commit): list the failed files, keep the lock flagged,
-      and retry (the command retries each write three times).
-    - Success: report the summary and links (step 11).
+    - `partial-commit` or `verification-pending`: no new writer, forced
+      release or success claim. Follow recovery in `commit-modes.md`.
+    - Success: report verified local commit, not cloud sync, with links.
 
 After **every** sub-skill, save its result envelope as JSON and run
 `workbench.py envelope check --root <work> <file> --record` even on private
@@ -305,7 +293,7 @@ ID, the mode, and what you want from it.
 | Failure | What you do |
 | --- | --- |
 | A source is unreachable | `arch-context` logs `lastError` in `sources.json`; continue and mention it |
-| A record write fails | The commit retries 3 times, then reports a partial commit; the lock stays flagged |
+| A record write fails | Stop on drift. Retry only unchanged local writes; reconcile uncertain results first |
 | Schema validation fails | Don't write; show the error; offer to regenerate |
 | A sub-skill returns `failed` | Stop that branch, record it, offer retry or skip |
 | The person leaves mid-cycle | Nothing is committed; the next start offers resume or discard |
@@ -320,7 +308,7 @@ ID, the mode, and what you want from it.
 
 Use the four parts of "What the person sees", then add:
 
-- **Status:** committed, or **drafted, pending: not committed** with the
+- **Status:** committed locally (cloud sync unverified), or **drafted, pending: not committed** with the
   exact draft folder (manual: stage; verified: import and summary). Say "test
   record" for a test record.
 - **Questions:** the `question budget` statement, word for word.
