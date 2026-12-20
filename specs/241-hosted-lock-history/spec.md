@@ -58,9 +58,18 @@ on specification `947a46c`:
 to [P241b](https://github.com/PerfectThymeTech/agentic-engineering/blob/23e80cbaf9d2ec77a64d87950e7d653e55d04777/specs/241-hosted-lock-history/questions.md)
 on specification `c3f7713`:
 
-- Q3 (A, FR-007, SC-001/002): What if the original replay record is unavailable? →
+- Q3 (A, FR-007, SC-001/002; review method superseded below): What if the original replay record is unavailable? →
   A maintainer may verify a reconstruction from original events and replies.
   Every start and boundary must be traceable; uncertainty blocks recovery.
+
+### Session 2026-12-20
+
+- Q3 (FR-007, SC-001/002): How is a reconstruction verified? →
+  [@marvinbuss revised P241b Q3](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7896903367)
+  on `a0a241b`: automated comparison and independent agent review replace
+  manual inspection of every event by the maintainer. The maintainer must
+  still approve the exact sanitized report. This changes only the review
+  procedure, not the [Q7 stop](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7887751481).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -87,6 +96,9 @@ and relative times of acquisitions, instructions and trusted replies.
 3. **Given** a reconstructed reference with matching totals, **when** even
    one boundary cannot be traced to its original start and reply, **then**
    reject the reference and leave recovery unverified.
+4. **Given** an approved report, **when** the input digest, incident revision,
+   observations or underlying evidence change, **then** block replay until
+   comparison, independent review and report approval are repeated.
 
 ---
 
@@ -178,10 +190,19 @@ wrong-PR and incomplete histories in a separate policy assessment.
   Before a maintainer can authorize #185 to resume, each of the five actual
   hosted readers in FR-003 must match all seven decision boundaries and
   all 19 incident starts by event identity, actor identity and UTC time.
-  If the original replay record is unavailable, accept a reconstruction
-  only as the incident reference, never as runtime evidence. A maintainer
-  must verify every start and boundary against traceable original events
-  and replies. Any uncertain detail blocks recovery.
+  For a reconstructed reference, privately automate comparison against
+  authenticated original GitHub events and replies **and** the archived
+  replay. Trace all 19 ordered starts and seven boundaries by identity,
+  UTC time, order and eligibility. Preserve each observation separately.
+  Missing, contradictory or ambiguous evidence stops verification.
+  An agent independent of the reconstruction author must review the
+  reconstruction and source evidence and issue a sanitized report tied to
+  the exact reference version, digest, incident revision and observations.
+  Keep private trace links, identities and raw records out of GitHub and logs.
+  Accept the reference for offline work only after explicit maintainer
+  approval of that exact passing report and receipt of the matching sanitized
+  input. Repeat verification and approval on any change. Neither the report
+  nor offline results prove runtime behavior.
   This incident check does not expand routine reads. Verification alone
   never lifts the #185 hold.
 
@@ -198,8 +219,10 @@ wrong-PR and incomplete histories in a separate policy assessment.
 - **SC-001**: Replay identifies both cited acquisitions and the first
   affected reply, with five differing and two matching boundaries before
   restoration and seven matching boundaries in the complete control.
-  A reconstructed reference passes only with maintainer verification and
-  complete source traceability for 19/19 starts and 7/7 boundaries.
+  Require independent review of automated checks tracing 19/19 starts and
+  7/7 boundaries, separately accounting for each observation's omissions.
+  Self-review, stale or absent sign-off, or missing or mismatched sanitized
+  input must each block offline use.
 - **SC-002**: All five stages agree on every applicable boundary and
   pending instruction for equivalent complete evidence. For #185, require
   7/7 boundaries and 19/19 matching starts per hosted reader; equal counts
