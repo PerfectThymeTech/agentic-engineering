@@ -1303,6 +1303,38 @@ class DecisionTest(unittest.TestCase):
             self.assertEqual(out.getvalue(), f"::error::{line}\n")
             self.assertNotIn("owner", out.getvalue())
 
+    def test_failed_original_lookup_reports_one_redacted_grouped_error(self):
+        events = self.claimed()
+        locked = dict(PR, labels=[{"name": sweep.LOCK_LABEL}])
+        env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "GITHUB_RUN_ATTEMPT": "1", "DECISION_ID": "401",
+               "THREADS_JSON": "snapshot.json", "GH_AW_AGENT_OUTPUT": "detected.json"}
+        source = events[1]
+        node = {"databaseId": source["id"], "createdAt": source["created_at"], "lastEditedAt": None,
+                "isMinimized": False, "author": {"__typename": "User", "login": "owner"}, "body": source["body"]}
+        responses = {
+            "failed request": subprocess.CalledProcessError(1, ["gh"], stderr=source["body"]),
+            "invalid JSON": source["body"],
+            "missing fields": json.dumps({"data": {"node": {"databaseId": source["id"]}}}),
+            "incorrect field types": json.dumps({"data": {"node": dict(node, isMinimized=None)}}),
+            "partial response": json.dumps({"data": {"node": node}, "errors": [{"message": source["body"]}]}),
+        }
+        for mode, stage in (("--prepare-group", "preparation"), ("--verify-decisions", "publication")):
+            for name, response in responses.items():
+                with self.subTest(mode=mode, failure=name), patch.dict(os.environ, env, clear=True), \
+                        patch.object(sys, "argv", ["sweep", mode]), patch.object(sweep, "select_prs", return_value=[locked]), \
+                        patch.object(sweep, "verified_review_history", return_value=(events, self.threads)), \
+                        patch.object(sweep, "permission_checker", return_value=self.writer), \
+                        patch.object(sweep, "fetch_lock_events", return_value=self.locks), \
+                        patch.object(sweep, "gh_text", side_effect=[response]) as lookup, \
+                        patch.object(Path, "read_text", return_value=json.dumps(self.snapshot())) as read, \
+                        patch.object(Path, "write_text") as write, redirect_stdout(StringIO()) as out:
+                    self.assertEqual(sweep.main(), 1)
+                    lookup.assert_called_once()
+                    write.assert_not_called()
+                    if stage == "publication":
+                        read.assert_not_called()
+                    self.assertEqual(out.getvalue(), f"::error::{sweep.group_status(stage, 'original_unverified')}\n")
+
     def test_grouped_history_preserves_the_permission_failure_reason(self):
         locked = dict(PR, labels=[{"name": sweep.LOCK_LABEL}])
         failure = sweep.PermissionUnavailable("Cannot confirm repository permission for @owner.")

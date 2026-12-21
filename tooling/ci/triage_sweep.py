@@ -1009,7 +1009,7 @@ def original_response(timeline: list[dict], selected: triage_decisions.Response,
         data = graphql(query, id=source["node_id"])
     node = data["node"]
     return bool(node and str(node["databaseId"]) == str(selected.id) and node["body"] == source["body"]
-                and node["createdAt"] == selected.created and not node["lastEditedAt"] and not node["isMinimized"]
+                and node["createdAt"] == selected.created and node["lastEditedAt"] is None and node["isMinimized"] is False
                 and node["author"] == {"__typename": "User", "login": selected.login})
 
 
@@ -1029,7 +1029,12 @@ def validate_group(view: triage_decisions.View, timeline: list[dict], decides: C
     if code := ("lock_incomplete" if lock_events is None
                 else claim_lock_check(stage, timeline, lock_events, view.index["updated_at"])):
         raise GroupRefusal(stage, code)
-    if not original_response(timeline, selected):
+    try:
+        verified = original_response(timeline, selected)
+    except (subprocess.SubprocessError, OSError, json.JSONDecodeError, UnicodeError, HistoryIncomplete,
+            AttributeError, KeyError, TypeError, StopIteration):
+        raise GroupRefusal(stage, "original_unverified") from None
+    if not verified:
         raise GroupRefusal(stage, "original_unverified")
     if snapshot is None:
         return
