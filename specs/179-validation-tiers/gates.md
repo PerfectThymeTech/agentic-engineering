@@ -234,3 +234,6 @@ on the human's behalf.
 - 2026-12-21 — paused after T033–T028: Phase 12: User Story 2 — distinguish advice from validation done
 - 2026-12-21 — review round 18: 0 applied, 0 rejected, 1 escalated
 - 2026-12-21 — review round 19: 11 applied (1 new fix, 10 verified existing), 0 rejected, 0 escalated
+- 2026-12-21 — resumed: T029 (Phase 13)
+- 2026-12-21 — T029 verified: fixed 20-ID cohort reconciled once at collection 2026-12-21T15:36:03Z (0 eligible + 16 ineligible + 4 unknown = 20); 20 final-head CI attempt-1 runs itemized with durations recomputed from run/job timestamps; #6 job data unavailable; no comparable pair, no speedup claim
+- 2026-12-21 — paused after T029: Phase 13: User Story 3 — see actual draft eligibility and timings done

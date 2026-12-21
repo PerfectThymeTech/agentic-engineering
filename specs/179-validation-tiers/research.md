@@ -41,7 +41,9 @@ focused-versus-full Project execution pair. Existing CI job timings may be
 reported as actual observations, but they do not prove a tier comparison.
 Eligibility within the 20-candidate frame and actual timing availability
 remain to be collected; do not report an inferred zero or speedup before
-checking the candidate records.
+checking the candidate records. The
+[retrospective cohort audit](#retrospective-cohort-audit-2026-12-21) below
+records them.
 
 **Measurement rule:** For every available run, distinguish queue delay
 (`run_started_at - created_at`) for attempt 1 only, elapsed execution
@@ -56,6 +58,122 @@ unreviewed experimental execution are excluded.
 **Rejected:** Waiting for future drafts, treating all 20 candidates as
 eligible, counting the Project placeholder as suite execution, or deriving
 saved runner time from estimated suite sizes.
+
+## Retrospective cohort audit (2026-12-21)
+
+**Collection:** GitHub REST data read through the GitHub MCP tools, started
+`2026-12-21T15:36:03Z`. Sources per candidate: the pull request record
+(state, draft flag, head and base SHA, `changed_files`), its file list when
+it has at most three paths, the `ci.yml` runs for its head branch, and every
+job of every attempt of the CI run on its final head. No value below is
+estimated.
+
+**Sample window and candidate PRs** (`Retrospective sample.Sample window`,
+`.Candidate PRs`): the fixed frame is the 20 IDs recorded above from the
+2026-12-20 snapshot of
+`is:pr is:draft created:2026-11-20..2026-12-20`. Re-running that search at
+collection returned 20 items that differ in two IDs: #247 is no longer a
+draft (open, `draft: false`), and #249, created `2026-12-20T23:18:30Z`
+after the snapshot, now matches. The frame stays fixed: #247 remains a
+candidate and #249 is outside it. Draft transitions between creation and
+collection (timeline events) were not collected, so each candidate's draft
+state on a given run is unavailable; the table records the draft flag at the
+snapshot and at collection only.
+
+**Eligibility** (`Retrospective sample.Eligibility`,
+`.Included/excluded reason`): eligibility applies `classify_draft` in
+`tooling/ci/status_block.py` to the final-head diff. Only a complete diff
+whose sole path is a content modification of `tooling/repo/actions_latency.py`
+is eligible. Earlier heads' diffs were not inspected; that does not change any
+result, because every candidate is either ineligible on its final diff or
+unknown. #247 is assessed on its diff; at collection it is no longer a
+draft, so the classifier would now also return `not-a-draft`.
+
+| PR | Draft (snapshot → collection) | State at collection | Final head | Changed paths | Eligibility | Reason |
+| --- | --- | --- | --- | --- | --- | --- |
+| #247 | draft → not draft | open | `0b8afa6` | 12 | ineligible | `mixed-change` |
+| #236 | draft → draft | closed, unmerged | `0d99de8` | 5 | ineligible | `mixed-change` |
+| #150 | draft → draft | closed, unmerged | `830dd41` | 1: `.github/workflows/zz-diagnose-148.yml` (added) | ineligible | `shared-or-policy-path` |
+| #147 | draft → draft | closed, unmerged | `b57b0f6` | 4 | ineligible | `mixed-change` |
+| #136 | draft → draft | closed, unmerged | `e831106` | unavailable (`changed_files` absent; file list `[]`) | unknown | `incomplete-input` |
+| #134 | draft → draft | closed, unmerged | `15b1cc9` | 4 | ineligible | `mixed-change` |
+| #129 | draft → draft | closed, unmerged | `20f4b1a` | 4 | ineligible | `mixed-change` |
+| #126 | draft → draft | closed, unmerged | `b50a769` | 4 | ineligible | `mixed-change` |
+| #123 | draft → draft | closed, unmerged | `784ca6b` | 4 | ineligible | `mixed-change` |
+| #120 | draft → draft | closed, unmerged | `cf967dd` | 10 | ineligible | `mixed-change` |
+| #107 | draft → draft | closed, unmerged | `5b82076` | 9 | ineligible | `mixed-change` |
+| #85 | draft → draft | closed, unmerged | `ff75d14` | 4 | ineligible | `mixed-change` |
+| #71 | draft → draft | closed, unmerged | `d76f02a` | 4 | ineligible | `mixed-change` |
+| #70 | draft → draft | closed, unmerged | `827654c` | 7 | ineligible | `mixed-change` |
+| #66 | draft → draft | closed, unmerged | `bf4b5b9` | unavailable (`changed_files` absent; file list `[]`) | unknown | `incomplete-input` |
+| #65 | draft → draft | closed, unmerged | `0252bbd` | unavailable (`changed_files` absent; file list `[]`) | unknown | `incomplete-input` |
+| #28 | draft → draft | closed, unmerged | `ca0bb02` | unavailable (`changed_files` absent; file list `[]`) | unknown | `incomplete-input` |
+| #9 | draft → draft | closed, unmerged | `8e29748` | 1: `probe/locked-issue.txt` (added) | ineligible | `unknown-path` |
+| #6 | draft → draft | closed, unmerged | `72e843b` | 7 | ineligible | `mixed-change` |
+| #2 | draft → draft | open | `6de8141` | 18 | ineligible | `mixed-change` |
+
+**Outcome** (`Retrospective sample.Outcome`): 20 candidates, each listed
+once: 0 eligible, 16 ineligible (#247, #236, #150, #147, #134, #129, #126,
+#123, #120, #107, #85, #71, #70, #9, #6, #2) and 4 unknown (#136, #66, #65,
+#28); 0 + 16 + 4 = 20. Unknown candidates stay unknown, not eligible: the
+API returned no changed-path data for them.
+
+**Observation completeness** (`Retrospective sample.Observation
+completeness`): PR state, head and base are available for all 20. Changed
+paths are unavailable for the 4 unknown candidates. The `ci.yml` branch
+query returned 99 runs across the 20 head branches (#247: 39, #120: 12,
+#107: 9, #6: 8, #236 and #9: 4 each, #150, #136, #66, #65 and #28: 1 each,
+the other nine: 2 each). Exactly one run per candidate is on its final head,
+and each has only attempt 1. The audit itemizes those 20 final-head runs.
+The other 79 earlier-head runs are counted but not itemized; their timings
+are not part of this sample. Run 47207629722 (#6) has no job records
+(`total_count: 0` for both `all` and `latest`), so its job runner time and
+execution end are unavailable.
+
+**Attempt timings** (`Attempt timing observation.PR and target`,
+`.Run and attempt`, `.Queue delay`, `.Elapsed execution time`,
+`.Job runner time`, `.Outcome`): every row is a `pull_request` event, run
+attempt 1, on the final head above. Queue delay is
+`run_started_at - created_at`. The run object has no `completed_at`, so
+elapsed execution ends at the latest job `completed_at`, not at
+`updated_at`. Job runner time sums each job's `completed_at - started_at`;
+parallel jobs can make it exceed elapsed time. Run-level queue delay is 0 s
+in every row because GitHub reports `run_started_at` equal to `created_at`.
+Waiting for individual job runners falls inside elapsed execution (for
+example, #236's first job started 125 s after its run started), not in the
+defined queue delay.
+
+| PR | Run (attempt) | Outcome | Jobs | Queue delay | Elapsed execution | Job runner time |
+| --- | --- | --- | --- | --- | --- | --- |
+| #247 | [50819703434](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50819703434) (1) | success | 3 | 0 s | 133 s | 137 s |
+| #236 | [50196994125](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50196994125) (1) | success | 3 | 0 s | 274 s | 135 s |
+| #150 | [49323149778](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49323149778) (1) | success | 3 | 0 s | 111 s | 128 s |
+| #147 | [49308644866](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49308644866) (1) | success | 3 | 0 s | 77 s | 86 s |
+| #136 | [49120632132](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49120632132) (1) | success | 3 | 0 s | 84 s | 92 s |
+| #134 | [49113202053](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49113202053) (1) | success | 3 | 0 s | 91 s | 102 s |
+| #129 | [49027099713](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49027099713) (1) | success | 3 | 0 s | 83 s | 92 s |
+| #126 | [48885376415](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48885376415) (1) | success | 3 | 0 s | 112 s | 129 s |
+| #123 | [48884152730](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48884152730) (1) | success | 3 | 0 s | 88 s | 106 s |
+| #120 | [48880029497](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48880029497) (1) | success | 3 | 0 s | 86 s | 86 s |
+| #107 | [48446712033](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48446712033) (1) | success | 3 | 0 s | 105 s | 120 s |
+| #85 | [48072528812](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48072528812) (1) | success | 3 | 0 s | 90 s | 95 s |
+| #71 | [47989303397](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47989303397) (1) | success | 3 | 0 s | 82 s | 95 s |
+| #70 | [47989344123](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47989344123) (1) | success | 3 | 0 s | 63 s | 73 s |
+| #66 | [47980617698](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47980617698) (1) | success | 3 | 0 s | 95 s | 103 s |
+| #65 | [47976176908](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47976176908) (1) | success | 3 | 0 s | 75 s | 80 s |
+| #28 | [47733769661](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47733769661) (1) | success | 2 | 0 s | 54 s | 55 s |
+| #9 | [47381117918](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47381117918) (1) | success | 2 | 0 s | 37 s | 40 s |
+| #6 | [47207629722](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47207629722) (1) | failure | unavailable | 0 s | unavailable | unavailable |
+| #2 | [47178588477](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47178588477) (1) | success | 2 | 0 s | 23 s | 26 s |
+
+No final-head run was cancelled or retried, so no cancellation or retry
+row exists. Retry queue delay therefore did not arise.
+
+**Comparable pair** (`Attempt timing observation.Comparable pair`): none.
+Every observed run executed the full CI workflow, no candidate is eligible,
+and no focused-tier run exists. These figures are actual full-run
+observations only and support no focused-versus-full speedup or
+runner-time saving.
 
 ## What can actually be focused?
 
