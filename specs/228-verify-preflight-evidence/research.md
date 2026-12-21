@@ -5,6 +5,20 @@ separated ordinary checkpoint reliability from capacity optimization.
 The stop below is historical for ordinary work and still applies to
 advanced admission. No missing reading has been found.
 
+## Ordinary recovery decisions (2026-12-21)
+
+| Decision | Evidence and rationale | Rejected alternative |
+| --- | --- | --- |
+| Correlate the **launch** separately from the **current tip**. | [Run 50698859413](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50698859413) identified PR #251, the Copilot dynamic path, branch, attempt 1 and launch `f816f79`. The [job](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50698859413/job/156442847500) matched the observed Actions runner and job name. The branch advanced to `c954b3e` in the same session. | Requiring the launch SHA to remain the tip stops after one push. Trusting any descendant could accept another writer's changes. |
+| Keep ownership with the existing cloud host; use the installed command to check consistency, not issue credentials. | [Actions variables](https://docs.github.com/en/actions/reference/workflows-and-actions/variables) identify a run and attempt. The ordinary [sweep](../../tooling/ci/auto_continue.py#L183-L252) identifies sessions by dynamic run and excludes **all** unfinished competitors. It does not authenticate a subprocess. The Copilot job identifier here did not equal the Actions job ID. | Neither environment variables, a matching public run, a PR file, nor data on stdin authenticate their sender. No independent session-to-job attestation has been demonstrated. If the host cannot establish its own invocation and exclusive ownership, inspect only. |
+| Derive scope once from the session start, progress from the confirmed remote. | [Ordinary progress](../../tooling/speckit/extensions/agentic/scripts/python/gates.py#L351-L377) selects the first ten open tasks in one phase; [approval drift](../../tooling/ci/sdd_gates.py) distinguishes ticks and additions from edits. | Recomputing a rolling window after each task admits task eleven. Local ticks and publication responses alone cannot survive checkout loss. |
+| Compare the [existing replay workload](../../tooling/tests/test_checkpoint_replay.py#L20-L48) under ordinary rules. | [Runner-seconds](../../docs/actions-latency.md#L74-L79) sum job execution, including overlap. Use actual session starts, not the number of relay comments. | The [earlier comparison](../176-batch-sdd-pushes/research.md#L175-L200) changes batch and phase policy. It is not the ordinary baseline for this decision or evidence of live savings. |
+
+These observations are read-only, not an authorization test. The proposed
+[division of responsibility](contracts/ordinary.md) requires review:
+native access by the host does not imply equivalent access by its child
+process. No new secret, permission or service is proposed.
+
 ## Original investigation: Can the installed command prove cloud capacity?
 
 **Decision (2026-12-20): Stop before implementation.** No reviewed source

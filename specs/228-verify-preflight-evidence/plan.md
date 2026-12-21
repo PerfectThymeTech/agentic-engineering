@@ -1,27 +1,31 @@
-# Implementation Plan: Verify checkpoint preflight evidence
+# Implementation Plan: Recover ordinary cloud work from verified checkpoints
 
-**Branch**: `copilot/fix-preflight-dependency` | **Date**: 2026-12-20 | **Spec**: [#228](spec.md)
+**Branch**: `copilot/fix-preflight-dependency` | **Date**: 2026-12-21 | **Spec**: [#228](spec.md)
 
-**Status: Reopened.** [Revised Q2](spec.md#session-2026-12-21) supersedes
+**Proposed, not approved.** [Revised Q2](spec.md#session-2026-12-21) supersedes
 the original Phase 0 stop for ordinary reliability only. The former
 [blocked plan](https://github.com/PerfectThymeTech/agentic-engineering/blob/f816f79dbb008c37077fa01af18b9635d37575c8/specs/228-verify-preflight-evidence/plan.md)
 is not authorization to implement.
 
 ## Summary
 
-The installed command must verify the active Copilot cloud agent session
-on resume and before each action. [Research](research.md) found no verified
-way to bind fresh context, credit and action demand to that writer and run
-attempt using current access. Local sessions are unsupported.
-
-The [missing contract](research.md#missing-contract) remains necessary for
-advanced continuation, not ordinary checkpoints.
+Keep the existing cloud agent as the only writer. Pair its native GitHub
+reads with a read-only installed verifier for the ordinary one-task push.
+Reconcile the remote before selecting work and after each publication.
+One unfinished task can be lost; a confirmed task must not be repeated.
+Local sessions are unsupported. [Research](research.md) distinguishes
+the proposed host trust boundary from the still [missing capacity
+contract](research.md#missing-contract). Neither replay nor ordinary
+success enables advanced continuation.
 
 ## Technical Context
 
 - Keep the existing Python 3 standard-library CLI, Git and GitHub-hosted
   Linux runner. Use the existing ledger and Git history, not a service,
-  stored authorization or new credentials. A decision covers one action.
+  stored authorization or new credentials. This keeps the same runtime as
+  the ordinary gates and works without a new framework or database.
+  Use bounded, paginated reads for one PR and approval at a time; stop
+  rather than infer completeness on timeout, truncation or rate limits.
 - If approved, start with a failing `unittest` regression
   driving the installed subprocesses on a clean synced copy. Compare with
   the [original refusal](gates.md#history). Test ordinary decisions without
@@ -33,9 +37,12 @@ advanced continuation, not ordinary checkpoints.
 
 ## Constitution Check
 
-Design only (I–VII): issue-scoped artifacts, human decisions recorded,
-test first, independent review, no new access. Tasks, analysis and explicit
-approval must still precede implementation. No change to ordinary limits.
+Before and after design (I–VII): dedicated #228 harness change, one
+branch, [human decisions](spec.md#clarifications), failing regression
+first, ordinary CI and SDD gates, separate Copilot and spec reviews and
+human merge. Test hostile input, retain no raw responses and add no
+dependencies or access. No exception proposed. Require fresh analysis
+and explicit approval; this plan and its checker cannot authorize work.
 
 ## Project Structure
 
@@ -46,3 +53,48 @@ installed copy. Use #176's [contract](../176-batch-sdd-pushes/contracts/executio
 and `tooling/tests/` as references, not a live provider. Do not resurrect
 the historical branch or duplicate the checkpoint policy. Hand off only
 a verified revision and its results to #244 for separate rollout review.
+
+## Implementation sequence
+
+1. **Delivery stays ordinary.** Use the existing synced toolchain and
+   ordinary approvals, pushes, base synchronization, shutdown and handoff
+   rules throughout #228. Neither a new check nor the red regression is
+   a prerequisite for starting its own fix. Only the named first bug test
+   may be red until the paired fix; no waiver of a mandatory check.
+2. **Installed boundary (US1).** Add `ordinary.py` alongside `gates.py`
+   in the extension source. Reuse its ledger, progress, timer and
+   convergence logic. Keep `budget`, the hook and the advanced selector
+   rejection unchanged. Install via the [existing sync recipe](../../.github/workflows/speckit-sync.yml#L99-L102)
+   in disposable tests, not via edits to generated files. Test the
+   installed entry point with `tooling/tests/test_ordinary.py`.
+3. **Compare facts, not permissions (US1).** Use the [contract](contracts/ordinary.md)
+   at each boundary. Reuse the ordinary `tooling/ci/sdd_gates.py` approval
+   history and `tooling/ci/auto_continue.py` relay rules from the same
+   trusted revision. Keep API collection with the host; no subprocess
+   token. Require fresh native corroboration outside the subprocess before
+   acting. The test harness supplies recorded observations, never a live
+   proof. If native caller binding is uncertain, stop and identify the
+   missing contract; do not switch policy.
+4. **Reconcile (US2).** Follow the [state transitions](data-model.md)
+   using exact advertised refs, immutable Git objects and one checked task
+   delta. The current authorized publisher alone can attempt a normal
+   fast-forward. Report uncertainty separately from known progress.
+5. **Measure (US3).** Extend the ordinary replay in `tooling/tests/`
+   using the [measurement rules](data-model.md#comparison). Report
+   workload, coverage and evidence class alongside results. Do not
+   change the #176 baseline or estimate credits from elapsed time.
+
+## Alternatives and handoff
+
+- Do not extend the offline selector or use its batch, cross-phase or
+  16-restart policy: that would change ordinary limits and recreate the
+  circular dependency. Do not add a dispatcher, new lock service or a
+  second automatic retry path: these could create competing writers.
+- Do not equate a successful CLI replay with a verified cloud invocation,
+  require optional readings, or infer capacity from a workflow ceiling.
+  See [source limitations](research.md#ordinary-recovery-decisions-2026-12-21).
+- Leave #221 merged and untouched. Record the reviewed revision, installed
+  source parity, [validation matrix](quickstart.md), confirmed task trace,
+  unavailable observations and remaining identity/capacity limitations on
+  #251. Reference that evidence from #244 for separate review, not rollout.
+  No change here to agent routing, hooks, workflows or live execution.
