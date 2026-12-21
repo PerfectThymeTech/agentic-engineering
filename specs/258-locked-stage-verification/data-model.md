@@ -81,9 +81,15 @@ on a tracking issue of this repository named in the dispatch input, never
 on #185 or any pull request (Q11). It names the trusted triage workflow's
 next `run_number`; it validates only for the run whose own `run_number`
 equals it, with attempt 1.
-States: `absent` → `valid` → `consumed` (by the run it names). `edited`,
-`ambiguous` or `mismatched` refuse the run. A consumed authorization never
-validates another run or attempt.
+
+| Field | Rule |
+| --- | --- |
+| location | The tracking issue named in the dispatch input; never #185 or a pull request |
+| run number | The trusted triage workflow's next `run_number`, written before dispatch |
+| effects | Equal to FR-009 item for item, including the gates-run effects |
+| state | `absent` → `valid` → `consumed` (by the run it names); `edited`, `ambiguous` or `mismatched` refuse the run |
+
+A consumed authorization never validates another run or attempt.
 
 ## Request ledger (per run), runtime
 

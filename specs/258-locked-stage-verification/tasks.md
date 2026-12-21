@@ -18,8 +18,10 @@ request, never in this file.
 **Already delivered by the plan**: US2 (disjoint sets) in
 [data-model.md](data-model.md) and [contracts/procedure.md](contracts/procedure.md);
 US4 (refusals) in [contracts/fixtures.md](contracts/fixtures.md), executed
-by the verification-round feature. The independent review checks both
-(R2, R3).
+by the verification-round feature (Q15). The runtime entities of
+[data-model.md](data-model.md) are implemented by that feature too (Q12);
+here they are review scope (T002). The independent review checks all of
+them (R1–R9).
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -46,11 +48,16 @@ owner for every blocker.
   owner, state `open` and "implies no other approval". Blockers: #257 not
   approved or merged; verification-round feature not opened; independent
   review pending after #257; the publication-reader verdict (R4, FR-002);
-  the unmeasured 250 step-request estimate (Cap accounting); Level 1
-  ordering (Q3); each with owner and the task or feature that clears it.
-  Link it from the Output section of `contracts/procedure.md`. Check:
-  manual comparison against FR-017 in spec.md shows every item exactly
-  once; quickstart §6 (non-claims) shows only negations or conditions.
+  Level 1 ordering (Q3); and, each owned by the verification-round
+  feature, execution of the offline fixture catalog (Q15), rate-limit
+  pre-funding feasibility including the 250 step-request estimate and the
+  gates runs' own use G (Q16), availability of the authorized
+  `run_number` (Q11) and gates-run attribution feasibility (FR-009a,
+  Q19); each with owner and the task or feature that clears it. Link it
+  from the Output section of `contracts/procedure.md`. Check: manual
+  comparison against FR-017 in spec.md shows every approval and every
+  named blocker exactly once; quickstart §7 (non-claims) shows only
+  negations or conditions.
 
 **Checkpoint**: US1 deliverable complete; the design can be judged without
 a review.
@@ -69,9 +76,27 @@ a review.
   Anthropic Claude family, plus the spec-conformance reviewer), a report
   skeleton with one empty row for each of R1–R9, and the statement "This
   report reviews a design. It verifies no stage and authorizes no run."
+  Add a review-scope table that cites every runtime field of
+  [data-model.md](data-model.md) as `Entity.field` with the criterion that
+  checks it (Q12): `Own start.action`, `Own start.label`,
+  `Own start.time`, `Own start.actor`, `Own start.presence`,
+  `Own start.state`; `Own release.action`, `Own release.label`,
+  `Own release.actor`, `Own release.time`, `Own release.confirmation`,
+  `Own release.state`; `Gates-run effect.kind`,
+  `Gates-run effect.gates run`, `Gates-run effect.overlap`,
+  `Gates-run effect.multiplicity`, `Gates-run effect.state`,
+  `Gates-run effect.unobserved`; `Stage observation.outcome`,
+  `Stage observation.per view`, `Stage observation.own start`,
+  `Stage observation.release`, `Stage observation.unexpected writes`,
+  `Stage observation.gates-run effects`; `Run authorization.location`,
+  `Run authorization.run number`, `Run authorization.effects`,
+  `Run authorization.state`; `Request ledger.verification requests`,
+  `Request ledger.timeline pages`, `Request ledger.phase allowance`.
+  State that the verification-round feature implements these fields.
   Depends on T001. Check: quickstart §2 prints `no long IDs` and
   `no credentials`; manual check shows each of R1–R9 exactly once in the
-  skeleton.
+  skeleton and every runtime field row of data-model.md exactly once in
+  the review-scope table.
 
 **Checkpoint**: Packet ready; US3 waits for #257's merge.
 
@@ -102,16 +127,18 @@ the session cleanly; do nothing else.
   `Review report.#257 revision`, `Review report.reviewers`,
   `Review report.verdicts`, `Review report.blockers` and
   `Review report.state` (`submitted`). Never edit verdicts or review it
-  yourself. Update `blockers.md` with the report's open blockers and
-  owners. Check: quickstart §5 (both commits, both model families, R1–R9
-  each with a verdict) and quickstart §2 (`no long IDs`, `no credentials`).
+  yourself. Leave `blockers.md` unchanged: the report's blocker list is
+  authoritative after review, and blocker status changes go to ledger
+  history (`gates.py log`) or the pull request (Q13). Check: quickstart §5
+  (both commits, both model families, R1–R9 each with a verdict) and
+  quickstart §2 (`no long IDs`, `no credentials`).
 - [ ] T005 [US3] Present the report for maintainer approval in the pull
   request and wait. Record only an approval comment that names
   `review/report.md` and the full design commit, with `gates.py log`.
   Check: manual check that the comment's commit equals the report's
   design commit and that no file in this directory changed after it
   (`git diff <design commit> -- specs/258-locked-stage-verification/`
-  shows only `review/`, `blockers.md` and `gates.md`). A returned or stale
+  shows only `review/` and `gates.md`). A returned or stale
   report goes back to T004.
 
 **Checkpoint**: Review report approved. Nothing is verified and no run is
@@ -121,10 +148,14 @@ authorized.
 
 ## Phase 4: Polish & Cross-Cutting Concerns
 
-- [ ] T006 Run quickstart §1–§6 on the final commit of this directory.
-  Check: §1 `no markers`, §2 `no long IDs` and `no credentials`, §3
-  identical effects lists, §4 `caps consistent`, §5 complete report, §6
-  only negations or conditions. Record the results with `gates.py log`.
+- [ ] T006 Run quickstart §1–§7 on the final commit of
+  `specs/258-locked-stage-verification/`. Check: §1 `no markers`, §2
+  `no long IDs` and `no credentials`, §3 identical effects lists, §4
+  `caps consistent`, §5 complete report, §6 every case of SC-002, US2,
+  US4, FR-015, the FR-011 foreign-event rules and FR-009a maps to a
+  fixture and `blockers.md` assigns fixture execution to the
+  verification-round feature (Q15), §7 only negations or conditions.
+  Record the results with `gates.py log`.
 
 ---
 

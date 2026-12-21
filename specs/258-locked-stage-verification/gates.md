@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 3
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 1
 accepted_risks: 0
@@ -58,3 +58,4 @@ on the human's behalf.
 - 2026-12-21 — spec changed (Q19: FR-009, FR-009a, FR-011, FR-016, FR-017, cap accounting): plan, tasks, analyze and approval stay pending
 - 2026-12-21 — clarify passed after 3 round(s); fresh scan found no remaining questions (linked-issue label sync read as part of the Q19 label sync, reported not observed)
 - 2026-12-21 — plan created or updated (P258c Q12, Q14, Q17, Q18 and P258d Q19: research D1-D10, data-model runtime marking and gates-run effect, contracts and quickstart)
+- 2026-12-21 — tasks created or updated (Q12 field citations in T002, Q13 in T004-T005, Q15 and Q16 and Q19 blockers in T001 and T006)
