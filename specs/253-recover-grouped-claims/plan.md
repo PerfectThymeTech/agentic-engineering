@@ -91,11 +91,11 @@ shared-asset change outside the fix (see Project Structure).
    - Block with the reset action when a grouped or unclassifiable run
      started `safe_outputs` without success, or a triage reply cites the
      claimed response.
-   - Otherwise wait for expiry, then require one grouped run whose
-     publisher never started in any attempt, a proven acquisition and
-     release, and no effect. Recheck the live index, then refresh it once
-     with a new code and the existing "Previous selection no longer
-     applies" notice.
+   - Otherwise wait for expiry, then require one grouped run that ended in
+     failure and whose publisher never started in any attempt, a proven
+     acquisition and release, and no effect. Recheck the live index, then
+     refresh it once with a new code and the existing "Previous selection
+     no longer applies" notice.
    Changes by others (head, response, access, later inline rounds) do not
    block recovery.
 4. **Manual reset (Q4, FR-007).** Document it: after confirming the round

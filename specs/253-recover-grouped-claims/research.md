@@ -63,6 +63,14 @@ the events since the claim catches the incident and a hidden second start.
 It does not require unrelated history to match. Checking the latest event
 at selection prevents a claim that preparation would refuse.
 
+**Ownership**: Triage rounds for a PR share the concurrency group
+`sdd-review-triage-<PR>` with `cancel-in-progress: false`, so only one
+round runs at a time. Preparation and publication run inside the round
+whose lock job added the label. Before claiming, the sweep requires no
+queued or active #N triage run. One acquisition since the claim, still
+held while that round runs, is therefore that round's. A second
+acquisition or a release since the claim breaks the argument and is refused.
+
 **Alternatives considered**:
 - Count comparison: rejected. Offline, identical 24/53 totals both passed and failed.
 - GraphQL only: rejected; it changes trust (#241 FR-002, #247 hold).

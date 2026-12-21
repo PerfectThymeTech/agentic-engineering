@@ -35,7 +35,11 @@ event only at selection. See [the lock-sequence contract](contracts/lock-sequenc
 
 | Field | Source |
 | --- | --- |
-| run id, status, conclusion, run_attempt, created_at | Triage runs listing, filtered to `PR #N` and `created_at >= claimed_at` |
+| id | Triage runs listing; used to list jobs |
+| status | Must be `completed` before recovery; otherwise `waiting` |
+| conclusion | For recovery, the grouped run must end `failure`, `cancelled`, `timed_out` or `startup_failure`; any other conclusion without publication is `run_unverifiable` |
+| run_attempt | Jobs are read for every attempt from 1 to `run_attempt` |
+| created_at | Only runs titled `PR #N` with `created_at >= Claim.claimed_at` count |
 | grouped | Any attempt has the binding step with a conclusion other than skipped |
 | publication | `none`, `succeeded` or `started` (ran but did not succeed in some attempt) |
 | complete | Every attempt's jobs listed, total matches |
@@ -53,5 +57,5 @@ Subclass of `ValueError`; `str()` is the one-line status.
 
 ## RecoveryOutcome
 
-`wait`, `rotate_completed`, `rotate_recovered` or `blocked(code)`.
+`waiting`, `rotate_completed`, `rotate_recovered` or `blocked(code)`.
 Derived by [the recovery rules](contracts/recovery-rules.md).

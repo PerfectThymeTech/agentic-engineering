@@ -23,7 +23,7 @@ python3 -m unittest discover -s tooling/tests -v
 
 | # | Scenario | Expected |
 | --- | --- | --- |
-| 1 | 30-item claim, both histories show one acquisition since the claim | Preparation and publication accept; routine checks unchanged |
+| 1 | One-entry and 30-entry claims; both histories show one acquisition since the claim | Preparation and publication accept; routine checks unchanged |
 | 2 | REST hides the post-claim acquisition (incident shape, 24/53 totals) | `Grouped decision preparation: lock_disagrees…` |
 | 3 | REST hides only older acquisitions; post-claim lists agree | Accepted |
 | 4 | REST hides a second post-claim acquisition | `lock_disagrees` (today it is accepted) |
@@ -33,7 +33,7 @@ python3 -m unittest discover -s tooling/tests -v
 | 8 | Recovery inside three hours after a failed round | `waiting`, no write |
 | 9 | Recovery after expiry: one grouped failed run, publisher never started in any attempt, acquire/release, no citing reply | One refresh, new code, notice; the old response is no longer selectable |
 | 10 | Same as 9 with a new head, an edited response or lost access | Recovers (Q3) |
-| 11 | Active run, held lock, missing or ambiguous grouped run, incomplete jobs, publisher started, citing reply | Matching blocked or waiting code, no write |
+| 11 | Active run, held lock, missing or ambiguous grouped run, incomplete jobs, a grouped run that succeeded without publishing, publisher started, citing reply | Matching blocked or waiting code and next actor, no write |
 | 12 | Grouped round published successfully | Rotates as today |
 | 13 | Recovery repeated, delayed or after a lost confirmation; index changed before write | No second write |
 | 14 | Index deleted by a maintainer | Preparation and publication refuse; next sweep posts a fresh index |

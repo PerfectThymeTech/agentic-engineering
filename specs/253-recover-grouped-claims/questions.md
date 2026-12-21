@@ -2,7 +2,7 @@
 feature: 253-recover-grouped-claims
 gate: analyze
 round: 1
-status: open
+status: answered
 presentation_id: P484a5108
 ---
 
@@ -162,8 +162,18 @@ None.
 
 ## Settled
 
+### Answers P484a5108
+
+Live session structured reply by `marvinbuss` on 2026-12-21 to the form
+titled "Analyze round 1 · presentation P484a5108 (design revision 11b8d0b)":
+`q5=A, q6=A, q7=A, q8=A, q9=A, q10=A, q11=A, q12=A`. No option C was chosen,
+so no risk was accepted. Reconciliation settled all eight with no reply
+issues, and every scan finding (C1–C4, I1–I3, U1) had one disposition.
+The fixes were applied to data-model.md, the contracts, research.md,
+quickstart.md, plan.md and tasks T004, T005, T007 and T008; pass 2
+verifies them.
+
 Clarify Q1–Q4 were answered in rounds 1 and 2; see the records below.
-Analyze has no settled items yet.
 
 ### Frozen presentation P484a5108
 

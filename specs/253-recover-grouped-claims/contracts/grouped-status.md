@@ -32,10 +32,10 @@ Grouped decision <stage>: <code>. Next: <actor>. <action>
 | `threads_changed` | preparation | Locked threads differ from the decision | maintainer | Decide again. |
 | `outputs_invalid` | publication | Output associations failed the existing checks | maintainer | Review the round summary; nothing more was published by this check. |
 | `authority_unavailable` | all | A permission lookup failed | maintainer | Retry when access data is available. |
-| `waiting` | recovery | Claim inside the three-hour window, or a #N triage run is unfinished | triage | Wait; recovery is rechecked after the window. |
+| `waiting` | recovery | Claim inside the three-hour window, or a #N triage run is unfinished | triage while a #N run is unfinished or the lock is held; otherwise sweep | Wait. When the sweep is next, name the UTC recheck time (claim time plus three hours). |
 | `run_missing` | recovery | No grouped run since the claim | maintainer | Confirm nothing was published, then delete the index. |
 | `run_ambiguous` | recovery | More than one grouped run since the claim | maintainer | Confirm nothing was published, then delete the index. |
-| `run_unverifiable` | recovery | Run or job data incomplete | maintainer | Confirm nothing was published, then delete the index. |
+| `run_unverifiable` | recovery | Run or job data incomplete, or the grouped run did not end in failure | maintainer | Confirm nothing was published, then delete the index. |
 | `publication_possible` | recovery | A grouped or unclassifiable publisher started without success, or a triage reply cites the claim | maintainer | Check the cited threads and branch, then delete the index. |
 | `recovered` | recovery | Retired once; fresh code issued | maintainer | Answer the refreshed index. |
 
