@@ -48,6 +48,18 @@ check outcomes. Preserve the existing status summary, evidence links and
 remaining required work. Do not emit a check, success marker, pass, fresh
 validation evidence or authorization from the advice.
 
+Label the persisted check summary as a snapshot with a UTC observation time.
+The snapshot time records when the summary was observed and does not add a
+refresh workflow.
+
+Keep the check head separate from the tested revision, environment,
+tree/base, workflow run and attempt. Use only verified check-run metadata.
+Mark any value not verified by the available metadata as `unavailable`.
+
+Map check-run states `waiting`, `requested` and `pending` to an outcome of
+`pending`. Preserve the original state where shown, and never present pending
+work as successful or as unavailable.
+
 ## Required validation invariant
 
 All existing required full validation, review, readiness, rerun and

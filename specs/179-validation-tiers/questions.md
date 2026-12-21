@@ -1,9 +1,9 @@
 ---
 feature: 179-validation-tiers
 gate: analyze
-round: 11
+round: 12
 status: open
-presentation_id: P179i
+presentation_id: P179j
 ---
 
 # Analysis pass 11 · presentation P179i
@@ -51,54 +51,7 @@ the CI Harness job. The 16/16 requirements checklist is complete. Accepted risks
 
 ## Ready
 
-## Q29: Check metadata in status details
-
-**Question:** How should check details keep the tested revision, environment, tree/base, run and attempt distinguishable? (C1, HIGH)
-
-Why it matters: results from different attempts or trees at the same head can't be told apart, so A-FR-003 isn't met.
-
-**Recommended:** Option A: this matches the [maintainer decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7906707462) on E4995665817 and adds no new access.
-
-| Option | Description |
-| --- | --- |
-| A | Add a `Status presentation` rule to `contracts/validation.md` that labels the check head separately from the tested revision, environment, tree/base, run and attempt, uses only verified check-run metadata and marks every other value `unavailable`. Add new task T033 (Phase 12, after T032 and before T028) with regressions first in `tooling/tests/test_pr_state.py`, then the change in `tooling/ci/status_block.py`. |
-| B | Narrow A-FR-003 in `spec.md` so the status shows only the check head and outcome, and link run details instead. This is a spec change and reopens clarify. |
-| Short | Your own resolution (10 words or fewer) |
-
-Depends on: none. Covers: C1, [A-FR-003](https://github.com/PerfectThymeTech/agentic-engineering/blob/d0b6f371046ce230a1cc09ec41cac23415bf94d3/specs/179-validation-tiers/spec.md#L53-L58).
-
-## Q30: Pending check statuses
-
-**Question:** How should `waiting`, `requested` and `pending` check statuses be shown? (C2, HIGH)
-
-Why it matters: a check waiting for approval currently looks like missing evidence rather than outstanding work.
-
-**Recommended:** Option A: this matches the [maintainer decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7906707462) on E4995665827.
-
-| Option | Description |
-| --- | --- |
-| A | Add a contract rule that keeps `waiting`, `requested` and `pending` statuses with a `pending` outcome, distinct from `unavailable` and never successful. Cover it in T033 with targeted regressions for each status. |
-| B | Map these statuses to `in_progress` without preserving the original status. |
-| Short | Your own resolution (10 words or fewer) |
-
-Depends on: none. Covers: C2, A-FR-003.
-
-## Q31: Snapshot label for persisted outcomes
-
-**Question:** How should the persisted check summary show how old it is? (U1, MEDIUM)
-
-Why it matters: the PR body is refreshed before the gates check completes, so it can show an earlier pending or retry outcome.
-
-**Recommended:** Option A: this matches the [maintainer decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7906707462) on E4995665800 and adds no new refresh workflow.
-
-| Option | Description |
-| --- | --- |
-| A | Add a contract rule that labels the check summary a snapshot with its UTC observation time and adds no refresh workflow. Cover it in T033 with a regression. |
-| B | Add a completion-driven status refresh workflow instead. |
-| C | Accept as a known risk (state a reason) |
-| Short | Your own resolution (10 words or fewer) |
-
-Depends on: none. Covers: U1, A-FR-003.
+None. P179i decisions were reconciled and integrated.
 
 ## Blocked
 
@@ -106,8 +59,29 @@ None.
 
 ## Settled
 
+- **Q29 — A:** @marvinbuss answered P179i option A in [PR #234 comment 7909252683](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7909252683). The status presentation keeps the check head separate from verified tested revision, environment, tree/base, run and attempt, with unavailable explicitly marked where metadata is unknown.
+- **Q30 — A:** @marvinbuss answered P179i option A in [PR #234 comment 7909252683](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7909252683). `waiting`, `requested` and `pending` remain pending work, distinct from unavailable.
+- **Q31 — A:** @marvinbuss answered P179i option A in [PR #234 comment 7909252683](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7909252683). The persisted check summary is labelled as a UTC snapshot observation, with no refresh workflow.
 - **Q27 — B, Keep one PR with #176 checkpoints:** [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7896458159), [P179f](https://github.com/PerfectThymeTech/agentic-engineering/blob/8fe1bb20f4e439e425db68bce54299698d57a626/specs/179-validation-tiers/questions.md). Current measurements: 28 tasks, 7 story phases and a largest phase of 5 at `tasks.md:45`. Only `story_phases` is exceeded, which is the answered limit set, and the comparison shows no added limit. This resolves the SIZE advisory only.
 - **Q22–Q26:** [P179e](https://github.com/PerfectThymeTech/agentic-engineering/blob/09cfa419ce6a5262f3c59e6764237e890bcacda5/specs/179-validation-tiers/questions.md) and P179f decisions, verified as integrated in [spec clarifications](https://github.com/PerfectThymeTech/agentic-engineering/blob/d0b6f371046ce230a1cc09ec41cac23415bf94d3/specs/179-validation-tiers/spec.md#clarifications); the pass-9 findings didn't reappear.
+
+## Q32: Implementation approval
+
+**Question:** Do you approve the spec, plan, and tasks for implementation?
+
+Why it matters: implementation starts automatically once you approve.
+
+No implementation has started for T028; T027 and T032 remain completed checkpoints.
+All checklist items are checked.
+
+| Option | Description |
+| --- | --- |
+| A | Approve: start implementation |
+| B | Request changes (describe them) |
+
+Reply on [PR #234](https://github.com/PerfectThymeTech/agentic-engineering/pull/234)
+with `@copilot P179j Q32: A` to approve this exact clean design revision, or
+`@copilot P179j Q32: B` with the requested changes.
 
 ## Historical context
 

@@ -171,6 +171,8 @@ readiness.
 
 - [ ] T028 [US2] Add status-rendering and no-authority regressions first in `tooling/tests/test_pr_state.py`, then render only the classifier result as advisory text in the existing PR status in `tooling/ci/status_block.py`. Keep T032's restored coverage summary and expandable check details intact; never create a check, pass, readiness claim or execution directive. Check: `python3 -m unittest tooling.tests.test_pr_state` (quickstart status tests) passes while the read-only evidence display remains unchanged.
 
+- [ ] T033 [US2] Add status-presentation regressions first in `tooling/tests/test_pr_state.py`, then update `tooling/ci/status_block.py` to preserve the check head separately from verified tested revision, environment, tree/base, workflow run and attempt. Mark unknown provenance `unavailable`, render `waiting`, `requested` and `pending` as a pending outcome distinct from unavailable, and label the persisted summary as a UTC snapshot at observation time. Cite `A-FR-003` and keep all advice non-authoritative. Check: `python3 -m unittest tooling.tests.test_pr_state` passes the targeted status, pending-state and snapshot regressions.
+
 ---
 
 ## Phase 13: User Story 3 — see actual draft eligibility and timings (Priority: P2)
