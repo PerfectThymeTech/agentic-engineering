@@ -54,7 +54,7 @@ Keep #185's patch and rechecks on hold.
   tied times (FR-001/002). Check: repeat T001's command; repagination alone
   leaves results unchanged, omitted starts reproduce the mismatch, and
   partial or repeated pages never pass.
-- [ ] T004 [US1] Compare the effective revisions, observed token visibility,
+- [X] T004 [US1] Compare the effective revisions, observed token visibility,
   REST next links and GraphQL cursors per [data-model.md](data-model.md)
   `Observation.revision`, `Observation.head` and `Observation.coverage`.
   Manually check available evidence against `specs/241-hosted-lock-history/research.md`;
