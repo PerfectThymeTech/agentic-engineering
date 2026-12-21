@@ -68,3 +68,24 @@ does not approve implementation.
 - Q5 (I1): A conflict requires a fresh question that names every
   conflicting reply and states that answering replaces them. Only a new
   named answer to that question decides.
+
+### Round 2
+
+Direct live reply from @marvinbuss at 2026-12-21 10:31:05 +01:00:
+`Pc2755219 Q6: A, Q7: A, Q8: A, Q9: A`. It answers analysis round 2 (scan
+pass 2, findings C1, G1, U2 and I2) on design revision
+`79ba530dbe74c5b9b0e2c5ec8578ff978276787e`, as presented in `questions.md`
+at `44fe0ebdfa7147f6449beee32e6c4e5bcf7fa301`. It directs four task fixes,
+accepts no risk and does not approve implementation.
+
+- Q6 (C1): Add hostile-input checks to T004 (forged or impersonated
+  questions, crafted evidence, run and job names) and T009 (rendered repair
+  fields cannot add mentions, links, HTML, commands or table cells).
+- Q7 (G1): T011 adds a `CHANGELOG.md` Unreleased entry naming the new
+  maintainer repair decision as a changed human step under the versioning
+  policy.
+- Q8 (U2): T008 names `gates.py` with its generated copies; `convergence.py`
+  stays unchanged and its tests pin the behavior.
+- Q9 (I2): The task header distinguishes T002-T010 (failing regressions
+  first), T001 (passing characterization tests) and T011 (documentation
+  and validation).

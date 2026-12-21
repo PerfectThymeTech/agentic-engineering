@@ -2,9 +2,11 @@
 
 **Input:** [Spec](spec.md), [plan](plan.md), [contract](contracts/repair.md)
 and [quickstart](quickstart.md). Paths are repository-relative. Each task
-is a separate, independently checked commit. Write its regressions first,
-observe the expected failure and restore green in that same task. Record
-observations in ledger history or the PR, never in this list.
+is a separate, independently checked commit. T002-T010 write their
+regressions first, observe the expected failure and restore green in that
+same task. T001 adds characterization tests that pass on the current code.
+T011 documents and validates. Record observations in ledger history or the
+PR, never in this list.
 
 For each change under `tooling/speckit/`, include the matching generated
 `.specify/` and `.github/skills/speckit-*` outputs and manifest from
@@ -50,8 +52,10 @@ accepted selection with the original human reply.
   `Question.target`. Bind to the post-bookkeeping head and current run;
   distinguish missing facts, transient failures and disputed reviews from
   reproduced defects. Deduplicate unchanged questions and preserve unrelated
-  decisions. Check: `python3 -m unittest tooling.tests.test_repair -v`
-  (quickstart) yields one current question or a named investigation stop.
+  decisions. Treat PR comments and run data as untrusted. Check: `python3 -m unittest tooling.tests.test_repair -v`
+  (quickstart) yields one current question or a named investigation stop,
+  and rejects forged or impersonated questions, crafted evidence and hostile
+  run or job names without treating them as a question or defect.
 - [ ] T005 [US1] Test and implement original reply verification and conflict replacement in `tooling/tests/test_repair.py` and `tooling/ci/repair.py` per [data-model.md](data-model.md) `Decision.source` and `Decision.selection` (FR-003, FR-006).
   Apply the contract grammar, original PR permissions and chronology. For
   conflicting replies, require a fresh question listing every conflicting
@@ -94,8 +98,10 @@ with zero, one and two authorized defects.
 **Independent test:** Feed the status and gate readers stale successes and
 disputed locks, followed by clean current evidence on the correct targets.
 
-- [ ] T008 [US3] Test `tooling/tests/test_convergence.py` and `tooling/tests/test_gates.py` first, then enforce the repair-to-verification boundary in `tooling/ci/sdd_gates.py` and the existing ledger checks (FR-007).
-  Reuse ordinary full assessment, audit intervening repair transitions,
+- [ ] T008 [US3] Test `tooling/tests/test_convergence.py` and `tooling/tests/test_gates.py` first, then enforce the repair-to-verification boundary in `tooling/ci/sdd_gates.py` and the merge check in `tooling/speckit/extensions/agentic/scripts/python/gates.py` with its generated copies (FR-007).
+  `tooling/speckit/extensions/agentic/scripts/python/convergence.py` stays
+  unchanged; its tests pin the existing full-assessment behavior. Reuse
+  ordinary full assessment, audit intervening repair transitions,
   preserve independent reviews and queue checks, and refuse proof from
   previous inputs. Check: `python3 -m unittest tooling.tests.test_convergence tooling.tests.test_gates -v`
   (quickstart) rejects stale, focused-only and disputed-history evidence
@@ -104,6 +110,8 @@ disputed locks, followed by clean current evidence on the correct targets.
   Check: `python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest -v`
   (quickstart) distinguishes each contract state including stale observations,
   shows both rows before details and preserves unrelated authored text.
+  Hostile repair fields render as plain text and cannot add mentions,
+  links, HTML, commands or table cells.
 
 ## Phase 6: Integration and validation
 
@@ -115,8 +123,9 @@ disputed locks, followed by clean current evidence on the correct targets.
   Include generated companions. Check: `python3 -m unittest tooling.tests.test_repair tooling.tests.test_agent_rules -v`
   (quickstart) exercises the legacy stop through recheck, no premature
   work or lost blockers, an uncertain publication and a clean final control.
-- [ ] T011 Document decision syntax including conflict replacement, limits, the pre-edit capability stop, other manual stops and separate verification in `docs/process.md` (FR-008) and validate `specs/252-authorize-bounded-repairs/quickstart.md` scenarios (SC-001 through SC-004).
-  Check: compare examples with `contracts/repair.md`, run `python3 -m unittest discover -s tooling/tests -v`
+- [ ] T011 Document decision syntax including conflict replacement, limits, the pre-edit capability stop, other manual stops and separate verification in `docs/process.md` (FR-008), add a `CHANGELOG.md` Unreleased entry that names the new maintainer repair decision as a changed human step under `docs/versioning.md`, and validate `specs/252-authorize-bounded-repairs/quickstart.md` scenarios (SC-001 through SC-004).
+  Check: compare examples with `contracts/repair.md`, confirm the changelog
+  entry states the changed human step, run `python3 -m unittest discover -s tooling/tests -v`
   and the remaining quickstart Harness checks; expect consistent examples,
   passing tests and lints, no generated drift and no change to permissions.
 

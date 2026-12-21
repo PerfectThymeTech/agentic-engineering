@@ -2,18 +2,16 @@
 feature: 252-authorize-bounded-repairs
 gate: analyze
 round: 2
-status: open
+status: answered
 presentation_id: Pc2755219
 revision: 79ba530dbe74c5b9b0e2c5ec8578ff978276787e
 ---
 
 # Repair design review for #252 · Pc2755219
 
-Reply in the live session with
-`Pc2755219 Q6: <letter>, Q7: <letter>, Q8: <letter>, Q9: <letter>`.
-Name any or all choices; omitted ones stay open. A named `yes` accepts that
-recommendation. Q6 is CRITICAL and must be fixed. For Q7-Q9 you can instead
-write `accept Qn: <reason>` to accept that finding as a known risk.
+Answered by @marvinbuss in the [live session](research.md#round-2):
+`Pc2755219 Q6: A, Q7: A, Q8: A, Q9: A`. All four fixes are applied in
+`tasks.md`; a fresh analysis pass verifies them. No risk was accepted.
 This is not implementation approval.
 
 ### Analysis scan
@@ -22,7 +20,7 @@ This is not implementation approval.
 {"revision":"79ba530dbe74c5b9b0e2c5ec8578ff978276787e","pass":2,"finding_ids":["C1","G1","U2","I2"]}
 ```
 
-## Ready
+## Frozen analysis round 2
 
 ## Q6: Hostile pull request content
 
@@ -121,6 +119,9 @@ None.
 
 ## Settled
 
+- Q6: A (C1), Q7: A (G1), Q8: A (U2) and Q9: A (I2), @marvinbuss,
+  [live reply](research.md#round-2) on
+  `79ba530dbe74c5b9b0e2c5ec8578ff978276787e`; applied to [the tasks](tasks.md).
 - Q4: A (U1) and Q5: A (I1), @marvinbuss, [live reply](research.md#analysis-decisions)
   on `9de69a25cf1982c653600fbcf8fa5acb12cd1762`; applied in
   `03d6681eaf469ed99d7d4386b0b1dddedf3cfac5` and `79ba530dbe74c5b9b0e2c5ec8578ff978276787e`.
