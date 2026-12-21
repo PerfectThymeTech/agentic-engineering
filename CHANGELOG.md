@@ -19,6 +19,18 @@ and how to upgrade a repository created from the template.
 
 ### Changed
 
+- Develop with Claude Opus 5.5, review with GPT-6.2 Sol (maintainer's
+  choice, 2026-12-21; see [models per agent](docs/setup.md#models-per-agent)).
+  `sdd-developer`, `idea-assessor` and the intakes' `assign-to-agent.model`
+  now select `claude-opus-5.5`; the 🔔 hints name Claude Opus 5.5 and High.
+  Spec review, strong-tier triage and their threat detection use
+  `gpt-6.2-sol?effort=high`, and the reviewer profiles `gpt-6.2-sol`.
+  Triage's cheap tier moves to `gpt-6.1-terra?effort=medium` so every
+  reviewer stays on a different model family than the developer. The intakes
+  and the dashboard stay on `claude-opus-5.5?effort=high`; Copilot code
+  review stays GitHub's choice. The assigning account (or
+  `GH_AW_AGENT_TOKEN`) needs `claude-opus-5.5`, and the
+  `COPILOT_GITHUB_TOKEN` account `gpt-6.2-sol` and `gpt-6.1-terra`.
 - `SDD gates` reads issue and waiting-round fields together and stops looking
   through older ledger revisions once it finds the latest approval boundary.
 
