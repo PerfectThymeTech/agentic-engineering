@@ -30,7 +30,7 @@ this feature owns the two it cannot.
 | Input | State | Used for |
 | --- | --- | --- |
 | [`specs/241-hosted-lock-history`](../241-hosted-lock-history/spec.md) (merged) | Binding | FR-003, FR-007, SC-002/003, Q1, Q10, Q11; the [incident reference contract](../241-hosted-lock-history/contracts/incident-reference.md); the historical observations |
-| #257 (`specs/254-review-history-diagnostic`) | **Open, not approved** | Level 1 contract reused here: reviewed aggregate digests, recording transport, derivation, caps, outcome set, run authorization |
+| #257 (`specs/254-review-history-diagnostic`) | **Open, not approved**; head `1bd0d58` on 2026-12-21 (was `9918fd9` when this design started) | Level 1 contract reused here: reviewed aggregate digests, recording transport, derivation, caps, outcome set, run authorization. Reviewed only after merge (Q9) |
 | Incident reference `185-replay-v1` | Approved for offline use only | Source of the pinned incident set, reached only through #257's reviewed digests |
 | Trusted triage workflow on `main` | Read-only | Today's lock, snapshot, publication and release stages (`.github/workflows/sdd-review-triage.md`) |
 
@@ -94,6 +94,36 @@ P258a Q1: A, Q2: A, Q3: A, Q4: A, Q5: A
 
 These answers are design choices. They grant no execution permission, and
 the maintainer restated that when relaying them.
+
+@marvinbuss answered presentation `P258b` (round 2, posted at `39b3bec`;
+see [questions.md](questions.md#live-reply-to-p258b)) on 2026-12-21 for
+#268: the same Project conversation relayed the choice Q6, Q7 and Q9 all A.
+As an answer line:
+
+```text
+P258b Q6: A, Q7: A, Q9: A
+```
+
+- Q6 (A, FR-011, Edge Cases): Which caps bound one verification run? →
+  #257's reader caps per stage (20 pages per view, 60 requests and 3 minutes
+  per stage); at most 120 verification requests per run; the lock job keeps
+  its 10 minutes; a publication-reader job of 8 minutes with a 2-minute exit
+  reserve; the release job keeps its 12 minutes and releases first; never
+  below 50 % rate-limit headroom. The full accounting, including binding
+  reads and cleanup, is in [Cap accounting](#cap-accounting-q6).
+- Q7 (A, FR-014, User Story 3): Who performs the independent review? → An
+  agent independent of the author, from a different model family, plus the
+  spec-conformance reviewer; the maintainer approves the exact report.
+- Q9 (A, FR-014, Assumptions): When does the review check the parts reused
+  from #257? → After #257 is approved and merged; the review checks the
+  merged revision.
+
+Consequence of settled scope, not a new decision: because this pull request
+is design only (the maintainer's request for it excludes workflow
+implementation) and Q1 puts the production change in a separate feature,
+this feature specifies the offline fixtures as a catalog with expected
+outcomes, and the verification-round feature executes them (SC-002,
+SC-005). Analysis surfaces this for the maintainer.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -210,6 +240,14 @@ shows refusal or stop with release, and no comparison result.
 - A rerun of the run (attempt > 1): unsupported; refuse.
 - Level 1 runs after a Level 2 run: `observation changed` until a new
   reviewed digest version exists.
+- The opening step's completion wait uses most of the lock job: S1 starts
+  with less than 3 minutes before its deadline and may stop on
+  `stage time cap`; the run releases and reports, never retries.
+- The snapshot stage uses its full 60 requests: the publication stage gets
+  at most 33 (the run's 120 minus the fixed phases' 27) and stops on
+  `run request cap` if it needs more.
+- Rate-limit headroom is too low to pre-fund the step requests: refuse
+  before any write (`rate limit reserve`).
 
 ## Requirements *(mandatory)*
 
@@ -243,8 +281,9 @@ shows refusal or stop with release, and no comparison result.
   same-repository, live head equal to the authorized head; lock label absent
   and its last event in both views an `unlabeled`; no triage, sweep or SDD
   gates run for #185 queued or in progress; no post-cut-off event on #185
-  other than those named in the authorization; rate-limit headroom at least
-  50 %; and all planned Level 1 runs completed or recorded by the maintainer
+  other than those named in the authorization; rate-limit headroom that
+  pre-funds the whole run as stated in [Cap accounting](#cap-accounting-q6);
+  and all planned Level 1 runs completed or recorded by the maintainer
   as not happening first (Q3).
 - **FR-005 Own-start binding (Q2, Q3).** The own start MUST be exactly one
   `labeled sdd:review-triage` event that is after the cut-off, absent in the
@@ -288,10 +327,10 @@ shows refusal or stop with release, and no comparison result.
   unchanged lock and release steps write, and only the FR-009 effects. No
   agent, activation, threat detection or safe-output write MAY run in
   verification mode.
-- **FR-011 Caps, reserves and stop conditions.** Each stage and the run MUST
-  have request, page, time and rate-limit caps with exit reserves such that
-  the release always runs [NEEDS CLARIFICATION: exact caps and reserves —
-  see questions.md Q6]. The run MUST stop, release and report (never retry)
+- **FR-011 Caps, reserves and stop conditions (Q6).** Each stage and the run
+  MUST be bounded by the caps, reserves and deadlines in
+  [Cap accounting](#cap-accounting-q6), checked before every send, so that
+  the release and its confirmation always run. The run MUST stop, release and report (never retry)
   on: uncertainty about any binding; unexpected write; missing or partial
   records; repeated cursor; drift; competing actor; scope drift; unsupported
   isolation; cap or rate-limit exhaustion; a binding read error or GitHub
@@ -316,14 +355,17 @@ shows refusal or stop with release, and no comparison result.
   per-stage equivalence of reader, token permissions, runner, lock state and
   scope, with an explicit verdict on the verification round's publication
   reader; R5 containment; R6 caps and abort with release; R7 privacy; R8
-  authorization; R9 non-claims. The review MUST be by a reviewer independent
-  of the author [NEEDS CLARIFICATION: reviewer composition — see
-  questions.md Q7], produce a sanitized report bound to the exact design
-  revision with pass or fail per criterion and open blockers with owners,
-  and need the maintainer's approval of that exact report. Self-review or a
-  stale report MUST block. The review MUST check the reused Level 1 parts
-  against a fixed #257 revision [NEEDS CLARIFICATION: review after #257 is
-  approved and merged, or now against its open head — see questions.md Q9].
+  authorization; R9 non-claims. The review MUST be performed by an agent
+  independent of the author and from a different model family, together
+  with the repository's spec-conformance reviewer (Q7); the report MUST
+  record the author's and the reviewer's model families. It MUST produce a
+  sanitized report bound to the exact design revision with pass or fail per
+  criterion and open blockers with owners, and need the maintainer's
+  approval of that exact report. Self-review, a same-family reviewer or a
+  stale report MUST block. The review MUST start only after #257 is
+  approved and merged, and MUST check the reused Level 1 parts against that
+  merged revision on the default branch (Q9); any later change to a reused
+  part, or to this design, makes the report stale.
 - **FR-015 Unsupported cases.** The procedure MUST refuse, leaving the stage
   unverified, when: agentic workflows are off; the lock is already present
   or its last event is `labeled`; #185 is closed, draft, cross-repository or
@@ -349,6 +391,70 @@ shows refusal or stop with release, and no comparison result.
   for exactly one Level 2 run; approval of that run's report; and any
   decision to resume #185.
 
+### Cap accounting (Q6)
+
+The run counts three kinds of requests separately. None of the numbers
+below has been measured; they are design bounds that the independent review
+checks (R6) and the verification-round feature tests offline.
+
+| Kind | What it covers | Bounded by |
+| --- | --- | --- |
+| Verification request | Every request sent by verification code through the recording transport: rate limit, run and job records, authorization, preconditions, pre-read, stage readers, actor enrichment, head re-reads, hand-off check, release confirmation | The request, page and time caps below; counted per stage and per run |
+| Step request | Requests sent by the unchanged lock and release steps: label add, SDD gates dispatch and its completion wait, label removal, the single SDD gates rerun or dispatch | The steps' own loop limits and their job timeouts; pre-funded in the rate-limit precondition; never counted in the 120 |
+| Manual cleanup request | The authorizing maintainer's own writes and reads after a stop (FR-012) | The fixed list in the cleanup row; outside the run |
+
+**Verification requests per run (at most 120).** Fixed phases have their
+own allowance; the two stages share what remains, and each still keeps
+#257's per-stage caps.
+
+| Phase | Job and position | Requests (max) | Time |
+| --- | --- | --- | --- |
+| V0 Run binding: `GET /rate_limit` first, then the run record and this job's record | Lock job, first | 3 | V0–V2 together end by job start + 2 min, else refuse before any write |
+| V1 Authorization and preconditions (FR-004, FR-013): authorization comment, its author's permission, PR record, competing triage, sweep and SDD gates runs; the digest file is read from the checkout (0 requests) | Lock job, before any write | 7 | (as V0) |
+| V2 Pre-read: both views' events after the cut-off, the last lock event, absence of any new start | Lock job, before any write | 6 | (as V0) |
+| S1 Locked snapshot stage: the unchanged reader, actor enrichment, head re-read; own-start binding uses only these reads | Lock job, after the opening step | 60, 20 pages per view | 3 min |
+| V3 Hand-off check: rate limit, job record, PR head, both views' tail (drift since S1) | Publication-reader job, first | 5 | 1 min |
+| S2 Publication stage: the unchanged reader, actor enrichment, head re-read; own start re-bound from these reads | Publication-reader job | 60, 20 pages per view | 3 min |
+| V4 Release confirmation (FR-007): rate limit, job record, PR head and labels, both views' tail | Release job, right after the label removal | 6 | Ends by job start + 4 min |
+
+The fixed phases (V0–V4) reserve 27 requests, so S1 and S2 together send
+at most 93. Before every send the transport requires: sent so far + 1 +
+the unspent allowance of every later fixed phase ≤ 120. A stage therefore
+can never consume the release confirmation's allowance. A stage that
+reaches a cap stops (`stage request cap`, `page cap`, `stage time cap` or
+`run request cap`); the run releases and reports, never retries.
+
+**Deadlines.** Each job reads its own start from its job record (V0, V3,
+V4). Every request's timeout ends at the earliest of its stage deadline,
+its phase deadline and the job deadline minus the 2-minute exit reserve
+(#257's rule, applied per job).
+
+| Job | Timeout | Order and deadlines |
+| --- | --- | --- |
+| Lock | 10 min (unchanged) | V0–V2 by minute 2; unchanged opening step (completion wait at most 240 s); S1 ends at the earlier of its start + 3 min and minute 8. With the longest opening wait S1 may get under 2 minutes and stop on `stage time cap`. |
+| Publication reader (verification mode only) | 8 min | V3 by minute 1; S2 ends at the earlier of its start + 3 min and minute 6; 2-minute exit reserve |
+| Release | 12 min (unchanged) | Label removal first; V4 by minute 4; then at most one SDD gates rerun or dispatch, whose wait ends by minute 10; 2-minute exit reserve. Runs after cancellation or failure (`always()`). |
+
+**Rate limit.** #257's mechanics apply to verification requests:
+`GET /rate_limit` is the first request; before each send, the last observed
+remaining minus one request's cost MUST be at least 50 % of the limit, for
+REST and GraphQL separately, else `stopped` (`rate limit reserve`). Step
+requests can't check headroom themselves, so V0 pre-funds them: the run is
+refused unless REST remaining − (120 + 250) ≥ 50 % of the REST limit, and
+GraphQL remaining − 120 ≥ 50 % of the GraphQL limit. The 250 step requests
+are an unmeasured upper estimate from the unchanged step code (the opening
+step's completion wait polls for at most 240 s; the release's SDD gates
+wait lists runs every 10 s for at most 6 minutes); the verification-round
+feature measures it and the review checks it. For example, at a limit of
+1,000 requests per hour the run needs at least 870 remaining. Like #257,
+the run can't bound other workflows' use between observations.
+
+**Manual cleanup (FR-012, outside the run).** Only on a stop with the
+release unconfirmed: cancel the run (1 write), remove `sdd:review-triage`
+from #185 (1 write), confirm with at most 4 reads (labels, both views'
+tail, PR head), and at most one SDD gates rerun on the unchanged head
+(1 write). Nothing else, no agent, no retry.
+
 ### Key Entities
 
 - **Pinned incident set (P)**: 19 starts and 7 boundaries per view, frozen in
@@ -372,19 +478,20 @@ shows refusal or stop with release, and no comparison result.
 - **SC-001**: For each of the two locked stages, an independent reader of the
   procedure names the same qualifying reader and the same prerequisites,
   with no reference to a replica, simulated lock or substituted result.
-- **SC-002**: In offline binding fixtures, 100 % of zero, multiple, foreign,
-  tied and cross-view-mismatched own-start cases stop with `own lock unbound`
-  and report no agreement; the single valid case reports 19/19, 7/7 and a
-  separate bound own start.
+- **SC-002**: The offline binding fixture catalog lists zero, multiple,
+  foreign, tied and cross-view-mismatched own-start cases, each expecting
+  `own lock unbound` and no agreement, and the single valid case expecting
+  19/19, 7/7 and a separate bound own start; when the verification-round
+  feature runs the catalog, 100 % of cases give the expected result.
 - **SC-003**: The effects list in the procedure and in a sample run
   authorization match item for item; every other change category maps to a
   stop condition.
 - **SC-004**: An independent review report covers 100 % of the FR-014
   criteria with a verdict each, is bound to the reviewed revision, and names
   an owner for every open blocker.
-- **SC-005**: A scan of all procedure examples and fixture outputs finds no
-  event or actor IDs, logins, comment text, reference contents, digests or
-  credentials.
+- **SC-005**: A scan of all procedure examples and of the fixture catalog's
+  expected outputs finds no event or actor IDs, logins, comment text,
+  reference contents, digests or credentials.
 - **SC-006**: No statement in the procedure or its review treats the design,
   the review, offline tests or a passing run as recovery, as permission to
   resume #185, or as proof for another stage or incident.
@@ -393,11 +500,12 @@ shows refusal or stop with release, and no comparison result.
 
 - #257's Level 1 contract (digests, transport, derivation, outcomes,
   authorization) is reused as is. Until #257 is approved and merged, the
-  reused parts are cited from its open head `9918fd9` and may change; when
-  the review runs against them is Q9.
+  reused parts are cited from its open head (`1bd0d58` on 2026-12-21) and
+  may change; the independent review waits for the merged revision (Q9).
 - The verification-round production change is a separate SDD feature opened
-  by the maintainer. This feature delivers the procedure, its contract and
-  its review only.
+  by the maintainer. This feature delivers the procedure, its contract, its
+  offline fixture catalog and its review only; the verification-round
+  feature implements and runs the fixtures.
 - The workflow bot account and the trusted triage workflow keep their current
   identity and step structure; any change reopens this design.
 - Today's facts of #185 (open, not draft, head `c12efc1`, no lock label) are

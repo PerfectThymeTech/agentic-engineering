@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,9 +31,9 @@
 
 ## Notes
 
-- Two markers remain (FR-011 caps and reserves, FR-014 reviewer
-  composition). They are clarify round 2 (`P258b`, Q6 and Q7) and need a
-  human answer; the agent does not choose them.
+- The three round 2 markers (FR-011 caps, FR-014 reviewer and review
+  timing) were resolved by @marvinbuss's `P258b` answers (Q6, Q7, Q9 all
+  A). The cap numbers are design bounds, not measurements.
 - The subject is a GitHub workflow procedure, so the spec names GitHub
   concepts (labels, timelines, the triage workflow and its steps) as domain
   terms. It names no language, library or code structure; those belong to
