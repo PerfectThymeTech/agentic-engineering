@@ -46,7 +46,7 @@ and smoke steps from the quickstart and verify final bytes, not hand edits.
 **Independent test:** Replay the first quickstart scenario and compare the
 accepted selection with the original human reply.
 
-- [ ] T004 [US1] Extend `tooling/tests/test_repair.py` first, then build the read-only question and evidence checks in `tooling/ci/repair.py` (FR-001, FR-002).
+- [X] T004 [US1] Extend `tooling/tests/test_repair.py` first, then build the read-only question and evidence checks in `tooling/ci/repair.py` (FR-001, FR-002).
   Apply [data-model.md](data-model.md) `Obligation.identity`,
   `Obligation.failures`, `Obligation.scope`, `Question.id` and
   `Question.target`. Bind to the post-bookkeeping head and current run;

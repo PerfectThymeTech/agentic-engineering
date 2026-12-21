@@ -1,0 +1,340 @@
+"""Bounded CI repair decisions (#252): read-only evidence and repair questions.
+
+Nothing here grants a repair, edits the ledger, completes convergence or merges. Pull request
+comments and run data are untrusted: they are validated as data and rendered as plain text.
+A missing fact, a transient failure or a disputed review is a named stop, never a defect.
+"""
+
+from __future__ import annotations
+
+import html
+import re
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Iterable
+
+import auto_continue
+
+SHA_RE = re.compile(r"[0-9a-f]{40}")
+REPO_RE = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+FEATURE_RE = re.compile(r"[0-9]{3,}-[a-z0-9]+(?:-[a-z0-9]+)*")
+DEFECT_RE = re.compile(r"D[1-9][0-9]{0,3}")
+TASK_RE = re.compile(r"T[0-9]{3,4}")
+OUTCOME_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+){0,15}")
+# Names from run data: no markup, mentions, links, code spans, separators or line breaks.
+NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._()/-]{0,99}")
+WORKFLOW_RE = re.compile(r"\.github/workflows/[A-Za-z0-9_.-]{1,80}\.ya?ml")
+PATH_RE = re.compile(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+){0,15}")
+TEST_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.]{0,199}")
+MARKER_RE = re.compile(r"\A<!-- sdd-repair-question v1 task=(T[0-9]{3,4}) supersedes=([0-9,]*) replaces=([0-9,]*) -->\n")
+REVIEW_CHECKS = frozenset({"SDD gates", "SDD review triage", "SDD spec review"})
+REVIEW_WORKFLOWS = frozenset({"sdd-gates.yml", "sdd-review-triage.lock.yml", "sdd-spec-review.lock.yml"})
+ESCAPES = {ord(c): f"&#{ord(c)};" for c in "\\[]`@#/*_~|!"}
+TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+
+
+class Stop(ValueError):
+    """A named investigation stop. It never authorizes a change."""
+
+
+@dataclass(frozen=True)
+class Target:
+    """Question.target: the pull request revision a question and its answers are bound to."""
+    repo: str
+    number: int
+    head: str
+    base: str
+    tested: str
+
+
+@dataclass(frozen=True)
+class Failure:
+    id: str
+    outcome: str
+    workflow: str
+    check: str
+    step: str
+    run: int
+    attempt: int
+    job: int
+    test: str
+
+
+@dataclass(frozen=True)
+class Obligation:
+    feature: str  # Obligation.identity: feature, issue, approval and comparison ordinal
+    issue: int
+    approval: str
+    ordinal: int
+    task: str  # Obligation.failures: one task's reproduced defects
+    failures: tuple[Failure, ...]
+    paths: tuple[str, ...]  # Obligation.scope: permitted edits, required checks and remaining blockers
+    checks: tuple[str, ...]
+    blockers: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Question:
+    """Question.id is the original comment ID of a verified, unedited question for this target."""
+    id: int
+    url: str
+    created_at: str
+    task: str
+    defects: tuple[str, ...]
+    target: Target
+    supersedes: tuple[int, ...]
+    replaces: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class Ask:
+    body: str
+
+
+@dataclass(frozen=True)
+class Reuse:
+    question: Question
+
+
+def _time(value: object) -> datetime | None:
+    try:
+        return datetime.strptime(value, TIME_FORMAT) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+def _plain(text: str) -> str:
+    """Agent-written text as inert Markdown: no mentions, links, code, tables or line breaks."""
+    return html.escape(" ".join(text.split()), quote=False).translate(ESCAPES)
+
+
+def _missing(field: str, where: str) -> Stop:
+    return Stop(f"missing evidence{where}: {field}")
+
+
+def _number(item: dict, field: str, where: str) -> int:
+    value = item.get(field)
+    if type(value) is not int or value <= 0:
+        raise _missing(field, where)
+    return value
+
+
+def _sha(item: dict, field: str, where: str) -> str:
+    value = item.get(field)
+    if not isinstance(value, str) or not SHA_RE.fullmatch(value):
+        raise _missing(field, where)
+    return value
+
+
+def _name(item: dict, field: str, pattern: re.Pattern, where: str) -> str:
+    value = item.get(field)
+    if not isinstance(value, str) or not value:
+        raise _missing(field, where)
+    if not pattern.fullmatch(value):
+        raise Stop(f"untrusted {field}{where}")
+    return value
+
+
+def _target(target: Target) -> None:
+    if (not isinstance(target, Target) or not isinstance(target.repo, str) or not REPO_RE.fullmatch(target.repo)
+            or type(target.number) is not int or target.number <= 0
+            or not all(isinstance(sha, str) and SHA_RE.fullmatch(sha)
+                       for sha in (target.head, target.base, target.tested))):
+        raise Stop("missing evidence: pull request target")
+
+
+def _failure(item: object, target: Target, tasks: frozenset[str]) -> tuple[str, Failure]:
+    if not isinstance(item, dict):
+        raise _missing("defect", "")
+    defect = item.get("id")
+    if not isinstance(defect, str) or not DEFECT_RE.fullmatch(defect):
+        raise _missing("defect ID", "")
+    where = f" for {defect}"
+    task = item.get("task")
+    if not isinstance(task, str) or not TASK_RE.fullmatch(task):
+        raise _missing("task", where)
+    outcome = _name(item, "outcome", OUTCOME_RE, where)
+    workflow = _name(item, "workflow", WORKFLOW_RE, where)
+    check = _name(item, "check", NAME_RE, where)
+    step = _name(item, "step", NAME_RE, where)
+    run, attempt, latest, job = (_number(item, field, where) for field in ("run", "attempt", "latest_attempt", "job"))
+    head, base, tested = (_sha(item, field, where) for field in ("head", "base", "tested"))
+    conclusion, runner = item.get("conclusion"), item.get("runner")
+    if not isinstance(conclusion, str) or type(runner) is not bool:
+        raise _missing("conclusion", where)
+    reproduction = item.get("reproduction")
+    if not isinstance(reproduction, dict) or type(reproduction.get("failed")) is not bool:
+        raise _missing("reproduction", where)
+    test = _name(reproduction, "test", TEST_RE, where)
+
+    if check in REVIEW_CHECKS or workflow.rsplit("/", 1)[-1] in REVIEW_WORKFLOWS:
+        raise Stop(f"review gate, not a code defect{where}: settle the review decision separately")
+    if conclusion != "failure" or not runner:
+        raise Stop(f"transient or infrastructure failure{where}: retry the check instead of repairing")
+    if (head, base, tested) != (target.head, target.base, target.tested) or attempt != latest:
+        raise Stop(f"stale evidence{where}: recheck on the current head and the latest attempt")
+    if not reproduction["failed"]:
+        raise Stop(f"{defect} is not reproduced: show the failing test first")
+    if task not in tasks:
+        raise Stop(f"{defect} is outside the approved tasks")
+    return task, Failure(defect, outcome, workflow, check, step, run, attempt, job, test)
+
+
+def obligation(identity: dict, evidence: list, scope: dict, target: Target, ledger: dict,
+               tasks: Iterable[str]) -> Obligation:
+    """A confirmed, in-scope repair obligation on the post-bookkeeping head, or a named stop."""
+    _target(target)
+    feature, issue = identity.get("feature"), identity.get("issue")
+    if not isinstance(feature, str) or not FEATURE_RE.fullmatch(feature) or type(issue) is not int or issue <= 0:
+        raise _missing("feature identity", "")
+    approval = _sha(identity, "approval", "")
+    ordinal = _number(identity, "ordinal", "")
+    approved = frozenset(task for task in tasks if isinstance(task, str) and TASK_RE.fullmatch(task))
+
+    data = ledger["data"]
+    if data.get("feature") != feature or data.get("issue") != str(issue):
+        raise Stop("the ledger belongs to another feature")
+    problem = auto_continue.repair_problem(ledger)
+    if "malformed" in problem:
+        raise Stop(problem)
+    if data.get("repair", "none") != "repair-required":
+        raise Stop("record the repair obligation in the ledger first, then recheck on the new head")
+    if data.get("approval") != "approved":
+        raise Stop("implementation isn't approved")
+
+    if not isinstance(evidence, list) or not evidence:
+        raise Stop("no defect to repair")
+    found = [_failure(item, target, approved) for item in evidence]
+    failures = tuple(sorted((failure for _, failure in found), key=lambda f: int(f.id[1:])))
+    if len({f.id for f in failures}) != len(failures):
+        raise Stop("duplicate defect ID")
+    if len({f.outcome for f in failures}) != len(failures):
+        raise Stop("duplicate defect outcome")
+    if len({task for task, _ in found}) != 1:
+        raise Stop("defects span several tasks: ask one question per task")
+
+    if not isinstance(scope, dict):
+        raise Stop("missing scope")
+    paths, checks, blockers = scope.get("paths"), scope.get("checks"), scope.get("blockers")
+    if not isinstance(paths, list) or not paths or not isinstance(checks, list) or not checks:
+        raise Stop("missing scope: name the permitted paths and required checks")
+    for path in paths:
+        if (not isinstance(path, str) or not PATH_RE.fullmatch(path)
+                or any(part in (".", "..") for part in path.split("/"))):
+            raise Stop("untrusted path in scope")
+    for check in checks:
+        if not isinstance(check, str) or not NAME_RE.fullmatch(check):
+            raise Stop("untrusted check name in scope")
+    if not isinstance(blockers, list) or not all(isinstance(b, str) and 0 < len(b) <= 500 for b in blockers):
+        raise Stop("missing scope: remaining blockers")
+    return Obligation(feature, issue, approval, ordinal, found[0][0], failures,
+                      tuple(paths), tuple(checks), tuple(blockers))
+
+
+def _ids(values: Iterable[int]) -> str:
+    return ",".join(str(value) for value in values)
+
+
+def _parse_ids(text: str) -> tuple[int, ...] | None:
+    if not text:
+        return ()
+    parts = text.split(",")
+    if not all(part.isdecimal() and not part.startswith("0") for part in parts):
+        return None
+    ids = tuple(int(part) for part in parts)
+    return ids if list(ids) == sorted(set(ids)) else None
+
+
+def render_question(ob: Obligation, target: Target, *, supersedes: Iterable[int] = (),
+                    replaces: Iterable[int] = ()) -> str:
+    """The question's complete body. Any change to it makes earlier answers stale."""
+    supersedes, replaces = tuple(sorted(supersedes)), tuple(sorted(replaces))
+    defects = ", ".join(f.id for f in ob.failures)
+    lines = [
+        f"<!-- sdd-repair-question v1 task={ob.task} supersedes={_ids(supersedes)} replaces={_ids(replaces)} -->",
+        f"### Repair decision for {ob.task} on #{target.number}",
+        "",
+        f"Feature `{ob.feature}` · issue #{ob.issue} · approval `{ob.approval}` · comparison pass {ob.ordinal}",
+        f"Head `{target.head}` · base `{target.base}` · tested `{target.tested}`",
+        "",
+        "| Defect | Unmet outcome | Failing check | Run · attempt · job | Failing test |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for f in ob.failures:
+        lines.append(f"| {f.id} | `{f.outcome}` | `{f.workflow}` · `{f.check}` · `{f.step}` "
+                     f"| {f.run} · {f.attempt} · {f.job} | `{f.test}` |")
+    lines += [
+        "",
+        "**Allowed changes:** " + ", ".join(f"`{path}`" for path in ob.paths),
+        "**Required checks:** " + ", ".join(f"`{check}`" for check in ob.checks),
+        "**Still blocking completion or merge:** " + ("; ".join(map(_plain, ob.blockers)) or "none recorded"),
+    ]
+    if supersedes:
+        lines.append(f"**Supersedes questions:** comments {_ids(supersedes)}. Their answers no longer apply.")
+    if replaces:
+        lines.append(f"**Replaces conflicting replies:** comments {_ids(replaces)}. "
+                     "Answering this question replaces all of them.")
+    lines += [
+        "",
+        "Answer with one unquoted line, using this comment's ID from its link:",
+        f"- `@copilot repair <this comment's ID>: {defects}` authorizes the named defects; omitted ones stay blocked.",
+        "- `@copilot decline <this comment's ID>` refuses the repair.",
+        "",
+        "An answer authorizes only these repairs: no other change, readiness or merge. "
+        "`continue` and `approve` are not answers.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def question_chain(comments: list, ob: Obligation, target: Target, writer: dict, *,
+                   server: str = "https://github.com") -> tuple[list[Question], tuple[int, ...], tuple]:
+    """Verified questions for this obligation and target, oldest first; stale ones by ID; and rejected ones.
+
+    Only the implementing writer's unedited comments on this pull request count. Another task's
+    question is unrelated and stays untouched."""
+    _target(target)
+    prefix = f"{server}/{target.repo}/pull/{target.number}#issuecomment-"
+    chain, stale, issues = [], [], []
+    for comment in comments:
+        body = comment.get("body") if isinstance(comment, dict) else None
+        if not isinstance(body, str):
+            continue
+        text = body.replace("\r\n", "\n")
+        marker = MARKER_RE.match(text)
+        if not marker:
+            continue
+        cid, user = comment.get("id"), comment.get("user")
+        if type(cid) is not int or cid <= 0 or not isinstance(user, dict):
+            issues.append((0, "malformed question comment"))
+            continue
+        if (user.get("login"), user.get("id"), user.get("type")) != (writer["login"], writer["id"], writer["type"]):
+            issues.append((cid, "question not posted by the implementing writer"))
+            continue
+        created = comment.get("created_at")
+        if not _time(created) or comment.get("updated_at") != created:
+            issues.append((cid, "edited or undated question"))
+            continue
+        if comment.get("html_url") != f"{prefix}{cid}":
+            issues.append((cid, "question belongs to another pull request"))
+            continue
+        if marker.group(1) != ob.task:
+            continue
+        supersedes, replaces = _parse_ids(marker.group(2)), _parse_ids(marker.group(3))
+        if supersedes is None or replaces is None:
+            issues.append((cid, "malformed question marker"))
+            continue
+        expected = render_question(ob, target, supersedes=supersedes, replaces=replaces)
+        if text.rstrip("\n") != expected.rstrip("\n"):
+            stale.append(cid)
+            continue
+        chain.append(Question(cid, comment["html_url"], created, ob.task, tuple(f.id for f in ob.failures),
+                              target, supersedes, replaces))
+    chain.sort(key=lambda question: (_time(question.created_at), question.id))
+    return chain, tuple(sorted(stale)), tuple(issues)
+
+
+def plan_question(ob: Obligation, target: Target, chain: list[Question], stale: tuple[int, ...]) -> Ask | Reuse:
+    """Reuse the current question, or ask one that explicitly supersedes stale questions."""
+    if chain:
+        return Reuse(chain[-1])
+    return Ask(render_question(ob, target, supersedes=stale))
