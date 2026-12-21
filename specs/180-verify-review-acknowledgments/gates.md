@@ -88,3 +88,6 @@ on the human's behalf.
 - 2026-12-21 — implement done: 8/8 tasks
 - 2026-12-21 — converge pass 1 (full, initial) at 569ead3 vs main d2e215c, approval 2a53eb1: 44/44 keys checked; checks triage_report, focused_baseline, diff_check (local) and harness (CI run 50820733459 attempt 1) succeeded; next=repair. Gap FR-013 (HIGH): an edited, minimized, author-less or wrong-bot triage reply that names the instruction reads absent instead of uncertain when no receipt exists (contracts/publication.md effect readings, US2/AC2). Matched T020; reopened T020.
 - 2026-12-21 — paused in converge after pass 1: T020 repair waits for a fresh session (this session implemented T022)
+- 2026-12-21 — resumed: T020 repair (converge pass 1 gap FR-013)
+- 2026-12-21 — implement session: T020–T020 (Phase 4: User Story 2 - Read earlier effects (P1)), converge repair for FR-013
+- 2026-12-21 — T020 repair (FR-013): an attributed reply that is untrusted, edited, minimized, author-less, or lacks a run origin or id now reads uncertain(observation) without receipts, never absent; trusted verdicts and handoffs stay absent. 51 report tests, 209 focused tests pass; six.json and interrupted.json outputs unchanged and replay-identical; full suite 1346 run, only the 2 CI-tooling test_supply_chain tests fail locally

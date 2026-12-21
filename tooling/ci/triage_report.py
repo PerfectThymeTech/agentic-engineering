@@ -526,24 +526,32 @@ class Effect:
         return self.state == UNCERTAIN
 
 
-def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruction, revision: str) -> list[tuple[int, int]]:
+def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruction,
+             revision: str) -> tuple[list[tuple[int, int]], bool]:
     """Visible, unedited triage replies after the instruction that attribute it and complete its action,
-    with the run their final footer names. A verdict, handoff or another bot's text never counts."""
+    with the run their final footer names. A verdict, handoff or another bot's text never counts.
+    Also reports whether an untrusted or incomplete comment attributes the instruction: that is never
+    evidence of absence."""
     pr = re.escape(f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}")
     anchor = "issuecomment-" if instruction.grouped else "discussion_r"
     decision = re.compile(rf"^Decision {entry}: [^\n]*\({pr}#{anchor}{instruction.source}\)", re.M)
     run = re.compile(rf"\brun:\s*https://github\.com/{re.escape(snapshot.pr.repository)}/actions/runs/([1-9][0-9]*)\b")
-    found = []
+    found, doubtful = [], False
     for comment in thread["comments"][1:]:
         body = _text(comment.get("body"))
-        if (not trusted_reply(comment) or comment.get("lastEditedAt") or comment.get("isMinimized")
-                or _text(comment.get("createdAt")) <= instruction.created or not decision.search(body)
-                or not triage_decisions.completed(body, instruction.action, revision)):
+        if _text(comment.get("createdAt")) <= instruction.created or not decision.search(body):
             continue
+        if not trusted_reply(comment) or comment.get("lastEditedAt") or comment.get("isMinimized"):
+            doubtful = True
+            continue
+        if not triage_decisions.completed(body, instruction.action, revision):
+            continue  # A trusted verdict or handoff at this revision: the action did not complete.
         origin = run.search(_FOOTER.findall(body)[-1] + " ")
         if origin and _number(comment.get("databaseId")):
             found.append((comment["databaseId"], int(origin[1])))
-    return found
+        else:
+            doubtful = True
+    return found, doubtful
 
 
 def _receipt(snapshot: Snapshot, receipt: dict, instruction: Instruction | None, thread: dict | None) -> bool:
@@ -576,7 +584,7 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
     if not instruction or not thread or not all(_receipt(snapshot, r, instruction, thread) for r in receipts):
         return effect(UNCERTAIN, "receipt")
     if kind == "reply":
-        seen = _replies(snapshot, thread, entry, instruction, revision)
+        seen, doubtful = _replies(snapshot, thread, entry, instruction, revision)
         present, origins = bool(seen), {origin for _, origin in seen}
     else:
         closer = thread.get("resolvedBy") if isinstance(thread.get("resolvedBy"), dict) else {}
@@ -584,7 +592,7 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
             and closer.get("login") in _TRIAGE_AUTHORS
         if thread.get("isResolved") is not False and not present:
             return effect(UNCERTAIN, "transition", seen=0)  # A closed conversation alone proves nothing.
-        seen, origins = [], set()
+        seen, origins, doubtful = [], set(), False
     count = len(seen) if kind == "reply" else int(present)
     if any(r["outcome"] == "success" and r["readback"] == ABSENT for r in receipts):
         return effect(UNCERTAIN, "readback", seen=count)  # The receipt contradicts itself.
@@ -607,6 +615,8 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
         return effect(UNCERTAIN, "observation", seen=count)
     if any(r["readback"] == "lost" for r in receipts):
         return effect(UNCERTAIN, "readback", seen=count)
+    if doubtful:
+        return effect(UNCERTAIN, "observation", seen=count)  # Untrusted or incomplete, never absent.
     return effect(ABSENT, seen=count)
 
 

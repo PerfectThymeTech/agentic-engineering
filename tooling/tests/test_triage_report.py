@@ -748,6 +748,34 @@ class EffectTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.changed(change)[0], ("E10", "reply", "uncertain", ("observation",)))
 
+    def test_untrusted_attributed_reply_is_never_evidence_of_absence(self):
+        def unreceipted(change):
+            return lambda d: (change(d), d["history"]["publications"].clear())
+        changes = {
+            "wrong bot": lambda d: self.comments(d)[-1].update(author={"__typename": "Bot", "login": "other[bot]"}),
+            "missing author": lambda d: self.comments(d)[-1].update(author={}),
+            "forged footer": lambda d: self.comments(d)[-1].update(
+                body=self.comments(d)[-1]["body"].replace("sdd-review-triage", "sdd-spec-review")),
+            "no run": lambda d: self.comments(d)[-1].update(
+                body=re.sub(r"run: \S+", "", self.comments(d)[-1]["body"])),
+            "edited": lambda d: self.comments(d)[-1].update(lastEditedAt="2026-12-03T01:00:00Z"),
+            "minimized": lambda d: self.comments(d)[-1].update(isMinimized=True),
+        }
+        for name, change in changes.items():
+            with self.subTest(name):
+                self.assertEqual(self.changed(unreceipted(change)),
+                                 [("E10", "reply", "uncertain", ("observation",)), ("E10", "resolution", "absent", ())])
+        # Replies that cannot belong to this instruction remain absent.
+        unrelated = {
+            "before instruction": lambda d: self.comments(d)[-1].update(createdAt="2026-12-02T23:00:00Z"),
+            "unattributed": lambda d: self.comments(d)[-1].update(
+                body=self.comments(d)[-1]["body"].replace("issuecomment-901", "issuecomment-902")),
+        }
+        for name, change in unrelated.items():
+            with self.subTest(name):
+                self.assertEqual(self.changed(unreceipted(change)),
+                                 [("E10", "reply", "absent", ()), ("E10", "resolution", "absent", ())])
+
     def test_closure_alone_never_confirms_resolution(self):
         def closed(by):
             return lambda d: d["history"]["threads"][0].update(isResolved=True, resolvedBy=by)
