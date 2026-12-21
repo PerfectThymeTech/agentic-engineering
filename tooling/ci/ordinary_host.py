@@ -202,6 +202,7 @@ def applicable_checks(feature, pr, evidence, rules, gate="published"):
             "Reconcile changed task wording or verification lines")
 
     # Include both sides of renames, even when the integration resolved a change back to the reviewed version.
+    validation_tasks = {action["task"]}
     if gate == "pre-save":
         local = action["local"]
         pending = task_text(local, feature)
@@ -210,6 +211,7 @@ def applicable_checks(feature, pr, evidence, rules, gate="published"):
                 "Verify the pending tick and unchanged approval")
         ranges = [(head, local)]
     else:
+        validation_tasks.update(ids[:first_open])
         fork = git("merge-base", reviewed, base)
         ranges = [(fork, base), (reviewed, head), (base, head)]
     changed = set()
@@ -225,7 +227,7 @@ def applicable_checks(feature, pr, evidence, rules, gate="published"):
                 and isinstance(paths, list) and all(isinstance(p, str) and p and not p.startswith("/")
                                                     and ".." not in p.split("/") for p in paths),
                 "Verify the trusted validation policy")
-        if rule["gate"] != gate or (targets and action["task"] not in targets):
+        if rule["gate"] != gate or (targets and validation_tasks.isdisjoint(targets)):
             continue
         if not paths or any(p == name or name.startswith(p.rstrip("/") + "/") for p in paths for name in changed):
             required.append((rule["workflow"], rule["name"]))

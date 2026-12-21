@@ -1131,7 +1131,8 @@ class OrdinaryResumeTest(unittest.TestCase):
         sha = self.pending_task()
         first = self.host_reads()
         rules = [dict(workflow=11, name="Harness", gate="published", tasks=[], paths=[]),
-                 dict(workflow=11, name="Unit", gate="pre-save", tasks=["T002"], paths=["second.txt"])]
+                 dict(workflow=11, name="Unit", gate="pre-save", tasks=["T002"], paths=["second.txt"]),
+                 dict(workflow=11, name="First task unit", gate="pre-save", tasks=["T001"], paths=[])]
         checks = deepcopy(self.evidence["action"]["pre_save"])
         for change in ("none", "takeover", "stale", "failed", "missing", "tip", "policy"):
             with self.subTest(change=change):
@@ -1398,6 +1399,28 @@ class OrdinaryResumeTest(unittest.TestCase):
         rules = [harness, dict(extra, gate="pre-save"), dict(extra, tasks=["T003"])]
         result, _ = self.host_resume(first, deepcopy(first), rules=rules)
         self.assertEqual("consistent", result["result"])
+
+    def test_host_requires_published_checks_for_completed_prerequisites(self):
+        first = self.host_reads()
+        validation = first[1]["validation"]
+        validation["jobs"].append(dict(validation["jobs"][0], id=23, check_id=24, name="First task"))
+        validation["checks"].append(dict(validation["checks"][0], id=24, job_id=23, name="First task"))
+        validation.update(jobs_total_count=2, checks_total_count=2)
+        rules = [dict(workflow=11, name="Harness", gate="published", tasks=[], paths=[]),
+                 dict(workflow=11, name="First task", gate="published", tasks=["T001"], paths=["first.txt"])]
+
+        failed = deepcopy(first)
+        failed[1]["validation"]["checks"][1]["conclusion"] = "failure"
+        result, _ = self.host_resume(failed, deepcopy(failed), rules=rules)
+        self.assert_inspection(result)
+        self.assertEqual("Verify successful checks from the latest attempt", result["reason"])
+
+        for key in ("required", "validation"):
+            records = first[2]["action"][key]
+            records.append(dict(records[0], job=23, check=24))
+        result, _ = self.host_resume(first, deepcopy(first), rules=rules)
+        self.assertEqual("consistent", result["result"])
+        self.assertEqual("T002", result["task"])
 
     def test_host_checks_exact_test_merge_parents(self):
         action = self.evidence["action"]
