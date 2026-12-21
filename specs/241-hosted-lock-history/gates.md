@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 1
+review_rounds: 2
 updated: 2026-12-21
 ---
 
@@ -117,3 +117,4 @@ on the human's behalf.
 - 2026-12-21 — converge pass 1 (full, initial): head cedda811934de6b22449713dd6bc68bc264745f3, base d2e215c53fd05ed933bafb19bf29131c0873075f, tree 5d534ddf583c0a61b981a1add0dc53fb7cc2ceb8, approval 54ba0075beb879be3dc466c7db06aff0e7d53e3c; 51 keys checked (FR-001..007, US1-3 ACs, SC-001..004, 9 plan keys, T001..T008, constitution I..VII, 6 test keys), 0 omitted, 0 gaps, 0 open tasks; checks success: CI run 50789465520 attempt 1 (Harness, Project, Dependency review), SDD gates run 50789465666 attempt 1, CodeQL run 50789455150 attempt 1, local triage workflow tests 74 OK, quickstart 4 OK, action pins OK, Q7 digests match; next=eligible
 - 2026-12-21 — converged after 1 pass(es); tests green
 - 2026-12-21 — review round 1: 2 applied, 0 rejected, 0 escalated. All 74 offline triage workflow tests and the action-pin check passed. Harness discovery ran 1300 tests with two failures: the pinned dependency-review fixture and PSScriptAnalyzer 1.24.0 were unavailable. All five hosted stages remain unverified; #185 stays on hold.
+- 2026-12-21 — review round 2: 1 applied, 0 rejected, 0 escalated. All 74 offline triage workflow tests passed. Each reader selected L18 in both views for an equal-time reply; a strict-cutoff mutation failed at all five entry points. No hosted verification or change to the #185 hold.

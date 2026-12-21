@@ -1,5 +1,6 @@
 import hashlib
 import importlib.util
+import inspect
 import json
 import multiprocessing
 import os
@@ -2567,6 +2568,8 @@ esac
                 '(event.get("actor") or {}).get("id"), when])',
                 "boundaries.add(replied)": 'boundaries.add(replied); replay_trace.append(["reply", t["id"], '
                 'decision["databaseId"], comments[last]["databaseId"], replied])',
+                "if not start or not corroborated:":
+                'replay_trace.append(["cutoffs", when, corroborated, start])\n        if not start or not corroborated:',
             })
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp, "threads.json")
@@ -3252,6 +3255,9 @@ esac
                 "boundaries.add(reply.createdAt);": "{ boundaries.add(reply.createdAt); "
                 'out.history.push(["reply", t.id, newest.databaseId, reply.databaseId, '
                 "reply.createdAt.replace('.000Z', 'Z')]); }",
+                "if (!lock || !corroborated)":
+                'out.history.push(["cutoffs", ...[time, corroborated, lock].map(t => t?.replace(".000Z", "Z"))]); '
+                "if (!lock || !corroborated)",
             })
         harness = """
 const out = { info: [], pending: [], reads: [], history: [] };
@@ -4035,6 +4041,13 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
         read_boundaries = triage_sweep.decisive_boundaries
         read_history = triage_sweep.verified_review_history
         read_decision = triage_sweep.awaited_decision
+        comparison = triage_sweep._read_review_history
+        traced = self.trace_history_script(inspect.getsource(comparison), {
+            "if not primary or not other:":
+            'replay_trace.append(["cutoffs", reply, primary, other])\n            if not primary or not other:',
+        })
+        instrumented = {}
+        exec(compile(traced, inspect.getfile(comparison), "exec"), vars(triage_sweep), instrumented)
 
         def starts(events, field):
             consumed = []
@@ -4093,6 +4106,8 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
                 patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["sweep", mode[stage]]), \
                 patch.object(triage_sweep, "_label_locks", side_effect=starts), \
                 patch.object(triage_sweep, "decisive_boundaries", side_effect=boundaries), \
+                patch.object(triage_sweep, "_read_review_history", instrumented[comparison.__name__]), \
+                patch.object(triage_sweep, "replay_trace", history, create=True), \
                 patch.object(triage_sweep, "verified_review_history", side_effect=verify) as verify_call, \
                 patch.object(triage_sweep, "awaited_decision", side_effect=decision), \
                 patch.object(triage_sweep, "select_prs", return_value=[pr]), \
@@ -4153,31 +4168,38 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
             report = json.loads(log.split("Review history: ")[1].splitlines()[0])
             self.assertEqual((report["reader"], report["coverage"]), (stage, "complete"))
             self.assertNotRegex(log, r"A0[12]|L02|discussion_r|triage: apply")
-            # Compare the invocation's own consumed starts and selected replies, never a second replay.
+            # Cutoffs come from the reader's comparison, in REST then GraphQL order.
             views = [[tuple(row[1:]) for row in history if row[0] == field] for field in ("created_at", "createdAt")]
             boundaries = [row[1:] for row in history if row[0] == "reply"]
+            cutoffs = {row[1]: tuple(row[2:]) for row in history if row[0] == "cutoffs"}
+            self.assertEqual(set(cutoffs), {when for _, _, _, when in boundaries})
+            starts_by_time = [{at: event for event, _, at in view} for view in views]
             pairs = {(tid, aliases[instruction], aliases[reply]):
-                     tuple(next((event for event, _, at in reversed(view) if at <= when), None) for view in views)
+                     tuple(by_time[cutoff] for by_time, cutoff in zip(starts_by_time, cutoffs[when], strict=True))
                      for tid, instruction, reply, when in boundaries}
             self.assertEqual(pending, expected_pending)
-            return views == [expected, expected], pairs == control
+            return views == [expected, expected], pairs
 
         def verified(results):
-            return all(results.get(stage) == (True, True) for stage in stages)
+            return all(results.get(stage) == (True, control) for stage in stages)
 
         results = {stage: observe(stage, complete, labels, threads) for stage in stages}
         self.assertTrue(verified(results), results)
+        last_boundary = ("T07", "D07", "R07")
+        partial_control = {key: pair for key, pair in control.items() if key != last_boundary}
+        equal_time_control = {**control, last_boundary: ("L18", "L18")}
         for stage in stages:
             with self.subTest(stage=stage, missing="observation"):
                 self.assertFalse(verified({k: v for k, v in results.items() if k != stage}))
             with self.subTest(stage=stage, missing="boundary"):
                 partial = observe(stage, complete, labels, threads[:-1])
-                self.assertEqual(partial, (True, False))
+                self.assertEqual(partial, (True, partial_control))
                 self.assertFalse(verified({**results, stage: partial}))
             reply = threads[-1]["comments"]["nodes"][-1]
-            with self.subTest(stage=stage, changed="boundary"), patch.dict(reply, createdAt=starts["L18"]["created_at"]):
+            with self.subTest(stage=stage, changed="equal-time cutoff"), \
+                    patch.dict(reply, createdAt=starts["L18"]["created_at"]):
                 shifted = observe(stage, complete, labels, threads)
-                self.assertEqual(shifted, (True, False))
+                self.assertEqual(shifted, (True, equal_time_control))
                 self.assertFalse(verified({**results, stage: shifted}))
             for source, events, field in [("timeline", complete, "created_at"), ("labels", labels, "createdAt")]:
                 # L02 selects no reply or escalation. Even a different event at its exact time must fail.
@@ -4194,7 +4216,7 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
                         changed = events[:index] + replacement + events[index + 1:]
                         result = (observe(stage, changed, labels, threads) if source == "timeline"
                                   else observe(stage, complete, changed, threads))
-                        self.assertEqual(result, (False, True))
+                        self.assertEqual(result, (False, control))
                         self.assertFalse(verified({**results, stage: result}))
 
     def test_offline_replay_185_rejects_broken_pages_on_complete_control(self):
