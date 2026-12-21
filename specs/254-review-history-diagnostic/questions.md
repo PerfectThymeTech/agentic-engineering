@@ -1,75 +1,186 @@
 ---
 feature: 254-review-history-diagnostic
 gate: analyze
-round: 3
-status: answered
-presentation_id: P254f
+round: 4
+status: open
+presentation_id: P254g
 ---
 
-# Open questions: analyze round 3
+# Open questions: analyze round 4
 
-**Presentation ID: `P254f`**
+**Presentation ID: `P254g`**
 
 The agent paused because these decisions need a human. Answer them from any
 device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
 
 - **On the pull request**, add one comment that starts with `@copilot` and
   names the presentation ID, for example:
-  `@copilot P254f Q22: A, Q23: A, Q24: A, ..., Q38: A`.
+  `@copilot P254g Q39: B, Q40: A, Q41: A, ..., Q45: A`.
 - **In a live agent session**, answer in chat with the same ID.
 
-Name any or all ready IDs in one reply. Omitted items stay open. `Q23: yes`
-or `Q23: recommended` accepts that recommendation. A short answer allows ten
-words. Write `accept Q33: <reason>` (likewise Q34–Q38) to accept that
-MEDIUM or LOW finding as a known risk. Q22 is a constitution conflict and
-can't be accepted.
+Name any or all ready IDs in one reply. Omitted items stay open. `Q40: yes`
+or `Q40: recommended` accepts that recommendation. A short answer allows ten
+words. Write `accept Q41: <reason>` (likewise Q42–Q45) to accept that
+MEDIUM or LOW finding as a known risk.
 
-Revision: spec, plan and tasks at commit `b3ac773`, after applying the
-`P254e` answers. Pass 3 (an independent read-only review) found 18
-findings in 17 decisions, all ready; none is blocked. None reappeared
-after a remediation; K1, I1, I6, I7, U1, U2, U3, C1, C2, I5, I8, C3, C4,
-T1 and C5 were present before and missed by passes 1 and 2, and I2, I3
-and I4 come from applying Q16, Q21 and Q17. The review size is within
-limits (15 tasks, 4 story phases, largest phase 4), so there's no `SIZE`
-item. Implementation approval is asked separately after a clean pass.
+Revision: spec, plan and tasks at commit `4d69f68`, after applying the
+`P254f` answers. Pass 4 (an independent read-only review) found 7
+findings in 7 decisions, all ready; none is blocked and none is CRITICAL.
+None reappeared after a remediation. U1 and U2 come from applying Q28's
+cross-check; I1 and U3 come from the Q24 and Q26 integration; C1, F6 and
+L2 were present before. The review size is within limits (15 tasks, 4
+story phases, largest phase 4), so there's no `SIZE` item.
+Implementation approval is asked separately after a clean pass.
 
 ### Analysis scan
 
 ```json
-{"revision": "b3ac773", "pass": 3, "finding_ids": ["K1", "I1", "I2", "I3", "I4", "I6", "I7", "U1", "U2", "U3", "C1", "C2", "I5", "I8", "C3", "C4", "T1", "C5"]}
+{"revision": "4d69f68", "pass": 4, "finding_ids": ["U1", "U2", "C1", "I1", "U3", "F6", "L2"]}
 ```
 
 | ID | Category | Severity | Location | Summary |
 | --- | --- | --- | --- | --- |
-| K1 | Constitution | CRITICAL | constitution.md:87-89,104-106; plan.md:51-55,137-142 | plan.md omits actionlint and most rejected alternatives |
-| I1 | Inconsistency | HIGH | spec.md:369-385; contracts/dispatch-and-approval.md:47-55 | An edit between runs can rebind one approval to a later run |
-| I2 | Inconsistency | HIGH | spec.md:79,307-312; research.md:27-37,106-109 | "One" actor query vs batches of 100; enrichment vs reader-only endpoints |
-| I3 | Inconsistency | HIGH | spec.md:283-285,311-313; research.md:31-37; tasks.md:113; contracts/dispatch-and-approval.md:47-49 | Same fault, different outcome by query; unreadable run values refuse vs stop |
-| I4 | Inconsistency | HIGH | spec.md:73,80,333-344,442 | FR-005 "it" reads as the non-agreeing outcome; Q13 text says "isn't compared" |
-| I6 | Verifiability | HIGH | spec.md:473-476; research.md:204-209; tasks.md:56-57 | Caps checked only before sending can be overrun in flight |
-| I7 | Output contract | HIGH | tasks.md:96,113; contracts/outcome-log.md:8-29; contracts/dispatch-and-approval.md:43-46 | No line shape for refused or stopped runs |
-| U1 | Underspecification | HIGH | data-model.md:46-55; research.md:45-54,76-85; tooling/ci/triage_sweep.py:1098-1121; .github/workflows/sdd-review-triage.md:284-307 | Readers don't return the boundaries they chose; `Start.eligible` undefined |
-| U2 | Underspecification | HIGH | research.md:100-112; tasks.md:113 | No admissible evidence named for identity or equal visibility |
-| U3 | Underspecification | HIGH | tasks.md:98; contracts/dispatch-and-approval.md:38-40; .github/workflows/sdd-gates.yml:102-106,196-201; contracts/transport.md:7-12 | Trust variables unwired; no read proves gates' harness selection |
-| C1 | Ordering | HIGH | tasks.md:98,113,141-144 | Workflow lands before identity, access and Level 2 safeguards |
-| C2 | Coverage | HIGH | data-model.md:10-13,36-42,63-75; tasks.md:54,58,96,113 | Constrained fields lack exact task citations |
-| I5 | Inconsistency | MEDIUM | spec.md:286-289,455-459; specs/215-fix-review-history/contracts/review-history.md:11-14 | "Read in full" vs skipped sources |
-| I8 | Inconsistency | MEDIUM | data-model.md:39; tooling/ci/triage_sweep.py:1019-1032 | Terminal page without end cursor treated as a fault |
-| C3 | Coverage | MEDIUM | research.md:161-171; tasks.md:76,80 | Eligibility guards untested in the same view |
-| C4 | Coverage | MEDIUM | spec.md:469-470; tasks.md:60,96 | Leak scanner not run on captured integration output |
-| T1 | Terminology | MEDIUM | spec.md:328-331; contracts/outcome-log.md:15-18,31-44 | Spaced vs hyphenated outcomes; no reason for input change |
-| C5 | Coverage | LOW | spec.md:416-420; tasks.md:125-126,172-174 | FR-014 has no task mapping |
+| U1 | Underspecification | HIGH | spec.md:345-350; research.md:111-113,204-206; data-model.md:24; tasks.md:78 | Pre-check cross-check compares needs_triage with a derivation that produces none |
+| U2 | Underspecification | HIGH | research.md:200-203,228-236; spec.md:345-350; data-model.md:24,122,140; tasks.md:76,80 | Cross-check undefined when the reader fails closed; REST omission becomes reader decision differs |
+| C1 | Coverage | MEDIUM | research.md:135-143,336-338; tasks.md:116; .github/workflows/sdd-review-triage.lock.yml:3886-3887 | Header check can't detect success that relies on scopes the stage job lacks |
+| I1 | Inconsistency | MEDIUM | plan.md:167; research.md:56-59; contracts/transport.md:25-31 | Rejection reason for Q24 B contradicts the purpose table |
+| U3 | Underspecification | MEDIUM | spec.md:395-400; research.md:301-325; contracts/transport.md:11-13,47,59-62; tasks.md:56 | Headroom rule and run deadline undefined before the first observation |
+| F6 | Output contract | LOW | contracts/outcome-log.md:11,21-22,31; contracts/dispatch-and-approval.md:15; spec.md:405-406 | No reference placeholder for a rejected reference input |
+| L2 | Underspecification | LOW | research.md:63-72; contracts/transport.md:15-18; tooling/ci/triage_sweep.py:1142-1143,1212 | Transport doesn't name the readers' --jq .head.sha call |
 
-Checked and not raised: the Q16, Q18, Q19, Q20 and Q21 remediations are
-reflected in the spec, design and tasks (I2 and I3 concern their wording
-and fault classes); every task has a `Check:`; no evidence is directed
-into `tasks.md`; tests come first within each task.
+Checked and not raised: every P254f answer (Q22–Q38) is reflected in the
+spec, design and tasks; every task has a `Check:`; no evidence is directed
+into `tasks.md`; tests come first within each task; no `[P]` misuse; every
+FR and SC maps to a task; no constitution conflict.
+
+Shared cause: Q39 and Q40 both concern the Q28 cross-check and can be
+answered independently.
 
 ## Ready
 
-None. All 17 decisions were answered in one live reply (below) and
-applied; the presented options are preserved at
-[f9aed45](https://github.com/PerfectThymeTech/agentic-engineering/blob/f9aed45e094d7f052478d3ed587b90363c117469/specs/254-review-history-diagnostic/questions.md).
+### Group 1 of 1 (Q39–Q45)
+
+## Q39: Pre-check `needs_triage` in the cross-check
+
+**Question:** How should the pre-check cross-check use `needs_triage`, which no derived record produces? (U1, HIGH)
+
+Why it matters: The Q28 qualifier compares `needs_triage` with "the derivation's", but the derivation outputs only starts and boundaries. `needs_triage` is `pending > 0` over unresolved threads and awaited decisions (sdd-review-triage.md:290,307), so T008's test has no defined expected value.
+
+**Recommended:** Option B: the report counts and the REST-read decision are where the pre-check's boundaries show; deriving `needs_triage` would re-implement the pre-check's pending logic (sdd-review-triage.md:260-291), and any small difference would make the pre-check fail on every run.
+
+| Option | Description |
+| --- | --- |
+| A | Derive `needs_triage` with #215's "pending triage" rule over the recorded threads, under the pre-check's bound context (`workflow_dispatch` with `item_number`, not decisions-only), and compare it. Add T004 tests: an unresolved thread with no reply, an awaited decision after the round, a resolved thread with a reject. |
+| B | Narrow the Q28 pre-check cross-check to the per-view `pages`, `events` and `locks` counts of its `Review history:` report, plus whether it read REST or reported `not required` (which equals "derived boundaries are empty"). Keep `needs_triage` in memory, uncompared. |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [spec.md functional-requirements](https://github.com/PerfectThymeTech/agentic-engineering/blob/4d69f6871da88cff608148a4bbba87928e8f2bdf/specs/254-review-history-diagnostic/spec.md#functional-requirements); U1.
+Scope, premises and consequences: spec change, so clarify, plan, tasks and analyze rerun
+
+## Q40: Cross-check when the reader fails closed or returns early
+
+**Question:** What must the cross-check expect when the reader fails closed or returns before reading history? (U2, HIGH)
+
+Why it matters: On a REST omission both readers raise `missing round start` or `round starts disagree` (triage_sweep.py:1205-1209; sdd-review-triage.md:298-299) and return no reply-time set, so as written the core REST-omission fault becomes `reader decision differs` instead of `rest incomplete` (US1-AS2, SC-001). The pre-check also returns early for closed, draft and fork PRs (sdd-review-triage.md:219-221), and both readers reject a repeated cursor even on the last page, which `View.complete` (Q34) accepts.
+
+**Recommended:** Option A: each reader category gets one expected view outcome, so the cross-check stays fail-closed and the REST omission keeps its intended outcome.
+
+| Option | Description |
+| --- | --- |
+| A | Add a fixed table (FR-004, R5, data-model Stage binding.decision) mapping each reader category to the view outcome the derivation must also show: `missing round start`/`round starts disagree` → the view whose derived starts differ from the reviewed ones; an early return before any history read → `source skipped` (`not read`) in both views; a repeated cursor, even on the last page → `partial page` in that view (refines Q34). `reader decision differs` applies only when they don't match. T007/T009 test removing the latest start before a boundary reply, and the early return. |
+| B | When the reader fails closed or returns early, skip the cross-check and take the outcome from the derivation's comparison alone; `reader decision differs` applies only when the reader succeeded and disagrees. Same tests. |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [spec.md functional-requirements](https://github.com/PerfectThymeTech/agentic-engineering/blob/4d69f6871da88cff608148a4bbba87928e8f2bdf/specs/254-review-history-diagnostic/spec.md#functional-requirements), [spec.md measurable-outcomes](https://github.com/PerfectThymeTech/agentic-engineering/blob/4d69f6871da88cff608148a4bbba87928e8f2bdf/specs/254-review-history-diagnostic/spec.md#measurable-outcomes); U2.
+Scope, premises and consequences: spec change, so clarify, plan, tasks and analyze rerun
+
+## Q41: Diagnostic job scopes vs the pre-check job
+
+**Question:** How should visibility evidence account for the diagnostic job holding read scopes the pre-check job lacks? (C1, MEDIUM)
+
+Why it matters: The pre-check runs in `pre_activation` with `pull-requests: read` only (sdd-review-triage.lock.yml:3886-3887); the diagnostic also holds `contents`, `issues` and `actions` read. The `x-accepted-github-permissions` header lists what an endpoint accepts, so it can't detect a request that succeeds only because of the extra scopes.
+
+**Recommended:** Option A: it keeps the Q29 evidence and fails closed when an endpoint would need a scope the hosted job doesn't hold.
+
+| Option | Description |
+| --- | --- |
+| A | R4 and transport.md: every REST reader response must have at least one accepted permission set within the hosted stage job's compiled `permissions`, read from the digest-checked workflow or lock bytes; otherwise `access differs`. T013 tests a pre-check response whose header accepts only `issues=read`. |
+| C | Accept as a known risk (give a reason) |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [spec.md functional-requirements](https://github.com/PerfectThymeTech/agentic-engineering/blob/4d69f6871da88cff608148a4bbba87928e8f2bdf/specs/254-review-history-diagnostic/spec.md#functional-requirements); C1.
+Scope, premises and consequences: design change (plan, data model or contracts), so tasks and analyze rerun
+
+## Q42: Reason for rejecting Q24 B
+
+**Question:** How should plan.md and research.md state why Q24 B was rejected? (I1, MEDIUM)
+
+Why it matters: Both say "the transport classifies HTTP 403/404 the same way for every request", but the purpose table maps a 403/404 to five different results. Constitution VII requires each rejected alternative's reason in plan.md, and this one is false.
+
+**Recommended:** Option A: it states the actual reason without changing any rule.
+
+| Option | Description |
+| --- | --- |
+| A | Rewrite the reason in plan.md and research.md R1: a 403/404 on the actor query hits the same `/graphql` endpoint as the reader reads, so it means the same access difference; only body faults are specific to enrichment. |
+| B | Replace the reason with Q24 A's own justification: one fault table keyed by request purpose gives each fault one outcome. |
+| C | Accept as a known risk (give a reason) |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [plan.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/4d69f6871da88cff608148a4bbba87928e8f2bdf/specs/254-review-history-diagnostic/plan.md); I1.
+Scope, premises and consequences: design change (plan, data model or contracts), so tasks and analyze rerun
+
+## Q43: Rate-limit and deadline checks before the first observation
+
+**Question:** How should the headroom rule and the run deadline apply before anything has been observed? (U3, MEDIUM)
+
+Why it matters: The headroom rule needs a last observation, but none exists before each API's first request, and `/rate_limit` isn't allowed. The run's `created_at` is read only at authorization check 6, after the approval and permission reads. SC-005 is then empty for those requests, or a strict implementation can never send.
+
+**Recommended:** Option A: one read-only call gives both headrooms before anything else, and reading the run record first fixes the deadline; both stay fail-closed.
+
+| Option | Description |
+| --- | --- |
+| A | Add `GET /rate_limit` (counts in the request caps, not against the rate limit) to the allow-list as the run's first request, giving REST and GraphQL headroom; read the run record (`GET /actions/runs/{GITHUB_RUN_ID}`) next, before the other authorization reads, so the run deadline is known. Tests in T003 and T010. |
+| B | State in FR-006, R8 and transport.md that each API's first request is sent without a headroom check and the authorization reads before check 6 run under the job timeout only; reword SC-005 to match. |
+| C | Accept as a known risk (give a reason) |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [spec.md functional-requirements](https://github.com/PerfectThymeTech/agentic-engineering/blob/4d69f6871da88cff608148a4bbba87928e8f2bdf/specs/254-review-history-diagnostic/spec.md#functional-requirements), [spec.md measurable-outcomes](https://github.com/PerfectThymeTech/agentic-engineering/blob/4d69f6871da88cff608148a4bbba87928e8f2bdf/specs/254-review-history-diagnostic/spec.md#measurable-outcomes); U3.
+Scope, premises and consequences: spec change, so clarify, plan, tasks and analyze rerun
+
+## Q44: `reference=` on refused runs
+
+**Question:** What should the stage lines print as `reference=` when the reference input itself is invalid? (F6, LOW)
+
+Why it matters: The refused-run shape (Q27) has fallbacks for counts, `observed` and `revision`, but `reference=<version>` has none; FR-007 allows only validated values.
+
+**Recommended:** Option A: one placeholder keeps every line parseable.
+
+| Option | Description |
+| --- | --- |
+| A | Allow `reference=<version>|-` and print `-` whenever the input or digest file is rejected; assert it in T005 and T011. |
+| C | Accept as a known risk (give a reason) |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [outcome-log.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/4d69f6871da88cff608148a4bbba87928e8f2bdf/specs/254-review-history-diagnostic/contracts/outcome-log.md); F6.
+Scope, premises and consequences: design change (plan, data model or contracts), so tasks and analyze rerun
+
+## Q45: `gh api --jq .head.sha` in the transport
+
+**Question:** Should the transport serve the readers' `gh api ... --jq .head.sha` head reads? (L2, LOW)
+
+Why it matters: `_review_head` calls `gh api repos/{repo}/pulls/{n} --jq .head.sha` (triage_sweep.py:1142-1143) at the start for gates and at the end for both Python readers; R2 covers only `--paginate --slurp` and `graphql`, so an implementation could refuse it and break equivalence.
+
+**Recommended:** Option A: it is the exact shape the readers use, and every other filter stays refused.
+
+| Option | Description |
+| --- | --- |
+| A | R2 and transport.md: serve `--jq .head.sha` on `pulls/{pr}` (raw SHA plus a newline); refuse every other `--jq` filter; test both in T002. |
+| C | Accept as a known risk (give a reason) |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [research.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/4d69f6871da88cff608148a4bbba87928e8f2bdf/specs/254-review-history-diagnostic/research.md); L2.
+Scope, premises and consequences: design change (plan, data model or contracts), so tasks and analyze rerun
+
 ## Blocked
 
 None.

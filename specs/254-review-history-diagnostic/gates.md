@@ -1,13 +1,13 @@
 ---
 feature: 254-review-history-diagnostic
 issue: 254
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 3
+analyze_passes: 4
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -85,3 +85,4 @@ on the human's behalf.
 - 2026-12-21 — plan updated for P254f answers: Q22 actionlint and Rejected alternatives table in plan.md; research R1-R9, data-model, contracts (transport, outcome-log, dispatch-and-approval, reviewed-digests) and quickstart for Q23-Q30, Q34, Q37; new reasons reader decision differs, input changed, diagnostic error
 - 2026-12-21 — tasks updated for P254f answers (IDs stable; T012 moved after T013 and depends on it, Q31; exact field citations Q32; Q35 guards in T007/T009; Q36 scan in T011; FR-014 check in T014; size 15/4/4, nothing exceeded)
 - 2026-12-21 — P254f round closed (questions.md status answered, Q22-Q38 settled); analyze pass 4 started on the updated spec, design and tasks
+- 2026-12-21 — analyze pass 4 (independent read-only review at 4d69f68): 7 finding(s) posted as questions (P254g, Q39-Q45; 2 HIGH, 3 MEDIUM, 2 LOW; decisions.py: 7 ready, 0 blocked, 7/7 dispositioned; size 15/4/4)
