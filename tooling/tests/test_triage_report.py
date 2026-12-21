@@ -977,6 +977,23 @@ class EffectReportTest(unittest.TestCase):
                          [(kind, "uncertain", True, False, ["history"]) for kind in ("reply", "resolution")])
         self.assertTrue(all(e["links"]["instruction"].endswith("#discussion_r13") for e in earlier))
 
+    def test_superseded_group_keeps_attributed_reply_without_current_selection(self):
+        for with_receipts in (False, True):
+            with self.subTest(with_receipts=with_receipts):
+                document = interrupted()
+                document["history"]["timeline"].append(comment(902, "triage: explain why", "2026-12-03T01:00:00Z"))
+                if not with_receipts:
+                    document["history"]["publications"].clear()
+                result = self.moved(document)
+                self.assertEqual(len(result["items"]), 1)
+                self.assertEqual(result["items"][0]["state"], "reconfirmation_required")
+                reply, resolution = result["effects"]
+                for effect, kind in ((reply, "reply"), (resolution, "resolution")):
+                    self.assertEqual((effect["kind"], effect["state"], effect["blocking"], effect["current"],
+                                      effect["revision"], effect["missing"]),
+                                     (kind, "uncertain", True, False, HEAD, ["history"]))
+                    self.assertTrue(effect["links"]["instruction"].endswith("#issuecomment-901"))
+
     def test_gaps_or_untrusted_history_block_with_the_missing_observation(self):
         for source in ("threads", "publications", "runs"):
             for state in ("timeout", "untrusted"):

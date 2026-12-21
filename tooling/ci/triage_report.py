@@ -645,7 +645,7 @@ def _receipt(snapshot: Snapshot, receipt: dict, instruction: Instruction | None,
 
 
 def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict],
-         instruction: Instruction | None, reply: str = "") -> Effect:
+         instruction: Instruction | None, reply: str = "", *, context_missing: bool = False) -> Effect:
     """Confirmed only with a matching receipt and an independent observation; absent only with complete,
     trustworthy evidence of absence; otherwise uncertain, naming the missing observation (FR-013)."""
     source, entry, revision, kind = key
@@ -657,7 +657,7 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
         counts = {"receipts": len(receipts) if known else None, "readbacks": seen if known else None}
         return Effect(source, entry, revision, kind, counts, state, missing, links)
 
-    if not all(snapshot.covered(s) for s in _EFFECT_SOURCES):
+    if context_missing or not all(snapshot.covered(s) for s in _EFFECT_SOURCES):
         return effect(UNCERTAIN, "history")
     if not instruction or not thread or not all(_receipt(snapshot, r, instruction, thread) for r in receipts):
         return effect(UNCERTAIN, "receipt")
@@ -714,8 +714,20 @@ def _historical_inline(snapshot: Snapshot, source: int, thread: dict | None) -> 
     return None
 
 
+def _historical_grouped(snapshot: Snapshot, source: int, entry: str) -> Instruction | None:
+    events = [event for event in snapshot.history["timeline"]
+              if event.get("event") == "commented" and _number(event.get("id")) == source]
+    if len(events) != 1 or not isinstance(events[0].get("body"), str):
+        return None
+    response = triage_decisions.parse(events[0])
+    if response and entry in response.ids and (revision := revision_at(snapshot, response.created)):
+        return Instruction(response.id, response.login, response.action, response.reason, revision,
+                           response.ids, response.created, True)
+    return None
+
+
 def _observed_instructions(snapshot: Snapshot, selections: Mapping[tuple[int, str], Instruction]
-                           ) -> Iterator[tuple[tuple[int, str, str], Instruction]]:
+                           ) -> Iterator[tuple[tuple[int, str, str], tuple[Instruction, bool]]]:
     for thread in snapshot.history["threads"]:
         comments = thread.get("comments")
         if not isinstance(comments, list) or not comments or not isinstance(comments[0], dict):
@@ -728,16 +740,20 @@ def _observed_instructions(snapshot: Snapshot, selections: Mapping[tuple[int, st
         for comment in comments[1:]:
             if not isinstance(comment, dict) or not (body := _text(comment.get("body"))).startswith(_DISPOSITIONS):
                 continue
-            for anchor, source in attribution.findall(body):
+            for anchor, reference in attribution.findall(body):
+                source = int(reference)
+                context_missing = False
                 if anchor == "discussion_r":
-                    instruction = _historical_inline(snapshot, int(source), thread)
+                    instruction = _historical_inline(snapshot, source, thread)
                 else:
-                    instruction = selections.get((int(source), entry))
-                    if instruction and not instruction.grouped:
-                        continue
+                    instruction = selections.get((source, entry))
+                    if not instruction or not instruction.grouped:
+                        # The original response identifies the effect, not the full issued context.
+                        instruction = _historical_grouped(snapshot, source, entry)
+                        context_missing = True
                 created = _time(comment.get("createdAt"))
                 if instruction and instruction.revision and (not created or created >= instruction.created):
-                    yield (instruction.source, entry, instruction.revision), instruction
+                    yield (source, entry, instruction.revision), (instruction, context_missing)
 
 
 def effects(snapshot: Snapshot) -> list[Effect]:
@@ -770,14 +786,18 @@ def effects(snapshot: Snapshot) -> list[Effect]:
     results = []
     for target in targets:
         source, entry, revision = target
-        instruction = observed.get(target) or instructions.get((source, entry))
-        if not instruction:
-            instruction = _historical_inline(snapshot, source, _thread(snapshot, entry))
+        if target in observed:
+            instruction, context_missing = observed[target]
+        else:
+            instruction = (instructions.get((source, entry))
+                           or _historical_inline(snapshot, source, _thread(snapshot, entry)))
+            context_missing = False
         if instruction and instruction.revision != revision:
             instruction = None
-        reply = read(snapshot, (*target, "reply"), receipts.get((*target, "reply"), []), instruction)
+        reply = read(snapshot, (*target, "reply"), receipts.get((*target, "reply"), []), instruction,
+                     context_missing=context_missing)
         results += [reply, read(snapshot, (*target, "resolution"), receipts.get((*target, "resolution"), []),
-                                instruction, reply.state)]
+                                instruction, reply.state, context_missing=context_missing)]
     return results
 
 
