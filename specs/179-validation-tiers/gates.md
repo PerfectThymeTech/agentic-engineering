@@ -1,13 +1,13 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 10
+analyze_passes: 11
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -215,3 +215,6 @@ on the human's behalf.
 - 2026-12-21 — paused after T027: Phase 11 done
 - 2026-12-21 — review round 14: 0 applied, 0 rejected, 4 escalated (triage round limit reached)
 - 2026-12-21 — pass 10 authority check: P179h approval cites design revision 3abe3a1797bfe0ad34339e78a980520047afa27e, but the ledger records no exact pass-10 scan revision or complete finding_ids inventory; supersede that approval and restart analysis before implementation per maintainer direction E4995575304
+- 2026-12-21 — merged origin/main 6a2c60d (#255) cleanly; feature artifacts unchanged; stale automation notice acknowledged
+- 2026-12-21 — analyze pass 11 (fresh, replaces unsubstantiated pass 10 per E4995575304 and maintainer direction https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7906707462): scan {"revision":"d0b6f371046ce230a1cc09ec41cac23415bf94d3","pass":11,"finding_ids":["C1","C2","U1","SIZE"]}. C1 (HIGH, E4995665817) -> Q29, C2 (HIGH, E4995665827) -> Q30, U1 (MEDIUM, E4995665800) -> Q31, all ready in P179i with the maintainer direction recommended; SIZE settled as continuing Q27 B keep (story_phases only, compare added=[]). Superseded Q28/P179h preserved at https://github.com/PerfectThymeTech/agentic-engineering/blob/d0b6f371046ce230a1cc09ec41cac23415bf94d3/specs/179-validation-tiers/questions.md. 0 accepted risks, 16/16 checklist; no approval requested; T028 not started
+- 2026-12-21 — analyze pass 11: 3 finding(s) posted as questions (P179i)
