@@ -1278,7 +1278,7 @@ class OrdinaryResumeTest(unittest.TestCase):
             stamp = f"2026-12-21T00:00:0{i}Z"
             comment = dict(id=100 + i, body=body, user=author.copy(),
                            created_at=stamp, updated_at=stamp)
-            github["relays"].append(dict(comment=comment, run=i + 2, sha=tip))
+            github["relays"].append(dict(comment=comment, run=i + 2, run_attempt=1, sha=tip))
             launch = tips[i - 2] if i > 1 else assignment["approval"]
             github["runs"]["workflow_runs"].append(dict(github["run"], id=i + 1, status="completed", head_sha=launch))
             github["runs"]["total_count"] += 1
@@ -1326,6 +1326,26 @@ class OrdinaryResumeTest(unittest.TestCase):
                 result, _ = self.host_resume(altered, deepcopy(altered), before="T009")
                 self.assert_inspection(result)
                 self.assertEqual("Verify the original trusted continuation request", result["reason"])
+
+    def test_host_binds_historical_relay_starts_to_the_pr_and_attempt(self):
+        _, _, first = self.relay_reads()
+        github, projection = first[1:]
+        relay = github["relays"][0]
+        # This launch is not also the preceding session for a later relay.
+        runs = github["runs"]
+        original = next(run for run in runs["workflow_runs"] if run["id"] == relay["run"])
+        runs["workflow_runs"].append(dict(original, id=21))
+        runs["total_count"] += 1
+        relay["run"] = projection["policy"]["relays"][0]["run"] = 21
+        self.assertEqual("consistent", self.host_resume(first, deepcopy(first), before="T009")[0]["result"])
+        for field, value in (("repository", dict(full_name="other/project")),
+                             ("pull_requests", [dict(number=44)]), ("event", "push"), ("run_attempt", 2)):
+            with self.subTest(field=field):
+                altered = deepcopy(first)
+                altered[1]["runs"]["workflow_runs"][-1][field] = value
+                result, _ = self.host_resume(altered, deepcopy(altered), before="T009")
+                self.assert_inspection(result)
+                self.assertEqual("Verify the automatic session launch and attempt", result["reason"])
 
     def test_host_requires_independent_latest_validation(self):
         for group, field, value in (

@@ -31,6 +31,7 @@ class Publisher(Protocol):
         """Fresh PR, writer, approval/access, relay sources and check records with totals from each collection.
 
         relay_access maps logins to repository permission records read independently of relay comments.
+        A relay linked to a launch carries the observed run and run_attempt for that request.
         """
 
     def validation_policy(self) -> list[dict]:
@@ -65,6 +66,13 @@ def rows(page, key, *, count_key="total_count"):
     return items
 
 
+def copilot_run_scope(run, caller):
+    return (run["path"] == auto_continue.AGENT_PATH and run["event"] == "dynamic"
+            and run["repository"]["full_name"] == caller["repository"]
+            and [pr["number"] for pr in run["pull_requests"]] == [caller["pr"]]
+            and "refs/heads/" + run["head_branch"] == caller["ref"])
+
+
 def verify_writer(assignment, github, evidence):
     caller = assignment["caller"]
     session = evidence["session"]
@@ -94,9 +102,8 @@ def verify_writer(assignment, github, evidence):
     runs = rows(github["runs"], "workflow_runs")
     active = [r for r in runs if r["path"] == auto_continue.AGENT_PATH and r["status"] != "completed"]
     require(active == [run] and [r for r in runs if r["id"] == caller["run"]] == [run]
-            and run["event"] == "dynamic" and run["status"] == "in_progress"
-            and run["repository"]["full_name"] == repo and [p["number"] for p in run["pull_requests"]] == [number]
-            and run["head_branch"] == pr["head"]["ref"] and run["head_sha"] == caller["launch"]
+            and copilot_run_scope(run, caller) and run["status"] == "in_progress"
+            and run["head_sha"] == caller["launch"]
             and run["id"] == caller["run"] and run["run_attempt"] == caller["attempt"] == session["latest_attempt"]
             and identifiers(run["id"], run["run_attempt"]),
             "Reconcile the exact run, latest attempt and competing writers")
@@ -296,10 +303,7 @@ def verify_relays(feature, assignment, github, policy):
                                             task_text(sha, feature))
         after = int(marker["after"])
         previous = one_record(runs, id=after)
-        require(previous["path"] == auto_continue.AGENT_PATH and previous["status"] == "completed"
-                and previous["head_branch"] == github["pr"]["head"]["ref"]
-                and previous["repository"]["full_name"] == caller["repository"]
-                and [p["number"] for p in previous["pull_requests"]] == [caller["pr"]],
+        require(copilot_run_scope(previous, caller) and previous["status"] == "completed",
                 "Verify the preceding Copilot session")
         decision = auto_continue.after_session(ledger, previous, earlier, datetime.now(timezone.utc))
         require(decision["action"] == "relay" and decision["session"] == index == int(marker["session"])
@@ -308,9 +312,12 @@ def verify_relays(feature, assignment, github, policy):
                 "Reconcile continuation requests with actual checkpoint progress")
         if source["run"] is not None:
             started = one_record(runs, id=source["run"])
-            require(started["path"] == auto_continue.AGENT_PATH and started["head_sha"] == sha
-                    and started["head_branch"] == github["pr"]["head"]["ref"],
-                    "Verify the automatic session launch revision")
+            require(copilot_run_scope(started, caller) and started["head_sha"] == sha
+                    and identifiers(source["run"], started["id"], started["run_attempt"], source.get("run_attempt"))
+                    and started["run_attempt"] == source["run_attempt"],
+                    "Verify the automatic session launch and attempt")
+        else:
+            require(source.get("run_attempt") is None, "Verify the automatic session launch and attempt")
         earlier.append(marker)
         projected.append(dict(approval=assignment["round"], after=after, run=source["run"],
                               tasks=ledger["tasks_done"], passes=ledger["converge_passes"]))
