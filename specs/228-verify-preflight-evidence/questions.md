@@ -2,27 +2,32 @@
 feature: 228-verify-preflight-evidence
 gate: implement
 round: 1
-status: open
+status: answered
 revision: b645421582f1f732e4f97494109f14af5f77cafa
 ---
 
-# Implementation blocker · T010
+# Implementation blocker · T010 (answered)
 
-## Q6: Native publisher identity
+The design is reopened. The fresh analysis and a separate implementation
+approval will replace this record. Nothing here approves implementation.
+
+## Settled
+
+### Q6: Native publisher identity
 
 **Question:** Which existing GitHub-native source lets the publisher verify its own Copilot task and session against the current run, attempt and job?
 
-The [installed checks and recorded controls](research.md#t010-verification)
-cannot authenticate the caller. The [host contract](contracts/ordinary.md#host-verification)
-requires a trusted assignment outside the checkout, independently checked
-against GitHub before and after each action check. A public run link,
-caller-supplied ID or another continuation cannot establish ownership.
+**Answer** ([@marvinbuss on `f4b9ab5`](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7909383776)):
+no source cited. Reopen the affected design gates. Separate the completed
+ordinary recovery implementation and inspection-only behavior from live
+host integration. Track verified native publisher identity as a separate
+prerequisite for activation. Preserve all mandatory checks, keep activation
+disabled, run fresh analysis and request implementation approval separately.
 
-Reply on [#251](https://github.com/PerfectThymeTech/agentic-engineering/pull/251)
-with `@copilot Q6: <link to the documented source available with existing access>`
-or `@copilot Q6: stop` to keep this blocked. Do not post credentials or raw
-session data.
-
-The [answered Q5 and analysis scan](https://github.com/PerfectThymeTech/agentic-engineering/blob/b645421582f1f732e4f97494109f14af5f77cafa/specs/228-verify-preflight-evidence/questions.md)
-record [approval](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7906705973)
-for `0b6f065`, not a waiver of cloud acceptance.
+Recorded in the [spec](spec.md#session-2026-12-21) (FR-010, SC-006) and
+the [activation prerequisites](research.md#activation-prerequisites).
+This is a scope decision, not evidence that a native binding exists.
+The [open Q6](https://github.com/PerfectThymeTech/agentic-engineering/blob/f4b9ab5b19facaee265e29f009a35690eecce6a8/specs/228-verify-preflight-evidence/questions.md)
+and the [answered Q5](https://github.com/PerfectThymeTech/agentic-engineering/blob/b645421582f1f732e4f97494109f14af5f77cafa/specs/228-verify-preflight-evidence/questions.md)
+remain historical. The earlier [approval](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7906705973)
+covered `0b6f065` only.

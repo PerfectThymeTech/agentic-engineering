@@ -66,11 +66,35 @@ The simulated 15-second handoff adds elapsed time, not runner time.
 Incomplete observations report unavailable, not zero. No live savings
 were measured.
 
-**Handoff.** Keep T010 open on [#251](https://github.com/PerfectThymeTech/agentic-engineering/pull/251)
-pending [Q6](questions.md). Do not retry #221: its merged candidate is
+**Handoff.** [Q6](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7909383776)
+cited no native source and moved live host integration out of this feature.
+These results remain evidence for the revised T010 after fresh analysis and
+approval, not cloud acceptance. Do not retry #221: its merged candidate is
 offline only. [#244](https://github.com/PerfectThymeTech/agentic-engineering/issues/244)
-requires separate review and the [advanced evidence](#missing-contract);
+requires separate review and both [activation prerequisites](#activation-prerequisites);
 neither replay nor ordinary recovery enables it.
+
+## Activation prerequisites
+
+**2026-12-21 decision (Q6):** [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7909383776)
+separated the completed ordinary recovery and inspection-only host checks
+from live host integration. #228 delivers no native provider, live wiring
+or cloud acceptance. Activation, including #244, requires separate review of:
+
+1. **Verified native publisher identity.** A documented GitHub-native source,
+   available with existing access, lets the publisher obtain its own Copilot
+   task and session assignment outside the checkout and child process. Bind
+   it to the repository, PR, branch, launch revision, run, latest attempt and
+   job, and repeat the [host checks](contracts/ordinary.md#host-verification)
+   before and after each installed check. Public runs, jobs, environment
+   variables, PR files, stdin and caller-supplied IDs do not qualify.
+   [T010 verification](#t010-verification) found none.
+2. **Advanced capacity evidence.** The [missing contract](#missing-contract)
+   still applies to capacity-based continuation, independently of identity.
+
+Until both are verified and separately approved, the host remains
+inspection-only by default and advanced continuation remains disabled.
+Every mandatory check, human decision, review and limit is unchanged.
 
 ## Original investigation: Can the installed command prove cloud capacity?
 

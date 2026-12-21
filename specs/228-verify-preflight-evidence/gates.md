@@ -1,17 +1,17 @@
 ---
 feature: 228-verify-preflight-evidence
 issue: 228
-awaiting: human
-clarify: passed
+awaiting: agent
+clarify: in-progress
 clarify_rounds: 1
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 2
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: in-progress
+approval: pending
+approved_by:
+implement: pending
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -90,3 +90,4 @@ on the human's behalf.
 - 2026-12-21 — T010 verification at b645421582f1f732e4f97494109f14af5f77cafa: specify extension add --dev tooling/speckit/extensions/agentic --force in a detached worktree; all five installed Python modules matched source and HEAD. python3 -m unittest tooling.tests.test_ordinary passed 49; python3 -m unittest tooling.tests.test_gates.GatesLedgerTest tooling.tests.test_auto_continue tooling.tests.test_checkpoint_replay passed 118. Host subset separately passed 13 recorded controls, not native authentication. See research.md for comparison and handoff.
 - 2026-12-21 — T010: python3 -m unittest discover -s tooling/tests -v passed 1343/1344 locally; only the PowerShell fixture lacked pinned PSScriptAnalyzer 1.24.0. Harness job 156691703671 and CI run 50776446895 passed at b645421 with the pinned tooling.
 - 2026-12-21 — Blocked at T010 (Q6): run 50776668913 attempt 1 and job 156692417383 corroborate launch but do not authenticate the calling publisher. Without an independent native assignment, resume, before and save returned inspection only. Awaiting a documented native source with existing access; no cloud acceptance, convergence, #221 retry or #244 activation.
+- 2026-12-21 — Design reopened at f4b9ab5 by @marvinbuss Q6 https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7909383776. No native publisher identity source cited. Separate the completed ordinary recovery implementation and inspection-only host behavior from live host integration; track verified native publisher identity as a separate activation prerequisite. Keep all mandatory checks and activation disabled. Reset clarify and all later gates; T001-T009 stay ticked; fresh analysis and separate implementation approval required.

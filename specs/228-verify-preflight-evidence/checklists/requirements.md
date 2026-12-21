@@ -36,4 +36,6 @@
 SC-001–005 require installed ordinary recovery and measurement evidence.
 The historical refusal and offline candidate do not prove those outcomes.
 The [revised scope](../spec.md#session-2026-12-21) leaves advanced
-admission disabled; native capacity proof remains unavailable.
+admission disabled; native capacity proof remains unavailable. After Q6,
+SC-006 requires inspection-only host checks; live host integration and
+native publisher identity are separate activation prerequisites.

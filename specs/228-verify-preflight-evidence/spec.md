@@ -22,7 +22,10 @@ Restore the separation between ordinary work and advanced admission in
 Make the existing immediate task pushes verifiable on interruption and
 resume. Do not retry or patch #221. The [native evidence gap](research.md#missing-contract)
 remains open for advanced continuation and [#244](https://github.com/PerfectThymeTech/agentic-engineering/issues/244)
-remains a separate reviewed activation decision.
+remains a separate reviewed activation decision. Per [Q6](#session-2026-12-21),
+this feature ends at installed ordinary recovery with inspection-only host
+checks. Live host integration and verified native publisher identity are
+[separate activation prerequisites](research.md#activation-prerequisites).
 
 ## Clarifications
 
@@ -37,6 +40,7 @@ on `022844a` · [Answers from @marvinbuss](https://github.com/PerfectThymeTech/a
 ### Session 2026-12-21
 
 - Q1 retained; Q2 revised (FR-001–009, SC-001–005): [@marvinbuss on `f816f79`](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7897262109) removed the native capacity prerequisite **only for ordinary checkpoint reliability**. Cloud first; advisory readings grant no authority. Advanced continuation still requires native proof. This changes the premise, not the available evidence, and is not implementation approval.
+- Q6 (FR-001, FR-002, FR-008, FR-010, SC-006): Which existing GitHub-native source lets the publisher verify its own Copilot task and session against the current run, attempt and job? → [@marvinbuss on `f4b9ab5`](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7909383776) cited no source and reopened the design. Separate the completed ordinary recovery and inspection-only host behavior from live host integration. Track verified native publisher identity as a separate activation prerequisite. Keep all mandatory checks and activation disabled. This records a scope decision, not evidence of a binding or implementation approval.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -120,12 +124,14 @@ interruption using recorded or synthetic timestamps marked as such.
   publication confirmation and status paths on a clean synced disposable
   copy for Copilot cloud agent. Contrast the [historical refusal](gates.md#history).
   Direct calls and #176's offline candidate alone do not qualify. Local
-  sessions remain outside the supported checkpoint scope.
+  sessions remain outside the supported checkpoint scope. Live cloud
+  acceptance is outside this feature (FR-010).
 - **FR-002**: For each decision independently match the repository, PR,
   feature, exact head and base refs and revisions, local tip, sole active
   writer and caller, session, run and attempt to the actual human approval
   transition and unchanged approved scope. Reject conflicting, incomplete
   or changing observations. Respect holds, open questions, triage and takeover.
+  Without a verified native caller binding, permit inspection only.
 - **FR-003**: Verify eligible work, prerequisites, base impact and applicable
   policy from the approved scope and actual history, not readiness flags.
   Require matching successful validation of the exact changes, including
@@ -159,6 +165,15 @@ interruption using recorded or synthetic timestamps marked as such.
   policy. Document the [remaining evidence requirements](research.md#missing-contract)
   and separate #244 review. Neither ordinary success nor the offline
   16-restart model grants advanced authority.
+- **FR-010**: Deliver the host checks without live host integration. With
+  no verified native publisher identity, host resume, before-action and
+  save return `stop`, a reason and the maintainer as next actor, even
+  when the installed check succeeds. Recorded bindings exercise the
+  matching path in tests only. Record verified native publisher identity
+  (the publisher's own Copilot task and session bound to the repository,
+  PR, branch, launch revision, run, attempt and job) as an activation
+  prerequisite separate from this feature and from the advanced evidence
+  contract. Do not wire a provider or claim cloud acceptance.
 - **FR-009**: For the same approved workload report unique confirmed
   completions, actual session restarts separately from requests, elapsed
   seconds and runner-seconds, with observation coverage and origin.
@@ -198,6 +213,11 @@ interruption using recorded or synthetic timestamps marked as such.
   Report both durations for each run or mark them unavailable. Two concurrent
   ten-second jobs spanning the full window yield ten elapsed and twenty
   runner-seconds, not twenty elapsed.
+- **SC-006**: Without a verified native publisher identity, every host
+  resume, before-action and save check allows inspection only, with a
+  reason and next actor. Zero tasks started, saves recommended,
+  publications or activations; status stays readable. The handoff lists
+  both open activation prerequisites.
 
 ## Assumptions
 
@@ -205,3 +225,6 @@ interruption using recorded or synthetic timestamps marked as such.
   session binding, demand estimate or fallback balance is presumed.
   [Prior investigation](../176-batch-sdd-pushes/research.md#checkpoint-only-revision-pr-221-at-007dc7f)
   did not establish these for the affected cloud session.
+- No source for the publisher's own native task and session assignment
+  has been verified ([Q6](#session-2026-12-21)). The host stays
+  inspection-only until a separately reviewed prerequisite supplies one.
