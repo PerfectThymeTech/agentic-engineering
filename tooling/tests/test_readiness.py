@@ -2048,23 +2048,24 @@ class SweepTest(SweepFixture):
         self.assertNotIn("sdd-handoff", ready["body"])
 
     def test_ineligible_draft_made_ready_during_sweep_stays_silent(self):
-        self.issue_labels = [{"name": "sdd:triage"}]
-        body = self.pr["body"]
-        request = self.api.gh
+        def transition_during_hold_read(case):
+            read_holds = readiness_github.read_holds
 
-        def mark_ready(args, *, timeout):
-            if args[-1] == f"repos/{REPO}/branches/main":
-                self.ready()
-            return request(args, timeout=timeout)
+            def mark_ready(api, pr):
+                holds = read_holds(api, pr)
+                if reader.call_count == hold_read:
+                    case.ready()
+                return holds
 
-        with patch.object(self.api, "gh", mark_ready):
-            self.sweep()
+            reader = case.enterContext(patch.object(readiness_github, "read_holds", side_effect=mark_ready))
 
-        self.assertFalse(self.pr["draft"])
-        self.assertEqual(self.pr["body"], body)
-        self.assertEqual(self.summary.getvalue(), "")
-        self.assertFalse(self.comments or self.writes)
-        self.ci.assert_not_called()
+        for hold_read, stage in ((1, "before sweep guard"), (2, "before publication"), (3, "before status write")):
+            with self.subTest(stage=stage):
+                result = self.outcome([{"name": "sdd:triage"}], transition_during_hold_read)
+                self.assertFalse(result["draft"])
+                self.assertEqual(result["body"], self.pr["body"])
+                self.assertEqual(result["summary"], "")
+                self.assertFalse(result["comments"] or result["writes"] or result["validation"])
 
     def test_corrected_issue_label_promotes_and_replaces_the_notice(self):
         self.issue_labels = [{"name": "sdd:triage"}]

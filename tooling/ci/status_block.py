@@ -443,6 +443,7 @@ def publish_handoff(item: notify.Handoff, *, repo: str, issue: str, pr: dict,
                     summary: TextIO | None = None) -> bool:
     """Publish from the trusted sweep without running the PR's ledger or rewriting its summary."""
     text = notify.handoff_body(item)
+    live = pr
     try:
         body = pr["body"]
         if (pr["state"] != "open" or pr["head"]["repo"]["full_name"] != repo
@@ -453,7 +454,8 @@ def publish_handoff(item: notify.Handoff, *, repo: str, issue: str, pr: dict,
         item = current_handoff(item, read_holds(pr))
         text = notify.handoff_body(item)
         updated = with_handoff(body, item)
-        if revision(read_pr()) != revision(pr):
+        live = read_pr()
+        if revision(live) != revision(pr):
             raise ValueError("Concurrent PR change")
         if updated != body:
             patch_body(updated)
@@ -470,6 +472,8 @@ def publish_handoff(item: notify.Handoff, *, repo: str, issue: str, pr: dict,
         notice(item.round_id, text)
         return True
     except notify.REVIEW_READ_ERRORS:
+        if item.kind == "issue" and live.get("draft") is False:
+            return False
         if summary is not None:
             print(text, file=summary)
         elif path := os.environ.get("GITHUB_STEP_SUMMARY"):
