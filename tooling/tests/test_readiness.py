@@ -241,6 +241,26 @@ class CandidateTest(DraftFixture):
                 self.read()
         self.read()
 
+    def test_completed_repair_needs_fresh_convergence_proof_for_readiness(self):
+        history = (
+            "\n## History\n\n"
+            "- 2026-12-10 — Pass 1: full, next=eligible\n"
+            "- 2026-12-10 — converged after 1 pass(es); tests green\n"
+            "- 2026-12-11 — repair: none → repair-required\n"
+            "- 2026-12-11 — repair: repair-required → verification-due\n"
+            "- 2026-12-12 — repair: verification-due → none\n"
+        )
+        focused = "- 2026-12-12 — Pass 2: focused, next=final\n"
+        eligible = "- 2026-12-12 — Pass 3: full, next=eligible\n"
+        converged = "- 2026-12-12 — converged after 3 pass(es); tests green\n"
+        for records in ("", focused + converged, eligible, eligible + focused + converged):
+            with (self.subTest(records=records),
+                  patch.dict(self.artifacts["gates"], {"text": GATES + history + records}),
+                  self.assertRaisesRegex(recovery.Ineligible, "fresh full convergence proof")):
+                self.read()
+        with patch.dict(self.artifacts["gates"], {"text": GATES + history + focused + eligible + converged}):
+            self.read()
+
     def test_rechecks_identity_and_permissions(self):
         self.read()
         for obj, changes in (

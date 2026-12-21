@@ -211,6 +211,24 @@ def _front(text: str) -> dict[str, str]:
     return fields
 
 
+def _require_repair_proof(history: list[str]) -> None:
+    # Match the merge gate's proof boundary without loading a PR's gate scripts.
+    step = None
+    converged = False
+    for entry in history:
+        transition = auto_continue.REPAIR_RECORD_RE.fullmatch(entry)
+        if (transition and transition[2] != "none") or entry.startswith("repair consumed: "):
+            step, converged = "", False
+        elif step is not None:
+            steps = re.findall(r'(?:\bnext=|"next":\s*")([a-z_]+)', entry)
+            if steps:
+                step, converged = steps[-1], False
+            elif entry.startswith("converged after "):
+                converged = True
+    if step is not None and (step != "eligible" or not converged):
+        raise Ineligible("Completed repair needs fresh full convergence proof", Stop.DESIGN)
+
+
 def approved_feature(feature: str, issue: int, body: str, gates: str, tasks: str,
                      questions: str | None) -> tuple[str, bool]:
     """Return the approver and whether this feature still needs to converge."""
@@ -235,6 +253,8 @@ def approved_feature(feature: str, issue: int, body: str, gates: str, tasks: str
     if not paused and (data.get("implement") != "done" or data.get("converge") != "converged"
                        or ledger["tasks_done"] != ledger["tasks_total"]):
         raise Ineligible("Feature is not complete and converged")
+    if not paused:
+        _require_repair_proof(ledger["history"])
     return data["approved_by"].removeprefix("@"), paused
 
 
