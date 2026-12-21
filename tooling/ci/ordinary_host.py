@@ -37,6 +37,14 @@ class Publisher(Protocol):
     def validation_policy(self) -> list[dict]:
         """Trusted ordered workflow/job rules by gate, task and literal input path, never from the PR."""
 
+    def validation_runs(self, repository: str, workflow: int, *, pr: int, head_ref: str, head_sha: str,
+                        base_ref: str, base_sha: str) -> dict | None:
+        """Independently read all matching Actions runs with totals and current attempt metadata.
+
+        Scope to the exact PR and revisions, regardless of status or result, without reusing github()
+        or child observations. Return None if complete scope or current attempts cannot be established.
+        """
+
     def local_checks(self) -> list[dict]:
         """Publisher's own pre-save test results bound to the tested task and local commit."""
 
@@ -241,21 +249,43 @@ def one_record(records, **keys):
     return matches[0]
 
 
-def verify_validation(feature, github, evidence, rules):
-    """Join policy to the latest per-workflow reads, not to child-supplied success records."""
+def validation_run_matches(run, pr, workflow):
+    return (identifiers(run["id"], run["workflow_id"], run["run_attempt"], run["check_suite_id"], run["pr"])
+            and run["workflow_id"] == workflow and run["event"] == "pull_request"
+            and run["repository"] == pr["head"]["repo"]["full_name"] and run["pr"] == pr["number"]
+            and run["head_branch"] == pr["head"]["ref"] and run["head_sha"] == pr["head"]["sha"]
+            and run["base_branch"] == pr["base"]["ref"] and run["base_sha"] == pr["base"]["sha"])
+
+
+def latest_validation_run(host, pr, workflow):
+    head, base = pr["head"], pr["base"]
+    page = host.validation_runs(head["repo"]["full_name"], workflow, pr=pr["number"],
+                                head_ref=head["ref"], head_sha=head["sha"], base_ref=base["ref"], base_sha=base["sha"])
+    require(page is not None, "Verify current validation runs independently; inspect only")
+    runs = rows(page, "workflow_runs")
+    require(runs and all(validation_run_matches(run, pr, workflow) and identifiers(run["run_number"]) for run in runs)
+            and len({run["id"] for run in runs}) == len({run["run_number"] for run in runs}) == len(runs),
+            "Verify complete, unambiguous validation run order for this PR and base")
+    return max(runs, key=lambda run: run["run_number"])
+
+
+def verify_validation(feature, github, evidence, rules, host):
+    """Bind the newest applicable run and its current attempt before joining jobs and checks."""
     pr, validation = github["pr"], github["validation"]
     head, base = pr["head"]["sha"], pr["base"]["sha"]
     runs = rows(validation, "runs")
     jobs = rows(validation, "jobs", count_key="jobs_total_count")
     checks = rows(validation, "checks", count_key="checks_total_count")
+    policy = applicable_checks(feature, pr, evidence, rules)
+    latest = {workflow: latest_validation_run(host, pr, workflow)
+              for workflow in dict.fromkeys(workflow for workflow, _ in policy)}
     required, results = [], []
-    for workflow, name in applicable_checks(feature, pr, evidence, rules):
+    for workflow, name in policy:
         run = one_record(runs, workflow_id=workflow)
-        require(identifiers(run["id"], run["workflow_id"], run["run_attempt"], run["check_suite_id"], run["pr"])
-                and run["event"] == "pull_request" and run["repository"] == pr["head"]["repo"]["full_name"]
-                and run["pr"] == pr["number"] and run["head_branch"] == pr["head"]["ref"]
-                and run["head_sha"] == head and run["base_sha"] == base,
-                "Refresh the validation run for this PR and base")
+        require(validation_run_matches(run, pr, workflow)
+                and all(run[key] == latest[workflow][key]
+                        for key in ("id", "run_attempt", "check_suite_id", "status", "conclusion")),
+                "Refresh validation results for the latest run and attempt on this PR and base")
         job = one_record(jobs, run_id=run["id"], name=name)
         check = one_record(checks, suite_id=run["check_suite_id"], name=name)
         require(identifiers(job["id"], job["run_id"], job["run_attempt"], job["check_id"],
@@ -361,7 +391,7 @@ def collect(feature, host):
     verify_writer(assignment, github, evidence)
     verify_approval(feature, github, evidence)
     rules = host.validation_policy()
-    verify_validation(feature, github, evidence, rules)
+    verify_validation(feature, github, evidence, rules, host)
     action = evidence["action"]
     if action["event"] == "save":
         required = applicable_checks(feature, github["pr"], evidence, rules, "pre-save")

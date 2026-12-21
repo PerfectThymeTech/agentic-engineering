@@ -11,7 +11,7 @@ import unittest
 from contextlib import chdir
 from copy import deepcopy
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from tooling.ci import ordinary_host
 from tooling.speckit.extensions.agentic.scripts.python import gates
@@ -1098,13 +1098,15 @@ class OrdinaryResumeTest(unittest.TestCase):
         github["validation"] = dict(
             total_count=1, jobs_total_count=1, checks_total_count=1,
             runs=[dict(id=12, workflow_id=11, run_attempt=1, check_suite_id=15, event="pull_request",
-                       repository=REPO, pr=43, head_branch=BRANCH, head_sha=head, base_sha=pr["base"]["sha"],
+                       repository=REPO, pr=43, head_branch=BRANCH, head_sha=head,
+                       base_branch=pr["base"]["ref"], base_sha=pr["base"]["sha"],
                        status="completed", conclusion="success")],
             jobs=[dict(id=13, run_id=12, run_attempt=1, name="Harness", check_id=14,
                        status="completed", conclusion="success")],
             checks=[dict(id=14, job_id=13, name="Harness", suite_id=15, app="github-actions",
                          head_sha=head, status="completed", conclusion="success")])
-        return assignment, github, deepcopy(self.evidence)
+        validation_runs = dict(total_count=1, workflow_runs=[dict(github["validation"]["runs"][0], run_number=2)])
+        return assignment, github, deepcopy(self.evidence), validation_runs
 
     def host_resume(self, first, last, *, rules=None, before=None, save=None, checks=None):
         host = Mock()
@@ -1113,6 +1115,7 @@ class OrdinaryResumeTest(unittest.TestCase):
         host.assignment.side_effect = [first[0], last[0]]
         host.github.side_effect = [first[1], last[1]]
         host.observations.side_effect = [first[2], last[2]]
+        host.validation_runs.side_effect = [first[3], last[3]]
         host.local_checks.side_effect = checks
         with chdir(self.work), patch.dict(os.environ, self.env, clear=True), \
                 patch.object(ordinary_host, "INSTALLED", self.work / CLI):
@@ -1269,7 +1272,7 @@ class OrdinaryResumeTest(unittest.TestCase):
         relays = [dict(approval=1, after=i + 1, tasks=i, passes=0, run=i + 2) for i in range(1, 9)]
         self.evidence["policy"].update(automatic=True, relays=relays)
         first = self.host_reads()
-        assignment, github, projection = first
+        assignment, github, projection, _ = first
         projection["action"]["event"] = "before"
         assignment["relay_id"] = 108
         author = dict(type="User", login="relay", id=16)
@@ -1330,7 +1333,7 @@ class OrdinaryResumeTest(unittest.TestCase):
 
     def test_host_binds_historical_relay_starts_to_the_pr_and_attempt(self):
         _, _, first = self.relay_reads()
-        github, projection = first[1:]
+        github, projection = first[1:3]
         relay = github["relays"][0]
         # This launch is not also the preceding session for a later relay.
         runs = github["runs"]
@@ -1371,6 +1374,55 @@ class OrdinaryResumeTest(unittest.TestCase):
                 first[1]["validation"][group] *= count
                 result, _ = self.host_resume(first, deepcopy(first))
                 self.assert_inspection(result)
+
+    def test_host_rejects_stale_success_when_latest_validation_failed(self):
+        for change in (dict(run_attempt=2), dict(id=19, run_number=3, check_suite_id=21)):
+            for on_refresh in (False, True):
+                with self.subTest(change=change, on_refresh=on_refresh):
+                    first = self.host_reads()
+                    last = deepcopy(first)
+                    listing = last[3]
+                    previous = listing["workflow_runs"][0]
+                    failed = dict(previous, **change, conclusion="failure")
+                    if failed["id"] == previous["id"]:
+                        listing["workflow_runs"] = [failed]
+                    else:
+                        listing.update(total_count=2, workflow_runs=[previous, failed])
+                    with patch.object(ordinary_host, "installed_resume", wraps=ordinary_host.installed_resume) as child:
+                        result, _ = self.host_resume(first if on_refresh else last, last)
+                    self.assert_inspection(result)
+                    self.assertEqual(int(on_refresh), child.call_count)
+
+    def test_host_requires_complete_scoped_validation_run_listing(self):
+        first = self.host_reads()
+        run = first[3]["workflow_runs"][0]
+        for listing in (None, dict(total_count=2, workflow_runs=[run]),
+                        dict(total_count=2, workflow_runs=[run, dict(run, id=19)]),
+                        dict(total_count=1, workflow_runs=[dict(run, base_sha="b" * 40)])):
+            with self.subTest(listing=listing):
+                incomplete = (*first[:3], listing)
+                result, _ = self.host_resume(incomplete, incomplete)
+                self.assert_inspection(result)
+
+    def test_host_accepts_current_successful_attempt_for_exact_pr_revisions(self):
+        first = self.host_reads()
+        validation, action, listing = first[1]["validation"], first[2]["action"], first[3]
+        validation["runs"][0].update(run_attempt=2)
+        validation["jobs"][0].update(run_attempt=2, id=17, check_id=18)
+        validation["checks"][0].update(id=18, job_id=17)
+        for key in ("required", "validation"):
+            action[key][0].update(attempt=2, job=17, check=18)
+        action["validation"][0]["latest_attempt"] = 2
+        current = listing["workflow_runs"][0]
+        current["run_attempt"] = 2
+        older = dict(current, id=9, run_number=1, run_attempt=3, check_suite_id=19)
+        listing.update(total_count=2, workflow_runs=[current, older])
+
+        result, host = self.host_resume(first, deepcopy(first))
+        self.assertEqual(("consistent", "T002"), (result["result"], result["task"]), result)
+        lookup = call(REPO, 11, pr=43, head_ref=BRANCH, head_sha=action["head"]["sha"],
+                      base_ref="main", base_sha=action["base"]["sha"])
+        self.assertEqual([lookup, lookup], host.validation_runs.call_args_list)
 
     def test_host_rejects_truncated_validation_pages_even_with_matching_records(self):
         first = self.host_reads()
@@ -1501,14 +1553,14 @@ class OrdinaryResumeTest(unittest.TestCase):
         self.assertEqual("", self.git("status", "--porcelain"))
 
     def test_host_distinguishes_launch_from_a_later_verified_tip(self):
-        assignment, github, projection = self.host_reads()
+        first = self.host_reads()
+        assignment, github, projection, _ = first
         launch = projection["approval"]["transition"]
         for writer in (assignment["caller"], projection["session"]["caller"], *projection["session"]["active"]):
             writer["launch"] = launch
         for record in (github["run"], github["runs"]["workflow_runs"][0], github["jobs"]["jobs"][0]):
             record["head_sha"] = launch
         projection["session"]["scope"] = ["T001", "T002"]
-        first = assignment, github, projection
         self.assertEqual(0, self.resume(projection).returncode)
         result, _ = self.host_resume(first, deepcopy(first))
         self.assert_inspection(result)
@@ -1580,7 +1632,7 @@ class OrdinaryResumeTest(unittest.TestCase):
         for case in ("competing", "edited", "wrong job", "wrong approval", "other caller", "runner"):
             with self.subTest(case=case):
                 first = self.host_reads()
-                assignment, github, projection = first
+                assignment, github, projection, _ = first
                 if case == "competing":
                     runs = github["runs"]
                     runs["total_count"] += 1
