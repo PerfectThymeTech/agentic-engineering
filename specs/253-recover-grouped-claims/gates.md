@@ -1,7 +1,7 @@
 ---
 feature: 253-recover-grouped-claims
 issue: 253
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -129,3 +129,4 @@ on the human's behalf.
 - 2026-12-22 — analyze pass 6 (revision e8a1e94): 1 finding F1 (HIGH, T010 removed recovered before T013); Q21 A by marvinbuss (live, presentation Pcc01498d); applied to T010 and T013
 - 2026-12-22 — analyze pass 7 (revision c9f09f037c293a3994b665957816ebe7f2b4481d): clean, 0 findings; F1 verified fixed; size 14 tasks, 3 story phases, largest phase 5
 - 2026-12-22 — analyze passed after 7 pass(es); waiting for approval
+- 2026-12-22 — approval prompt Q22 posted for design revision c9f09f037c293a3994b665957816ebe7f2b4481d; awaiting human
