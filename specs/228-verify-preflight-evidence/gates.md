@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 4
 converge_gap_passes: 3
-review_rounds: 8
+review_rounds: 9
 updated: 2026-12-21
 ---
 
@@ -140,3 +140,4 @@ on the human's behalf.
 - 2026-12-21 — review round 6: 0 applied, 0 rejected, 2 escalated
 - 2026-12-21 — review round 7: 0 applied, 0 rejected, 3 escalated
 - 2026-12-21 — review round 8: 0 applied, 0 rejected, 4 escalated
+- 2026-12-21 — review round 9: 1 applied (existing fix verified), 10 rejected by maintainer and deferred to activation (#244), 0 escalated
