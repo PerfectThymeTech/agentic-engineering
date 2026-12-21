@@ -1,12 +1,176 @@
 ---
 feature: 258-locked-stage-verification
-gate: clarify
-round: 3
-status: answered
-presentation_id: P258d
+gate: analyze
+round: 2
+status: open
+presentation_id: P258e
 ---
 
-# Questions: clarify round 3 (presentation P258d, answered)
+# Questions: analyze round 2 (presentation P258e)
+
+Design only. Answering these questions authorizes no run, lock, dispatch,
+retry, private read, change to #185 or its hold, setting change, readiness
+or merge. The procedure stays **unverified**.
+
+Analyze pass 2 ran read-only on the spec, plan and tasks at `f3c2d54`,
+after P258d (Q19) was integrated. It found four findings that need a
+human. Answer from any device:
+
+- **On the pull request**, one comment that starts with `@copilot`, for
+  example: `@copilot P258e Q20: A, Q21: A, Q22: A, Q23: A`.
+- **In a live agent session**, answer in chat with the presentation ID
+  `P258e`.
+
+`Qn: yes` or `Qn: recommended` accepts the recommendation. A short answer
+allows ten words. Only Q23 (MEDIUM) can be accepted as a known risk, with
+a reason (`accept Q23: <reason>`). Implementation approval is asked
+separately, only after a clean pass.
+
+### Analysis scan
+
+```json
+{"revision": "f3c2d54", "pass": 2, "finding_ids": ["B1", "B2", "B3", "B4"]}
+```
+
+| Finding | Severity | Location | Summary | Choice |
+| --- | --- | --- | --- | --- |
+| <a id="b1"></a>B1 | HIGH | spec.md FR-009, FR-009a, FR-016; contracts/procedure.md step 10; data-model.md `Gates-run effect.unobserved` | Gates-run writes after V4 are neither observed nor bounded | Q20 |
+| <a id="b2"></a>B2 | HIGH | spec.md Cap accounting S1 row and Lock job deadlines, Edge Cases; contracts/procedure.md steps 4-5 | Unverified opening step leaves S1 and S2 outcomes undefined | Q21 |
+| <a id="b3"></a>B3 | HIGH | spec.md FR-009a (c), Cap accounting V1, V3, V4; research.md D9; contracts/fixtures.md F33 | Overlap reads miss runs started before the window, so attribution can fail open | Q22 |
+| <a id="b4"></a>B4 | MEDIUM | spec.md FR-009, FR-016; contracts/authorization.md effects line; research.md D9 | Linked-issue label sync permitted by the agent's reading, not a human choice | Q23 |
+
+Size: 6 tasks, 3 phases, largest phase 3 tasks; no limit exceeded, so no
+`SIZE` finding.
+
+## Ready
+
+One group: Q20-Q23. Reply once, naming `P258e`.
+
+## Q20: Gates-run writes after the window
+
+**Question:** How should we observe and bound the gates-run writes on #185 that happen after V4? (B1, HIGH)
+
+Why it matters: FR-009 permits only the label sync and status-block
+refresh and says any comment or review request stops the run. Two gates
+runs can still write after V4, when nothing reads #185: the release's
+SDD gates rerun or dispatch (step 10), and the lock step's gates run if
+it is still running when the unchanged opening step stops waiting after
+240 s. Their *Notify* step can post a comment or request reviews on the
+held pull request. As written that would go unseen, and the run's
+bounded-effects claim couldn't be checked.
+
+**Recommended:** Option A: it keeps the unchanged release step, adds no
+write and makes every effect on the held pull request observed.
+
+| Option | Description |
+| --- | --- |
+| A | After the release job and every FR-009 gates run have completed, the authorizing maintainer makes a read-only post-run check of at most 5 reads: #185's comments and timeline since the window start (review requests, labels), its description edit history, its head, and the linked issue's labels. Any effect other than the permitted sync and refresh goes in the run report as `unexpected write (after window)` and blocks approval of that report. FR-009, FR-012, FR-016, procedure.md, a fixture and the manual cleanup accounting change; `not observed` becomes "checked after the run". |
+| B | Verification mode skips the release's SDD gates rerun or dispatch, as it already skips CI dispatch, so only the lock step's gates run writes (see Q21 for when it hasn't completed). #185's SDD gates check then stays at the result from the locked state until a separate maintainer decision. |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [B1](#b1) (HIGH), [FR-009](spec.md#functional-requirements), [FR-016](spec.md#functional-requirements), [Cap accounting](spec.md#cap-accounting-q6).
+Scope, premises and consequences: effects on #185 after the run window.
+Premises: FR-009 permits only the label sync and status-block refresh;
+the release's gates run acts after V4 and is reported `not observed`; the
+opening wait ends after 240 s. Consequence: changes FR-009, FR-012, FR-016,
+procedure.md, the fixtures and the manual cleanup accounting.
+
+## Q21: Unverified opening step
+
+**Question:** What should the run do when the unchanged opening step can't verify its gates run? (B2, HIGH)
+
+Why it matters: the unchanged snapshot step runs only when the opening
+step verified the gates run's completion. If that run is still queued or
+running after 240 s, is cancelled, or can't be verified, S1 is skipped,
+and the unchanged workflow also skips the agent and so publication. The
+design names no outcome, stop reason or fixture for this path, so S1 and
+S2 have no defined result.
+
+**Recommended:** Option A: it matches the unchanged workflow, where
+publication doesn't happen without a verified opening, so S2 wouldn't
+observe the real stage either (R4).
+
+| Option | Description |
+| --- | --- |
+| A | Run stop: S1 and S2 don't run; both stages report `stopped` with a new fixed reason `opening unverified`; the release runs and V3 and V4 still attribute every bot change. Adds the reason to FR-008 and FR-011, an edge case and fixture F39. |
+| B | S1 reports `stopped` (`opening unverified`); the publication-reader job still runs S2. |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [B2](#b2) (HIGH), [FR-011](spec.md#functional-requirements), [Cap accounting](spec.md#cap-accounting-q6).
+Scope, premises and consequences: stage outcomes when the opening step
+doesn't verify. Premises: the snapshot step runs only after a verified
+opening; the opening wait ends after 240 s; an unverified opening skips
+the agent. Consequence: adds an FR-011 stop reason, an edge case and
+fixture F39.
+
+## Q22: Overlap reads for attribution
+
+**Question:** Which reads establish that no other bot-writing run overlapped a gates run (FR-009a condition c)? (B3, HIGH)
+
+Why it matters: V3 and V4 list runs created since the window start and
+runs in progress or queued at the time of the read. A bot-writing run
+created before the window (for example an SDD gates run for another pull
+request) that runs during the gates run's interval and finishes before V3
+appears in neither list. Its label or description write would then be
+attributed to the gates run: the check fails open, which FR-009a forbids.
+
+**Recommended:** Option A: every run that could overlap was either not
+completed at V1 or created after it, so the two lists together are
+complete, with the fewest refusals.
+
+| Option | Description |
+| --- | --- |
+| A | V1 replaces its three per-workflow competing-run reads with repository-wide lists of runs that aren't completed (one per status: queued, in progress, waiting, pending, requested; the #185 check is applied locally). V3 and V4 list runs created since that V1 read. Any listed bot-writing run whose interval overlaps makes the change `unexpected write`; a list that needs a second page is undecidable and also `unexpected write`. V1 becomes 9 (8 + 1 spare), fixed phases 40, stages share 80, S2 at most 20; F22, quickstart section 4 and D9 change. |
+| B | As A, but V1 refuses if any bot-writing run isn't completed (a quiet repository), so V3 and V4 only check runs created since V1. Same caps, simpler attribution, more refusals. |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [B3](#b3) (HIGH), [FR-009a](spec.md#functional-requirements), [Cap accounting](spec.md#cap-accounting-q6).
+Scope, premises and consequences: reads behind FR-009a condition (c).
+Premises: V3 and V4 list runs created since the window start and runs in
+progress or queued at the read; a run created earlier can overlap and
+finish before V3; the bot identity alone never attributes. Consequence:
+changes V1, the cap accounting, F22, quickstart section 4 and research D9.
+
+## Q23: Linked-issue label sync
+
+**Question:** Is the gates runs' label sync on the issue #185's ledger names a permitted effect? (B4, MEDIUM)
+
+Why it matters: Q19 A named the label sync and status-block refresh on
+#185. The unchanged sync step also syncs the phase and `sdd:needs-input`
+labels on the issue the ledger names, in the same step. The design lists
+that as permitted and `not observed`, but that is the implementing
+agent's reading of Q19, not a human choice.
+
+**Recommended:** Option A: the unchanged step makes both syncs together,
+and the issue's labels only mirror #185's ledger, which the run doesn't
+change.
+
+| Option | Description |
+| --- | --- |
+| A | Confirm: the linked issue's label sync is part of the permitted Q19 sync, reported `not observed` (as written). |
+| B | Not permitted: V1 refuses unless the linked issue's phase and `sdd:needs-input` labels already match #185's ledger, so the sync writes nothing (1 more V1 read; the caps shift by one). |
+| C | Accept as a known risk, with a reason. |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [B4](#b4) (MEDIUM), [FR-009](spec.md#functional-requirements), [FR-016](spec.md#functional-requirements).
+Scope, premises and consequences: permitted effects outside #185.
+Premises: Q19 A named the sync and refresh on #185; the unchanged sync
+step also syncs the linked issue; the design added it as the agent's
+reading. Consequence: confirms or changes FR-009, FR-016, the
+authorization's effects line and research D9.
+
+## Blocked
+
+None.
+
+## Settled
+
+Clarify round 3 (P258d, Q19), analyze round 1 (P258c, Q10-Q18) and clarify
+rounds 1-2 (P258a Q1-Q5, P258b Q6, Q7, Q9) are settled below. Q8 is
+withdrawn.
+
+
+## Clarify record (round 3, presentation P258d, answered)
 
 Design only. Answering this question authorizes no run, lock, dispatch,
 retry, private read, change to #185 or its hold, setting change, readiness
@@ -30,11 +194,11 @@ any device:
 answer allows five words. Implementation approval is asked separately,
 only after a clean analysis.
 
-## Ready
+### Ready
 
 None. As presented, one group (Q19), now settled.
 
-## Q19: SDD gates writes during the run
+### Q19: SDD gates writes during the run
 
 **Question:** May the SDD gates runs that the run starts change #185's labels, description or comments without stopping the run? ([FR-009](spec.md#functional-requirements))
 
@@ -69,17 +233,17 @@ outside FR-009 as `unexpected write`; the lock step and SDD gates both
 write with `github.token`. Consequence: sets FR-009, the authorization's
 effects line, the fixture catalog and review criterion R5.
 
-## Blocked
+### Blocked
 
 None.
 
-## Settled
+### Settled
 
 - Q19: A (P258d). Integrated as [FR-009, FR-009a, FR-011, FR-016 and
   FR-017](spec.md#functional-requirements) and the
   [cap accounting](spec.md#cap-accounting-q6).
 
-### Live reply to P258d
+#### Live reply to P258d
 
 Verified on 2026-12-21: the pull request head was still `154ae6e`, every
 commit on the branch is the implementing agent's, and since P258d was

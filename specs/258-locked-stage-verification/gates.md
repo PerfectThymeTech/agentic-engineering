@@ -1,13 +1,13 @@
 ---
 feature: 258-locked-stage-verification
 issue: 258
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 1
+analyze: in-progress
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -59,3 +59,5 @@ on the human's behalf.
 - 2026-12-21 — clarify passed after 3 round(s); fresh scan found no remaining questions (linked-issue label sync read as part of the Q19 label sync, reported not observed)
 - 2026-12-21 — plan created or updated (P258c Q12, Q14, Q17, Q18 and P258d Q19: research D1-D10, data-model runtime marking and gates-run effect, contracts and quickstart)
 - 2026-12-21 — tasks created or updated (Q12 field citations in T002, Q13 in T004-T005, Q15 and Q16 and Q19 blockers in T001 and T006)
+- 2026-12-21 — analyze pass 2 started on tasks f3c2d54
+- 2026-12-21 — analyze pass 2: 4 finding(s) posted as questions (P258e Q20-Q23; B1-B3 HIGH, B4 MEDIUM; scan f3c2d54)
