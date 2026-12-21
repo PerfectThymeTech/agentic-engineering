@@ -1,7 +1,7 @@
 ---
 feature: 180-verify-review-acknowledgments
 issue: 180
-awaiting: human
+awaiting: agent
 clarify: in-progress
 clarify_rounds: 2
 plan: pending
@@ -57,3 +57,4 @@ on the human's behalf.
 - 2026-12-20 — Q9 posted separately for implementation approval at 352f56e04763efdcd5dfceaa9d357cb3d49e2250. Awaiting an explicit human response.
 - 2026-12-21 — Scope revision at 05c0f79 (spec only): split into read-only Delivery 1 against main (FR-011-FR-018, SC-005-SC-008) and deferred integration keeping FR-001-FR-010 and SC-001-SC-004 verbatim. Reason: #185 is open and conflicting, #253 has no design and #249 is unapproved, so the publisher stays deferred. Q9 approval never answered; superseded. Q1-Q5 stay binding; Q6-Q8 govern the deferred integration. Reset clarify and every later gate; no approval carried forward.
 - 2026-12-21 — clarify round 2: 5 questions posted (P5c5d4a3c, Q10-Q14, spec 52b48c6): delivery split, result surface, ledger restriction timing, body-only findings, unclear grouped claims. decisions.py: 5 ready, 0 blocked, 0 reply issues. Q1-Q8 settled and preserved; Q9 superseded.
+- 2026-12-21 — clarify round 2: 5 answered, 0 deferred. [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/250#issuecomment-7910301179) chose A for Q10–Q14 on [P5c5d4a3c](https://github.com/PerfectThymeTech/agentic-engineering/blob/056fe2a348d8f031b73cc72b5a0cf0b705c213ea/specs/180-verify-review-acknowledgments/questions.md) at 52b48c6. Narrow to offline Delivery 1; regenerate design and tasks, then repeat analysis and request separate approval.

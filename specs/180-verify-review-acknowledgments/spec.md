@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-20
 
-**Status**: Draft — scope revised 2026-12-21, awaiting clarify round 2
+**Status**: Draft — Delivery 1 only
 
 **Input**: A maintainer should be able to acknowledge six already verified
 fixes without asking a model to review them again or changing the branch.
@@ -19,8 +19,8 @@ was never approved and its implementation stays deferred until
 lands. This revision splits #180 into **Delivery 1**, a read-only slice
 that can be built against current `main`, and a **deferred integration**
 that keeps FR-001–FR-010 and SC-001–SC-004 unchanged for a later spec
-revision and a separate approval. The split itself needs human answers
-([clarify round 2](questions.md)); nothing here is approved.
+revision and a separate approval. Only the offline delivery is in scope
+for the next implementation approval.
 
 ## Clarifications
 
@@ -39,6 +39,17 @@ selected A for Q1–Q5 in [P57057207](https://github.com/PerfectThymeTech/agenti
 - Q: Q3 (FR-001, FR-010) Which dismissals skip the model? → A: Authorized, unambiguous inline or grouped dismissals with an explicit reason. Count them separately from fixes.
 - Q: Q4 (FR-001, FR-002, FR-007) What if only five of six fixes have proof? → A: Validate the whole group first, acknowledge the five, then send only the sixth for normal verification.
 - Q: Q5 (FR-004, FR-006) When does publication resume? → A: At the next eligible automated triage check or manual retry, for confirmed missing effects only.
+
+### Session 2026-12-21
+
+[@marvinbuss's reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/250#issuecomment-7910301179)
+selected A for Q10–Q14 in [P5c5d4a3c](https://github.com/PerfectThymeTech/agentic-engineering/blob/056fe2a348d8f031b73cc72b5a0cf0b705c213ea/specs/180-verify-review-acknowledgments/questions.md).
+
+- Q: Q10 (FR-011–FR-018) What ships first? → A: Read-only Delivery 1 against main; integration requires a later revision and fresh approval.
+- Q: Q11 (FR-014–FR-016, SC-008) Where is the result shown? → A: Offline command and fixtures only; no workflow change.
+- Q: Q12 (FR-009, FR-010, SC-004) Should a ledger guard ship now? → A: No. Defer both requirements in full, including the standalone commit guard and round accounting.
+- Q: Q13 (FR-017) How are body-only findings handled? → A: Report each as awaiting integration without suppressing independently supported thread results.
+- Q: Q14 (FR-011, FR-014) What if the grouped claim is unclear? → A: Report reconfirmation required with a reason code. Leave claim retirement to #253.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -74,6 +85,12 @@ and every request it makes.
 4. **Given** an authorized dismissal with an explicit reason, **when**
    classification runs, **then** it is reported as a dismissal, never as
    a verified fix. Without a reason it remains outstanding.
+5. **Given** a proven thread and two body-only findings, **when** the
+   history is classified, **then** the thread remains proven and each
+   body-only finding is listed separately as awaiting integration.
+6. **Given** an unclear grouped claim, **when** classification runs,
+   **then** the group requires reconfirmation with a reason code, no
+   member is credited and the claim is neither retired nor re-presented.
 
 ---
 
@@ -123,7 +140,9 @@ Delivery 1 builds only FR-011–FR-018. FR-001–FR-010 are
   outstanding (edit, judgment or missing proof), reconfirmation required
   (unauthorized, changed, stale, ambiguous or tied), or incomplete
   (history unavailable). Apply the existing decision rules of FR-002 and
-  validate a whole group before partitioning it (Q4).
+  validate a whole group before partitioning it (Q4). An indeterminate
+  claim or code requires reconfirmation (Q14), even if some members have
+  proof. Report any gaps in history separately.
 - **FR-012**: Treat a fix as proven only under the proof rule of FR-003
   (Q1). Never reuse proof across revisions. A dismissal needs an explicit
   reason (Q3) and never counts as a fix.
@@ -131,18 +150,20 @@ Delivery 1 builds only FR-011–FR-018. FR-001–FR-010 are
   instruction, read its state from authenticated history as confirmed,
   absent or uncertain, per thread and kind. Uncertain is never reported as
   absent; unknown counts are never reported as zero.
-- **FR-014**: For each item report its state, affected revision, next
-  actor and missing step using fixed reason codes. Escape all untrusted
-  text and expose no raw history or private identifiers.
+- **FR-014**: An offline command reads recorded histories and fixtures only.
+  For each item report its state, affected revision, next actor, missing
+  step, fixed reason code and available instruction and evidence links.
+  Escape all untrusted text and expose no raw history or private identifiers.
 - **FR-015**: Classification and effect reading make no model request and
   no write: no reply, resolution, index refresh, label, ledger change,
   branch push, claim consumption or code rotation.
 - **FR-016**: Delivery 1 leaves live behavior unchanged: existing triage
   routing, model activation, review authority, merge blockers, decision
   index, permissions and ledger instructions behave exactly as before.
-- **FR-017**: Body-only findings and any finding identity introduced by
-  #185 are outside Delivery 1. They are never classified as proven or
-  dismissed and are reported as awaiting integration.
+  Do not add a ledger push guard or change operational counters.
+- **FR-017**: Report each body-only finding or identity specific to #185
+  as awaiting integration, never proven or dismissed. Do not infer mirrors
+  or mark unrelated thread results incomplete because of these findings.
 - **FR-018**: Before any deferred requirement is built, a new spec revision
   must record the integration checks in
   [Dependencies](#dependencies-and-later-integration-checks) and obtain fresh
@@ -278,7 +299,7 @@ requirements named in it.
 ## Assumptions
 
 - The current scope of #180 supersedes the earlier cross-revision recovery
-  proposal. Extend #154's decisions without a new command, lock service,
+  proposal. Extend #154's decisions without a new triage instruction, lock service,
   credentials, permissions or CI repair system. #191 owns escalation guidance.
 - Delivery 1 is useful on its own as tested, read-only contracts; it does
   not reduce model calls or ledger commits until the deferred integration.
