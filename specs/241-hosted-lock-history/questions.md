@@ -2,7 +2,7 @@
 feature: 241-hosted-lock-history
 gate: analyze
 round: 4
-status: open
+status: answered
 presentation_id: P241e
 ---
 
@@ -36,9 +36,10 @@ approvals (Q6, Q8) covered previous designs only.
 | A | Approve: finish the offline work and record the five stages as unverified with their owners. |
 | B | Request changes: describe what should change. |
 
-Reply on [#247](https://github.com/PerfectThymeTech/agentic-engineering/pull/247)
-with `@copilot approve` or `@copilot P241e Q12: B` and the requested
-changes. Do not post private traces, identities or raw records.
+**Answer:** [@marvinbuss approved](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7910275447)
+the revised offline design `31673cd` on 2026-12-21 (A). This approves
+T008's offline record and convergence only: no hosted run, lock, triage,
+trust change or release of the #185 hold.
 
 ## Clarify round 3: Two-level hosted verification (answered)
 

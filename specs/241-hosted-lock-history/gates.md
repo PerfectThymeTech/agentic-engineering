@@ -1,7 +1,7 @@
 ---
 feature: 241-hosted-lock-history
 issue: 241
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 3
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 4
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 0
@@ -109,3 +109,4 @@ on the human's behalf.
 - 2026-12-21 — analyze pass 4 on design 31673cd: no findings (size within limits, checklist 16/16)
 - 2026-12-21 — analyze passed after 4 pass(es); waiting for approval
 - 2026-12-21 — approval requested: P241e Q12 for design 31673cd
+- 2026-12-21 — approved for implementation by @marvinbuss (https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7910275447) on design 31673cd; offline T008 and convergence only
