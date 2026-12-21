@@ -1,12 +1,32 @@
 ---
 feature: 253-recover-grouped-claims
 gate: analyze
-round: 6
-status: answered
-presentation_id: Pcc01498d
+round: 7
+status: open
 ---
 
-# Analyze round 6 (presentation Pcc01498d): answered
+# Open question: implementation approval
+
+Analysis pass 7 at design revision `c9f09f037c293a3994b665957816ebe7f2b4481d` found no unresolved findings
+(passes 6 and 7 of the review revision). No risks were accepted. The
+requirements checklist has 0 unchecked items.
+
+## Q22: Implementation approval
+
+**Question:** Do you approve the spec, plan, and tasks for implementation?
+
+Why it matters: implementation starts automatically once you approve.
+
+| Option | Description |
+| --- | --- |
+| A | Approve: start implementation |
+| B | Request changes (describe them) |
+
+Design revision: `c9f09f037c293a3994b665957816ebe7f2b4481d`.
+
+## Earlier rounds
+
+### Analyze round 6 (presentation Pcc01498d): answered
 
 ## Answers Pcc01498d
 
