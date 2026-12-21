@@ -67,3 +67,4 @@ on the human's behalf.
 - 2026-12-21 — approved for implementation by @marvinbuss (PR #250 comment 7913975076; design revision e42a2bd)
 - 2026-12-21 — implement session: T015–T015 (Phase 1: Setup)
 - 2026-12-21 — T015 baseline at main d2e215c: 209 focused tests green (test_triage_decisions, TriageWorkflowTest, TriageSweepTest, StatusBlockTest); PR diff is feature artifacts only; planned offline paths (tooling/ci/triage_report.py, tooling/tests/test_triage_report.py, tooling/tests/fixtures/triage_report/) absent; reuse points triage_decisions.parse, View.choose and triage_sweep.is_triage_reply present; no live changes needed
+- 2026-12-21 — paused after T015: Phase 1: Setup done
