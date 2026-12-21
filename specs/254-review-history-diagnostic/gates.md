@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 3
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 7
 accepted_risks: 0
@@ -109,3 +109,4 @@ on the human's behalf.
 - 2026-12-21 — analyze pass 7 answers (P254j) from @marvinbuss in a live session (Copilot app Project conversation, relayed by its coordinator): Q54 A, Q55 A; recorded in questions.md (Live reply to P254j)
 - 2026-12-21 — P254j reconciled with decisions.py (presentation P254j at 246a8a6 verified; 2 settled, 2/2 findings dispositioned, no reply issues); design-only changes: plan, tasks, analyze and approval reset (clarify unaffected)
 - 2026-12-21 — plan updated for P254j answers: Q54 auxiliary reader reads (permission, IssueComment node, pre-check getComment) with fixed outcomes outside the timeline views and counts; Q55 sweep's own precheck before history reads, gates has no entry-point skip; related: pre-check bound context (workflow_dispatch, item_number, no decision_id), permission unavailable row now access differs
+- 2026-12-21 — tasks updated for P254j answers (IDs stable; T001 grouped-decision completion; T002 auxiliary purpose tag; T004 derivation uses auxiliary reads; T006 sweep precheck and auxiliary faults; T008 bound context and auxiliary faults; size 15/4/4)
