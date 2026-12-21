@@ -2,7 +2,7 @@
 feature: 228-verify-preflight-evidence
 gate: analyze
 round: 2
-status: open
+status: answered
 presentation_id: P228c
 revision: 0b6f065f962f05fc82b3d56d99cbde716951cd00
 ---
@@ -30,8 +30,8 @@ unchecked. It does not waive the evidence required for completion.
 | A | Approve: start implementation |
 | B | Request changes (describe them) |
 
-Comment `@copilot approve` on [PR #251](https://github.com/PerfectThymeTech/agentic-engineering/pull/251)
-or request changes. The [host binding](contracts/ordinary.md#host-verification)
+[@marvinbuss approved implementation](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7906705973)
+on 2026-12-21 for `0b6f065`. The [host binding](contracts/ordinary.md#host-verification)
 is still unverified. Without it the proposed host must allow inspection
 only, and T010 cannot be completed. Approval does not authorize live
 experiments, additional access, budget changes, activation or merge.

@@ -1,7 +1,7 @@
 ---
 feature: 228-verify-preflight-evidence
 issue: 228
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 2
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 0
@@ -59,3 +59,4 @@ on the human's behalf.
 - 2026-12-21 — tasks created or updated per P228b: T001/T002 now reproduce and restore installed next-task resume together; T004–T007 independently check native host ownership around child results; T010 requires actual binding evidence, not replay. All ten IDs retained and unchecked.
 - 2026-12-21 — Fresh analysis at 0b6f065 after P228b remediation; no approval carried forward.
 - 2026-12-21 — analyze passed after 2 passes; waiting for approval. Scan {"revision":"0b6f065f962f05fc82b3d56d99cbde716951cd00","pass":2,"finding_ids":[]}. A1 resolved in the host contract and T004–T007/T010; C1 resolved in T001/T002. 9 FR and 5 SC mapped, 10 open tasks, 3 story phases, largest 2, no size finding, risks or approval. Answered P228b: https://github.com/PerfectThymeTech/agentic-engineering/blob/0b6f065f962f05fc82b3d56d99cbde716951cd00/specs/228-verify-preflight-evidence/questions.md. Q5 separately requests implementation approval; outcomes and native binding still unverified.
+- 2026-12-21 — approved for implementation by @marvinbuss: Q5 at https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7906705973 for design 0b6f065f962f05fc82b3d56d99cbde716951cd00 (P228c at 59ce431). Requirements checklist 15/16; the one outstanding measurable outcomes item remains required for completion. No activation or change to permissions or limits.
