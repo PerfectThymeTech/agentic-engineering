@@ -11,7 +11,7 @@ analyze_passes: 14
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 3
 converge_gap_passes: 2
@@ -239,3 +239,5 @@ on the human's behalf.
 - 2026-12-21 — paused after T029: Phase 13: User Story 3 — see actual draft eligibility and timings done
 - 2026-12-21 — resumed: T030 (Phase 14) after merging main
 - 2026-12-21 — T030: docs/process.md (stage 3 status block) and docs/setup.md (Draft advice row) describe the fixed Advisory draft classification label as non-authoritative, with required checks, reviews, readiness and merge queue unchanged; no activation or independent execution documented; git diff --check passes
+- 2026-12-21 — T031 verified at 658ea7c: local unittest discover 1308 tests OK (2 skipped needing CI-provisioned tools), check_action_pins OK (18 files), git diff --check origin/main...HEAD clean; CI run 50853328818 attempt 1: Harness checks, Project checks and Dependency review success; .github/, .specify/ and tooling/repo/ identical to origin/main (only status_block.py, test_pr_state.py and docs differ), so required workflow/readiness behavior is unchanged and no experimental execution or activation path remains. SDD gates fails only on the known hosted review-history check (round starts disagree), left untouched as instructed
+- 2026-12-21 — implementation complete

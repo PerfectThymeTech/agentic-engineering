@@ -194,7 +194,7 @@ and missing observations remain unavailable.
 changing required CI behavior.
 
 - [X] T030 [P] Update `docs/setup.md` and `docs/process.md` to describe the fixed advisory label, its non-authoritative status, and the unchanged required validation, review, readiness and merge-queue obligations; do not document activation or independent execution. Check: `git diff --check` passes and a manual read confirms no wording suggests advice can skip work, authorize readiness or claim measured savings.
-- [ ] T031 Run final verification for `tooling/ci/status_block.py`, `tooling/tests/test_pr_state.py`, `.github/workflows/ci.yml` and the full advisory artifact set. Check: `python3 -m unittest discover -s tooling/tests -v` (CI Harness job in `.github/workflows/ci.yml`), `python3 tooling/ci/check_action_pins.py` and `git diff --check` pass; the existing required Harness and Project checks both pass on the final head; required workflow/readiness behavior matches `origin/main`, and no experimental execution or activation path remains.
+- [X] T031 Run final verification for `tooling/ci/status_block.py`, `tooling/tests/test_pr_state.py`, `.github/workflows/ci.yml` and the full advisory artifact set. Check: `python3 -m unittest discover -s tooling/tests -v` (CI Harness job in `.github/workflows/ci.yml`), `python3 tooling/ci/check_action_pins.py` and `git diff --check` pass; the existing required Harness and Project checks both pass on the final head; required workflow/readiness behavior matches `origin/main`, and no experimental execution or activation path remains.
 
 ## Dependencies & Execution Order
 
