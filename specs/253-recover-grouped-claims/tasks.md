@@ -12,6 +12,12 @@ every later task writes its tests first in the same commit.
 Each task names the focused subset to run before pushing. Tests patch every
 GitHub read and write; no task dispatches a workflow or touches a live PR.
 
+**Existing tests (all tasks)**: In the same commit, each task updates every
+existing test, shared helper and fixture its change reaches (direct callers,
+helpers such as `published()` and `claimed()`, `main()` tests and replay
+fixtures) so its named check passes. Supply the new inputs or expected
+outcome without weakening what the test asserts.
+
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: Can run in parallel (different files, no dependencies)
@@ -48,7 +54,7 @@ Repository automation: `tooling/ci/` (code), `tooling/tests/` (tests),
 
 - [ ] T004 [US1] Make `validate_group` in tooling/ci/triage_sweep.py require the T003 preparation/publication outcome in place of the REST start count, raising `GroupRefusal` with `lock_*` codes. Have `validate_live_decisions` load the independent lock events and pass them through (`lock_events`), and bind `Claim.locator` ([data-model.md](data-model.md)) as today. Update existing `validate_group` tests in tooling/tests/test_triage_decisions.py to supply both histories, and update the existing grouped `sweep.main()` tests run with `--prepare-group` or `--verify-decisions` to supply the independent lock events. Add scenarios 1 (one-entry and 30-entry controls), 3 and 5.
   Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py` passes, including T001.
-- [ ] T005 [US1] In the no-claim branch of `grouped_decision` in tooling/ci/triage_sweep.py, apply the T003 selection outcome before claiming. On `lock_disagrees`, `lock_held` or `lock_incomplete`, leave the index and response untouched and add one status line to the sweep's per-PR row and log, without failing the job. Supply the loader from `_main`. Tests first in tooling/tests/test_triage_decisions.py (scenario 7). Update the existing sweep `main()` tests there that select a grouped response, and give the `decision_actions` replay fixture in tooling/tests/test_sweep_replay.py agreeing lock histories.
+- [ ] T005 [US1] In the no-claim branch of `grouped_decision` in tooling/ci/triage_sweep.py, apply the T003 selection outcome before claiming. On `lock_disagrees`, `lock_held` or `lock_incomplete`, leave the index and response untouched and add one status line to the sweep's per-PR row and log, without failing the job. Supply the loader from `_main`. Tests first in tooling/tests/test_triage_decisions.py (scenario 7). Update the existing sweep `main()` tests there that select a grouped response, the direct `grouped_decision` callers and the `claimed()` helper, and give the `decision_actions` replay fixture in tooling/tests/test_sweep_replay.py agreeing lock histories.
   Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py` and `python3 -m unittest discover -s tooling/tests -p test_sweep_replay.py` pass.
 
 **Checkpoint**: The incident shape and a hidden second acquisition are refused with a precise reason.
@@ -59,7 +65,7 @@ Repository automation: `tooling/ci/` (code), `tooling/tests/` (tests),
 
 **Independent Test**: Quickstart scenario 6 passes offline.
 
-- [ ] T006 [US2] Record why `View.choose` returns nothing in tooling/ci/triage_decisions.py (`selection_missing`, `selection_ambiguous`, `selection_changed`, `claim_mismatch` including inconsistent `Claim.issued` ([data-model.md](data-model.md)), `response_mismatch`). In tooling/ci/triage_sweep.py, make `validate_group` and `validate_live_decisions` raise one `GroupRefusal` per [contract](contracts/grouped-status.md) code in evaluation order, including `original_unverified`, `checkout_changed`, `threads_changed`, `outputs_invalid`, `authority_unavailable` and `history_incomplete`, at stage `preparation` or `publication`. In the sweep, when an authorized response attempt is refused at selection, add that stage's line with the recorded `View.choose` reason to the per-PR row and log, without failing the job; existing history and permission rows stay unchanged. Tests first in tooling/tests/test_triage_decisions.py: each check failing alone gives its code; several failing give only the first; a refused authorized response yields one selection line, and no line appears without a response attempt; no line contains sensitive content.
+- [ ] T006 [US2] Record why `View.choose` returns nothing in tooling/ci/triage_decisions.py (`selection_missing`, `selection_ambiguous`, `selection_changed`, `claim_mismatch` including inconsistent `Claim.issued` ([data-model.md](data-model.md)), `response_mismatch`). In tooling/ci/triage_sweep.py, for rounds with a decision ID only, make `validate_group` and `validate_live_decisions` raise one `GroupRefusal` per [contract](contracts/grouped-status.md) code in evaluation order, including `original_unverified`, `checkout_changed`, `threads_changed` and `outputs_invalid`, at stage `preparation` or `publication`. `validate_group` and `grouped_decision` keep raising `HistoryIncomplete` and `PermissionUnavailable`. For grouped preparation and publication, `main()` prints those as one grouped line (`history_incomplete` or `authority_unavailable`) whose action is the existing review-history message. Inline-only validation is unchanged. In the sweep, when an authorized response attempt is refused at selection, add that stage's line with the recorded `View.choose` reason to the per-PR row and log, without failing the job; existing history and permission rows stay unchanged. Tests first in tooling/tests/test_triage_decisions.py: each check failing alone gives its code; several failing give only the first; inline-only errors are unchanged; a refused authorized response yields one selection line, and no line appears without a response attempt; no line contains sensitive content. Update the grouped `main()` tests that expect a raised `ValueError` to expect exit 1 and the line.
   Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py` passes.
 
 **Checkpoint**: Refusals are diagnosable from one line.

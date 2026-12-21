@@ -2,7 +2,7 @@
 feature: 253-recover-grouped-claims
 gate: analyze
 round: 4
-status: open
+status: answered
 presentation_id: P9f935044
 ---
 
@@ -71,6 +71,16 @@ None.
 }
 ```
 ## Settled
+
+### Answers P9f935044
+
+Live session structured reply by `marvinbuss` on 2026-12-21 to the form
+titled "Analyze round 4 · presentation P9f935044 (design revision 82827ab)":
+`q15=A, q16=A`. No risk was accepted. Reconciliation settled both with no
+reply issues; Q15 kept its escalation (reappeared after Q14). Applied as a
+shared "Existing tests" rule in tasks.md, in T005 (direct callers and
+`claimed()`), in T006 (grouped-only scope, raised errors kept, `main()` line,
+`main()` test updates) and as status contract notes.
 
 ### Frozen presentation Pc96b2fc6
 
