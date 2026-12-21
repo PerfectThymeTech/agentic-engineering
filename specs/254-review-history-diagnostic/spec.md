@@ -63,8 +63,15 @@ These follow from that approved contract; they aren't new answers:
 - Level 2: [#241 Q10 and Q11](../241-hosted-lock-history/spec.md#session-2026-12-21) assign the controlled integration procedure to #258. Only a real lock on #185, taken by trusted triage under separate future written authorization naming that run, can qualify. This feature neither writes nor runs that procedure. Its Level 2 lines name #258 as owner. Covers FR-001, US3, SC-004.
 - Reference: each stage compares against "the same verified incident reference" (#241 contract, Hosted identity proof). The reviewed digests may only be computed from a reference version accepted under #241's offline reference acceptance, and they name its approved report and incident head. Covers FR-004, Assumptions.
 - Cross-view identity: the [#241 evidence model](../241-hosted-lock-history/data-model.md) requires equivalent stable IDs across views, and an unprovable mapping isn't a match. Each view's reviewed digests use that view's own IDs from the reference's proven mapping. Covers FR-004.
-- Scope: check repository, PR, head and interval first. An observation is keyed by reader, effective revision, live head and read interval. Covers FR-002.
+- Scope: check repository, PR, head and interval first (the head compared is the approval's; see Q13 below). An observation is keyed by reader, effective revision, live head and read interval. Covers FR-002.
 - Meaning of `agree`: a stage is verified only if both views pass every comparison. An `agree` from an authorized run after the independent review is that stage's read-only diagnostic evidence under #241 FR-007. Three diagnostic matches aren't five verified readers, and a match is evidence, not permission to resume. Covers FR-005, FR-012.
+
+Analyze pass 1 answers (presentation `P254d`), from @marvinbuss's
+[reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7919997964):
+
+- Q: How should boundary eligibility enter the canonical Boundary record? → A: Option A. Each canonical boundary record carries its eligibility (`eligible`, per #215's rule), as #241's Boundary does, so the boundary digest changes when any boundary's eligibility changes. Covers FR-004.
+- Q: Which head must a stage's live head equal, and is scope checked first? → A: Option B. Scope is checked first. The live head must equal the head the approval names; the reference's incident head is recorded as metadata and isn't compared with it. #185's head moved from `e4da6d6` to `c12efc1` when main was merged into it, so requiring the incident head would block every run until a new reference is accepted. At a live head other than the incident head, a view whose boundaries differ from the reviewed ones only in eligibility reports `equivalence not established` (`eligibility at later head`), never `agree`. Covers FR-002, FR-004, FR-005.
+- Q: What should each view's reviewed digests encode? → A: Option A. The complete verified incident set (19 starts and 7 boundaries for #185) in that view's own stable IDs, never the view as it was observed at incident time with its omissions. Covers FR-004.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -193,6 +200,9 @@ explicitly checked by the operator.
 - New label events after the reference's boundary are drift. They're
   reported as a changed observation for present agreement and never
   re-interpreted as part of the incident.
+- #185's head has moved past the incident head. The run still reads at
+  the head the approval names; a boundary whose eligibility differs at
+  that later head yields `equivalence not established`, not `agree`.
 - A reference bound to a different repository, PR, incident or version is
   rejected before any read. #185's reference is never applied to #237,
   #224 or #253.
@@ -234,7 +244,10 @@ explicitly checked by the operator.
   equivalence (inputs, source order, pagination, validation and boundary
   rules), the identity the reads authenticate as, the observed effective
   access and the scope (repository, PR, live head and read interval),
-  checking scope first. Never infer equivalence
+  checking scope first. The repository and PR must equal both the
+  approval's and the reviewed digests'; the live head must equal the head
+  the approval names. The reviewed digests' incident head is metadata and
+  is never compared with the live head. Never infer equivalence
   from job names or permission declarations. If any item can't be
   demonstrated, report `equivalence not established` with a fixed reason
   and stop that stage. For the triage pre-check, whose reader is inline
@@ -258,10 +271,14 @@ explicitly checked by the operator.
   cover stable event IDs, actor IDs, action, label, UTC time, order,
   eligibility and the exact thread, instruction, reply and start of every
   decision boundary, so a match verifies all of them. For each view, the
-  reviewed digests are: one over the ordered start sequence and one over
-  the boundary set (thread, instruction, reply, start), both over
-  canonical records up to a reviewed cut-off time, plus the reviewed start
-  and boundary counts. Events after the cut-off count as drift. Use only
+  reviewed digests are: one over the ordered start sequence, one over the
+  boundary set (thread, instruction, reply, start and eligibility) and one
+  over the same boundary set without eligibility, all over canonical
+  records up to a reviewed cut-off time, plus the reviewed start and
+  boundary counts. Each view's digests and counts encode the complete
+  verified incident set (for #185, 19 starts and 7 boundaries) in that
+  view's own IDs, never the view as observed at incident time with its
+  omissions. Events after the cut-off count as drift. Use only
   these reviewed digests, counts and cut-off as the comparison target,
   never the private source. They live in a versioned file on the default
   branch, added through its own independently reviewed PR and bound to
@@ -281,7 +298,12 @@ explicitly checked by the operator.
   fixed reason) or, for Level 2 only, `unverified`. Label every Level 1
   result as present agreement at its observation time, never as
   historical reconstruction. `agree` requires both views to pass every
-  comparison. From an authorized run after the independent review, it is
+  comparison. At a live head other than the reviewed incident head, a
+  complete, fault-free view whose boundaries match the reviewed ones
+  except for eligibility reports `equivalence not established` (reason
+  `eligibility at later head`), never `agree`: eligibility computed at
+  the incident head can't be assumed at a later one. From an authorized
+  run after the independent review, it is
   that one stage's read-only diagnostic evidence under #241 FR-007. Every
   other outcome leaves the stage unverified.
 - **FR-006**: Bound every run by finite caps: 20 pages per view; 60
@@ -375,9 +397,11 @@ explicitly checked by the operator.
 - **Reviewed aggregate digests**: The independently reviewed digests
   computed offline from one identity reference version; the only form of
   the reference a hosted run compares against. Per view: a start-sequence
-  digest, a boundary-set digest, start and boundary counts and a cut-off
-  time. Stored in a versioned default-branch file bound to one
-  repository, PR, incident and reference version.
+  digest, a boundary-set digest with and one without eligibility, start
+  and boundary counts and a cut-off time, all encoding the complete
+  verified incident set. Stored in a versioned default-branch file bound
+  to one repository, PR, incident and reference version, naming the
+  incident head as metadata.
 - **Diagnostic outcome**: One fixed result per stage, with validated
   revision, counts and observation time. Present agreement only.
 - **Run authorization**: The separate written approval of one hosted run:
@@ -393,7 +417,10 @@ explicitly checked by the operator.
 - **SC-001**: Offline, the complete control yields `agree` with 19/19
   starts and 7/7 boundaries for each Level 1 stage. Each of the seven fault
   classes yields its intended non-agreeing outcome in every stage; no fault
-  case yields `agree`.
+  case yields `agree`. At a live head other than the incident head, a
+  single flipped boundary eligibility yields `equivalence not established`
+  in every Level 1 stage, and a scope mismatch yields it before any
+  history read.
 - **SC-002**: Every state-changing request type in the negative tests is
   refused before sending. Inspection of the compiled workflow finds zero
   write effects, event triggers, artifacts, caches, dispatches or consumed

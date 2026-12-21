@@ -1,12 +1,12 @@
 ---
 feature: 254-review-history-diagnostic
 issue: 254
-awaiting: human
-clarify: passed
+awaiting: agent
+clarify: pending
 clarify_rounds: 3
-plan: done
-tasks: done
-analyze: in-progress
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 1
 accepted_risks: 0
 approval: pending
@@ -65,3 +65,5 @@ on the human's behalf.
 - 2026-12-21 — tasks created or updated: T013 and T014 name #258 and the #241 reference acceptance
 - 2026-12-21 — analyze started: pass 1 on the #247-reconciled design
 - 2026-12-21 — analyze pass 1: 4 finding(s) posted as questions (P254d, Q12-Q15, scan at cf365e3)
+- 2026-12-21 — analyze pass 1 answers (P254d) from https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7919997964: Q12 A, Q13 B, Q14 A, Q15 A
+- 2026-12-21 — spec changed by analyze pass 1 answers (Q12-Q14): clarify, plan, tasks, analyze and approval reopened
