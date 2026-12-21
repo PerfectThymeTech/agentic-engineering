@@ -16,7 +16,7 @@ converge: converged
 converge_passes: 2
 converge_gap_passes: 1
 repair: none
-review_rounds: 2
+review_rounds: 3
 updated: 2026-12-21
 ---
 
@@ -94,3 +94,4 @@ on the human's behalf.
 - 2026-12-21 — converged after 2 pass(es); tests green
 - 2026-12-21 — review round 1: 8 applied, 0 rejected, 11 escalated
 - 2026-12-21 — review round 2: 4 applied, 0 rejected, 3 escalated
+- 2026-12-21 — review round 3: 2 applied, 0 rejected, 7 escalated
