@@ -61,12 +61,14 @@ saved runner time from estimated suite sizes.
 
 ## Retrospective cohort audit (2026-12-21)
 
-**Collection:** GitHub REST data read through the GitHub MCP tools, started
-`2026-12-21T15:36:03Z`. Sources per candidate: the pull request record
-(state, draft flag, head and base SHA, `changed_files`), its file list when
-it has at most three paths, the `ci.yml` runs for its head branch, and every
-job of every attempt of the CI run on its final head. No value below is
-estimated.
+**Collection:** GitHub REST data read through the GitHub MCP tools. The
+pull request records and file lists were read from `2026-12-21T15:36:03Z`;
+the per-run timing data was collected again from `2026-12-21T17:41:35Z` to
+cover every run. Sources per candidate: the pull request record (state,
+draft flag, head and base SHA, `changed_files`), its file list when it has
+at most three paths, every `ci.yml` run for its head branch, and every job
+of every attempt of each of those runs (jobs query with `filter=all`). No
+value below is estimated.
 
 **Sample window and candidate PRs** (`Retrospective sample.Sample window`,
 `.Candidate PRs`): the fixed frame is the 20 IDs recorded above from the
@@ -123,51 +125,140 @@ completeness`): PR state, head and base are available for all 20. Changed
 paths are unavailable for the 4 unknown candidates. The `ci.yml` branch
 query returned 99 runs across the 20 head branches (#247: 39, #120: 12,
 #107: 9, #6: 8, #236 and #9: 4 each, #150, #136, #66, #65 and #28: 1 each,
-the other nine: 2 each). Exactly one run per candidate is on its final head,
-and each has only attempt 1. The audit itemizes those 20 final-head runs.
-The other 79 earlier-head runs are counted but not itemized; their timings
-are not part of this sample. Run 47207629722 (#6) has no job records
-(`total_count: 0` for both `all` and `latest`), so its job runner time and
-execution end are unavailable.
+the other nine: 2 each). Every run is itemized below, each on a different
+head; exactly one per candidate is on its final head. Every run is a
+`pull_request` event with `run_attempt` 1, and every returned job reports
+attempt 1, so no retry exists. The 8 runs of #6 have no job records
+(`total_count: 0` with `filter=all`), so their job count, execution end and
+job runner time are unavailable. Draft state per run is unavailable (see
+above).
 
 **Attempt timings** (`Attempt timing observation.PR and target`,
 `.Run and attempt`, `.Queue delay`, `.Elapsed execution time`,
-`.Job runner time`, `.Outcome`): every row is a `pull_request` event, run
-attempt 1, on the final head above. Queue delay is
-`run_started_at - created_at`. The run object has no `completed_at`, so
-elapsed execution ends at the latest job `completed_at`, not at
-`updated_at`. Job runner time sums each job's `completed_at - started_at`;
-parallel jobs can make it exceed elapsed time. Run-level queue delay is 0 s
-in every row because GitHub reports `run_started_at` equal to `created_at`.
-Waiting for individual job runners falls inside elapsed execution (for
-example, #236's first job started 125 s after its run started), not in the
+`.Job runner time`, `.Outcome`): one row per run attempt, newest first
+within each PR; the target is the run's head commit, and *(final)* marks the
+candidate's final head. Queue delay is `run_started_at - created_at` for
+attempt 1. The run object has no `completed_at`, so elapsed execution ends
+at the latest job `completed_at`, not at `updated_at`. Job runner time sums
+`completed_at - started_at` over the jobs that acquired a runner (a
+`runner_name` is present); parallel jobs can make it exceed elapsed time.
+*Jobs* counts every job record and notes those cancelled before acquiring a
+runner, which add no runner time. Run-level queue delay is 0 s in every row
+because GitHub reports `run_started_at` equal to `created_at`. Waiting for
+individual job runners falls inside elapsed execution (for example, #236's
+final run started its first job 125 s after the run started), not in the
 defined queue delay.
 
-| PR | Run (attempt) | Outcome | Jobs | Queue delay | Elapsed execution | Job runner time |
-| --- | --- | --- | --- | --- | --- | --- |
-| #247 | [50819703434](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50819703434) (1) | success | 3 | 0 s | 133 s | 137 s |
-| #236 | [50196994125](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50196994125) (1) | success | 3 | 0 s | 274 s | 135 s |
-| #150 | [49323149778](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49323149778) (1) | success | 3 | 0 s | 111 s | 128 s |
-| #147 | [49308644866](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49308644866) (1) | success | 3 | 0 s | 77 s | 86 s |
-| #136 | [49120632132](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49120632132) (1) | success | 3 | 0 s | 84 s | 92 s |
-| #134 | [49113202053](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49113202053) (1) | success | 3 | 0 s | 91 s | 102 s |
-| #129 | [49027099713](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49027099713) (1) | success | 3 | 0 s | 83 s | 92 s |
-| #126 | [48885376415](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48885376415) (1) | success | 3 | 0 s | 112 s | 129 s |
-| #123 | [48884152730](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48884152730) (1) | success | 3 | 0 s | 88 s | 106 s |
-| #120 | [48880029497](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48880029497) (1) | success | 3 | 0 s | 86 s | 86 s |
-| #107 | [48446712033](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48446712033) (1) | success | 3 | 0 s | 105 s | 120 s |
-| #85 | [48072528812](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48072528812) (1) | success | 3 | 0 s | 90 s | 95 s |
-| #71 | [47989303397](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47989303397) (1) | success | 3 | 0 s | 82 s | 95 s |
-| #70 | [47989344123](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47989344123) (1) | success | 3 | 0 s | 63 s | 73 s |
-| #66 | [47980617698](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47980617698) (1) | success | 3 | 0 s | 95 s | 103 s |
-| #65 | [47976176908](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47976176908) (1) | success | 3 | 0 s | 75 s | 80 s |
-| #28 | [47733769661](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47733769661) (1) | success | 2 | 0 s | 54 s | 55 s |
-| #9 | [47381117918](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47381117918) (1) | success | 2 | 0 s | 37 s | 40 s |
-| #6 | [47207629722](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47207629722) (1) | failure | unavailable | 0 s | unavailable | unavailable |
-| #2 | [47178588477](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47178588477) (1) | success | 2 | 0 s | 23 s | 26 s |
+| PR | Run (attempt) | Head | Outcome | Jobs | Queue delay | Elapsed execution | Job runner time |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| #247 | [50819703434](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50819703434) (1) | `0b8afa6` (final) | success | 3 | 0 s | 133 s | 137 s |
+| #247 | [50816022741](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50816022741) (1) | `04d23ee` | success | 3 | 0 s | 131 s | 134 s |
+| #247 | [50790555381](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50790555381) (1) | `ebc4a90` | success | 3 | 0 s | 113 s | 116 s |
+| #247 | [50789465520](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50789465520) (1) | `cedda81` | success | 3 | 0 s | 173 s | 161 s |
+| #247 | [50789275827](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50789275827) (1) | `7b28aa3` | cancelled | 3 | 0 s | 82 s | 86 s |
+| #247 | [50786923353](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50786923353) (1) | `039d46d` | success | 3 | 0 s | 305 s | 132 s |
+| #247 | [50786763047](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50786763047) (1) | `31673cd` | cancelled | 3 | 0 s | 72 s | 64 s |
+| #247 | [50786574372](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50786574372) (1) | `894a4f3` | cancelled | 3 | 0 s | 67 s | 53 s |
+| #247 | [50784594728](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50784594728) (1) | `dd93201` | success | 3 | 0 s | 150 s | 130 s |
+| #247 | [50764164178](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50764164178) (1) | `789f047` | success | 3 | 0 s | 361 s | 156 s |
+| #247 | [50705087075](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50705087075) (1) | `5f60897` | success | 3 | 0 s | 251 s | 126 s |
+| #247 | [50704396251](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50704396251) (1) | `5723811` | success | 3 | 0 s | 267 s | 175 s |
+| #247 | [50703564339](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50703564339) (1) | `aecdc9a` | cancelled | 3 (1 without runner) | 0 s | 482 s | 30 s |
+| #247 | [50703203717](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50703203717) (1) | `d99ccb3` | cancelled | 3 (1 without runner) | 0 s | 205 s | 11 s |
+| #247 | [50701924192](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50701924192) (1) | `4b88714` | success | 3 | 0 s | 396 s | 155 s |
+| #247 | [50701739142](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50701739142) (1) | `ebe214b` | cancelled | 3 (3 without runner) | 0 s | 93 s | 0 s (no runner) |
+| #247 | [50700915851](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50700915851) (1) | `f58371f` | success | 3 | 0 s | 363 s | 162 s |
+| #247 | [50699174024](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50699174024) (1) | `47b0c1b` | failure | 3 | 0 s | 533 s | 128 s |
+| #247 | [50697723364](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50697723364) (1) | `6c3f5e5` | cancelled | 3 | 0 s | 816 s | 59 s |
+| #247 | [50696949565](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50696949565) (1) | `b87f7eb` | success | 3 | 0 s | 424 s | 144 s |
+| #247 | [50696865548](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50696865548) (1) | `5fdc968` | cancelled | 3 (3 without runner) | 0 s | 55 s | 0 s (no runner) |
+| #247 | [50696796795](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50696796795) (1) | `e8edd33` | cancelled | 3 (3 without runner) | 0 s | 45 s | 0 s (no runner) |
+| #247 | [50696702491](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50696702491) (1) | `33eaedd` | cancelled | 3 (3 without runner) | 0 s | 60 s | 0 s (no runner) |
+| #247 | [50696657256](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50696657256) (1) | `584c718` | cancelled | 3 (3 without runner) | 0 s | 27 s | 0 s (no runner) |
+| #247 | [50633069079](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50633069079) (1) | `a0a241b` | success | 3 | 0 s | 280 s | 144 s |
+| #247 | [50632219503](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50632219503) (1) | `1b821ef` | success | 3 | 0 s | 146 s | 122 s |
+| #247 | [50632065208](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50632065208) (1) | `735feb5` | cancelled | 3 (2 without runner) | 0 s | 93 s | 5 s |
+| #247 | [50631605620](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50631605620) (1) | `4e94246` | success | 3 | 0 s | 185 s | 151 s |
+| #247 | [50631460955](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50631460955) (1) | `1260d00` | cancelled | 3 | 0 s | 89 s | 94 s |
+| #247 | [50366739685](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50366739685) (1) | `d4c7b07` | success | 3 | 0 s | 543 s | 143 s |
+| #247 | [50366384763](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50366384763) (1) | `c70f374` | cancelled | 3 (3 without runner) | 0 s | 112 s | 0 s (no runner) |
+| #247 | [50366218511](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50366218511) (1) | `01ea55d` | cancelled | 3 (3 without runner) | 0 s | 60 s | 0 s (no runner) |
+| #247 | [50365726856](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50365726856) (1) | `ae8346e` | cancelled | 3 (2 without runner) | 0 s | 170 s | 6 s |
+| #247 | [50365633236](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50365633236) (1) | `f070e8f` | cancelled | 3 (3 without runner) | 0 s | 32 s | 0 s (no runner) |
+| #247 | [50363487194](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50363487194) (1) | `23e80cb` | cancelled | 3 | 0 s | 733 s | 132 s |
+| #247 | [50363299250](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50363299250) (1) | `c3f7713` | cancelled | 3 (3 without runner) | 0 s | 64 s | 0 s (no runner) |
+| #247 | [50356483039](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50356483039) (1) | `5072ee2` | success | 3 | 0 s | 187 s | 152 s |
+| #247 | [50356245274](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50356245274) (1) | `947a46c` | cancelled | 3 | 0 s | 96 s | 78 s |
+| #247 | [50355343266](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50355343266) (1) | `6d228bf` | success | 3 | 0 s | 203 s | 160 s |
+| #236 | [50196994125](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50196994125) (1) | `0d99de8` (final) | success | 3 | 0 s | 274 s | 135 s |
+| #236 | [50196140121](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50196140121) (1) | `9ecd2d9` | success | 3 | 0 s | 157 s | 124 s |
+| #236 | [50195959281](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50195959281) (1) | `02855c9` | cancelled | 3 | 0 s | 90 s | 61 s |
+| #236 | [50195305967](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50195305967) (1) | `72ddc68` | success | 3 | 0 s | 132 s | 107 s |
+| #150 | [49323149778](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49323149778) (1) | `830dd41` (final) | success | 3 | 0 s | 111 s | 128 s |
+| #147 | [49308644866](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49308644866) (1) | `b57b0f6` (final) | success | 3 | 0 s | 77 s | 86 s |
+| #147 | [49308155086](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49308155086) (1) | `ae1693e` | success | 3 | 0 s | 99 s | 112 s |
+| #136 | [49120632132](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49120632132) (1) | `e831106` (final) | success | 3 | 0 s | 84 s | 92 s |
+| #134 | [49113202053](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49113202053) (1) | `15b1cc9` (final) | success | 3 | 0 s | 91 s | 102 s |
+| #134 | [49112971094](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49112971094) (1) | `cf9d65f` | success | 3 | 0 s | 80 s | 90 s |
+| #129 | [49027099713](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49027099713) (1) | `20f4b1a` (final) | success | 3 | 0 s | 83 s | 92 s |
+| #129 | [49026910827](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/49026910827) (1) | `67b2bd7` | success | 3 | 0 s | 101 s | 110 s |
+| #126 | [48885376415](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48885376415) (1) | `b50a769` (final) | success | 3 | 0 s | 112 s | 129 s |
+| #126 | [48885061302](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48885061302) (1) | `eec1bd4` | success | 3 | 0 s | 77 s | 92 s |
+| #123 | [48884152730](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48884152730) (1) | `784ca6b` (final) | success | 3 | 0 s | 88 s | 106 s |
+| #123 | [48883885548](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48883885548) (1) | `15f7edb` | success | 3 | 0 s | 94 s | 110 s |
+| #120 | [48880029497](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48880029497) (1) | `cf967dd` (final) | success | 3 | 0 s | 86 s | 86 s |
+| #120 | [48879790717](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48879790717) (1) | `89206c0` | cancelled | 3 | 0 s | 85 s | 92 s |
+| #120 | [48879311559](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48879311559) (1) | `2a0ef60` | success | 3 | 0 s | 89 s | 97 s |
+| #120 | [48878944252](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48878944252) (1) | `4b942ff` | success | 3 | 0 s | 91 s | 97 s |
+| #120 | [48878224500](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48878224500) (1) | `95d80d6` | success | 3 | 0 s | 90 s | 88 s |
+| #120 | [48877788349](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48877788349) (1) | `e893239` | success | 3 | 0 s | 90 s | 94 s |
+| #120 | [48875637542](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48875637542) (1) | `fc2e893` | success | 3 | 0 s | 104 s | 110 s |
+| #120 | [48873288167](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48873288167) (1) | `128c1e1` | success | 3 | 0 s | 76 s | 84 s |
+| #120 | [48872491620](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48872491620) (1) | `1b56766` | success | 3 | 0 s | 89 s | 100 s |
+| #120 | [48872411933](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48872411933) (1) | `d2e80b8` | cancelled | 3 | 0 s | 29 s | 33 s |
+| #120 | [48872345804](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48872345804) (1) | `bff8cd8` | cancelled | 3 | 0 s | 28 s | 47 s |
+| #120 | [48871677047](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48871677047) (1) | `9975cb7` | success | 3 | 0 s | 89 s | 100 s |
+| #107 | [48446712033](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48446712033) (1) | `5b82076` (final) | success | 3 | 0 s | 105 s | 120 s |
+| #107 | [48446541976](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48446541976) (1) | `99a1ca8` | cancelled | 3 | 0 s | 76 s | 86 s |
+| #107 | [48446180914](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48446180914) (1) | `f45f48c` | success | 3 | 0 s | 110 s | 106 s |
+| #107 | [48446154662](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48446154662) (1) | `7ebfdfd` | cancelled | 3 | 0 s | 22 s | 32 s |
+| #107 | [48444866335](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48444866335) (1) | `cd635ce` | success | 3 | 0 s | 116 s | 107 s |
+| #107 | [48444809064](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48444809064) (1) | `97cf8e2` | cancelled | 3 | 0 s | 41 s | 32 s |
+| #107 | [48444680658](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48444680658) (1) | `da74719` | cancelled | 3 | 0 s | 64 s | 70 s |
+| #107 | [48435233863](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48435233863) (1) | `a8f3660` | success | 3 | 0 s | 84 s | 91 s |
+| #107 | [48434888030](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48434888030) (1) | `79c8088` | success | 3 | 0 s | 92 s | 98 s |
+| #85 | [48072528812](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48072528812) (1) | `ff75d14` (final) | success | 3 | 0 s | 90 s | 95 s |
+| #85 | [48072194526](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/48072194526) (1) | `8397014` | success | 3 | 0 s | 68 s | 89 s |
+| #71 | [47989303397](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47989303397) (1) | `d76f02a` (final) | success | 3 | 0 s | 82 s | 95 s |
+| #71 | [47989005962](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47989005962) (1) | `b17451c` | success | 3 | 0 s | 92 s | 100 s |
+| #70 | [47989344123](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47989344123) (1) | `827654c` (final) | success | 3 | 0 s | 63 s | 73 s |
+| #70 | [47989001542](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47989001542) (1) | `20236c3` | success | 3 | 0 s | 73 s | 79 s |
+| #66 | [47980617698](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47980617698) (1) | `bf4b5b9` (final) | success | 3 | 0 s | 95 s | 103 s |
+| #65 | [47976176908](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47976176908) (1) | `0252bbd` (final) | success | 3 | 0 s | 75 s | 80 s |
+| #28 | [47733769661](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47733769661) (1) | `ca0bb02` (final) | success | 2 | 0 s | 54 s | 55 s |
+| #9 | [47381117918](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47381117918) (1) | `8e29748` (final) | success | 2 | 0 s | 37 s | 40 s |
+| #9 | [47380705712](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47380705712) (1) | `cb97931` | success | 2 | 0 s | 38 s | 40 s |
+| #9 | [47380117160](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47380117160) (1) | `c07b19e` | success | 2 | 0 s | 35 s | 37 s |
+| #9 | [47379927482](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47379927482) (1) | `19cc068` | success | 2 | 0 s | 31 s | 34 s |
+| #6 | [47207629722](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47207629722) (1) | `72e843b` (final) | failure | unavailable | 0 s | unavailable | unavailable |
+| #6 | [47205792606](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47205792606) (1) | `873e6dc` | failure | unavailable | 0 s | unavailable | unavailable |
+| #6 | [47204766263](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47204766263) (1) | `4efc2f1` | failure | unavailable | 0 s | unavailable | unavailable |
+| #6 | [47204525128](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47204525128) (1) | `7d7efda` | failure | unavailable | 0 s | unavailable | unavailable |
+| #6 | [47204415047](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47204415047) (1) | `0b25a5b` | failure | unavailable | 0 s | unavailable | unavailable |
+| #6 | [47204311341](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47204311341) (1) | `d2a211b` | failure | unavailable | 0 s | unavailable | unavailable |
+| #6 | [47204122727](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47204122727) (1) | `8475b59` | failure | unavailable | 0 s | unavailable | unavailable |
+| #6 | [47203724051](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47203724051) (1) | `535b1ac` | failure | unavailable | 0 s | unavailable | unavailable |
+| #2 | [47178588477](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47178588477) (1) | `6de8141` (final) | success | 2 | 0 s | 23 s | 26 s |
+| #2 | [47175498798](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/47175498798) (1) | `c256ce8` | success | 2 | 0 s | 40 s | 43 s |
 
-No final-head run was cancelled or retried, so no cancellation or retry
-row exists. Retry queue delay therefore did not arise.
+Outcomes: 62 success, 9 failure (#247's run 50699174024 and all 8 runs of
+#6) and 28 cancelled (#247: 20, #107: 4, #120: 3, #236: 1). All 28
+cancellations are earlier-head runs; every final-head run completed, and
+only #6's final run failed. Cancelled runs keep their observed consumption:
+together they used 1071 s of job runner time, and the 9 #247 runs whose
+jobs were all cancelled before acquiring a runner used none. The 33 jobs
+without a runner all belong to cancelled #247 runs. No run was retried, so
+retry queue delay did not arise.
 
 **Comparable pair** (`Attempt timing observation.Comparable pair`): none.
 Every observed run executed the full CI workflow, no candidate is eligible,
