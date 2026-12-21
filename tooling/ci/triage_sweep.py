@@ -892,8 +892,9 @@ def _choose_group(view: triage_decisions.View, timeline: list[dict],
 
 
 def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides: Callable[[str], bool],
-                     dry_run: bool) -> triage_decisions.Response | None:
-    """Prepare a new claim in memory; only the dispatch path may persist it."""
+                     dry_run: bool, *, load_lock_events: Callable[[], list[dict]]) -> triage_decisions.Response | None:
+    """Prepare a new claim in memory; only the dispatch path may persist it. `view.status` names a stopped claim."""
+    view.status = ""
     selected = _choose_group(view, timeline, decides)
     if selected and not original_response(timeline, selected):
         selected = None
@@ -915,6 +916,14 @@ def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides:
     elif selected:
         if any(r.get("status") != "completed" for r in _runs_for(
                 fetch_recent_triage_runs(view.repo, selected.created), view.number)):
+            return None
+        # Never claim what preparation could not prove: both lock histories must end alike, unheld.
+        try:
+            code = claim_lock_check("selection", timeline, load_lock_events())
+        except HistoryIncomplete:
+            code = "lock_incomplete"
+        if code:
+            view.status = group_status("selection", code)
             return None
         view.claim = selected.id
         view.response = selected
@@ -1614,13 +1623,18 @@ def _main() -> int:
                     rows.append(f"| #{number} | skip | {blocker} |")
                     continue
                 try:
-                    grouped = grouped_decision(view, timeline, has_write, dry_run)
+                    grouped = grouped_decision(view, timeline, has_write, dry_run, load_lock_events=lambda: (
+                        fetch_lock_events(repo, number, pr["head"].get("sha") or "")))
                 except (HistoryIncomplete, PermissionUnavailable) as err:
                     failed = True
                     reason = history_error(err)
                     print(f"::error::PR #{number}: {reason}")
                     rows.append(f"| #{number} | blocked | {reason} |")
                     continue
+                if view.status:
+                    # The claim waits; other work for this pull request continues.
+                    print(f"PR #{number}: {view.status}")
+                    rows.append(f"| #{number} | grouped | {view.status} |")
                 if grouped:
                     action, reason, actor = "dispatch", f"grouped response {grouped.id}", grouped.login
             if start_waiter:

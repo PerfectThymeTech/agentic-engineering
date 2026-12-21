@@ -1320,6 +1320,7 @@ class TriageSweepTest(unittest.TestCase):
                              return_value=self.timeline() if timeline is None else timeline), \
                 patch.object(triage_sweep, "fetch_triage_runs", return_value=list(triage_runs)), \
                 patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=list(recent)), \
+                patch.object(triage_sweep, "fetch_lock_events", return_value=[]), \
                 patch.object(triage_sweep, "fetch_sweep_runs", return_value=list(sweep_runs)), \
                 patch.object(triage_sweep, "fetch_dispatched_triage_runs",
                              side_effect=AssertionError("unexpected run listing") if dispatched is None

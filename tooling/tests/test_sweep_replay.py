@@ -1445,7 +1445,8 @@ def decision_actions(trace, grouped_reply, trusted):
             with patch.object(triage_sweep, "_review_query", return_value={"node": original}), \
                     patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=active), \
                     patch.object(triage_sweep, "run_gh"):
-                selected = triage_sweep.grouped_decision(view(), timeline, can_write, False)
+                selected = triage_sweep.grouped_decision(view(), timeline, can_write, False,
+                                                         load_lock_events=lambda: [])
             if selected:
                 outcomes.extend(Outcome(reply(item), at, f"group:{at}") for item in selected.ids)
         else:
