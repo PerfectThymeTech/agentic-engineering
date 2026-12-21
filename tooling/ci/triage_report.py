@@ -562,6 +562,7 @@ CONFIRMED, ABSENT, UNCERTAIN = "confirmed", "absent", "uncertain"
 KINDS = ("reply", "resolution")
 OUTCOMES, READBACKS = ("success", "failure", "lost"), (CONFIRMED, ABSENT, "lost")
 _EFFECT_SOURCES = ("threads", "publications", "runs")
+_DISPOSITIONS = ("Applied in ", "Not applied:")
 
 
 @dataclass(frozen=True)
@@ -604,7 +605,8 @@ def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruct
             doubtful = True
             continue
         if not triage_decisions.completed(body, instruction.action, revision):
-            continue  # A trusted verdict or handoff at this revision: the action did not complete.
+            doubtful |= body.startswith(_DISPOSITIONS)
+            continue
         if instruction.action == "reject":
             matches = bool(instruction.reason and body.splitlines()[0] == f"Not applied: {instruction.reason}")
         else:

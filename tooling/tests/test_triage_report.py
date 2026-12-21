@@ -783,6 +783,17 @@ class EffectTest(unittest.TestCase):
             self.comments(document).append(reply)
         self.assertEqual(self.changed(conflicting_reply)[0], ("E10", "reply", "uncertain", ("observation",)))
 
+    def test_unreceipted_disposition_with_conflicting_head_is_uncertain(self):
+        def unreceipted(document, body):
+            self.comments(document)[-1]["body"] = body
+            document["history"]["publications"].clear()
+
+        wrong_head = published(15)["body"].replace(HEAD[:12], OLD[:12])
+        self.assertEqual(self.changed(lambda d: unreceipted(d, wrong_head))[0],
+                         ("E10", "reply", "uncertain", ("observation",)))
+        handoff = published(15)["body"].replace(f"Applied in `{FIX}`.", "🙋 **Escalated:** blocked")
+        self.assertEqual(self.changed(lambda d: unreceipted(d, handoff))[0], ("E10", "reply", "absent", ()))
+
     def test_published_dismissal_must_match_the_original_reason(self):
         source = person(13, "triage: reject -- already covered", "2026-12-03T00:00:00Z")
         link = "Decision E10: [decision](https://github.com/octo/repo/pull/14#discussion_r13)"
