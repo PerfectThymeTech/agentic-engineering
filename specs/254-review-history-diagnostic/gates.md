@@ -6,7 +6,7 @@ clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
-analyze: pending
+analyze: in-progress
 analyze_passes: 5
 accepted_risks: 0
 approval: pending
@@ -98,3 +98,4 @@ on the human's behalf.
 - 2026-12-21 — clarify passed after a fresh scan of the analyze pass 5 spec changes at bf8b5ec (no new questions; decisions.py: 0 ready, 0 blocked)
 - 2026-12-21 — plan updated for P254h answers: Q46 implicit metadata read fits (not a grant), Q47 reviewed stage-permission constants with offline parity test and write-covers-read, Q48 access-fault categories in R5 with precedence, Q49 outcome-class comparison, Q50 thread pages outside the label view, Q51 eligible boundaries
 - 2026-12-21 — tasks updated for P254h answers (IDs stable; T001 documented accepted sets in the fake transport; T006/T008/T009 Q48-Q51 cases; T013 implicit metadata read, write covers read, offline permission parity test; size 15/4/4)
+- 2026-12-21 — P254h round closed (questions.md status answered, Q46-Q51 settled); analyze pass 6 started
