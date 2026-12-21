@@ -1,8 +1,8 @@
 ---
 feature: 254-review-history-diagnostic
 issue: 254
-awaiting: agent
-clarify: pending
+awaiting: human
+clarify: in-progress
 clarify_rounds: 0
 plan: pending
 tasks: pending
@@ -44,3 +44,4 @@ on the human's behalf.
 ## History
 
 - 2026-12-21 — specified from issue #254
+- 2026-12-21 — clarify round 1: 7 question(s) posted (presentation P254a; decisions.py: 7 ready, 0 blocked)
