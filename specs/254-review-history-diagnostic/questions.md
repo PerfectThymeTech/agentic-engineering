@@ -1,73 +1,154 @@
 ---
 feature: 254-review-history-diagnostic
-gate: clarify
-round: 3
-status: answered
-presentation_id: P254c
+gate: analyze
+round: 1
+status: open
+presentation_id: P254d
 ---
 
-# Clarify round 3 (answered)
+# Open questions: analyze round 1
 
-**Presentation ID: `P254c`**
+**Presentation ID: `P254d`**
 
-The agent paused because this decision needs a human. Answer it from any
+The agent paused because these decisions need a human. Answer them from any
 device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
 
 - **On the pull request**, add one comment that starts with `@copilot` and
-  names the presentation ID, for example: `@copilot P254c Q11: A`.
+  names the presentation ID, for example:
+  `@copilot P254d Q12: A, Q13: A, Q14: A, Q15: A`.
 - **In a live agent session**, answer in chat with the same ID.
 
-`Q11: yes` or `Q11: recommended` accepts the recommendation. A short answer
-allows five words. Write `defer Q11: <reason>` to defer it.
+Name any or all ready IDs in one reply. Omitted items stay open. `Q12: yes`
+or `Q12: recommended` accepts that recommendation. A short answer allows ten
+words. Write `accept Q15: <reason>` to accept the MEDIUM finding behind Q15
+as a known risk.
 
-Revision: spec at commit `190c9a0` ([spec.md](spec.md)). A fresh scan after
-round 2 found one ready question; none is blocked. Q1–Q10 are settled
-(below). Rounds 1 (`P254a`, spec `790766f`) and 2 (`P254b`, spec `ef78d1f`)
-are recorded in the ledger history and under `## Clarifications` in the
-spec.
+Revision: spec, plan and tasks at commit `cf365e3`, after the
+reconciliation with #247's merged contract (`d081219`). Pass 1 found four
+findings, all ready; none is blocked. The review size is within limits
+(15 tasks, 4 story phases, largest phase 4), so there's no `SIZE` item.
+Implementation approval is asked separately after a clean pass.
 
-## Answered in this round
+### Analysis scan
 
-Q11 was answered with Option A and is integrated in the spec. The full
-question is kept below for reference; nothing is open.
+```json
+{"revision": "cf365e3", "pass": 1, "finding_ids": ["I1", "I2", "U1", "C1"]}
+```
 
-### Group 1 of 1 (Q11)
+| ID | Category | Severity | Location | Summary |
+| --- | --- | --- | --- | --- |
+| I1 | Inconsistency | HIGH | data-model.md:51-52; contracts/reviewed-digests.md:53; tasks.md:58 | The Boundary record omits the eligibility that FR-004 and #241 require |
+| I2 | Inconsistency | MEDIUM | data-model.md:17-30; research.md:98-99; tasks.md:74 | Scope order and head binding differ between FR-002, R4 and Stage binding; no scope test |
+| U1 | Underspecification | MEDIUM | spec.md:252-277; contracts/reviewed-digests.md:20-30 | Unstated whether per-view digests encode the complete verified set |
+| C1 | Coverage | MEDIUM | tasks.md:58; contracts/reviewed-digests.md:31-34 | T004 has no citation or test for `incident_head` and `report` |
 
-## Q11: Proof of single use
+Checked and not raised: drift after the cut-off is settled by Q8 and stays
+consistent with #241 (it declines present agreement and never redefines
+the incident set); every FR and SC maps to at least one task; no
+constitution conflict; no evidence is directed into `tasks.md`; tests come
+first within each task.
 
-**Question:** How should a run establish that its approval is used once and by it alone, given that a run listing can't prove no prior or concurrent use? ([FR-008](spec.md#functional-requirements), [SC-008](spec.md#measurable-outcomes))
+## Ready
 
-Why it matters: Q10 refuses an approval that an earlier run used, but it
-finds those runs by listing them. A listing can lag, so an empty result
-doesn't prove that no other run used the approval or is using it now. The
-P254b reply requires a stop in that case, so without another proof every
-run would stop before any read.
+### Group 1 of 1 (Q12–Q15)
 
-**Recommended:** Option A: GitHub assigns the run number, so concurrent
-dispatches and reruns are told apart without a listing, a lock, a new
-secret or a permission change. Q5 and Q10 stay as answered.
+## Q12: Boundary eligibility
+
+**Question:** How should boundary eligibility enter the canonical Boundary record? (I1, HIGH)
+
+Why it matters: FR-004 says a boundary-digest match verifies eligibility,
+and the [#241 Boundary](../241-hosted-lock-history/data-model.md) includes
+eligibility. But the [Boundary record](data-model.md#canonical-records-r5)
+holds only thread, instruction, reply and start IDs, so a boundary whose
+eligibility changed would still produce `agree`.
+
+**Recommended:** Option A: it matches #241's Boundary directly. Option B
+would miss escalations, which use their own reply.
 
 | Option | Description |
 | --- | --- |
-| A | The approval also names the diagnostic workflow file and the run number its run will get (the next number in that workflow's Actions list). The job proceeds only when its own workflow and `GITHUB_RUN_NUMBER` match the approval and `GITHUB_RUN_ATTEMPT` is 1. If another dispatch takes that number first, the maintainer's run stops and needs a new approval. Q10's listing check stays as an extra refusal, never as proof. |
-| B | As Q10, plus a run-bound confirmation: after dispatch, the run reads no history and waits up to 5 minutes, checking at most once a minute, for a maintainer reply created after the run started that names its run ID and attempt 1. The wait and its checks count toward the Q6 run caps. |
-| C | Treat single use as unprovable within these limits: refuse every attempt after the first, keep Q10's listing check, and stop every run before any history read. The hosted diagnostic can't produce outcomes until a later, separately approved feature adds a mechanism. |
-| Short | Provide a different short answer (5 words) |
+| A | Add `Boundary.eligible` (bool, per #215's rule) to `data-model.md`, contract step 3 and T004's citations. Add a T004 test: flipping one boundary's eligibility changes the boundary digest. |
+| B | Leave the record unchanged and document that boundary eligibility comes from the referenced `Start.eligible`. |
+| Short | Your own resolution (10 words or fewer) |
 
-Depends on: none (Q5 and Q10 are settled). Covers:
-[FR-008](spec.md#functional-requirements), [FR-010](spec.md#functional-requirements),
-[FR-012](spec.md#functional-requirements), [SC-008](spec.md#measurable-outcomes).
-Scope, premises and consequences: GitHub documents `GITHUB_RUN_NUMBER` as
-"a unique number for each run of a particular workflow in a repository"
-that "does not change if you re-run the workflow run", and
-`GITHUB_RUN_ATTEMPT` as beginning at 1 and incrementing with each re-run
-([variables reference](https://docs.github.com/en/actions/reference/workflows-and-actions/variables)).
-`GITHUB_RUN_ID` is unique per repository. A and B rely on these documented
-values, not on a listing, so delayed visibility can't hide prior use;
-both refuse reruns. A keeps one approval comment written before dispatch.
-B needs a second comment and waits inside the run. C is the fail-closed
-reading of the P254b reply: safe, but the diagnostic never yields an
-outcome. None adds a lock, a secret or a permission.
+Depends on: none. Covers: [FR-004](spec.md#functional-requirements); I1.
+Scope, premises and consequences: changes the data model, the digest
+contract and T004's wording, so tasks and analyze rerun. The spec already
+requires eligibility.
+
+## Q13: Scope order and head binding
+
+**Question:** Which head must a stage's live head equal, and is scope checked first? (I2, MEDIUM)
+
+Why it matters: FR-002 checks scope first. But
+[Stage binding](data-model.md#stage-binding-fr-002-r1-r4) lists scope last
+and stops on the first unknown field in that order. Research R4 binds the
+head to both the approval and the reference, while the data model binds
+it to the approval only. The reference now names its incident head
+(`e4da6d6`), and #185's live head is still `e4da6d6`. T006 has no test for
+a scope mismatch.
+
+**Recommended:** Option A: the reference's eligibility was computed at the
+incident head. A later head could change eligibility and turn a real match
+into a confusing mismatch.
+
+| Option | Description |
+| --- | --- |
+| A | Make scope the first Stage binding row. Live head must equal the approval's head and the reference's `incident_head`, otherwise `equivalence not established` (`scope mismatch`) before any read. Align R4, and add that test to T006. |
+| B | Make scope first, but require the live head to equal only the approval's head; `incident_head` is binding metadata. Align R4 and add the T006 test. |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [FR-002](spec.md#functional-requirements); I2.
+Scope, premises and consequences: A stops every run once #185's head moves
+until a new reference is accepted. B allows runs at later heads. Either
+option changes the data model, R4 and T006.
+
+## Q14: What the reviewed digests encode
+
+**Question:** What should each view's reviewed digests encode? (U1, MEDIUM)
+
+Why it matters: #241's reference keeps each view's incident-time sequence,
+omissions included. FR-004 says digests are computed from the reference but
+doesn't say which content they hold. If the offline author encoded the
+incident-time view, `agree` would mean "the same omissions as during the
+incident".
+
+**Recommended:** Option A: present agreement means agreement with the
+verified set. The outcome rules and the contract's 19/7 example already
+assume it.
+
+| Option | Description |
+| --- | --- |
+| A | State in FR-004 and the digest contract that each view's digests and counts encode the complete verified incident set (19 starts, 7 boundaries) in that view's own IDs, never an incident-time observation. |
+| B | Encode each view's incident-time observation, omissions included. |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [FR-004](spec.md#functional-requirements); U1.
+Scope, premises and consequences: A is a spec clarification, so clarify,
+plan, tasks and analyze rerun on the clarified text. B would change what
+`agree` means and conflicts with FR-005.
+
+## Q15: Tests for the reconciled digest fields
+
+**Question:** How should T004 cover the reconciled `incident_head` and `report` fields? (C1, MEDIUM)
+
+Why it matters: the [digest contract](contracts/reviewed-digests.md)
+rejects a non-hex `incident_head` and an empty `report`, but T004 cites only
+the entity and lists no test for either field. That validation could ship
+untested.
+
+**Recommended:** Option A: each constrained field gets a cited
+implementing task and a negative test.
+
+| Option | Description |
+| --- | --- |
+| A | In T004, cite `data-model.md` Reviewed digest set.incident_head and Reviewed digest set.report, and add tests: a missing or non-hex `incident_head` and a missing or empty `report` are rejected. |
+| B | Rely on T004's existing "extra or missing fields" test. |
+| C | Accept as a known risk (reason required). |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [tasks.md T004](tasks.md#phase-2-foundational-blocking-prerequisites); C1.
+Scope, premises and consequences: A rewords T004, so analyze reruns.
 
 ## Blocked
 

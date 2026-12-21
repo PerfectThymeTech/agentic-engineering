@@ -1,13 +1,13 @@
 ---
 feature: 254-review-history-diagnostic
 issue: 254
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: in-progress
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -63,3 +63,5 @@ on the human's behalf.
 - 2026-12-21 — clarify passed after 3 round(s); fresh scan of the spec reconciled with #247 (d081219) found no remaining questions
 - 2026-12-21 — plan created or updated: reconciled with #247 (#258 owns Level 2; digest file names the accepted #241 report and incident head; scope checks live head and interval)
 - 2026-12-21 — tasks created or updated: T013 and T014 name #258 and the #241 reference acceptance
+- 2026-12-21 — analyze started: pass 1 on the #247-reconciled design
+- 2026-12-21 — analyze pass 1: 4 finding(s) posted as questions (P254d, Q12-Q15, scan at cf365e3)
