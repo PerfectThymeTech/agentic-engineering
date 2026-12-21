@@ -231,3 +231,4 @@ on the human's behalf.
 - 2026-12-21 — approved for implementation by @marvinbuss: P179k Q33=A, https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7910065818, design 68eadf505d3ed8b7f6c61a1eb0bfeebdefedaf86
 - 2026-12-21 — T033: status evidence now keeps check head separate from unavailable tested revision, environment, tree/base, run and attempt; waiting/requested/pending map to pending and summaries carry UTC snapshot observation time; targeted and full StatusBlockTest pass
 - 2026-12-21 — T028: PR status now renders the trusted classifier only as advisory text, clearly separated from evidence and without creating checks or authority; classifier and StatusBlockTest suites pass
+- 2026-12-21 — paused after T033–T028: Phase 12: User Story 2 — distinguish advice from validation done
