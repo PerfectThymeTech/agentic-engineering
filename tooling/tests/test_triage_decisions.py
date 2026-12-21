@@ -1795,11 +1795,18 @@ class LockSequenceTest(unittest.TestCase):
                 return self.page([independent[index]], f"c{index}", index < count - 1)
             return load
 
-        with patch.object(sweep, "_review_query", side_effect=pages(sweep.LOCK_EVENT_PAGES)):
+        with patch.object(sweep, "_review_query", side_effect=pages(sweep.LOCK_EVENT_PAGES)) as read:
             self.assertEqual(sweep.fetch_lock_events(REPO, 14, HEAD), independent[:sweep.LOCK_EVENT_PAGES])
-        with patch.object(sweep, "_review_query", side_effect=pages(sweep.LOCK_EVENT_PAGES + 1)), \
+        self.assertEqual(read.call_count, sweep.LOCK_EVENT_PAGES)
+        # A tenth page that still reports more stops the read before an eleventh request.
+        with patch.object(sweep, "_review_query", side_effect=pages(sweep.LOCK_EVENT_PAGES + 1)) as read, \
                 self.assertRaisesRegex(sweep.HistoryIncomplete, "page limit"):
             sweep.fetch_lock_events(REPO, 14, HEAD)
+        self.assertEqual(read.call_count, sweep.LOCK_EVENT_PAGES)
+        # Routine readers keep their paging.
+        with patch.object(sweep, "_review_query", side_effect=pages(sweep.LOCK_EVENT_PAGES + 2)) as read:
+            nodes = list(sweep._pr_nodes(REPO, 14, sweep.LOCK_EVENTS_QUERY, "timelineItems", HEAD))
+        self.assertEqual((len(nodes), read.call_count), (sweep.LOCK_EVENT_PAGES + 2,) * 2)
         moved = self.page(independent[:1], "c0", False)
         moved["repository"]["pullRequest"]["headRefOid"] = "b" * 40
         for failure in (moved, subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502"), {"repository": None}):

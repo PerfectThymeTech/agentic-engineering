@@ -1213,11 +1213,17 @@ def _review_nodes(first: dict, next_page: Callable[[str], dict], *, verify: bool
 
 
 def _pr_nodes(repo: str, number: int, query: str, field: str, head: str | None,
-              stats: dict | None = None) -> Iterator[dict]:
+              stats: dict | None = None, *, max_pages: int | None = None) -> Iterator[dict]:
+    """`max_pages` stops before a request beyond the limit; routine readers pass none."""
     owner, name = repo.split("/", 1)
     args = ["-f", f"owner={owner}", "-f", f"name={name}", "-F", f"pr={number}"]
+    requested = 0
 
     def load(after):
+        nonlocal requested
+        if max_pages is not None and requested >= max_pages:
+            raise HistoryIncomplete("lock history exceeds the page limit")
+        requested += 1
         pr = _review_query(query, args, after)["repository"]["pullRequest"]
         if head and pr["headRefOid"] != head:
             raise HistoryIncomplete("PR head changed")
@@ -1322,9 +1328,8 @@ def fetch_lock_events(repo: str, number: int, head: str) -> list[dict]:
     stats = {}
     events = []
     try:
-        for node in _pr_nodes(repo, number, LOCK_EVENTS_QUERY, "timelineItems", head, stats):
-            if stats["pages"] > LOCK_EVENT_PAGES:
-                raise HistoryIncomplete("lock history exceeds the page limit")
+        for node in _pr_nodes(repo, number, LOCK_EVENTS_QUERY, "timelineItems", head, stats,
+                              max_pages=LOCK_EVENT_PAGES):
             events.append(node)
     except HistoryIncomplete:
         raise

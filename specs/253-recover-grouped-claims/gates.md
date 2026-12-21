@@ -135,3 +135,4 @@ on the human's behalf.
 - 2026-12-22 — review round 7 escalations (8 threads, roots 5008885717-5009437154) are code gaps covered by approved T010-T014; no design change
 - 2026-12-22 — implement session: T010-T014 (Phase 7: Cross-cutting review revision)
 - 2026-12-22 — T010 done: index_unreadable and reset_required added, original_unverified allowed at selection with its own action; test_triage_decisions 88 OK, test_sweep_replay 48 OK
+- 2026-12-22 — T011 done: lock pager stops before request 11 (exactly 10 requests, HistoryIncomplete page limit); routine pager unchanged; test_triage_decisions 88 OK, test_sweep_replay 48 OK
