@@ -14,54 +14,76 @@ the same tests in [Harness checks](../../.github/workflows/ci.yml#L56-L59).
 Goal: demonstrate the missing installed ordinary recovery path without
 requiring advanced preflight or a new CI dependency.
 
-- [ ] T001 In `tooling/tests/test_ordinary.py` reproduce the missing installed ordinary status after remote acceptance and lost acknowledgement without capacity telemetry (FR-001, FR-006).
+- [ ] T001 In `tooling/tests/test_ordinary.py` reproduce the [lost-acknowledgement resume failure](quickstart.md#first-regression) without optional telemetry (FR-001, FR-004–005, SC-001, SC-003).
   Use the disposable extension layout from `tooling/tests/test_gates.py`,
   a clean synced Git fixture, fresh subprocesses and a local bare remote.
+  Publish the first of two approved tasks with its tick, discard the
+  response and checkout, then invoke installed `resume` from a fresh
+  synced copy with valid mandatory observations and the ordinary timer.
   When the real installed companion is present, test that copy directly
   and fail on source drift; exercise both paths with identical assertions.
   Compare with the historical refusal in [ledger history](gates.md#history).
   Check: `python3 -m unittest tooling.tests.test_ordinary` must fail only
-  because the installed ordinary entry point cannot report the remotely
-  completed task separately from local progress. T002 restores green.
-- [ ] T002 Add read-only status to `ordinary.py` and text/JSON cases in `tooling/tests/test_ordinary.py` (FR-006, SC-003).
-  Read the intended remote and verified task history, not the local tick.
-  Return unknown on ambiguous evidence; never authorize an action.
+  because installed `resume` cannot return exit 0 and `consistent` with
+  only the first task confirmed and only the second in scope and next.
+  Assert no repeat work or publication. Status alone cannot pass. T002
+  restores green without changing the assertion or selector rejection.
+- [ ] T002 Implement read-only `resume` in `ordinary.py` with negative cases first in `tooling/tests/test_ordinary.py` (FR-001–005, SC-001–003).
+  Include the [contract](contracts/ordinary.md) parser and mandatory
+  consistency checks here, not in a later phase. Verify the exact remote
+  and [data-model.md](data-model.md) Checkpoint.tip and Checkpoint.transitions
+  from approval, not local ticks. Match the projected [data-model.md](data-model.md)
+  Approval.transition, Approval.round, Session.run, Session.attempt,
+  Session.job, Action.event, Action.task, Action.head, Action.base,
+  Action.prerequisites and Action.validation. Use ordinary gates with
+  [data-model.md](data-model.md) Session.start and Session.scope to
+  subtract confirmed IDs within the original time and policy limits.
+  Stop on missing or conflicting mandatory facts. Never grant
+  authority, skip a check for fixtures or require the future host adapter.
   Check: `python3 -m unittest tooling.tests.test_ordinary` now passes T001
-  and reports a readable ledger even without remote observations.
+  and refuses inconsistent history, unsafe inputs and exhausted limits.
 
 ## Phase 2: Foundational observations
 
 Goal: verify the evidence boundary independently of work selection.
 
-- [ ] T003 Test malformed, hostile and incomplete observations in `tooling/tests/test_ordinary.py` and implement strict [contract](contracts/ordinary.md) parsing in `ordinary.py`.
+- [ ] T003 Add text and JSON `status` using the same strict parser in `ordinary.py`, testing malformed, hostile and incomplete observations first in `tooling/tests/test_ordinary.py` (FR-006).
   Validate [data-model.md](data-model.md) Action.event, Action.task,
   Action.head and Action.base; restrict paths and compare exact refs,
   local tip and immutable objects. Never execute supplied text or log
   raw input. Check: `python3 -m unittest tooling.tests.test_ordinary`
-  rejects duplicate keys, path escapes and substituted tips without writes.
-- [ ] T004 In `tooling/tests/test_ordinary.py` and `ordinary.py` verify [data-model.md](data-model.md) Approval.round, Approval.transition, Session.run, Session.attempt and Session.job (FR-002).
+  rejects duplicate keys, path escapes and substituted tips without writes;
+  both status formats exit 0 for a readable ledger, preserving confirmed
+  facts and reporting unavailable observations as unknown.
+- [ ] T004 Test and implement [independent host verification](contracts/ordinary.md#host-verification) around installed `resume` in `tooling/tests/test_ordinary.py` and `tooling/ci/ordinary_host.py` (FR-002, SC-002).
+  Check [data-model.md](data-model.md) Approval.round, Approval.transition,
+  Session.run, Session.attempt and Session.job. Obtain the publisher's
+  own native assignment independently of the child. Corroborate with
+  GitHub reads, then repeat before use; keep recorded sources in tests only.
   Reconcile human provenance and drift with `tooling/ci/sdd_gates.py`;
   compare launch and current history, runner, sole active writer, holds,
   triage and takeover separately. Check: `python3 -m unittest tooling.tests.test_ordinary`
-  stops on wrong caller, stale attempt, edited decision or competing writer;
-  a matching projection alone grants no authority.
+  verifies the matching control and stops on absent binding, wrong caller,
+  stale attempt, edited decision or competing writer even with an unchanged
+  successful child. Without a verified source keep inspection only.
 
 ## Phase 3: User Story 1 — Bounded ordinary checks (P1)
 
 Independent test: change one mandatory fact between installed resume and
 before calls. Optional readings alone never change ordinary scope.
 
-- [ ] T005 In `tooling/tests/test_ordinary.py` and `ordinary.py` test and derive [data-model.md](data-model.md) Action.prerequisites and Action.validation for the approved task (FR-003).
+- [ ] T005 In `tooling/tests/test_ordinary.py` and `tooling/ci/ordinary_host.py` independently derive [data-model.md](data-model.md) Action.prerequisites and Action.validation for comparison with `ordinary.py` (FR-003).
   Cover dependency order, renamed paths, base integration, changed inputs,
   exact tested parents, origin and latest attempt/job/check identity.
   Check: `python3 -m unittest tooling.tests.test_ordinary` rejects stale
   green, failed, partial and rerunning required checks and permits a
   correctly revalidated change only at its applicable gate.
-- [ ] T006 In `tooling/tests/test_ordinary.py` and `ordinary.py` implement `resume` and `before` with the [data-model.md](data-model.md) Session.start and Session.scope rules (FR-001, FR-004, FR-007–008, SC-001–002, SC-004).
+- [ ] T006 In `tooling/tests/test_ordinary.py`, `ordinary.py` and `tooling/ci/ordinary_host.py` extend the resume checks to `before` with the [data-model.md](data-model.md) Session.start and Session.scope rules (FR-001, FR-004, FR-007–008, SC-001–002, SC-004).
   Reuse ordinary gates and `tooling/ci/auto_continue.py` rules. Test
   missing timer, 12-minute boundary, phase end, tasks ten/eleven, actual
   progress, duplicate relays, eighth/ninth automatic requests and fifth
-  nonconverging pass. Check: `python3 -m unittest tooling.tests.test_ordinary`
+  nonconverging pass. Change only the final host read after child success;
+  expect refusal, not reuse of resume. Check: `python3 -m unittest tooling.tests.test_ordinary`
   returns consistent only within ordinary limits; optional readings never
   override exhaustion, refusal or failed validation. No advanced result.
 
@@ -70,8 +92,9 @@ before calls. Optional readings alone never change ordinary scope.
 Independent test: interrupt either side of one publication and resume with
 and without the checkout. Never repeat a confirmed task.
 
-- [ ] T007 In `tooling/tests/test_ordinary.py` and `ordinary.py` implement `save` and pending/unfinished status for [data-model.md](data-model.md) Checkpoint.tip and Checkpoint.transitions (FR-005–006).
-  Recheck authority and pre-save validation for one clean fast-forward
+- [ ] T007 In `tooling/tests/test_ordinary.py`, `ordinary.py` and `tooling/ci/ordinary_host.py` implement `save` and pending/unfinished status for [data-model.md](data-model.md) Checkpoint.tip and Checkpoint.transitions (FR-005–006).
+  Repeat the independent host check around `save`; reject a takeover
+  after child success. Recheck pre-save validation for one clean fast-forward
   task delta, even at shutdown. Check: `python3 -m unittest tooling.tests.test_ordinary`
   separates preservation from work; dirty, untested, competing or multiple
   pending changes cannot produce a save recommendation.
@@ -101,6 +124,10 @@ missing observations without reporting false savings.
   `python3 -m unittest discover -s tooling/tests -v` (Harness checks).
   Expect green tests, unchanged ordinary selector rejection and offline
   refusal, no writes outside fixtures and no claimed advanced proof.
+  Verify the [host matrix](quickstart.md#host-and-installed-checks)
+  separately from replay. Cite existing native invocation provenance and
+  corroborating reads or report the missing binding to the maintainer;
+  without it, do not mark cloud acceptance or T010 complete. No live probe.
   Hand off on #251 for separate #244 review, never retry #221.
 
 ## Dependencies and delivery
