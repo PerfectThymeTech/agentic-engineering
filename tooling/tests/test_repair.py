@@ -250,5 +250,82 @@ class RepairQuestionTest(unittest.TestCase):
                 self.assertIsInstance(repair.plan_question(obligation(), TARGET, chain, stale), repair.Ask)
 
 
+MAINTAINERS = {"owner", "maintainer"}.__contains__
+
+
+class RepairDecisionTest(unittest.TestCase):
+    def setUp(self):
+        self.ob = obligation()
+        self.q1 = posted(900, repair.render_question(self.ob, TARGET))
+
+    def decide(self, *comments):
+        chain, _, _ = repair.question_chain(list(comments), self.ob, TARGET, WRITER, server=SERVER)
+        return repair.decide(chain, list(comments), TARGET, MAINTAINERS, server=SERVER)
+
+    def test_a_named_reply_grants_exactly_that_subset_once(self):
+        decision = self.decide(self.q1, comment(1001, "Checked the logs.\n@copilot repair 900: D2"))
+        self.assertEqual((decision.state, decision.question, decision.selection), ("granted", 900, ("D2",)))
+        source = decision.sources[0]
+        self.assertEqual((source.id, source.login, source.user, source.url),
+                         (1001, "owner", 41, f"{SERVER}/{REPO}/pull/{NUMBER}#issuecomment-1001"))
+
+        same = self.decide(self.q1, comment(1001, "@copilot repair 900: D2, D1"),
+                           comment(1002, "@copilot repair 900: D1, D2", login="maintainer", uid=42,
+                                   at="2026-12-21T10:05:00Z"))
+        self.assertEqual((same.state, same.selection, [s.id for s in same.sources], same.replaces),
+                         ("granted", ("D1", "D2"), [1001, 1002], ()))
+
+    def test_refusal_silence_and_invalid_replies_never_grant(self):
+        self.assertEqual(self.decide(self.q1).state, "waiting")
+        declined = self.decide(self.q1, comment(1001, "@copilot decline 900"))
+        self.assertEqual((declined.state, declined.selection), ("declined", ()))
+        for body in ("@copilot continue", "@copilot approve", "> @copilot repair 900: D1",
+                     "```\n@copilot repair 900: D1\n```", "@copilot repair 900: D1, D1", "@copilot repair 900: D3",
+                     "@copilot repair 900: d1", "@copilot repair 900:", "@copilot repair 900",
+                     "@copilot repair 899: D1", "@copilot decline 900: D1", "Please @copilot repair 900: D1",
+                     "@copilot repair 900: D1\n@copilot decline 900"):
+            with self.subTest(body=body):
+                self.assertEqual(self.decide(self.q1, comment(1001, body)).state, "waiting")
+        reply = "@copilot repair 900: D1"
+        for variant in (comment(1001, reply, edited="2026-12-21T10:01:00Z"), comment(1001, reply, login="visitor"),
+                        comment(1001, reply, login="github-actions[bot]", kind="Bot"),
+                        comment(1001, reply, number=8), comment(1001, reply, at="2026-12-21T08:00:00Z")):
+            with self.subTest(variant=variant):
+                decision = self.decide(self.q1, variant)
+                self.assertEqual(decision.state, "waiting")
+                self.assertEqual([issue[0] for issue in decision.issues], [1001])
+
+    def test_conflicting_replies_need_a_fresh_question_listing_every_reply(self):
+        r1 = comment(1001, "@copilot repair 900: D1")
+        r2 = comment(1002, "@copilot decline 900", login="maintainer", uid=42, at="2026-12-21T10:05:00Z")
+        conflict = self.decide(self.q1, r1, r2)
+        self.assertEqual((conflict.state, conflict.selection, conflict.replaces), ("conflict", (), (1001, 1002)))
+
+        chain, _, _ = repair.question_chain([self.q1], self.ob, TARGET, WRITER, server=SERVER)
+        ask = repair.replacement(self.ob, TARGET, chain, conflict)
+        self.assertIn("replaces=1001,1002", ask.body)
+        self.assertIn("Answering this question replaces all of them", ask.body)
+        q2 = posted(901, ask.body, at="2026-12-21T11:00:00Z")
+        self.assertEqual((self.decide(self.q1, r1, r2, q2).state, self.decide(self.q1, r1, r2, q2).question),
+                         ("waiting", 901))
+
+        r3 = comment(1003, "@copilot repair 901: D1", at="2026-12-21T11:10:00Z")
+        granted = self.decide(self.q1, r1, r2, q2, r3)
+        self.assertEqual((granted.state, granted.question, granted.selection), ("granted", 901, ("D1",)))
+
+        late = comment(1004, "@copilot repair 900: D2", at="2026-12-21T11:20:00Z")
+        again = self.decide(self.q1, r1, r2, q2, r3, late)
+        self.assertEqual((again.state, again.replaces), ("conflict", (1001, 1002, 1003, 1004)))
+
+        partial = posted(901, repair.render_question(self.ob, TARGET, replaces=(1001,)), at="2026-12-21T11:00:00Z")
+        self.assertEqual(self.decide(self.q1, r1, r2, partial, r3).state, "conflict")
+
+        r5 = comment(1005, "@copilot decline 901", login="maintainer", uid=42, at="2026-12-21T11:15:00Z")
+        further = self.decide(self.q1, r1, r2, q2, r3, r5)
+        self.assertEqual((further.state, further.replaces), ("conflict", (1001, 1002, 1003, 1005)))
+        with self.assertRaises(repair.Stop):
+            repair.replacement(self.ob, TARGET, chain, granted)
+
+
 if __name__ == "__main__":
     unittest.main()

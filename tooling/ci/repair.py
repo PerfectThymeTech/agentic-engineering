@@ -338,3 +338,142 @@ def plan_question(ob: Obligation, target: Target, chain: list[Question], stale: 
     if chain:
         return Reuse(chain[-1])
     return Ask(render_question(ob, target, supersedes=stale))
+
+
+# --- Replies ---------------------------------------------------------------------
+
+INSTRUCTION_RE = re.compile(r"@copilot[ \t]+(repair|decline)[ \t]+([0-9]{1,15})[ \t]*(?::[ \t]*(.*))?", re.I)
+MENTION_RE = re.compile(r"@copilot[ \t]+(?:repair|decline)\b", re.I)
+
+
+@dataclass(frozen=True)
+class Reply:
+    """Decision.source (the original comment and its author) and Decision.selection."""
+    id: int
+    url: str
+    login: str
+    user: int
+    created_at: str
+    question: int
+    action: str
+    selection: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Decision:
+    """`granted` and `declined` name the current question; `conflict` lists every reply to replace."""
+    state: str
+    question: int
+    selection: tuple[str, ...] = ()
+    sources: tuple[Reply, ...] = ()
+    replaces: tuple[int, ...] = ()
+    issues: tuple[tuple[int, str], ...] = ()
+
+
+def _instructions(body: str) -> list[str]:
+    """Unquoted lines outside code blocks that address a repair question."""
+    found, fence = [], ""
+    for line in body.replace("\r\n", "\n").split("\n"):
+        stripped = line.strip()
+        if fence:
+            if stripped.startswith(fence) and not stripped.strip(fence[0]):
+                fence = ""
+            continue
+        opening = auto_continue.FENCE_RE.match(line)
+        if opening:
+            fence = opening.group(1)
+        elif not stripped.startswith(">") and MENTION_RE.search(line):
+            found.append(stripped)
+    return found
+
+
+def _reply(comment: object, prefix: str, can_write) -> Reply | tuple[int, str] | None:
+    """A verified instruction, a rejected one (comment ID and reason), or None when there is none."""
+    body = comment.get("body") if isinstance(comment, dict) else None
+    if not isinstance(body, str) or MARKER_RE.match(body.replace("\r\n", "\n")):
+        return None
+    found = _instructions(body)
+    if not found:
+        return None
+    cid, user = comment.get("id"), comment.get("user")
+    if type(cid) is not int or cid <= 0 or not isinstance(user, dict):
+        return 0, "malformed reply"
+    login, uid = user.get("login"), user.get("id")
+    if (user.get("type") != "User" or not isinstance(login, str) or login.lower().endswith("[bot]")
+            or type(uid) is not int or not can_write(login)):
+        return cid, "not from a maintainer with write access"
+    created = comment.get("created_at")
+    if not _time(created) or comment.get("updated_at") != created:
+        return cid, "edited or undated reply"
+    if comment.get("html_url") != f"{prefix}{cid}":
+        return cid, "reply belongs to another pull request"
+    if len(found) != 1:
+        return cid, "several instructions in one reply"
+    match = INSTRUCTION_RE.fullmatch(found[0])
+    if not match:
+        return cid, "malformed instruction"
+    action, question, rest = match.group(1).lower(), int(match.group(2)), match.group(3)
+    if action == "decline":
+        if rest is not None:
+            return cid, "a refusal names no defects"
+        return Reply(cid, comment["html_url"], login, uid, created, question, action, ())
+    if not rest or not rest.strip():
+        return cid, "empty selection"
+    selection = [part.strip() for part in rest.split(",")]
+    if not all(DEFECT_RE.fullmatch(part) for part in selection):
+        return cid, "malformed defect ID"
+    if len(set(selection)) != len(selection):
+        return cid, "duplicate defect ID"
+    return Reply(cid, comment["html_url"], login, uid, created, question, action,
+                 tuple(sorted(selection, key=lambda defect: int(defect[1:]))))
+
+
+def decide(chain: list[Question], comments: list, target: Target, can_write, *,
+           server: str = "https://github.com") -> Decision:
+    """The maintainers' current decision on the latest question, never inferred from silence.
+
+    A conflict stays blocked until a fresh question lists every earlier reply and gets its own answer."""
+    _target(target)
+    if not chain:
+        return Decision("waiting", 0)
+    prefix = f"{server}/{target.repo}/pull/{target.number}#issuecomment-"
+    questions = {question.id: question for question in chain}
+    current = chain[-1]
+    valid, issues = [], []
+    for comment in comments:
+        reply = _reply(comment, prefix, can_write)
+        if reply is None:
+            continue
+        if isinstance(reply, tuple):
+            issues.append(reply)
+            continue
+        question = questions.get(reply.question)
+        if question is None:
+            issues.append((reply.id, "not an answer to a current question"))
+        elif _time(reply.created_at) <= _time(question.created_at):
+            issues.append((reply.id, "posted before its question"))
+        elif not set(reply.selection) <= set(question.defects):
+            issues.append((reply.id, "unknown defect ID"))
+        else:
+            valid.append(reply)
+    every = tuple(sorted(reply.id for reply in valid))
+    earlier = tuple(sorted(reply.id for reply in valid if reply.question != current.id))
+    if earlier != current.replaces:
+        return Decision("conflict", current.id, replaces=every, issues=tuple(issues))
+    answers = sorted((reply for reply in valid if reply.question == current.id),
+                     key=lambda reply: (_time(reply.created_at), reply.id))
+    if not answers:
+        return Decision("waiting", current.id, issues=tuple(issues))
+    choices = {(reply.action, reply.selection) for reply in answers}
+    if len(choices) > 1:
+        return Decision("conflict", current.id, replaces=every, issues=tuple(issues))
+    action, selection = choices.pop()
+    return Decision("granted" if action == "repair" else "declined", current.id, selection, tuple(answers),
+                    issues=tuple(issues))
+
+
+def replacement(ob: Obligation, target: Target, chain: list[Question], decision: Decision) -> Ask:
+    """A fresh question that names every conflicting reply and replaces them all when answered."""
+    if decision.state != "conflict" or not chain or decision.question != chain[-1].id or not decision.replaces:
+        raise Stop("no conflict to replace")
+    return Ask(render_question(ob, target, supersedes=chain[-1].supersedes, replaces=decision.replaces))

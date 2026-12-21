@@ -56,7 +56,7 @@ accepted selection with the original human reply.
   (quickstart) yields one current question or a named investigation stop,
   and rejects forged or impersonated questions, crafted evidence and hostile
   run or job names without treating them as a question or defect.
-- [ ] T005 [US1] Test and implement original reply verification and conflict replacement in `tooling/tests/test_repair.py` and `tooling/ci/repair.py` per [data-model.md](data-model.md) `Decision.source` and `Decision.selection` (FR-003, FR-006).
+- [X] T005 [US1] Test and implement original reply verification and conflict replacement in `tooling/tests/test_repair.py` and `tooling/ci/repair.py` per [data-model.md](data-model.md) `Decision.source` and `Decision.selection` (FR-003, FR-006).
   Apply the contract grammar, original PR permissions and chronology. For
   conflicting replies, require a fresh question listing every conflicting
   reply and stating that answering replaces them; accept only a new named
