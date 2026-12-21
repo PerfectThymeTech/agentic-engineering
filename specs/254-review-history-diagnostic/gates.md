@@ -2,9 +2,9 @@
 feature: 254-review-history-diagnostic
 issue: 254
 awaiting: agent
-clarify: pending
+clarify: passed
 clarify_rounds: 3
-plan: pending
+plan: done
 tasks: pending
 analyze: pending
 analyze_passes: 1
@@ -67,3 +67,5 @@ on the human's behalf.
 - 2026-12-21 — analyze pass 1: 4 finding(s) posted as questions (P254d, Q12-Q15, scan at cf365e3)
 - 2026-12-21 — analyze pass 1 answers (P254d) from https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7919997964: Q12 A, Q13 B, Q14 A, Q15 A
 - 2026-12-21 — spec changed by analyze pass 1 answers (Q12-Q14): clarify, plan, tasks, analyze and approval reopened
+- 2026-12-21 — clarify passed after a fresh scan of the analyze pass 1 spec changes (no new questions)
+- 2026-12-21 — plan created or updated: analyze pass 1 answers (Boundary.eligible, scope first with approval head, eligibility-free boundary digest, complete verified set)

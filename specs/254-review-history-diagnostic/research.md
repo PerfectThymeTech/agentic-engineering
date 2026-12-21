@@ -95,8 +95,11 @@ offline test path; rejected). Python port (reimplementation; rejected).
   the stage's reader requests and checks each succeeds with the same
   visibility (no 403/404, no hidden or `ghost` actor, no `null` nodes). Any
   difference is `equivalence not established`.
-- **Scope**: repository, PR number and head SHA equal the approval's and
-  the reference's binding; the live head is re-read after the stage.
+- **Scope** (checked first): repository and PR number equal the
+  approval's and the reviewed digests' binding; the live head equals the
+  head the approval names, and is re-read after the stage. The reviewed
+  digests' `incident_head` is metadata, never compared with the live head
+  (Q13 B), because #185's head has moved past the incident head.
 
 **Rationale**: FR-002 forbids inferring any of these. Where the
 implementation can't demonstrate one, the stage stops with a fixed reason.
@@ -108,7 +111,8 @@ field (self-reported by the reader; insufficient alone).
 
 **Decision**: Canonicalize each view into records `{event_id, actor_id,
 action, label, utc, order, eligible}` for starts and `{thread_id,
-instruction_id, reply_id, start_event_id}` for boundaries, serialize each as
+instruction_id, reply_id, start_event_id, eligible}` for boundaries (Q12
+A), plus the boundary identity records without `eligible`, serialize each as
 sorted-key compact JSON, join with `\n` and hash with SHA-256 (see
 [contracts/reviewed-digests.md](contracts/reviewed-digests.md)). The same
 function computes the reviewed digests offline from the private reference.
@@ -117,7 +121,11 @@ second whose relative order the view can't fix make the view ambiguous.
 
 **Rationale**: Q4, Q8 A. A match covers every field FR-004 lists; a
 substitution at an equal timestamp changes the digest even with equal counts
-(US1-6).
+(US1-6). Each view's reviewed digests encode the complete verified set
+(Q14 A), so an incident-time omission can't be reviewed in as `agree`.
+The eligibility-free boundary digest lets the run tell an eligibility-only
+difference at a later head (`equivalence not established`) from a missing
+or substituted boundary (Q13 B).
 
 **Alternatives considered**: Counts only (can't see substitution;
 rejected). Per-record digests (more data in the file, no gain; rejected).
@@ -128,7 +136,10 @@ rejected). Per-record digests (more data in the file, no gain; rejected).
 limit, refused request, uncertain visibility, missing input) →
 `equivalence not established` → `observation changed` (head change, drift
 after cut-off, reference or input changed during the stage) → `source
-skipped` (the reader didn't read a view) → `rest incomplete` (REST view
+skipped` (the reader didn't read a view) → `equivalence not established`
+(`eligibility at later head`: live head ≠ `incident_head` and a complete,
+fault-free view's boundary identity digest and counts match while its
+boundary digest doesn't) → `rest incomplete` (REST view
 incomplete, partial, duplicated, ambiguous or mismatched) → `graphql
 inconsistent` (GraphQL view the same) → `agree`. See the state machine in
 [data-model.md](data-model.md).

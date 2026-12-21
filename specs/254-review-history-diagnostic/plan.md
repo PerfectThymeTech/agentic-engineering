@@ -77,7 +77,7 @@ stages; two Level 2 stages reported `unverified`.
 | Principle | Status | Evidence |
 | --- | --- | --- |
 | I. Specification before code | Pass | Every component maps to FR-001–FR-015; nothing beyond the spec. |
-| II. Humans own decisions | Pass | Q1–Q11 answered by a maintainer; #247's contract reconciled before analyze (FR-014); each hosted run needs a separate written approval (FR-008). |
+| II. Humans own decisions | Pass | Q1–Q11 and analyze Q12–Q15 answered by a maintainer; #247's contract reconciled before analyze (FR-014); each hosted run needs a separate written approval (FR-008). |
 | III. Test-first | Pass | Offline control, fault classes, negative transport, authorization and workflow-inspection tests are written first and must fail without the implementation (quickstart.md). |
 | IV. One issue, one PR | Pass with note | The feature *is* a tooling change, so `tooling/ci/` and one new workflow are its deliverable, not a side effect. The reviewed digest file is excluded and lands in its own PR (Q9). No existing workflow, reader or shared asset is edited. |
 | V. Separation of duties | Pass | Independent isolation review is documented as a precondition of any hosted run (FR-012); this agent reviews nothing. |

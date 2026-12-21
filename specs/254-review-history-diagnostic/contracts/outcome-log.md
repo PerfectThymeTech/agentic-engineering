@@ -40,7 +40,7 @@ whatever the stage outcomes are.
 `stage request cap`, `run request cap`, `stage time cap`, `run time cap`,
 `rate limit reserve`, `visibility uncertain`, `head changed`, `drift`,
 `partial page`, `duplicate event`, `ambiguous order`, `invalid record`,
-`digest mismatch`, `count mismatch`, `not read`,
+`digest mismatch`, `count mismatch`, `not read`, `eligibility at later head`,
 `needs controlled integration verification (#258)`.
 
 ## Never printed

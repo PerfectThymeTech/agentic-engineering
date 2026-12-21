@@ -26,6 +26,8 @@ Expected results:
 | Reader skips GraphQL (no decisive boundary) | `source-skipped` |
 | Partial page / repeated cursor / empty middle page | non-agreeing (`partial page`) |
 | Head changes between reads | `observation-changed` (`head changed`) |
+| Live head other than the incident head, one boundary's eligibility flipped | `equivalence-not-established` (`eligibility at later head`), never `agree` |
+| Repository, PR or approval head differs from the live scope | `equivalence-not-established` (`scope mismatch`) before any history read |
 | Every state-changing request type (`PUT`, `PATCH`, `DELETE`, REST `POST`, GraphQL mutation, other host) | refused before sending (SC-002) |
 | Each cap and the rate-limit reserve | `stopped` with its fixed reason, within the cap (SC-005) |
 | Concurrent dispatches, rerun (attempt 2), lagging listing, wrong run number or workflow, run created before approval, approval edited after run, missing run values | refused before any history read (SC-008) |

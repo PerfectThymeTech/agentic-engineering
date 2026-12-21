@@ -21,8 +21,8 @@ never enters GitHub.
   "report": "<immutable id of the approved #241 acceptance report>",
   "cutoff": "YYYY-MM-DDTHH:MM:SSZ",
   "views": {
-    "rest":    {"start_digest": "<64 hex>", "boundary_digest": "<64 hex>", "starts": 19, "boundaries": 7},
-    "graphql": {"start_digest": "<64 hex>", "boundary_digest": "<64 hex>", "starts": 19, "boundaries": 7}
+    "rest":    {"start_digest": "<64 hex>", "boundary_digest": "<64 hex>", "boundary_id_digest": "<64 hex>", "starts": 19, "boundaries": 7},
+    "graphql": {"start_digest": "<64 hex>", "boundary_digest": "<64 hex>", "boundary_id_digest": "<64 hex>", "starts": 19, "boundaries": 7}
   }
 }
 ```
@@ -30,8 +30,14 @@ never enters GitHub.
 Rejected before any history read (run stops): unknown schema or algorithm,
 extra or missing fields, `reference_version` not equal to the file stem
 and the input, `repository`/`pr` not equal to the run's, non-hex digests,
-negative or non-integer counts, an unparseable cut-off, a non-hex
-`incident_head` or an empty `report`.
+negative or non-integer counts, an unparseable cut-off, a missing or
+non-40-hex `incident_head`, or a missing or empty `report`.
+
+Each view's digests and counts encode the **complete verified incident
+set** (for #185, 19 starts and 7 boundaries) in that view's own IDs,
+never the view as observed at incident time with its omissions (Q14).
+`incident_head` is metadata: the run validates it but never compares it
+with the live head, which must equal the approval's head (Q13).
 
 ## Provenance (checked by the reviewing PR, not the run)
 
@@ -50,8 +56,10 @@ produced: a missing prerequisite, never a match.
 1. Keep records with `utc` ≤ `cutoff`; any record after it is drift.
 2. Start records `{"action","actor_id","eligible","event_id","label","order","utc"}`
    in view order, `order` renumbered from 0 after step 1.
-3. Boundary records `{"instruction_id","reply_id","start_event_id","thread_id"}`
-   sorted by `(thread_id, reply_id)`.
+3. Boundary records `{"eligible","instruction_id","reply_id","start_event_id","thread_id"}`
+   sorted by `(thread_id, reply_id)` give `boundary_digest`; the same
+   records without `eligible`, in the same order, give
+   `boundary_id_digest`.
 4. Serialize each record with `json.dumps(record, sort_keys=True,
    separators=(",", ":"), ensure_ascii=True)`, join with `\n`, encode as
    UTF-8 and take SHA-256 as lowercase hex. An empty list hashes the empty

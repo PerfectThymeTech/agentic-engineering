@@ -16,15 +16,16 @@ All entities live in memory for one run, except the reviewed digest file
 
 | Field | Values | Rules |
 | --- | --- | --- |
+| `scope` | demonstrated \| `unknown` | Checked first (#241 Observation). Repository and PR equal the approval's and the reviewed digests'; live head equals the approval's head only, never `incident_head` (Q13); the read interval is recorded |
 | `revision` | 40-hex SHA or `unknown` | Pinned default-branch commit of the reader bytes |
 | `reader_digest` | demonstrated \| `unknown` | SHA-256 of reader bytes equals the hosted stage's source per R1 |
 | `identity` | demonstrated \| `unknown` | Installation token of this repository |
 | `access` | demonstrated \| `unknown` | Same read visibility on every endpoint the reader used |
-| `scope` | demonstrated \| `unknown` | Repository and PR equal approval and reference; live head equals the approval's; the read interval is recorded (checked first, #241 Observation) |
 
 Any `unknown` → outcome `equivalence not established` with the reason of the
-first unknown field, in the order above. `revision`, `reader_digest`,
-`identity` and `scope` are bound before the stage reads history; `access`
+first unknown field, in the order above (`scope` mismatch → reason
+`scope mismatch`). `scope`, `revision`, `reader_digest` and `identity`
+are bound before the stage reads history; `access`
 is confirmed from the reads themselves and, if it differs, replaces any
 comparison result with `equivalence not established`.
 
@@ -47,7 +48,10 @@ comparison result with `equivalence not established`.
   (`YYYY-MM-DDTHH:MM:SSZ`), `order` (0-based index within the view),
   `eligible` (bool, per the reader's lock rule).
 - **Boundary**: `thread_id`, `instruction_id`, `reply_id`,
-  `start_event_id` (all strings).
+  `start_event_id` (all strings), `eligible` (bool, per #215's boundary
+  rule, as in #241's Boundary; Q12).
+- **Boundary identity**: the same Boundary record without `eligible`.
+  Used only to tell an eligibility-only difference from any other (Q13).
 
 Validation: IDs match `[A-Za-z0-9_+/=-]{1,128}`; times parse as UTC; any
 other shape is `invalid` for that view.
@@ -57,7 +61,11 @@ other shape is `invalid` for that view.
 Bound to `repository`, `pr`, `incident`, `incident_head`,
 `reference_version`, `report` (the approved #241 acceptance report),
 `algorithm`, `cutoff`; per view `start_digest`, `boundary_digest`,
-`starts`, `boundaries`. Schema in
+`boundary_id_digest`, `starts`, `boundaries`. Each view's digests and
+counts encode the complete verified incident set in that view's own IDs,
+never the incident-time view with its omissions (Q14). `incident_head` is
+metadata naming the accepted report's head; it is validated (40 hex) but
+never compared with the live head (Q13). `report` is non-empty. Schema in
 [contracts/reviewed-digests.md](contracts/reviewed-digests.md). A binding
 or version mismatch stops the run before any history read.
 
@@ -97,6 +105,11 @@ authorized ──► bind ──unknown──► equivalence not established
                  │
                  ▼
                a view not read by the reader ──► source skipped
+                 │
+                 ▼
+               live head ≠ incident_head and a complete, fault-free view
+               differs only in boundary eligibility ──► equivalence not
+               established (eligibility at later head)
                  │
                  ▼
                REST: incomplete, faulted or digest/count mismatch ──► rest incomplete
