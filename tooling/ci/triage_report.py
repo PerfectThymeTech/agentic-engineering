@@ -887,19 +887,22 @@ def _receipt(snapshot: Snapshot, receipt: dict, instruction: Instruction | None,
 
 
 def _resolution_transitions(snapshot: Snapshot, source: int, entry: str, revision: str,
-                            thread: dict) -> set[tuple[int, int]]:
-    observations: dict[tuple[int, int], set[tuple[bool | None, bool | None]]] = {}
+                            thread: dict) -> tuple[set[tuple[int, int]], bool]:
+    observations: dict[tuple[int, int], set[tuple[bool, bool]]] = {}
+    malformed = False
     for event in snapshot.history["timeline"]:
         if (event.get("event") != "review_thread_resolution" or _number(event.get("source")) != source
                 or f"E{_number(event.get('root'))}" != entry or event.get("thread") != thread["id"]
                 or event.get("revision") != revision):
             continue
+        before, after = event.get("before"), event.get("after")
+        if not isinstance(before, bool) or not isinstance(after, bool):
+            malformed = True
+            continue
         run, attempt = _number(event.get("run")), _number(event.get("attempt"))
         if run and attempt:
-            before, after = event.get("before"), event.get("after")
-            states = observations.setdefault((run, attempt), set())
-            states.add((before if isinstance(before, bool) else None, after if isinstance(after, bool) else None))
-    return {origin for origin, states in observations.items() if states == {(False, True)}}
+            observations.setdefault((run, attempt), set()).add((before, after))
+    return {origin for origin, states in observations.items() if states == {(False, True)}}, malformed
 
 
 def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict],
@@ -931,8 +934,10 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
         if thread.get("isResolved") is not False and not present:
             return effect(UNCERTAIN, "transition", seen=0)  # A closed conversation alone proves nothing.
         seen, origins, doubtful = [], set(), False
-        transitions = _resolution_transitions(snapshot, source, entry, revision, thread)
+        transitions, malformed = _resolution_transitions(snapshot, source, entry, revision, thread)
         count = len(transitions)
+        if malformed:
+            return effect(UNCERTAIN, "transition", seen=count)
     readbacks: dict[tuple[int, int], set[str]] = {}
     for r in receipts:
         readbacks.setdefault((r["run"], r["attempt"]), set()).add(r["readback"])

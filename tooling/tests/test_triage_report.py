@@ -1071,6 +1071,16 @@ class EffectTest(unittest.TestCase):
                 change(document["history"])
                 self.assertEqual(effects(document), [self.CONFIRMED, ("E10", "resolution", "uncertain", ("transition",))])
 
+    def test_malformed_matching_transition_cannot_prove_resolution_absent(self):
+        transition = {"event": "review_thread_resolution", "source": 901, "root": 10,
+                      "thread": "PRRT_10", "revision": HEAD, "run": RUN, "attempt": 1}
+        for flags in ({"after": True}, {"before": False}, {"before": 0, "after": True},
+                      {"before": False, "after": "true"}):
+            with self.subTest(flags=flags):
+                document = interrupted()
+                document["history"]["timeline"].append(dict(transition, **flags))
+                self.assertEqual(effects(document), [self.CONFIRMED, ("E10", "resolution", "uncertain", ("transition",))])
+
     def test_repeated_observations_count_once(self):
         document = interrupted()
         document["history"]["publications"] *= 3
