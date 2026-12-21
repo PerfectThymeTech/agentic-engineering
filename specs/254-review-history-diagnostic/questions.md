@@ -1,64 +1,90 @@
 ---
 feature: 254-review-history-diagnostic
 gate: analyze
-round: 5
-status: answered
-presentation_id: P254h
+round: 6
+status: open
+presentation_id: P254i
 ---
 
-# Open questions: analyze round 5
+# Open questions: analyze round 6
 
-**Presentation ID: `P254h`**
+**Presentation ID: `P254i`**
 
 The agent paused because these decisions need a human. Answer them from any
 device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
 
 - **On the pull request**, add one comment that starts with `@copilot` and
   names the presentation ID, for example:
-  `@copilot P254h Q46: A, Q47: B, Q48: A, ..., Q51: A`.
+  `@copilot P254i Q52: A, Q53: A`.
 - **In a live agent session**, answer in chat with the same ID.
 
-Name any or all ready IDs in one reply. Omitted items stay open. `Q46: yes`
-or `Q46: recommended` accepts that recommendation. A short answer allows ten
-words. Write `accept Q47: <reason>` (likewise Q48–Q51) to accept that
+Name any or all ready IDs in one reply. Omitted items stay open. `Q52: yes`
+or `Q52: recommended` accepts that recommendation. A short answer allows ten
+words. Write `accept Q52: <reason>` (likewise Q53) to accept that
 MEDIUM or LOW finding as a known risk.
 
-Revision: spec, plan and tasks at commit `8acbf27`, after applying the
-`P254g` answers. Pass 5 (an independent read-only review) found 6
-findings in 6 decisions, all ready; none is blocked and none is CRITICAL.
-None reappeared after a remediation; all six come from applying Q40 and
-Q41 (A1 and A2 from Q41, A3 to A6 from Q40). The review size is within
-limits (15 tasks, 4 story phases, largest phase 4), so there's no `SIZE`
-item. Implementation approval is asked separately after a clean pass.
+Revision: spec, plan and tasks at commit `86a9412`, after applying the
+`P254h` answers. Pass 6 (an independent read-only review) found 2
+findings in 2 decisions, both ready; none is blocked and none is CRITICAL.
+None reappeared after a remediation; B1 comes from applying Q50 and B2 from
+the Q48 table. The review size is within limits (15 tasks, 4 story phases,
+largest phase 4), so there's no `SIZE` item. Implementation approval is asked separately after a clean pass.
 
 ### Analysis scan
 
 ```json
-{"revision": "8acbf27", "pass": 5, "finding_ids": ["A1", "A2", "A3", "A4", "A5", "A6"]}
+{"revision": "86a9412", "pass": 6, "finding_ids": ["B1", "B2"]}
 ```
 
 | ID | Category | Severity | Location | Summary |
 | --- | --- | --- | --- | --- |
-| A1 | Inconsistency | HIGH | research.md:148-154; contracts/transport.md:36; quickstart.md:46; tasks.md:114 | Permission-fit rule ignores metadata read, so no stage could reach agree |
-| A2 | Underspecification | MEDIUM | research.md:151-154; contracts/transport.md:36; tasks.md:114 | Source and level comparison of gates' and sweep's job permissions undefined |
-| A3 | Inconsistency | MEDIUM | research.md:229,232; spec.md:322-329; contracts/transport.md:28; quickstart.md:38-39 | R5 table and FR-002 give different outcomes for the same reader-read faults |
-| A4 | Underspecification | MEDIUM | research.md:221-234; spec.md:367-376; data-model.md:24; tasks.md:74,76,80 | Cross-check undefined for differing categories and catch-all body faults |
-| A5 | Inconsistency | MEDIUM | research.md:221-223; data-model.md:40-42; contracts/transport.md:61-66 | Thread pages assigned to the GraphQL view conflict with counts, read flag and page cap |
-| A6 | Inconsistency | LOW | research.md:216-217; spec.md:365; data-model.md:24; tasks.md:78 | not required compared with all derived boundaries instead of eligible ones |
+| B1 | Inconsistency | MEDIUM | research.md:315-316; data-model.md:130; research.md:246-250; tasks.md:74,76,80; quickstart.md:25,52 | R6 ranks source skipped ahead of faults that leave the other view unread |
+| B2 | Inconsistency | LOW | research.md:266; spec.md:382-383; tooling/ci/triage_sweep.py:793-815,1448 | Grouped-response categories listed though Level 1 readers never raise them |
 
-Checked and not raised: every P254g answer (Q39–Q45) is reflected in the
-spec, design and tasks; every task has a `Check:`; no evidence is directed
+Checked and not raised: every P254h answer (Q46–Q51) and each of the three integration guidance points is reflected
+in the spec, design and tasks; every task has a `Check:`; no evidence is directed
 into `tasks.md`; tests come first within each task; no `[P]` misuse; every
 FR and SC maps to a task; no constitution conflict.
 
-Shared cause: Q46 and Q47 both come from the Q41 permission fit; Q48 to
-Q51 refine the Q40 cross-check table. Each can be answered independently.
+Shared cause: none; Q52 and Q53 are independent.
 
 ## Ready
 
-None. All 6 decisions were answered in one live reply (below) and applied;
-the presented options are preserved at
-[3e3f3d5](https://github.com/PerfectThymeTech/agentic-engineering/blob/3e3f3d52afd76605ca0aef06e0c5291e2a68c262/specs/254-review-history-diagnostic/questions.md).
+### Group 1 of 1 (Q52–Q53)
+
+## Q52: `source skipped` after a reader fails closed
+
+**Question:** What should a view left unread because the reader failed closed on the other view report? (B1, MEDIUM)
+
+Why it matters: R6 (research.md:315-316) and the data-model state machine (data-model.md:130) still rank `source skipped` ahead of view faults. Gates and sweep read REST first, so a REST fault such as `repeated timeline event` stops them before the GraphQL label read (triage_sweep.py:1193-1200); the pre-check reads REST last, so its Q50 thread-fault case always leaves REST unread (sdd-review-triage.lock.yml:4127-4188). R6 then prints `source skipped`, while T006, T007, T009 and the quickstart (lines 25, 52) expect the fault, and Q50 rejected option B because a fault would print as a skipped source.
+
+**Recommended:** Option A: it keeps `source skipped` for a reader that chose not to read a view, keeps faults visible, and matches the tests, the quickstart and Q50's reasoning.
+
+| Option | Description |
+| --- | --- |
+| A | research.md R6 and the data-model state machine: `source skipped` covers only a view the reader didn't request under its own rule (no decisive or eligible boundary) or after an R5 early return. A view left unread because the reader failed closed isn't skipped; the R5-assigned fault class applies, and access failures keep their precedence. Add a T007 case (gates REST duplicate leaves GraphQL unread → `rest incomplete`) and restate T009's Q50 case with REST unread. |
+| B | Keep R6 as written, change T006, T007, T009 and quickstart.md lines 25 and 52 to expect `source skipped` whenever a fail-closed reader leaves the other view unread, and narrow Q50's exception in R5 to match. |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [research.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/86a941227117e52bfd8bae122f5c45f52f4f1031/specs/254-review-history-diagnostic/research.md), [data-model.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/86a941227117e52bfd8bae122f5c45f52f4f1031/specs/254-review-history-diagnostic/data-model.md); B1.
+Scope, premises and consequences: design change (plan, data model or contracts), so tasks and analyze rerun
+
+## Q53: Grouped-response categories in the R5 table
+
+**Question:** Should the R5 table drop the two grouped-response categories the Level 1 readers never raise? (B2, LOW)
+
+Why it matters: `missing grouped response author` and `invalid grouped response time` come only from `_choose_group` (triage_sweep.py:793-815), reached from `grouped_decision` after `verified_review_history` returns (sweep, :1448) and from `validate_group` (Level 2, :912). They sit under `invalid record`, contradicting FR-004's "missing or hidden author → `access differs`", and T006 must test every R5 row.
+
+**Recommended:** Option A: the table then lists only what the Level 1 readers can raise, so T006 has no untestable or contradictory row.
+
+| Option | Description |
+| --- | --- |
+| A | research.md R5: remove both grouped categories, with a note that they are raised only after `verified_review_history` returns (sweep's post-read decision, Level 2). |
+| C | Accept as a known risk (give a reason) |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [research.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/86a941227117e52bfd8bae122f5c45f52f4f1031/specs/254-review-history-diagnostic/research.md); B2.
+Scope, premises and consequences: design change (plan, data model or contracts), so tasks and analyze rerun
 
 ## Blocked
 
