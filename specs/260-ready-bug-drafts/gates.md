@@ -12,7 +12,7 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: pending
+converge: in-progress
 converge_passes: 0
 converge_gap_passes: 0
 review_rounds: 0
@@ -71,3 +71,4 @@ on the human's behalf.
 - 2026-12-21 — paused after T003: Phase 3: User Story 2 — Explain a skipped converged draft (P1) done
 - 2026-12-21 — resumed: T004 (Phase 4)
 - 2026-12-21 — T004 done: setup.md capability step names sdd:feature or bug without assess:idea; process.md says feature or bug fix and explains the ineligible-issue Manual action required notice; full suite 1307/1309 (2 env-only test_supply_chain)
+- 2026-12-21 — implementation complete
