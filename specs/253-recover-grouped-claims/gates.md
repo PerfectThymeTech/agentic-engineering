@@ -11,7 +11,7 @@ analyze_passes: 7
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 1
 converge_gap_passes: 0
@@ -139,3 +139,4 @@ on the human's behalf.
 - 2026-12-22 — T012 done: claimed index evaluated before choosing or looking up the original; selection lookup failure is original_unverified at selection with no claim or write; test_incomplete_competitor_cannot_revive_a_grouped_claim now expects the sweep stage to evaluate the claim without reading the competitor (E8); test_triage_decisions 90 OK, test_sweep_replay 48 OK
 - 2026-12-22 — T013 done: rotate_recovered and the recovered status removed; expired failed claim is reset_required with no write; unknown-kind run whose publisher ran blocks every rotation (row 4); completed rotation rereads the live index (unchanged rotates, replacement skipped, unreadable or malformed is index_unreadable); existing tests updated for the reread and Q18; test_triage_decisions 92 OK, test_sweep_replay 48 OK
 - 2026-12-22 — T014 done: docs/process.md drops the Recovered guidance, documents reset_required, index_unreadable, original_unverified at selection, unknown-kind runs and #267; manual check: all 24 contract codes map to documented guidance; full harness verified on hosted CI for the pushed head
+- 2026-12-22 — implementation complete: T010-T014 done (14/14 tasks)
