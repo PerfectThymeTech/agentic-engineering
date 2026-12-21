@@ -94,9 +94,18 @@ and Q38 only the tasks; they are applied there.
 - Q24: How should faults be classified by request purpose, and how is the actor query batched? → A: Option A. Three purposes. Reader read (a request the stage's reader itself makes): 403/404, a hidden or `ghost` actor or a `null` node is `access differs`. Actor enrichment (one reviewed query document, sent as one request per batch of at most 100 event IDs, outside the reader-equivalence evidence): 403/404 is `access differs`; a missing node or actor is `graphql inconsistent` (`invalid record`). Diagnostic reads: a value unreadable at authorization refuses the run with that check's fixed reason; one unreadable during a stage (the head re-read, rate-limit headers) stops the stage (`visibility uncertain`). Test 101 IDs, cap accounting and unchanged reader traffic. Covers FR-002, FR-004, FR-006.
 - Q25: How should FR-005 name the qualifying outcome and the Q13 clarification be reconciled with Q17? → A: Option A. Only `agree`, from an authorized run after the independent review, is that stage's read-only diagnostic evidence under #241 FR-007. The Q13 clarification is marked as refined by Q17, and the reviewed digest set entity no longer calls the incident head metadata. Covers FR-005, Key entities.
 - Q26: How should the caps be guaranteed when a request in flight can cross them? → A: Option A. Each request and the pre-check's Node child get a timeout equal to the remaining stage or run budget minus the exit reserve; the run budget starts at the run's `created_at`. (The run budget is the job's 12 minutes, so after the 2-minute exit reserve every request ends by the 10-minute run deadline; a stage's timeout also ends by its own 3-minute deadline.) Before each send, the last observed headroom minus one request's cost must be at least 50%. The rate-limit guarantee is stated as "never sends when its last observation would fall below the reserve". Test a slow request and a response crossing the reserve. Covers FR-006, SC-005.
-- Q28: How should the diagnostic obtain each reader's start and boundary records, which neither reader returns? → A: Option A, with the short qualifier "pre-check cross-check uses needs_triage and its report counts". Derive records from the transport-recorded pages with one reviewed derivation of #215's and #241's rules, then cross-check them against the reader's own decision: for gates and sweep, the reply-time set the reader computes; for the pre-check, `needs_triage` and the counts in its `Review history:` report. Any disagreement is `equivalence not established` (`reader decision differs`). A start is eligible when the reader's start rule accepts the event. Covers FR-003, FR-004.
+- Q28: How should the diagnostic obtain each reader's start and boundary records, which neither reader returns? → A: Option A, with the short qualifier "pre-check cross-check uses needs_triage and its report counts". Derive records from the transport-recorded pages with one reviewed derivation of #215's and #241's rules, then cross-check them against the reader's own decision: for gates and sweep, the reply-time set the reader computes; for the pre-check, `needs_triage` and the counts in its `Review history:` report (refined by Q39 below: the per-view counts and whether REST was read; `needs_triage` isn't compared). Any disagreement is `equivalence not established` (`reader decision differs`). A start is eligible when the reader's start rule accepts the event. Covers FR-003, FR-004.
 - Q29: What evidence demonstrates a stage's identity and equal read visibility? → A: Option A, with the short qualifier "A but header check REST only; GraphQL needs error-free success". Identity: `GET /installation/repositories` succeeds and lists this repository (only installation tokens can make it). Visibility: every REST reader request succeeds and its `x-accepted-github-permissions` header names only read permissions; every GraphQL reader request succeeds without `errors`. Missing evidence is `equivalence not established` (`identity unknown` or `access differs`), never `agree`. Covers FR-002.
 - Q33: Should FR-003 require exhausting only the sources the reader requests? → A: Option A. Exhaust only the sources the unchanged reader requests; never fetch a skipped source to complete the comparison. Covers FR-003.
+
+Analyze pass 4 answers (presentation `P254g`, spec revision `4d69f68`),
+from @marvinbuss in a live agent session (the GitHub Copilot app Project
+conversation), recorded verbatim in [questions.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/101615e59ba364faef541bda15831008e88eea8f/specs/254-review-history-diagnostic/questions.md#live-reply-to-p254g).
+Q41, Q42, Q44 and Q45 change only the design; they are applied there.
+
+- Q39: How should the pre-check cross-check use `needs_triage`, which no derived record produces? → A: Option B, replacing Q28's pre-check qualifier. Compare the per-view `pages`, `events` and `locks` counts of the pre-check's `Review history:` report and whether it read REST (`not required` means no derived boundaries); keep `needs_triage` in memory, uncompared. Covers FR-004.
+- Q40: What must the cross-check expect when the reader fails closed or returns before reading history? → A: Option A. A fixed table maps each reader category to the view outcome the derivation must also show: `missing round start` or `round starts disagree` → the view whose derived starts differ from the reviewed ones; an early return before any history read → `source skipped` (`not read`) in both views; a repeated cursor, even on the last page → `partial page` in that view (refines Q34). `reader decision differs` applies only when they don't match. Test removing the latest start before a boundary reply, and the early return. Covers FR-004, SC-001.
+- Q43: How should the headroom rule and the run deadline apply before anything has been observed? → A: Option A. `GET /rate_limit` (counted in the request caps, not against the rate limit) is the run's first request and gives REST and GraphQL headroom; the run record is read next, before the other authorization reads, so the run deadline is known. Covers FR-006, SC-005.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -219,7 +228,14 @@ explicitly checked by the operator.
 
 - A partial or repeated page, a missing or non-advancing cursor while
   another page exists, or a missing next link stops that view as
-  incomplete; a later page can't repair it. A last page needs no cursor.
+  incomplete; a later page can't repair it. A last page needs no cursor,
+  but a cursor that repeats an earlier one is a partial page even on the
+  last page, as both readers treat it.
+- A reader that fails closed or returns before reading history (a
+  closed, draft or fork PR for the pre-check) is cross-checked against
+  the outcome a fixed table assigns to its category, not reported as
+  `reader decision differs`: a REST omission before a boundary reply
+  stays `rest incomplete`.
 - Duplicate events, or two events at the same UTC second whose order the
   view can't establish, are ambiguous, not agreement.
 - New label events after the reference's boundary are drift. They're
@@ -344,10 +360,21 @@ explicitly checked by the operator.
   one reviewed derivation of #215's and #241's rules; a start is eligible
   when the reader's start rule accepts the event. Cross-check the
   derivation against the reader's own decision: for gates and sweep, the
-  reply-time set the reader computes; for the pre-check, `needs_triage`
-  and the counts in its
-  `Review history:` report. Any disagreement makes the stage
-  `equivalence not established` (`reader decision differs`). The unchanged
+  reply-time set the reader computes; for the pre-check, the per-view
+  `pages`, `events` and `locks` counts in its `Review history:` report
+  and whether it read REST (`not required` means no derived boundaries);
+  the pre-check's `needs_triage` isn't compared. When the reader fails
+  closed or returns before reading history, the cross-check instead
+  expects the view outcome a fixed table assigns to the reader's
+  category (research.md R5): `missing round start` or `round starts
+  disagree` → a view whose derived starts differ from the reviewed ones;
+  an early return before any history read → `source skipped` (`not
+  read`) in both views; a repeated cursor, even on the last page →
+  `partial page` in that view; every other category → its listed fault
+  in the view whose source was being read. Any disagreement makes the
+  stage `equivalence not established` (`reader decision differs`); it
+  applies only when the reader's decision and the derivation don't
+  match. The unchanged
   GraphQL readers don't request actors, so after a stage's reader
   finishes, the diagnostic sends one separately reviewed, bounded,
   read-only GraphQL `nodes(ids:)` query document, as one request per
@@ -397,7 +424,11 @@ explicitly checked by the operator.
   budget starts at the run's `created_at`. Before each send, require the
   last observed headroom minus one request's cost to be at least 50%:
   the diagnostic never sends when its last observation would fall below
-  the reserve (it can't bound other workflows' API use). Stop on
+  the reserve (it can't bound other workflows' API use). The run's first
+  request is `GET /rate_limit` (counted in the request caps, not against
+  the rate limit), which gives the REST and GraphQL headroom; the second
+  is the run record (`GET /actions/runs/{GITHUB_RUN_ID}`), so the run
+  deadline is known before any other read. Stop on
   exhaustion, missing inputs or uncertain visibility: a completeness or
   binding read during a stage (the head re-read, rate-limit headers) the
   diagnostic itself can't make. An unreadable authorization value
