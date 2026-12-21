@@ -1,13 +1,13 @@
 ---
 feature: 241-hosted-lock-history
 issue: 241
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 3
+analyze: passed
+analyze_passes: 4
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -105,3 +105,7 @@ on the human's behalf.
 - 2026-12-21 — clarify passed after 3 round(s); fresh scan found no remaining questions (checklist 16/16)
 - 2026-12-21 — plan revised for P241d: offline delivery only; hosted levels owned by #254/#257 and #258
 - 2026-12-21 — T008 reworded for P241d: record all five stages unverified with owners (#254/#257, #258); no hosted run
+- 2026-12-21 — analyze reset for revised design 31673cd; earlier approvals (Q6, Q8) do not carry over
+- 2026-12-21 — analyze pass 4 on design 31673cd: no findings (size within limits, checklist 16/16)
+- 2026-12-21 — analyze passed after 4 pass(es); waiting for approval
+- 2026-12-21 — approval requested: P241e Q12 for design 31673cd

@@ -1,12 +1,46 @@
 ---
 feature: 241-hosted-lock-history
-gate: clarify
-round: 3
-status: answered
-presentation_id: P241d
+gate: analyze
+round: 4
+status: open
+presentation_id: P241e
 ---
 
-# Clarify round 3: Two-level hosted verification (answered)
+# Revised design: approval
+
+**P241e** — analysis of [design 31673cd](https://github.com/PerfectThymeTech/agentic-engineering/tree/31673cd992f5e6c8ae1178c7ce40874cca9cbe90/specs/241-hosted-lock-history)
+after the [P241d answers](#clarify-round-3-two-level-hosted-verification-answered).
+
+### Analysis scan
+
+```json
+{"revision":"31673cd992f5e6c8ae1178c7ce40874cca9cbe90","pass":4,"finding_ids":[]}
+```
+
+## Q12: Implementation approval
+
+**Question:** Do you approve the spec, plan, and tasks for implementation?
+
+Why it matters: `@copilot approve` resumes the offline implementation
+stage for [design 31673cd](https://github.com/PerfectThymeTech/agentic-engineering/tree/31673cd992f5e6c8ae1178c7ce40874cca9cbe90/specs/241-hosted-lock-history).
+T001–T007 stay done. Only the reworded [T008](tasks.md#phase-6-cross-cutting-verification)
+remains: it records all five hosted stages as unverified in ledger
+history, naming #254 / #257 for gates, sweep and pre-check and #258 for
+the locked snapshot and publication. Convergence follows. The checklist
+is complete (16/16). Approval runs nothing hosted, takes no lock, starts
+no triage, changes no trust and does not lift the #185 hold. Earlier
+approvals (Q6, Q8) covered previous designs only.
+
+| Option | Description |
+| --- | --- |
+| A | Approve: finish the offline work and record the five stages as unverified with their owners. |
+| B | Request changes: describe what should change. |
+
+Reply on [#247](https://github.com/PerfectThymeTech/agentic-engineering/pull/247)
+with `@copilot approve` or `@copilot P241e Q12: B` and the requested
+changes. Do not post private traces, identities or raw records.
+
+## Clarify round 3: Two-level hosted verification (answered)
 
 **P241d** — two questions on [specification `6409b86`](https://github.com/PerfectThymeTech/agentic-engineering/blob/6409b86f8dd859ac9c066a3ee18620869c4ff737/specs/241-hosted-lock-history/spec.md).
 [@marvinbuss’s decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7907034597),
@@ -26,7 +60,7 @@ on 2026-12-21. Both answers are integrated in the
 [specification](spec.md#session-2026-12-21). Neither authorizes a hosted
 run, a lock, a trust change or lifting any hold.
 
-## Q10: Controlled integration procedure — A
+### Q10: Controlled integration procedure — A
 
 **Question:** Where should the controlled integration procedure for the locked snapshot and publication be written and independently reviewed? (FR-007)
 
@@ -63,7 +97,7 @@ owns the controlled integration procedure for the locked snapshot and
 publication; #254 / [#257](https://github.com/PerfectThymeTech/agentic-engineering/pull/257)
 own the diagnostics for gates, sweep and pre-check.
 
-## Q11: Locked-stage proof scope — A
+### Q11: Locked-stage proof scope — A
 
 **Question:** Must the locked snapshot and publication prove the #185 incident starts while holding a real lock on #185 itself? (FR-007, SC-002)
 
@@ -99,7 +133,7 @@ Only a real lock on #185, taken by trusted triage under separate future
 written authorization naming that run, may qualify. Until then the locked
 snapshot and publication remain unverified.
 
-## Frozen presentation: P241d (answered)
+### Frozen presentation: P241d (answered)
 
 ```json
 {
