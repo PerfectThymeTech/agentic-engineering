@@ -843,7 +843,10 @@ def decision_view(repo: str, pr: dict, threads: list[dict], decides: Callable[[s
             if source and (reply := verified_recheck(thread["comments"], source)):
                 entries.append((dict(thread, completed_action="apply", completed_reply=reply["databaseId"]),
                                 escalation, "resolution pending"))
-    return triage_decisions.View(repo, pr, timeline, entries)
+    view = triage_decisions.View(repo, pr, timeline, entries)
+    # Recovery scans every thread, not only the escalated entries, for replies citing a claim.
+    view.threads = threads
+    return view
 
 
 def refresh_index(view: triage_decisions.View, dry_run: bool) -> None:
@@ -900,19 +903,20 @@ def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides:
         # An edited or hidden original is no eligible response.
         selected, view.refusal = None, "selection_missing"
     if view.claim:
-        claimed_at = view.index["updated_at"]
-        if selected and not round_started_since(timeline, claimed_at):
-            age = datetime.now(timezone.utc) - datetime.fromisoformat(claimed_at.replace("Z", "+00:00"))
-            if age < ACTIVE_RUN_WINDOW:
-                return None
-        # The round may have acquired its lock after the sweep read the PR labels.
-        latest_lock = next((c["event"] for c in reversed(timeline)
-                            if c.get("event") in ("labeled", "unlabeled")
-                            and (c.get("label") or {}).get("name") == LOCK_LABEL), None)
-        if latest_lock == "labeled" or any(r.get("status") != "completed" for r in _runs_for(
-                fetch_recent_triage_runs(view.repo, claimed_at), view.number)):
+        # Never replay, retry or unlock: either retire the spent claim once or explain what it waits for.
+        outcome, code, actor, action = claim_recovery(view, timeline, load_lock_events)
+        if outcome == "blocked" or outcome == "waiting":
+            view.status = group_status("recovery", code, actor=actor, action=action)
             return None
-        # A failed dispatch or partial publication needs a fresh decision, not an automatic retry.
+        if outcome == "rotate_recovered":
+            try:
+                live = fetch_index_comment(view.repo, view.index["id"])
+            except (subprocess.SubprocessError, OSError, ValueError):
+                return None
+            if (not isinstance(live, dict) or live.get("body") != view.index["body"]
+                    or live.get("updated_at") != view.index["updated_at"]):
+                return None
+            view.status = group_status("recovery", "recovered")
         view.rotate(True)
     elif selected:
         if any(r.get("status") != "completed" for r in _runs_for(
@@ -937,6 +941,56 @@ def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides:
             view.rotate(rejected)
     refresh_index(view, dry_run)
     return None
+
+
+def fetch_index_comment(repo: str, comment_id: int) -> dict:
+    return json.loads(gh_text(["api", f"repos/{repo}/issues/comments/{comment_id}"]))
+
+
+def _cites_claim(view: triage_decisions.View) -> bool:
+    """A trusted triage reply anywhere that links the claimed response may be a published effect of it."""
+    source = f"{view.url}#issuecomment-{view.claim}"
+    return any(is_triage_reply(c) and source in (c.get("body") or "")
+               for thread in getattr(view, "threads", None) or () for c in thread["comments"][1:])
+
+
+def claim_recovery(view: triage_decisions.View, timeline: list[dict],
+                   load_lock_events: Callable[[], list[dict]]) -> tuple[str, str, str, str]:
+    """(outcome, code, actor, action) for a claimed index (contracts/recovery-rules.md, rows in order).
+    Outcomes: blocked, waiting, rotate_completed or rotate_recovered. Only the rotations write."""
+    claimed_at = view.index["updated_at"]
+    try:
+        lock = claim_lock_check("recovery", timeline, load_lock_events(), claimed_at)
+    except HistoryIncomplete:
+        lock = "lock_incomplete"
+    if lock in ("lock_incomplete", "lock_disagrees"):
+        return "blocked", lock, "", ""
+    if lock == "lock_held":
+        return "waiting", "lock_held", "", ""
+    runs = _runs_for(fetch_recent_triage_runs(view.repo, claimed_at), view.number)
+    if any(run.get("status") != "completed" for run in runs):
+        return "waiting", "waiting", "", ""
+    evidence = run_evidence(view.repo, view.number, claimed_at, runs)
+    if any(not run["complete"] for run in evidence):
+        return "blocked", "run_unverifiable", "", ""
+    grouped = [run for run in evidence if run["grouped"]]
+    if len(grouped) == 1 and grouped[0]["publication"] == "succeeded":
+        return "rotate_completed", "", "", ""
+    if (any(run["grouped"] is not False and run["publication"] == "started" for run in evidence)
+            or _cites_claim(view)):
+        return "blocked", "publication_possible", "", ""
+    expiry = datetime.fromisoformat(claimed_at.replace("Z", "+00:00")) + ACTIVE_RUN_WINDOW
+    if datetime.now(timezone.utc) < expiry:
+        return "waiting", "waiting", "sweep", f"Recheck after {expiry.strftime('%Y-%m-%dT%H:%M:%SZ')}."
+    if not grouped:
+        return "blocked", "run_missing", "", ""
+    if len(grouped) > 1:
+        return "blocked", "run_ambiguous", "", ""
+    if lock == "lock_missing":
+        return "blocked", "lock_missing", "", ""
+    if grouped[0]["conclusion"] not in FAILED_CONCLUSIONS:
+        return "blocked", "run_unverifiable", "", ""
+    return "rotate_recovered", "", "", ""
 
 
 def original_response(timeline: list[dict], selected: triage_decisions.Response, *,
