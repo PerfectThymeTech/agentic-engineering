@@ -1,7 +1,7 @@
 ---
 feature: 252-authorize-bounded-repairs
 issue: 252
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 3
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 0
@@ -57,3 +57,4 @@ on the human's behalf.
 - 2026-12-21 — analyze round 2 answered: Pc2755219 Q6: A (C1), Q7: A (G1), Q8: A (U2), Q9: A (I2) by @marvinbuss (research.md#round-2) on 79ba530dbe74c5b9b0e2c5ec8578ff978276787e. Reworded tasks.md header, T004, T008, T009 and T011; IDs stable, none added or removed; analyze and approval reset to pending. Merged origin/main d2e215c (model names only; no design impact).
 - 2026-12-21 — analyze passed after 3 pass(es); waiting for approval. Pass 3 on 23a2690cc8f1bfc6e7d926b259976f64f7eac0f7: C1, G1, U2 and I2 resolved, inventory empty, 16/16 checklist items, 11 tasks within size limits. Answered round 2 preserved in questions.md at 23a2690.
 - 2026-12-21 — approval round 3: Q10 implementation approval posted locally for design 23a2690cc8f1bfc6e7d926b259976f64f7eac0f7. No push or PR.
+- 2026-12-21 — approved for implementation by @marvinbuss (direct live reply Q10: A, 2026-12-21 11:39:25 +01:00) on design 23a2690cc8f1bfc6e7d926b259976f64f7eac0f7. Local implementation only; no push, PR or merge authorized.
