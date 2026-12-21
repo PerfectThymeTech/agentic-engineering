@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: in-progress
-converge_passes: 5
+converge: converged
+converge_passes: 6
 converge_gap_passes: 4
 review_rounds: 19
 updated: 2026-12-21
@@ -251,3 +251,5 @@ on the human's behalf.
 - 2026-12-21 — resumed: T028 redo (PR-refresh regression for focused draft advice) in a local session at dc19991
 - 2026-12-21 — T028 redone: StatusBlockTest.test_refresh_shows_focused_draft_advice_beside_evidence_until_the_pr_is_ready drives status_block.main through the PR refresh; the fixture's git mock now answers the --raw call with trusted regular-file metadata (r5004989299). Draft PR with the sole mapped path shows focused-suggestion once, after the check evidence and its Check details; a 100644->100755 change shows full-coverage mode-change; the ready refresh drops the advice and keeps the evidence. Mutations (draft_advice dropped from build_block, old NUL-name --raw mock) both fail the test. python -m unittest tooling.tests.test_pr_state: 109 tests OK; git diff --check clean
 - 2026-12-21 — implementation complete
+- 2026-12-21 — Convergence pass 6 (full; convergence.py: missing baseline or impact evidence): head 3d4eb2d2bd23013024d4f68ec4006371ccff5cc5, base 8e65ebef78935da2dc54562e42af045410ed95df, tree 95700166793c42a5b26e9bdcd957edc2395decb4, approval 68eadf505d3ed8b7f6c61a1eb0bfeebdefedaf86 (P179k Q33=A by @marvinbuss, comment 7910065818; spec/plan/contracts/data-model unchanged since, tasks.md only ticks); 50/50 keys checked (FR-001..006 = A-FR-001..006, US1-3/AC1, plan design and delivery gate, T001-T021 and T026-T033, constitution I-VII, three test_pr_state suites). Net diff vs main: docs/process.md, docs/setup.md, tooling/ci/status_block.py, tooling/tests/test_pr_state.py; .github, .specify and tooling/repo identical to main (A-FR-006). G2 (FR-002, T028) resolved: the refresh-level regression shows focused advice once after the check evidence and its details, full-coverage on a mode change, and none once ready; mutation checks fail it. Checks: local test_pr_state 109 OK, check_action_pins OK (18 files), git diff --check clean; CI run 50867156754 attempt 1 on this head: Harness checks (unittest discover 1309 OK), Project checks and Dependency review success. Windows-host-only local failures in modules unchanged from main (test_checkpoint_replay 16, test_readiness and test_doctor WinError 1314 symlink privilege) are covered by the hosted Harness run. SDD gates run 50867156454 still fails only on incomplete hosted review history (round starts disagree), left untouched; a local sdd_gates.py run fails only on converge in-progress. No gaps, no open tasks. Result: next=eligible
+- 2026-12-21 — converged after 6 pass(es); tests green
