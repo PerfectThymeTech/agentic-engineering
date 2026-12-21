@@ -1,67 +1,29 @@
 ---
 feature: 253-recover-grouped-claims
 gate: analyze
-round: 4
-status: answered
-presentation_id: P9f935044
+round: 5
+status: open
 ---
 
-# Open questions: analyze round 4
+# Open question: implementation approval
 
-**Presentation P9f935044** (design revision `82827ab`). Name your choices in
-one reply, for example `P9f935044 Q15: A, Q16: A`. Omitted items stay
-open. This is not implementation approval.
+Analysis pass 5 at design revision `68900dd` found no unresolved findings
+after five passes. No risks were accepted. The requirements checklist has
+0 unchecked items.
 
-### Analysis scan
+## Q17: Implementation approval
 
-```json
-{"revision": "82827abca7813302656bc44a3e34073411fb064f", "pass": 4, "finding_ids": ["C7", "I4"]}
-```
+**Question:** Do you approve the spec, plan, and tasks for implementation?
 
-Pass 4 confirmed the Q14 change in T004 and T005, but the gap reappeared
-for direct callers (C7). Size: 9 tasks, 3 story phases, largest phase 2;
-no limit exceeded.
-
-## Ready
-
-## Q15: Existing test companions beyond main()
-
-**Question:** How should tasks cover existing tests that call `grouped_decision` directly or use the `claimed()` helper, which T005 will break? (C7, MEDIUM, reappeared after remediation of C6/Q14)
-
-Why it matters: Q14 named only `main()` tests. Direct callers (test_triage_decisions.py:376-423, 549-594) and the `claimed()` helper also reach T005's selection check, so T005's check would fail.
-
-**Recommended:** Option A: A general rule stops this class of gap recurring task by task.
+Why it matters: implementation starts automatically once you approve.
 
 | Option | Description |
 | --- | --- |
-| A | Add a shared rule: each task updates every test, helper and fixture it reaches; T005 names direct callers and claimed(). |
-| B | Enumerate only T005's affected direct callers and the claimed() helper. |
-| C | Accept as a known risk |
-| Short | Your own resolution (10 words or fewer) |
+| A | Approve: start implementation |
+| B | Request changes (describe them) |
 
-Depends on: none. Covers: C7 (MEDIUM) tasks.md:10, 51; tooling/tests/test_triage_decisions.py:376-423, 549-594.
-
-## Q16: T006 refusal scope
-
-**Question:** How should T006 scope coded refusals so inline rounds and existing history and permission errors behave as today? (I4, MEDIUM)
-
-Why it matters: Inline-only publication also runs this validation. Existing tests expect `validate_group` to raise history and permission errors and `main()` to print the review-history message, and some expect grouped refusals to raise `ValueError`.
-
-**Recommended:** Option A: It keeps inline behavior and existing error propagation unchanged.
-
-| Option | Description |
-| --- | --- |
-| A | Grouped rounds only; keep raised errors; main() prints one grouped line keeping the history message; update affected main() tests. |
-| B | Convert inside validate_group too and update the affected direct tests. |
-| C | Accept as a known risk |
-| Short | Your own resolution (10 words or fewer) |
-
-Depends on: none. Covers: I4 (MEDIUM) tasks.md:62; [contracts/grouped-status.md](contracts/grouped-status.md); tooling/tests/test_triage_decisions.py:394-432, 754-802, 1008-1046.
-A is the smallest change; B rewrites more existing tests.
-
-## Blocked
-
-None.
+Design revision: `68900ddd15bd8bb618f55142772a60cd9972169f`.
+## Settled
 
 ### Frozen presentation P9f935044
 
@@ -70,7 +32,8 @@ None.
   "presentation": {"gate":"analyze","revision":"82827abca7813302656bc44a3e34073411fb064f","presentation_id":"P9f935044","ready_ids":["Q15","Q16"],"prior_ids":["P5250f46e","P5b00fdcb","P484a5108","Pffdd2b72","Pc96b2fc6"]}
 }
 ```
-## Settled
+
+The full presented questions (Q15, Q16) are in this file at commit `51b09e6`.
 
 ### Answers P9f935044
 
@@ -190,6 +153,7 @@ describes the bug, not a human answer.
   "Q4": {"presented":{"gate":"clarify","revision":"edc7b60825547cf09bab94a812067b19ea7ba262","presentation_id":"P5b00fdcb","status":"ready"}}
 }
 ```
+
 
 
 

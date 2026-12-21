@@ -1,13 +1,13 @@
 ---
 feature: 253-recover-grouped-claims
 issue: 253
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 4
+analyze: passed
+analyze_passes: 5
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -72,3 +72,5 @@ on the human's behalf.
 - 2026-12-21 — status contract and tasks (shared Existing tests rule, T005, T006) updated from analyze pass 4 answers; tasks and analyze reopened
 - 2026-12-21 — tasks created or updated: shared Existing tests rule, T005 direct callers and claimed(), T006 grouped-only scope; size unchanged (9 tasks)
 - 2026-12-21 — analyze cycle resumed for pass 5 after remediation; approval remains pending
+- 2026-12-21 — analyze passed after 5 pass(es); waiting for approval (clean design revision 68900ddd15bd8bb618f55142772a60cd9972169f; scan pass 5: no findings)
+- 2026-12-21 — approval question Q17 posted for design revision 68900ddd15bd8bb618f55142772a60cd9972169f
