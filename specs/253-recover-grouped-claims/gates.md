@@ -80,3 +80,9 @@ on the human's behalf.
 - 2026-12-21 — correction to the T001 entry: 53 tests ran; the new test errored in its 2 subtests with the expected TypeError, and the other 52 tests passed
 - 2026-12-21 — merged origin/main d2e215c53fd05ed933bafb19bf29131c0873075f: model and tier wording only; no change to triage jobs, binding step, safe_outputs condition, concurrency or triage modules. After merge: test_triage_decisions 53 tests, only the 2 expected T001 subtest errors; test_sweep_replay 48 OK
 - 2026-12-21 — paused after T001: Phase 1: Reproduce done
+- 2026-12-21 — resumed: T002-T003 (Phase 2: Foundational) on coordinator-relayed maintainer continue; branch at 10a644e contains main d2e215c; approved design unchanged except the T001 tick; local only
+- 2026-12-21 — implement session: T002-T003 (Phase 2: Foundational)
+- 2026-12-21 — T002 done: GroupStatusTest 4 tests red (AttributeError) before the code, green after; test_triage_decisions 57 tests with only the 2 expected T001 subtest errors; 23 status codes match the contract; test_sweep_replay 48 OK; test_gates 195 ran, 74 skipped, 1 timing failure (concurrent budget hook worker exceeded 60 s join) that passed twice on rerun (50.5 s, 57.5 s) and passes on main; it does not touch triage_sweep
+- 2026-12-21 — T003 done: LockSequenceTest 5 tests red (AttributeError) before the code, green after; test_triage_decisions 62 tests with only the 2 expected T001 subtest errors; test_sweep_replay 48 OK. Incident shape (24 of 52 REST starts, post-claim acquisition only in GraphQL) gives lock_disagrees at selection, preparation and recovery; agreeing histories pass
+- 2026-12-21 — Phase 2 checks: origin/main d2e215c already contained (no merge); test_gates 195 ran, 74 skipped, OK
+- 2026-12-21 — paused after T003: Phase 2: Foundational done
