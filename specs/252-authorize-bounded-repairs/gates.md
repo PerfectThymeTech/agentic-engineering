@@ -1,13 +1,13 @@
 ---
 feature: 252-authorize-bounded-repairs
 issue: 252
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 2
+analyze: passed
+analyze_passes: 3
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -55,3 +55,5 @@ on the human's behalf.
 - 2026-12-21 — tasks updated after the plan change: T005 (conflict replacement), T006 (pre-edit capability check), T007 (race test), T010 and T011 (integration and docs) reworded; IDs stable, no tasks added or removed.
 - 2026-12-21 — analyze pass 2 on 79ba530dbe74c5b9b0e2c5ec8578ff978276787e: U1 and I1 resolved. 4 findings posted as Pc2755219: Q6 (C1 CRITICAL, constitution VI hostile-input tests for T004/T009), Q7 (G1 MEDIUM, CHANGELOG entry), Q8 (U2 MEDIUM, T008 file paths), Q9 (I2 LOW, task header expected failures). Answered round 1 preserved in questions.md at 79ba530. No accepted risks or approval.
 - 2026-12-21 — analyze round 2 answered: Pc2755219 Q6: A (C1), Q7: A (G1), Q8: A (U2), Q9: A (I2) by @marvinbuss (research.md#round-2) on 79ba530dbe74c5b9b0e2c5ec8578ff978276787e. Reworded tasks.md header, T004, T008, T009 and T011; IDs stable, none added or removed; analyze and approval reset to pending. Merged origin/main d2e215c (model names only; no design impact).
+- 2026-12-21 — analyze passed after 3 pass(es); waiting for approval. Pass 3 on 23a2690cc8f1bfc6e7d926b259976f64f7eac0f7: C1, G1, U2 and I2 resolved, inventory empty, 16/16 checklist items, 11 tasks within size limits. Answered round 2 preserved in questions.md at 23a2690.
+- 2026-12-21 — approval round 3: Q10 implementation approval posted locally for design 23a2690cc8f1bfc6e7d926b259976f64f7eac0f7. No push or PR.
