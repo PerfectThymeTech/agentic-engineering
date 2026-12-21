@@ -1,7 +1,7 @@
 ---
 feature: 252-authorize-bounded-repairs
 issue: 252
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -12,9 +12,9 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: pending
-converge_passes: 0
-converge_gap_passes: 0
+converge: in-progress
+converge_passes: 1
+converge_gap_passes: 1
 repair: none
 review_rounds: 0
 updated: 2026-12-21
@@ -87,3 +87,5 @@ on the human's behalf.
 - 2026-12-21 — T010 done: converge wrap step 7 (bounded repair decision: record, ask, decide, prove, repair, publish once, verify) with routing from steps 1 and 4; implement wrap repair rule (only a current preflight grant, failing regression first, matching checkbox, publish not git push or report_progress); start rule for @copilot repair/decline replies and ledgers whose repair isn't none, never clearing awaiting=human; and a Bounded repair decisions part in the sdd-agents rules. The prompts need a stable invocation, so tooling/ci/repair.py (plan item 2: read-only decision with trusted live evidence) gained a JSON command line like convergence.py: question, decide, preflight and publish read the PR, comments and runs themselves through ci_recovery_github.GitHub, take the ledger from HEAD, require the authenticated approval and no drift, refuse a dirty checkout before a decision, write a gitignored marker before the single createCommitOnBranch send so an uncertain publication is never retried, and reconcile against the observed head. status_block reads repair.AGENT_LOGINS at call time (ci_recovery imports status_block). Generated companions (installed wraps, composed commands, three skills) were updated with the same edits rendered as Spec Kit does, and the copilot manifest digests match the skill bytes; the hosted sync must be a no-op. Tests first: 4 end-to-end cases (legacy stop through recheck, no premature edit or lost blocker, uncertain publication without retry, landed repair needing a fresh full pass and convergence record, clean control) and prompt checks failed before (module attributes missing; 60+ missing phrases) and pass now. Windows module runs (PYTHONUTF8=1): test_repair 25 OK, test_agent_rules 10 OK, test_pr_state 104 OK, test_convergence 42 OK, test_validator_tasks 7 OK, test_auto_continue 30 OK, test_ci_recovery 20 OK, test_ci_recovery_github 107 OK, test_sdd_decisions 81 OK; CLI fails closed without GITHUB_REPOSITORY or BLOCKED_USERS; sync skill checks pass.
 - 2026-12-21 — T011 done: docs/process.md 'Bounded repair decisions' covers the question, the exact reply syntax (@copilot repair <id>: D1, D2 / @copilot decline <id>, matching repair.render_question and contracts/repair.md), conflict replacement, staleness, the pre-edit capability stop, limits, other manual stops, separate verification and the Next/Blockers rows. CHANGELOG Unreleased names the changed human step as a major release under docs/versioning.md (new or changed human gate) and the optional repair ledger field. Full harness on Windows (PYTHONUTF8=1, per-module processes): 23 modules OK, including test_gates 210 (75 skipped), test_pr_state 104, test_repair 25, test_setup_repo 12, test_conflict_replay 27; known environment errors only: test_doctor 1 (baseline readability) and test_readiness 1 (symlink privilege WinError 1314), both also on unchanged code; test_checkpoint_replay times out locally and its status cases fail identically on origin/main. Action pins OK, git diff --check clean, sync skill and smoke checks pass, no permission or workflow changes. ShellCheck, actionlint, PSScriptAnalyzer and gh aw compile are unavailable locally and remain owed to hosted CI.
 - 2026-12-21 — implementation complete
+- 2026-12-21 — Pass 1: full (initial), 51 obligations checked, 0 omitted, no gaps, no open tasks; next=collect_evidence, not eligible. Snapshot head 269465d41b2916d2691859dd58c392c1d6442e9c, base 8e65ebe, approval b388885. Checks: harness modules, action pins, diff check and Spec Kit sync succeeded; checkpoint replay and hosted linters unavailable locally (research.md#convergence-pass-1).
+- 2026-12-21 — blocked after pass 1: the missing evidence needs hosted CI on the pushed branch (or a Linux environment with git 2.38+ and the hosted linters); this session may not push. Waiting for a human decision.

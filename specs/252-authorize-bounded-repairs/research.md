@@ -89,3 +89,31 @@ accepts no risk and does not approve implementation.
 - Q9 (I2): The task header distinguishes T002-T010 (failing regressions
   first), T001 (passing characterization tests) and T011 (documentation
   and validation).
+
+## Convergence pass 1
+
+Full initial comparison at `269465d41b2916d2691859dd58c392c1d6442e9c`
+(base `8e65ebe`, approval `b388885`): 51 obligations checked, none
+omitted. FR-001 to FR-008, US1 to US3 (9 scenarios), SC-001 to SC-004,
+the four plan items, T001 to T011 and principles I to VII show no unmet
+outcome. Result `next=collect_evidence`, not eligible.
+
+| Check | Local outcome | Evidence |
+| --- | --- | --- |
+| Harness modules | success | 23 modules on Windows (per-module processes) and `unittest discover` under WSL Python 3.12: 1,337 of 1,344 pass |
+| Checkpoint replay | unavailable | 7 cases fail identically on `origin/main` 8e65ebe: WSL git 2.34 lacks `merge-tree --write-tree`; on Windows the module times out and its status fixture is unavailable |
+| Action pins, diff check, Spec Kit sync | success | 18 workflow files pinned; no whitespace errors; installed copies, rendered skills and manifest digests match |
+| ShellCheck, PSScriptAnalyzer, actionlint, gh-aw compile | unavailable | Not installed locally; this feature changes no shell, PowerShell or workflow file |
+
+Hosted CI on the pushed branch can supply the missing evidence. This
+session may not push, so convergence waits for a human decision.
+
+Residual risks for live validation, all failing closed:
+
+- A Copilot cloud agent session may be unable to post a PR comment as
+  `Copilot` or `copilot-swe-agent[bot]`. Then `question` never returns
+  `reuse` and the repair stops before any edit.
+- The command line needs `BLOCKED_USERS` and the run's `GITHUB_RUN_ID`
+  and `GITHUB_RUN_ATTEMPT`. Without them it stops.
+- The cited run, attempt and job IDs in a question come from the agent's
+  reproduction; the maintainer checks them through the linked runs.
