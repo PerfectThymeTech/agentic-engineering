@@ -191,6 +191,7 @@ class Selection:
     state: str = ""
     reason: str = ""
     grouped_source: int | None = None
+    stale_inline_source: tuple[int, str | None] | None = None
 
 
 def _text(value: object) -> str:
@@ -316,8 +317,16 @@ def inline(snapshot: Snapshot, thread: dict) -> Selection | None:
         source = _number(comment.get("databaseId"))
         if not source or not created:
             return Selection(entry, state=INCOMPLETE, reason=GAP)
-        if comment.get("lastEditedAt") or comment.get("isMinimized"):
+        if comment.get("isMinimized"):
             return Selection(entry, state=RECONFIRM, reason=STALE)
+        if comment.get("lastEditedAt"):
+            unique = snapshot.covered("threads") and sum(
+                isinstance(reply, dict) and _number(reply.get("databaseId")) == source
+                for recorded in snapshot.history["threads"] if isinstance(recorded.get("comments"), list)
+                for reply in recorded["comments"]
+            ) == 1
+            metadata = (source, revision_at(snapshot, created)) if unique else None
+            return Selection(entry, state=RECONFIRM, reason=STALE, stale_inline_source=metadata)
         word = match.group(1).lower()
         if word == "explain":
             return None  # A question, not a decision.
@@ -729,7 +738,7 @@ def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | N
 
 
 def _links(snapshot: Snapshot, entry: str | None, instruction: Instruction | None,
-           found: Proof | None, grouped_source: int | None = None) -> dict[str, str]:
+           found: Proof | None, grouped_source: int | None = None, *, inline_source: int | None = None) -> dict[str, str]:
     """Only public GitHub links built from validated numbers and hashes; nothing copied from input."""
     pr = f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}"
     links = {}
@@ -738,6 +747,8 @@ def _links(snapshot: Snapshot, entry: str | None, instruction: Instruction | Non
         links["instruction"] = f"{pr}#{anchor}{instruction.source}"
     elif grouped_source:
         links["instruction"] = f"{pr}#issuecomment-{grouped_source}"
+    elif inline_source:
+        links["instruction"] = f"{pr}#discussion_r{inline_source}"
     if entry and re.fullmatch(r"E[1-9][0-9]*", entry):
         links["thread"] = f"{pr}#discussion_r{entry[1:]}"
     if found:
@@ -754,7 +765,11 @@ def judge(snapshot: Snapshot, chosen: Selection) -> Classification:
     via = ("grouped" if instruction.grouped else "inline") if instruction else "unknown"
     revision = (instruction.revision or None) if instruction else None
     if chosen.state:
-        links = _links(snapshot, entry, instruction, None, chosen.grouped_source)
+        source = None
+        if chosen.stale_inline_source:
+            source, revision = chosen.stale_inline_source
+            via = "inline"
+        links = _links(snapshot, entry, instruction, None, chosen.grouped_source, inline_source=source)
         return Classification(entry, chosen.state, chosen.reason, revision, via, links)
     if not all(snapshot.covered(s) for s in ("threads", "permissions", "commits")):
         return Classification(entry, INCOMPLETE, GAP, revision, via, _links(snapshot, entry, instruction, None))

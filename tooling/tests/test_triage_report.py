@@ -899,6 +899,34 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(items[:6], plain)
         self.assertEqual([i["state"] for i in items[6:]], ["awaiting_integration"] * 2)
 
+    def test_inline_reconfirmation_links_only_identifiable_visible_sources(self):
+        for case in ("visible", "minimized", "duplicate", "missing ID", "unreadable"):
+            with self.subTest(case=case):
+                document = acknowledged((10,), grouped=False)
+                comments = document["history"]["threads"][0]["comments"]
+                source = comments[-1]
+                source["lastEditedAt"] = "2026-12-03T01:00:00Z"
+                if case == "minimized":
+                    source["isMinimized"] = True
+                elif case == "duplicate":
+                    comments.insert(-1, dict(source, body="Thanks"))
+                elif case == "missing ID":
+                    del source["databaseId"]
+                elif case == "unreadable":
+                    source["body"] = None
+                code, out, err = self.run_script(json.dumps(document).encode())
+                self.assertEqual((code, err), (0, ""))
+                result = json.loads(out)
+                [item] = result["items"]
+                if case == "visible":
+                    self.assertEqual((item["state"], item["reason"], item["revision"]),
+                                     ("reconfirmation_required", "stale", HEAD))
+                    self.assertEqual(item["links"]["instruction"], "https://github.com/octo/repo/pull/14#discussion_r13")
+                else:
+                    self.assertNotIn("instruction", item["links"])
+                self.assertNotIn("verdict", item["links"])
+                self.assertEqual(result["effects"], [])
+
     def test_output_is_deterministic_safe_and_leak_free(self):
         document = six()
         for t in document["history"]["threads"]:
