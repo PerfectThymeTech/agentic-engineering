@@ -1,7 +1,7 @@
 ---
 feature: 252-authorize-bounded-repairs
 issue: 252
-awaiting: agent
+awaiting: human
 clarify: in-progress
 clarify_rounds: 1
 plan: pending
@@ -98,3 +98,4 @@ on the human's behalf.
 - 2026-12-21 — review round 4: 0 applied, 0 rejected, 3 escalated
 - 2026-12-21 — review round 5: 0 applied, 0 rejected, 3 escalated
 - 2026-12-21 — design revision selected by the maintainer (relayed by the coordinator; not implementation approval): reconcile review rounds 1-5 and the spec-conformance reviews on #265 with the design. Triage run 50911335761 finished at 86eae2c with no other active writer. Spec changes reopen clarify and every later gate; approval b388885 and convergence pass 2 stay in history but no longer apply. The four withheld security threads (E5005987299, E5005987335, E5006420606, E5006420646) and the CodeQL disposition stay with the maintainer.
+- 2026-12-21 — clarify round 2: 6 question(s) posted (Q11-Q16, presentation Pea6a5d4d on specification 040fbc1): trusted tooling source, approval proof, durable send record, defect-bound changes and evidence, explicit reply grammar, applicable open decisions. Checklist 16/16 -> 14/16 (markers open; trust-source requirements ambiguous until answered).
