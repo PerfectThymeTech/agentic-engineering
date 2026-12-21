@@ -1,13 +1,13 @@
 ---
 feature: 228-verify-preflight-evidence
 issue: 228
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 1
+analyze: passed
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -57,3 +57,5 @@ on the human's behalf.
 - 2026-12-21 — Resumed analysis; no prior approval. @marvinbuss answered P228b Q3 A (A1) and Q4 A (C1) https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7897668091 for 628ee3a. Frozen scan, options and earlier decisions: https://github.com/PerfectThymeTech/agentic-engineering/blob/57f86eb2c505b392acdc26f774beaf24511420fc/specs/228-verify-preflight-evidence/questions.md. Require independent cloud host verification alongside installed consistency checks and reproduce next-task resume after lost acknowledgement without optional telemetry first. Reopen tasks, analysis and approval for the plan revision; no implementation approval.
 - 2026-12-21 — plan created or updated: independent native host checks before and after the installed check, inspection only without binding. First regression now targets fresh resume after remote acceptance. Regenerate tasks before analysis pass 2.
 - 2026-12-21 — tasks created or updated per P228b: T001/T002 now reproduce and restore installed next-task resume together; T004–T007 independently check native host ownership around child results; T010 requires actual binding evidence, not replay. All ten IDs retained and unchecked.
+- 2026-12-21 — Fresh analysis at 0b6f065 after P228b remediation; no approval carried forward.
+- 2026-12-21 — analyze passed after 2 passes; waiting for approval. Scan {"revision":"0b6f065f962f05fc82b3d56d99cbde716951cd00","pass":2,"finding_ids":[]}. A1 resolved in the host contract and T004–T007/T010; C1 resolved in T001/T002. 9 FR and 5 SC mapped, 10 open tasks, 3 story phases, largest 2, no size finding, risks or approval. Answered P228b: https://github.com/PerfectThymeTech/agentic-engineering/blob/0b6f065f962f05fc82b3d56d99cbde716951cd00/specs/228-verify-preflight-evidence/questions.md. Q5 separately requests implementation approval; outcomes and native binding still unverified.
