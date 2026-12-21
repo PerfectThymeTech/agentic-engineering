@@ -15,8 +15,8 @@ implement: pending
 converge: pending
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 6
-updated: 2026-12-22
+review_rounds: 7
+updated: 2026-12-21
 ---
 
 # Gate ledger: 253-recover-grouped-claims
@@ -130,3 +130,4 @@ on the human's behalf.
 - 2026-12-22 — analyze pass 7 (revision c9f09f037c293a3994b665957816ebe7f2b4481d): clean, 0 findings; F1 verified fixed; size 14 tasks, 3 story phases, largest phase 5
 - 2026-12-22 — analyze passed after 7 pass(es); waiting for approval
 - 2026-12-22 — approval prompt Q22 posted for design revision c9f09f037c293a3994b665957816ebe7f2b4481d; awaiting human
+- 2026-12-21 — review round 7: 0 applied, 0 rejected, 4 escalated
