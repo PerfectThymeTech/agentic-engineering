@@ -28,7 +28,10 @@ class Publisher(Protocol):
         """Native task, caller, bound approval and this writer's published revisions since launch."""
 
     def github(self) -> dict:
-        """Fresh PR, writer, approval/access, relay sources and check records with totals from each collection."""
+        """Fresh PR, writer, approval/access, relay sources and check records with totals from each collection.
+
+        relay_access maps logins to repository permission records read independently of relay comments.
+        """
 
     def validation_policy(self) -> list[dict]:
         """Trusted ordered workflow/job rules by gate, task and literal input path, never from the PR."""
@@ -273,8 +276,13 @@ def verify_relays(feature, assignment, github, policy):
     runs = rows(github["runs"], "workflow_runs")
     for index, source in enumerate(sources, 1):
         comment = source["comment"]
+        author = comment["user"]
+        access = github["relay_access"].get(author["login"])
         trusted = auto_continue.comment_trust(
-            lambda login: login == source["login"] and source["permission"] in auto_continue.WRITE_ROLES)
+            lambda login: bool(access and access["user"]["login"] == login
+                               and identifiers(access["user"]["id"], author["id"])
+                               and access["user"]["id"] == author["id"]
+                               and access["permission"] in auto_continue.WRITE_ROLES))
         markers = auto_continue.relays([comment], trusted)
         require(len(markers) == 1 and identifiers(comment["id"])
                 and comment["created_at"] and comment["created_at"] == comment["updated_at"],

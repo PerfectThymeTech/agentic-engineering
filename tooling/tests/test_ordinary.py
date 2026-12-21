@@ -1093,7 +1093,7 @@ class OrdinaryResumeTest(unittest.TestCase):
         github = dict(pr=pr, run=run, runs=dict(total_count=1, workflow_runs=[deepcopy(run)]),
                       jobs=dict(total_count=1, jobs=[job]), holds=[], takeovers=[], complete=True, relays=[],
                       sessions=[dict(task_id="cloud-task", session_id="session-2")], approval=comment,
-                      access=dict(user=author.copy(), permission="write"))
+                      access=dict(user=author.copy(), permission="write"), relay_access={})
         head = pr["head"]["sha"]
         github["validation"] = dict(
             total_count=1, jobs_total_count=1, checks_total_count=1,
@@ -1255,7 +1255,7 @@ class OrdinaryResumeTest(unittest.TestCase):
         self.assertEqual(refs, self.git("ls-remote", "origin"))
         self.assertEqual("", self.git("status", "--porcelain"))
 
-    def test_before_uses_actual_relay_progress_and_cap(self):
+    def relay_reads(self):
         self.prepare("".join(f"- [ ] T{i:03d} Task\n" for i in range(3, 10)))
         tips = [self.evidence["checkpoint"]["tip"]]
         for index in range(2, 9):
@@ -1267,20 +1267,26 @@ class OrdinaryResumeTest(unittest.TestCase):
             writer["launch"] = tips[-1]
         relays = [dict(approval=1, after=i + 1, tasks=i, passes=0, run=i + 2) for i in range(1, 9)]
         self.evidence["policy"].update(automatic=True, relays=relays)
-        self.before("T009")
         first = self.host_reads()
         assignment, github, projection = first
         projection["action"]["event"] = "before"
         assignment["relay_id"] = 108
+        author = dict(type="User", login="relay", id=16)
+        github["relay_access"]["relay"] = dict(user=author.copy(), permission="write")
         for i, tip in enumerate(tips, 1):
             body = f"<!-- sdd-auto-continue:relay after={i+1} approval=1 session={i} tasks={i} passes=0 -->"
             stamp = f"2026-12-21T00:00:0{i}Z"
-            comment = dict(id=100 + i, body=body, user=dict(type="User", login="relay"),
+            comment = dict(id=100 + i, body=body, user=author.copy(),
                            created_at=stamp, updated_at=stamp)
-            github["relays"].append(dict(comment=comment, login="relay", permission="write", run=i + 2, sha=tip))
+            github["relays"].append(dict(comment=comment, run=i + 2, sha=tip))
             launch = tips[i - 2] if i > 1 else assignment["approval"]
             github["runs"]["workflow_runs"].append(dict(github["run"], id=i + 1, status="completed", head_sha=launch))
             github["runs"]["total_count"] += 1
+        return tips, relays, first
+
+    def test_before_uses_actual_relay_progress_and_cap(self):
+        tips, relays, first = self.relay_reads()
+        self.before("T009")
         result, _ = self.host_resume(first, deepcopy(first), before="T009")
         self.assertEqual("consistent", result["result"], result)
         for key in ("after", "tasks"):
@@ -1290,7 +1296,7 @@ class OrdinaryResumeTest(unittest.TestCase):
             comment["body"] = comment["body"].replace(f"{key}={prior + 1}", f"{key}={prior}")
             altered[2]["policy"]["relays"][-1][key] = prior
             self.assert_inspection(self.host_resume(altered, deepcopy(altered), before="T009")[0])
-        for field, value in (("sha", tips[0]), ("permission", "read"), ("run", 8)):
+        for field, value in (("sha", tips[0]), ("run", 8)):
             altered = deepcopy(first)
             altered[1]["relays"][-1][field] = value
             self.assert_inspection(self.host_resume(altered, deepcopy(altered), before="T009")[0])
@@ -1303,6 +1309,23 @@ class OrdinaryResumeTest(unittest.TestCase):
         self.before("T009", code=1)
         self.evidence["policy"]["automatic"] = False
         self.before("T009", code=1)
+
+    def test_host_requires_independent_write_access_for_each_relay_author(self):
+        _, _, first = self.relay_reads()
+        for author, permission in ((16, "read"), (17, "write"), (None, None)):
+            with self.subTest(author=author, permission=permission):
+                altered = deepcopy(first)
+                github = altered[1]
+                access = github["relay_access"].pop("relay")
+                if author is not None:
+                    access["user"]["id"] = author
+                    access["permission"] = permission
+                    github["relay_access"]["relay"] = access
+                for source in github["relays"]:
+                    source.update(login="relay", permission="write")
+                result, _ = self.host_resume(altered, deepcopy(altered), before="T009")
+                self.assert_inspection(result)
+                self.assertEqual("Verify the original trusted continuation request", result["reason"])
 
     def test_host_requires_independent_latest_validation(self):
         for group, field, value in (
