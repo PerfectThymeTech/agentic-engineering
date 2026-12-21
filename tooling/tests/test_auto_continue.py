@@ -82,6 +82,8 @@ class LedgerTest(unittest.TestCase):
         for state, converge, history in (("granted", "in-progress", required),
                                          ("verification-due", "converged", due),
                                          ("repair-required", "in-progress", approved),
+                                         ("repair-required", "in-progress", ("repair: verification-due → repair-required",)),
+                                         ("none", "in-progress", required + ("repair: repair-required → none",)),
                                          ("none", "in-progress", required)):
             with self.subTest(state=state, converge=converge, history=history[-1]):
                 self.assertIn("repair state is malformed",

@@ -55,7 +55,11 @@ FRONT_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?", re.S)
 LINE_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):\s*(.*?)\s*$")
 TASK_RE = re.compile(r"^\s*- \[([ xX])\] T\d+\b", re.M)
 HISTORY_ENTRY_RE = re.compile(r"^- \d{4}-\d{2}-\d{2} — (.+)$", re.M)
-REPAIR_STATES = ("none", "repair-required", "verification-due")
+REPAIR_TRANSITIONS = {
+    "none": {"repair-required"},
+    "repair-required": {"verification-due"},
+    "verification-due": {"repair-required", "none"},
+}
 REPAIR_RECORD_RE = re.compile(r"repair: (\S+) → (\S+)")
 RELAY_RE = re.compile(r"<!-- sdd-auto-continue:relay((?: [a-z]+=\S*)*) -->")
 MANUAL_RE = re.compile(r"^ {0,3}@copilot\s+continue\b", re.I)
@@ -104,9 +108,14 @@ def repair_problem(ledger: dict) -> str:
     """Why repair work blocks unattended work; '' when it doesn't. A repair state is never a grant."""
     data = ledger["data"]
     state = data.get("repair", "none")
-    records = [match for match in map(REPAIR_RECORD_RE.fullmatch, ledger["history"]) if match]
-    recorded = records[-1][2] if records else "none"
-    if state not in REPAIR_STATES or state != recorded or (state != "none" and data.get("converge") == "converged"):
+    recorded = "none"
+    for entry in ledger["history"]:
+        if match := REPAIR_RECORD_RE.fullmatch(entry):
+            old, new = match.groups()
+            if old != recorded or new not in REPAIR_TRANSITIONS[recorded]:
+                return "the repair state is malformed"
+            recorded = new
+    if state != recorded or (state != "none" and data.get("converge") == "converged"):
         return "the repair state is malformed"
     if state == "repair-required":
         return "a repair awaits a human decision"
