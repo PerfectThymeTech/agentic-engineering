@@ -33,14 +33,29 @@ diagnostic reads never change the reader's own request sequence.
 
 Every REST reader response must carry `x-accepted-github-permissions`
 whose every `<permission>=<level>` pair has level `read`; a missing or
-non-read header is `access differs` (R4). At least one accepted permission set must also fit within the stage job's compiled `permissions` (for the pre-check, `pull-requests: read`), read from the digest-checked workflow or lock bytes; otherwise `access differs` (Q41). GraphQL has no such header;
+non-read header is `access differs` (R4). At least one accepted permission set must also fit within the stage job's effective permissions below; otherwise `access differs` (Q41). `write` covers `read`. `metadata: read` is implicit in every `GITHUB_TOKEN` and fits every stage (the collaborator-permission read accepts `metadata=read`); it is a property of the token, not a grant, and no workflow gains a `metadata` key (Q46). GraphQL has no such header;
 error-free success is its evidence.
+
+## Stage job permissions (Q47)
+
+Reviewed constants. An offline parity test parses each file, applies
+the rule "job `permissions`, else the workflow-level block" and asserts
+that the result equals the constant; the harness fails on any drift.
+
+| Stage | File and job | Effective permissions |
+| --- | --- | --- |
+| gates | `.github/workflows/sdd-gates.yml`, job `gates` (inherits the workflow block) | `actions: read`, `checks: read`, `contents: read`, `pull-requests: write`, `issues: write` |
+| sweep | `.github/workflows/sdd-triage-sweep.yml`, job `sweep` | `actions: write`, `contents: read`, `issues: read`, `pull-requests: write` |
+| precheck | `.github/workflows/sdd-review-triage.lock.yml`, job `pre_activation` | `pull-requests: read` |
+
+These describe the stages, not the diagnostic: the diagnostic job keeps
+its own read scopes (R9).
 
 ## Caps and timeouts (FR-006)
 
 | Cap | Limit | On reaching it |
 | --- | --- | --- |
-| Pages per view | 20 | stage `stopped` (`page cap`) |
+| Pages per view (timeline pages only; thread and comment pages count in the request caps, Q50) | 20 | stage `stopped` (`page cap`) |
 | Requests per stage | 60 | stage `stopped` (`stage request cap`) |
 | Time per stage | 3 min | stage `stopped` (`stage time cap`) |
 | Requests per run | 200 | run `stopped` (`run request cap`) |

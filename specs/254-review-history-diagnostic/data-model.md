@@ -20,8 +20,8 @@ All entities live in memory for one run, except the reviewed digest file
 | `revision` | 40-hex SHA or `unknown` | Pinned default-branch commit of the reader bytes |
 | `reader_digest` | demonstrated \| `unknown` | SHA-256 of reader bytes equals the hosted stage's source per R1 |
 | `identity` | demonstrated \| `unknown` | Installation token of this repository: `GET /installation/repositories` succeeds and lists it (Q29); otherwise reason `identity unknown` |
-| `access` | demonstrated \| `unknown` | Same read visibility on every request the reader made: each REST response's `x-accepted-github-permissions` names only read permissions, each GraphQL response has no `errors` (Q29). A missing or non-read header, a 403/404, a hidden or `ghost` actor or a `null` node on a reader read, or a 403/404 on the actor query → `unknown`, reason `access differs` (Q21, Q24). Each REST reader response also needs an accepted permission set within the stage job's compiled `permissions` (Q41) |
-| `decision` | demonstrated \| `unknown` | The derivation matches the reader's own decision (Q28, Q39, Q40): when the reader succeeds, the reply-time set for gates and sweep, and for the pre-check the per-view `pages`, `events` and `locks` report counts and whether it read REST (`not required` ⇔ no derived boundaries; `needs_triage` isn't compared); when it fails closed or returns early, the view outcome research.md R5's category table assigns. Otherwise reason `reader decision differs` |
+| `access` | demonstrated \| `unknown` | Same read visibility on every request the reader made: each REST response's `x-accepted-github-permissions` names only read permissions, each GraphQL response has no `errors` (Q29). A missing or non-read header, a 403/404, a hidden or `ghost` actor or a `null` node on a reader read, or a 403/404 on the actor query → `unknown`, reason `access differs` (Q21, Q24). Each REST reader response also needs an accepted permission set within the stage job's effective permissions (reviewed constants in contracts/transport.md; `write` covers `read`; `metadata: read` is implicit in every `GITHUB_TOKEN`, not a grant; Q41, Q46, Q47) |
+| `decision` | demonstrated \| `unknown` | The derivation matches the reader's own decision (Q28, Q39, Q40): when the reader succeeds, the reply-time set for gates and sweep, and for the pre-check the per-view `pages`, `events` and `locks` report counts and whether it read REST (`not required` ⇔ no derived eligible boundaries, Q51; `needs_triage` isn't compared); when it fails closed or returns early, the view outcome research.md R5's category table assigns. Compared by view and outcome class, never by reason (Q49). Otherwise reason `reader decision differs` |
 
 Any `unknown` → outcome `equivalence not established` with the reason of the
 first unknown field, in the order above (`scope` mismatch → reason
@@ -38,8 +38,8 @@ comparison result with `equivalence not established`. For gates,
 | Field | Type | Rules |
 | --- | --- | --- |
 | `source` | `rest` \| `graphql` | REST timeline or GraphQL label timeline |
-| `read` | bool | `false` when the stage's reader didn't request it |
-| `pages` | int ≤ 20 | Counted by the transport |
+| `read` | bool | `false` when the stage's reader didn't request it. Review-thread and comment reads never set it (Q50) |
+| `pages` | int ≤ 20 | Counted by the transport, timeline pages only; review-thread and comment pages count only in the request caps (Q50) |
 | `complete` | bool | Explicit exhaustion: no next link / `hasNextPage=false`; a missing end cursor is allowed on the last page, a valid, advancing one is required when another page exists (Q34), and a cursor that repeats an earlier one is a `partial` fault even on the last page (Q40) |
 | `faults` | set of `partial`, `duplicate`, `ambiguous`, `invalid` | From the transport and the reader's own `HistoryIncomplete` category |
 | `starts` | list of Start record | Derived from the recorded pages (Q28), ordered as returned |

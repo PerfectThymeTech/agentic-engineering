@@ -43,7 +43,14 @@ Expected results:
 | Latest start removed before a boundary reply (reader raises `missing round start` or `round starts disagree`) | `rest-incomplete` or `graphql-inconsistent` for the view whose starts differ, not `reader decision differs` (Q40) |
 | Pre-check on a closed, draft or fork PR (early return) | precheck `source-skipped` (`not read`) in both views (Q40) |
 | Cursor that repeats an earlier one on the last page | `partial page` in that view (Q40) |
-| REST reader response accepts only a scope the stage job lacks (pre-check: anything but `pull_requests=read`) | `equivalence-not-established` (`access differs`) (Q41) |
+| REST reader response accepts only a scope the stage job lacks (pre-check: only `issues=read`) | `equivalence-not-established` (`access differs`) (Q41) |
+| Collaborator-permission read accepting `metadata=read`, in any stage | fits (implicit in every `GITHUB_TOKEN`, not a grant) (Q46) |
+| Gates response accepting `pull_requests=read` against the job's `pull-requests: write` | fits (`write` covers `read`) (Q47) |
+| A stage workflow's permissions changed without updating the constants | parity test fails offline (Q47) |
+| GraphQL `errors` or a null author raised by a reader | `equivalence-not-established` (`access differs`), ahead of any source fault or `source-skipped` (Q48) |
+| Same fault named differently by two readers; null REST label (`review data unavailable or invalid`) | the same view and outcome class in every stage, not `reader decision differs` (Q49) |
+| Review-thread fault while the label timeline wasn't read | `graphql-inconsistent`, not `source-skipped`; thread pages don't count in the GraphQL view (Q50) |
+| Pre-check where every derived boundary is ineligible | REST `not required` matches; no `reader decision differs` (Q51) |
 | `GET /rate_limit` unreadable, or headroom already below the reserve | run `refused` (`visibility uncertain` or `rate limit reserve`) before any other read (Q43) |
 | Reference input or digest file rejected | every stage line prints `reference=-` (Q44) |
 | `gh api ... --jq .head.sha` on `pulls/{pr}`; any other `--jq` filter | served as the raw SHA plus a newline; any other filter refused (Q45) |

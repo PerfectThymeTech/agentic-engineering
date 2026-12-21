@@ -173,11 +173,16 @@ the reason it was rejected (constitution VII). R10 has none.
 | R4 | Reuse the stages' own reported `revision` field | Self-reported by the reader; insufficient alone. |
 | R4 | Declare no admissible identity or visibility evidence, so every stage reports `equivalence not established` (Q29 B) | The diagnostic could never report `agree`. |
 | R4 | Require `x-accepted-github-permissions` on GraphQL too | GitHub defines the header for REST only, so no GraphQL-reading stage could ever be demonstrated. |
+| R4 | Test the permission fit against a pinned table of each endpoint's documented accepted sets (Q46 B) | Adds a table to maintain; the live header plus the implicit `metadata: read` is exact. |
+| R4 | Parse the stage workflows' job-else-workflow permissions at run time (Q47 A) | Reviewed constants with an offline parity test are simpler and fail the harness on drift. |
+| R4 | Narrow FR-002's hidden actor to REST `ghost` users (Q48 B) | Would reopen the settled Q21 classification. |
 | R5 | Compare counts only | Can't see substitution at equal counts (US1-6). |
 | R5 | Per-record digests | More data in the reviewed file, no gain. |
 | R5 | Report boundary digests from an unchecked derivation (Q28 B) | An independent selector could build different boundaries and still reach `agree`. |
 | R5 | Derive the pre-check's `needs_triage` with #215's pending-triage rule and compare it (Q39 A) | Re-implements the pre-check's pending logic; any small difference would fail every run. |
 | R5 | Skip the cross-check when the reader fails closed and use the derivation alone (Q40 B) | Drops the cross-check on exactly the incident path. |
+| R5 | Compare exact reader categories per stage (Q49 B) | The readers name the same fault differently; the table would track two code bases. |
+| R5 | A separate `threads` attribution where `source skipped` still wins (Q50 B) | A fault in a read the reader made would print as a skipped source. |
 | R6 | Report several outcomes per stage | Violates FR-005 (exactly one outcome). |
 | R6 | Refused run prints only the run line; stopped run prints only started stages (Q27 B) | Drops the Level 2 lines SC-004 requires and makes the log shape depend on the failure. |
 | R7 | Prove single use from the run listing only | A listing can't prove absence; rejected by the maintainer (Q10, Q11). |

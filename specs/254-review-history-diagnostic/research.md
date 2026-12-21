@@ -149,9 +149,22 @@ offline test path; rejected). Python port (reimplementation; rejected).
   more read scopes than some stage jobs (the pre-check's `pre_activation`
   job has `pull-requests: read` only), so each REST reader response must
   also have at least one accepted permission set that fits within that
-  stage job's compiled `permissions`, read from the digest-checked
-  workflow or lock bytes the stage loads (R1); otherwise `access differs`
-  (Q41).
+  stage job's effective `permissions`; otherwise `access differs` (Q41).
+  Fit rules (Q46, Q47): `write` covers `read`; `metadata: read` is
+  implicit in every `GITHUB_TOKEN` and fits every stage, so the
+  collaborator-permission read (`metadata=read`) fits. That implicit
+  scope is a property of the token, not a grant: no workflow gains a
+  `metadata` key or any other permission. The stage jobs' effective
+  permissions are reviewed constants in
+  [contracts/transport.md](contracts/transport.md): gates `actions`,
+  `checks` and `contents` read, `pull-requests` and `issues` write
+  (job `gates` inherits the workflow block of `sdd-gates.yml`); sweep
+  `contents` and `issues` read, `actions` and `pull-requests` write
+  (job `sweep` of `sdd-triage-sweep.yml`); pre-check `pull-requests` read
+  (job `pre_activation` of `sdd-review-triage.lock.yml`). An offline
+  parity test parses each workflow or lock file, applies the job-else-
+  workflow inheritance rule and asserts the constant equals the result,
+  so the harness fails whenever a stage's permissions change.
 - **Fault classes by request purpose** (Q24 A):
 
   | Purpose | Requests | 403 / 404 | Body faults | Unreadable value |
@@ -184,7 +197,15 @@ admissible identity or visibility evidence exists, so every Level 1
 stage reports `equivalence not established` (Q29 B): rejected; the
 diagnostic could then never report `agree`. Require the permissions
 header on GraphQL too: rejected; GitHub doesn't define it there, so no
-GraphQL-reading stage could ever be demonstrated.
+GraphQL-reading stage could ever be demonstrated. Test the fit against a
+pinned table of each endpoint's documented accepted sets (Q46 B):
+rejected; it adds a table to maintain, while the live header plus the
+implicit `metadata: read` is exact. Parse the stage workflows' job-else-
+workflow permissions at run time (Q47 A): rejected; reviewed constants
+with an offline parity test are simpler and fail the harness on drift.
+Narrow FR-002's hidden actor to REST `ghost` users so GraphQL null
+authors stay `invalid record` (Q48 B): rejected; it would reopen the
+settled Q21 classification.
 
 ## R5. Canonical records and digests
 
@@ -214,24 +235,38 @@ cross-checked against the reader's own decision:
 - pre-check, when the reader succeeds: the per-view `pages`, `events` and
   `locks` counts in its `Review history:` report (R3) equal the
   derivation's, and its `timeline` field is `not required` exactly when
-  the derived boundaries are empty (Q39). `needs_triage` isn't compared.
+  no derived boundary is eligible (Q39, Q51). `needs_triage` isn't
+  compared.
 
 When the reader fails closed or returns before reading history, the
 cross-check expects the outcome this table assigns to its category (Q40).
 The source is the one the transport was serving when the reader stopped:
-the REST timeline is the REST view; the GraphQL label timeline and the
-review threads and comments are the GraphQL view.
+the REST timeline is the REST view; the GraphQL label timeline is the
+GraphQL view. Review-thread and comment pages are GraphQL reads but not
+part of the label-timeline view: they never feed its `pages`, `events`
+or `locks` counts, `View.read` or the page cap, and count only in the
+request caps (Q50). A fault while reading them is `graphql inconsistent`
+with its reason, even when the label timeline wasn't read (it takes
+precedence over `source skipped` for the GraphQL view).
+
+The cross-check compares the view and the outcome class (`rest
+incomplete` or `graphql inconsistent`, `observation changed`, `source
+skipped`, `access differs`), never the exact reason, so readers that
+name the same fault differently agree; the printed reason comes from the
+derivation (Q49). Access failures (R4) take precedence over every
+ordinary source fault in the table and over `source skipped` (Q48).
 
 | Reader category (gates/sweep `HistoryIncomplete`, pre-check `HistoryError`) | The derivation must also show |
 | --- | --- |
 | `missing round start`, `round starts disagree` | a view whose derived starts differ from the reviewed ones (that view's `rest incomplete` or `graphql inconsistent`) |
 | Early return before any history read (pre-check: closed, draft or fork PR) | `source skipped` (`not read`) in both views |
-| `repeated review history cursor` (even on the last page), `review history cursor did not advance`, `missing review history page`, `invalid review history page`, `missing timeline page`, `partial review history response` | `partial page` in the source's view |
+| `partial review history response` (GraphQL `errors`), `missing triage reply author`, `missing decision author` (a null, hidden or `ghost` author) | `access differs` (FR-002, R4; Q48) |
+| `repeated review history cursor` (even on the last page), `review history cursor did not advance`, `missing review history page`, `invalid review history page`, `missing timeline page` | `partial page` in the source's view |
 | `repeated timeline event` | `duplicate event` in the REST view |
 | `review history out of order` | `ambiguous order` in the source's view |
-| `invalid timeline event`, `invalid label history`, `invalid label event identity`, `missing label identity`, `invalid review history time`, `invalid review thread`, `invalid review comment`, `missing review comments`, `missing triage reply author`, `missing decision author`, `invalid grouped response time`, `missing grouped response author` | `invalid record` in the source's view |
+| `invalid timeline event`, `invalid label history`, `invalid label event identity`, `missing label identity`, `invalid review history time`, `invalid review thread`, `invalid review comment`, `missing review comments`, `invalid grouped response time`, `missing grouped response author` | `invalid record` in the source's view |
 | `PR head changed`, `missing PR head` | `head changed` (`observation changed`) |
-| `permission unavailable`, `review data unavailable or invalid` | the transport fault that caused it (`access differs`, a cap or `refused request`) |
+| `permission unavailable`, `review data unavailable or invalid`, the pre-check's untyped errors | the transport fault that caused it (`access differs`, a cap or `refused request`); with no recorded transport fault, a fault (outcome class) in the source's view (Q49) |
 
 Any disagreement makes the stage `equivalence not established` (`reader
 decision differs`); it applies only when the reader's decision and the
@@ -239,7 +274,10 @@ derivation don't match. When they match, the outcome follows R6 from the
 derivation. A REST omission before a boundary reply therefore stays
 `rest incomplete`. The derivation's tests include boundaries at equal
 times, escalation-specific replies, removing the latest start before a
-boundary reply, and the pre-check's early return.
+boundary reply, the pre-check's early return, the same fault named
+differently by two readers, a null REST label (`review data unavailable
+or invalid`), a thread fault with the label timeline unread, and a
+pre-check case where every boundary is ineligible.
 
 **Rationale**: Q4, Q8 A. A match covers every field FR-004 lists; a
 substitution at an equal timestamp changes the digest even with equal counts
@@ -256,7 +294,11 @@ and compare it (Q39 A): rejected; it re-implements the pre-check's
 pending logic, and any small difference would fail every run. When the
 reader fails closed, skip the cross-check and use the derivation alone
 (Q40 B): rejected; it drops the cross-check on exactly the incident
-path.
+path. Compare exact categories per stage with a per-stage table (Q49 B):
+rejected; the readers name the same fault differently, and the table
+would track two code bases. Keep thread faults in a separate `threads`
+attribution where `source skipped` still wins (Q50 B): rejected; a fault
+in a read the reader made would print as a skipped source.
 Compare only what the reader returns and report boundary digests from an
 unchecked derivation (Q28 B): rejected; an independent selector could
 build different boundaries and still reach `agree`.
