@@ -555,7 +555,12 @@ class RenderTest(unittest.TestCase):
         code, out, err = self.run_script((FIXTURES / "six.json").read_bytes())
         self.assertEqual((code, err), (0, ""))
         result = json.loads(out)
-        self.assertEqual((result["head"], result["complete"], result["effects"]), (HEAD, True, []))
+        self.assertEqual((result["head"], result["complete"]), (HEAD, True))
+        self.assertEqual([(e["ordinal"], e["item"], e["entry"], e["kind"], e["state"], e["current"], e["blocking"],
+                           e["missing"], e["observations"]) for e in result["effects"]],
+                         [(n, (n + 1) // 2, f"E{ROOTS[(n - 1) // 2]}", kind, "absent", True, False, [],
+                           {"receipts": 0, "readbacks": 0})
+                          for n, kind in enumerate(("reply", "resolution") * 6, 1)])
         self.assertEqual([(i["ordinal"], i["entry"], i["state"], i["actor"], i["step"]) for i in result["items"]],
                          [(n, f"E{r}", "proven_fix", "none", "none") for n, r in enumerate(ROOTS, 1)])
         first = result["items"][0]["links"]
@@ -759,6 +764,74 @@ class EffectTest(unittest.TestCase):
             document["history"]["publications"][1].update(outcome="success", readback="confirmed")
         self.assertEqual(self.changed(unreplied), [("E10", "reply", "uncertain", ("observation",)),
                                                    ("E10", "resolution", "uncertain", ("reply",))])
+
+
+class EffectReportTest(unittest.TestCase):
+    NEW = "e" * 40
+
+    def moved(self, document):
+        document["head"] = self.NEW
+        document["history"]["commits"].append({"sha": self.NEW, "pushed_at": "2026-12-04T00:00:00Z"})
+        return report.render(report.load(document))
+
+    def test_report_links_the_resulting_reply_to_its_item(self):
+        result = report.render(report.load(interrupted()))
+        self.assertEqual([(e["item"], e["kind"], e["state"], e["current"]) for e in result["effects"]],
+                         [(1, "reply", "confirmed", True), (1, "resolution", "absent", True)])
+        self.assertEqual(result["effects"][0]["links"], {
+            "instruction": "https://github.com/octo/repo/pull/14#issuecomment-901",
+            "thread": "https://github.com/octo/repo/pull/14#discussion_r10",
+            "reply": "https://github.com/octo/repo/pull/14#discussion_r15"})
+
+    def test_changed_head_keeps_history_without_current_credit(self):
+        result = self.moved(interrupted())
+        self.assertEqual([(i["state"], i["reason"], i["revision"], i["via"]) for i in result["items"]],
+                         [("reconfirmation_required", "stale", HEAD, "grouped")])
+        self.assertEqual(result["items"][0]["links"]["instruction"], "https://github.com/octo/repo/pull/14#issuecomment-901")
+        self.assertEqual([(e["item"], e["kind"], e["state"], e["revision"], e["current"]) for e in result["effects"]],
+                         [(1, "reply", "confirmed", HEAD, False), (1, "resolution", "absent", HEAD, False)])
+        self.assertIn("reply", result["effects"][0]["links"])
+        self.assertFalse(any(e["revision"] == self.NEW or e["current"] for e in result["effects"]))
+        six_moved = self.moved(six())
+        self.assertEqual({(e["state"], e["revision"], e["current"]) for e in six_moved["effects"]},
+                         {("absent", HEAD, False)})
+        self.assertEqual(len(six_moved["effects"]), 12)
+
+    def test_gaps_or_untrusted_history_block_with_the_missing_observation(self):
+        for source in ("threads", "publications", "runs"):
+            for state in ("timeout", "untrusted"):
+                with self.subTest(source=source, state=state):
+                    document = interrupted()
+                    document["coverage"][source] = state
+                    result = report.render(report.load(document))
+                    self.assertFalse(result["complete"])
+                    self.assertEqual([(e["kind"], e["state"], e["blocking"], e["missing"], e["observations"])
+                                      for e in result["effects"]],
+                                     [(kind, "uncertain", True, ["history"], {"receipts": None, "readbacks": None})
+                                      for kind in ("reply", "resolution")])
+
+    def test_replay_is_identical_and_inert(self):
+        data = (FIXTURES / "interrupted.json").read_bytes()
+        outputs = []
+        for _ in range(2):
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with Boundaries() as seen:
+                code = report.main(io.BytesIO(data), stdout, stderr)
+            self.assertEqual((code, stderr.getvalue(), seen.total), (0, "", 0))
+            outputs.append(stdout.getvalue())
+        script = ROOT / "tooling" / "ci" / "triage_report.py"
+        done = subprocess.run([sys.executable, "-B", str(script)], input=data, capture_output=True,
+                              check=False, timeout=30)
+        self.assertEqual((done.returncode, done.stderr), (0, b""))
+        self.assertEqual({outputs[0], outputs[1], done.stdout.decode()}, {outputs[0]})
+
+    def test_misshapen_receipt_exits_2_without_echo(self):
+        document = interrupted()
+        document["history"]["publications"][0]["root"] = SECRET
+        stdout, stderr = io.StringIO(), io.StringIO()
+        self.assertEqual(report.main(io.BytesIO(json.dumps(document).encode()), stdout, stderr), 2)
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertNotIn(SECRET, stderr.getvalue())
 
 
 class CommandTest(unittest.TestCase):

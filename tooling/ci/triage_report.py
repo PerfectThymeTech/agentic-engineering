@@ -361,10 +361,11 @@ def grouped(snapshot: Snapshot, selections: Mapping[str, Selection | None]) -> l
     selectable = {e.get("key") for e in record["entries"] if isinstance(e, dict) and e.get("decision") == ""}
     if reused or not selectable.issuperset(winner.ids):
         return everyone(RECONFIRM, INVALID)
-    if record.get("head") != snapshot.head or record["entries"] != context(snapshot, selections):
-        return everyone(RECONFIRM, STALE)
     found = Instruction(winner.id, winner.login, winner.action, winner.reason,
                         revision_at(snapshot, winner.created) or "", winner.ids, winner.created, True)
+    if record.get("head") != snapshot.head or record["entries"] != context(snapshot, selections):
+        # Keep the original decision attached so its earlier effects stay readable as history, never as credit.
+        return [Selection(entry, found if entry in winner.ids else None, RECONFIRM, STALE) for entry in named]
     return [_revision(snapshot, entry, found) for entry in winner.ids]
 
 
@@ -621,7 +622,8 @@ def effects(snapshot: Snapshot) -> list[Effect]:
             continue
         for entry in instruction.targets:
             instructions.setdefault((instruction.source, entry), instruction)
-        if not chosen.state and judge(snapshot, chosen).state in (PROVEN, DISMISSED):
+        stale = chosen.state == RECONFIRM and chosen.reason == STALE and instruction.revision
+        if stale or not chosen.state and judge(snapshot, chosen).state in (PROVEN, DISMISSED):
             targets[(instruction.source, chosen.entry, instruction.revision)] = None
     receipts: dict[tuple[int, str, str, str], list[dict]] = {}
     for text in dict.fromkeys(json.dumps(r, sort_keys=True) for r in snapshot.history["publications"]):
@@ -663,7 +665,18 @@ def render(snapshot: Snapshot) -> dict:
         rows.append(_row("history", "incomplete", GAP, snapshot.head, {}, source=source, coverage=state))
     for ordinal, row in enumerate(rows, 1):
         row["ordinal"] = ordinal
-    return {"head": snapshot.head, "complete": snapshot.complete, "items": rows, "effects": []}
+    items = {(row.get("entry"), row["links"].get("instruction")): row["ordinal"] for row in rows if row["kind"] == "thread"}
+    readings = []
+    for ordinal, effect in enumerate(effects(snapshot), 1):
+        # An earlier revision keeps its links as history but never counts as current (FR-012, FR-013).
+        row = {"ordinal": ordinal, "entry": effect.entry, "kind": effect.kind, "revision": effect.revision,
+               "current": effect.revision == snapshot.head, "state": effect.state, "blocking": effect.blocking,
+               "missing": list(effect.missing), "observations": dict(effect.observations), "links": dict(effect.links)}
+        item = items.get((effect.entry, effect.links.get("instruction")))
+        if item:
+            row["item"] = item
+        readings.append(row)
+    return {"head": snapshot.head, "complete": snapshot.complete, "items": rows, "effects": readings}
 
 
 def main(stdin: IO[bytes], stdout: IO[str], stderr: IO[str]) -> int:
