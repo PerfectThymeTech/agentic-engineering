@@ -2,11 +2,11 @@
 feature: 253-recover-grouped-claims
 gate: clarify
 round: 3
-status: open
+status: answered
 presentation_id: P794f0d69
 ---
 
-# Open questions: clarify round 3 (presentation P794f0d69)
+# Clarify round 3 (presentation P794f0d69): answered
 
 The PR #266 review escalated nine findings (E1-E9). The design revision at
 `aa214ec` maps them in [research.md R10](research.md#pr-266-review-findings)
@@ -21,7 +21,31 @@ Name any or all ready IDs in one reply. Omitted items stay open.
 `Q19: yes` or `Q19: recommended` accepts the recommendation. Short answers
 allow five words. Write `defer Qn: <reason>` to defer a low-impact question.
 
-## Ready
+## Answers P794f0d69
+
+Live session structured reply by `marvinbuss` on 2026-12-21 at 23:46 CET
+to the form titled "Clarify round 3 for #253 (presentation P794f0d69,
+revision aa214ec)": `presentation=P794f0d69, q18=A, q19=A, q20=A`. It
+matches the frozen presentation below (ready Q18, Q19, Q20). The same
+choices were first relayed by the coordinating session; that relay was
+context, and this direct reply is the answer. Reconciliation settled all
+three with no reply issues.
+
+- Q18: A. Retain every failed claim; after the three-hour window the status
+  names the manual reset. Automatic retirement leaves this delivery; the
+  follow-up is [#267](https://github.com/PerfectThymeTech/agentic-engineering/issues/267).
+  Covers FR-002, FR-005, FR-006, SC-003, US3/AC1 and E1, E3, E4, E5, E9.
+- Q19: A. A run of unknown kind blocks every rotation when its publisher ran
+  in any attempt, success included; incomplete evidence is `run_unverifiable`;
+  a run whose publisher never ran does not block. Covers FR-005, FR-006, E2.
+- Q20: A. `original_unverified` extends to the selection stage; nothing is
+  claimed. Covers FR-003, FR-004, E8.
+- Q1 and Q3 are superseded by Q18 A: there is no automatic retirement in
+  this delivery, so neither the recovery trigger nor its tolerance of
+  changes by others applies. Their records stay below. Q2 and Q4 remain
+  settled.
+
+## Presented (now answered)
 
 ## Q18: Failed-claim recovery under the current contract
 
@@ -76,7 +100,7 @@ Why it matters: A failed lookup is different from a verified edited or hidden re
 Depends on: none. Covers: [FR-003, FR-004](spec.md#functional-requirements); [E8](https://github.com/PerfectThymeTech/agentic-engineering/pull/266#discussion_r5006591167).
 Scope, premises and consequences: Nothing is claimed when the original can't be verified. Separating spent-claim recovery from this lookup is already required (FR-005), so it isn't asked here.
 
-## Blocked
+## Blocked at presentation (now superseded)
 
 - Q1 (recovery runs on the next eligible sweep) and Q3 (changes by others don't block recovery) assume automatic retirement in this feature. They wait for Q18: under A they're superseded, and under B they stand as answered. No reply is needed now. Covers: FR-005, FR-006, SC-003.
 

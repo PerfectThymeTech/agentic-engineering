@@ -34,10 +34,16 @@ them is unproven.
 
 ### Session 2026-12-21
 
-- Q: Once every safety check passes for an expired failed request, which sweep may offer a fresh decision? → A: [Q1 A](questions.md#answers-p5250f46e). The next eligible routine or targeted sweep for the PR; no separate maintainer request.
+- Q: Once every safety check passes for an expired failed request, which sweep may offer a fresh decision? → A: [Q1 A](questions.md#answers-p5250f46e). The next eligible routine or targeted sweep for the PR; no separate maintainer request. *Superseded by Q18 A: this delivery has no automatic retirement.*
 - Q: How should the existing run summary show a blocked grouped decision at a glance? → A: [Q2 A](questions.md#answers-p5250f46e). One line: stage, reason, next actor and action.
-- Q: If the PR, the original response or its author's access changes after a round failed without publishing, may the sweep still offer a fresh decision? → A: [Q3 A](questions.md#answers-p5b00fdcb). Yes; the fresh index shows the current findings.
+- Q: If the PR, the original response or its author's access changes after a round failed without publishing, may the sweep still offer a fresh decision? → A: [Q3 A](questions.md#answers-p5b00fdcb). Yes; the fresh index shows the current findings. *Superseded by Q18 A.*
 - Q: When the sweep cannot prove a failed claim is safe to retire, what reset should the status tell a maintainer to use? → A: [Q4 A](questions.md#answers-p5b00fdcb). After confirming the round ended without publishing, delete the decision index; the next sweep posts a fresh one.
+
+### Session 2026-12-21 (PR #266 review revision)
+
+- Q: With no workflow change and no evidence binding a failed run to the exact claim or giving the sweep exclusive writer control, how should this feature handle failed-before-publication claims? → A: [Q18 A](questions.md#answers-p794f0d69). Retain every failed claim; after the three-hour window the status names the manual reset. Automatic retirement moves to [#267](https://github.com/PerfectThymeTech/agentic-engineering/issues/267). This supersedes Q1 and Q3.
+- Q: How should a run of unknown kind (grouped or inline) affect rotation? → A: [Q19 A](questions.md#answers-p794f0d69). Block every rotation when its publisher ran in any attempt, success included; incomplete evidence is unverifiable; a run whose publisher never ran does not block.
+- Q: How should a new selection report an original response that cannot be read? → A: [Q20 A](questions.md#answers-p794f0d69). `original_unverified` at the selection stage; nothing is claimed.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -90,7 +96,8 @@ and inspect the reported stage, reason, next actor and safe action.
 ### User Story 3 - Request a fresh decision safely (Priority: P1)
 
 After a failed round, a maintainer can make a new choice once the old one
-is proven spent with no published work.
+is confirmed spent with no published work. In this delivery the sweep never
+retires a failed claim itself (Q18); it says when and how to reset.
 
 **Why this priority**: A stalled index hides work; premature reuse can duplicate it.
 
@@ -99,28 +106,26 @@ missing and conflicting evidence. Repeat each event and deliver it late.
 
 **Acceptance Scenarios**:
 
-1. **Given** an expired claim, a failed round that stopped before
-   publication and whose run, attempt and lock pair are proven to belong to
-   this exact claim, complete proof of no effects and proven exclusive
-   writer control through the final check and write, **when** recovery is
-   eligible, **then** refresh the same index once with a new code and current
-   outstanding findings. Only a new authorized response can request work. No
-   previous response becomes valid again. [NEEDS CLARIFICATION: Q18, whether
-   automatic retirement stays in this feature when the current contract
-   cannot prove the binding or exclusive control]
-2. **Given** an unexpired claim, a live or unaccounted attempt, missing
-   release, or uncertain effects, **when** recovery is considered, **then**
-   preserve the claim and all blockers. Changes by others after the
-   failure, such as new commits, an edited or deleted response or changed
-   access, do not block recovery on their own; the fresh index shows the
-   current findings.
+1. **Given** an expired claim whose rounds all ended without publication
+   starting, **when** a sweep runs, **then** keep the claim, write nothing,
+   and report one status line that names the manual reset. After a
+   maintainer confirms nothing was published and deletes the decision
+   index, the next sweep posts a fresh index with a new code and the current
+   findings. Only a new authorized response can request work. No previous
+   response becomes valid again.
+2. **Given** an unexpired claim, a live or unaccounted attempt, a held
+   lock, or uncertain effects, **when** a sweep evaluates the claim, **then**
+   preserve the claim and report a wait or the blocker. The original
+   response's current state or lookup is not part of this evaluation.
 3. **Given** publication started, failed, or partly succeeded, **when** a
    sweep runs, **then** this recovery path neither retires the claim nor
    continues publication. Direct the maintainer to confirm the actual
    effects, then delete the decision index so the next sweep posts a fresh one.
-4. **Given** a lost refresh confirmation or a concurrent change, **when**
-   another sweep runs, **then** confirm current state before acting. Never
-   overwrite a newer decision or issue a second replacement for the same claim.
+4. **Given** a completed round, a lost refresh confirmation or a concurrent
+   change, **when** another sweep runs, **then** reread the live index before
+   rotating. Skip a verified replacement without a write; keep the claim and
+   report an unreadable reread. Never overwrite a newer decision or issue a
+   second replacement for the same claim.
 
 ### Edge Cases
 
@@ -156,12 +161,13 @@ missing and conflicting evidence. Repeat each event and deliver it late.
   this decision at selection, locked preparation, publication and recovery.
   At selection exclude conflicting work; under lock require exactly one
   matching acquisition since the claim, still owned by the original round.
-  At recovery prove the same acquisition and its release by the bound
-  round, with no other acquisition between them and none still held.
-  Binding means trusted evidence ties the exact claim locator, the run, the
-  attempt and the lock acquire and release pair to each other. A run, an
-  attempt or a lock pair not proven to belong to this claim proves nothing
-  about it. Include events at the boundary; block
+  At recovery the lock history only decides whether to wait or which
+  reason to report; it never retires a failed claim. Binding means trusted
+  evidence ties the exact claim locator, the run, the attempt and the lock
+  acquire and release pair to each other. A run, an attempt or a lock pair
+  not proven to belong to this claim proves nothing about it. In this
+  delivery the only binding relied on is a successful publication, whose
+  live-claim check proves it; other binding evidence belongs to #267. Include events at the boundary; block
   ambiguous ordering. Recheck before writes. Do not weaken routine checks
   or require unrelated historical totals to match. The grouped lock-history
   read never issues a request beyond its ten-page limit: when the last
@@ -181,38 +187,38 @@ missing and conflicting evidence. Repeat each event and deliver it late.
   failing step's error. Distinguish waiting, unverifiable run, possible
   publication and fresh choice. Expose no private identifiers, raw history,
   submitted content, codes in diagnostics or credentials. Do not update the
-  claim's age or authority merely to report failure. Every stopped grouped
+  claim's age or authority merely to report failure. An unreadable original
+  at selection is `original_unverified` at that stage (Q20). Every stopped grouped
   decision the sweep evaluates gets exactly one line, including a failed
   lookup that would otherwise leave no status.
-- **FR-005**: Retire a failed claim only with all of the following:
-  expiry of the existing three-hour protection window; one terminal failed
-  run whose claim locator, attempt and lock acquire and release pair are
-  proven bound to this claim (FR-002); every attempt of every #N triage
-  run since the claim accounted for and classified; proof that publication
-  never began, including by any run whose kind cannot be determined; complete
-  confirmation of zero effects from this claim (including pushes, replies,
-  handoffs and resolutions); and exclusive writer control proven through
-  the final evidence check and the write, so no active, queued or competing
-  writer can start in between. Retain the claim whenever any of these is
-  unproven. Evaluate a spent claim on recovery evidence alone: the original
-  response's current state or lookup neither blocks nor enables recovery.
-  Changes by others after the failure do not block recovery. Never unlock
-  work. The next eligible routine or targeted sweep for the PR performs
-  recovery. [NEEDS CLARIFICATION: Q18, how this feature proceeds when the
-  current contract cannot prove the binding or exclusive control]
-- **FR-006**: Only on full proof, retire once in the existing index and
-  require a fresh decision. Do not dispatch, retry, publish outcomes, change
-  findings or clear gates on that basis. Immediately before any write that
-  retires a claim, reread the live index: a readable, changed index is a
-  verified replacement and is skipped without a write or status; an
-  unreadable or malformed reread retains the claim and reports why. Keep
-  attempted publication, unknown or partial effects and unproven bindings
-  blocked for separate verified reconciliation; their status names the
-  manual reset: after confirming the round ended without publishing, a
-  maintainer deletes the decision index and the next sweep posts a fresh
-  one. Preserve normal completed-round handling, except that a run whose
-  kind cannot be determined is handled as Q19 decides. [NEEDS
-  CLARIFICATION: Q19]
+- **FR-005**: Never retire a failed claim automatically (Q18). Retiring one
+  would need expiry, a failed run whose claim locator, attempt and lock
+  acquire and release pair are proven bound to this claim (FR-002), every
+  attempt of every #N triage run accounted for and classified, proof that
+  publication never began, complete confirmation of zero effects and
+  exclusive writer control through the final check and write. The current
+  contract cannot prove the binding or the exclusive control, so this is
+  [#267](https://github.com/PerfectThymeTech/agentic-engineering/issues/267).
+  Instead, retain the claim. Wait while a round is unfinished, the lock is
+  held or the claim is within the existing three-hour window. After that,
+  report the manual reset, or the specific blocker when evidence is
+  incomplete or publication may have started. Evaluate a spent claim on
+  recovery evidence alone: the original response's current state or lookup
+  neither blocks nor enables anything. Never unlock work.
+- **FR-006**: Rotate a claimed index only for a completed round: exactly one
+  grouped run since the claim whose `safe_outputs` succeeded. Before that
+  rotation, account for every run of unknown kind (grouped or inline): any
+  whose publisher ran in any attempt, success included, blocks every rotation
+  as possible publication, and incomplete job evidence is unverifiable (Q19).
+  Immediately before the rotation, reread the live index: rotate only if it
+  is unchanged; skip a readable, changed index (a verified replacement)
+  without a write or status; retain the claim and report an unreadable or
+  malformed reread. Do not dispatch, retry, publish outcomes, change
+  findings or clear gates. Keep attempted publication, unknown or partial
+  effects and every failed claim blocked for manual reconciliation; their
+  status names the manual reset: after confirming the round ended without
+  publishing, a maintainer deletes the decision index and the next sweep
+  posts a fresh one.
 - **FR-007**: Document the operator steps for waiting, restoring evidence,
   confirming possible effects, the manual reset and answering a newly
   issued selection. Replies already posted to threads remain the record of
@@ -224,7 +230,9 @@ missing and conflicting evidence. Repeat each event and deliver it late.
 - **Claim**: one consumed human response bound to the exact selection,
   revision and review round; not continuing permission to act.
 - **Recovery evidence**: independent history, ownership, termination and
-  publication facts needed to retire a claim, never a substitute decision.
+  publication facts that decide whether a claim waits, is blocked, needs
+  the manual reset or rotates after a completed round; never a substitute
+  decision and, in this delivery, never grounds to retire a failed claim.
 
 ## Success Criteria *(mandatory)*
 
@@ -235,9 +243,9 @@ missing and conflicting evidence. Repeat each event and deliver it late.
   existing behavior, including one and 30 entries.
 - **SC-002**: Each isolated refusal yields its distinct reason, stage,
   responsible actor and safe next action, with zero sensitive disclosures.
-- **SC-003**: The first eligible recovery produces one fresh selection, and
-  every claim whose binding, no-publication proof or exclusive control is
-  unproven is retained with its status.
+- **SC-003**: A completed round rotates once and a deleted index yields one
+  fresh selection. Every failed claim is retained with its status; the sweep
+  never retires one itself.
   Repeated, delayed, overlapping or uncertain cases produce zero duplicate
   writes, replays, false resolutions or automatic unlocks.
 - **SC-004**: A maintainer following the operator guidance can distinguish
@@ -265,4 +273,6 @@ missing and conflicting evidence. Repeat each event and deliver it late.
   bound to the exact claim, and the sweep cannot prove exclusive writer
   control. A grouped run whose publication succeeded is different: publication
   validates the live claim, so it proves the binding for completed-round
-  handling. Any new trust source or coordination is a human choice (Q18).
+  handling. Q18 A keeps this delivery inside that contract; a new trust
+  source or coordination for automatic retirement is
+  [#267](https://github.com/PerfectThymeTech/agentic-engineering/issues/267).
