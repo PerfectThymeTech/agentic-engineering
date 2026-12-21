@@ -45,6 +45,7 @@ def revision(value):
 
 
 def observations():
+    require(not sys.stdin.isatty(), "Supply an observation snapshot on stdin", "agent")
     raw = sys.stdin.buffer.read(1_048_577)
     require(0 < len(raw) <= 1_048_576, "Supply a bounded observation snapshot")
     data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
@@ -82,8 +83,6 @@ def check_writer(session, approval):
             and session["active"] == [writer] and positive(*(session["active"][0][k] for k in identifiers))
             and writer["repository"] == approval["repository"] and writer["pr"] == approval["pr"],
             "Reconcile the caller with the sole active Copilot job and latest attempt")
-    require(session["holds"] == session["takeover"] == session["triage"] == [],
-            "Resolve holds, takeover or triage before resuming")
     revision(writer["launch"])
     return writer
 
@@ -98,10 +97,15 @@ def check_timer(writer):
     require(budget["limited"] and not budget["stop"], "Preserve the shutdown reserve", "agent")
 
 
-def check_refs(action, writer, advertised, checkpoint):
+def check_refs(action, writer, advertised, checkpoint, report):
     fields(action, "event task head base local prerequisites required validation", "action")
     fields(checkpoint, "tip transitions", "checkpoint")
-    require(action["event"] == "resume", "Match the requested event")
+    require(action["event"] == report["event"], "Match the requested event")
+    if report["event"] == "status":
+        require(action["task"] is None, "Status cannot select a task")
+    else:
+        require(isinstance(action["task"], str) and re.fullmatch(r"T[0-9]+", action["task"]),
+                "Supply a valid task identifier")
     head, base = action["head"], action["base"]
     for tip in (head, base):
         fields(tip, "repository ref sha", "revision")
@@ -109,14 +113,13 @@ def check_refs(action, writer, advertised, checkpoint):
         require(tip["repository"] == writer["repository"] and isinstance(ref, str)
                 and ref.startswith("refs/heads/"), "Verify both repository branch refs")
         tracking = "refs/remotes/origin/" + ref.removeprefix("refs/heads/")
-        require(git("show-ref", "--verify", "--hash", tracking) == revision(tip["sha"]),
+        require(git("show-ref", "--verify", "--hash", tracking) == revision(tip["sha"])
+                and git("cat-file", "-t", tip["sha"]) == "commit",
                 "Refresh the synced remote refs", "agent")
     require(head["ref"] != base["ref"] and head["ref"] == writer["ref"] == git("symbolic-ref", "HEAD")
             and advertised == {tip["ref"]: tip["sha"] for tip in (head, base)}
             and checkpoint["tip"] == head["sha"], "Reconcile the advertised branch and checkpoint tips")
-    require(git("rev-parse", "HEAD") == action["local"] == head["sha"]
-            and not git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"),
-            "Reconcile pending or unfinished work before resuming", "agent")
+    require(report["local"] == action["local"], "Refresh the local revision", "agent")
     require(git("rev-parse", "--is-shallow-repository") == "false"
             and git("merge-base", head["sha"], base["sha"]) == base["sha"],
             "Fetch complete history and integrate the observed base", "agent")
@@ -292,12 +295,23 @@ def check_policy(policy, approval, writer):
             "Verify the current restart request")
 
 
-def resume(directory, report):
+def feature_path(directory):
     feature = directory.absolute().relative_to(Path.cwd())
     require(re.fullmatch(r"specs/[0-9]{3,}-[a-z0-9-]+", str(feature))
-            and feature.resolve() == directory.absolute() and git("rev-parse", "--show-toplevel") == str(Path.cwd()),
+            and feature.resolve() == directory.absolute(),
             "Use the repository's feature directory")
-    for name in ("gates.md", "tasks.md", "spec.md", "plan.md", "questions.md"):
+    path = feature / "gates.md"
+    require(not path.is_symlink() and path.is_file(), "Restore a regular gate ledger")
+    data, _ = ledger(path.read_text(encoding="utf-8"))
+    require(data.get("feature") == feature.name, "Match the ledger to the feature")
+    return feature
+
+
+def inspect(feature, report):
+    require(git("rev-parse", "--show-toplevel") == str(Path.cwd()), "Run from the repository root")
+    report["local"] = revision(git("rev-parse", "HEAD"))
+    report["unfinished"] = bool(git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"))
+    for name in ("tasks.md", "spec.md", "plan.md", "questions.md"):
         path = feature / name
         require(not path.is_symlink() and (path.is_file() or name == "questions.md"),
                 "Restore regular feature files")
@@ -305,11 +319,20 @@ def resume(directory, report):
     approval, session, action = data["approval"], data["session"], data["action"]
     check_approval(approval, feature)
     writer = check_writer(session, approval)
-    check_refs(action, writer, data["advertised"], data["checkpoint"])
+    check_refs(action, writer, data["advertised"], data["checkpoint"], report)
     report.update(head=action["head"]["sha"], base=action["base"]["sha"])
     states, frozen = history(feature, approval, writer, action, data["checkpoint"], report)
+    if report["local"] == report["head"]:
+        report["pending"] = []
+    require(session["holds"] == session["takeover"] == session["triage"] == [],
+            "Resolve holds, takeover or triage before resuming")
+    require(not report["unfinished"] and report["local"] == report["head"],
+            "Reconcile pending or unfinished work before resuming", "agent")
     check_policy(data["policy"], approval, writer)
     check_validation(action)
+    if report["event"] == "status":
+        report.update(reason="Inspection only; no work or publication authorized", actor="agent")
+        return
     remaining = [key for key in frozen if not states[key][1]]
     require(session["scope"] == frozen and remaining and gates.task_progress(feature)["scope"][:len(remaining)]
             == remaining and action["task"] == remaining[0], "Refresh the bounded launch scope", "agent")
@@ -322,23 +345,28 @@ def resume(directory, report):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("event", choices=["resume"])
+    parser.add_argument("event", choices=["resume", "status"])
     parser.add_argument("--feature-dir", type=Path, required=True)
     parser.add_argument("--format", choices=["text", "json"], default="text")
     args = parser.parse_args()
-    report = dict(event=args.event, result="stop", actor="maintainer", task=None, scope=[], confirmed=[],
-                  head=None, base=None)
+    report = dict(event=args.event, result="stop", actor="maintainer", task=None, scope=[],
+                  confirmed=None, pending=None, unfinished=None, local=None, head=None, base=None)
     try:
-        resume(args.feature_dir, report)
+        feature = feature_path(args.feature_dir)
+        if args.event == "status":
+            report["result"] = "report"
+        inspect(feature, report)
     except Stop as exc:
         report.update(reason=str(exc), actor=exc.actor)
-    except (ValueError, KeyError, TypeError, RecursionError, OSError, subprocess.SubprocessError):
+    except (ValueError, KeyError, TypeError, RuntimeError, OSError, subprocess.SubprocessError):
         report.update(reason="Refresh malformed observations or incomplete Git history")
+    report["unknown"] = [key for key in ("local", "head", "base", "confirmed", "pending", "unfinished")
+                         if report[key] is None]
     if args.format == "json":
         print(json.dumps(report))
     else:
         print(" ".join(f"{key}={value}" for key, value in report.items()))
-    return 0 if report["result"] == "consistent" else 1
+    return 1 if report["result"] == "stop" else 0
 
 
 if __name__ == "__main__":
