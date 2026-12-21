@@ -78,7 +78,7 @@ before calls. Optional readings alone never change ordinary scope.
   Check: `python3 -m unittest tooling.tests.test_ordinary` rejects stale
   green, failed, partial and rerunning required checks and permits a
   correctly revalidated change only at its applicable gate.
-- [ ] T006 In `tooling/tests/test_ordinary.py`, `ordinary.py` and `tooling/ci/ordinary_host.py` extend the resume checks to `before` with the [data-model.md](data-model.md) Session.start and Session.scope rules (FR-001, FR-004, FR-007–008, SC-001–002, SC-004).
+- [X] T006 In `tooling/tests/test_ordinary.py`, `ordinary.py` and `tooling/ci/ordinary_host.py` extend the resume checks to `before` with the [data-model.md](data-model.md) Session.start and Session.scope rules (FR-001, FR-004, FR-007–008, SC-001–002, SC-004).
   Reuse ordinary gates and `tooling/ci/auto_continue.py` rules. Test
   missing timer, 12-minute boundary, phase end, tasks ten/eleven, actual
   progress, duplicate relays, eighth/ninth automatic requests and fifth

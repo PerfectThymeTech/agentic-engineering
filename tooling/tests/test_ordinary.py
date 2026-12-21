@@ -44,6 +44,9 @@ class OrdinaryResumeTest(unittest.TestCase):
         self.git("remote", "add", "origin", str(self.remote))
 
     def setUp(self):
+        self.prepare()
+
+    def prepare(self, extra_tasks=""):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.work = Path(temp.name) / "work"
@@ -60,7 +63,7 @@ class OrdinaryResumeTest(unittest.TestCase):
         for name in ("spec.md", "plan.md"):
             (self.feature / name).write_text("Deliver both results in order.\n")
         tasks = self.feature / "tasks.md"
-        tasks.write_text("## Phase 1\n- [ ] T001 First\n  Check: first result\n- [ ] T002 Second\n")
+        tasks.write_text("## Phase 1\n- [ ] T001 First\n  Check: first result\n- [ ] T002 Second\n" + extra_tasks)
         ledger = self.feature / "gates.md"
         pending = (f"---\nfeature: {FEATURE.name}\nissue: 42\nclarify: passed\nplan: done\n"
                    "tasks: done\nanalyze: passed\napproval: pending\nawaiting: human\n"
@@ -117,6 +120,86 @@ class OrdinaryResumeTest(unittest.TestCase):
                                "--feature-dir", self.feature, "--format", "json", *args],
                               input=json.dumps(evidence), cwd=self.work, env=self.env,
                               text=True, capture_output=True, timeout=15)
+
+    def before(self, task="T002", code=0):
+        data = deepcopy(self.evidence)
+        data["action"]["event"] = "before"
+        args = ["--task", task] if task else []
+        result = subprocess.run([sys.executable, "-B", self.work / CLI, "before",
+                                 "--feature-dir", self.feature, "--format", "json", *args],
+                                input=json.dumps(data), cwd=self.work, env=self.env,
+                                text=True, capture_output=True, timeout=15)
+        self.assertEqual(code, result.returncode, result.stderr or result.stdout)
+        if code == 2:
+            return
+        report = json.loads(result.stdout)
+        self.assertEqual("before", report["event"])
+        self.assertEqual("stop" if code else "consistent", report["result"])
+        self.assertEqual(None if code else task, report["task"])
+        self.assertNotIn("next", report)
+        return report
+
+    def test_before_is_fresh_and_bound_to_requested_task(self):
+        self.assertEqual(0, self.resume(self.evidence).returncode)
+        self.assertEqual(["T002"], self.before()["scope"])
+        self.before(None, code=2)
+        self.before("T001", code=1)
+        self.assertEqual(2, self.resume(self.evidence, None, "--task", "T002").returncode)
+        for observed in (1, int(time.time())):
+            self.evidence["readings"] = dict(context=500, usage=0, observed=observed)
+            self.assertEqual(["T002"], self.before()["scope"])
+        for key in ("refusals", "exhausted"):
+            self.evidence["policy"][key] = ["platform"]
+            self.before(code=1)
+            self.evidence["policy"][key] = []
+        self.evidence["action"]["validation"][0]["result"] = "failure"
+        self.before(code=1)
+
+    def test_before_timer_and_convergence_boundaries(self):
+        self.env.pop("SDD_SESSION_START")
+        self.env["TMPDIR"] = str(self.work.parent)
+        self.before(code=1)
+        for elapsed, code in ((46 * 60 + 15, 0), (47 * 60 + 1, 1), (60, 0)):
+            start = int(time.time()) - elapsed
+            self.env["SDD_SESSION_START"] = str(start)
+            for writer in (self.evidence["session"]["caller"], *self.evidence["session"]["active"]):
+                writer["start"] = start
+            self.before(code=code)
+        ledger = self.feature / "gates.md"
+        ledger.write_text(ledger.read_text().replace("gap_passes: 0", "gap_passes: 5"))
+        self.advance()
+        self.before(code=1)
+
+    def finish_task(self, index):
+        task = f"T{index:03d}"
+        tasks = self.feature / "tasks.md"
+        tasks.write_text(tasks.read_text().replace(f"[ ] {task}", f"[X] {task}"))
+        (self.work / f"{task}.txt").write_text("result\n")
+        self.advance()
+        checkpoint = self.evidence["checkpoint"]
+        checkpoint["transitions"].append(dict(task=task, commit=checkpoint["tip"], result="success"))
+        self.evidence["action"]["prerequisites"].append(task)
+        self.evidence["action"]["task"] = f"T{index + 1:03d}"
+
+    def test_before_does_not_refill_the_launch_scope(self):
+        self.prepare("".join(f"- [ ] T{i:03d} Task\n" for i in range(3, 12)))
+        session = self.evidence["session"]
+        for writer in (session["caller"], *session["active"]):
+            writer["launch"] = self.evidence["approval"]["transition"]
+        session["scope"] = [f"T{i:03d}" for i in range(1, 11)]
+        for index in range(2, 10):
+            self.finish_task(index)
+        self.assertEqual(["T010"], self.before("T010")["scope"])
+        self.finish_task(10)
+        self.before("T011", code=1)
+        session["scope"] = ["T011"]
+        self.before("T011", code=1)
+
+    def test_before_stops_at_phase_end(self):
+        self.prepare("## Phase 2\n- [ ] T003 Third\n")
+        self.before()
+        self.finish_task(2)
+        self.before("T003", code=1)
 
     def status(self, raw="", fmt="json", code=0):
         result = subprocess.run([sys.executable, "-B", self.work / CLI, "status",
@@ -378,7 +461,7 @@ class OrdinaryResumeTest(unittest.TestCase):
     def host_reads(self):
         """Separate host assignment, GitHub reads and installed-check projection."""
         caller = deepcopy(self.evidence["session"]["caller"])
-        assignment = dict(task_id="cloud-task", caller=caller, published=[],
+        assignment = dict(task_id="cloud-task", caller=caller, published=[], relay_id=None,
                           approval=self.evidence["approval"]["transition"], round=1)
         run = dict(id=10, run_attempt=1, event="dynamic", path="dynamic/copilot-swe-agent/copilot",
                    status="in_progress", created_at="2026-12-21T00:00:00Z", head_branch=BRANCH,
@@ -393,7 +476,7 @@ class OrdinaryResumeTest(unittest.TestCase):
         comment = dict(id=101, html_url=DECISION, user=author, body="@copilot approve",
                        created_at="2026-12-21T00:00:00Z", updated_at="2026-12-21T00:00:00Z")
         github = dict(pr=pr, run=run, runs=dict(total_count=1, workflow_runs=[deepcopy(run)]),
-                      jobs=dict(total_count=1, jobs=[job]), holds=[], takeovers=[], complete=True,
+                      jobs=dict(total_count=1, jobs=[job]), holds=[], takeovers=[], complete=True, relays=[],
                       sessions=[dict(task_id="cloud-task", session_id="session-2")], approval=comment,
                       access=dict(user=author.copy(), permission="write"))
         head = pr["head"]["sha"]
@@ -408,7 +491,7 @@ class OrdinaryResumeTest(unittest.TestCase):
                          head_sha=head, status="completed", conclusion="success")])
         return assignment, github, deepcopy(self.evidence)
 
-    def host_resume(self, first, last, *, rules=None):
+    def host_resume(self, first, last, *, rules=None, before=None):
         host = Mock()
         host.validation_policy.return_value = rules if rules is not None else [
             dict(workflow=11, name="Harness", gate="published", tasks=[], paths=[])]
@@ -417,7 +500,8 @@ class OrdinaryResumeTest(unittest.TestCase):
         host.observations.side_effect = [first[2], last[2]]
         with chdir(self.work), patch.dict(os.environ, self.env, clear=True), \
                 patch.object(ordinary_host, "INSTALLED", self.work / CLI):
-            result = ordinary_host.resume(FEATURE, host)
+            result = (ordinary_host.before(FEATURE, before, host) if before
+                      else ordinary_host.resume(FEATURE, host))
         return result, host
 
     def assert_inspection(self, result):
@@ -440,6 +524,87 @@ class OrdinaryResumeTest(unittest.TestCase):
         self.assertNotIn("next", result)
         self.assertEqual(refs, self.git("ls-remote", "origin"))
         self.assertEqual("", self.git("status", "--porcelain"))
+
+    def test_host_before_requires_fresh_final_read(self):
+        first = self.host_reads()
+        result, _ = self.host_resume(first, deepcopy(first))
+        self.assertEqual("consistent", result["result"])
+        first[2]["action"]["event"] = "before"
+        last = deepcopy(first)
+        last[2]["readings"] = dict(context=100, usage=0, observed=1)
+        result, host = self.host_resume(first, last, before="T002")
+        self.assertEqual("consistent", result["result"])
+        self.assertEqual(2, host.assignment.call_count)
+        with patch.object(ordinary_host, "time") as clock:
+            clock.time.side_effect = [self.start + 60, self.start + 47 * 60 + 1]
+            result, host = self.host_resume(first, deepcopy(first), before="T002")
+        self.assertEqual(2, host.assignment.call_count)
+        self.assert_inspection(result)
+        self.assertIn("reserve", result["reason"])
+        for change in ("runner", "check", "refusal", "assignment"):
+            with self.subTest(change=change):
+                last = deepcopy(first)
+                if change == "runner":
+                    last[1]["jobs"]["jobs"][0]["runner_id"] += 1
+                elif change == "check":
+                    last[1]["validation"]["runs"][0]["status"] = "in_progress"
+                elif change == "refusal":
+                    last[2]["policy"]["refusals"] = ["platform"]
+                else:
+                    last[0]["caller"]["session"] = "other"
+                result, host = self.host_resume(first, last, before="T002")
+                self.assertEqual(2, host.assignment.call_count)
+                self.assert_inspection(result)
+        self.assert_inspection(self.host_resume(first, deepcopy(first), before="T001")[0])
+
+    def test_before_uses_actual_relay_progress_and_cap(self):
+        self.prepare("".join(f"- [ ] T{i:03d} Task\n" for i in range(3, 10)))
+        tips = [self.evidence["checkpoint"]["tip"]]
+        for index in range(2, 9):
+            self.finish_task(index)
+            tips.append(self.evidence["checkpoint"]["tip"])
+        session = self.evidence["session"]
+        session["scope"] = ["T009"]
+        for writer in (session["caller"], *session["active"]):
+            writer["launch"] = tips[-1]
+        relays = [dict(approval=1, after=i + 1, tasks=i, passes=0, run=i + 2) for i in range(1, 9)]
+        self.evidence["policy"].update(automatic=True, relays=relays)
+        self.before("T009")
+        first = self.host_reads()
+        assignment, github, projection = first
+        projection["action"]["event"] = "before"
+        assignment["relay_id"] = 108
+        for i, tip in enumerate(tips, 1):
+            body = f"<!-- sdd-auto-continue:relay after={i+1} approval=1 session={i} tasks={i} passes=0 -->"
+            stamp = f"2026-12-21T00:00:0{i}Z"
+            comment = dict(id=100 + i, body=body, user=dict(type="User", login="relay"),
+                           created_at=stamp, updated_at=stamp)
+            github["relays"].append(dict(comment=comment, login="relay", permission="write", run=i + 2, sha=tip))
+            launch = tips[i - 2] if i > 1 else assignment["approval"]
+            github["runs"]["workflow_runs"].append(dict(github["run"], id=i + 1, status="completed", head_sha=launch))
+            github["runs"]["total_count"] += 1
+        result, _ = self.host_resume(first, deepcopy(first), before="T009")
+        self.assertEqual("consistent", result["result"], result)
+        for key in ("after", "tasks"):
+            altered = deepcopy(first)
+            comment = altered[1]["relays"][-1]["comment"]
+            prior = relays[-2][key]
+            comment["body"] = comment["body"].replace(f"{key}={prior + 1}", f"{key}={prior}")
+            altered[2]["policy"]["relays"][-1][key] = prior
+            self.assert_inspection(self.host_resume(altered, deepcopy(altered), before="T009")[0])
+        for field, value in (("sha", tips[0]), ("permission", "read"), ("run", 8)):
+            altered = deepcopy(first)
+            altered[1]["relays"][-1][field] = value
+            self.assert_inspection(self.host_resume(altered, deepcopy(altered), before="T009")[0])
+        for field, value in (("after", 8), ("run", 9), ("tasks", 7), ("passes", 1)):
+            old = relays[-1][field]
+            relays[-1][field] = value
+            self.before("T009", code=1)
+            relays[-1][field] = old
+        relays.insert(0, dict(approval=1, after=1, tasks=0, passes=0, run=2))
+        self.before("T009", code=1)
+        self.evidence["policy"]["automatic"] = False
+        self.before("T009", code=1)
 
     def test_host_requires_independent_latest_validation(self):
         for group, field, value in (

@@ -10,10 +10,13 @@ import os
 import re
 import subprocess
 import sys
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
 
 from tooling.ci import auto_continue, sdd_gates
+from tooling.speckit.extensions.agentic.scripts.python import gates
 
 INSTALLED = Path(__file__).resolve().parents[2] / sdd_gates.GATES.with_name("ordinary.py")
 
@@ -25,7 +28,7 @@ class Publisher(Protocol):
         """Native task, caller, bound approval and this writer's published revisions since launch."""
 
     def github(self) -> dict:
-        """Fresh PR, writer, approval/access and latest validation runs with jobs and checks."""
+        """Fresh PR, writer, approval/access, current-round relay sources and latest check records."""
 
     def validation_policy(self) -> list[dict]:
         """Trusted ordered workflow/job rules by gate, task and literal input path, never from the PR."""
@@ -221,6 +224,75 @@ def verify_validation(feature, github, evidence, rules):
             "Refresh the complete required checks and their validation results")
 
 
+def verify_relays(feature, assignment, github, policy):
+    sources = github["relays"]
+    require(isinstance(sources, list) and len(sources) <= auto_continue.CAP, "Check the automatic request limit")
+    earlier, projected = [], []
+    caller = assignment["caller"]
+    runs = rows(github["runs"], "workflow_runs")
+    for index, source in enumerate(sources, 1):
+        comment = source["comment"]
+        trusted = auto_continue.comment_trust(
+            lambda login: login == source["login"] and source["permission"] in auto_continue.WRITE_ROLES)
+        markers = auto_continue.relays([comment], trusted)
+        require(len(markers) == 1 and identifiers(comment["id"])
+                and comment["created_at"] and comment["created_at"] == comment["updated_at"],
+                "Verify the original trusted continuation request")
+        marker = markers[0]
+        sha = source["sha"]
+        require(re.fullmatch("[0-9a-f]{40}", sha) and git("merge-base", sha, caller["launch"]) == sha
+                and git("merge-base", assignment["approval"], sha) == assignment["approval"],
+                "Verify the checkpoint for each continuation request")
+        ledger = auto_continue.parse_ledger(git("show", f"{sha}:{feature}/gates.md"),
+                                            git("show", f"{sha}:{feature}/tasks.md"))
+        after = int(marker["after"])
+        previous = one_record(runs, id=after)
+        require(previous["path"] == auto_continue.AGENT_PATH and previous["status"] == "completed"
+                and previous["head_branch"] == github["pr"]["head"]["ref"]
+                and previous["repository"]["full_name"] == caller["repository"]
+                and [p["number"] for p in previous["pull_requests"]] == [caller["pr"]],
+                "Verify the preceding Copilot session")
+        decision = auto_continue.after_session(ledger, previous, earlier, datetime.now(timezone.utc))
+        require(decision["action"] == "relay" and decision["session"] == index == int(marker["session"])
+                and ledger["approval_round"] == assignment["round"] == int(marker["approval"])
+                and ledger["tasks_done"] == int(marker["tasks"]) and ledger["converge_passes"] == int(marker["passes"]),
+                "Reconcile continuation requests with actual checkpoint progress")
+        if source["run"] is not None:
+            started = one_record(runs, id=source["run"])
+            require(started["path"] == auto_continue.AGENT_PATH and started["head_sha"] == sha
+                    and started["head_branch"] == github["pr"]["head"]["ref"],
+                    "Verify the automatic session launch revision")
+        earlier.append(marker)
+        projected.append(dict(approval=assignment["round"], after=after, run=source["run"],
+                              tasks=ledger["tasks_done"], passes=ledger["converge_passes"]))
+    automatic = assignment["relay_id"] is not None
+    require(policy["relays"] == projected and policy["automatic"] is automatic
+            and (not automatic or (sources and sources[-1]["comment"]["id"] == assignment["relay_id"]
+                                   and projected[-1]["run"] == caller["run"])),
+            "Reconcile the automatic request with the current host assignment")
+
+
+def verify_limits(feature, assignment, evidence):
+    writer = assignment["caller"]
+    tasks = git("show", f"{writer['launch']}:{feature}/tasks.md")
+    scope = []
+    for line in tasks.splitlines():
+        if scope and gates.SECTION_RE.match(line):
+            break
+        task = gates.TASK_RE.match(line)
+        if task and task[1] == " ":
+            scope.append(task[2])
+    require(scope and scope[:gates.MAX_SESSION_TASKS] == evidence["session"]["scope"],
+            "Reconcile the original phase and bounded task scope")
+    start, _ = gates.session_start(os.environ)
+    limit = os.environ.get(gates.SESSION_LIMIT_ENV, str(gates.DEFAULT_SESSION_MINUTES))
+    now = time.time()
+    require(start == str(writer["start"]) and writer["start"] <= now and limit.isdecimal()
+            and 0 < int(limit) <= gates.DEFAULT_SESSION_MINUTES, "Verify the original cloud setup timer")
+    budget = gates.session_budget({gates.SESSION_START_ENV: start, gates.SESSION_LIMIT_ENV: limit}, now)
+    require(budget["limited"] and not budget["stop"], "Preserve the shutdown reserve")
+
+
 def collect(feature, host):
     assignment = host.assignment() if host is not None else None
     require(assignment, "Native host binding unavailable; inspect only")
@@ -230,41 +302,54 @@ def collect(feature, host):
     verify_approval(feature, github, evidence)
     rules = host.validation_policy()
     verify_validation(feature, github, evidence, rules)
+    verify_relays(feature, assignment, github, evidence["policy"])
+    verify_limits(feature, assignment, evidence)
     # Freeze values before the child runs, even if the transport reuses mutable records.
     snapshot = json.dumps([assignment, github, rules, {k: v for k, v in evidence.items() if k != "readings"}],
                           sort_keys=True, allow_nan=False)
     return evidence, snapshot
 
 
-def installed_resume(feature, evidence):
+def installed_resume(feature, evidence, task=None):
     env = {key: os.environ[key] for key in ("PATH", "SDD_SESSION_START", "COPILOT_AGENT_TIMEOUT_MIN")
            if key in os.environ}
-    return subprocess.run([sys.executable, "-EsB", INSTALLED, "resume", "--feature-dir", feature, "--format", "json"],
+    command = ["resume"] if task is None else ["before", "--task", task]
+    return subprocess.run([sys.executable, "-EsB", INSTALLED, *command, "--feature-dir", feature, "--format", "json"],
                           input=json.dumps(evidence), capture_output=True, text=True, timeout=15, env=env)
 
 
 def resume(feature: Path, host: Publisher | None = None) -> dict:
-    """Check once around one installed resume. The result is not a reusable grant."""
+    return verify(feature, host, "resume", None)
+
+
+def before(feature: Path, task: str, host: Publisher | None = None) -> dict:
+    return verify(feature, host, "before", task)
+
+
+def verify(feature, host, event, task):
+    """Check around one installed invocation. The result is not a reusable grant."""
     try:
         require(re.fullmatch(r"specs/[0-9]{3,}-[a-z0-9-]+", str(feature))
                 and feature.resolve() == feature.absolute()
                 and all(not (feature / name).is_symlink() for name in (*sdd_gates.APPROVED_ARTIFACTS, "gates.md")),
                 "Use a regular feature directory in the checkout")
         evidence, first = collect(feature, host)
-        child = installed_resume(feature, evidence)
-        require(child.returncode == 0, "Installed resume refused; inspect current status")
-        report = json.loads(child.stdout)
         action = evidence["action"]
+        require(action["event"] == event and (event == "resume" or task == action["task"]),
+                "Match the requested event and task")
+        child = installed_resume(feature, evidence, task)
+        require(child.returncode == 0, "Installed check refused; inspect current status")
+        report = json.loads(child.stdout)
         confirmed = [item["task"] for item in evidence["checkpoint"]["transitions"]]
         remaining = [task for task in evidence["session"]["scope"] if task not in confirmed]
-        require(report["event"] == action["event"] == "resume" and report["result"] == "consistent"
+        require(report["event"] == event and report["result"] == "consistent"
                 and report["confirmed"] == confirmed and remaining and report["scope"] == remaining
                 and report["task"] == action["task"] == remaining[0]
                 and report["head"] == action["head"]["sha"] and report["base"] == action["base"]["sha"],
                 "Reconcile the installed result with the requested task, scope and revisions")
         _, final = collect(feature, host)
-        require(first == final, "Refresh changed observations before resuming")
-        return dict(result="consistent", actor="agent", task=remaining[0], reason="Ordinary resume checks agree")
+        require(first == final, "Refresh changed observations before acting")
+        return dict(result="consistent", actor="agent", task=remaining[0], reason="Ordinary checks agree")
     except Stop as exc:
         reason = str(exc)
     except (OSError, subprocess.SubprocessError, ValueError, TypeError, LookupError, AttributeError, RuntimeError):
