@@ -1,118 +1,70 @@
 ---
 feature: 254-review-history-diagnostic
 gate: clarify
-round: 2
+round: 3
 status: open
-presentation_id: P254b
+presentation_id: P254c
 ---
 
-# Open questions: clarify round 2
+# Open questions: clarify round 3
 
-**Presentation ID: `P254b`**
+**Presentation ID: `P254c`**
 
-The agent paused because these decisions need a human. Answer them from any
+The agent paused because this decision needs a human. Answer it from any
 device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
 
 - **On the pull request**, add one comment that starts with `@copilot` and
-  names the presentation ID, for example:
-  `@copilot P254b Q8: A, Q9: yes, Q10: D`.
+  names the presentation ID, for example: `@copilot P254c Q11: A`.
 - **In a live agent session**, answer in chat with the same ID.
 
-Name any or all of Q8–Q10 in one reply. Omitted items stay open.
-`Qn: yes` or `Qn: recommended` accepts that recommendation. A short answer
-allows five words. Write `defer Qn: <reason>` to defer a low-impact
-question.
+`Q11: yes` or `Q11: recommended` accepts the recommendation. A short answer
+allows five words. Write `defer Q11: <reason>` to defer it.
 
-Revision: spec at commit `ef78d1f` ([spec.md](spec.md)). A fresh scan after
-round 1 found three ready questions; none is blocked. Q1–Q7 are settled
-(below). Round 1 (`P254a`, spec `790766f`) is recorded in the ledger
-history and under `## Clarifications` in the spec.
+Revision: spec at commit `190c9a0` ([spec.md](spec.md)). A fresh scan after
+round 2 found one ready question; none is blocked. Q1–Q10 are settled
+(below). Rounds 1 (`P254a`, spec `790766f`) and 2 (`P254b`, spec `ef78d1f`)
+are recorded in the ledger history and under `## Clarifications` in the
+spec.
 
 ## Ready
 
-### Group 1 of 1 (Q8–Q10)
+### Group 1 of 1 (Q11)
 
-## Q8: Aggregate digest granularity
+## Q11: Proof of single use
 
-**Question:** Which independently reviewed aggregate digests should each view be compared with, so the hosted run can still tell the FR-005 outcomes apart without seeing identities? ([FR-004](spec.md#functional-requirements), [FR-005](spec.md#functional-requirements))
+**Question:** How should a run establish that its approval is used once and by it alone, given that a run listing can't prove no prior or concurrent use? ([FR-008](spec.md#functional-requirements), [SC-008](spec.md#measurable-outcomes))
 
-Why it matters: One digest per view can only say "match" or "mismatch",
-which can't separate an incomplete REST timeline from a substituted event
-or from new activity.
+Why it matters: Q10 refuses an approval that an earlier run used, but it
+finds those runs by listing them. A listing can lag, so an empty result
+doesn't prove that no other run used the approval or is using it now. The
+P254b reply requires a stop in that case, so without another proof every
+run would stop before any read.
 
-**Recommended:** Option A: Separate start and boundary digests, plus reviewed
-counts and a cut-off, keep omission (fewer starts), substitution (equal
-counts, digest mismatch) and drift (events after the cut-off) apart, while
-the output stays one fixed outcome per stage.
-
-| Option | Description |
-| --- | --- |
-| A | Per view, reviewed digests over canonical records up to a reviewed cut-off time: one for the ordered start sequence and one for the boundary set (thread, instruction, reply, start), plus the reviewed start and boundary counts (19 and 7 for #185). Events after the cut-off count as drift. |
-| B | One reviewed digest per view over the whole canonical record up to the cut-off, plus the start and boundary counts. |
-| C | One reviewed digest per field family (event IDs, actor IDs, action and label, UTC times, order, boundaries) per view, plus counts. |
-| Short | Provide a different short answer (5 words) |
-
-Depends on: none (Q4 is settled). Covers: [FR-004](spec.md#functional-requirements),
-[FR-005](spec.md#functional-requirements), [SC-001](spec.md#measurable-outcomes).
-Scope, premises and consequences: the premise is Q4's answer: the private
-reference never enters a hosted run, and outputs carry no digests or
-identities (FR-007). The digests are SHA-256 over data the repository's API
-already exposes. B can't tell omission from substitution when only one
-digest differs. C reveals which field family differs, a wider match
-surface for the same outcomes.
-
-## Q9: Reviewed digest location
-
-**Question:** Where should the reviewed aggregate digests live so a hosted run reads them only from a trusted source? ([FR-004](spec.md#functional-requirements), [FR-008](spec.md#functional-requirements))
-
-Why it matters: The digests are the comparison target. If a dispatcher or
-a PR could change them, a run could "agree" with anything.
-
-**Recommended:** Option A: A reviewed default-branch file is versioned,
-independently reviewable and read only from the trusted checkout. Its
-digests reveal nothing beyond what the public API and the outcome already
-expose.
+**Recommended:** Option A: GitHub assigns the run number, so concurrent
+dispatches and reruns are told apart without a listing, a lock, a new
+secret or a permission change. Q5 and Q10 stay as answered.
 
 | Option | Description |
 | --- | --- |
-| A | A versioned file on the default branch, added through its own independently reviewed PR and bound to the repository, PR, incident and reference version. The job reads it only from its trusted checkout. |
-| B | Dispatch inputs, which the job checks against the digests quoted in the linked written approval. |
-| C | An encrypted Actions secret holding the digests and their binding; only the reference version is committed. |
+| A | The approval also names the diagnostic workflow file and the run number its run will get (the next number in that workflow's Actions list). The job proceeds only when its own workflow and `GITHUB_RUN_NUMBER` match the approval and `GITHUB_RUN_ATTEMPT` is 1. If another dispatch takes that number first, the maintainer's run stops and needs a new approval. Q10's listing check stays as an extra refusal, never as proof. |
+| B | As Q10, plus a run-bound confirmation: after dispatch, the run reads no history and waits up to 5 minutes, checking at most once a minute, for a maintainer reply created after the run started that names its run ID and attempt 1. The wait and its checks count toward the Q6 run caps. |
+| C | Treat single use as unprovable within these limits: refuse every attempt after the first, keep Q10's listing check, and stop every run before any history read. The hosted diagnostic can't produce outcomes until a later, separately approved feature adds a mechanism. |
 | Short | Provide a different short answer (5 words) |
 
-Depends on: none. Covers: [FR-004](spec.md#functional-requirements),
-[FR-008](spec.md#functional-requirements), [FR-012](spec.md#functional-requirements).
-Scope, premises and consequences: the private reference stays off GitHub
-(Q4). B trusts values the dispatcher types, even if checked. C hides the
-reviewed target from later reviewers and adds a secret to manage.
-
-## Q10: Approval acceptance and single use
-
-**Question:** Which written approvals should the diagnostic accept, and how should it keep each approval to one run? ([FR-008](spec.md#functional-requirements), [FR-012](spec.md#functional-requirements))
-
-Why it matters: Q5 settled that a dispatch input links the approval. Without
-a defined approver set and a single-use rule, one approval could start
-repeated runs.
-
-**Recommended:** Option A: It reuses the maintainer rule that readiness and CI
-recovery already apply, and a read-only check of earlier diagnostic runs
-keeps each approval to one run without new infrastructure.
-
-| Option | Description |
-| --- | --- |
-| A | Accept an issue or PR comment in this repository whose author is a maintainer under the existing rule (listed in `SDD_MAINTAINERS`, else `CODEOWNERS`, and holding admin, maintain or write access), naming the repository, PR, head SHA and reference version. The run name carries the approval's comment ID, and the job refuses if an earlier diagnostic run used it. |
-| B | As A, but both approver and actor need admin or maintain access; write isn't enough. |
-| C | As A, without the single-use check: one approval may start several runs at the same PR, head and reference version. |
-| D | As A, and the approver must be a different person from the actor who starts the run. |
-| Short | Provide a different short answer (5 words) |
-
-Depends on: none (Q5 is settled). Covers: [FR-008](spec.md#functional-requirements),
-[FR-012](spec.md#functional-requirements).
-Scope, premises and consequences: the existing rule is in
-`tooling/ci/readiness_github.py` (`read_holds`) and `tooling/ci/notify.py`
-(`maintainers`). B narrows who may approve. C weakens "a separate written
-approval for each hosted run". D adds separation of duties, so a sole
-maintainer couldn't run it alone.
+Depends on: none (Q5 and Q10 are settled). Covers:
+[FR-008](spec.md#functional-requirements), [FR-010](spec.md#functional-requirements),
+[FR-012](spec.md#functional-requirements), [SC-008](spec.md#measurable-outcomes).
+Scope, premises and consequences: GitHub documents `GITHUB_RUN_NUMBER` as
+"a unique number for each run of a particular workflow in a repository"
+that "does not change if you re-run the workflow run", and
+`GITHUB_RUN_ATTEMPT` as beginning at 1 and incrementing with each re-run
+([variables reference](https://docs.github.com/en/actions/reference/workflows-and-actions/variables)).
+`GITHUB_RUN_ID` is unique per repository. A and B rely on these documented
+values, not on a listing, so delayed visibility can't hide prior use;
+both refuse reruns. A keeps one approval comment written before dispatch.
+B needs a second comment and waits inside the run. C is the fail-closed
+reading of the P254b reply: safe, but the diagnostic never yields an
+outcome. None adds a lock, a secret or a permission.
 
 ## Blocked
 
@@ -120,10 +72,12 @@ None.
 
 ## Settled
 
-All answered by @marvinbuss in
+Q1–Q7 were answered by @marvinbuss in
 [one reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7909821153)
-to presentation `P254a` at spec revision `790766f`; integrated under
-`## Clarifications` in [spec.md](spec.md).
+to presentation `P254a` at spec revision `790766f`. Q8–Q10 were answered
+in [one reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7910254088)
+to presentation `P254b` at spec revision `ef78d1f`. All are integrated
+under `## Clarifications` in [spec.md](spec.md).
 
 - Q1 (#247 contract dependency): A. Clarify and plan continue; analyze and implementation approval wait until #247's revised contract is human-approved. Covers: [FR-014](spec.md#functional-requirements).
 - Q2 (pre-check reader equivalence): A. Run the digest-checked, byte-for-byte extracted trusted script with a read-only client. Covers: [FR-002](spec.md#functional-requirements).
@@ -132,3 +86,6 @@ to presentation `P254a` at spec revision `790766f`; integrated under
 - Q5 (run approval): B. A dispatch input links the written approval, verified before any read. Covers: [FR-008](spec.md#functional-requirements), [FR-012](spec.md#functional-requirements). Q10 follows from it.
 - Q6 (caps): A. 20 pages per view; 60 requests and 3 minutes per stage; 200 requests and 10 minutes per run; 50% rate-limit reserve; 2-minute exit reserve. Covers: [FR-006](spec.md#functional-requirements), [SC-005](spec.md#measurable-outcomes).
 - Q7 (outcome location and conclusion): A. Run log only; the conclusion reflects only whether the diagnostic ran safely. Covers: [FR-007](spec.md#functional-requirements).
+- Q8 (digest granularity): A. Per view, reviewed start-sequence and boundary-set digests, start and boundary counts and a cut-off; events after the cut-off are drift. Only these, never the private source. Covers: [FR-004](spec.md#functional-requirements), [FR-005](spec.md#functional-requirements).
+- Q9 (digest location): A. A versioned default-branch file from its own independently reviewed PR, read only from the trusted checkout. Covers: [FR-004](spec.md#functional-requirements), [FR-008](spec.md#functional-requirements).
+- Q10 (approval acceptance): A. A maintainer's comment under the existing rule, naming repository, PR, head SHA and reference version; the approval ID is in the run name and each approval allows one run. The reply adds: prove single use under concurrent attempts, reruns and delayed run visibility, or stop before the diagnostic. Covers: [FR-008](spec.md#functional-requirements), [FR-010](spec.md#functional-requirements), [SC-008](spec.md#measurable-outcomes). Q11 follows from it.

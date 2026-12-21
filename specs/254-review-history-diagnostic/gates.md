@@ -52,3 +52,4 @@ on the human's behalf.
 - 2026-12-21 — clarify round 2 (P254b, spec ef78d1f) answered by @marvinbuss: https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7910254088; spec updated (FR-004, FR-008, FR-010, FR-013, SC-008, edge cases, key entities)
 - 2026-12-21 — clarify round 2: 3 answered, 0 deferred
 - 2026-12-21 — clarify round 2 reply adds: prove single use under concurrent attempts, reruns and delayed run visibility, stop if it can't be established; only reviewed digests, counts and cut-off; no hosted execution, new secret, permission change, lock, approval or merge
+- 2026-12-21 — clarify round 3: 1 question(s) posted (presentation P254c; decisions.py: 1 ready, 0 blocked, 10 settled)
