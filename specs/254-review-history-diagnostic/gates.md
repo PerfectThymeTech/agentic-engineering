@@ -6,7 +6,7 @@ clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
-analyze: pending
+analyze: in-progress
 analyze_passes: 4
 accepted_risks: 0
 approval: pending
@@ -91,3 +91,4 @@ on the human's behalf.
 - 2026-12-21 — clarify passed after a fresh scan of the analyze pass 4 spec changes at a6234c5 (no new questions; decisions.py: 0 ready, 0 blocked)
 - 2026-12-21 — plan updated for P254g answers: Q39 pre-check counts and REST read (needs_triage uncompared), Q40 reader-category table in R5, Q41 stage-job permission fit, Q42 corrected rejection reason, Q43 rate_limit and run record read first, Q44 reference=-, Q45 --jq .head.sha; contracts, data-model, quickstart and plan alternatives updated
 - 2026-12-21 — tasks updated for P254g answers (IDs stable; T002 rate_limit, --jq .head.sha, last-page repeated cursor; T003/T010 read order; T005/T011 reference=-; T006-T009 R5 category table and needs_triage uncompared; T013 stage-job permission fit; size 15/4/4)
+- 2026-12-21 — P254g round closed (questions.md status answered, Q39-Q45 settled); analyze pass 5 started
