@@ -67,6 +67,29 @@ class LedgerTest(unittest.TestCase):
         assess = auto_continue.parse_ledger("---\nkind: assess\nawaiting: agent\n---\n")
         self.assertEqual(auto_continue.waiting_reason(assess), "not a feature ledger")
 
+    def test_outstanding_or_malformed_repair_never_continues_unattended(self):
+        approved = ("approved for implementation by @owner",)
+        required = approved + ("repair: none → repair-required",)
+        due = required + ("repair: repair-required → verification-due",)
+
+        def with_repair(state, converge="in-progress", history=required, awaiting="agent"):
+            text = ledger_text(implement="done", converge=converge, awaiting=awaiting, history=history)
+            return auto_continue.parse_ledger(text.replace("converge_passes: 0\n",
+                                                           f"converge_passes: 0\nrepair: {state}\n"),
+                                              tasks_text(3, 3), "")
+
+        self.assertIn("repair awaits a human decision", auto_continue.waiting_reason(with_repair("repair-required")))
+        for state, converge, history in (("granted", "in-progress", required),
+                                         ("verification-due", "converged", due),
+                                         ("repair-required", "in-progress", approved),
+                                         ("none", "in-progress", required)):
+            with self.subTest(state=state, converge=converge, history=history[-1]):
+                self.assertIn("repair state is malformed",
+                              auto_continue.waiting_reason(with_repair(state, converge, history)))
+        self.assertEqual(auto_continue.waiting_reason(with_repair("verification-due", history=due)), "")
+        self.assertIn("waits on `human`",
+                      auto_continue.waiting_reason(with_repair("verification-due", history=due, awaiting="human")))
+
 
 class DecideTest(unittest.TestCase):
     def decide(self, led=None, runs=(run(7),), earlier=(), now=NOW):

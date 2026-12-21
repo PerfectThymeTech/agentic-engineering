@@ -55,6 +55,8 @@ FRONT_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?", re.S)
 LINE_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):\s*(.*?)\s*$")
 TASK_RE = re.compile(r"^\s*- \[([ xX])\] T\d+\b", re.M)
 HISTORY_ENTRY_RE = re.compile(r"^- \d{4}-\d{2}-\d{2} — (.+)$", re.M)
+REPAIR_STATES = ("none", "repair-required", "verification-due")
+REPAIR_RECORD_RE = re.compile(r"repair: (\S+) → (\S+)")
 RELAY_RE = re.compile(r"<!-- sdd-auto-continue:relay((?: [a-z]+=\S*)*) -->")
 MANUAL_RE = re.compile(r"^ {0,3}@copilot\s+continue\b", re.I)
 FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
@@ -98,11 +100,27 @@ def parse_ledger(gates_text: str, tasks_text: str = "", questions_text: str = ""
     }
 
 
+def repair_problem(ledger: dict) -> str:
+    """Why repair work blocks unattended work; '' when it doesn't. A repair state is never a grant."""
+    data = ledger["data"]
+    state = data.get("repair", "none")
+    records = [match for match in map(REPAIR_RECORD_RE.fullmatch, ledger["history"]) if match]
+    recorded = records[-1][2] if records else "none"
+    if state not in REPAIR_STATES or state != recorded or (state != "none" and data.get("converge") == "converged"):
+        return "the repair state is malformed"
+    if state == "repair-required":
+        return "a repair awaits a human decision"
+    return ""
+
+
 def waiting_reason(ledger: dict) -> str:
     """Why the ledger doesn't wait on agent work that a new session should continue; '' when it does."""
     data = ledger["data"]
     if data.get("kind", "sdd") != "sdd":
         return "not a feature ledger"
+    repair = repair_problem(ledger)
+    if repair:
+        return repair
     if data.get("approval") != "approved":
         return "implementation isn't approved"
     if "in-progress" not in (data.get("implement"), data.get("converge")):

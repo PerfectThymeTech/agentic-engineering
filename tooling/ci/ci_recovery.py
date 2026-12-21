@@ -219,6 +219,9 @@ def approved_feature(feature: str, issue: int, body: str, gates: str, tasks: str
         raise Ineligible("Open or unknown question status", Stop.DESIGN)
     ledger = auto_continue.parse_ledger(gates, tasks, questions or "")
     data = ledger["data"]
+    repair = auto_continue.repair_problem(ledger)
+    if repair:
+        raise Ineligible(repair[0].upper() + repair[1:], Stop.DESIGN)
     design = {"clarify": "passed", "plan": "done", "tasks": "done", "analyze": "passed", "approval": "approved"}
     if (data.get("awaiting") == "human" or ledger["questions_open"]
             or any(data.get(key) != value for key, value in design.items())):

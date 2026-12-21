@@ -34,7 +34,7 @@ and smoke steps from the quickstart and verify final bytes, not hand edits.
   convergence claims. Include the generated companions described above.
   Check: `python3 -m unittest tooling.tests.test_gates.GatesLedgerTest -v`
   (quickstart) passes for both legacy and repair states.
-- [ ] T003 Test entry-point refusals in `tooling/tests/test_auto_continue.py`, `tooling/tests/test_ci_recovery.py` and `tooling/tests/test_readiness.py`, then guard `tooling/ci/auto_continue.py` and `tooling/ci/ci_recovery.py` including the readiness caller (FR-004, FR-007).
+- [X] T003 Test entry-point refusals in `tooling/tests/test_auto_continue.py`, `tooling/tests/test_ci_recovery.py` and `tooling/tests/test_readiness.py`, then guard `tooling/ci/auto_continue.py` and `tooling/ci/ci_recovery.py` including the readiness caller (FR-004, FR-007).
   Exclude malformed or outstanding repair work from auto-recovery and
   readiness. Allow ordinary verification only after human holds clear.
   Check: `python3 -m unittest tooling.tests.test_auto_continue tooling.tests.test_ci_recovery tooling.tests.test_readiness -v`

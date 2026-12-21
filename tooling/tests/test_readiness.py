@@ -229,6 +229,18 @@ class CandidateTest(DraftFixture):
             with self.subTest(changes=changes), patch.dict(obj, changes), self.assertRaises(recovery.Ineligible):
                 self.read()
 
+    def test_repair_work_or_a_malformed_repair_state_is_never_promoted(self):
+        required = "\n## History\n\n- 2026-12-10 — repair: none → repair-required\n"
+        due = required + "- 2026-12-11 — repair: repair-required → verification-due\n"
+        for state, converge, history in (("verification-due", "converged", due), ("granted", "converged", ""),
+                                         ("repair-required", "in-progress", required),
+                                         ("verification-due", "in-progress", due), ("none", "converged", required)):
+            text = GATES.replace("converge: converged", f"converge: {converge}\nrepair: {state}") + history
+            with (self.subTest(state=state, converge=converge), patch.dict(self.artifacts["gates"], {"text": text}),
+                  self.assertRaises(recovery.Ineligible)):
+                self.read()
+        self.read()
+
     def test_rechecks_identity_and_permissions(self):
         self.read()
         for obj, changes in (

@@ -138,6 +138,27 @@ class StopTest(unittest.TestCase):
         self.assertEqual(error.exception.stop, ci_recovery.Stop.RUNNER)
         self.assertIn("runner", error.exception.stop.remedy.lower())
 
+    def test_outstanding_or_malformed_repair_is_never_recovered_or_complete(self):
+        required = "- 2026-12-11 — repair: none → repair-required\n"
+        due = required + "- 2026-12-12 — repair: repair-required → verification-due\n"
+
+        def feature(repair, converge="in-progress", history=required):
+            gates = ("---\nfeature: 042-x\nissue: 42\nawaiting: agent\nclarify: passed\nplan: done\ntasks: done\n"
+                     "analyze: passed\napproval: approved\napproved_by: owner\nimplement: done\n"
+                     f"converge: {converge}\nrepair: {repair}\n---\n\n## History\n\n"
+                     f"- 2026-12-10 — approved for implementation by @owner\n{history}")
+            return ci_recovery.approved_feature("042-x", 42, "Closes #42", gates, "- [X] T001 done", None)
+
+        with self.assertRaises(ci_recovery.Ineligible) as error:
+            feature("repair-required")
+        self.assertEqual(error.exception.stop, ci_recovery.Stop.DESIGN)
+        for repair, converge, history in (("granted", "in-progress", required), ("verification-due", "converged", due),
+                                          ("repair-required", "in-progress", ""), ("none", "converged", required)):
+            with self.subTest(repair=repair, converge=converge), self.assertRaises(ci_recovery.Ineligible):
+                feature(repair, converge, history)
+        self.assertEqual(feature("verification-due", history=due), ("owner", True))
+        self.assertEqual(feature("none", "converged", ""), ("owner", False))
+
 
 class SettingsTest(unittest.TestCase):
     def test_only_explicit_dual_opt_in_enables_recovery(self):
