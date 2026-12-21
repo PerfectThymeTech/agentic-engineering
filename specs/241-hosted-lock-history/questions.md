@@ -31,10 +31,10 @@ The private comparison is not being repeated or certified here. #185 stays on ho
 | B | Request changes: describe what should change. |
 
 **Answer:** [@marvinbuss approved](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7897054566)
-the revised offline design `5fdc968` on 2026-12-20 (A). Q7 still blocks
-T001: this approval does not identify or approve an independent report.
+the revised offline design `5fdc968` on 2026-12-20 (A). This approval
+did not itself release T001 or approve an independent report.
 
-## Settled decisions and continuing stop
+## Settled decisions
 
 [@marvinbuss’s 2026-12-20 revision](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7896903367)
 supersedes only the inspection method in [P241b Q3](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7850230380).
@@ -52,8 +52,14 @@ cannot establish the other events or which five boundaries differed.
 
 **Answer:** [@marvinbuss chose stop](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7887751481)
 on 2026-12-20 in response to [Q7](https://github.com/PerfectThymeTech/agentic-engineering/blob/1b821ef099232ce3767af7338c8a9b305b63867e/specs/241-hosted-lock-history/questions.md#q7-verified-incident-reference).
-Implementation stopped before fixture creation. T001 remains unchecked
-and the #185 hold remains in force.
+Implementation stopped before fixture creation.
+
+**Superseding decision:** [@marvinbuss approved the exact report and input](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7897130444)
+on 2026-12-20 and [requested continuation](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7897143632).
+The stop is lifted only for offline use of `185-replay-v1` matching both
+[verified digests and observation keys](gates.md#history). Stop again if
+the evidence changes or cannot be verified. Hosted verification is not
+authorized and #185 remains on hold.
 
 ## Prior approval (answered)
 

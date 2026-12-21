@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 import json
 import multiprocessing
@@ -3687,6 +3688,76 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
         self.assertNotEqual(status, 0, output)
         self.assertIn("round starts disagree", output)
         self.assertNotIn("unresolved=", output)
+
+    def test_offline_replay_185_reports_all_seven_boundary_pairs(self):
+        # Q7 on #247 approved UTF-8 with final CRLF; Git stores JSON with LF.
+        raw = (ROOT / "tooling/tests/fixtures/185-replay-v1.json").read_bytes().replace(b"\n", b"\r\n")
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),
+                         "d323106e281ca5a28ffdb02110defb2980f32fb6dd68170eb1b92259528c4756")
+        data = json.loads(raw)
+        replay, reference = data["original_replay"], data["reference"]
+        # Neither seven-page hosted summary captured individual selections.
+        self.assertEqual([(o["stage"], o["timeline_pages_events_starts"], o["individual_start_and_boundary_mappings"])
+                          for o in data["hosted_observations"]],
+                         [("sweep", [7, 649, 12], None), ("gate_rerun", [7, 650, 12], None)])
+
+        origin = datetime(2000, 1, 1, tzinfo=timezone.utc)
+
+        def at(offset):
+            return (origin + timedelta(seconds=offset)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        starts = {event: {"id": event, "created_at": at(offset), "actor": {"id": actor},
+                          "event": action, "label": {"name": label}}
+                  for event, _, offset, actor, action, label in reference["starts"]}
+        rest, graphql = replay["rest_timeline"], replay["graphql_labels"]
+        self.assertEqual([k for k in graphql["starts"] if k not in rest["starts"]],
+                         ["L13", "L14", "L15", "L16", "L17", "L18", "L19"])
+        # Unrelated entries model page sizes only, not historical event positions.
+        padding = [{"id": i, "event": "subscribed"} for i in range(rest["events"] - len(rest["starts"]))]
+        omitted = padding + [starts[k] for k in rest["starts"]]
+        complete = padding + list(starts.values())
+        labels = [{"id": f"other{i}", "createdAt": at(0), "label": {"name": "other"}}
+                  for i in range(graphql["events"] - len(graphql["starts"]))]
+        labels.extend({"id": k, "createdAt": starts[k]["created_at"], "label": starts[k]["label"]}
+                      for k in graphql["starts"])
+
+        threads, replies, expected, control = [], {}, {}, {}
+        for i, row in enumerate(reference["boundaries"], 1):
+            tid, esc, esc_s, instruction, instruction_s, reply, reply_s, left, right, restored = row
+            thread = self.thread(
+                tid, self.comment(10 * i, self.COPILOT, at(0), "Bug."),
+                self.comment(10 * i + 1, self.TRIAGE, at(esc_s), f"🙋 **Escalated:** {esc}" + self.FOOTER),
+                self.comment(10 * i + 2, self.OWNER, at(instruction_s), f"triage: apply {instruction}"),
+                self.comment(10 * i + 3, self.TRIAGE, at(reply_s), reply + self.FOOTER))
+            threads.append(dict(thread, isResolved=True))
+            key = (tid, instruction, reply)
+            replies[at(reply_s)] = key
+            expected[key] = (left, right)
+            control[key] = (restored, restored)
+        self.assertEqual(len(replies), 7)
+        self.assertEqual(expected["T03", "D03", "R03"], ("L12", "L19"))
+
+        status, output = self.count_history(omitted, threads, {}, labels)
+        self.assertNotEqual(status, 0, output)
+        self.assertIn("round starts disagree", output)
+        self.assertNotIn("unresolved=", output)
+
+        def offline_pairs(events):
+            with self.history_api(events, threads, {}, labels), redirect_stdout(StringIO()):
+                decides = triage_sweep.permission_checker("octo/repo")
+                try:
+                    timeline, checked = triage_sweep.verified_review_history("octo/repo", 14, decides)
+                except triage_sweep.HistoryIncomplete as exc:
+                    self.fail(f"Offline replay stopped before reporting all seven boundary pairs: {exc}")
+                locks = triage_sweep.lock_times(timeline)
+                boundaries = triage_sweep.decisive_boundaries(checked, decides, locks)
+            aliases = {e["created_at"]: e["id"] for e in starts.values()}
+            other = [e["createdAt"] for e in labels if e["label"]["name"] == triage_sweep.LOCK_LABEL]
+            return {replies[t]: tuple(aliases[max(s for s in view if s <= t)] for view in (locks, other))
+                    for t in boundaries}
+
+        self.assertEqual(offline_pairs(complete), control)
+        self.assertEqual(offline_pairs(omitted), expected)
 
     def test_count_skips_independent_history_for_invariant_results(self):
         events, threads, _ = self.long_review_history()

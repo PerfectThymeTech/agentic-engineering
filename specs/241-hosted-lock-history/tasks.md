@@ -8,7 +8,7 @@ Keep #185's patch and rechecks on hold.
 
 ## Phase 1: Setup — failing reproducer
 
-- [ ] T001 **Stopped by Q7.** Before creating any fixture, require fresh
+- [X] T001 **Stopped by Q7.** Before creating any fixture, require fresh
   design approval and check [offline reference acceptance](contracts/incident-reference.md#offline-reference-acceptance).
   Verify explicit maintainer approval of the independent agent's exact
   passing report on the reconstruction, sources and automated comparison.

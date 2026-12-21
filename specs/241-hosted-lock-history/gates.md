@@ -1,7 +1,7 @@
 ---
 feature: 241-hosted-lock-history
 issue: 241
-awaiting: none
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -16,7 +16,7 @@ converge: pending
 converge_passes: 0
 converge_gap_passes: 0
 review_rounds: 0
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # Gate ledger: 241-hosted-lock-history
@@ -71,3 +71,7 @@ on the human's behalf.
 - 2026-12-20 — Q8: awaiting separate approval for the revised offline design. 16/16 checklist items pass. Q7 stops T001 until exact-report maintainer approval and matching sanitized input are available. Private review unverified here; #185 remains on hold.
 - 2026-12-20 — Q8: approved for implementation by @marvinbuss in the [standalone approval](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7897054566) of the [Q8 prompt](https://github.com/PerfectThymeTech/agentic-engineering/blob/b87f7ebbf90495b03d8aba6f4bb0ef0a593c1b9e/specs/241-hosted-lock-history/questions.md#q8-implementation-approval) for unchanged offline design 5fdc96811f261d22e519c51a27ea6617dc5fa044. Neither report approval nor authorization for hosted verification.
 - 2026-12-20 — Implement session: T001 (Phase 1) remains stopped by [Q7](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7887751481) before fixture creation. Separate maintainer approval of the exact passing independent report and matching sanitized input are still required. No automatic continuation, private comparison or hosted verification. #185 remains on hold.
+- 2026-12-21 — The [2026-12-20 Q7 decision by @marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7897130444) supersedes the [stop](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7887751481) only for this offline reference under separately approved Q8. Recomputed SHA-256 over UTF-8 without BOM, including final CRLF: independent report 369a115d6e85735115550582617a3181c94ec8d5d4b28738cbf27a6e8ad3ee04; 185-replay-v1 d323106e281ca5a28ffdb02110defb2980f32fb6dd68170eb1b92259528c4756. Both match. Sign-off is external to the immutable pre-approval fields. Changes require renewed verification and approval.
+- 2026-12-21 — Implement session: T001 (Phase 1) per [continuation](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7897143632). Verified scope PerfectThymeTech/agentic-engineering #185 at e4da6d6a27fd785ac900f8a6c038a26613ab2869. On 2026-12-18 UTC only the 10:28:01–10:28:12 independent replay supplies boundary pairs; the 10:29:19 event record is separate. Sweep 09:51:08–09:51:15 and gate rerun 12:30:30–12:30:38 match the distinct summaries in both the report baseline a0a241b and Q8 design 5fdc968, without individual mappings. No historical access inferred, hosted verification or change to the #185 hold.
+- 2026-12-21 — T001: the offline 185-replay-v1 control matched all seven pairs. The runtime guard rejected the omitted replay without counts. The new offline comparison alone failed as expected: round starts disagree before all seven pairs can be reported (L13 first missing; R03 selects L12 vs L19). TriageWorkflowTest: 69 passed, one expected failure. T002 must restore green in the test harness only. No hosted proof.
+- 2026-12-21 — paused after T001: Phase 1 done
