@@ -15,6 +15,7 @@ implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
+repair: none
 review_rounds: 0
 updated: 2026-12-21
 ---
@@ -61,3 +62,6 @@ on the human's behalf.
 - 2026-12-21 — implement session: T001-T001 (Phase 1: Setup)
 - 2026-12-21 — T001 done: tooling/tests/test_repair.py adds 4 characterization tests for the pass-4 fixture. They pass on current code (unittest -v and discover: 4 OK). Unmapped failure routes to investigate and two mapped defects to repair T001/T002, both ineligible. The human wait has no open question and fails the merge check. Relay and recovery start no writer. The agent-wait control still needs full convergence.
 - 2026-12-21 — paused after T001: Phase 1: Setup done. Local commits only (no push or PR, per the approval terms).
+- 2026-12-21 — resumed: T002-T003 (Phase 2: Foundational safeguards) under approval b38888527c4e83a8f8a12922dacbccda7603b6b3; no design drift.
+- 2026-12-21 — implement session: T002-T003 (Phase 2: Foundational safeguards)
+- 2026-12-21 — T002 done: gates.py adds repair (none, repair-required, verification-due; default none) with recorded transitions, a converge=converged contradiction check, a lost-history check and a merge blocker; template documents it. 4 new GatesLedgerTest cases failed first (7 failures) and now pass. Pinned Spec Kit 1.4.7 could not be installed (PyPI TLS handshake failure via uvx, git tag and pip), so the installed copies were mirrored from source after proving the install is a verbatim mirror (17/17 blobs identical at HEAD); gates.py and gates-template.md blobs match their sources, and the sync verify and smoke steps pass. The hosted Spec Kit sync must be a no-op after publication. Windows module runs (PYTHONUTF8=1): test_gates 199 OK (74 skipped), test_pr_state 100 OK, test_sdd_decisions 81 OK, test_reapproval 11 OK, test_agent_rules 9 OK, test_convergence 41 OK, test_validator_tasks 7 OK, test_repair 4 OK. test_doctor has 1 error that also occurs on the unchanged baseline. test_feature_size has intermittent 10s subprocess timeouts on this machine (bare interpreter startup 3.5s; no slowdown from the change in interleaved timing). Full Linux harness is still due in CI.

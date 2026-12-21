@@ -28,7 +28,7 @@ and smoke steps from the quickstart and verify final bytes, not hand edits.
 
 **Goal:** No consumer may treat a pending repair as completion.
 
-- [ ] T002 Add ledger and merge regressions to `tooling/tests/test_gates.py`, then implement `Ledger.repair` and history transitions from [data-model.md](data-model.md) in `tooling/speckit/extensions/agentic/scripts/python/gates.py` and `tooling/speckit/extensions/agentic/templates/gates-template.md` (FR-002, FR-007).
+- [X] T002 Add ledger and merge regressions to `tooling/tests/test_gates.py`, then implement `Ledger.repair` and history transitions from [data-model.md](data-model.md) in `tooling/speckit/extensions/agentic/scripts/python/gates.py` and `tooling/speckit/extensions/agentic/templates/gates-template.md` (FR-002, FR-007).
   Invalidate proof on entry, preserve old ledgers, approvals, counters and
   unrelated waits. Reject unknown states, lost records and contradictory
   convergence claims. Include the generated companions described above.

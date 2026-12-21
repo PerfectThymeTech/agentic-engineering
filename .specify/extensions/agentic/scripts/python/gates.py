@@ -77,6 +77,7 @@ SCHEMAS = {
             "approval": {"pending", "approved"},
             "implement": {"pending", "in-progress", "done"},
             "converge": {"pending", "in-progress", "converged"},
+            "repair": {"none", "repair-required", "verification-due"},
         },
         "ints": {"clarify_rounds", "analyze_passes", "accepted_risks", "converge_passes",
                  "converge_gap_passes", "review_rounds"},
@@ -97,6 +98,7 @@ SCHEMAS = {
             "converge": "pending",
             "converge_passes": "0",
             "converge_gap_passes": "0",
+            "repair": "none",
             "review_rounds": "0",
             "updated": "",
         },
@@ -158,6 +160,13 @@ VERDICT_RE = re.compile(r"^\s*[-*]\s*\*\*Verdict\*\*\s*:\s*`?([a-z-]+)`?\s*$", r
 TASK_RE = re.compile(r"^\s*- \[([ xX])\] (T\d+)\b")
 SECTION_RE = re.compile(r"^##\s+(.+?)\s*$")
 HISTORY_ENTRY_RE = re.compile(r"^- \d{4}-\d{2}-\d{2} — (.+)$", re.MULTILINE)
+# A repair obligation is never a grant. Each change is recorded in History, so a hand edit can't skip a step.
+REPAIR_TRANSITIONS = {
+    "none": {"repair-required"},
+    "repair-required": {"verification-due"},
+    "verification-due": {"repair-required", "none"},
+}
+REPAIR_RECORD_RE = re.compile(r"^- \d{4}-\d{2}-\d{2} — repair: (\S+) → (\S+)$", re.MULTILINE)
 
 # A bounded implement session takes the open tasks of one tasks.md phase, at most this many.
 MAX_SESSION_TASKS = 10
@@ -234,7 +243,34 @@ def _validate(data: dict[str, str]) -> list[str]:
         value = data.get(key, schema["defaults"][key])
         if not value.isdigit():
             errors.append(f"{key}={value!r} must be a non-negative integer")
+    repair = data.get("repair", "none")
+    if kind_of(data) == "sdd" and repair != "none" and data.get("converge") == "converged":
+        errors.append(f"repair={repair!r} contradicts converge='converged'")
     return errors
+
+
+def repair_history_problems(data: dict[str, str], body: str) -> list[str]:
+    """The current repair state must be the end of an unbroken chain of recorded transitions."""
+    if kind_of(data) != "sdd":
+        return []
+    expected = "none"
+    for old, new in REPAIR_RECORD_RE.findall(body):
+        if old != expected or new not in REPAIR_TRANSITIONS.get(old, ()):
+            return [f"repair history breaks at `{old} → {new}` (expected a change from `{expected}`)"]
+        expected = new
+    state = data.get("repair", "none")
+    if state != expected:
+        return [f"repair `{state}` has no matching history record (last recorded: `{expected}`)"]
+    return []
+
+
+def _append_history(body: str, message: str) -> tuple[str, str]:
+    entry = f"- {_today()} — {message.strip()}\n"
+    if "## History" in body:
+        trimmed = body.rstrip("\n")
+        separator = "\n\n" if trimmed.endswith("## History") else "\n"
+        return trimmed + separator + entry, entry
+    return body.rstrip("\n") + "\n\n## History\n\n" + entry, entry
 
 
 def _ledger(feature_dir: str) -> Path:
@@ -331,6 +367,8 @@ def merge_problems(feature_dir: Path, data: dict[str, str]) -> list[str]:
         for key, expected in expectations.items():
             if data.get(key) != expected:
                 problems.append(f"gate `{key}` is `{data.get(key)}` (needs `{expected}`)")
+        if data.get("repair", "none") != "none":
+            problems.append(f"`repair` is `{data.get('repair')}` (needs `none`)")
         spec = feature_dir / "spec.md"
         if spec.exists() and "[NEEDS CLARIFICATION" in spec.read_text(encoding="utf-8"):
             problems.append("spec.md still contains [NEEDS CLARIFICATION] markers")
@@ -602,6 +640,7 @@ def cmd_set(args: argparse.Namespace) -> int:
     path = _ledger(args.feature_dir)
     data, body = _read(path)
     kind = kind_of(data)
+    previous = data.get("repair", "none")
     for pair in args.pairs:
         if "=" not in pair:
             raise SystemExit(f"error: expected KEY=VALUE, got {pair!r}")
@@ -616,10 +655,21 @@ def cmd_set(args: argparse.Namespace) -> int:
             # A leading "@" would make the front matter invalid YAML.
             value = value.lstrip("@")
         data[key] = value
+    current = data.get("repair", "none")
+    changed = kind == "sdd" and current != previous
+    if changed:
+        problems = repair_history_problems({**data, "repair": previous}, body)
+        if (not problems and current in SCHEMAS["sdd"]["allowed"]["repair"]
+                and current not in REPAIR_TRANSITIONS.get(previous, ())):
+            problems.append(f"repair can't change from `{previous}` to `{current}`")
+        if problems:
+            raise SystemExit("error: " + "; ".join(problems))
     data["updated"] = _today()
     errors = _validate(data)
     if errors:
         raise SystemExit("error: invalid ledger values: " + "; ".join(errors))
+    if changed:
+        body, _ = _append_history(body, f"repair: {previous} → {current}")
     _write(path, data, body)
     print(json.dumps(data, indent=2))
     return 0
@@ -628,13 +678,7 @@ def cmd_set(args: argparse.Namespace) -> int:
 def cmd_log(args: argparse.Namespace) -> int:
     path = _ledger(args.feature_dir)
     data, body = _read(path)
-    entry = f"- {_today()} — {args.message.strip()}\n"
-    if "## History" in body:
-        trimmed = body.rstrip("\n")
-        separator = "\n\n" if trimmed.endswith("## History") else "\n"
-        body = trimmed + separator + entry
-    else:
-        body = body.rstrip("\n") + "\n\n## History\n\n" + entry
+    body, entry = _append_history(body, args.message)
     data["updated"] = _today()
     _write(path, data, body)
     print(entry.strip())
@@ -756,8 +800,9 @@ def cmd_check(args: argparse.Namespace) -> int:
     if not path.exists():
         print(f"FAIL {feature_dir.as_posix()}: missing {LEDGER}")
         return 1
-    data, _ = _read(path)
+    data, body = _read(path)
     problems = [f"invalid value {e}" for e in _validate(data)]
+    problems += repair_history_problems(data, body)
     if kind_of(data) == "sdd" and not (feature_dir / "spec.md").exists():
         problems.append("spec.md is missing")
     if args.require == "merge":

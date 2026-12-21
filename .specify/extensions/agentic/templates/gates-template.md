@@ -15,6 +15,7 @@ implement: pending
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
+repair: none
 review_rounds: 0
 updated:
 ---
@@ -35,6 +36,7 @@ on the human's behalf.
 | `approval` | The human approved the plan and tasks for implementation |
 | `converge` | `/speckit-converge` reported `Converged` |
 | `converge_gap_passes` | Nonconverging passes since the last explicit answer to the converge gate, across sessions |
+| `repair` | `none`, `repair-required` (a confirmed CI defect awaits a bounded human decision) or `verification-due` (repaired, full convergence still due). Never permission to repair, converge or merge; every change is recorded in History |
 | `review_rounds` | Rounds of automated review triage on the pull request (decisions are in the PR's triage summary comments) |
 
 ## Accepted risks

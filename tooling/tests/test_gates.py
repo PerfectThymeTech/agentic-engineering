@@ -112,6 +112,80 @@ class GatesLedgerTest(unittest.TestCase):
         self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 0)
         self.assertEqual(run("get", "--feature-dir", str(self.dir), "approved_by")[1].strip(), "octocat")
 
+    def set_repair(self, *pairs):
+        return run("set", "--feature-dir", str(self.dir), *pairs)
+
+    def repair_records(self):
+        return re.findall(r"^- \d{4}-\d{2}-\d{2} — repair: (\S+) → (\S+)$",
+                          (self.dir / "gates.md").read_text(encoding="utf-8"), re.M)
+
+    def test_legacy_ledger_without_repair_defaults_to_none_and_still_merges(self):
+        (self.dir / "tasks.md").write_text("- [x] T001 done\n", encoding="utf-8")
+        run("set", "--feature-dir", str(self.dir), *PASSED)
+        ledger = self.dir / "gates.md"
+        ledger.write_text(re.sub(r"^repair: .*\n", "", ledger.read_text(encoding="utf-8"), flags=re.M),
+                          encoding="utf-8")
+        self.assertNotIn("\nrepair:", ledger.read_text(encoding="utf-8"))
+        self.assertEqual(run("get", "--feature-dir", str(self.dir), "repair")[1].strip(), "none")
+        self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 0)
+
+    def test_repair_entry_invalidates_completion_but_keeps_approval_counters_and_waits(self):
+        (self.dir / "tasks.md").write_text("- [x] T001 done\n", encoding="utf-8")
+        run("set", "--feature-dir", str(self.dir), *PASSED, "converge_passes=4", "converge_gap_passes=3")
+        with self.assertRaises(SystemExit):
+            self.set_repair("repair=repair-required")
+        self.assertEqual(self.repair_records(), [])
+        self.set_repair("repair=repair-required", "converge=in-progress", "awaiting=human")
+        data, _ = gates._read(self.dir / "gates.md")
+        self.assertEqual({k: data[k] for k in ("approval", "approved_by", "converge_passes", "converge_gap_passes",
+                                               "awaiting", "converge")},
+                         {"approval": "approved", "approved_by": "octocat", "converge_passes": "4",
+                          "converge_gap_passes": "3", "awaiting": "human", "converge": "in-progress"})
+        self.assertEqual(self.repair_records(), [("none", "repair-required")])
+        with self.assertRaises(SystemExit):
+            self.set_repair("converge=converged")
+        code, output = run("check", "--feature-dir", str(self.dir), "--require", "merge")
+        self.assertEqual(code, 1)
+        self.assertIn("`repair` is `repair-required` (needs `none`)", output)
+
+    def test_repair_changes_only_along_recorded_transitions(self):
+        for value in ("granted", "approved", ""):
+            with self.subTest(value=value), self.assertRaises(SystemExit):
+                self.set_repair(f"repair={value}")
+        with self.assertRaises(SystemExit):
+            self.set_repair("repair=verification-due")
+        self.set_repair("repair=repair-required")
+        with self.assertRaises(SystemExit):
+            self.set_repair("repair=none")
+        for state in ("verification-due", "repair-required", "verification-due", "none"):
+            self.set_repair(f"repair={state}")
+        self.assertEqual(self.repair_records(), [
+            ("none", "repair-required"), ("repair-required", "verification-due"),
+            ("verification-due", "repair-required"), ("repair-required", "verification-due"),
+            ("verification-due", "none")])
+        self.assertEqual(run("check", "--feature-dir", str(self.dir))[0], 0)
+        assessment = self.dir.with_name("043-idea")
+        run("init", "--feature-dir", str(assessment), "--kind", "assess")
+        with self.assertRaises(SystemExit):
+            run("set", "--feature-dir", str(assessment), "repair=repair-required")
+
+    def test_check_rejects_repair_states_that_lost_their_history(self):
+        ledger = self.dir / "gates.md"
+        original = ledger.read_text(encoding="utf-8")
+        ledger.write_text(re.sub(r"^repair: none$", "repair: verification-due", original, flags=re.M),
+                          encoding="utf-8")
+        code, output = run("check", "--feature-dir", str(self.dir))
+        self.assertEqual(code, 1)
+        self.assertIn("no matching history record", output)
+        with self.assertRaises(SystemExit):
+            self.set_repair("repair=none")
+
+        ledger.write_text(original, encoding="utf-8")
+        self.set_repair("repair=repair-required")
+        ledger.write_text(re.sub(r"^repair: repair-required$", "repair: none", ledger.read_text(encoding="utf-8"),
+                                 flags=re.M), encoding="utf-8")
+        self.assertEqual(run("check", "--feature-dir", str(self.dir))[0], 1)
+
     def write_tasks(self, open_in_phase_two=13):
         lines = ["# Tasks", "", "## Format: `[ID] [P?] [Story] Description`", "", "## Phase 1: Setup", "",
                  "- [X] T001 Create the project", "- [x] T002 [P] Configure linting", "", "## Phase 2: User Story 1", ""]
