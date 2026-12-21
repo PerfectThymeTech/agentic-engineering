@@ -23,13 +23,34 @@ and how to upgrade a repository created from the template.
 
 ### Added
 
+- SDD analysis now proposes independently deliverable issues when a plan
+  exceeds 40 tasks, four story phases or 15 tasks in any phase. One `SIZE`
+  finding offers a manual split, one PR with checkpoints or a scope trim.
+  Verified choices carry forward while their basis still applies (#103).
 - Offline sweep tests now check empty, single and paginated discovery results
   directly against the production resolver.
 
 ### Changed
 
+- Develop with Claude Opus 5.5, review with GPT-6.2 Sol (maintainer's
+  choice, 2026-12-21; see [models per agent](docs/setup.md#models-per-agent)).
+  `sdd-developer`, `idea-assessor` and the intakes' `assign-to-agent.model`
+  now select `claude-opus-5.5`; the 🔔 hints name Claude Opus 5.5 and High.
+  Spec review, strong-tier triage and their threat detection use
+  `gpt-6.2-sol?effort=high`, and the reviewer profiles `gpt-6.2-sol`.
+  Triage's cheap tier runs the same model at medium effort
+  (`gpt-6.2-sol?effort=medium`), so every reviewer stays on a different
+  model family than the developer; expect modest savings over high effort.
+  The intakes and the dashboard stay on `claude-opus-5.5?effort=high`;
+  Copilot code review stays GitHub's choice. The assigning account (or
+  `GH_AW_AGENT_TOKEN`) needs `claude-opus-5.5`, and the
+  `COPILOT_GITHUB_TOKEN` account `gpt-6.2-sol`.
 - `SDD gates` reads issue and waiting-round fields together and stops looking
   through older ledger revisions once it finds the latest approval boundary.
+- Review triage may now run `mktemp` and `node` (`tools.bash` in
+  `sdd-review-triage.md`): unattended rounds were denied both, so they
+  couldn't verify fixes (#247, #251). Like `python3:*`, the CLI matches the
+  command name only; `network.allowed` is unchanged.
 
 ### Removed
 

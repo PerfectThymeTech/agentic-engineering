@@ -260,6 +260,18 @@ class Reservation:
 
 
 @dataclass(frozen=True)
+class Watch:
+    history: str
+    attempt: int
+    run_id: int | None = None
+
+    @staticmethod
+    def key(repo_id: int, number: int, head: str, round_id: str, agent_id: int) -> str:
+        identity = (repo_id, number, head, round_id, agent_id)
+        return hashlib.sha256(json.dumps(identity, separators=(",", ":")).encode()).hexdigest()
+
+
+@dataclass(frozen=True)
 class Tracking:
     """One bot comment per PR. An existing reservation is never permission to send."""
     repo_id: int
@@ -269,6 +281,7 @@ class Tracking:
     edits: int
     attempts: tuple[Reservation, ...] = ()
     notices: dict[str, str] = field(default_factory=dict)
+    watches: dict[str, Watch] = field(default_factory=dict)
 
     def require_undisputed(self, head: str) -> None:
         if any(a.operation == "ready" and (a.result in ("reserved", "uncertain")
@@ -309,6 +322,14 @@ class Tracking:
                 raise Ineligible("Invalid readiness round")
         seen = set()
         receipts = set()
+        for key, watch in self.watches.items():
+            if (not all(isinstance(s, str) and re.fullmatch(r"[a-f0-9]{64}", s) for s in (key, watch.history))
+                    or not _positive(watch.attempt)):
+                raise Ineligible("Invalid readiness watch", Stop.MANUAL)
+            if watch.run_id is not None:
+                if not _positive(watch.run_id) or watch.run_id in receipts:
+                    raise Ineligible("Invalid readiness watch receipt", Stop.MANUAL)
+                receipts.add(watch.run_id)
         for a in self.attempts:
             if (a.writer is not None or a.history is not None) and not a.has_ready_evidence():
                 raise Ineligible("Invalid readiness reservation evidence")
@@ -330,6 +351,12 @@ class Tracking:
         # Keep earlier rounds in the record, not as competing instructions to the reader.
         text = next(reversed(self.notices.values()), "Tracking draft readiness.")
         record = asdict(self)
+        if not self.watches:
+            del record["watches"]  # Preserve canonical v1 records.
+        else:
+            for watch in record["watches"].values():
+                if watch["run_id"] is None:
+                    del watch["run_id"]
         for attempt in record["attempts"]:
             if attempt["writer"] is None:  # Preserve canonical v1 records without ready evidence.
                 del attempt["writer"], attempt["history"]
@@ -345,7 +372,8 @@ class Tracking:
             encoded = body.split(TRACKING_MARKER)[1].removesuffix(" -->")
             data = json.loads(base64.b64decode(encoded, validate=True))
             attempts = tuple(Reservation(**item) for item in data.pop("attempts"))
-            state = cls(**data, attempts=attempts)
+            watches = {key: Watch(**item) for key, item in data.pop("watches", {}).items()}
+            state = cls(**data, attempts=attempts, watches=watches)
             identity = (state.repo_id, state.number, state.label_event, state.comment_id, state.edits)
             if (not all(map(_positive, identity)) or identity != (repo_id, number, label_event, comment_id, edits)
                     or state.render() != body):

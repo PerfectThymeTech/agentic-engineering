@@ -363,10 +363,10 @@ permissions:
   pull-requests: read
 engine:
   id: copilot
-  # A different model family (Anthropic) than the sdd-developer agent (OpenAI), so the triage is independent.
+  # A different model family (OpenAI) than the sdd-developer agent (Anthropic), so the triage is independent.
   # Exact catalog IDs plus reasoning effort; see docs/setup.md#models-per-agent.
   # The lock job's thread snapshot routes each round to a tier (TIERS there); the fallback is the strong tier.
-  model: ${{ needs.lock.outputs.model || 'claude-opus-5.5?effort=high' }}
+  model: ${{ needs.lock.outputs.model || 'gpt-6.2-sol?effort=high' }}
 # Keep an explicit model (gh-aw 1.3+ would otherwise route by cost).
 model-routing: false
 timeout-minutes: 30
@@ -414,7 +414,7 @@ tools:
   # ecosystem for their packages to `network` above, then run
   # `gh aw compile`. After a round, a 🔔 on the pull request names any
   # command or URL triage was denied.
-  bash: ["git:*", "python3:*", "python:*"]
+  bash: ["git:*", "python3:*", "python:*", "mktemp:*", "node:*"]
   # web-fetch:
 pre-agent-steps:
   - name: Write the pull request's changes for the agent
@@ -663,12 +663,12 @@ safe-outputs:
         name: sdd-disposition-${{ github.run_id }}-${{ github.run_attempt }}
         path: ${{ runner.temp }}/disposition.json
         if-no-files-found: error
-  # Threat detection keeps the strong model in every tier: the cheap tier
+  # Threat detection keeps the strong setting in every tier: the cheap tier
   # saves on the agent, not on the security check of its output.
   threat-detection:
     engine:
       id: copilot
-      model: claude-opus-5.5?effort=high
+      model: gpt-6.2-sol?effort=high
   # Always publish as github-actions[bot], even if a GH_AW_GITHUB_TOKEN secret
   # is added later: the pre-check, the thread snapshot, the triage sweep, and
   # SDD gates recognize triage output only from that account.
@@ -1469,10 +1469,10 @@ jobs:
 
           # Route the round to a model tier (docs/setup.md#models-per-agent). Cheap: a few short Copilot code
           # review threads without replies, on nothing security-relevant, before the last round. Everything else
-          # stays on the strong model: a person's `triage:` reply (a decision or a question), round 3 and later, a
+          # stays on the strong tier: a person's `triage:` reply (a decision or a question), round 3 and later, a
           # thread that a person or the spec-conformance review started, a security-relevant path or topic, or more
           # or longer threads.
-          TIERS = {"strong": "claude-opus-5.5?effort=high", "cheap": "claude-sonnet-5.5?effort=medium"}
+          TIERS = {"strong": "gpt-6.2-sol?effort=high", "cheap": "gpt-6.2-sol?effort=medium"}
           CHEAP_MAX_THREADS = 3
           CHEAP_MAX_PROSE = 1000  # characters outside code blocks
           CHEAP_MAX_BODY = 4000  # with code, such as a suggestion block

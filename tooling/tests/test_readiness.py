@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import subprocess
@@ -15,6 +16,7 @@ sys.path.insert(0, str(ROOT / "tooling/ci"))
 import auto_continue  # noqa: E402
 import ci_recovery as recovery  # noqa: E402
 import ci_recovery_github as github  # noqa: E402
+import notify  # noqa: E402
 import readiness  # noqa: E402
 import readiness_github  # noqa: E402
 import status_block  # noqa: E402
@@ -282,6 +284,11 @@ class CandidateTest(DraftFixture):
                 self.read()
 
 
+def gate_tree(sha, files=None):
+    return {"sha": sha, "truncated": False, "tree": [
+        {"path": path, "sha": blob, "type": "blob", "mode": "100644"} for path, blob in (files or {}).items()]}
+
+
 class ChecksTest(unittest.TestCase):
     def setUp(self):
         self.api = github.GitHub(REPO, self.request, triage_sweep)
@@ -296,6 +303,7 @@ class ChecksTest(unittest.TestCase):
         self.classic = {"contexts": []}
         self.branch = {"commit": {"sha": BASE}, "protection": {"required_status_checks": self.classic}}
         self.sources = {}
+        self.trees = {}
         for path in (".github/workflows/sdd-gates.yml", ".github/workflows/ci.yml",
                      "tooling/ci", ".specify/extensions/agentic/scripts/python"):
             self.sources[path] = {"defaultBranchRef": {"target": {"oid": BASE}},
@@ -335,6 +343,9 @@ class ChecksTest(unittest.TestCase):
             self.assertIn(f"source={self.merge}:{path}", args)
             return json.dumps({"data": {"repository": self.sources[path]}})
         path = args[-1].removeprefix(f"repos/{REPO}/")
+        if path.startswith("git/trees/"):
+            self.assertTrue(path.endswith("?recursive=1"))
+            return json.dumps(self.trees[path.split("/")[2].split("?")[0]])
         if path.startswith("rules/branches/main?"):
             return json.dumps([self.rules])
         if path.startswith("actions/workflows/"):
@@ -407,6 +418,68 @@ class ChecksTest(unittest.TestCase):
         ):
             with self.subTest(changes=changes), patch.dict(obj, changes), self.assertRaises(recovery.Ineligible):
                 self.read()
+
+    def test_gate_changes_compare_head_and_merge_to_trusted_trees(self):
+        root = ".specify/extensions/agentic/scripts/python"
+        self.sources["tooling/ci"]["head"]["oid"] = HEAD
+        self.sources["tooling/ci"]["source"]["oid"] = self.merge
+        self.sources[root]["head"]["oid"] = HEAD
+        trusted = "f" * 40
+        self.trees = {
+            trusted: gate_tree(trusted, {"same.py": HEAD, "old.py": HEAD, "nested/check.py": HEAD}),
+            HEAD: gate_tree(HEAD, {"same.py": HEAD, "nested/check.py": BASE}),
+            self.merge: gate_tree(self.merge, {"same.py": HEAD, "nested/check.py": BASE, "new.py": BASE}),
+        }
+        with self.assertRaises(readiness_github.GateScriptsChanged) as caught:
+            self.read()
+        self.assertEqual(caught.exception.scripts, (f"{root}/nested/check.py", f"{root}/old.py",
+                                                    "tooling/ci/nested/check.py", "tooling/ci/new.py",
+                                                    "tooling/ci/old.py"))
+
+    def test_invalid_tree_id_is_not_proof_of_changed_scripts(self):
+        for revision in ("trusted", "head", "source"):
+            with self.subTest(revision=revision), patch.dict(self.sources["tooling/ci"][revision], oid="bad"):
+                with self.assertRaises(recovery.Ineligible) as caught:
+                    self.read()
+                self.assertNotIsInstance(caught.exception, readiness_github.GateScriptsChanged)
+
+    def test_incomplete_directory_does_not_hide_a_separate_verified_change(self):
+        trusted = "f" * 40
+        self.trees = {trusted: gate_tree(trusted), HEAD: gate_tree(HEAD, {"gate.py": BASE})}
+        for changed, missing in (notify.GATE_DIRECTORIES, notify.GATE_DIRECTORIES[::-1]):
+            with self.subTest(changed=changed), patch.dict(self.sources[changed]["head"], oid=HEAD), \
+                    patch.dict(self.sources[missing], trusted=None):
+                with self.assertRaises(readiness_github.GateScriptsChanged) as caught:
+                    self.read()
+                self.assertEqual(caught.exception.scripts, (f"{changed}/gate.py",))
+
+    def test_unsafe_or_incomplete_enumeration_names_only_the_verified_directory(self):
+        self.sources["tooling/ci"]["source"]["oid"] = HEAD
+        trusted = "f" * 40
+        self.trees[trusted] = gate_tree(trusted)
+        for tree in (dict(gate_tree(HEAD), truncated=True), gate_tree(BASE), gate_tree(HEAD),
+                     gate_tree(HEAD, {"added.py": "bad"}), gate_tree(HEAD, {"../escape": HEAD}),
+                     gate_tree(HEAD, {"x" * 150: HEAD}), gate_tree(HEAD, {"bad`\n@copilot": HEAD})):
+            self.trees[HEAD] = tree
+            with self.subTest(tree=tree):
+                with self.assertRaises(readiness_github.GateScriptsChanged) as caught:
+                    self.read()
+                self.assertEqual(caught.exception.scripts, ("tooling/ci/",))
+
+    def test_overflow_is_bounded_sorted_and_round_trips(self):
+        self.sources["tooling/ci"]["head"]["oid"] = HEAD
+        trusted = "f" * 40
+        self.trees = {trusted: gate_tree(trusted), HEAD: gate_tree(HEAD, {f"{i}.py": HEAD for i in reversed(range(7))})}
+        with self.assertRaises(readiness_github.GateScriptsChanged) as caught:
+            self.read()
+        item = notify.Handoff(HEAD, "returned:7", "scripts", scripts=caught.exception.scripts)
+        text = notify.handoff_body(item)
+        self.assertIn("`tooling/ci/4.py`", text)
+        self.assertNotIn("5.py", text)
+        self.assertIn("…", text)
+        self.assertEqual(notify.saved_handoff(text, HEAD, item.round_id, True), item)
+        for bad in ("../bad.py", "outside/check.py", "tooling/ci/../bad.py", "tooling/ci/`@copilot`"):
+            self.assertIsNone(notify.saved_handoff(text.replace("tooling/ci/0.py", bad), HEAD, item.round_id, True))
 
     def test_review_triggered_gates_run_counts_only_for_gates(self):
         self.runs[10][0]["event"] = "pull_request_review"
@@ -661,6 +734,20 @@ class TrackingFixture(PromotionFixture):
 
 
 class TrackingTest(TrackingFixture):
+    def test_optional_watches_preserve_legacy_bytes_and_validate_receipts(self):
+        state = self.store.open()
+        encoded = state.render().split(readiness.TRACKING_MARKER)[1].removesuffix(" -->")
+        self.assertNotIn("watches", json.loads(base64.b64decode(encoded)))
+        key = "a" * 64
+        watch = readiness.Watch("b" * 64, 1, 501)
+        bound = replace(state, watches={key: watch})
+        self.assertEqual(readiness.Tracking.read(bound.render(), 18, 7, 87, 90, 1), bound)
+        for watches in ({"bad": watch}, {key: replace(watch, history="bad")},
+                        {key: replace(watch, attempt=True)}, {key: replace(watch, run_id=0)},
+                        {key: watch, "c" * 64: watch}):
+            with self.subTest(watches=watches), self.assertRaises(recovery.Ineligible):
+                replace(state, watches=watches).render()
+
     def test_timeout_consumes_ready_call_before_any_new_eligibility_pass(self):
         def timeout():
             raise TimeoutError
@@ -1355,22 +1442,26 @@ class DispatchTest(HandoffFixture):
         self.assertEqual(len(self.dispatches), 1)
 
 
-class SweepTest(TrackingFixture):
+class SweepFixture(TrackingFixture):
     def setUp(self):
         super().setUp()
         self.pr["body"] += f"\n{status_block.START}\n### SDD status\n\nGate details\n{status_block.END}"
         self.timeline.append({"event": "committed", "sha": HEAD})
         self.summary = StringIO()
-        self.ci = self.enterContext(patch.object(readiness_github, "full_validation", return_value=None))
-        self.enterContext(patch.object(readiness_github, "_workflow_start", return_value=None))
         self.during_write = self.ready
+        self.watches = []
+        self.reviews = []
 
     def request(self, args, *, timeout):
+        if args[1:4] == ["--method", "POST", f"repos/{REPO}/actions/workflows/sdd-triage-sweep.yml/dispatches"]:
+            self.assertIn("ref=main", args)
+            self.watches.append(dict(arg[7:].split("]=", 1) for arg in args if arg.startswith("inputs[")))
+            return json.dumps({"workflow_run_id": 501})
         if args[1:4] == ["--method", "PATCH", f"repos/{REPO}/pulls/7"]:
             self.pr["body"] = args[-1].removeprefix("body=")
             return json.dumps(self.pr)
         if args[-1].startswith(f"repos/{REPO}/pulls/7/reviews?"):
-            return "[[]]"
+            return json.dumps([self.reviews])
         if args[-1] == f"repos/{REPO}":
             return json.dumps({"id": 18, "default_branch": "main"})
         if args[-1] == f"repos/{REPO}/branches/main":
@@ -1384,6 +1475,438 @@ class SweepTest(TrackingFixture):
     def sweep(self, checkout=BASE):
         readiness_github.sweep(self.api, 7, root=self.root, branch="main", checkout_sha=checkout,
                                run_id=12, run_attempt=1, summary=self.summary)
+
+    def start_watch(self):
+        self.store.open()
+        self.agent.update(status="in_progress", conclusion=None, run_attempt=1)
+        self.event("copilot_work_started")
+
+    def finish_watch(self):
+        self.agent.update(status="completed", conclusion="success", updated_at="2026-12-10T11:00:08Z")
+        self.event("copilot_work_finished")["created_at"] = "2026-12-10T11:00:10Z"
+
+    def observe(self, **changes):
+        import readiness_wait
+
+        inputs = self.watches[0]
+        output = self.root / "output"
+        output.unlink(missing_ok=True)
+        env = dict(GITHUB_REPOSITORY=REPO, GITHUB_SERVER_URL="https://github.com", DEFAULT_BRANCH="main",
+                   GITHUB_REF="refs/heads/main", GITHUB_SHA=BASE, CHECKOUT_SHA=BASE, GITHUB_RUN_ID="501",
+                   GITHUB_RUN_ATTEMPT="1", GITHUB_EVENT_NAME="workflow_dispatch", AGENTIC_WORKFLOWS="on",
+                   GH_TOKEN="test", GITHUB_OUTPUT=str(output), PR=inputs["pr"], READINESS=inputs["readiness"])
+        with patch.dict(os.environ, env | changes, clear=True), \
+                patch.object(readiness_wait, "_transport", return_value=self.request):
+            readiness_wait.main()
+        return output.exists() and "idle=true" in output.read_text().splitlines()
+
+    def resume_watch(self):
+        inputs = self.watches[0]
+        readiness_github.sweep(self.api, int(inputs["pr"]), root=self.root, branch="main", checkout_sha=BASE,
+                               run_id=501, run_attempt=1, summary=self.summary, readiness_key=inputs["readiness"])
+
+
+class SweepTest(SweepFixture):
+    def setUp(self):
+        super().setUp()
+        self.ci = self.enterContext(patch.object(readiness_github, "full_validation", return_value=None))
+        self.enterContext(patch.object(readiness_github, "_workflow_start", return_value=None))
+
+    def late_finish(self):
+        self.start_watch()
+
+        def changed_sources(api, draft):
+            trusted = "f" * 40
+            trees = {trusted: gate_tree(trusted), HEAD: gate_tree(HEAD, {"readiness_github.py": BASE})}
+
+            def request(args, *, timeout):
+                if args[1] == "graphql":
+                    head = HEAD if f"head={HEAD}:tooling/ci" in args else trusted
+                    return json.dumps({"data": {"repository": {
+                        "trusted": {"oid": trusted}, "head": {"oid": head}, "source": {"oid": trusted}}}})
+                return json.dumps(trees[args[-1].split("/")[-1].split("?")[0]])
+
+            with patch.object(api, "gh", request):
+                readiness_github._gate_sources(api, draft, "c" * 40)
+            return self.checks
+
+        self.check_reader.side_effect = changed_sources
+        self.sweep()
+        for text in (self.pr["body"], self.comments[0]["body"]):
+            self.assertIn("author activity", text)
+        self.finish_watch()
+        self.triage.append({"status": "completed", "pull_requests": [{"number": 8}]})
+        self.check_reader.assert_not_called()
+
+    def assert_manual_stop(self):
+        self.assertTrue(self.pr["draft"])
+        self.assertFalse(self.writes)
+        self.ci.assert_not_called()
+        self.assertEqual([c["id"] for c in self.comments], [90])
+        with patch.object(triage_sweep, "gh_text", self.request):
+            item = status_block.tracked_notice(REPO, self.pr)
+        self.assertIsNotNone(item)
+        refreshed = status_block.with_handoff(self.pr["body"], item)
+        self.assertEqual(refreshed, self.pr["body"])
+        for text in (refreshed, self.comments[0]["body"]):
+            self.assertIn("Manual action required", text)
+            self.assertIn("Maintainer:", text)
+            self.assertNotIn("author activity", text)
+            self.assertEqual(text.count("**Changed gate scripts:**"), 1)
+            self.assertIn("\n\n**Changed gate scripts:** `tooling/ci/readiness_github.py`\n", text)
+
+    def test_late_finish_manual_control(self):
+        self.late_finish()
+        self.sweep()
+        self.assert_manual_stop()
+
+    def test_hold_or_unverified_failure_supersedes_script_guidance(self):
+        self.late_finish()
+        self.sweep()
+        self.event("labeled")
+        with patch.object(triage_sweep, "gh_text", self.request):
+            item = status_block.tracked_notice(REPO, self.pr)
+        self.assertEqual((item.kind, item.scripts), ("hold", ()))
+        self.assertNotIn("Changed gate scripts", status_block.with_handoff(self.pr["body"], item))
+        self.sweep()
+        self.event("unlabeled")
+        self.check_reader.side_effect = recovery.Ineligible("Gate scripts differ from the trusted default branch")
+        self.sweep()
+        for text in (self.pr["body"], self.comments[0]["body"]):
+            self.assertIn("mandatory checks or workflow sources", text)
+            self.assertNotIn("Changed gate scripts", text)
+        self.assertFalse(self.writes)
+
+    def test_script_notice_denial_keeps_check_guidance_without_replacement(self):
+        self.late_finish()
+        with patch.object(readiness_github.ReadinessStore, "notice", side_effect=PermissionError("unsafe @copilot")):
+            self.sweep()
+        self.assertIn("**Changed gate scripts:** `tooling/ci/readiness_github.py`", self.summary.getvalue())
+        self.assertNotIn("@copilot", self.summary.getvalue())
+        self.assertEqual([c["id"] for c in self.comments], [90])
+        self.assertFalse(self.writes)
+
+    def test_late_finish_without_push_or_scheduled_sweep(self):
+        self.late_finish()
+        self.assertEqual(len(self.watches), 1, "missing targeted readiness recheck")
+        self.assertEqual(self.watches[0]["pr"], "7")
+        self.assertRegex(self.watches[0]["readiness"], r"^[a-f0-9]{64}$")
+        self.assertTrue(self.observe())
+        self.resume_watch()
+        self.assert_manual_stop()
+        self.assertEqual(len(self.watches), 1)
+
+    def test_author_finishes_while_activity_notice_is_being_published(self):
+        self.start_watch()
+
+        def finish(args, *, timeout):
+            response = self.request(args, timeout=timeout)
+            if args[1:4] == ["--method", "PATCH", f"repos/{REPO}/pulls/7"]:
+                self.finish_watch()
+            return response
+
+        with patch.object(self.api, "gh", finish):
+            self.sweep()
+        self.assertEqual(len(self.watches), 1)
+        self.assertFalse(self.writes)
+        with patch("time.sleep", side_effect=AssertionError("already idle")):
+            self.assertTrue(self.observe())
+        self.resume_watch()
+        self.assertEqual(len(self.writes), 1)
+
+    def test_author_session_starting_during_authority_read_arms_watch(self):
+        self.store.open()
+
+        def start(api, draft):
+            self.agent.update(status="in_progress", conclusion=None, run_attempt=1)
+            self.event("copilot_work_started")
+            return self.checks
+
+        self.check_reader.side_effect = start
+        self.sweep()
+        self.assertIn("author activity", self.pr["body"])
+        self.assertEqual(len(self.watches), 1, "late author session left without a targeted recheck")
+        self.assertFalse(self.writes)
+        self.check_reader.side_effect = lambda api, draft: self.checks
+        self.finish_watch()
+        self.assertTrue(self.observe())
+        self.resume_watch()
+        self.assertEqual(len(self.writes), 1)
+
+    def test_unattributed_activity_during_authority_read_arms_no_watch(self):
+        self.store.open()
+
+        def start(api, draft):
+            self.triage.append({"status": "queued", "display_title": "Triage PR #7"})
+            self.event("copilot_work_started")
+            return self.checks
+
+        self.check_reader.side_effect = start
+        self.sweep()
+        self.assertFalse(self.watches)
+        self.assertFalse(self.writes)
+
+    def idle_watch(self):
+        self.start_watch()
+        self.sweep()
+        self.finish_watch()
+        self.assertTrue(self.observe())
+
+    def test_new_writer_or_triage_invalidates_observation_and_queued_return(self):
+        self.idle_watch()
+        before = self.store.existing(), self.pr["body"]
+        for runs, writer in (
+                (self.agents, dict(self.agent, id=56, status="in_progress", created_at="2026-12-10T11:00:11Z")),
+                (self.triage, {"status": "queued", "display_title": "Triage PR #7"})):
+            with self.subTest(writer=writer), patch("time.sleep", side_effect=AssertionError("stale wait")):
+                runs.append(writer)
+                self.assertFalse(self.observe())
+                self.resume_watch()
+                runs.pop()
+                self.assertEqual((self.store.existing(), self.pr["body"]), before)
+        self.check_reader.assert_not_called()
+        self.assertFalse(self.writes)
+        self.ci.assert_not_called()
+
+    def test_closed_or_manually_advanced_draft_gets_no_delayed_prompt(self):
+        self.idle_watch()
+        before = self.calls.copy(), self.pr["body"]
+        with patch.dict(self.pr, state="closed"):
+            self.resume_watch()
+        self.event("ready_for_review")
+        self.resume_watch()
+        self.assertEqual((self.calls, self.pr["body"]), before)
+        self.assertFalse(self.writes)
+        self.ci.assert_not_called()
+
+    def test_late_return_preserves_current_hold_and_human_return_guidance(self):
+        self.idle_watch()
+        self.event("labeled")
+        self.sweep()
+        self.assertIn("sdd:hold-ready", self.pr["body"])
+        held = self.store.existing(), self.pr["body"]
+        self.resume_watch()
+        self.assertEqual((self.store.existing(), self.pr["body"]), held)
+        self.event("unlabeled")
+        self.event("ready_for_review")
+        self.event("convert_to_draft")
+        self.event("labeled")
+        self.event("unlabeled")
+        self.sweep()
+        before = self.store.existing()
+        self.resume_watch()
+        self.assertEqual(self.store.existing(), before)
+        for text in (self.pr["body"], self.comments[0]["body"]):
+            self.assertIn("returned to draft", text)
+        self.assertFalse(self.writes or before.attempts)
+        self.ci.assert_not_called()
+
+    def test_approval_revoked_after_idle_blocks_readiness(self):
+        self.idle_watch()
+        self.artifacts["gates"]["text"] = GATES.replace("approval: approved", "approval: pending")
+        self.resume_watch()
+        self.assertIn("check approval", self.summary.getvalue())
+        self.check_reader.assert_not_called()
+        self.assertFalse(self.writes or self.store.existing().attempts)
+
+    def test_disabled_policy_after_idle_requires_manual_action(self):
+        self.idle_watch()
+        self.policy.write_text('{"mode":"manual"}', encoding="utf-8")
+        self.resume_watch()
+        self.check_reader.assert_not_called()
+        self.assertIn("policy requires a manual handoff", self.pr["body"])
+        self.assertFalse(self.writes or self.store.existing().attempts)
+
+    def test_failed_final_check_releases_unsent_reservation_for_recovery(self):
+        self.idle_watch()
+        self.check_reader.side_effect = [self.checks, recovery.Pending("failed"), self.checks, self.checks]
+        self.resume_watch()
+        self.assertFalse(self.writes or self.store.existing().attempts)
+        self.assertIn("restore successful mandatory checks", self.pr["body"])
+        self.resume_watch()
+        self.assertEqual(self.check_reader.call_count, 2)
+        self.sweep()
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(len(self.watches), 1)
+
+    def test_lost_ready_response_is_not_retried_by_either_route(self):
+        self.idle_watch()
+
+        def lost():
+            raise TimeoutError
+
+        self.during_write = lost
+        self.resume_watch()
+        self.resume_watch()
+        self.sweep()
+        attempt, = self.store.existing().attempts
+        self.assertEqual((attempt.run_id, attempt.result), (501, "uncertain"))
+        self.assertEqual(len(self.writes), 1)
+        self.assertIn("do not repeat", self.pr["body"])
+        self.ci.assert_not_called()
+
+    def test_no_watch_for_ambiguous_sessions_triage_or_requests(self):
+        self.start_watch()
+        for changes in ({"pull_requests": [{"number": 8}]}, {"head_repository": {"id": 88}},
+                        {"pull_requests": [{"number": 7}, {"number": 8}]}, {"run_attempt": False}):
+            with self.subTest(changes=changes), patch.dict(self.agent, changes):
+                self.sweep()
+        self.triage.append({"status": "queued", "display_title": "Triage PR #7"})
+        self.sweep()
+        self.triage.clear()
+        self.comments.append({"body": "@copilot continue", "user": self.pr["user"],
+                              "created_at": "2026-12-10T11:00:01Z"})
+        self.sweep()
+        self.assertFalse(self.watches or self.writes)
+
+    def test_missing_receipt_consumes_reservation_without_resend(self):
+        self.start_watch()
+
+        def lost(args, *, timeout):
+            response = self.request(args, timeout=timeout)
+            return "{}" if "workflow_run_id" in response else response
+
+        with patch.object(self.api, "gh", lost):
+            self.sweep()
+        self.sweep()
+        self.assertEqual(len(self.watches), 1)
+        state = self.store.existing()
+        self.assertIsNone(state.watches[self.watches[0]["readiness"]].run_id)
+        self.assertFalse(state.attempts)
+
+    def test_wait_for_persisted_receipt_and_timeline_not_just_completed_run(self):
+        self.start_watch()
+        self.agent.update(status="completed", conclusion="success", pull_requests=[])
+        self.sweep()
+        state = self.store.existing()
+        key = self.watches[0]["readiness"]
+        reserved = replace(state, watches={key: replace(state.watches[key], run_id=None)})
+        seconds = 0
+
+        def advance(delay):
+            nonlocal seconds
+            seconds += delay
+            if seconds == 60:
+                self.event("copilot_work_finished")["created_at"] = "2026-12-10T11:01:00Z"
+
+        with patch.object(readiness_github.ReadinessStore, "existing", side_effect=[reserved, state, state]), \
+                patch("time.monotonic", side_effect=lambda: seconds), patch("time.sleep", side_effect=advance):
+            self.assertTrue(self.observe())
+        self.assertEqual(seconds, 60)
+
+    def test_malformed_activity_is_not_proof_of_inactivity(self):
+        self.late_finish()
+        self.timeline.append({"event": "copilot_work_started"})
+        self.assertFalse(self.observe())
+
+    def test_observer_rejects_untrusted_inputs_and_changed_ownership(self):
+        self.late_finish()
+        calls = self.calls.copy()
+        for changes in ({"GITHUB_RUN_ID": "502"}, {"GITHUB_RUN_ATTEMPT": "2"}, {"PR": "07"},
+                        {"GITHUB_EVENT_NAME": "schedule"}, {"GITHUB_REF": "refs/heads/topic"},
+                        {"AGENTIC_WORKFLOWS": "off"}, {"CHECKOUT_SHA": HEAD}, {"WAIT": "true"},
+                        {"REQUESTED_AT": "now"}, {"HANDOFF": "other"}, {"READINESS": ""},
+                        {"READINESS": "b" * 64}, {"READINESS": "a" * 64 + "\nidle=true"}):
+            with self.subTest(changes=changes):
+                self.assertFalse(self.observe(**changes))
+        self.edits[0]["editor"] = {"__typename": "User", "login": "author"}
+        self.assertFalse(self.observe())
+        self.assertEqual(self.calls, calls)
+
+    def test_observer_expires_off_lock_without_rearming(self):
+        self.start_watch()
+        self.sweep()
+        self.sweep()
+        self.assertEqual(len(self.watches), 1)
+        calls = self.calls.copy()
+        seconds = 0
+
+        def advance(delay):
+            nonlocal seconds
+            self.assertEqual(delay, 30)
+            seconds += delay
+            self.assertLessEqual(seconds, 300)
+            if seconds == 150:
+                self.sweep()
+                self.assertEqual(len(self.watches), 1)
+
+        with patch("time.monotonic", side_effect=lambda: seconds), patch("time.sleep", side_effect=advance):
+            self.assertFalse(self.observe())
+        self.assertEqual(seconds, 300)
+        self.assertEqual(self.calls, calls)
+        self.assertFalse(self.writes)
+        self.sweep()
+        self.assertEqual(len(self.watches), 1)
+        self.agent.update(status="completed", conclusion="success")
+        self.event("copilot_work_finished")["created_at"] = "2026-12-10T11:05:01Z"
+        self.sweep()
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(len(self.watches), 1)
+
+    def test_slow_reads_must_confirm_idle_strictly_before_deadline(self):
+        self.start_watch()
+        self.sweep()
+        request = self.request
+
+        def slow(args, *, timeout):
+            nonlocal seconds
+            self.assertGreater(timeout, 0)
+            self.assertLessEqual(timeout, 300 - seconds)
+            if seconds >= 270:
+                if "actions/runs?" in args[-1]:
+                    seconds += 17
+                elif triage_sweep.TRIAGE_WORKFLOW in args[-1]:
+                    self.assertEqual(timeout, 13)
+                    seconds += last_read
+            return request(args, timeout=timeout)
+
+        def advance(delay):
+            nonlocal seconds
+            seconds += delay
+            self.assertLessEqual(seconds, 270)
+            if seconds == 270:
+                self.agent.update(status="completed", conclusion="success")
+                self.event("copilot_work_finished")["created_at"] = "2026-12-10T11:04:30Z"
+
+        for last_read in (12, 13):
+            seconds = 0
+            with self.subTest(last_read=last_read), patch.dict(self.agent), \
+                    patch.object(self, "timeline", self.timeline.copy()), patch.object(self, "request", slow), \
+                    patch("time.monotonic", side_effect=lambda: seconds), patch("time.sleep", side_effect=advance):
+                self.assertEqual(self.observe(), last_read == 12)
+                self.assertEqual(seconds, 287 + last_read)
+        self.assertFalse(self.writes)
+
+    def test_locked_return_rechecks_history_and_session_after_idle(self):
+        self.late_finish()
+        self.assertTrue(self.observe())
+        calls = self.calls.copy()
+        for obj, changes in ((self.agent, {"run_attempt": 2}), (self.agent, {"id": 56}),
+                             (self.pr["head"], {"sha": "d" * 40}), (self.pr, {"draft": False})):
+            with self.subTest(changes=changes), patch.dict(obj, changes):
+                self.resume_watch()
+        self.event("labeled")
+        self.event("unlabeled")
+        self.resume_watch()
+        self.assertEqual(self.calls, calls)
+        self.assertIn("author activity", self.pr["body"])
+        self.check_reader.assert_not_called()
+        self.assertFalse(self.writes)
+
+    def test_watch_cannot_reserve_for_a_different_completed_session(self):
+        self.late_finish()
+        self.assertTrue(self.observe())
+        self.check_reader.side_effect = lambda api, draft: self.checks
+        feature = self.api.feature
+
+        def changed(pr):
+            self.agent["id"] += 1
+            return feature(pr)
+
+        with patch.object(self.api, "feature", side_effect=changed):
+            self.resume_watch()
+        self.assertFalse(self.store.existing().attempts or self.writes)
+        self.assertIn("author activity", self.pr["body"])
 
     def test_promote_then_reobserve_without_duplicate_notice_or_mutation(self):
         self.sweep()
@@ -1725,7 +2248,9 @@ class SweepTest(TrackingFixture):
             for change in ({"GITHUB_REF": "refs/heads/topic"}, {"GITHUB_EVENT_NAME": "pull_request"},
                            {"GITHUB_EVENT_NAME": "merge_group"}, {"HANDOFF": "callback"}, {"WAIT": "true"},
                            {"REQUESTED_AT": "now"}, {"AGENTIC_WORKFLOWS": "off"}, {"PR": "07"}, {"PR": "7;exit"},
-                           {"CHECKOUT_SHA": HEAD}, {"GITHUB_HEAD_REF": "fork"}):
+                           {"CHECKOUT_SHA": HEAD}, {"GITHUB_HEAD_REF": "fork"}, {"READINESS": HEAD},
+                           {"READINESS": "a" * 64}, {"GITHUB_EVENT_NAME": "workflow_dispatch", "READINESS": "bad"},
+                           {"GITHUB_EVENT_NAME": "workflow_dispatch", "READINESS": "a" * 64, "GITHUB_RUN_ATTEMPT": "2"}):
                 with patch.dict(os.environ, env | change, clear=True):
                     readiness_github.main()
                     run.assert_not_called()

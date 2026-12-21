@@ -49,11 +49,11 @@ name: SDD triage sweep
 # sweep can tell whether one is waiting (WAITER_TITLE in triage_sweep.py).
 # Every other run keeps GitHub's default name.
 run-name: >-
-  ${{ (github.event_name == 'workflow_dispatch' && inputs.wait && inputs.requested_at &&
+  ${{ (github.event_name == 'workflow_dispatch' && !inputs.readiness && inputs.wait && inputs.requested_at &&
   format('SDD triage sweep: wait for PR #{0} requested {1}', inputs.pr, inputs.requested_at)) ||
   ((github.event_name == 'pull_request' &&
   contains(fromJSON('["Copilot", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]"]'),
-  github.event.requested_reviewer.login)) || (github.event_name == 'workflow_dispatch' && inputs.wait)) &&
+  github.event.requested_reviewer.login)) || (github.event_name == 'workflow_dispatch' && !inputs.readiness && inputs.wait)) &&
   format('SDD triage sweep: wait for PR #{0}', inputs.pr || github.event.pull_request.number) || '' }}
 
 on:
@@ -91,6 +91,10 @@ on:
         type: string
       handoff:
         description: Internal continuation recheck for one PR, revision and agent session
+        required: false
+        type: string
+      readiness:
+        description: Internal readiness watch for one tracked draft and author session
         required: false
         type: string
       wait:
@@ -142,7 +146,7 @@ jobs:
         github.event.requested_reviewer.login) &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       !github.event.pull_request.draft) ||
-      (github.event_name == 'workflow_dispatch' && inputs.wait && !inputs.handoff && inputs.pr != ''))
+      (github.event_name == 'workflow_dispatch' && !inputs.readiness && inputs.wait && !inputs.handoff && inputs.pr != ''))
     runs-on: ubuntu-latest
     # The script waits at most 10 minutes (WAIT_SECONDS). In a private
     # repository this bills up to about 10 Actions minutes per Copilot review.
@@ -181,6 +185,49 @@ jobs:
           REQUESTED_AT: ${{ inputs.requested_at }}
         run: python3 tooling/ci/triage_sweep.py --wait-review
 
+  observe:
+    name: Wait for the tracked draft's author session
+    if: >-
+      vars.AGENTIC_WORKFLOWS == 'on' && github.event_name == 'workflow_dispatch' &&
+      github.run_attempt == 1 && inputs.readiness && inputs.pr &&
+      !inputs.wait && !inputs.handoff && !inputs.requested_at &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      idle: ${{ steps.observe.outputs.idle }}
+    steps:
+      - name: Check out the trusted observer
+        id: trusted
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          sparse-checkout: |
+            tooling/ci
+            .github/CODEOWNERS
+          sparse-checkout-cone-mode: false
+      - name: Observe the reserved session outside the PR queue
+        id: observe
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          READINESS: ${{ inputs.readiness }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          CHECKOUT_SHA: ${{ steps.trusted.outputs.commit }}
+          AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
+          SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
+          BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+          WAIT: ${{ inputs.wait }}
+          HANDOFF: ${{ inputs.handoff }}
+          REQUESTED_AT: ${{ inputs.requested_at }}
+        run: python3 tooling/ci/readiness_wait.py
+
   resolve:
     name: Resolve the pull requests to check
     needs: wait
@@ -195,7 +242,7 @@ jobs:
         (github.event_name == 'check_run' && github.event.check_run.app.slug != 'github-actions' &&
          !startsWith(github.event.check_run.check_suite.head_branch, 'gh-readonly-queue/') &&
          github.event.check_run.head_sha) ||
-        (github.event_name == 'workflow_dispatch' && (!inputs.requested_at || inputs.wait) &&
+        (github.event_name == 'workflow_dispatch' && !inputs.readiness && (!inputs.requested_at || inputs.wait) &&
          (!inputs.wait || (!inputs.handoff && needs.wait.result == 'success')) &&
          (!(inputs.pr > 0) || startsWith(inputs.pr, '0') || contains(inputs.pr, ' ') ||
           contains(toJSON(inputs.pr), '\'))))
@@ -232,7 +279,7 @@ jobs:
     if: >-
       !cancelled() && needs.sweep.result == 'success' &&
       vars.AGENTIC_WORKFLOWS == 'on' && vars.SDD_AUTO_FIX_CI == 'on' &&
-      github.event_name != 'pull_request' && !inputs.wait && !inputs.handoff && !inputs.requested_at &&
+      github.event_name != 'pull_request' && !inputs.readiness && !inputs.wait && !inputs.handoff && !inputs.requested_at &&
       contains(fromJSON('["workflow_run", "check_run", "issue_comment", "schedule", "workflow_dispatch"]'), github.event_name) &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (
         (needs.resolve.result == 'success' && needs.resolve.outputs.prs && needs.resolve.outputs.prs != '[]') ||
@@ -293,7 +340,7 @@ jobs:
 
   sweep:
     name: Start review triage for PR #${{ matrix.pr }}
-    needs: [wait, resolve]
+    needs: [wait, resolve, observe]
     # A skipped lookup alone never authorizes a sweep. A successful waiter
     # includes the final timeout check, but not a failed or superseded wait.
     if: >-
@@ -303,7 +350,9 @@ jobs:
           (github.event_name == 'pull_request' && needs.wait.result == 'success' && github.event.pull_request.number) ||
           (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.issue.state == 'open' &&
            github.event.comment.user.type == 'User' && github.event.issue.number) ||
-          (github.event_name == 'workflow_dispatch' && inputs.pr > 0 && (!inputs.requested_at || inputs.wait) &&
+          (github.event_name == 'workflow_dispatch' && inputs.readiness &&
+           needs.observe.result == 'success' && needs.observe.outputs.idle == 'true') ||
+          (github.event_name == 'workflow_dispatch' && inputs.pr > 0 && !inputs.readiness && (!inputs.requested_at || inputs.wait) &&
            (!inputs.wait || (!inputs.handoff && needs.wait.result == 'success'))))))
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -357,6 +406,7 @@ jobs:
           AGENTIC_WORKFLOWS: ${{ vars.AGENTIC_WORKFLOWS }}
           SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
           BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+          READINESS: ${{ inputs.readiness }}
           WAIT: ${{ inputs.wait }}
           HANDOFF: ${{ inputs.handoff }}
           REQUESTED_AT: ${{ inputs.requested_at }}
@@ -379,6 +429,7 @@ jobs:
           fi
 
       - name: Dispatch review triage where Copilot threads or triage replies wait
+        if: ${{ !inputs.readiness }}
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ matrix.pr }}

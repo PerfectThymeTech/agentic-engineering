@@ -90,7 +90,7 @@ Choose one way to start:
 | Start from | How |
 | --- | --- |
 | Any device, hands-off | Add the `sdd:ready` label. The **SDD intake** agentic workflow checks that a collaborator wrote the issue and that it's complete, then locks the conversation to collaborators. If information is missing, it comments with questions and adds `sdd:needs-info`. Otherwise, it assigns Copilot with the `sdd-developer` agent. With the repository variable `SDD_INTAKE_ASSIGN` set to `manual`, it posts a 🔔 asking a maintainer to assign Copilot from the issue's dialog instead ([setup](setup.md#intake-assignment)). |
-| Web, with the effort you choose | On the issue, choose **Assign** → **Copilot**. In the dialog, pick the repository and branch (`main`), the `sdd-developer` custom agent, **GPT-6.3 Astra**, and effort **High**. Use this instead of `sdd:ready` when you want High rather than the model's default effort. |
+| Web, with the effort you choose | On the issue, choose **Assign** → **Copilot**. In the dialog, pick the repository and branch (`main`), the `sdd-developer` custom agent, **Claude Opus 5.5**, and effort **High**. Use this instead of `sdd:ready` when you want High rather than the model's default effort. |
 | GitHub Mobile | Assign the issue to **Copilot** and pick the `sdd-developer` custom agent. |
 | VS Code, the Copilot CLI, or the Copilot app | In a checkout, run `/speckit-agentic-start 42`. |
 | Terminal | `gh agent-task create "Run /speckit-agentic-start #42" --custom-agent sdd-developer` (preview) |
@@ -99,7 +99,7 @@ The agent runs `/speckit-agentic-start`. That command reads the gate ledger
 and continues from wherever the feature stands, so the same command works for
 a new feature and for resuming one.
 
-The `sdd:ready` intake assigns GPT-6.3 Astra but runs at the model's
+The `sdd:ready` intake assigns Claude Opus 5.5 but runs at the model's
 default effort: GitHub ignores the effort an API assignment asks for, so only
 the pickers set it ([setup](setup.md#cloud-agent-model-and-effort)).
 
@@ -246,8 +246,10 @@ off and adding new tasks (which converge does) don't count. The agent then
 reopens analyze, approval, implement, and converge, asks you to approve
 again, and implements and converges the changed design.
 
-For large features, `/speckit-github-taskstoissues` turns independent task
-groups into sub-issues. Each sub-issue can go to a different person or agent.
+After generating or regenerating tasks, the agent measures the whole plan
+without asking a question. `[P]` means tasks can run in parallel, not that
+each delivers a usable feature. The standalone `/speckit-github-taskstoissues`
+command converts tasks to issues; neither generation nor analysis invokes it.
 
 ## 6. Analyze loop and approval (human)
 
@@ -278,7 +280,8 @@ Your answer is applied where the problem originates: the spec, plan, or
 tasks. Analysis repeats until a fresh pass reports no unresolved findings.
 A citation never proves a fix worked. If a fix fails, the agent asks for
 a different resolution. CRITICAL
-and HIGH findings must be fixed. You can accept a MEDIUM or LOW finding as a
+and HIGH findings must be fixed. Except for the `SIZE` choice below,
+you can accept a MEDIUM or LOW finding as a
 known risk with `accept Q3: <reason>`; name the specific finding if Q3
 covers several. The agent records and rechecks the reason, scope and
 severity in `gates.md`.
@@ -296,9 +299,57 @@ back through clarification before planning.
 The loop ends with a separate approval question for the exact clean design.
 Answer `@copilot approve` (or choose that prompt's approval option using
 its actual ID) to start implementation, or describe the
-changes you want. On GitHub.com, choose **GPT-6.3 Astra** and **High** in the
+changes you want. On GitHub.com, choose **Claude Opus 5.5** and **High** in the
 comment box's model picker before you send the approval, so implementation
 runs at high effort. The 🔔 notification for the approval says so too.
+
+### When a feature looks too large to review
+
+Every analysis pass measures completed and open work. **More than 40 tasks,
+more than four nonempty user-story phases, or more than 15 tasks in any
+phase** produces one advisory `SIZE` finding, even if several limits are
+exceeded. These limits are fixed. A phase covering two stories counts once.
+Shared work such as setup counts toward total and largest phase, not story
+phases. Descriptive verification, documentation, integration and
+remediation phases count as shared too. A phase whose `##` heading names
+neither a story nor shared work, but that holds `### US1`-style headings
+or `[USn]` tasks, stops measurement with a diagnostic: name the story in
+the `##` heading instead. A plan at 40/4/15 gets no size question.
+
+For example, a report export plan has **41 tasks, four story phases and
+15 tasks in the largest phase (CSV)**. Only the total exceeds its limit.
+The choices are **A: Split**, **B: Keep one PR with #176 checkpoints** or
+**C: Trim scope**. Answer with the displayed presentation and question IDs,
+for example `@copilot P42 Q3: B`.
+
+The proposal links the parent issue and pinned specification once. Here,
+decision D1 in that version defines which selected rows to export.
+
+| Parallel group | Proposed issue and scope | Requirement and owned criterion | Needs | Integration check |
+| --- | --- | --- | --- | --- |
+| 1 | A: Export selected rows as CSV | FR-001 / AC1: a reader opens the CSV | None | Compare CSV row IDs with D1's selection |
+| 1 | B: Export selected rows as a spreadsheet | FR-002 / AC2: a reader opens the workbook | None | Compare worksheet row IDs with D1's selection |
+| 2 | C: Download both formats together | FR-003 / AC3: one download contains both files | A and B | AC4: open both files and verify identical row IDs for the same selection |
+
+A and B must each work and merge in either order. C waits for both.
+Every original criterion needs an owner or an integration check. Removing
+C's check leaves AC4 uncovered. The agent explains gaps or unsafe dependencies
+and proposes a correction rather than recommending an incomplete split.
+
+- **Split:** The agent stops with a commit permalink to the proposal. A
+  maintainer opens each accepted issue, links that same source for shared
+  decisions and closes the draft without merging or closing the parent as
+  delivered. Each issue follows normal SDD with its own spec, branch and PR.
+- **Keep:** The agent verifies bounded sessions and per-task pushes on a
+  fresh pass. Going from 41 to 42 tasks alone doesn't repeat the question.
+  The agent shows current counts and cites the original answer. A newly
+  exceeded limit (say, 16 tasks in CSV) or a material change such as B
+  depending on A reopens it. Missing evidence requires confirmation.
+- **Trim:** Specify what to remove. The agent revises the spec, reopens
+  affected gates, regenerates the plan and tasks, and measures again.
+
+No choice creates or assigns issues, waives a constitution conflict, or
+replaces separate implementation approval, independent review or human merge.
 
 ## 7. Implement and converge
 
@@ -500,7 +551,8 @@ instructions, and `REVIEW.md`. Each round ends with one summary comment that
 lists every decision. In feature PRs, the round is also counted in `gates.md`
 (`review_rounds`). A pushed fix needs a fresh review of the new head.
 
-**Model tiers.** Each round runs on one of two models, chosen by fixed rules
+**Model tiers.** Each round runs on one of two model settings (the same
+review model at medium or high effort), chosen by fixed rules
 before the agent starts ([setup](setup.md#models-per-agent)). A round of up
 to 3 short Copilot code review threads without replies, in round 1 or 2, with
 nothing security-relevant (the harness, CI, agent instructions, repository
@@ -923,7 +975,7 @@ Idea assessments have their own ledger with `kind: assess`
 | `/speckit-agentic-pr` | Create the PR or refresh its owned status and issue reference; mark it ready when all gates pass |
 | `/speckit-specify`, `/speckit-clarify`, `/speckit-plan`, `/speckit-tasks`, `/speckit-analyze`, `/speckit-implement`, `/speckit-converge` | The individual SDD stages (customized by the `agentic-sdd` preset) |
 | `/speckit-checklist` | Optional requirement-quality checklists that a human signs off |
-| `/speckit-github-taskstoissues` | Split a large feature's tasks into sub-issues |
+| `/speckit-github-taskstoissues` | Convert existing tasks to GitHub issues separately from `SIZE` analysis |
 | `/speckit-constitution` | Amend the constitution (in its own PR with the `constitution` label) |
 | `/speckit-assess-intake`, `/speckit-assess-research`, `/speckit-assess-define`, `/speckit-assess-shape`, `/speckit-assess-decide` | The individual assessment stages from Spec Kit's `assess` extension; `/speckit-agentic-assess` runs them for you |
 
