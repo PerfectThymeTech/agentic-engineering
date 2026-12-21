@@ -1,0 +1,57 @@
+# Tasks: Ready converged SDD bug drafts automatically
+
+**Input**: [Spec](spec.md) · [Plan](plan.md) · [Contract](contracts/readiness-eligibility.md) · [Data model](data-model.md)
+
+Use the existing offline fixtures in `tooling/tests/test_readiness.py`.
+Push one commit per checkbox, with tests first within each change. T001 is
+the only push meant to fail. Record observed results in ledger history or
+`research.md`, not here.
+
+## Phase 1: Reproduce the stall
+
+**Goal:** Show that a converged bug draft is skipped silently.
+
+- [ ] T001 Reproduce #260 in `tooling/tests/test_readiness.py` with the offline sweep fixture. A converged same-repository `copilot/*` draft whose closing issue carries `bug` and `sdd:triage`, with an approval, holds and checks identical to the passing feature case, must be marked ready once and report **Ready**, as the feature fixture does (FR-003, FR-008, SC-001).
+  Check: `python3 -m unittest discover -s tooling/tests -p 'test_readiness.py' -v` (quickstart.md). Only the new test fails, because no ready call is made and the summary is empty. T002 restores it.
+
+## Phase 2: User Story 1 — Ready a converged bug fix (P1)
+
+**Independent test:** The same converged draft, linked once to a bug issue and once to a feature issue, reaches the same readiness outcome.
+
+- [ ] T002 [US1] Restore T001. First, in `tooling/tests/test_readiness.py`, cover `readiness.eligible_request` and change `CandidateTest.test_feature_issue_and_unique_directory_required`: a `bug` issue (with or without `sdd:triage`) and a `sdd:feature` + `bug` issue are accepted; no labels, `sdd:triage` only, and any set containing `assess:idea` are still rejected. Also add sweep cases that show a bug draft with a hold, a human return to draft or failing checks gets the same outcome as the feature draft. Then add `eligible_request(labels)` to `tooling/ci/readiness.py` per [data-model.md](data-model.md) `Closing issue request type.eligible`, and use it in both `candidate()` and `sweep()` in `tooling/ci/readiness_github.py` (FR-001–FR-003, FR-007).
+  Check: `python3 -m unittest discover -s tooling/tests -p 'test_readiness.py' -v` (quickstart.md) passes, including T001, with no change to permissions or workflow files.
+
+## Phase 3: User Story 2 — Explain a skipped converged draft (P1)
+
+**Independent test:** A converged draft whose closing issue isn't an eligible request type shows **Manual action required**, the revision, the reason and the maintainer in both the sweep summary and the PR status. It stays in draft.
+
+- [ ] T003 [US2] First, in `tooling/tests/test_readiness.py`, cover the `sweep()` outcome table in contracts/readiness-eligibility.md:
+  - An ineligible converged draft (no request-type label, and separately `assess:idea`) gets the `issue` notice in the summary, the PR status handoff and one tracking notice, with no ready call.
+  - A held draft shows **Held**.
+  - An unresolved disputed attempt keeps its notice.
+  - A ready PR stays silent.
+  - Correcting the issue label lets the next sweep promote and replace the notice.
+  - Closed, local, exempt, ledgerless and paused cases stay silent.
+
+  Update `SweepTest.test_excluded_targets_do_not_receive_notices`, so only the converged `assess:idea` ledger now gets the notice. Then add `MANUAL_REASONS["issue"]` in `tooling/ci/notify.py` using the contract's notice text and [data-model.md](data-model.md) `Readiness handoff kind.issue`. In `sweep()` in `tooling/ci/readiness_github.py`, route an ineligible draft through the existing trust checks to that handoff and `status_block.publish_handoff` (FR-004–FR-008, SC-002, SC-003).
+  Check: `python3 -m unittest discover -s tooling/tests -v` (Harness checks in `.github/workflows/ci.yml`) passes.
+
+## Phase 4: Polish
+
+- [ ] T004 [P] Update the maintainer documentation (FR-009):
+  - `docs/setup.md`, Cloud draft readiness, capability step 1: name a closing `sdd:feature` or `bug` issue without `assess:idea`.
+  - `docs/process.md`, the automatic readiness paragraph: say "feature or bug fix".
+  - `docs/process.md`, the **Manual action required** examples: add a closing issue that isn't an eligible SDD request type, and what the maintainer does about it.
+
+  Check: `python3 -m unittest discover -s tooling/tests -v` (Harness checks) passes. Read both passages and confirm they match the contract's notice text.
+
+## Dependencies
+
+- T001 → T002 → T003. T003 reuses the shared rule from T002.
+- T004 depends only on the contract, so it can run after T002 or in parallel with T003. It touches only `docs/`.
+
+## Implementation strategy
+
+MVP is T001 and T002: converged bug fixes are readied automatically. T003
+removes the silent skip for the remaining ineligible cases. T004 updates
+the documentation.
