@@ -531,6 +531,10 @@ class SddGatesTest(unittest.TestCase):
         (self.feature / "spec.md").write_text("# Spec\n", encoding="utf-8")
         subprocess.run([sys.executable, str(target / "gates.py"), "init", "--feature-dir", str(self.feature)],
                        check=True, capture_output=True)
+        self.git("init", "-q")
+        for key, value in (("user.email", "t@example.com"), ("user.name", "T"), ("commit.gpgsign", "false")):
+            self.git("config", key, value)
+        self.git("commit", "-qm", "base without a ledger", "--allow-empty")
 
     def test_behavior_change_without_spec_fails_unless_exempt(self):
         self.assertFalse(sdd_gates.evaluate(["src/app.py"], draft=False, exempt=False)["ok"])
@@ -661,9 +665,6 @@ class SddGatesTest(unittest.TestCase):
         return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout.strip()
 
     def test_erased_repair_history_cannot_pass_as_a_clean_control(self):
-        self.git("init", "-q")
-        for key, value in (("user.email", "t@example.com"), ("user.name", "T"), ("commit.gpgsign", "false")):
-            self.git("config", key, value)
         paths = ["src/app.py", "specs/007-login/gates.md"]
         ledger = self.feature / "gates.md"
         clean = ledger.read_text(encoding="utf-8")
@@ -692,9 +693,6 @@ class SddGatesTest(unittest.TestCase):
         self.assertEqual(self.queue(APPROVAL_HISTORY=head)[0], 1)
 
     def test_repair_audit_preserves_the_order_of_committed_convergence_records(self):
-        self.git("init", "-q")
-        for key, value in (("user.email", "t@example.com"), ("user.name", "T"), ("commit.gpgsign", "false")):
-            self.git("config", key, value)
         repaired_ledger(self.feature, "eligible")
         ledger = self.feature / "gates.md"
         self.git("add", str(self.feature))
@@ -706,6 +704,27 @@ class SddGatesTest(unittest.TestCase):
         self.assertEqual(len(prior), 2)
         ledger.write_text("".join(line for line in lines if line not in prior) + "".join(prior), encoding="utf-8")
         self.assertIn("repair history", "\n".join(sdd_gates.repair_audit(self.feature.as_posix())))
+
+    def test_merge_queue_blocks_when_committed_repair_history_cannot_be_read(self):
+        repaired_ledger(self.feature, "eligible")
+        self.git("add", str(self.feature))
+        self.git("commit", "-qm", "record repair and verification")
+        head = self.git("rev-parse", "HEAD")
+        self.assertEqual(self.queue(APPROVAL_HISTORY=head)[0], 0)
+        code, output = self.queue(APPROVAL_HISTORY="missing-pr-head")
+        self.assertEqual(code, 1)
+        self.assertIn("Cannot audit committed repair history", output)
+
+        git = sdd_gates._git
+
+        def unreadable_ledger(*args):
+            return None if args == ("show", f"{head}:{self.feature}/gates.md") else git(*args)
+
+        with patch.object(sdd_gates, "_git", side_effect=unreadable_ledger):
+            code, output = self.queue(APPROVAL_HISTORY=head)
+        self.assertEqual(code, 1)
+        self.assertIn("Cannot audit committed repair history", output)
+        self.assertIn(head[:7], output)
 
     def test_clean_control_is_unaffected(self):
         paths = ["src/app.py", "specs/007-login/gates.md"]

@@ -240,8 +240,15 @@ def repair_audit(feature_dir: str, history: str = "HEAD") -> list[str]:
     text = current.read_text(encoding="utf-8").partition("## History")[2] if current.exists() else ""
     has_repair = bool(REPAIR_LINE_RE.search(text))
     now = HISTORY_LINE_RE.findall(text)
-    for sha in (_git("log", "--format=%H", history, "--", f"{feature_dir}/gates.md") or "").split():
-        old = (_git("show", f"{sha}:{feature_dir}/gates.md") or "").partition("## History")[2]
+    unavailable = f"Cannot audit committed repair history for `{current.as_posix()}`: "
+    log = _git("log", "--format=%H", history, "--", current.as_posix())
+    if log is None:
+        return [unavailable + "the requested Git history is unavailable. Restore it and rerun SDD gates."]
+    for sha in log.split():
+        snapshot = _git("show", f"{sha}:{current.as_posix()}")
+        if snapshot is None:
+            return [unavailable + f"cannot read the ledger at `{sha[:7]}`. Restore it and rerun SDD gates."]
+        old = snapshot.partition("## History")[2]
         if not (has_repair or REPAIR_LINE_RE.search(old)):
             continue
         recorded = HISTORY_LINE_RE.findall(old)
