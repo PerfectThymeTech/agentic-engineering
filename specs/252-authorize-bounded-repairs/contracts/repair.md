@@ -149,7 +149,8 @@ It counts only after the latest transition into `verification-due`, before
 the return to `none`, with no other repair record in between, and only
 while the merged change differs from `tree` in the feature's ledger alone.
 The merge check (PR and queue), SDD gates and readiness or recovery apply
-this same rule. Free-form ledger text never counts.
+this same rule. Free-form ledger text, and any record outside the ledger's
+`## History` section, never counts.
 
 ## Report
 
@@ -161,7 +162,9 @@ Use the normal status block, not a second status channel:
 | Blockers | D1 and D2 outstanding; review history incomplete; full verification due |
 
 A recorded stop or an unreconciled publication outranks a still-current
-grant. Superseded CI evidence shows as unverified. Missing or inconsistent
+grant. A question or grant is current only when its head, base **and**
+tested revision all match; otherwise it shows as stale. Superseded CI
+evidence shows as unverified. Missing or inconsistent
 review counts, including omitted ones, never count as agreement. Details
 link the original question, reply, failures, publication record, verified
 changes and outstanding checks. If the normal refresh cannot run, the PR

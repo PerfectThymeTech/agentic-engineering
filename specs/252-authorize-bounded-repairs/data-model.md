@@ -45,6 +45,9 @@ history. Entering `verification-due` requires consumption or disproval
 evidence for every outstanding defect. After a verified correction recompute
 who must act from **all** outstanding stops;
 return to normal agent verification only when no human stop remains.
-Unknown state, inconsistent evidence or lost history stops advancement.
+Repair transition, consumption, disproval, stop and completion-proof records
+count only inside the ledger's `## History` section; the same text elsewhere
+(for example under `## Accepted risks`) is ignored. Unknown state,
+inconsistent evidence or lost history stops advancement.
 Scope drift invalidates the decision and returns to the earliest affected
 design gate, preserving the obligations and all counts for reassessment.

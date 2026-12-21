@@ -119,7 +119,7 @@ Residual risks for live validation, all failing closed:
   reproduction; the maintainer checks them through the linked runs.
 ## Review reconciliation (revision 2)
 
-Source: review triage rounds 1-8 on #265 (last at `6300167`), the
+Source: review triage rounds 1-9 on #265 (last at `8080c4f`), the
 spec-conformance reviews at `e92cd82` and earlier, and five Copilot code
 reviews. Approval `b388885` and convergence pass 2 predate these findings
 and no longer apply. Each finding below changes a requirement or waits on a
@@ -153,6 +153,8 @@ human decision; none is dismissed here.
 | `verification-due` entered without a repair (E5008955865, round 7) | FR-002 transition evidence | none |
 | Proof survives the return to `none`; readiness copies the weak rule (E5009133120, E5009133181, round 8) | FR-007 one shared parser and ordering rule | none |
 | Any `next=eligible` text counts as a pass (E5009133251, round 8) | FR-007 canonical validated pass record | none |
+| Repair chain read from outside `## History` (E5009387445, round 9) | FR-002, FR-007; data model and T013 | none |
+| Status ignores a moved tested revision (E5009387511, round 9) | FR-008; contract and T019 | none |
 
 Clarify round 2 (`Pea6a5d4d`) was answered directly by @marvinbuss on
 2026-12-22 with A for Q11-Q16 ([record](spec.md#session-2026-12-22)); every

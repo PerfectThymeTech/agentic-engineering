@@ -51,8 +51,10 @@ and smoke steps from the quickstart and verify final bytes, not hand edits.
   another tree on the PR, queue and readiness paths, and accepts the
   canonical record on the assessed tree.
 - [ ] T013 Test `tooling/tests/test_gates.py` and `tooling/tests/test_repair.py` first, then require consumption or disproval evidence for every outstanding defect before `verification-due` and limit a repair commit's ledger change to the single `repair` transition and appended history in `tooling/speckit/extensions/agentic/scripts/python/gates.py` and `tooling/ci/repair.py`, with generated companions (FR-002, FR-005).
+  Parse repair records only from the ledger's `## History` section.
   Check: `python3 -m unittest tooling.tests.test_gates tooling.tests.test_repair -v`
-  (quickstart 5) refuses a bare transition, gate rewrites and hold clearing.
+  (quickstart 5) refuses a bare transition, gate rewrites, hold clearing
+  and a repair chain placed outside `## History`.
 
 ## Phase 3: User Story 1 - Decide what may be repaired (P1)
 
@@ -155,10 +157,11 @@ disputed locks, followed by clean current evidence on the correct targets.
   shows both rows before details and preserves unrelated authored text.
   Hostile repair fields render as plain text and cannot add mentions,
   links, HTML, commands or table cells.
-- [ ] T019 [US3] Test `tooling/tests/test_pr_state.py` and `tooling/tests/test_gates.py` first, then in `tooling/ci/status_block.py` rank a recorded stop or unreconciled publication above a current grant, show superseded CI as unverified and list non-blocking threads in Blockers, and make missing counts unknown by default in `tooling/ci/sdd_gates.py` `evaluate` (FR-008).
+- [ ] T019 [US3] Test `tooling/tests/test_pr_state.py` and `tooling/tests/test_gates.py` first, then in `tooling/ci/status_block.py` rank a recorded stop or unreconciled publication above a current grant, show superseded CI as unverified, treat a question as current only when head, base and tested revision match, and list non-blocking threads in Blockers, and make missing counts unknown by default in `tooling/ci/sdd_gates.py` `evaluate` (FR-008).
   Check: `python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest tooling.tests.test_gates.SddGatesTest -v`
   (quickstart 5) shows the stop with a current grant, the unverified
-  superseded result and an omitted-count call failing closed.
+  superseded result, a stale question after only the tested revision moved
+  and an omitted-count call failing closed.
 
 ## Phase 6: Integration and validation
 
