@@ -6,11 +6,11 @@ clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
-analyze: passed
+analyze: in-progress
 analyze_passes: 10
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
+approval: pending
+approved_by:
 implement: in-progress
 converge: pending
 converge_passes: 3
@@ -214,3 +214,4 @@ on the human's behalf.
 - 2026-12-21 — T027 verified: classifier tests cover the sole regular-file mapping, repository/PR/revision validation, complete path metadata, mixed and policy paths, deletion, symlink, permission changes and unknown metadata; tooling.tests.test_pr_state passed 105 tests. No check execution or workflow behavior changed.
 - 2026-12-21 — paused after T027: Phase 11 done
 - 2026-12-21 — review round 14: 0 applied, 0 rejected, 4 escalated (triage round limit reached)
+- 2026-12-21 — pass 10 authority check: P179h approval cites design revision 3abe3a1797bfe0ad34339e78a980520047afa27e, but the ledger records no exact pass-10 scan revision or complete finding_ids inventory; supersede that approval and restart analysis before implementation per maintainer direction E4995575304
