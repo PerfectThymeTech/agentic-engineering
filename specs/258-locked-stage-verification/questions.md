@@ -1,27 +1,236 @@
 ---
 feature: 258-locked-stage-verification
-gate: clarify
-round: 2
-status: answered
-presentation_id: P258b
+gate: analyze
+round: 1
+status: open
+presentation_id: P258c
 ---
 
-# Questions: clarify round 2 (answered)
+# Open questions: analyze round 1 (presentation P258c)
 
-**Presentation `P258b`** · specification at `950f85d` plus the round 2
-markers at `39b3bec`. @marvinbuss answered every ready question; nothing
-is open. The answers are design choices and authorize no run, lock,
-dispatch, retry, publication or release of the #185 hold.
+Design only. Answering these questions authorizes no run, lock, dispatch,
+retry, private read, change to #185 or its hold, setting change, readiness or
+merge. The procedure stays **unverified**.
+
+The agent paused because these decisions need a human. Answer from any
+device:
+
+- **On the pull request**, one comment that starts with `@copilot`, for
+  example: `@copilot P258c Q10: A, Q11: A, Q12: recommended`.
+- **In a live agent session**, answer in chat with the presentation ID
+  `P258c`.
+
+Name any or all ready IDs (Q10-Q18) in one reply. Omitted items stay open.
+`Qn: yes` or `Qn: recommended` accepts the recommendation. Short answers
+allow ten words. `accept Qn: <reason>` accepts a MEDIUM or LOW finding
+(Q14-Q18) as a known risk; HIGH findings (Q10-Q13) must be fixed.
+Implementation approval is asked separately, only after a clean pass.
+
+### Analysis scan
+
+```json
+{"revision": "7eda4dc", "pass": 1, "finding_ids": ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9"]}
+```
+
+| Finding | Severity | Location | Summary | Choice |
+| --- | --- | --- | --- | --- |
+| <a id="a1"></a>A1 | HIGH | spec.md US2 AC3; FR-009; US4 AC2; contracts/fixtures.md F13 | Conflicting outcomes for a foreign event on #185 | Q10 |
+| <a id="a2"></a>A2 | HIGH | spec.md FR-013; contracts/authorization.md | Authorization location and run binding exist only in the contract | Q11 |
+| <a id="a3"></a>A3 | HIGH | data-model.md; tasks.md T001-T006 | Runtime data-model fields cited by no implementing task | Q12 |
+| <a id="a4"></a>A4 | HIGH | tasks.md T002, T004, T005; spec.md FR-014 | T004 edits a reviewed file, making the report stale | Q13 |
+| <a id="a5"></a>A5 | MEDIUM | contracts/fixtures.md; spec.md FR-015, US4 | Four FR-015 cases have no fixture | Q14 |
+| <a id="a6"></a>A6 | MEDIUM | spec.md Clarifications consequence, SC-002, US2/US4 Independent Test; tasks.md T006 | Fixture execution deferred without human confirmation; no completeness check | Q15 |
+| <a id="a7"></a>A7 | MEDIUM | spec.md Cap accounting; research.md R4; tasks.md T001 | Pre-funding may rarely be satisfiable; not a named blocker | Q16 |
+| <a id="a8"></a>A8 | MEDIUM | research.md headings; plan.md Summary and Rejected alternatives | R1-R8 research labels collide with R1-R9 review criteria and set R | Q17 |
+| <a id="a9"></a>A9 | LOW | research.md R2 V1; spec.md Cap accounting V1 | V1 derivation sums to 6, allowance 7 | Q18 |
 
 ## Ready
 
-None.
+One group (Q10-Q18).
+
+## Q10: Foreign event outcome
+
+**Question:** Which outcome applies to an event on #185 that is not one of the run's own two events? (A1, HIGH)
+
+Why it matters: One fixture or run can't expect two different stop reasons, so offline tests and the run report would disagree.
+
+**Recommended:** Option A: it keeps the three cases distinct, matches FR-011's stop list and gives each fixture one expected reason.
+
+| Option | Description |
+| --- | --- |
+| A | Precedence: bot change outside FR-009 = unexpected write; other actor in window = competing actor; unnamed pre-window event = refuse; observation changed only for a P difference |
+| B | Any foreign event = unexpected write; competing actor only for competing runs |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: spec.md#functional-requirements, spec.md#user-story-2---keep-the-incident-history-and-the-runs-own-events-apart-priority-p1; [A1](#a1) (HIGH).
+Scope, premises and consequences: stop reasons for foreign events; US2 AC3, FR-009 and US4 AC2 name different outcomes; Changes US2 AC3, FR-009, FR-011 and fixture F13; reopens clarify.
+
+## Q11: Authorization location and binding
+
+**Question:** Where does the run authorization live and how is it bound to one run? (A2, HIGH)
+
+Why it matters: Without a fixed location and binding, the run can't validate its authorization before any write.
+
+**Recommended:** Option A: run numbers are unique, so single use needs no extra reads; a comment on #185 would itself be an unexpected write.
+
+| Option | Description |
+| --- | --- |
+| A | Comment on a tracking issue named in the dispatch input, never #185; bound to the workflow's next run_number; mismatch refuses |
+| B | As A, but bound to a one-time nonce in the dispatch input; single use checked by listing earlier runs |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: spec.md#functional-requirements; [A2](#a2) (HIGH).
+Scope, premises and consequences: FR-013 location and binding; FR-013 names neither location nor how a run number is known before dispatch; Changes FR-013; reopens clarify.
+
+## Q12: Runtime field coverage
+
+**Question:** How should the runtime entities in data-model.md be covered when no task here implements them? (A3, HIGH)
+
+Why it matters: The constrained-field rule requires each field to have an implementing citation, or analysis can't pass.
+
+**Recommended:** Option A: the fields stay in one canonical place and the review checks them; implementation stays in the verification-round feature (Q1).
+
+| Option | Description |
+| --- | --- |
+| A | Mark runtime entities as implemented by the verification-round feature; T002 cites each field as review scope |
+| B | Move runtime entities into contracts/procedure.md; keep only Review report in data-model.md |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: data-model.md, tasks.md; [A3](#a3) (HIGH).
+Scope, premises and consequences: constrained-field coverage; Own start, Own release, Stage observation, Run authorization and Request ledger fields have no implementing task; Changes data-model.md and T002.
+
+## Q13: Blockers after review
+
+**Question:** How should blockers.md be handled after the reviewed commit? (A4, HIGH)
+
+Why it matters: FR-014 makes the report stale after any design change, so T005's approval could never hold.
+
+**Recommended:** Option A: the reviewed files stay fixed, so the approved report can't go stale through its own follow-up.
+
+| Option | Description |
+| --- | --- |
+| A | T004 leaves blockers.md unchanged; the report's blocker list is authoritative; status goes to ledger or PR |
+| B | Exclude blockers.md from the reviewed files as a status record |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: spec.md#functional-requirements, tasks.md; [A4](#a4) (HIGH).
+Scope, premises and consequences: report staleness; FR-014 makes any later design change stale; T004 edits blockers.md after the review; Changes T004 and T005.
+
+## Q14: Fixture catalog gaps
+
+**Question:** Should the fixture catalog cover the four FR-015 cases it lacks? (A5, MEDIUM)
+
+Why it matters: Four refusal paths would reach the review and the verification-round feature untested.
+
+**Recommended:** Option A: US4's independent test needs one fixture per FR-015 case; reading alone can't show refusal.
+
+| Option | Description |
+| --- | --- |
+| A | Add F26-F29: workflows off; #185 closed, draft, cross-repository or unauthorized head; substituted evidence; other incident |
+| B | Leave them to review criterion R3 by reading only |
+| C | Accept as a known risk |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: spec.md#functional-requirements, contracts/fixtures.md; [A5](#a5) (MEDIUM).
+Scope, premises and consequences: fixture coverage; US4 needs a fixture per FR-015 case; Changes contracts/fixtures.md.
+
+## Q15: Fixture execution ownership
+
+**Question:** Do you confirm that the fixtures run only in the verification-round feature? (A6, MEDIUM)
+
+Why it matters: SC-002's 100 % result and US2/US4's independent tests can't be met inside this feature.
+
+**Recommended:** Option A: this pull request is design only and Q1 separates production code; a completeness check is the strongest test available here.
+
+| Option | Description |
+| --- | --- |
+| A | Confirm; T006 checks catalog completeness against SC-002, US2, US4 and FR-015; blockers.md assigns execution to the verification-round feature |
+| B | Add an offline harness through a separate shared-asset pull request before this feature completes |
+| C | Accept as a known risk |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: spec.md#success-criteria-mandatory, spec.md#clarifications; [A6](#a6) (MEDIUM).
+Scope, premises and consequences: acceptance ownership; Q1 puts production code in a separate feature; design only; Changes T001 and T006.
+
+## Q16: Rate-limit feasibility
+
+**Question:** How should the possibly infeasible rate-limit pre-funding be handled? (A7, MEDIUM)
+
+Why it matters: At a 1,000-request hourly limit the run refuses unless 870 remain, which may rarely happen.
+
+**Recommended:** Option A: Q6 kept the 50 % reserve; a refusal is safe, and measurement belongs with the step code.
+
+| Option | Description |
+| --- | --- |
+| A | Keep the rule; T001 adds a rate-limit feasibility blocker owned by the verification-round feature |
+| B | Lower the REST pre-funding reserve to 30 %; reopens Q6 |
+| C | Accept as a known risk |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: spec.md#cap-accounting-q6; [A7](#a7) (MEDIUM).
+Scope, premises and consequences: rate-limit precondition; At 1,000 per hour the run needs 870 remaining; repository use unmeasured; Changes T001 or the spec.
+
+## Q17: R label overload
+
+**Question:** How should the overloaded R labels be disambiguated? (A8, MEDIUM)
+
+Why it matters: Reviewers could cite the wrong R item, weakening the R1-R9 verdicts.
+
+**Recommended:** Option A: it changes only plan-level documents and leaves spec criteria R1-R9 intact.
+
+| Option | Description |
+| --- | --- |
+| A | Rename research decisions to D1-D8 and update plan citations |
+| B | Rename review criteria to C1-C9; reopens clarify |
+| C | Accept as a known risk |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: research.md, plan.md; [A8](#a8) (MEDIUM).
+Scope, premises and consequences: terminology; R is the own-events set, R1-R9 the review criteria and R1-R8 the research decisions; Changes research.md and plan.md.
+
+## Q18: V1 allowance
+
+**Question:** How should the V1 allowance mismatch be resolved? (A9, LOW)
+
+Why it matters: Reviewers checking R6 find a sum that doesn't match its allowance.
+
+**Recommended:** Option A: one spare read matches V4 and keeps the settled Q6 totals.
+
+| Option | Description |
+| --- | --- |
+| A | research.md: V1 has six reads and one spare, like V4 |
+| B | Lower V1 to 6 and the fixed reserve to 26; reopens Q6 |
+| C | Accept as a known risk |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: research.md, spec.md#cap-accounting-q6; [A9](#a9) (LOW).
+Scope, premises and consequences: cap arithmetic; Listed V1 reads sum to six; allowance is seven; Changes research.md or spec.
 
 ## Blocked
 
 None.
 
 ## Settled
+
+None in this round. Clarify decisions Q1-Q7 and Q9 are settled below; Q8 is withdrawn.
+
+
+## Clarify record (rounds 1-2, answered)
+
+**Presentation `P258b`** · specification at `950f85d` plus the round 2
+markers at `39b3bec`. @marvinbuss answered every ready question; nothing
+is open. The answers are design choices and authorize no run, lock,
+dispatch, retry, publication or release of the #185 hold.
+
+### Ready
+
+None.
+
+### Blocked
+
+None.
+
+### Settled
 
 - Q6: A, #257's per-stage caps; 120 verification requests per run; lock
   job 10 min; publication-reader job 8 min with a 2-minute exit reserve;
@@ -53,7 +262,7 @@ None.
   with a pull request. Never presented as a decision; the maintainer
   explicitly requested this draft pull request.
 
-## Live reply to P258b
+### Live reply to P258b
 
 @marvinbuss answered presentation `P258b` on 2026-12-21 for #268, relayed
 live by the GitHub Copilot app Project conversation that coordinates this
@@ -71,7 +280,7 @@ including binding reads and cleanup, and the future independent review
 after #257 is approved and merged. These are design choices only, not
 execution permission.
 
-## Live reply to P258a
+### Live reply to P258a
 
 @marvinbuss answered presentation `P258a` in a live agent session on
 2026-12-21: the GitHub Copilot app Project conversation that coordinates
@@ -89,12 +298,12 @@ reference digests; account separately for exactly one additional lock and
 release; Level 1 first; bounded gate effects; authorizing-maintainer
 cleanup. These are design choices only, not execution permission.
 
-## P258a (round 1, answered)
+### P258a (round 1, answered)
 
 Presented in the pre-feature design draft on 2026-12-21, before this
 directory existed (revision label `design-draft-2026-12-21`). Frozen list:
 
-### Q1 — How should the procedure reach the locked snapshot and publication stages?
+#### Q1 — How should the procedure reach the locked snapshot and publication stages?
 
 | Option | Description |
 | --- | --- |
@@ -102,39 +311,39 @@ directory existed (revision label `design-draft-2026-12-21`). Frozen list:
 | B | Real round: a genuine maintainer decision drives the unmodified round; requires an explicit decision allowing publication to #185 if the check passes, plus instrumentation. |
 | C | Declare the publication stage infeasible under current constraints; design the snapshot-only procedure; #185 can't meet FR-007 of #241 until the maintainer revisits it. |
 
-### Q2 — What is the comparison target for identity-level proof?
+#### Q2 — What is the comparison target for identity-level proof?
 
 | Option | Description |
 | --- | --- |
 | **A (recommended)** | Reuse #257's independently reviewed per-view aggregate digests for `185-replay-v1` unchanged, plus the run-time bound own start as a separate, explicitly typed allowance. No private reference enters the run. |
 | B | A separate Level 2 digest file, reviewed in its own PR, that also encodes the own-lock rule. |
 
-### Q3 — How are the own lock and release bound, and how does the run order against Level 1?
+#### Q3 — How are the own lock and release bound, and how does the run order against Level 1?
 
 | Option | Description |
 | --- | --- |
 | **A (recommended)** | Lock absent before; exactly one new start by the workflow bot's stable actor ID inside the lock step's interval, identical in both views; exactly one release confirmed read-only afterwards. Level 1 runs come first; afterwards every Level 1 run reports `observation changed` until a new reviewed digest version accounts for the own events. |
 | B | Same binding, but Level 1 digests also carry the own-lock allowance so Level 1 can run after Level 2 (changes #257's contract). |
 
-### Q4 — Which externally visible effects may the run's authorization permit?
+#### Q4 — Which externally visible effects may the run's authorization permit?
 
 | Option | Description |
 | --- | --- |
 | **A (recommended)** | Own lock add and remove, the lock step's SDD gates dispatch, at most one SDD gates rerun or dispatch at release; verification mode skips held-run approval, CI dispatch, spec-conformance restart and the failure comment. |
 | B | Keep the release job unchanged and list all its possible effects in the authorization. |
 
-### Q5 — Who owns abort and stranded-lock recovery?
+#### Q5 — Who owns abort and stranded-lock recovery?
 
 | Option | Description |
 | --- | --- |
 | **A (recommended)** | The authorizing maintainer: cancels on any stop; if the release is unconfirmed, removes `sdd:review-triage` by hand (pre-authorized for exactly that write) and confirms by read; no retry, a new run needs new authorization. |
 | B | A second named maintainer stands by during the run window as recovery owner. |
 
-## P258b (round 2, answered)
+### P258b (round 2, answered)
 
 Frozen list as presented at `39b3bec`:
 
-### Q6: Run caps
+#### Q6: Run caps
 
 **Question:** Which request, time and rate-limit caps should bound one verification run? ([FR-011](spec.md#functional-requirements))
 
@@ -156,7 +365,7 @@ Scope, premises and consequences: run caps and reserves; #257's Level 1
 caps exist and release must always run. Sets stop reasons and the offline
 cap tests the independent review checks (R6).
 
-### Q7: Independent reviewer
+#### Q7: Independent reviewer
 
 **Question:** Who must perform the independent review of the procedure? ([FR-014](spec.md#functional-requirements))
 
@@ -180,7 +389,7 @@ Scope, premises and consequences: review composition; the author is a
 Copilot agent and Constitution V requires separation of duties. Sets who
 reviews and who approves the report.
 
-### Q9: Review timing
+#### Q9: Review timing
 
 **Question:** When should the independent review check the parts reused from #257? ([FR-014](spec.md#functional-requirements))
 
