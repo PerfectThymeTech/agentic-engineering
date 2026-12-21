@@ -1647,6 +1647,29 @@ class GroupStatusTest(unittest.TestCase):
         self.assertEqual(refusal.action, "Review the round summary; nothing more was published by this check.")
         self.assertEqual(str(refusal), sweep.group_status("publication", "outputs_invalid"))
 
+    def test_review_revision_codes_and_stage_specific_actions(self):
+        self.assertEqual(sweep.group_status("recovery", "reset_required"),
+                         "Grouped decision recovery: reset_required. Next: maintainer. Confirm nothing was published, "
+                         "then delete the index. Automatic recovery is tracked in #267.")
+        self.assertEqual(sweep.group_status("recovery", "index_unreadable"),
+                         "Grouped decision recovery: index_unreadable. Next: maintainer. Restore access; the claim is "
+                         "kept and nothing was written.")
+        self.assertEqual(sweep.group_status("selection", "original_unverified"),
+                         "Grouped decision selection: original_unverified. Next: maintainer. Restore access and "
+                         "refresh; nothing was claimed.")
+        refusal = sweep.GroupRefusal("selection", "original_unverified")
+        self.assertEqual(refusal.action, "Restore access and refresh; nothing was claimed.")
+        for stage in ("preparation", "publication"):
+            with self.subTest(stage=stage):
+                self.assertTrue(sweep.group_status(stage, "original_unverified").endswith(
+                    "Post a new response with the current code."))
+                self.assertEqual(sweep.GroupRefusal(stage, "original_unverified").action,
+                                 "Post a new response with the current code.")
+        for stage, code in (("selection", "reset_required"), ("preparation", "index_unreadable"),
+                            ("recovery", "original_unverified")):
+            with self.subTest(stage=stage, code=code), self.assertRaises(ValueError):
+                sweep.group_status(stage, code)
+
     def test_unknown_codes_stages_and_actors_and_status_only_codes_are_rejected(self):
         for stage, code, options in (("preparation", "unknown", {}), ("review", "lock_missing", {}),
                                      ("selection", "checkout_changed", {}), ("recovery", "waiting", {"actor": "owner"}),

@@ -156,7 +156,7 @@ GROUP_STATUS = {
                      "At recovery, confirm nothing was published, then delete the index."),
     "lock_multiple": (_LOCKED_STAGES, "sweep", _NEW_DECISION),
     "lock_released": (_LOCKED_STAGES, "sweep", _NEW_DECISION),
-    "original_unverified": (_LOCKED_STAGES, "maintainer", "Post a new response with the current code."),
+    "original_unverified": (("selection", *_LOCKED_STAGES), "maintainer", "Post a new response with the current code."),
     "checkout_changed": (("preparation",), "maintainer", "Decide again on the new head."),
     "threads_changed": (("preparation",), "maintainer", "Decide again."),
     "outputs_invalid": (("publication",), "maintainer",
@@ -167,8 +167,13 @@ GROUP_STATUS = {
     "run_ambiguous": (("recovery",), "maintainer", _RESET),
     "run_unverifiable": (("recovery",), "maintainer", _RESET),
     "publication_possible": (("recovery",), "maintainer", "Check the cited threads and branch, then delete the index."),
+    "index_unreadable": (("recovery",), "maintainer", "Restore access; the claim is kept and nothing was written."),
+    "reset_required": (("recovery",), "maintainer",
+                       "Confirm nothing was published, then delete the index. Automatic recovery is tracked in #267."),
     "recovered": (("recovery",), "maintainer", "Answer the refreshed index."),
 }
+# A code whose action differs by stage (contracts/grouped-status.md).
+GROUP_STAGE_ACTIONS = {("original_unverified", "selection"): "Restore access and refresh; nothing was claimed."}
 GROUP_ACTORS = frozenset({"maintainer", "triage", "sweep"})
 # Only these take the caller's action: the recheck time, or the existing review-history message.
 GROUP_DETAIL = frozenset({"waiting", "history_incomplete", "authority_unavailable"})
@@ -684,6 +689,7 @@ def group_status(stage: str, code: str, *, actor: str = "", action: str = "") ->
     if code not in GROUP_STATUS:
         raise ValueError(f"unknown grouped status: {code}")
     stages, default_actor, default_action = GROUP_STATUS[code]
+    default_action = GROUP_STAGE_ACTIONS.get((code, stage), default_action)
     if (stage not in stages or (actor and actor not in GROUP_ACTORS)
             or (actor and actor != default_actor and code != "waiting") or (action and code not in GROUP_DETAIL)):
         raise ValueError(f"invalid grouped status for {code}")
@@ -701,6 +707,7 @@ class GroupRefusal(ValueError):
             raise ValueError(f"{code} is a status, not a refusal")
         line = group_status(stage, code, actor=actor, action=action)
         _, default_actor, default_action = GROUP_STATUS[code]
+        default_action = GROUP_STAGE_ACTIONS.get((code, stage), default_action)
         self.stage, self.code = stage, code
         self.actor, self.action = actor or default_actor, action or default_action
         super().__init__(line)

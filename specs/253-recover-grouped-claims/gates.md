@@ -134,3 +134,4 @@ on the human's behalf.
 - 2026-12-22 — approved for implementation by @marvinbuss (Q22 A, live session form, design revision c9f09f037c293a3994b665957816ebe7f2b4481d); an earlier coordinator-supplied answer was not counted
 - 2026-12-22 — review round 7 escalations (8 threads, roots 5008885717-5009437154) are code gaps covered by approved T010-T014; no design change
 - 2026-12-22 — implement session: T010-T014 (Phase 7: Cross-cutting review revision)
+- 2026-12-22 — T010 done: index_unreadable and reset_required added, original_unverified allowed at selection with its own action; test_triage_decisions 88 OK, test_sweep_replay 48 OK
