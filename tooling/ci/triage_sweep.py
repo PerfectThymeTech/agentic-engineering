@@ -968,7 +968,10 @@ def claim_recovery(view: triage_decisions.View, timeline: list[dict],
         return "blocked", lock, "", ""
     if lock == "lock_held":
         return "waiting", "lock_held", "", ""
-    runs = _runs_for(fetch_recent_triage_runs(view.repo, claimed_at), view.number)
+    try:
+        runs = _runs_for(fetch_recent_triage_runs(view.repo, claimed_at, verify=True), view.number)
+    except (subprocess.SubprocessError, OSError, ValueError, OverflowError):
+        return "blocked", "run_unverifiable", "", ""
     if any(run.get("status") != "completed" for run in runs):
         return "waiting", "waiting", "", ""
     evidence = run_evidence(view.repo, view.number, claimed_at, runs)
@@ -1465,12 +1468,33 @@ def fetch_triage_runs(repo: str) -> list[dict]:
     return [run for page in pages for run in page.get("workflow_runs", [])]
 
 
-def fetch_recent_triage_runs(repo: str, since: str) -> list[dict]:
+def fetch_recent_triage_runs(repo: str, since: str, *, verify: bool = False) -> list[dict]:
     """Triage runs of every event created from ACTIVE_RUN_WINDOW before `since` on."""
     start = datetime.strptime(since, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) - ACTIVE_RUN_WINDOW
     pages = gh_pages(f"repos/{repo}/actions/workflows/{TRIAGE_WORKFLOW}/runs"
                      f"?created=%3E%3D{start.strftime('%Y-%m-%dT%H:%M:%SZ')}&per_page=100")
-    return [run for page in pages for run in page.get("workflow_runs", [])]
+    if not verify:
+        return [run for page in pages for run in page.get("workflow_runs", [])]
+    if not isinstance(pages, list) or not pages or any(
+            not isinstance(page, dict) or type(page.get("total_count")) is not int
+            or not isinstance(page.get("workflow_runs"), list) for page in pages):
+        raise ValueError("invalid triage run inventory")
+    runs = [run for page in pages for run in page["workflow_runs"]]
+    # GitHub caps filtered workflow-run searches at 1,000 results.
+    if len(runs) >= 1000 or any(page["total_count"] != len(runs) for page in pages):
+        raise ValueError("incomplete triage run inventory")
+    seen = set()
+    for run in runs:
+        if not isinstance(run, dict):
+            raise ValueError("invalid triage run")
+        run_id, title, created, status = (run.get(key) for key in ("id", "display_title", "created_at", "status"))
+        if (type(run_id) is not int or run_id < 1 or run_id in seen
+                or not isinstance(title, str) or not RUN_TITLE.search(title)
+                or not isinstance(created, str) or _ordered_time(created, "") != created
+                or not isinstance(status, str) or not status):
+            raise ValueError("invalid triage run metadata")
+        seen.add(run_id)
+    return runs
 
 
 # Only a round dispatched with a grouped decision runs this step (sdd-review-triage.md); safe_outputs publishes.

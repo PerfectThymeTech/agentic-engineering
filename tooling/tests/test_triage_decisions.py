@@ -835,6 +835,39 @@ class DecisionTest(unittest.TestCase):
         write.assert_called_once()
         self.assertEqual(view.status, sweep.group_status("recovery", "recovered"))
 
+    def test_sweep_reports_unverifiable_run_inventory_without_writing_or_failing(self):
+        events, locks = self.failed_round()
+        run = triage_run(50)
+        cases = {
+            "partial pages": [{"total_count": 2, "workflow_runs": [run]}],
+            "missing run list": [{"total_count": 1}],
+            "missing pages": [],
+            "duplicate run identity": [{"total_count": 2, "workflow_runs": [run, run]}],
+            "invalid title": [{"total_count": 1, "workflow_runs": [dict(run, display_title=None)]}],
+            "invalid time": [{"total_count": 1, "workflow_runs": [dict(run, created_at="2026-02-31T01:00:05Z")]}],
+            "unavailable": subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502"),
+            "timeout": subprocess.TimeoutExpired(["gh"], 10),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, result in cases.items():
+                summary = Path(tmp) / name
+                env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "DRY_RUN": "true", "GITHUB_STEP_SUMMARY": str(summary)}
+                with self.subTest(case=name), patch.dict(os.environ, env, clear=True), \
+                        patch.object(sys, "argv", ["sweep"]), patch.object(sweep, "select_prs", return_value=[PR]), \
+                        patch.object(sweep, "verified_review_history", return_value=(events, self.threads)), \
+                        patch.object(sweep, "permission_checker", return_value=self.writer), \
+                        patch.object(sweep, "original_response", return_value=True), \
+                        patch.object(sweep, "fetch_lock_events", return_value=locks), patch.object(sweep, "refresh_gates"), \
+                        patch.object(sweep, "gh_pages", side_effect=[result]), \
+                        patch.object(sweep, "fetch_attempt_jobs") as jobs, patch.object(sweep, "run_gh") as write, \
+                        redirect_stdout(StringIO()) as out:
+                    self.assertEqual(sweep.main(), 0)
+                    jobs.assert_not_called()
+                    write.assert_not_called()
+                    line = sweep.group_status("recovery", "run_unverifiable")
+                    self.assertEqual(out.getvalue().count(line), 1)
+                    self.assertIn(f"| #14 | grouped | {line} |", summary.read_text(encoding="utf-8"))
+
     def test_completed_round_still_rotates_at_once(self):
         """Quickstart scenario 12: the existing completed-round handling is unchanged."""
         events, locks = self.failed_round()
@@ -1716,6 +1749,13 @@ def attempt_jobs(bind="failure", publish="skipped", total=None):
 
 class RunEvidenceTest(unittest.TestCase):
     """Which triage runs since a claim could have acted on it (research R3, data-model RunEvidence)."""
+
+    def test_complete_run_inventory_accepts_multiple_pages_and_a_verified_empty_list(self):
+        runs = [triage_run(50), triage_run(51, pr=15)]
+        for expected, pages in ((runs, [{"total_count": 2, "workflow_runs": [run]} for run in runs]),
+                                ([], [{"total_count": 0, "workflow_runs": []}])):
+            with self.subTest(count=len(expected)), patch.object(sweep, "gh_pages", return_value=pages):
+                self.assertEqual(sweep.fetch_recent_triage_runs(REPO, at(5), verify=True), expected)
 
     def evidence(self, runs, jobs, claimed_at=at(5)):
         def load(repo, run_id, attempt):
