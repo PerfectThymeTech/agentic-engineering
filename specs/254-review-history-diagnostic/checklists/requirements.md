@@ -15,7 +15,7 @@
 
 ## Requirement Completeness
 
-- [ ] No unresolved clarification markers (one open: how single use and exclusive authorization are established)
+- [x] No unresolved clarification markers (all resolved in clarify rounds 1–3)
 - [x] Testable requirements
 - [x] Measurable success criteria
 - [x] Technology-independent outcomes
@@ -34,4 +34,4 @@
 ## Notes
 
 These checks concern requirements quality, not implementation approval.
-The open markers go to the first clarify round.
+Clarify rounds 1–3 resolved every marker.

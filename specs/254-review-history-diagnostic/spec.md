@@ -43,6 +43,11 @@ Round 2 (presentation `P254b`, spec revision `ef78d1f`), answered by
 - Q9: Where should the reviewed aggregate digests live so a hosted run reads them only from a trusted source? → A: Option A. A versioned file on the default branch, added through its own independently reviewed PR and bound to the repository, PR, incident and reference version; the job reads it only from its trusted checkout. Covers FR-004, FR-008, FR-012.
 - Q10: Which written approvals should the diagnostic accept, and how should it keep each approval to one run? → A: Option A. An issue or PR comment in this repository whose author is a maintainer under the existing rule (listed in `SDD_MAINTAINERS`, else `CODEOWNERS`, and holding admin, maintain or write access), naming the repository, PR, head SHA and reference version. The run name carries the approval's comment ID, and the job refuses if an earlier diagnostic run used it. The same reply adds: prove single use under concurrent attempts, reruns and delayed run visibility, and test these cases; if prior use or exclusive authorization can't be established, stop before the diagnostic, because an absent result doesn't prove no prior use. Reconcile with #247 before analysis. No hosted execution, new secret, permission change, lock, implementation approval or merge. Covers FR-008, FR-010, FR-012, FR-013, FR-014, SC-008.
 
+Round 3 (presentation `P254c`, spec revision `190c9a0`), answered by
+@marvinbuss in [one reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7913973897):
+
+- Q11: How should a run establish that its approval is used once and by it alone, given that a run listing can't prove no prior or concurrent use? → A: Option A. The approval also names the diagnostic workflow file and the run number its run will get. The job proceeds only when its own workflow and `GITHUB_RUN_NUMBER` match the approval and `GITHUB_RUN_ATTEMPT` is 1. If another dispatch takes that number first, the maintainer's run stops and needs a new approval. Q10's listing check stays as an extra refusal, never as proof. Covers FR-008, FR-010, FR-012, SC-008.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Tell an incomplete read from a changed observation (Priority: P1)
@@ -187,6 +192,10 @@ explicitly checked by the operator.
   that the approval is unused and that it alone holds it stops before any
   history read. An empty or incomplete run listing is never proof of no
   prior use.
+- A run whose number differs from the one its approval names, a rerun
+  (attempt above 1), a run created before its approval, or an approval
+  edited after the run was created stops before any history read and
+  needs a new approval.
 
 ## Requirements *(mandatory)*
 
@@ -271,13 +280,24 @@ explicitly checked by the operator.
   used it. Each approval authorizes at most one run: before any history
   read, establish that no other run or attempt has used or is using the
   approval, including concurrent attempts, reruns and runs that a listing
-  doesn't show yet. If prior use or exclusive
-  authorization can't be established, stop; never treat an absent result
-  as proof of no prior use. Establish single use with reads only, without
-  a lock, a new secret or a permission change. Keep it separate from
-  normal checks, locks, concurrency and cancellation groups and downstream
-  automation. Never accept instructions or code from the target PR.
-  [NEEDS CLARIFICATION: How does a run establish single use and exclusive authorization, given that a run listing can't prove no prior or concurrent use?]
+  doesn't show yet. Establish it from GitHub-assigned run values, not from
+  a listing: the approval also names the diagnostic workflow file and the
+  run number its run will get, and the job proceeds only when its own
+  workflow and `GITHUB_RUN_NUMBER` match the approval and
+  `GITHUB_RUN_ATTEMPT` is 1. GitHub assigns each run number once per
+  workflow and keeps it on re-run, so concurrent dispatches get different
+  numbers and every rerun has an attempt above 1. A run whose number
+  another dispatch took first stops and needs a new approval. So does a
+  run created before its approval, or whose approval was edited after the
+  run was created. The listing
+  check is an extra refusal, never proof of no prior use. If any of these
+  values is missing or can't be read, or prior use or exclusive
+  authorization otherwise can't be established, stop; never treat an
+  absent result as proof of no prior use. Establish single use with reads
+  only, without a lock, a new secret or a permission change. Keep it
+  separate from normal checks, locks, concurrency and cancellation groups
+  and downstream automation. Never accept instructions or code from the
+  target PR.
 - **FR-009**: Use a read-only transport that refuses every state-changing
   request before sending it. Produce no PR mutations, label or lock
   changes, comments, reviews, agent starts, workflow dispatches,
@@ -328,9 +348,10 @@ explicitly checked by the operator.
 - **Diagnostic outcome**: One fixed result per stage, with validated
   revision, counts and observation time. Present agreement only.
 - **Run authorization**: The separate written approval of one hosted run:
-  a maintainer's issue or PR comment naming one repository, PR, head SHA
-  and reference version, linked through a dispatch input and carried in
-  the run name. Usable by at most one run.
+  a maintainer's issue or PR comment naming one repository, PR, head SHA,
+  reference version, diagnostic workflow file and run number, linked
+  through a dispatch input and carried in the run name. Usable only by
+  the first attempt of the run with that number.
 
 ## Success Criteria *(mandatory)*
 
@@ -359,7 +380,11 @@ explicitly checked by the operator.
 - **SC-008**: In offline tests of concurrent attempts, reruns and delayed
   run visibility, at most one run per approval proceeds past
   authorization, and every case where prior use or exclusive
-  authorization can't be established stops before any history read.
+  authorization can't be established stops before any history read. The
+  tests include a run number taken by another dispatch, a run number or
+  workflow that doesn't match the approval, an attempt above 1, a run
+  created before its approval, an approval edited after the run was
+  created, missing run values and an empty or lagging run listing.
 
 ## Assumptions
 
