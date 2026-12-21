@@ -1323,6 +1323,8 @@ def _lock_sequence(events: list[dict], rest: bool) -> list[tuple[str, str, str]]
              else {"LabeledEvent": "acquire", "UnlabeledEvent": "release"})
     sequence, seen, previous = [], set(), ""
     for event in events:
+        if not isinstance(event, dict):
+            raise HistoryIncomplete("invalid lock event")
         kind = kinds.get(event.get("event" if rest else "__typename"))
         if not kind:
             if rest:
@@ -1357,7 +1359,7 @@ def claim_lock_check(stage: str, timeline: list[dict], lock_events: list[dict], 
     try:
         rest, independent = _lock_sequence(timeline, True), _lock_sequence(lock_events, False)
         since = _ordered_time(claimed_at, "") if stage != "selection" else ""
-    except (HistoryIncomplete, TypeError):
+    except (TypeError, ValueError, OverflowError):
         return "lock_incomplete"
     if stage == "selection":
         if rest[-1:] != independent[-1:]:

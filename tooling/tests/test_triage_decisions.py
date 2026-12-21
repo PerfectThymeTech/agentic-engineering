@@ -1650,6 +1650,8 @@ class LockSequenceTest(unittest.TestCase):
             "same second": ([rest[0], dict(rest[1], created_at=at(6))], independent),
             "reordered": (list(reversed(rest)), independent),
             "invalid time": ([rest[0], dict(rest[1], created_at="yesterday")], independent),
+            "invalid calendar time": (rest, [independent[0], dict(independent[1], createdAt="2026-02-31T01:00:07Z")]),
+            "missing independent node": (rest, [independent[0], None]),
             "unknown independent type": (rest, [independent[0], dict(independent[1], __typename="LabelEvent")]),
             "independent same second": (rest, [independent[0], dict(independent[1], createdAt=at(6))]),
             "invalid claim time": (rest, independent),
