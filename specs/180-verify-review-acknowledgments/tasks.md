@@ -46,7 +46,7 @@ All focused checks below come from the [quickstart](quickstart.md).
 
 ## Phase 5: Cross-cutting checks
 
-- [ ] T022 Run `specs/180-verify-review-acknowledgments/quickstart.md` end to end, including `python3 -m unittest discover -s tooling/tests -v` (Harness checks) and `git diff --name-status origin/main...HEAD` (FR-015–018, SC-005–008).
+- [X] T022 Run `specs/180-verify-review-acknowledgments/quickstart.md` end to end, including `python3 -m unittest discover -s tooling/tests -v` (Harness checks) and `git diff --name-status origin/main...HEAD` (FR-015–018, SC-005–008).
   Expect both example reports, green unchanged existing tests and no changes outside the feature artifacts, offline module, new tests and fixtures. Confirm no live entry point, permissions, counters, ledger rules or merge blockers changed. Log observed classifications, effect states and separate model and write request counts in ledger history.
 
 ## Dependencies and execution order
