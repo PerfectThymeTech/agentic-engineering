@@ -2,6 +2,7 @@
 
 import builtins
 import copy
+import hashlib
 import io
 import json
 import os
@@ -66,17 +67,36 @@ def comment(cid, body, at, login="maintainer", **extra):
     return event
 
 
-def index(cid=900, at="2026-12-02T00:00:00Z"):
+def index(cid=900, at="2026-12-02T00:00:00Z", body="<!-- sdd-review-decisions:v1 0123456789abcdef -->\n"):
     return {"event": "commented", "id": cid, "user": {"login": "github-actions[bot]", "type": "Bot"},
-            "created_at": at, "updated_at": at, "body": "<!-- sdd-review-decisions:v1 0123456789abcdef -->\n"}
+            "created_at": at, "updated_at": at, "body": body}
 
 
-def record(threads, head=HEAD, **changes):
-    value = {"comment": 900, "code": CODE, "issued": "2026-12-02T00:00:00Z", "head": head, "claim": None,
-             "entries": [{"key": f"E{t['comments'][0]['databaseId']}", "thread": t["id"],
-                          "escalation": t["comments"][1]["databaseId"], "decision": ""} for t in threads]}
-    value.update(changes)
-    return value
+def record(threads, head=HEAD, claim=None):
+    entries = {f"E{t['comments'][0]['databaseId']}": (copy.deepcopy(t), t["comments"][1], "") for t in threads}
+    nonce = "0123456789abcdef"
+    context = json.dumps(["octo/repo", 14, head, "feature", entries], sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(context.encode()).hexdigest()
+    code = hashlib.sha256((nonce + digest).encode()).hexdigest()[:12]
+    issued = "2026-12-02T00:00:00Z"
+    header = f"{nonce} {claim} {issued}" if claim else nonce
+    lines = [f"<!-- sdd-review-decisions:v1 {header} -->", "### Review decisions",
+             f"**{len(entries)} outstanding** · head `{head[:7]}`"]
+    pr = "https://github.com/octo/repo/pull/14"
+    if claim:
+        lines.append(f"[Grouped response]({pr}#issuecomment-{claim}) awaiting verification.")
+    else:
+        lines.extend([f"Code `@{code}` · Comment once, naming each ID: `triage: apply {min(entries)} @{code}`",
+                      "Use `resolve` for a verified fix, or `reject` with ` -- reason` after the code."])
+    for key, (_, escalation, _) in sorted(entries.items()):
+        state = "resolve requested · Next: triage" if claim and key == "E10" else "undecided · Next: maintainer"
+        lines.extend(["", f"**[{key}]({pr}#discussion_r{key[1:]})** · {state}",
+                      "- Recommended: see linked escalation",
+                      f"- Evidence: see linked escalation ([escalation]({pr}#discussion_r{escalation['databaseId']}))"])
+    return {"comment": 900, "code": code, "issued": issued, "head": head, "claim": claim,
+            "rendered": "\n".join(lines),
+            "entries": [{"key": key, "thread": t["id"], "escalation": e["databaseId"], "decision": d, "state": t}
+                        for key, (t, e, d) in entries.items()]}
 
 
 def history(threads=(), timeline=(), indexes=(), **more):
@@ -116,8 +136,9 @@ def acknowledged(roots, grouped=True):
     ids = " ".join(f"E{root}" for root in roots)
     timeline, indexes = [], []
     if grouped:
-        timeline = [index(), comment(901, f"triage: resolve {ids} @{CODE}", "2026-12-03T00:00:00Z")]
         indexes = [record(threads)]
+        timeline = [index(body=indexes[0]["rendered"]),
+                    comment(901, f"triage: resolve {ids} @{indexes[0]['code']}", "2026-12-03T00:00:00Z")]
     else:
         for t in threads:
             t["comments"].append(person(t["comments"][0]["databaseId"] + 3, "triage: apply", "2026-12-03T00:00:00Z"))
@@ -398,8 +419,16 @@ class InlineSelectionTest(unittest.TestCase):
 class GroupSelectionTest(unittest.TestCase):
     def group(self, body, *extra, threads=None, **changes):
         threads = threads or [thread(10), thread(30), thread(50)]
-        timeline = [index(), comment(901, body, "2026-12-03T00:00:00Z"), *extra]
-        return history(threads, timeline, [record(threads, **changes)])
+        issued = record(threads, **changes)
+        bot = index(body=issued["rendered"])
+        if issued["claim"]:
+            bot["updated_at"] = "2026-12-03T00:05:00Z"
+        timeline = [bot, comment(901, body.replace(CODE, issued["code"]), "2026-12-03T00:00:00Z")]
+        for event in extra:
+            if isinstance(event["body"], str) and CODE in event["body"]:
+                event = dict(event, body=event["body"].replace(CODE, issued["code"]))
+            timeline.append(event)
+        return history(threads, timeline, [issued])
 
     def results(self, document):
         return [(r.entry, r.state, r.reason) for r in selected(document)]
@@ -482,6 +511,35 @@ class GroupSelectionTest(unittest.TestCase):
         document["coverage"]["timeline"] = "timeout"
         self.assertEqual(self.results(document), [("E10", "incomplete", "history_gap")])
 
+    def test_group_requires_matching_original_index_and_issued_state(self):
+        cases = {
+            "rendering": lambda r, bot: bot.update(body=bot["body"] + "\n"),
+            "code": lambda r, bot: r.update(code="f" * 12),
+            "issuance": lambda r, bot: r.update(issued="2026-12-02T01:00:00Z"),
+            "claim": lambda r, bot: r.update(claim=901),
+            "missing issued state": lambda r, bot: r["entries"][-1].pop("state"),
+            "changed issued state": lambda r, bot: r["entries"][-1]["state"].update(isResolved=True),
+        }
+        for name, change in cases.items():
+            with self.subTest(name=name):
+                document = self.group(f"triage: resolve E10 @{CODE}")
+                change(document["history"]["indexes"][0], document["history"]["timeline"][0])
+                self.assertEqual(self.results(document), [("E10", "reconfirmation_required", "unclear_claim")])
+
+    def test_changed_unselected_thread_invalidates_group(self):
+        for change in (lambda t: t["comments"][0].update(body="edited finding"), lambda t: t.update(isResolved=True)):
+            with self.subTest(change=change):
+                document = self.group(f"triage: resolve E10 @{CODE}")
+                change(document["history"]["threads"][-1])
+                self.assertEqual(self.results(document), [("E10", "reconfirmation_required", "stale")])
+
+    def test_only_confirmed_denial_ignores_a_reused_code(self):
+        for login, expected in (("unknown", ("reconfirmation_required", "invalid_selection")), ("reader", ("", ""))):
+            with self.subTest(login=login):
+                competitor = comment(899, f"triage: resolve E10 @{CODE}", "2026-12-02T12:00:00Z", login=login)
+                document = self.group(f"triage: resolve E10 @{CODE}", competitor)
+                self.assertEqual(self.results(document), [("E10", *expected)])
+
     def test_competing_group_decision_with_unknown_time_blocks_older_selection(self):
         rival = comment(902, f"triage: resolve E10 @{CODE}", None, login="other")
         document = self.group(f"triage: resolve E10 @{CODE}", rival)
@@ -535,6 +593,11 @@ class ProofTest(unittest.TestCase):
     def test_one_missing_verdict_leaves_five_proven(self):
         document = six()
         del document["history"]["threads"][3]["comments"][2]
+        issued = record(document["history"]["threads"])
+        document["history"]["indexes"] = [issued]
+        bot, response = document["history"]["timeline"]
+        response["body"] = response["body"].rsplit("@", 1)[0] + "@" + issued["code"]
+        bot["body"] = issued["rendered"]
         results = classified(document)
         self.assertEqual([r for r in results if r[1] == "proven_fix"], [(f"E{r}", "proven_fix", "matching_proof")
                                                                          for r in ROOTS if r != 70])
@@ -590,7 +653,8 @@ class ProofTest(unittest.TestCase):
                                                          ("E30", "outstanding", "missing_reason"),
                                                          ("E50", "outstanding", "judgment")])
         document = six()
-        document["history"]["timeline"][1]["body"] = f"triage: reject E10 E30 @{CODE} -- tracked in #12"
+        code = document["history"]["indexes"][0]["code"]
+        document["history"]["timeline"][1]["body"] = f"triage: reject E10 E30 @{code} -- tracked in #12"
         self.assertEqual(classified(document), [("E10", "reasoned_dismissal", "explicit_reason"),
                                                 ("E30", "reasoned_dismissal", "explicit_reason")])
 
@@ -648,16 +712,12 @@ class RenderTest(unittest.TestCase):
             "checks": "https://github.com/octo/repo/actions/runs/7/attempts/1"})
 
     def test_every_state_uses_the_fixed_vocabulary(self):
-        document = six()
+        document = six(grouped=False)
         document["history"]["findings"] = [{"kind": "body", "review": 5}, {"kind": "185"}]
         document["coverage"]["publications"] = "rate_limit"
         threads = document["history"]["threads"]
-        threads.append(thread(200, person(210, "triage: reject", "2026-12-03T00:00:00Z")))
-        threads.append(thread(220, person(230, "triage: apply", "2026-12-03T00:00:00Z", login="stranger")))
-        document["history"]["indexes"][0]["entries"] = [
-            e for e in report.context(report.load(document), {}) if e["key"] not in ("E200", "E220")] + [
-            {"key": "E200", "thread": "PRRT_200", "escalation": 201, "decision": "reject"},
-            {"key": "E220", "thread": "PRRT_220", "escalation": 221, "decision": "blocked"}]
+        threads[:0] = [thread(200, person(210, "triage: reject", "2026-12-03T00:00:00Z")),
+                       thread(220, person(230, "triage: apply", "2026-12-03T00:00:00Z", login="stranger"))]
         result = report.render(report.load(document))
         rows = [(i["kind"], i["state"], i["reason"], i["actor"], i["step"]) for i in result["items"]]
         self.assertEqual(rows[:2], [("thread", "outstanding", "missing_reason", "maintainer", "supply_reason"),
@@ -758,7 +818,7 @@ class EffectTest(unittest.TestCase):
                          [("E10", "reply", "confirmed", False), ("E10", "resolution", "absent", False)])
         self.assertEqual(found[0].links["reply"], "https://github.com/octo/repo/pull/14#discussion_r15")
         self.assertNotIn("reply", found[1].links)
-        self.assertEqual(report.classify(report.load(interrupted())), report.classify(report.load(acknowledged((10,)))))
+        self.assertEqual(classified(interrupted()), [("E10", "reconfirmation_required", "stale")])
 
     def test_interruption_before_the_reply_reads_both_absent(self):
         def before(document):
@@ -929,7 +989,7 @@ class EffectTest(unittest.TestCase):
         document["history"]["publications"].clear()
         self.assertEqual(effects(document)[0], ("E10", "reply", "uncertain", ("observation",)))
         del self.comments(document)[2]  # No proof to create an effect independently of the visible reply.
-        self.assertEqual(classified(document), [("E10", "outstanding", "missing_proof")])
+        self.assertEqual(classified(document), [("E10", "reconfirmation_required", "stale")])
         self.assertEqual(effects(document)[0], ("E10", "reply", "uncertain", ("observation",)))
 
     def test_closure_alone_never_confirms_resolution(self):

@@ -15,6 +15,7 @@ exits 2 with a fixed diagnostic and never echoes the input.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
 import sys
@@ -311,8 +312,44 @@ def context(snapshot: Snapshot, selections: Mapping[str, Selection | None]) -> l
             chosen = selections.get(f"E{root}")
             decision = chosen.instruction.action if chosen and chosen.instruction else ("blocked" if chosen else "")
             entries.append({"key": f"E{root}", "thread": thread.get("id"),
-                            "escalation": escalation.get("databaseId"), "decision": decision})
+                            "escalation": escalation.get("databaseId"), "decision": decision, "state": thread})
     return entries
+
+
+def _bound_index(snapshot: Snapshot, index: dict, record: dict) -> bool:
+    body, head, issued = index.get("body"), _text(record.get("head")), _time(record.get("issued"))
+    claim, entries, code = record.get("claim"), record.get("entries"), _text(record.get("code"))
+    if (index.get("id") != _number(record.get("comment")) or not _number(record.get("comment"))
+            or index.get("minimized") or body != record.get("rendered") or not issued
+            or not _HEAD.fullmatch(head) or not isinstance(entries, list) or not entries
+            or (claim is not None and not _number(claim))):
+        return False
+    header = triage_decisions.HEADER.match(body)
+    created, updated = _time(index.get("created_at")), _time(index.get("updated_at"))
+    if (not header or header[2] != (str(claim) if claim else None) or not created or not updated
+            or not created <= issued <= updated or issued != (header[3] if claim else updated)):
+        return False
+    states = {}
+    for entry in entries:
+        if not isinstance(entry, dict) or not isinstance(state := entry.get("state"), dict):
+            return False
+        key, decision, comments = _text(entry.get("key")), entry.get("decision"), state.get("comments")
+        if (not re.fullmatch(r"E[1-9][0-9]*", key) or key in states or not isinstance(decision, str)
+                or not _text(state.get("id")) or entry.get("thread") != state["id"]
+                or type(state.get("isResolved")) is not bool or not isinstance(comments, list) or not comments
+                or any(not isinstance(c, dict) or not _number(c.get("databaseId"))
+                       or not _time(c.get("createdAt")) or not isinstance(c.get("body"), str) for c in comments)
+                or key != f"E{comments[0]['databaseId']}"):
+            return False
+        escalation = _escalation(comments)
+        if not escalation or escalation["databaseId"] != entry.get("escalation"):
+            return False
+        states[key] = (state, escalation, decision)
+    # Match the live View's code without instantiating or mutating it.
+    data = [snapshot.pr.repository, snapshot.pr.number, head, snapshot.pr.branch, states]
+    digest = hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    expected = hashlib.sha256((header[1] + digest).encode()).hexdigest()[:12]
+    return expected == code and (claim is not None or f"\nCode `@{code}` ·" in body)
 
 
 def _named(body: str) -> tuple[str, ...]:
@@ -350,15 +387,11 @@ def grouped(snapshot: Snapshot, selections: Mapping[str, Selection | None]) -> l
     records = snapshot.history["indexes"]
     record = records[0] if len(records) == 1 else {}
     index = indexes[0] if len(indexes) == 1 else {}
-    claim = record.get("claim")
-    if (len(indexes) != 1 or len(records) != 1 or record.get("comment") != index.get("id") or index.get("minimized")
-            or (claim is not None and not _number(claim))
-            or not re.fullmatch(r"[0-9a-f]{12}", _text(record.get("code")))
-            or not _time(record.get("issued")) or not isinstance(record.get("entries"), list)):
+    if len(indexes) != 1 or len(records) != 1 or not _bound_index(snapshot, index, record):
         return everyone(RECONFIRM, UNCLEAR)
     if not snapshot.covered("timeline") or not snapshot.covered("indexes"):
         return everyone(INCOMPLETE, GAP)
-    issued = record["issued"]
+    claim, issued = record["claim"], record["issued"]
     if any(not _time(event.get("created_at")) for event in unread):
         return everyone(INCOMPLETE, GAP)
     for event in attempts:
@@ -388,7 +421,7 @@ def grouped(snapshot: Snapshot, selections: Mapping[str, Selection | None]) -> l
             latest = event
     if not latest:
         return everyone(RECONFIRM, UNAUTHORIZED)
-    if claim is not None and claim != latest.get("id"):
+    if claim is not None and (claim != latest.get("id") or latest["created_at"] > index["updated_at"]):
         return everyone(RECONFIRM, UNCLEAR)
     if latest.get("updated_at") != latest.get("created_at") or latest.get("minimized"):
         return everyone(RECONFIRM, STALE)
@@ -396,7 +429,7 @@ def grouped(snapshot: Snapshot, selections: Mapping[str, Selection | None]) -> l
     if not winner or winner.code != record["code"]:
         return everyone(RECONFIRM, INVALID)
     reused = [e for e in attempts if e is not latest and (parsed := triage_decisions.parse(e))
-              and parsed.code == winner.code and decides(snapshot, parsed.login)]
+              and parsed.code == winner.code and decides(snapshot, parsed.login) is not False]
     selectable = {e.get("key") for e in record["entries"] if isinstance(e, dict) and e.get("decision") == ""}
     if reused or not selectable.issuperset(winner.ids):
         return everyone(RECONFIRM, INVALID)

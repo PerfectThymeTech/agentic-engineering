@@ -43,7 +43,7 @@
             "createdAt": "2026-12-01T01:00:00Z",
             "lastEditedAt": null,
             "isMinimized": false,
-            "body": "🙋 **Escalated:** needs a person\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
+            "body": "\ud83d\ude4b **Escalated:** needs a person\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
           },
           {
             "databaseId": 12,
@@ -82,7 +82,7 @@
             "createdAt": "2026-12-01T01:00:00Z",
             "lastEditedAt": null,
             "isMinimized": false,
-            "body": "🙋 **Escalated:** needs a person\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
+            "body": "\ud83d\ude4b **Escalated:** needs a person\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
           },
           {
             "databaseId": 32,
@@ -121,7 +121,7 @@
             "createdAt": "2026-12-01T01:00:00Z",
             "lastEditedAt": null,
             "isMinimized": false,
-            "body": "🙋 **Escalated:** needs a person\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
+            "body": "\ud83d\ude4b **Escalated:** needs a person\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
           },
           {
             "databaseId": 52,
@@ -160,7 +160,7 @@
             "createdAt": "2026-12-01T01:00:00Z",
             "lastEditedAt": null,
             "isMinimized": false,
-            "body": "🙋 **Escalated:** needs a person\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
+            "body": "\ud83d\ude4b **Escalated:** needs a person\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
           },
           {
             "databaseId": 72,
@@ -199,7 +199,7 @@
             "createdAt": "2026-12-01T01:00:00Z",
             "lastEditedAt": null,
             "isMinimized": false,
-            "body": "🙋 **Escalated:** needs a person\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
+            "body": "\ud83d\ude4b **Escalated:** needs a person\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
           },
           {
             "databaseId": 92,
@@ -238,7 +238,7 @@
             "createdAt": "2026-12-01T01:00:00Z",
             "lastEditedAt": null,
             "isMinimized": false,
-            "body": "🙋 **Escalated:** needs a person\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
+            "body": "\ud83d\ude4b **Escalated:** needs a person\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
           },
           {
             "databaseId": 112,
@@ -264,7 +264,7 @@
         },
         "created_at": "2026-12-02T00:00:00Z",
         "updated_at": "2026-12-02T00:00:00Z",
-        "body": "<!-- sdd-review-decisions:v1 0123456789abcdef -->\n"
+        "body": "<!-- sdd-review-decisions:v1 0123456789abcdef -->\n### Review decisions\n**6 outstanding** \u00b7 head `aaaaaaa`\nCode `@31034903db98` \u00b7 Comment once, naming each ID: `triage: apply E10 @31034903db98`\nUse `resolve` for a verified fix, or `reject` with ` -- reason` after the code.\n\n**[E10](https://github.com/octo/repo/pull/14#discussion_r10)** \u00b7 undecided \u00b7 Next: maintainer\n- Recommended: see linked escalation\n- Evidence: see linked escalation ([escalation](https://github.com/octo/repo/pull/14#discussion_r11))\n\n**[E110](https://github.com/octo/repo/pull/14#discussion_r110)** \u00b7 undecided \u00b7 Next: maintainer\n- Recommended: see linked escalation\n- Evidence: see linked escalation ([escalation](https://github.com/octo/repo/pull/14#discussion_r111))\n\n**[E30](https://github.com/octo/repo/pull/14#discussion_r30)** \u00b7 undecided \u00b7 Next: maintainer\n- Recommended: see linked escalation\n- Evidence: see linked escalation ([escalation](https://github.com/octo/repo/pull/14#discussion_r31))\n\n**[E50](https://github.com/octo/repo/pull/14#discussion_r50)** \u00b7 undecided \u00b7 Next: maintainer\n- Recommended: see linked escalation\n- Evidence: see linked escalation ([escalation](https://github.com/octo/repo/pull/14#discussion_r51))\n\n**[E70](https://github.com/octo/repo/pull/14#discussion_r70)** \u00b7 undecided \u00b7 Next: maintainer\n- Recommended: see linked escalation\n- Evidence: see linked escalation ([escalation](https://github.com/octo/repo/pull/14#discussion_r71))\n\n**[E90](https://github.com/octo/repo/pull/14#discussion_r90)** \u00b7 undecided \u00b7 Next: maintainer\n- Recommended: see linked escalation\n- Evidence: see linked escalation ([escalation](https://github.com/octo/repo/pull/14#discussion_r91))"
       },
       {
         "event": "commented",
@@ -275,7 +275,7 @@
         },
         "created_at": "2026-12-03T00:00:00Z",
         "updated_at": "2026-12-03T00:00:00Z",
-        "body": "triage: resolve E10 E30 E50 E70 E90 E110 @0123456789ab"
+        "body": "triage: resolve E10 E30 E50 E70 E90 E110 @31034903db98"
       }
     ],
     "permissions": [
@@ -298,46 +298,281 @@
     "indexes": [
       {
         "comment": 900,
-        "code": "0123456789ab",
+        "code": "31034903db98",
         "issued": "2026-12-02T00:00:00Z",
         "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "claim": null,
+        "rendered": "<!-- sdd-review-decisions:v1 0123456789abcdef -->\n### Review decisions\n**6 outstanding** \u00b7 head `aaaaaaa`\nCode `@31034903db98` \u00b7 Comment once, naming each ID: `triage: apply E10 @31034903db98`\nUse `resolve` for a verified fix, or `reject` with ` -- reason` after the code.\n\n**[E10](https://github.com/octo/repo/pull/14#discussion_r10)** \u00b7 undecided \u00b7 Next: maintainer\n- Recommended: see linked escalation\n- Evidence: see linked escalation ([escalation](https://github.com/octo/repo/pull/14#discussion_r11))\n\n**[E110](https://github.com/octo/repo/pull/14#discussion_r110)** \u00b7 undecided \u00b7 Next: maintainer\n- Recommended: see linked escalation\n- Evidence: see linked escalation ([escalation](https://github.com/octo/repo/pull/14#discussion_r111))\n\n**[E30](https://github.com/octo/repo/pull/14#discussion_r30)** \u00b7 undecided \u00b7 Next: maintainer\n- Recommended: see linked escalation\n- Evidence: see linked escalation ([escalation](https://github.com/octo/repo/pull/14#discussion_r31))\n\n**[E50](https://github.com/octo/repo/pull/14#discussion_r50)** \u00b7 undecided \u00b7 Next: maintainer\n- Recommended: see linked escalation\n- Evidence: see linked escalation ([escalation](https://github.com/octo/repo/pull/14#discussion_r51))\n\n**[E70](https://github.com/octo/repo/pull/14#discussion_r70)** \u00b7 undecided \u00b7 Next: maintainer\n- Recommended: see linked escalation\n- Evidence: see linked escalation ([escalation](https://github.com/octo/repo/pull/14#discussion_r71))\n\n**[E90](https://github.com/octo/repo/pull/14#discussion_r90)** \u00b7 undecided \u00b7 Next: maintainer\n- Recommended: see linked escalation\n- Evidence: see linked escalation ([escalation](https://github.com/octo/repo/pull/14#discussion_r91))",
         "entries": [
           {
             "key": "E10",
             "thread": "PRRT_10",
             "escalation": 11,
-            "decision": ""
+            "decision": "",
+            "state": {
+              "id": "PRRT_10",
+              "isResolved": false,
+              "comments": [
+                {
+                  "databaseId": 10,
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "copilot-pull-request-reviewer"
+                  },
+                  "createdAt": "2026-12-01T00:00:00Z",
+                  "lastEditedAt": null,
+                  "isMinimized": false,
+                  "body": "Finding 10"
+                },
+                {
+                  "databaseId": 11,
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "github-actions"
+                  },
+                  "createdAt": "2026-12-01T01:00:00Z",
+                  "lastEditedAt": null,
+                  "isMinimized": false,
+                  "body": "\ud83d\ude4b **Escalated:** needs a person\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
+                },
+                {
+                  "databaseId": 12,
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "github-actions"
+                  },
+                  "createdAt": "2026-12-01T13:00:00Z",
+                  "lastEditedAt": null,
+                  "isMinimized": false,
+                  "body": "Applied in `cccccccccccccccccccccccccccccccccccccccc`.\nEvidence: passed at `aaaaaaaaaaaa`: [checks](https://github.com/octo/repo/actions/runs/7/attempts/1)\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
+                }
+              ]
+            }
           },
           {
             "key": "E30",
             "thread": "PRRT_30",
             "escalation": 31,
-            "decision": ""
+            "decision": "",
+            "state": {
+              "id": "PRRT_30",
+              "isResolved": false,
+              "comments": [
+                {
+                  "databaseId": 30,
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "copilot-pull-request-reviewer"
+                  },
+                  "createdAt": "2026-12-01T00:00:00Z",
+                  "lastEditedAt": null,
+                  "isMinimized": false,
+                  "body": "Finding 30"
+                },
+                {
+                  "databaseId": 31,
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "github-actions"
+                  },
+                  "createdAt": "2026-12-01T01:00:00Z",
+                  "lastEditedAt": null,
+                  "isMinimized": false,
+                  "body": "\ud83d\ude4b **Escalated:** needs a person\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
+                },
+                {
+                  "databaseId": 32,
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "github-actions"
+                  },
+                  "createdAt": "2026-12-01T13:00:00Z",
+                  "lastEditedAt": null,
+                  "isMinimized": false,
+                  "body": "Applied in `cccccccccccccccccccccccccccccccccccccccc`.\nEvidence: passed at `aaaaaaaaaaaa`: [checks](https://github.com/octo/repo/actions/runs/7/attempts/1)\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
+                }
+              ]
+            }
           },
           {
             "key": "E50",
             "thread": "PRRT_50",
             "escalation": 51,
-            "decision": ""
+            "decision": "",
+            "state": {
+              "id": "PRRT_50",
+              "isResolved": false,
+              "comments": [
+                {
+                  "databaseId": 50,
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "copilot-pull-request-reviewer"
+                  },
+                  "createdAt": "2026-12-01T00:00:00Z",
+                  "lastEditedAt": null,
+                  "isMinimized": false,
+                  "body": "Finding 50"
+                },
+                {
+                  "databaseId": 51,
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "github-actions"
+                  },
+                  "createdAt": "2026-12-01T01:00:00Z",
+                  "lastEditedAt": null,
+                  "isMinimized": false,
+                  "body": "\ud83d\ude4b **Escalated:** needs a person\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
+                },
+                {
+                  "databaseId": 52,
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "github-actions"
+                  },
+                  "createdAt": "2026-12-01T13:00:00Z",
+                  "lastEditedAt": null,
+                  "isMinimized": false,
+                  "body": "Applied in `cccccccccccccccccccccccccccccccccccccccc`.\nEvidence: passed at `aaaaaaaaaaaa`: [checks](https://github.com/octo/repo/actions/runs/7/attempts/1)\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
+                }
+              ]
+            }
           },
           {
             "key": "E70",
             "thread": "PRRT_70",
             "escalation": 71,
-            "decision": ""
+            "decision": "",
+            "state": {
+              "id": "PRRT_70",
+              "isResolved": false,
+              "comments": [
+                {
+                  "databaseId": 70,
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "copilot-pull-request-reviewer"
+                  },
+                  "createdAt": "2026-12-01T00:00:00Z",
+                  "lastEditedAt": null,
+                  "isMinimized": false,
+                  "body": "Finding 70"
+                },
+                {
+                  "databaseId": 71,
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "github-actions"
+                  },
+                  "createdAt": "2026-12-01T01:00:00Z",
+                  "lastEditedAt": null,
+                  "isMinimized": false,
+                  "body": "\ud83d\ude4b **Escalated:** needs a person\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
+                },
+                {
+                  "databaseId": 72,
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "github-actions"
+                  },
+                  "createdAt": "2026-12-01T13:00:00Z",
+                  "lastEditedAt": null,
+                  "isMinimized": false,
+                  "body": "Applied in `cccccccccccccccccccccccccccccccccccccccc`.\nEvidence: passed at `aaaaaaaaaaaa`: [checks](https://github.com/octo/repo/actions/runs/7/attempts/1)\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
+                }
+              ]
+            }
           },
           {
             "key": "E90",
             "thread": "PRRT_90",
             "escalation": 91,
-            "decision": ""
+            "decision": "",
+            "state": {
+              "id": "PRRT_90",
+              "isResolved": false,
+              "comments": [
+                {
+                  "databaseId": 90,
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "copilot-pull-request-reviewer"
+                  },
+                  "createdAt": "2026-12-01T00:00:00Z",
+                  "lastEditedAt": null,
+                  "isMinimized": false,
+                  "body": "Finding 90"
+                },
+                {
+                  "databaseId": 91,
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "github-actions"
+                  },
+                  "createdAt": "2026-12-01T01:00:00Z",
+                  "lastEditedAt": null,
+                  "isMinimized": false,
+                  "body": "\ud83d\ude4b **Escalated:** needs a person\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
+                },
+                {
+                  "databaseId": 92,
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "github-actions"
+                  },
+                  "createdAt": "2026-12-01T13:00:00Z",
+                  "lastEditedAt": null,
+                  "isMinimized": false,
+                  "body": "Applied in `cccccccccccccccccccccccccccccccccccccccc`.\nEvidence: passed at `aaaaaaaaaaaa`: [checks](https://github.com/octo/repo/actions/runs/7/attempts/1)\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
+                }
+              ]
+            }
           },
           {
             "key": "E110",
             "thread": "PRRT_110",
             "escalation": 111,
-            "decision": ""
+            "decision": "",
+            "state": {
+              "id": "PRRT_110",
+              "isResolved": false,
+              "comments": [
+                {
+                  "databaseId": 110,
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "copilot-pull-request-reviewer"
+                  },
+                  "createdAt": "2026-12-01T00:00:00Z",
+                  "lastEditedAt": null,
+                  "isMinimized": false,
+                  "body": "Finding 110"
+                },
+                {
+                  "databaseId": 111,
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "github-actions"
+                  },
+                  "createdAt": "2026-12-01T01:00:00Z",
+                  "lastEditedAt": null,
+                  "isMinimized": false,
+                  "body": "\ud83d\ude4b **Escalated:** needs a person\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
+                },
+                {
+                  "databaseId": 112,
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "github-actions"
+                  },
+                  "createdAt": "2026-12-01T13:00:00Z",
+                  "lastEditedAt": null,
+                  "isMinimized": false,
+                  "body": "Applied in `cccccccccccccccccccccccccccccccccccccccc`.\nEvidence: passed at `aaaaaaaaaaaa`: [checks](https://github.com/octo/repo/actions/runs/7/attempts/1)\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
+                }
+              ]
+            }
           }
         ]
       }
@@ -355,7 +590,9 @@
       {
         "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "pushed_at": "2026-12-01T12:00:00Z",
-        "parents": ["cccccccccccccccccccccccccccccccccccccccc"]
+        "parents": [
+          "cccccccccccccccccccccccccccccccccccccccc"
+        ]
       }
     ],
     "runs": [
