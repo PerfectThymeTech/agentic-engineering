@@ -1,13 +1,13 @@
 ---
 feature: 253-recover-grouped-claims
 issue: 253
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: in-progress
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -51,3 +51,5 @@ on the human's behalf.
 - 2026-12-21 — plan created or updated
 - 2026-12-21 — tasks created or updated
 - 2026-12-21 — tasks created or updated: T001 moved to a shared phase after size.py rejected the story label; expected failure clarified (TypeError). size: 9 tasks, 3 story phases, largest 2, none exceeded
+- 2026-12-21 — analyze cycle started: approval reset; no prior approval prompt
+- 2026-12-21 — analyze pass 1: 8 finding(s) posted as questions (P484a5108, Q5-Q12; HIGH C1 C2, MEDIUM C3 C4 I1, LOW I2 I3 U1) at 11b8d0b55ac6962ca1190d1931dfe962ab10cd79
