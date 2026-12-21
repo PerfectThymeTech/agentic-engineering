@@ -6,7 +6,7 @@ clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
-analyze: pending
+analyze: in-progress
 analyze_passes: 3
 accepted_risks: 0
 approval: pending
@@ -84,3 +84,4 @@ on the human's behalf.
 - 2026-12-21 — clarify passed after a fresh scan of the analyze pass 3 spec changes at 8e5671a (no new questions; decisions.py: 0 ready, 0 blocked)
 - 2026-12-21 — plan updated for P254f answers: Q22 actionlint and Rejected alternatives table in plan.md; research R1-R9, data-model, contracts (transport, outcome-log, dispatch-and-approval, reviewed-digests) and quickstart for Q23-Q30, Q34, Q37; new reasons reader decision differs, input changed, diagnostic error
 - 2026-12-21 — tasks updated for P254f answers (IDs stable; T012 moved after T013 and depends on it, Q31; exact field citations Q32; Q35 guards in T007/T009; Q36 scan in T011; FR-014 check in T014; size 15/4/4, nothing exceeded)
+- 2026-12-21 — P254f round closed (questions.md status answered, Q22-Q38 settled); analyze pass 4 started on the updated spec, design and tasks
