@@ -944,12 +944,18 @@ def original_response(timeline: list[dict], selected: triage_decisions.Response,
 
 
 def validate_group(view: triage_decisions.View, timeline: list[dict], decides: Callable[[str], bool],
-                   locator: int, snapshot: dict | None = None) -> None:
-    """Recompute the claim both before the agent and before publishing. Never manufacture a human reply."""
+                   locator: int, snapshot: dict | None = None, *, lock_events: list[dict] | None) -> None:
+    """Recompute the claim both before the agent and before publishing. Never manufacture a human reply.
+    `lock_events` is the independent lock history, or None when it could not be read."""
+    stage = "publication" if snapshot is None else "preparation"
     selected = _choose_group(view, timeline, decides)
-    if (not selected or view.claim != locator or selected.id != locator
-            or len([t for t in lock_times(timeline) if t >= view.index["updated_at"]]) != 1
-            or not original_response(timeline, selected)):
+    if not selected or view.claim != locator or selected.id != locator:
+        raise ValueError("Grouped decision expired, changed or already consumed. Review the refreshed index.")
+    # Exactly one acquisition since the claim, still held, in both histories (lock-sequence contract).
+    if code := ("lock_incomplete" if lock_events is None
+                else claim_lock_check(stage, timeline, lock_events, view.index["updated_at"])):
+        raise GroupRefusal(stage, code)
+    if not original_response(timeline, selected):
         raise ValueError("Grouped decision expired, changed or already consumed. Review the refreshed index.")
     if snapshot is None:
         return
@@ -985,7 +991,12 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
     snapshot = json.loads(path.read_text(encoding="utf-8")) if path else None
     if locator:
         view = decision_view(repo, pr, threads, decides, timeline)
-        validate_group(view, timeline, decides, int(locator), snapshot)
+        try:
+            lock_events = fetch_lock_events(repo, number, pr["head"].get("sha") or "")
+        except HistoryIncomplete:
+            # Reported as lock_incomplete after the selection checks, in evaluation order.
+            lock_events = None
+        validate_group(view, timeline, decides, int(locator), snapshot, lock_events=lock_events)
     if path:
         path.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
         return
