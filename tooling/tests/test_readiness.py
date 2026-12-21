@@ -2132,6 +2132,23 @@ class SweepTest(SweepFixture):
         self.ci.assert_not_called()
         self.assertEqual(self.store.existing().attempts[0].result, "uncertain")
 
+    def test_uncertain_notice_survives_issue_becoming_ineligible(self):
+        self.issue_labels = [{"name": "bug"}]
+        self.uncertain()
+        self.issue_labels = [{"name": "sdd:triage"}]
+        self.summary = StringIO()
+        self.sweep()
+
+        self.assertTrue(self.pr["draft"])
+        self.assertEqual(len(self.writes), 1)
+        self.ci.assert_not_called()
+        for text in (self.pr["body"], self.summary.getvalue()):
+            self.assertIn("do not repeat the operation", text)
+            self.assertNotIn("**Ready for review**", text)
+        with patch.object(triage_sweep, "gh_text", self.request):
+            item = status_block.tracked_notice(REPO, self.pr)
+        self.assertEqual((item.kind, item.head), ("uncertain", HEAD))
+
     def test_late_confirmation_requires_persisted_original_writer_and_history(self):
         self.event("labeled")
         self.event("unlabeled")

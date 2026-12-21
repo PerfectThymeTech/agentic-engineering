@@ -1148,7 +1148,7 @@ def sweep(api: GitHub, number: int, *, root: Path, branch: str, checkout_sha: st
     if prior and prior.result in ("reserved", "disputed"):
         kind = "disputed" if prior.result == "disputed" else "uncertain"
     elif not eligible:
-        kind = "issue"
+        kind = "uncertain" if prior and prior.result == "uncertain" else "issue"
     elif prior and prior.result == "uncertain" and not pr["draft"]:
         try:
             ready_handoff(store, reconcile_uncertain=True)
