@@ -33,6 +33,4 @@
 
 ## Notes
 
-- Three clarification markers (FR-001, FR-004 and FR-005) remain. They are
-  the first questions of the clarify loop; a human answers them.
 - These checks concern requirements quality, not implementation approval.
