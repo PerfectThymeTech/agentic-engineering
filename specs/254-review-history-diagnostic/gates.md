@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 3
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 1
 accepted_risks: 0
@@ -69,3 +69,4 @@ on the human's behalf.
 - 2026-12-21 — spec changed by analyze pass 1 answers (Q12-Q14): clarify, plan, tasks, analyze and approval reopened
 - 2026-12-21 — clarify passed after a fresh scan of the analyze pass 1 spec changes (no new questions)
 - 2026-12-21 — plan created or updated: analyze pass 1 answers (Boundary.eligible, scope first with approval head, eligibility-free boundary digest, complete verified set)
+- 2026-12-21 — tasks created or updated: T004 (Boundary.eligible, incident_head, report), T006/T008 scope mismatch, T007/T009 eligibility at later head

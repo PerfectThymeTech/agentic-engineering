@@ -138,8 +138,8 @@ limit, refused request, uncertain visibility, missing input) →
 after cut-off, reference or input changed during the stage) → `source
 skipped` (the reader didn't read a view) → `equivalence not established`
 (`eligibility at later head`: live head ≠ `incident_head` and a complete,
-fault-free view's boundary identity digest and counts match while its
-boundary digest doesn't) → `rest incomplete` (REST view
+fault-free view's start digest, boundary identity digest and counts
+match while its boundary digest doesn't) → `rest incomplete` (REST view
 incomplete, partial, duplicated, ambiguous or mismatched) → `graphql
 inconsistent` (GraphQL view the same) → `agree`. See the state machine in
 [data-model.md](data-model.md).
