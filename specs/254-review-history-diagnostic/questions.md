@@ -1,66 +1,164 @@
 ---
 feature: 254-review-history-diagnostic
 gate: analyze
-round: 4
-status: answered
-presentation_id: P254g
+round: 5
+status: open
+presentation_id: P254h
 ---
 
-# Open questions: analyze round 4
+# Open questions: analyze round 5
 
-**Presentation ID: `P254g`**
+**Presentation ID: `P254h`**
 
 The agent paused because these decisions need a human. Answer them from any
 device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
 
 - **On the pull request**, add one comment that starts with `@copilot` and
   names the presentation ID, for example:
-  `@copilot P254g Q39: B, Q40: A, Q41: A, ..., Q45: A`.
+  `@copilot P254h Q46: A, Q47: B, Q48: A, ..., Q51: A`.
 - **In a live agent session**, answer in chat with the same ID.
 
-Name any or all ready IDs in one reply. Omitted items stay open. `Q40: yes`
-or `Q40: recommended` accepts that recommendation. A short answer allows ten
-words. Write `accept Q41: <reason>` (likewise Q42–Q45) to accept that
+Name any or all ready IDs in one reply. Omitted items stay open. `Q46: yes`
+or `Q46: recommended` accepts that recommendation. A short answer allows ten
+words. Write `accept Q47: <reason>` (likewise Q48–Q51) to accept that
 MEDIUM or LOW finding as a known risk.
 
-Revision: spec, plan and tasks at commit `4d69f68`, after applying the
-`P254f` answers. Pass 4 (an independent read-only review) found 7
-findings in 7 decisions, all ready; none is blocked and none is CRITICAL.
-None reappeared after a remediation. U1 and U2 come from applying Q28's
-cross-check; I1 and U3 come from the Q24 and Q26 integration; C1, F6 and
-L2 were present before. The review size is within limits (15 tasks, 4
-story phases, largest phase 4), so there's no `SIZE` item.
-Implementation approval is asked separately after a clean pass.
+Revision: spec, plan and tasks at commit `8acbf27`, after applying the
+`P254g` answers. Pass 5 (an independent read-only review) found 6
+findings in 6 decisions, all ready; none is blocked and none is CRITICAL.
+None reappeared after a remediation; all six come from applying Q40 and
+Q41 (A1 and A2 from Q41, A3 to A6 from Q40). The review size is within
+limits (15 tasks, 4 story phases, largest phase 4), so there's no `SIZE`
+item. Implementation approval is asked separately after a clean pass.
 
 ### Analysis scan
 
 ```json
-{"revision": "4d69f68", "pass": 4, "finding_ids": ["U1", "U2", "C1", "I1", "U3", "F6", "L2"]}
+{"revision": "8acbf27", "pass": 5, "finding_ids": ["A1", "A2", "A3", "A4", "A5", "A6"]}
 ```
 
 | ID | Category | Severity | Location | Summary |
 | --- | --- | --- | --- | --- |
-| U1 | Underspecification | HIGH | spec.md:345-350; research.md:111-113,204-206; data-model.md:24; tasks.md:78 | Pre-check cross-check compares needs_triage with a derivation that produces none |
-| U2 | Underspecification | HIGH | research.md:200-203,228-236; spec.md:345-350; data-model.md:24,122,140; tasks.md:76,80 | Cross-check undefined when the reader fails closed; REST omission becomes reader decision differs |
-| C1 | Coverage | MEDIUM | research.md:135-143,336-338; tasks.md:116; .github/workflows/sdd-review-triage.lock.yml:3886-3887 | Header check can't detect success that relies on scopes the stage job lacks |
-| I1 | Inconsistency | MEDIUM | plan.md:167; research.md:56-59; contracts/transport.md:25-31 | Rejection reason for Q24 B contradicts the purpose table |
-| U3 | Underspecification | MEDIUM | spec.md:395-400; research.md:301-325; contracts/transport.md:11-13,47,59-62; tasks.md:56 | Headroom rule and run deadline undefined before the first observation |
-| F6 | Output contract | LOW | contracts/outcome-log.md:11,21-22,31; contracts/dispatch-and-approval.md:15; spec.md:405-406 | No reference placeholder for a rejected reference input |
-| L2 | Underspecification | LOW | research.md:63-72; contracts/transport.md:15-18; tooling/ci/triage_sweep.py:1142-1143,1212 | Transport doesn't name the readers' --jq .head.sha call |
+| A1 | Inconsistency | HIGH | research.md:148-154; contracts/transport.md:36; quickstart.md:46; tasks.md:114 | Permission-fit rule ignores metadata read, so no stage could reach agree |
+| A2 | Underspecification | MEDIUM | research.md:151-154; contracts/transport.md:36; tasks.md:114 | Source and level comparison of gates' and sweep's job permissions undefined |
+| A3 | Inconsistency | MEDIUM | research.md:229,232; spec.md:322-329; contracts/transport.md:28; quickstart.md:38-39 | R5 table and FR-002 give different outcomes for the same reader-read faults |
+| A4 | Underspecification | MEDIUM | research.md:221-234; spec.md:367-376; data-model.md:24; tasks.md:74,76,80 | Cross-check undefined for differing categories and catch-all body faults |
+| A5 | Inconsistency | MEDIUM | research.md:221-223; data-model.md:40-42; contracts/transport.md:61-66 | Thread pages assigned to the GraphQL view conflict with counts, read flag and page cap |
+| A6 | Inconsistency | LOW | research.md:216-217; spec.md:365; data-model.md:24; tasks.md:78 | not required compared with all derived boundaries instead of eligible ones |
 
-Checked and not raised: every P254f answer (Q22–Q38) is reflected in the
+Checked and not raised: every P254g answer (Q39–Q45) is reflected in the
 spec, design and tasks; every task has a `Check:`; no evidence is directed
 into `tasks.md`; tests come first within each task; no `[P]` misuse; every
 FR and SC maps to a task; no constitution conflict.
 
-Shared cause: Q39 and Q40 both concern the Q28 cross-check and can be
-answered independently.
+Shared cause: Q46 and Q47 both come from the Q41 permission fit; Q48 to
+Q51 refine the Q40 cross-check table. Each can be answered independently.
 
 ## Ready
 
-None. All 7 decisions were answered in one live reply (below) and applied;
-the presented options are preserved at
-[afd4f4c](https://github.com/PerfectThymeTech/agentic-engineering/blob/afd4f4c0a8cef4d37b7eea54396d9cfbdbda677d/specs/254-review-history-diagnostic/questions.md).
+### Group 1 of 1 (Q46–Q51)
+
+## Q46: Permission fit and `metadata: read`
+
+**Question:** How should the Q41 permission-fit rule treat endpoints whose accepted set is `metadata=read`? (A1, HIGH)
+
+Why it matters: Every reader reads a decision author's repository permission (`collaborators/{user}/permission`: triage_sweep.py:1254, sdd-review-triage.md:86), which GitHub accepts with `metadata=read`. No compiled permissions block lists `metadata` (sdd-gates.yml:45-53, sdd-review-triage.lock.yml:3886-3887), but every `GITHUB_TOKEN` holds it. As written, no Level 1 stage could ever reach `agree` on #185.
+
+**Recommended:** Option A: it matches what every `GITHUB_TOKEN` really holds, keeps the rule fail-closed for every other scope, and needs no maintained table.
+
+| Option | Description |
+| --- | --- |
+| A | R4 and transport.md: treat `metadata: read` as always granted to the stage job's `GITHUB_TOKEN` when testing fit; fix the quickstart row; T013 tests that `metadata=read` on the permission endpoint fits `pull-requests: read`, and the T001/T013 fake transport returns GitHub's documented accepted set for each allow-listed endpoint. |
+| B | Pin a reviewed table in transport.md of each allow-listed REST endpoint and its documented accepted permission sets, and test the fit against that table instead of the live header. |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [spec.md functional-requirements](https://github.com/PerfectThymeTech/agentic-engineering/blob/8acbf27099ed1528518b9c832efe20e9b02bec12/specs/254-review-history-diagnostic/spec.md#functional-requirements); A1.
+Scope, premises and consequences: design change (plan, data model or contracts), so tasks and analyze rerun
+
+## Q47: Where gates' and sweep's job permissions come from
+
+**Question:** Where do gates' and sweep's compiled job permissions come from, and how do levels compare? (A2, MEDIUM)
+
+Why it matters: Only the reader bytes are digest-checked for gates and sweep; no workflow file is. The gates job inherits the workflow-level block with `pull-requests: write` (sdd-gates.yml:45-53); the sweep job has its own block (sdd-triage-sweep.yml:371-376). A literal comparison would make `pull_requests=read` not fit `pull-requests: write`, and T013 tests only the pre-check.
+
+**Recommended:** Option B: three reviewed constants checked by an offline test are simpler than parsing workflow inheritance at run time, and the full harness fails if a stage's permissions change.
+
+| Option | Description |
+| --- | --- |
+| A | R4 and transport.md: name each stage's workflow file and job and the inheritance rule (job block, else workflow block), read them from the trusted default-branch checkout at the pinned revision, and state that `write` covers `read`. T013 adds gates and sweep cases. |
+| B | Record the three stage permission sets (gates, sweep, pre-check) as reviewed constants in transport.md, state that `write` covers `read`, and add a test that each constant equals the effective permissions parsed from its workflow or lock file. T013 adds gates and sweep cases. |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [spec.md functional-requirements](https://github.com/PerfectThymeTech/agentic-engineering/blob/8acbf27099ed1528518b9c832efe20e9b02bec12/specs/254-review-history-diagnostic/spec.md#functional-requirements); A2.
+Scope, premises and consequences: design change (plan, data model or contracts), so tasks and analyze rerun
+
+## Q48: R5 categories that are access faults
+
+**Question:** Which outcome should the R5 table give reader categories that FR-002 already classifies as access faults? (A3, MEDIUM)
+
+Why it matters: Gates raises `partial review history response` only on GraphQL `errors` (triage_sweep.py:1011-1012), and both readers raise `missing triage reply author` / `missing decision author` for null authors (triage_sweep.py:302-304,387-389; sdd-review-triage.md:67,97). R5 maps them to `partial page` and `invalid record`, but FR-002 (Q21, Q29) makes GraphQL `errors` and hidden or `ghost` actors `access differs`, so T006 and T013 assert different outcomes.
+
+**Recommended:** Option A: it keeps the settled Q21 and Q29 classification and changes only the table.
+
+| Option | Description |
+| --- | --- |
+| A | research.md R5 table: map `partial review history response`, `missing triage reply author` and `missing decision author` to `access differs` (consistent with FR-002); state that a reader-read fault recorded under R4 takes precedence over the R5 row. |
+| B | Narrow FR-002's hidden actor to REST `ghost` users, so GraphQL null authors stay `invalid record`; keep GraphQL `errors` as `access differs` and map `partial review history response` to it. |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [spec.md functional-requirements](https://github.com/PerfectThymeTech/agentic-engineering/blob/8acbf27099ed1528518b9c832efe20e9b02bec12/specs/254-review-history-diagnostic/spec.md#functional-requirements); A3.
+Scope, premises and consequences: design change (plan, data model or contracts), so tasks and analyze rerun
+
+## Q49: What the cross-check compares
+
+**Question:** Should the cross-check compare the view outcome class or the exact fault, and what do catch-all categories expect? (A4, MEDIUM)
+
+Why it matters: The same fault raises different categories in different readers (an out-of-order comment is `review history out of order` in gates, triage_sweep.py:1059-1060, but `invalid review comment` in the pre-check, sdd-review-triage.md:247-248), and a body fault such as a null REST label becomes `review data unavailable or invalid` (triage_sweep.py:1133,1176-1180) with no transport fault to match. As written these become `reader decision differs`, against T007/T009's same-outcome-per-stage expectation.
+
+**Recommended:** Option A: matching the outcome class keeps one outcome per fault in every stage and gives every catch-all category a defined expectation.
+
+| Option | Description |
+| --- | --- |
+| A | FR-004 and R5: the cross-check compares the view and outcome class (`rest incomplete` or `graphql inconsistent`, `observation changed`, `source skipped`, `access differs`), never the reason; the printed reason comes from the derivation. `review data unavailable or invalid`, `permission unavailable` and the pre-check's untyped errors with no recorded transport fault expect a fault (outcome class) in the source's view. |
+| B | Extend the R5 table per stage with the exact category each reader raises for each derivation fault, and compare categories exactly. |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [spec.md functional-requirements](https://github.com/PerfectThymeTech/agentic-engineering/blob/8acbf27099ed1528518b9c832efe20e9b02bec12/specs/254-review-history-diagnostic/spec.md#functional-requirements), [spec.md measurable-outcomes](https://github.com/PerfectThymeTech/agentic-engineering/blob/8acbf27099ed1528518b9c832efe20e9b02bec12/specs/254-review-history-diagnostic/spec.md#measurable-outcomes); A4.
+Scope, premises and consequences: spec change, so clarify, plan, tasks and analyze rerun
+
+## Q50: Review-thread pages and the GraphQL view
+
+**Question:** How should review-thread and comment pages count, given R5 now puts them in the GraphQL view? (A5, MEDIUM)
+
+Why it matters: `View.source` is the GraphQL label timeline only, and the pre-check's report counts label-timeline pages only (sdd-review-triage.md:232-234), while gates and sweep always read threads even when the label view is `not required` (triage_sweep.py:1196-1211). Counting thread pages in the GraphQL view breaks Q39's count comparison, `View.read` and the 20-page cap; not counting them leaves a thread fault in an unread view printing `source skipped`.
+
+**Recommended:** Option A: it keeps the counts, read flag and page cap on the label timeline the reviewed digests describe, and gives thread faults one outcome.
+
+| Option | Description |
+| --- | --- |
+| A | data-model View and transport.md: only label-timeline pages feed `pages`, `events`, `locks`, `View.read` and the page cap; thread and comment pages count only in the request caps. A thread or comment fault is `graphql inconsistent` with its reason and takes precedence over `source skipped` for the GraphQL view. Tests in T007/T009. |
+| B | Add a separate `threads` attribution: thread and comment faults map to the GraphQL outcome but are excluded from the counts and the `read` flag, and `source skipped` still applies when the label timeline wasn't read. |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [data-model.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/8acbf27099ed1528518b9c832efe20e9b02bec12/specs/254-review-history-diagnostic/data-model.md); A5.
+Scope, premises and consequences: design change (plan, data model or contracts), so tasks and analyze rerun
+
+## Q51: `not required` and eligible boundaries
+
+**Question:** Should the pre-check's `not required` match no derived eligible boundaries rather than no derived boundaries? (A6, LOW)
+
+Why it matters: The pre-check reads REST only for boundaries it counts as eligible (sdd-review-triage.md:286-302), but the derived records also hold ineligible boundaries; at a later head where every boundary is ineligible the result would be `reader decision differs` instead of `eligibility at later head`.
+
+**Recommended:** Option A: it matches the reader's rule and the gates/sweep cross-check, with one wording change and one test.
+
+| Option | Description |
+| --- | --- |
+| A | spec FR-004, R5, data-model and T008: `not required` ⇔ no derived *eligible* boundaries; add a T008 case where every boundary is ineligible. |
+| C | Accept as a known risk (give a reason) |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [spec.md functional-requirements](https://github.com/PerfectThymeTech/agentic-engineering/blob/8acbf27099ed1528518b9c832efe20e9b02bec12/specs/254-review-history-diagnostic/spec.md#functional-requirements); A6.
+Scope, premises and consequences: spec change, so clarify, plan, tasks and analyze rerun
 
 ## Blocked
 
