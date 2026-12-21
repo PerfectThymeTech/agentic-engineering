@@ -228,9 +228,9 @@ def revision_at(snapshot: Snapshot, moment: str) -> str | None:
     found = None
     for commit in snapshot.history["commits"]:
         sha, pushed = commit.get("sha"), _time(commit.get("pushed_at"))
-        if not isinstance(sha, str) or not _HEAD.fullmatch(sha) or not pushed:
+        if not isinstance(sha, str) or not _HEAD.fullmatch(sha) or not pushed or pushed == moment:
             return None
-        if pushed <= moment:
+        if pushed < moment:
             found = sha
     return found
 

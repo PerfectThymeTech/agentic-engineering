@@ -366,6 +366,7 @@ class InlineSelectionTest(unittest.TestCase):
                 document = history([thread(10, older, dict(newer, createdAt=value,
                                                             author={"__typename": "User", "login": "other"}))])
                 self.assertEqual(classified(document), [("E10", "incomplete", "history_gap")])
+
     def test_unreadable_newer_inline_text_blocks_only_potential_decisions(self):
         older = person(20, "triage: reject -- duplicate finding", "2026-12-02T00:00:00Z")
         newer = person(21, None, "2026-12-03T00:00:00Z", login="other")
@@ -510,6 +511,13 @@ class GroupSelectionTest(unittest.TestCase):
 
 
 class ProofTest(unittest.TestCase):
+    def test_instruction_and_head_update_in_same_second_do_not_prove_a_fix(self):
+        for grouped in (False, True):
+            with self.subTest(grouped=grouped):
+                document = acknowledged((10,), grouped=grouped)
+                document["history"]["commits"][-1]["pushed_at"] = "2026-12-03T00:00:00Z"
+                self.assertEqual(classified(document), [("E10", "incomplete", "history_gap")])
+
     def test_fixture_matches_the_builder(self):
         self.assertEqual(json.loads((FIXTURES / "six.json").read_text(encoding="utf-8")), six())
 
