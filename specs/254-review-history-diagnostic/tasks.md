@@ -110,7 +110,7 @@ yields a comparison.
 **Independent Test**: Every outcome set has `unverified` Level 2 lines;
 identity or access gaps yield `equivalence not established`.
 
-- [ ] T013 [US3] Implement the identity and effective-access demonstrations of research.md R4 (`data-model.md` Stage binding.identity, Stage binding.access) and the always-`unverified` Level 2 lines (`data-model.md` Stage.level) in `tooling/ci/review_history_diagnostic.py`. Tests first: identity not demonstrable, a 403 or 404 on any endpoint the reader used, a hidden or `ghost` actor, or a `null` node each yield `equivalence not established` with no comparison result; `snapshot` and `publication` are `unverified` with reason `needs controlled integration verification` in every test outcome, including refused and stopped runs (SC-004).
+- [ ] T013 [US3] Implement the identity and effective-access demonstrations of research.md R4 (`data-model.md` Stage binding.identity, Stage binding.access) and the always-`unverified` Level 2 lines (`data-model.md` Stage.level) in `tooling/ci/review_history_diagnostic.py`. Tests first: identity not demonstrable, a 403 or 404 on any endpoint the reader used, a hidden or `ghost` actor, or a `null` node each yield `equivalence not established` with no comparison result; `snapshot` and `publication` are `unverified` with reason `needs controlled integration verification (#258)` in every test outcome, including refused and stopped runs (SC-004).
   Check: the targeted unittest command passes.
 
 ---
@@ -122,7 +122,7 @@ identity or access gaps yield `equivalence not established`.
 **Independent Test**: A reviewer walks the procedure against the workflow
 and finds every precondition enforced or explicitly operator-checked.
 
-- [ ] T014 [US4] Write `docs/review-history-diagnostic.md`: the two levels, the independent isolation review required before any hosted run, the separate written approval per run (format from `contracts/dispatch-and-approval.md`), the operator procedure and stop conditions from quickstart.md §2–3, the disclosed run metadata (research.md R10), and the explicit statement that a passing diagnostic does not unblock #185, #237 or #224 and grants no repair, review, readiness, publication, activation or merge authority. Link it from `tooling/ci/review_history_references/README.md`.
+- [ ] T014 [US4] Write `docs/review-history-diagnostic.md`: the two levels (Level 2 owned by #258), the independent isolation review required before any hosted run, the separate written approval per run (format from `contracts/dispatch-and-approval.md`), the operator procedure and stop conditions from quickstart.md §2–3, the disclosed run metadata (research.md R10), and the explicit statement that a passing diagnostic does not unblock #185, #237 or #224 and grants no repair, review, readiness, publication, activation or merge authority, that three diagnostic matches aren't five verified readers, and that the reviewed digests require a reference accepted under #241's offline reference acceptance. Link it from `tooling/ci/review_history_references/README.md`.
   Check: manual walk-through: every precondition in the document maps to a check in T010–T012 or is marked operator-checked, and the non-unblock statement names #185, #237 and #224; the full harness command stays green.
 
 ---
@@ -171,7 +171,7 @@ three Level 1 stages. Nothing is hosted; US2 adds the only entry point.
 
 Each phase is pushed and tested on its own. One implement session takes at
 most one phase (≤10 tasks). Implementation starts only after
-`approval: approved`, which waits for #247's revised contract (FR-014).
+`approval: approved`; #247's contract is already reconciled (FR-014).
 
 ## Notes
 
