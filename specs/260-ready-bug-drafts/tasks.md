@@ -25,7 +25,7 @@ the only push meant to fail. Record observed results in ledger history or
 
 **Independent test:** A converged draft whose closing issue isn't an eligible request type shows **Manual action required**, the revision, the reason and the maintainer in both the sweep summary and the PR status. It stays in draft.
 
-- [ ] T003 [US2] First, in `tooling/tests/test_readiness.py`, cover the `sweep()` outcome table in contracts/readiness-eligibility.md:
+- [X] T003 [US2] First, in `tooling/tests/test_readiness.py`, cover the `sweep()` outcome table in contracts/readiness-eligibility.md:
   - An ineligible converged draft (no request-type label, and separately `assess:idea`) gets the `issue` notice in the summary, the PR status handoff and one tracking notice, with no ready call.
   - A held draft shows **Held**.
   - An unresolved disputed attempt keeps its notice.

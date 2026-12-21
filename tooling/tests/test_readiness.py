@@ -2011,6 +2011,69 @@ class SweepTest(SweepFixture):
                 with self.subTest(scenario=name, labels=labels):
                     self.assertEqual(self.outcome(labels, scenario), feature)
 
+    def test_ineligible_converged_draft_names_the_reason_and_the_maintainer(self):
+        for labels in ([], [{"name": "sdd:triage"}], [{"name": "enhancement"}], [{"name": "assess:idea"}],
+                       [{"name": "sdd:feature"}, {"name": "assess:idea"}], [{"name": "bug"}, {"name": "assess:idea"}]):
+            with self.subTest(labels=labels):
+                result = self.outcome(labels, lambda case: None)
+                self.assertTrue(result["draft"])
+                self.assertFalse(result["writes"] or result["validation"] or result["checks"])
+                self.assertEqual(len(result["comments"]), 1)
+                for text in (result["summary"], result["body"], result["comments"][0]):
+                    for part in ("**Manual action required**", HEAD[:12], "Maintainer:", "**Ready for review**",
+                                 "isn't an eligible SDD request type", "`sdd:feature` or `bug`"):
+                        self.assertIn(part, text)
+
+    def test_ineligible_draft_keeps_hold_and_dispute_and_ready_pr_stays_silent(self):
+        held = self.outcome([], lambda case: case.event("labeled"))
+        self.assertIn("**Held**", held["body"])
+        self.assertIn("**Held**", held["summary"])
+        self.assertNotIn("eligible SDD request", held["body"] + held["summary"])
+        self.assertFalse(held["writes"] or held["checks"])
+
+        def disputed(case):
+            state = case.store.open()
+            round_id = readiness_github.read_holds(case.api, case.pr).round_id
+            ready = readiness.Reservation(round_id, HEAD, "ready", 50, 1, writer=81, history="f" * 64)
+            case.store.update(state, state.reserve(ready).finish(ready, "disputed"))
+
+        result = self.outcome([], disputed)
+        self.assertIn("racing change", result["body"])
+        self.assertIn("racing change", result["summary"])
+        self.assertNotIn("eligible SDD request", result["body"] + result["summary"])
+        self.assertFalse(result["writes"] or result["checks"])
+
+        ready = self.outcome([{"name": "sdd:triage"}], lambda case: case.ready())
+        self.assertFalse(ready["summary"] or ready["comments"] or ready["writes"] or ready["validation"])
+        self.assertNotIn("sdd-handoff", ready["body"])
+
+    def test_corrected_issue_label_promotes_and_replaces_the_notice(self):
+        self.issue_labels = [{"name": "sdd:triage"}]
+        self.sweep()
+        self.assertIn("eligible SDD request", self.pr["body"])
+        self.assertTrue(self.pr["draft"])
+        self.issue_labels = [{"name": "bug"}, {"name": "sdd:triage"}]
+        self.sweep()
+        self.assertFalse(self.pr["draft"])
+        self.assertEqual(len(self.writes), 1)
+        self.assertIn("**Ready**", self.pr["body"])
+        self.assertNotIn("eligible SDD request", self.pr["body"])
+        self.assertNotIn("eligible SDD request", self.comments[-1]["body"])
+
+    def test_unconverged_or_ledgerless_ineligible_drafts_behave_as_before(self):
+        def paused(case):
+            case.artifacts["tasks"]["text"] = "- [ ] T001 example\n"
+
+        def ledgerless(case):
+            case.files[:] = [{"filename": "README.md"}, {"filename": "docs/setup.md"}]
+
+        for name, scenario in (("paused", paused), ("ledgerless", ledgerless)):
+            with self.subTest(name):
+                result = self.outcome([{"name": "sdd:triage"}], scenario)
+                self.assertEqual(result, self.outcome([{"name": "sdd:feature"}], scenario))
+                self.assertNotIn("eligible SDD request", result["body"] + result["summary"])
+                self.assertFalse(result["comments"] or result["writes"])
+
     def test_failed_or_incomplete_issue_label_read_promotes_and_publishes_nothing(self):
         self.issue_labels = [{"name": "bug"}]
         body = self.pr["body"]
@@ -2339,9 +2402,12 @@ class SweepTest(SweepFixture):
                         {"labels": [{"name": "sdd:exempt"}]}):
             with patch.dict(self.pr, changes):
                 self.sweep()
+        self.assertFalse(self.writes or self.calls or self.summary.getvalue())
         self.issue_labels = [{"name": "assess:idea"}]
         self.sweep()
-        self.assertFalse(self.writes or self.calls or self.summary.getvalue())
+        self.assertFalse(self.writes)
+        self.assertIn("isn't an eligible SDD request type", self.summary.getvalue())
+        self.assertIn("isn't an eligible SDD request type", self.pr["body"])
 
     def test_environment_rejects_nondefault_wait_callback_and_noncanonical_targets(self):
         env = {"AGENTIC_WORKFLOWS": "on", "GITHUB_REF": "refs/heads/main", "DEFAULT_BRANCH": "main",
