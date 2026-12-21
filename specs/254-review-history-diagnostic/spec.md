@@ -107,6 +107,14 @@ Q41, Q42, Q44 and Q45 change only the design; they are applied there.
 - Q40: What must the cross-check expect when the reader fails closed or returns before reading history? → A: Option A. A fixed table maps each reader category to the view outcome the derivation must also show: `missing round start` or `round starts disagree` → the view whose derived starts differ from the reviewed ones; an early return before any history read → `source skipped` (`not read`) in both views; a repeated cursor, even on the last page → `partial page` in that view (refines Q34). `reader decision differs` applies only when they don't match. Test removing the latest start before a boundary reply, and the early return. Covers FR-004, SC-001.
 - Q43: How should the headroom rule and the run deadline apply before anything has been observed? → A: Option A. `GET /rate_limit` (counted in the request caps, not against the rate limit) is the run's first request and gives REST and GraphQL headroom; the run record is read next, before the other authorization reads, so the run deadline is known. Covers FR-006, SC-005.
 
+Analyze pass 5 answers (presentation `P254h`, spec revision `8acbf27`),
+from @marvinbuss in a live agent session (the GitHub Copilot app Project
+conversation, relayed by its coordinator), recorded in [questions.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/59e06f4aa5cc8cb22f9a5394810861f4089e16a8/specs/254-review-history-diagnostic/questions.md#live-reply-to-p254h).
+Q46, Q47, Q48 and Q50 change only the design; they are applied there.
+
+- Q49: Should the cross-check compare the view outcome class or the exact fault, and what do catch-all categories expect? → A: Option A. It compares the view and outcome class, never the reason; the printed reason comes from the derivation. `review data unavailable or invalid`, `permission unavailable` and the pre-check's untyped errors with no recorded transport fault expect a fault in the source's view. Covers FR-004, SC-001.
+- Q51: Should the pre-check's `not required` match no derived eligible boundaries rather than no derived boundaries? → A: Option A. `not required` ⇔ no derived eligible boundaries; a case where every boundary is ineligible is tested. Covers FR-004.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Tell an incomplete read from a changed observation (Priority: P1)
@@ -235,7 +243,8 @@ explicitly checked by the operator.
   closed, draft or fork PR for the pre-check) is cross-checked against
   the outcome a fixed table assigns to its category, not reported as
   `reader decision differs`: a REST omission before a boundary reply
-  stays `rest incomplete`.
+  stays `rest incomplete`. Readers that name the same fault differently
+  agree as long as the view and outcome class match.
 - Duplicate events, or two events at the same UTC second whose order the
   view can't establish, are ambiguous, not agreement.
 - New label events after the reference's boundary are drift. They're
@@ -362,16 +371,24 @@ explicitly checked by the operator.
   derivation against the reader's own decision: for gates and sweep, the
   reply-time set the reader computes; for the pre-check, the per-view
   `pages`, `events` and `locks` counts in its `Review history:` report
-  and whether it read REST (`not required` means no derived boundaries);
-  the pre-check's `needs_triage` isn't compared. When the reader fails
+  and whether it read REST (`not required` means no derived *eligible*
+  boundaries, Q51); the pre-check's `needs_triage` isn't compared. When the reader fails
   closed or returns before reading history, the cross-check instead
   expects the view outcome a fixed table assigns to the reader's
   category (research.md R5): `missing round start` or `round starts
   disagree` → a view whose derived starts differ from the reviewed ones;
   an early return before any history read → `source skipped` (`not
   read`) in both views; a repeated cursor, even on the last page →
-  `partial page` in that view; every other category → its listed fault
-  in the view whose source was being read. Any disagreement makes the
+  `partial page` in that view; GraphQL `errors` and a missing or hidden
+  author → `access differs` (FR-002, Q48); a generic category such as
+  `review data unavailable or invalid` with no recorded transport fault
+  → a fault in the view whose source was being read (Q49); every other
+  category → its listed fault in that view. The cross-check compares
+  the view and its outcome class (`rest incomplete` or `graphql
+  inconsistent`, `observation changed`, `source skipped`, `access
+  differs`), never the exact reason; the printed reason comes from the
+  derivation (Q49). Access failures (FR-002) take precedence over
+  ordinary source faults and over `source skipped`. Any disagreement makes the
   stage `equivalence not established` (`reader decision differs`); it
   applies only when the reader's decision and the derivation don't
   match. The unchanged

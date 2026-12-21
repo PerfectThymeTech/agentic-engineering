@@ -1,12 +1,12 @@
 ---
 feature: 254-review-history-diagnostic
 issue: 254
-awaiting: human
-clarify: passed
+awaiting: agent
+clarify: in-progress
 clarify_rounds: 3
-plan: done
-tasks: done
-analyze: in-progress
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 5
 accepted_risks: 0
 approval: pending
@@ -94,3 +94,4 @@ on the human's behalf.
 - 2026-12-21 — P254g round closed (questions.md status answered, Q39-Q45 settled); analyze pass 5 started
 - 2026-12-21 — analyze pass 5 (independent read-only review at 8acbf27): 6 finding(s) posted as questions (P254h, Q46-Q51; 1 HIGH, 4 MEDIUM, 1 LOW; all from applying Q40/Q41; decisions.py: 6 ready, 0 blocked, 6/6 dispositioned; size 15/4/4)
 - 2026-12-21 — analyze pass 5 answers (P254h) from @marvinbuss in a live session (Copilot app Project conversation, relayed by its coordinator): Q46 A, Q47 B, Q48-Q51 A; recorded in questions.md (Live reply to P254h)
+- 2026-12-21 — P254h reconciled with decisions.py (presentation P254h at 8acbf27 verified; 6 settled, 6/6 findings dispositioned, no reply issues); spec changed by Q49, Q51: clarify, plan, tasks, analyze and approval reset
