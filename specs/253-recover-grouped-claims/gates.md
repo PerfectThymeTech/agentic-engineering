@@ -1,13 +1,13 @@
 ---
 feature: 253-recover-grouped-claims
 issue: 253
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 1
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -57,3 +57,4 @@ on the human's behalf.
 - 2026-12-21 — design artifacts and tasks updated from analyze pass 1 answers (data-model, contracts, research, quickstart, tasks T004 T005 T007 T008); tasks and analyze reopened
 - 2026-12-21 — tasks created or updated: T004 one- and 30-entry controls, T005 lock_incomplete, T007 RunEvidence fields, T008 RecoveryOutcome and rows 1-11; size 9 tasks, 3 story phases, largest 2, none exceeded
 - 2026-12-21 — analyze cycle resumed for pass 2 after remediation; approval remains pending
+- 2026-12-21 — analyze pass 2: 1 finding posted as a question (Pffdd2b72, Q13; MEDIUM C5) at 97761259480c1068d9cac91d5f43d50b083a8a60; pass-1 fixes verified
