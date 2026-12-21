@@ -52,11 +52,15 @@ accepted selection with the original human reply.
   reproduced defects. Deduplicate unchanged questions and preserve unrelated
   decisions. Check: `python3 -m unittest tooling.tests.test_repair -v`
   (quickstart) yields one current question or a named investigation stop.
-- [ ] T005 [US1] Test and implement original reply verification in `tooling/tests/test_repair.py` and `tooling/ci/repair.py` per [data-model.md](data-model.md) `Decision.source` and `Decision.selection` (FR-003, FR-006).
-  Apply the contract grammar, original PR permissions and chronology.
-  Check: `python3 -m unittest tooling.tests.test_repair -v` (quickstart)
-  accepts precisely named subsets once; refusal, silence, cross-PR,
-  edited, superseded, quoted, duplicate-ID or conflicting replies never grant.
+- [ ] T005 [US1] Test and implement original reply verification and conflict replacement in `tooling/tests/test_repair.py` and `tooling/ci/repair.py` per [data-model.md](data-model.md) `Decision.source` and `Decision.selection` (FR-003, FR-006).
+  Apply the contract grammar, original PR permissions and chronology. For
+  conflicting replies, require a fresh question listing every conflicting
+  reply and stating that answering replaces them; accept only a new named
+  answer to it. Check: `python3 -m unittest tooling.tests.test_repair -v`
+  (quickstart) accepts precisely named subsets once; refusal, silence,
+  cross-PR, edited, superseded, quoted or duplicate-ID replies never grant.
+  Conflicts stay blocked until answered, including replies to older
+  questions, an incomplete list and a further conflict.
 
 ## Phase 4: User Story 2 - Repair only named failures (P1)
 
@@ -64,19 +68,25 @@ accepted selection with the original human reply.
 **Independent test:** Replay selection and interruptions from the quickstart
 with zero, one and two authorized defects.
 
-- [ ] T006 [US2] Add competing-writer and drift fixtures to `tooling/tests/test_repair.py`, then implement fresh GitHub observations and preflight in `tooling/ci/repair.py` (FR-004, FR-006).
-  Verify [data-model.md](data-model.md) `Writer.identity`, original
-  approval and intervening revisions using existing attribution and drift
-  helpers. Recheck before writes and publication, including authority,
-  outstanding work, applicable stops and limits. Check: `python3 -m unittest tooling.tests.test_repair -v`
-  (quickstart) rejects missing pages, stale head/base/attempt, scope drift,
-  unverifiable owners, concurrent work and exhausted limits.
+- [ ] T006 [US2] Add competing-writer, capability and drift fixtures to `tooling/tests/test_repair.py`, then implement fresh GitHub observations, the pre-edit capability check and preflight in `tooling/ci/repair.py` (FR-004, FR-006).
+  Before the first edit and on resume, prove [data-model.md](data-model.md)
+  `Writer.identity` and `Writer.capability` (the publication route rejects
+  a changed head); otherwise stop before editing. Verify original approval
+  and intervening revisions using existing attribution and drift helpers.
+  Recheck before writes and publication, including authority, outstanding
+  work, applicable stops and limits. Check: `python3 -m unittest tooling.tests.test_repair -v`
+  (quickstart) stops before edits without proven identity or changed-head
+  rejection, and rejects missing pages, stale head/base/attempt, scope
+  drift, unverifiable owners, concurrent work and exhausted limits.
 - [ ] T007 [US2] Test first in `tooling/tests/test_repair.py` and enforce [data-model.md](data-model.md) `Result.delta` and `Result.publication` in `tooling/ci/repair.py` (FR-005, FR-006).
   Check task matching, actual edits, negative controls, matching failure
-  and success, generated consistency, expected-head protection and observed
-  consumption. Check: `python3 -m unittest tooling.tests.test_repair -v`
-  (quickstart) rejects added changes, weak tests, stale digests and replay;
-  only a verified unused grant survives the interruption control.
+  and success, generated consistency, publication through the proven route
+  with the starting head as expected head, and observed consumption.
+  Check: `python3 -m unittest tooling.tests.test_repair -v` (quickstart)
+  rejects added changes, weak tests, stale digests and replay. The race
+  test moves the head between the last check and publication and expects
+  rejection, no consumption and no retry. Only a verified unused grant
+  survives the interruption control.
 
 ## Phase 5: User Story 3 - Distinguish repair from completion (P1)
 
@@ -99,13 +109,13 @@ disputed locks, followed by clean current evidence on the correct targets.
 
 **Goal:** Connect the safe path only after its guards exist.
 
-- [ ] T010 Integrate the question, explicit reply, task handoff and fresh full reassessment in `tooling/speckit/extensions/agentic/commands/speckit.agentic.start.md`, `tooling/speckit/presets/agentic-sdd/commands/speckit.converge.wrap.md`, `tooling/speckit/presets/agentic-sdd/commands/speckit.implement.wrap.md` and `.github/copilot-instructions.md` (FR-001 through FR-008).
+- [ ] T010 Integrate the question, explicit reply and conflict replacement, pre-edit capability check, task handoff and fresh full reassessment in `tooling/speckit/extensions/agentic/commands/speckit.agentic.start.md`, `tooling/speckit/presets/agentic-sdd/commands/speckit.converge.wrap.md`, `tooling/speckit/presets/agentic-sdd/commands/speckit.implement.wrap.md` and `.github/copilot-instructions.md` (FR-001 through FR-008).
   Start with end-to-end offline and prompt regressions in
   `tooling/tests/test_repair.py` and `tooling/tests/test_agent_rules.py`.
   Include generated companions. Check: `python3 -m unittest tooling.tests.test_repair tooling.tests.test_agent_rules -v`
   (quickstart) exercises the legacy stop through recheck, no premature
   work or lost blockers, an uncertain publication and a clean final control.
-- [ ] T011 Document decision syntax, limits, manual stops and separate verification in `docs/process.md` (FR-008) and validate `specs/252-authorize-bounded-repairs/quickstart.md` scenarios (SC-001 through SC-004).
+- [ ] T011 Document decision syntax including conflict replacement, limits, the pre-edit capability stop, other manual stops and separate verification in `docs/process.md` (FR-008) and validate `specs/252-authorize-bounded-repairs/quickstart.md` scenarios (SC-001 through SC-004).
   Check: compare examples with `contracts/repair.md`, run `python3 -m unittest discover -s tooling/tests -v`
   and the remaining quickstart Harness checks; expect consistent examples,
   passing tests and lints, no generated drift and no change to permissions.

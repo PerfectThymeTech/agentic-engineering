@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 1
 accepted_risks: 0
@@ -52,3 +52,4 @@ on the human's behalf.
 - 2026-12-21 — Starting analysis of 9de69a25cf1982c653600fbcf8fa5acb12cd1762; approval pending, no earlier approval prompt. Round 1 clarification source and options retained at a3fed6babdab40a603769d16777c6771b008d00d.
 - 2026-12-21 — analyze pass 1: 2 HIGH findings posted as local questions Pcf96016d Q4 (U1) and Q5 (I1) against 9de69a25cf1982c653600fbcf8fa5acb12cd1762. No accepted risks, remediation or implementation approval. Prior clarification evidence remains in spec.md#session-2026-12-21.
 - 2026-12-21 — analyze round 1 answered: Pcf96016d Q4: A (U1), Q5: A (I1) by @marvinbuss (research.md#analysis-decisions) on 9de69a25cf1982c653600fbcf8fa5acb12cd1762. Applied to contracts/repair.md, data-model.md, plan.md and quickstart.md; plan changed, so tasks, analyze and approval reset to pending.
+- 2026-12-21 — tasks updated after the plan change: T005 (conflict replacement), T006 (pre-edit capability check), T007 (race test), T010 and T011 (integration and docs) reworded; IDs stable, no tasks added or removed.
