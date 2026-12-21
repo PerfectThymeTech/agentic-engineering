@@ -1242,6 +1242,23 @@ class DecisionTest(unittest.TestCase):
             self.assertEqual(out.getvalue(), f"::error::{line}\n")
             self.assertNotIn("owner", out.getvalue())
 
+    def test_grouped_history_preserves_the_permission_failure_reason(self):
+        locked = dict(PR, labels=[{"name": sweep.LOCK_LABEL}])
+        failure = sweep.PermissionUnavailable("Cannot confirm repository permission for @owner.")
+        env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "GITHUB_RUN_ATTEMPT": "1"}
+        for mode, stage in (("--prepare-group", "preparation"), ("--verify-decisions", "publication"),
+                            ("--verify-decisions", "")):
+            inputs = dict(env, DECISION_ID="401") if stage else dict(env, INLINE_GUARDS='[{"thread":"PRRT_11"}]')
+            with self.subTest(mode=mode, grouped=bool(stage)), patch.dict(os.environ, inputs, clear=True), \
+                    patch.object(sys, "argv", ["sweep", mode]), patch.object(sweep, "select_prs", return_value=[locked]), \
+                    patch.object(sweep, "_read_review_history", side_effect=failure), redirect_stdout(StringIO()) as out:
+                self.assertEqual(sweep.main(), 1)
+                action = sweep.history_error(failure if stage else sweep.HistoryIncomplete("permission unavailable"))
+                line = sweep.group_status(stage, "authority_unavailable", action=action) if stage else action
+                errors = [item for item in out.getvalue().splitlines() if item.startswith("::error::")]
+                self.assertEqual(errors, [f"::error::{line}"])
+                self.assertNotIn("@owner", out.getvalue())
+
     def test_live_publication_requires_fresh_permission_and_output_associations(self):
         events = self.claimed()
         locked = dict(PR, state="open", draft=False, labels=[{"name": sweep.LOCK_LABEL}])

@@ -1612,8 +1612,11 @@ def main() -> int:
         print(f"::error::{err}")
         return 1
     except (HistoryIncomplete, PermissionUnavailable) as err:
+        stage = _grouped_stage()
+        if stage and isinstance(err.__cause__, PermissionUnavailable):
+            err = err.__cause__
         message = history_error(err)
-        if stage := _grouped_stage():
+        if stage:
             code = "authority_unavailable" if isinstance(err, PermissionUnavailable) else "history_incomplete"
             try:
                 message = group_status(stage, code, action=message)

@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 0
+review_rounds: 1
 updated: 2026-12-21
 ---
 
@@ -112,3 +112,4 @@ on the human's behalf.
 - 2026-12-21 — converge pass 1 started (initial, full): approval c4721ed authenticated, no drift; local checks: test_triage_decisions 81 OK, test_sweep_replay 48 OK, action pins OK; hosted CI on the PR head supplies the full suite
 - 2026-12-21 — converge pass 1 (initial, full, 44/44 keys): head f6b29daabd3102436c0f62056d43e6be85cdcacf tree d10ff9e590f5b2c1af7b5056648b1bccb0deed0a base 8e65ebef78935da2dc54562e42af045410ed95df approval c4721edc7a5ebc7cfcd7486645c153601322dd55; 0 gaps, 0 open tasks; checks success: local test_triage_decisions 81, test_sweep_replay 48, action pins; pr_head CI run 50863358724 a1 (Harness incl. full unittest suite, Project, Dependency review), CodeQL 50863352927 a1, SDD gates 50863358818 a1; next=eligible
 - 2026-12-21 — converged after 1 pass(es); tests green
+- 2026-12-21 — review round 1: 1 applied, 0 rejected, 3 escalated
