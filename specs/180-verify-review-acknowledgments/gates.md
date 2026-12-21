@@ -12,9 +12,9 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: in-progress
-converge: pending
-converge_passes: 0
-converge_gap_passes: 0
+converge: in-progress
+converge_passes: 1
+converge_gap_passes: 1
 review_rounds: 0
 updated: 2026-12-21
 ---
@@ -85,3 +85,6 @@ on the human's behalf.
 - 2026-12-21 — paused after T021: Phase 4: User Story 2 - Read earlier effects (P1) done; session scope used
 - 2026-12-21 — resumed: T022 (Phase 5)
 - 2026-12-21 — T022: quickstart run end to end. six.json: 6 proven_fix (matching_proof), 12 effects absent, current, non-blocking; interrupted.json: 1 proven_fix, reply confirmed, resolution absent; replay byte-identical. Model requests 0, network 0, writes 0, branch pushes 0 (Boundaries counts in tests). 50 report tests and 209 focused baseline tests green; full harness 1345 tests with only the 2 environment-only test_supply_chain failures (DEPENDENCY_REVIEW_ACTION and PSScriptAnalyzer set only in CI). Diff vs main: 10 feature artifacts, tooling/ci/triage_report.py, its test and 2 fixtures; no workflow, permission, live reader, ledger rule or merge blocker change; git diff --check clean
+- 2026-12-21 — implement done: 8/8 tasks
+- 2026-12-21 — converge pass 1 (full, initial) at 569ead3 vs main d2e215c, approval 2a53eb1: 44/44 keys checked; checks triage_report, focused_baseline, diff_check (local) and harness (CI run 50820733459 attempt 1) succeeded; next=repair. Gap FR-013 (HIGH): an edited, minimized, author-less or wrong-bot triage reply that names the instruction reads absent instead of uncertain when no receipt exists (contracts/publication.md effect readings, US2/AC2). Matched T020; reopened T020.
+- 2026-12-21 — paused in converge after pass 1: T020 repair waits for a fresh session (this session implemented T022)
