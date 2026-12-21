@@ -11,10 +11,10 @@ analyze_passes: 14
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
+implement: in-progress
 converge: in-progress
-converge_passes: 4
-converge_gap_passes: 3
+converge_passes: 5
+converge_gap_passes: 4
 review_rounds: 19
 updated: 2026-12-21
 ---
@@ -246,3 +246,5 @@ on the human's behalf.
 - 2026-12-21 — resumed: T029 redo (per-run report for every cohort CI run)
 - 2026-12-21 — T029 redone: research.md itemizes all 99 ci.yml runs for the fixed 20-ID cohort (collected from 2026-12-21T17:41:35Z, jobs filter=all): 62 success, 9 failure, 28 cancelled, all pull_request attempt 1, no retries; per-run queue delay, elapsed execution and job runner time recomputed by script from run/job timestamps; #6's 8 runs have no job records (unavailable); the 20 final-head rows match the earlier independent audit and spot checks of runs 48444809064 and 47204122727 match the API; eligibility unchanged (0+16+4=20); no comparable pair, no speedup claim
 - 2026-12-21 — implementation complete
+- 2026-12-21 — Convergence pass 5 (full; convergence.py: missing baseline or impact evidence): head adf79de8545bbbb0aa36f0881d334ca3471b494e, base 8e65ebef78935da2dc54562e42af045410ed95df, tree 10995e018a62536933ed2cd19bcaa95ffdc19e9f, approval 68eadf505d3ed8b7f6c61a1eb0bfeebdefedaf86; 50/50 keys checked (FR-001..006 = A-FR-001..006, US1-3/AC1, plan design and delivery gate, T001-T021 and T026-T033, constitution I-VII, three test_pr_state suites). Local checks: unittest discover 1308 tests, with only the two pinned-tool tests (dependency-review action, PSScriptAnalyzer) failing because the agent runner sets GITHUB_ACTIONS=true without them; they skip with it unset. check_action_pins and git diff --check pass. Remote CI run 50861729599 attempt 1 on this head: Dependency review and Project checks success; Harness unit tests, ShellCheck, PowerShell lint and pins success, workflow lint still running. SDD gates run 50861729800 fails on incomplete hosted review history (round starts disagree), not on this feature. G1 (A-FR-005, T029) resolved: research.md itemizes all 99 cohort runs, including 28 cancelled. Gap G2 (MEDIUM, FR-002 = A-FR-002 / US2): no PR-refresh regression shows that focused draft advice appears with check evidence and disappears once the PR is ready. The refresh fixture's git mock also returns NUL names for the --raw metadata call (review thread r5004989299). Match: T028 (same outcome). Result: next=repair, reopen T028; no tasks appended.
+- 2026-12-21 — paused in converge after pass 5: repair reopened T028 (PR-refresh regression for focused draft advice); this session already implemented T029
