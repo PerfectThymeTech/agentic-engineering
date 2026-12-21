@@ -72,3 +72,6 @@ on the human's behalf.
 - 2026-12-21 — implement session: T016–T016 (Phase 2: Foundational prerequisites)
 - 2026-12-21 — T016: offline snapshot reader in tooling/ci/triage_report.py; 10 tests in tooling/tests/test_triage_report.py green (duplicate keys, NaN, bad UTF-8, deep nesting and envelope errors exit 2 with fixed diagnostics and no echo; timeout/missing_page/rate_limit/read_failure/untrusted/unrecorded sources are gaps, not empty; input not mutated; 0 network, subprocess, model or write requests under instrumented boundaries; no live caller). 209 focused baseline tests green; full harness 1305 tests with only the 2 pre-existing environment failures in test_supply_chain (also failing without this change)
 - 2026-12-21 — paused after T016: Phase 2: Foundational prerequisites done
+- 2026-12-21 — resumed: T017–T019 (Phase 3: User Story 1)
+- 2026-12-21 — implement session: T017–T019 (Phase 3: User Story 1 - Classify acknowledgments (P1, MVP))
+- 2026-12-21 — T017: inline precedence and whole-group validation in tooling/ci/triage_report.py; 20 tests in tooling.tests.test_triage_report green, input unchanged after selection

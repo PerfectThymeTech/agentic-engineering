@@ -24,7 +24,7 @@ All focused checks below come from the [quickstart](quickstart.md).
 
 **Independent test:** Inspect the six-fix and mixed reports without any publication records (quickstart steps 1 and 3).
 
-- [ ] T017 [US1] Test inline precedence and grouped selection in `tooling/tests/test_triage_report.py`, then adapt the existing parsers to recorded inputs inside `tooling/ci/triage_report.py` only (FR-011, FR-015).
+- [X] T017 [US1] Test inline precedence and grouped selection in `tooling/tests/test_triage_report.py`, then adapt the existing parsers to recorded inputs inside `tooling/ci/triage_report.py` only (FR-011, FR-015).
   Validate [data-model.md](data-model.md) `Instruction.source`, `Instruction.actor`, `Instruction.action`, `Instruction.reason`, `Instruction.revision`, `Instruction.targets`, `Group.index`, `Group.response`, `Group.context`.
   Check: `python3 -m unittest -v tooling.tests.test_triage_report` selects the newest eligible inline decision, never revives an older one on uncertainty, and excludes explanations. Changes to access, block status, original text, revision or unselected context, competing ties, combined commands, duplicate IDs, reused codes and 30+1 IDs invalidate the whole group. Unclear claims require reconfirmation even alongside gaps, with no claim or code mutation.
 - [ ] T018 [US1] Add `tooling/tests/fixtures/triage_report/six.json` and proof variants in `tooling/tests/test_triage_report.py`, then classify valid selections per thread in `tooling/ci/triage_report.py` (FR-011–012, SC-005–006).

@@ -22,6 +22,8 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import IO, Mapping
 
+import triage_decisions  # tooling/ci, next to this script; pure parsing only
+
 SOURCES = ("threads", "timeline", "permissions", "indexes", "reviews", "commits", "runs", "jobs",
            "publications", "findings")
 COMPLETE = "complete"
@@ -35,6 +37,20 @@ DIAGNOSTICS = (NOT_JSON, DUPLICATE, ENVELOPE)
 
 _HEAD = re.compile(r"[0-9a-f]{40}")
 _REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
+
+
+# Adapted from triage_sweep (which runs live clients) so recorded history uses the same rules.
+_FOOTER = re.compile(r"<!--\s*gh-aw-agentic-workflow:([^>]*?)-->")
+_TRIAGE_FOOTER = re.compile(r"workflow_id:\s*sdd-review-triage[\s,]")
+_TRIAGE_AUTHORS = frozenset({"github-actions", "github-actions[bot]"})
+_ESCALATION = re.compile(r"\s*🙋\s*\*\*Escalated")
+_DECISION = re.compile(r"^[ \t]*triage:(?![ \t]*(?:apply|resolve|reject)[ \t]+(?:E[0-9]+\b|all\b|\*)"
+                       r"(?:[^\r\n]*@|[ \t]*(?:[-,;.*]|E[0-9]+\b|\r?$)))[ \t]*(\w*)([^\r\n]*)", re.I | re.M)
+_WRITERS = frozenset({"admin", "maintain", "write"})
+
+RECONFIRM = "reconfirmation_required"
+INCOMPLETE = "incomplete"
+UNCLEAR, STALE, UNAUTHORIZED, INVALID, GAP = "unclear_claim", "stale", "unauthorized", "invalid_selection", "history_gap"
 
 
 class InvalidSnapshot(ValueError):
@@ -127,6 +143,229 @@ def load(document: object) -> Snapshot:
         states[source] = state
         collections[source] = tuple(copy.deepcopy(items))
     return Snapshot(_pr(document["pr"]), head, MappingProxyType(states), MappingProxyType(collections))
+
+
+@dataclass(frozen=True)
+class Instruction:
+    """An original human decision. `source` is its comment ID; it is never printed except in a public link."""
+    source: int
+    actor: str
+    action: str
+    reason: str
+    revision: str
+    targets: tuple[str, ...]
+    created: str
+    grouped: bool
+
+
+@dataclass(frozen=True)
+class Selection:
+    """The instruction that applies to one entry, or why none can be trusted (state and reason)."""
+    entry: str | None
+    instruction: Instruction | None = None
+    state: str = ""
+    reason: str = ""
+
+
+def _text(value: object) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _number(value: object) -> int | None:
+    return value if type(value) is int and value > 0 else None
+
+
+def trusted_reply(comment: dict) -> bool:
+    """Visible triage output: github-actions[bot] whose last gh-aw footer names sdd-review-triage."""
+    footers = _FOOTER.findall(_text(comment.get("body")))
+    author = comment.get("author") if isinstance(comment.get("author"), dict) else {}
+    return bool(footers and _TRIAGE_FOOTER.search(footers[-1] + " ") and author.get("__typename") == "Bot"
+                and author.get("login") in _TRIAGE_AUTHORS)
+
+
+def decides(snapshot: Snapshot, login: str) -> bool | None:
+    """Recorded write access and block status. Unknown is never a denial."""
+    for record in snapshot.history["permissions"]:
+        if isinstance(record.get("login"), str) and record["login"].lower() == login.lower():
+            if not isinstance(record.get("blocked"), bool) or not isinstance(record.get("permission"), str):
+                return None
+            return record["permission"] in _WRITERS and not record["blocked"]
+    return None
+
+
+def revision_at(snapshot: Snapshot, moment: str) -> str | None:
+    """The PR head when a comment was written, from recorded head history; never the latest head."""
+    found = None
+    for commit in snapshot.history["commits"]:
+        sha, pushed = commit.get("sha"), _text(commit.get("pushed_at"))
+        if not isinstance(sha, str) or not _HEAD.fullmatch(sha) or not pushed:
+            return None
+        if pushed <= moment:
+            found = sha
+    return found
+
+
+def _escalation(comments: list) -> dict | None:
+    return next((c for c in reversed(comments[1:]) if isinstance(c, dict) and trusted_reply(c)
+                 and _ESCALATION.match(_text(c.get("body")))), None)
+
+
+def _unknown(snapshot: Snapshot, entry: str | None) -> Selection:
+    """An actor whose authority can't be confirmed blocks older decisions instead of reviving them."""
+    return Selection(entry, state=INCOMPLETE if not snapshot.covered("permissions") else RECONFIRM,
+                     reason=GAP if not snapshot.covered("permissions") else UNAUTHORIZED)
+
+
+def _revision(snapshot: Snapshot, entry: str | None, instruction: Instruction) -> Selection:
+    if not instruction.revision:
+        return Selection(entry, state=INCOMPLETE, reason=GAP)
+    if instruction.revision != snapshot.head:
+        return Selection(entry, instruction, RECONFIRM, STALE)
+    return Selection(entry, instruction)
+
+
+def inline(snapshot: Snapshot, thread: dict) -> Selection | None:
+    """The newest eligible inline decision after the thread's latest escalation, as live triage reads it."""
+    comments = thread.get("comments") if isinstance(thread.get("comments"), list) else []
+    root = _number(comments[0].get("databaseId")) if comments and isinstance(comments[0], dict) else None
+    if not root:
+        return Selection(None, state=INCOMPLETE, reason=GAP)
+    entry = f"E{root}"
+    escalation = _escalation(comments)
+    since = _text(escalation.get("createdAt")) if escalation else ""
+    for comment in reversed(comments[1:]):
+        if not isinstance(comment, dict):
+            return Selection(entry, state=INCOMPLETE, reason=GAP)
+        created, body = _text(comment.get("createdAt")), _text(comment.get("body"))
+        match = _DECISION.search(body)
+        if created <= since or not match:
+            continue
+        author = comment.get("author") if isinstance(comment.get("author"), dict) else {}
+        if not author.get("__typename") or not isinstance(author.get("login"), str) or not author["login"]:
+            return Selection(entry, state=INCOMPLETE, reason=GAP)
+        if author["__typename"] != "User":
+            continue
+        allowed = decides(snapshot, author["login"])
+        if allowed is None:
+            return _unknown(snapshot, entry)
+        if not allowed:
+            continue  # Only a confirmed denial lets an older decision count.
+        source = _number(comment.get("databaseId"))
+        if not source:
+            return Selection(entry, state=INCOMPLETE, reason=GAP)
+        if comment.get("lastEditedAt") or comment.get("isMinimized"):
+            return Selection(entry, state=RECONFIRM, reason=STALE)
+        word = match.group(1).lower()
+        if word == "explain":
+            return None  # A question, not a decision.
+        action = word if word in ("apply", "reject") else "instructions"
+        reason = match.group(2).strip().removeprefix("--").strip() if action == "reject" else ""
+        found = Instruction(source, author["login"], action, reason, revision_at(snapshot, created) or "",
+                            (entry,), created, False)
+        return _revision(snapshot, entry, found)
+    return None
+
+
+def context(snapshot: Snapshot, selections: Mapping[str, Selection | None]) -> list[dict]:
+    """The decision index entries the recorded threads imply now, including unselected ones."""
+    entries = []
+    for thread in snapshot.history["threads"]:
+        comments = thread.get("comments") if isinstance(thread.get("comments"), list) else []
+        root = _number(comments[0].get("databaseId")) if comments and isinstance(comments[0], dict) else None
+        escalation = _escalation(comments) if root else None
+        if escalation:
+            chosen = selections.get(f"E{root}")
+            decision = chosen.instruction.action if chosen and chosen.instruction else ("blocked" if chosen else "")
+            entries.append({"key": f"E{root}", "thread": thread.get("id"),
+                            "escalation": escalation.get("databaseId"), "decision": decision})
+    return entries
+
+
+def _named(body: str) -> tuple[str, ...]:
+    """Every entry a grouped attempt names, so an invalid group reports each target it reached for."""
+    found = re.match(r"triage:[ \t]*\w+((?:[ \t]+E[1-9][0-9]*)+)", body)
+    return tuple(dict.fromkeys(found[1].split())) if found else ()
+
+
+def grouped(snapshot: Snapshot, selections: Mapping[str, Selection | None]) -> list[Selection]:
+    """Validate the whole grouped selection before any member counts (FR-002, Q4, Q14)."""
+    attempts = []
+    for event in snapshot.history["timeline"]:
+        body = _text(event.get("body"))
+        if event.get("event") != "commented" or not body.startswith("triage:") or _DECISION.match(body):
+            continue
+        user = event.get("user") if isinstance(event.get("user"), dict) else {}
+        if user.get("type") == "Bot":
+            continue
+        attempts.append(event)
+    if not attempts:
+        return []
+    named = tuple(dict.fromkeys(e for event in attempts for e in _named(_text(event.get("body")))))
+
+    def everyone(state: str, reason: str) -> list[Selection]:
+        return [Selection(entry, state=state, reason=reason) for entry in named] or [
+            Selection(None, state=state, reason=reason)]
+
+    indexes = triage_decisions.index_comments(list(snapshot.history["timeline"]))
+    records = snapshot.history["indexes"]
+    record = records[0] if len(records) == 1 else {}
+    index = indexes[0] if len(indexes) == 1 else {}
+    claim = record.get("claim")
+    if (len(indexes) != 1 or len(records) != 1 or record.get("comment") != index.get("id") or index.get("minimized")
+            or (claim is not None and not _number(claim))
+            or not re.fullmatch(r"[0-9a-f]{12}", _text(record.get("code")))
+            or not _text(record.get("issued")) or not isinstance(record.get("entries"), list)):
+        return everyone(RECONFIRM, UNCLEAR)
+    if not snapshot.covered("timeline") or not snapshot.covered("indexes"):
+        return everyone(INCOMPLETE, GAP)
+    issued = record["issued"]
+    latest: dict | None = None
+    for event in sorted((e for e in attempts if _text(e.get("created_at")) > issued),
+                        key=lambda e: _text(e.get("created_at")), reverse=True):
+        if latest and event["created_at"] < latest["created_at"]:
+            break
+        login = (event.get("user") or {}).get("login")
+        if not isinstance(login, str) or not login or (event.get("user") or {}).get("type") != "User":
+            return everyone(INCOMPLETE, GAP)
+        allowed = decides(snapshot, login)
+        if allowed is None:
+            return [_unknown(snapshot, e) for e in named] or [_unknown(snapshot, None)]
+        if allowed:
+            if latest:
+                return everyone(RECONFIRM, INVALID)  # A tie between people is never resolved by order.
+            latest = event
+    if not latest:
+        return everyone(RECONFIRM, UNAUTHORIZED)
+    if claim is not None and claim != latest.get("id"):
+        return everyone(RECONFIRM, UNCLEAR)
+    if latest.get("updated_at") != latest.get("created_at") or latest.get("minimized"):
+        return everyone(RECONFIRM, STALE)
+    winner = triage_decisions.parse(latest)
+    if not winner or winner.code != record["code"]:
+        return everyone(RECONFIRM, INVALID)
+    reused = [e for e in attempts if e is not latest and (parsed := triage_decisions.parse(e))
+              and parsed.code == winner.code and decides(snapshot, parsed.login)]
+    selectable = {e.get("key") for e in record["entries"] if isinstance(e, dict) and e.get("decision") == ""}
+    if reused or not selectable.issuperset(winner.ids):
+        return everyone(RECONFIRM, INVALID)
+    if record.get("head") != snapshot.head or record["entries"] != context(snapshot, selections):
+        return everyone(RECONFIRM, STALE)
+    found = Instruction(winner.id, winner.login, winner.action, winner.reason,
+                        revision_at(snapshot, winner.created) or "", winner.ids, winner.created, True)
+    return [_revision(snapshot, entry, found) for entry in winner.ids]
+
+
+def select(snapshot: Snapshot) -> list[Selection]:
+    """Inline decisions per thread, then the grouped selection, in recorded order. Nothing is consumed."""
+    selections: dict[str, Selection | None] = {}
+    results = []
+    for thread in snapshot.history["threads"]:
+        chosen = inline(snapshot, thread)
+        if chosen and chosen.entry:
+            selections[chosen.entry] = chosen
+        if chosen:
+            results.append(chosen)
+    return results + grouped(snapshot, selections)
 
 
 def render(snapshot: Snapshot) -> dict:

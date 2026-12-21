@@ -35,6 +35,65 @@ def snapshot(**changes):
     return document
 
 
+FOOTER = "\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: sdd-review-triage, run: 1 -->"
+BOT = {"__typename": "Bot", "login": "github-actions"}
+CODE = "0123456789ab"
+OLD = "b" * 40
+
+
+def person(cid, body, at, login="maintainer", **extra):
+    return {"databaseId": cid, "author": {"__typename": "User", "login": login}, "createdAt": at,
+            "lastEditedAt": None, "isMinimized": False, "body": body, **extra}
+
+
+def triage(cid, body, at, author=BOT, footer=FOOTER):
+    return {"databaseId": cid, "author": dict(author), "createdAt": at, "lastEditedAt": None,
+            "isMinimized": False, "body": body + footer}
+
+
+def thread(root, *replies, resolved=False):
+    comments = [{"databaseId": root, "author": {"__typename": "Bot", "login": "copilot-pull-request-reviewer"},
+                 "createdAt": "2026-12-01T00:00:00Z", "lastEditedAt": None, "isMinimized": False,
+                 "body": f"Finding {root}"},
+                triage(root + 1, "🙋 **Escalated:** needs a person", "2026-12-01T01:00:00Z"), *replies]
+    return {"id": f"PRRT_{root}", "isResolved": resolved, "comments": comments}
+
+
+def comment(cid, body, at, login="maintainer", **extra):
+    event = {"event": "commented", "id": cid, "user": {"login": login, "type": "User"},
+             "created_at": at, "updated_at": at, "body": body}
+    event.update(extra)
+    return event
+
+
+def index(cid=900, at="2026-12-02T00:00:00Z"):
+    return {"event": "commented", "id": cid, "user": {"login": "github-actions[bot]", "type": "Bot"},
+            "created_at": at, "updated_at": at, "body": "<!-- sdd-review-decisions:v1 0123456789abcdef -->\n"}
+
+
+def record(threads, head=HEAD, **changes):
+    value = {"comment": 900, "code": CODE, "issued": "2026-12-02T00:00:00Z", "head": head, "claim": None,
+             "entries": [{"key": f"E{t['comments'][0]['databaseId']}", "thread": t["id"],
+                          "escalation": t["comments"][1]["databaseId"], "decision": ""} for t in threads]}
+    value.update(changes)
+    return value
+
+
+def history(threads=(), timeline=(), indexes=(), **more):
+    base = {"threads": list(threads), "timeline": list(timeline), "indexes": list(indexes),
+            "permissions": [{"login": "maintainer", "permission": "write", "blocked": False},
+                            {"login": "other", "permission": "maintain", "blocked": False},
+                            {"login": "reader", "permission": "read", "blocked": False}],
+            "commits": [{"sha": OLD, "pushed_at": "2026-11-30T00:00:00Z"},
+                        {"sha": HEAD, "pushed_at": "2026-12-01T12:00:00Z"}]}
+    base.update(more)
+    return snapshot(history={source: base.get(source, []) for source in report.SOURCES})
+
+
+def selected(document):
+    return report.select(report.load(document))
+
+
 class Boundaries:
     """Count attempted network, subprocess, model and write requests while active."""
 
@@ -178,6 +237,145 @@ class ReaderTest(unittest.TestCase):
             self.assertNotIn(SECRET, str(caught.exception))
             self.assertIn(str(caught.exception), report.DIAGNOSTICS)
         self.assertTrue(report.parse(valid.encode()).complete)
+
+
+class InlineSelectionTest(unittest.TestCase):
+    def test_newest_eligible_inline_decision_wins(self):
+        t = thread(10, person(20, "triage: reject -- out of scope", "2026-12-02T00:00:00Z"),
+                   person(21, "triage: apply", "2026-12-03T00:00:00Z", login="reader"),
+                   person(22, "triage: apply", "2026-12-03T00:00:00Z", login="other"))
+        [result] = selected(history([t]))
+        self.assertEqual((result.entry, result.state, result.instruction.source, result.instruction.action,
+                          result.instruction.revision, result.instruction.targets, result.instruction.grouped),
+                         ("E10", "", 22, "apply", HEAD, ("E10",), False))
+
+    def test_confirmed_denial_falls_back_but_uncertainty_never_revives(self):
+        older = person(20, "triage: reject -- duplicate finding", "2026-12-02T00:00:00Z")
+        [denied] = selected(history([thread(10, older, person(21, "triage: apply", "2026-12-03T00:00:00Z",
+                                                                login="reader"))]))
+        self.assertEqual((denied.instruction.action, denied.instruction.reason), ("reject", "duplicate finding"))
+        cases = {
+            "unknown actor": (person(21, "triage: apply", "2026-12-03T00:00:00Z", login="stranger"),
+                              "complete", ("reconfirmation_required", "unauthorized")),
+            "unread permissions": (person(21, "triage: apply", "2026-12-03T00:00:00Z", login="stranger"),
+                                   "rate_limit", ("incomplete", "history_gap")),
+            "edited": (person(21, "triage: apply", "2026-12-03T00:00:00Z", lastEditedAt="2026-12-03T00:01:00Z"),
+                       "complete", ("reconfirmation_required", "stale")),
+            "missing author": (dict(person(21, "triage: apply", "2026-12-03T00:00:00Z"), author={}),
+                               "complete", ("incomplete", "history_gap")),
+        }
+        for name, (newer, coverage, expected) in cases.items():
+            with self.subTest(name):
+                document = history([thread(10, older, newer)])
+                document["coverage"]["permissions"] = coverage
+                [result] = selected(document)
+                self.assertEqual((result.state, result.reason), expected)
+                self.assertIsNone(result.instruction)
+
+    def test_explanations_and_earlier_rounds_are_not_decisions(self):
+        before = person(20, "triage: apply", "2026-12-01T00:30:00Z")
+        question = person(21, "triage: explain why", "2026-12-03T00:00:00Z")
+        self.assertEqual(selected(history([thread(10, before)])), [])
+        self.assertEqual(selected(history([thread(10, person(19, "triage: apply", "2026-12-02T00:00:00Z"),
+                                                   question)])), [])
+
+    def test_instruction_revision_comes_from_head_history(self):
+        t = thread(10, person(20, "triage: apply", "2026-12-01T06:00:00Z"))
+        t["comments"][1]["createdAt"] = "2026-12-01T05:00:00Z"
+        [result] = selected(history([t]))
+        self.assertEqual((result.state, result.reason, result.instruction.revision),
+                         ("reconfirmation_required", "stale", OLD))
+        document = history([t], commits=[])
+        [result] = selected(document)
+        self.assertEqual((result.state, result.reason), ("incomplete", "history_gap"))
+
+
+class GroupSelectionTest(unittest.TestCase):
+    def group(self, body, *extra, threads=None, **changes):
+        threads = threads or [thread(10), thread(30), thread(50)]
+        timeline = [index(), comment(901, body, "2026-12-03T00:00:00Z"), *extra]
+        return history(threads, timeline, [record(threads, **changes)])
+
+    def results(self, document):
+        return [(r.entry, r.state, r.reason) for r in selected(document)]
+
+    def test_valid_group_names_each_target(self):
+        document = self.group(f"triage: resolve E10 E30 @{CODE}")
+        original = copy.deepcopy(document)
+        results = selected(document)
+        self.assertEqual([(r.entry, r.state, r.instruction.targets, r.instruction.grouped) for r in results],
+                         [("E10", "", ("E10", "E30"), True), ("E30", "", ("E10", "E30"), True)])
+        self.assertEqual(document, original)  # No claim, code or index mutation.
+
+    def test_shared_reason_for_grouped_rejection(self):
+        [first, _] = selected(self.group(f"triage: reject E10 E30 @{CODE} -- covered by #12"))
+        self.assertEqual((first.instruction.action, first.instruction.reason), ("reject", "covered by #12"))
+
+    def test_any_invalid_member_invalidates_the_whole_group(self):
+        invalid = ("reconfirmation_required", "invalid_selection")
+        stale = ("reconfirmation_required", "stale")
+        ids = " ".join(f"E{n}" for n in range(1, 32))
+        cases = {
+            "duplicate ids": (f"triage: resolve E10 E10 @{CODE}", (), {}, invalid),
+            "wrong code": ("triage: resolve E10 E30 @ffffffffffff", (), {}, invalid),
+            "31 ids": (f"triage: resolve {ids} @{CODE}", (), {}, invalid),
+            "combined": (f"triage: resolve E10 @{CODE}\ntriage: reject E30 @{CODE} -- no", (), {}, invalid),
+            "unselectable": (f"triage: resolve E10 E99 @{CODE}", (), {}, invalid),
+            "tie": (f"triage: resolve E10 @{CODE}",
+                    (comment(902, f"triage: reject E30 @{CODE} -- no", "2026-12-03T00:00:00Z", login="other"),),
+                    {}, invalid),
+            "reused code": (f"triage: resolve E10 @{CODE}",
+                            (comment(899, f"triage: resolve E30 @{CODE}", "2026-12-02T12:00:00Z"),), {}, invalid),
+            "edited text": (f"triage: resolve E10 E30 @{CODE}", (), {"updated_at": "2026-12-03T00:05:00Z"}, stale),
+            "unauthorized": (f"triage: resolve E10 E30 @{CODE}", (), {"login": "reader"},
+                             ("reconfirmation_required", "unauthorized")),
+        }
+        for name, (body, extra, edit, expected) in cases.items():
+            with self.subTest(name):
+                document = self.group(body, *extra)
+                response = document["history"]["timeline"][1]
+                if "login" in edit:
+                    response["user"]["login"] = edit.pop("login")
+                response.update(edit)
+                results = self.results(document)
+                self.assertTrue(results)
+                self.assertTrue(all((state, reason) == expected for _, state, reason in results), results)
+
+    def test_changed_access_revision_or_unselected_context_is_stale(self):
+        threads = [thread(10), thread(30), thread(50)]
+        moved = self.group(f"triage: resolve E10 @{CODE}", head=OLD)
+        changed = self.group(f"triage: resolve E10 @{CODE}", threads=threads)
+        changed["history"]["threads"][2]["comments"].append(person(60, "triage: apply", "2026-12-02T06:00:00Z"))
+        blocked = self.group(f"triage: resolve E10 @{CODE}")
+        blocked["history"]["permissions"][0]["blocked"] = True
+        self.assertEqual(self.results(moved), [("E10", "reconfirmation_required", "stale")])
+        self.assertEqual(self.results(changed)[-1], ("E10", "reconfirmation_required", "stale"))
+        self.assertEqual(self.results(blocked), [("E10", "reconfirmation_required", "unauthorized")])
+
+    def test_unclear_claim_needs_reconfirmation_even_with_gaps(self):
+        body = f"triage: resolve E10 E30 @{CODE}"
+        cases = {
+            "other claim": self.group(body, claim=777),
+            "two indexes": self.group(body, index(905)),
+            "minimized index": self.group(body),
+        }
+        cases["minimized index"]["history"]["timeline"][0]["minimized"] = True
+        gap = self.group(body)
+        gap["coverage"]["indexes"] = "missing_page"
+        gap["history"]["indexes"] = []
+        cases["unread index"] = gap
+        for name, document in cases.items():
+            with self.subTest(name):
+                original = copy.deepcopy(document)
+                self.assertEqual(self.results(document), [("E10", "reconfirmation_required", "unclear_claim"),
+                                                          ("E30", "reconfirmation_required", "unclear_claim")])
+                self.assertEqual(document, original)
+
+    def test_matching_claim_is_accepted_and_gaps_are_not_empty(self):
+        document = self.group(f"triage: resolve E10 @{CODE}", claim=901)
+        self.assertEqual(self.results(document), [("E10", "", "")])
+        document["coverage"]["timeline"] = "timeout"
+        self.assertEqual(self.results(document), [("E10", "incomplete", "history_gap")])
 
 
 class CommandTest(unittest.TestCase):
