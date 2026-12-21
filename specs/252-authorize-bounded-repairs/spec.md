@@ -172,7 +172,9 @@ disagreeing review histories, then restore each missing prerequisite.
   A question counts only for the repair episode it was posted in: it must
   postdate that episode's recorded `repair-required` transition on the PR.
   Retire a disproved defect and its stale question with the superseding
-  evidence, without a grant, and keep other defects outstanding.
+  evidence, without a grant, and keep other defects outstanding. Enter
+  `verification-due` only on recorded evidence for every outstanding defect:
+  a consumption record of a verified publication, or a recorded disproval.
 - **FR-003**: Accept only explicit, attributable direction from a currently
   authorized human maintainer on that PR for those defects and revision.
   Verify the original decision, actor, authority, timing and any supersession
@@ -187,7 +189,9 @@ disagreeing review histories, then restore each missing prerequisite.
   before publication, verify the original implementation approval, unchanged
   approved intent and intervening edits, current defect evidence (FR-001),
   the decision and exclusive ownership by one implementing writer, from
-  complete reads; an incomplete read stops. Prove the original approval from
+  complete reads; an incomplete read stops. Resolve the feature from the
+  PR's own changed files with the existing one-feature ownership check; a
+  requested feature that doesn't match stops. Prove the original approval from
   [NEEDS CLARIFICATION: Q12], not from the ledger alone. Competing or
   pending work, uncertain attribution, an unexpected revision or an
   applicable human hold MUST block further work. Which open decisions apply
@@ -198,10 +202,16 @@ disagreeing review histories, then restore each missing prerequisite.
 - **FR-005**: Limit the actual change to the selected defects: their own
   permitted paths, necessary regressions, outputs of the supported generation
   process for those inputs, and required records. Bind paths to defects as
-  decided in [NEEDS CLARIFICATION: Q14]. Validate the real staged and
-  unstaged change, not a description of it. Preserve task identity, wording,
-  check strength and all limits. Do not publish unverified changes or
-  incidental fixes. Record safe links to evidence, not private logs.
+  decided in [NEEDS CLARIFICATION: Q14]. Derive each defect's permitted paths
+  and checks from the committed approved task list at the approval commit
+  and the hosted failure (FR-001); the agent's request may only narrow them,
+  and a path outside that evidence stops. Validate the real staged and
+  unstaged change, not a description of it. In the ledger a repair commit
+  may only append history and make the single allowed `repair` transition;
+  every other gate and any human hold stays as it was. Preserve task
+  identity, wording, check strength and all limits. Do not publish
+  unverified changes or incidental fixes. Record safe links to evidence, not
+  private logs.
 - **FR-006**: Keep prior decisions, pass counts, spending limits, ownership,
   evidence and results traceable across sessions and workspaces. Bind each
   grant to one writer run **and attempt**; another attempt or session can't

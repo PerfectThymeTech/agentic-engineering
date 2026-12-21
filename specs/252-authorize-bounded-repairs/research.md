@@ -119,7 +119,7 @@ Residual risks for live validation, all failing closed:
   reproduction; the maintainer checks them through the linked runs.
 ## Review reconciliation (revision 2)
 
-Source: review triage rounds 1-6 on #265 (last at `29cabe5`), the
+Source: review triage rounds 1-7 on #265 (last at `6300167`), the
 spec-conformance reviews at `e92cd82` and earlier, and five Copilot code
 reviews. Approval `b388885` and convergence pass 2 predate these findings
 and no longer apply. Each finding below changes a requirement or waits on a
@@ -147,6 +147,10 @@ human decision; none is dismissed here.
 | Generated copies drift from sources (several fixes) | FR-012 | none |
 | A question from an earlier repair episode is reused (E5008815751, round 6) | FR-002 episode-bound questions | none |
 | Omitted review counts default to agreement (E5008815824, round 6) | FR-008 | none |
+| Repair commit can rewrite gates or clear a hold (E5008955711, round 7) | FR-005 ledger delta | none |
+| Repair can name another approved feature (E5008955775, round 7) | FR-004 PR feature binding | none |
+| Agent-supplied scope becomes authority (E5008955828, round 7) | FR-005 scope from approved tasks and hosted failure | Q14 (shared paths) |
+| `verification-due` entered without a repair (E5008955865, round 7) | FR-002 transition evidence | none |
 
 Withheld and not assessed: E5005987299, E5005987335, E5006420606,
 E5006420646 and the CodeQL disposition, for the maintainer.
