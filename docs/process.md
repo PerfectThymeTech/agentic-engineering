@@ -617,6 +617,50 @@ inline. Don't replay a consumed command. If a reply landed but the thread
 still says **resolution pending**, inspect the linked evidence before
 resolving it; the sweep won't repeat the fix.
 
+**When a grouped decision stops.** A grouped decision that can't proceed
+reports one line, in the failing step and in the sweep's summary for the
+PR: `Grouped decision <stage>: <code>. Next: <actor>. <action>`. The stage
+is `selection`, `preparation`, `publication` or `recovery`. The code names
+the first check that failed, so later checks didn't run. The line never
+shows logins, comment text or the code. The
+[status contract](../specs/253-recover-grouped-claims/contracts/grouped-status.md)
+lists every code with its next actor and action. In short:
+
+- **Wait** (`waiting`, `lock_held`). A round is running or holds the
+  lock, or the claim is younger than three hours. `waiting` names the
+  recheck time. Don't post the command again.
+- **Decide again** (`selection_*`, `claim_mismatch`, `response_mismatch`,
+  `lock_multiple`, `lock_released`, `original_unverified`,
+  `checkout_changed`, `threads_changed`). The selection, code, head or
+  threads changed, the response was edited or a newer one arrived, or the
+  claim no longer matches this round. Answer the refreshed index with its
+  new code, or reply inline.
+- **Restore evidence** (`history_incomplete`, `authority_unavailable`,
+  `lock_incomplete`, `lock_disagrees`). The review or lock history can't
+  prove this claim. Restore access and refresh on a stable head. While the
+  two lock histories disagree (#241), reply inline or use the reset below.
+- **Check what landed** (`outputs_invalid`). Publication stopped before
+  this check published anything more. Read the round summary and the
+  thread replies, then use the reset below for anything left.
+- **Recovered.** After three hours the sweep retires a claim once, without
+  a new request. It needs proof: one grouped round took and released the
+  lock and failed before it started publishing in any attempt. No reply
+  may cite the response, and the index must be unchanged. The index then
+  shows *Previous selection no longer applies* and a new code. Answer it
+  with a new comment; the old command never becomes valid again. Nothing is
+  replayed, retried or unlocked, and no finding changes.
+
+**Manual reset.** When the line names the reset (`run_missing`,
+`run_ambiguous`, `run_unverifiable`, `lock_missing` or
+`publication_possible`), the sweep
+can't prove the round published nothing. First check the round's run and
+the threads it lists: a triage reply that links your response, a
+resolution or a pushed commit means part of the work landed. Those
+replies remain the record of what was done; don't repeat them. Then
+delete the **Review decisions** comment. Preparation and publication
+refuse the old claim, and the next sweep posts a fresh index with a new
+code. Decide again from that index or reply inline.
+
 **Reading the evidence.** The round summary separates two views:
 
 - **Local verification** names the commands triage ran and their limits.

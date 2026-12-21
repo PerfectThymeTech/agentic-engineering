@@ -85,7 +85,7 @@ Repository automation: `tooling/ci/` (code), `tooling/tests/` (tests),
 
 ## Phase 6: Polish
 
-- [ ] T009 Update the grouped-decision guidance in docs/process.md: what a status line means, when to wait, the manual reset (confirm the round published nothing, then delete the **Review decisions** comment), that posted replies remain the record, and answering the refreshed index (FR-007, SC-004).
+- [X] T009 Update the grouped-decision guidance in docs/process.md: what a status line means, when to wait, the manual reset (confirm the round published nothing, then delete the **Review decisions** comment), that posted replies remain the record, and answering the refreshed index (FR-007, SC-004).
   Check: `python3 -m unittest discover -s tooling/tests -v` (Harness checks) passes; manually, each code in the [status contract](contracts/grouped-status.md) maps to one documented action.
 
 ## Dependencies & Execution Order
