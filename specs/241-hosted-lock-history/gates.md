@@ -1,17 +1,17 @@
 ---
 feature: 241-hosted-lock-history
 issue: 241
-awaiting: none
-clarify: passed
+awaiting: agent
+clarify: in-progress
 clarify_rounds: 2
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 3
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: in-progress
+approval: pending
+approved_by:
+implement: pending
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -99,3 +99,4 @@ on the human's behalf.
 - 2026-12-21 — T008 offline checks at 5723811: [Harness CI passed](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50704396251/job/156460497277). Rechecked the separate Q8 approval and Q7 offline decision; both SHA-256 digests matched with final CRLF, as did 185-replay-v1, the incident head and all four distinct observation keys. All 74 offline triage tests and action pins passed. The offline budget check still rules out an unbounded scan.
 - 2026-12-21 — T008 blocked on [Q9](questions.md#q9-hosted-identity-proof): no separate read-only authorization or fresh proof for both views. Gates: unverified; sweep: unverified; pre-check: unverified; locked snapshot: unverified; publication: unverified. No hosted read, scan or dispatch performed. T008 remains open, recovery unverified and #185 on hold.
 - 2026-12-21 — [@marvinbuss answered Q9: stop](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7906706153). T008 remains open without separate authorization and fresh proof from all five hosted readers. No automatic continuation. Recovery remains unverified and #185 stays on hold.
+- 2026-12-21 — Reopened clarification and all later gates for [@marvinbuss’s two-level verification decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7907034597), applied per [this request](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7909473781). It replaces the single no-write proof assumed for all five readers: read-only diagnostics for gates, sweep and pre-check (workflow owned by #254) and a separate controlled integration procedure for the locked snapshot and publication. Q9 remains a stop, not a pass. Q7 offline evidence, T001–T007 results and the Q8 history are preserved; Q8 approved only the earlier design. No hosted run, write to an incident PR or hold change; #185 stays frozen.

@@ -71,6 +71,20 @@ on specification `c3f7713`:
   still approve the exact sanitized report. This changes only the review
   procedure, not the [Q7 stop](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7887751481).
 
+### Session 2026-12-21
+
+- FR-007, SC-002: How is hosted recovery verified? →
+  [@marvinbuss’s decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7907034597)
+  after `789f047`, [applied on request](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7909473781):
+  two levels. Read-only diagnostics establish what gates, sweep and
+  pre-check can show, each separately; [#254](https://github.com/PerfectThymeTech/agentic-engineering/issues/254)
+  owns that workflow. A separate, independently reviewed controlled
+  integration procedure covers the locked snapshot and publication.
+  This replaces the assumption that one no-write procedure proves all five
+  contexts, and the in-reader mechanism of [P241c Q4](questions.md#q4-hosted-identity-proof--a) for them.
+  Q1's threshold, the Q7 evidence and the [Q9 stop](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7906706153)
+  stand. Nothing here authorizes live execution.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Locate the first affected decision (Priority: P1)
@@ -122,6 +136,10 @@ after lock acquisition and just before publication.
 3. **Given** all seven boundaries agree but one reader cannot verify a
    start that affected no decision, **when** assessing recovery for #185,
    **then** the hold remains in force.
+4. **Given** passing diagnostics for gates, sweep and pre-check and an
+   unlocked replica of the locked stages, **when** assessing recovery for
+   #185, **then** the locked snapshot and publication remain unverified
+   and the hold remains in force.
 
 ---
 
@@ -187,9 +205,26 @@ wrong-PR and incomplete histories in a separate policy assessment.
   no permission increases, new infrastructure or unbounded scans. The
   reported 82-page diagnostic is a feasibility concern, not a budget.
 - **FR-007**: Require separate explicit human approval for any trust change.
-  Before a maintainer can authorize #185 to resume, each of the five actual
-  hosted readers in FR-003 must match all seven decision boundaries and
-  all 19 incident starts by event identity, actor identity and UTC time.
+  Before a maintainer can authorize #185 to resume, each of the five
+  hosted stages in FR-003 must be verified to match all seven decision
+  boundaries and all 19 incident starts by event identity, actor identity
+  and UTC time, at one of two separately reviewed levels:
+  - **Read-only diagnostics** for gates, sweep and pre-check, each reported
+    separately with pinned trusted reader logic. Before any run, independent
+    review must establish job equivalence with that stage, identity binding,
+    isolation from PR state, finite budgets and safe per-stage reporting.
+    #254 owns this workflow; this feature implements none of it.
+  - **Controlled integration verification** for the locked snapshot and
+    publication, which require a real lock and their other prerequisites,
+    under a separate, independently reviewed procedure.
+
+  An unlocked replica, simulated lock, skipped source or another stage's
+  result is not proof. Three diagnostic matches are not five verified
+  readers. Neither this specification nor #254 authorizes live execution;
+  each level needs its own explicit authorization. Record every stage as
+  verified, failed or unverified with the missing proof traceable.
+  #237's evidence and the #224 post-claim interval in #253 are separate;
+  the #185 reference and its results prove neither.
   For a reconstructed reference, privately automate comparison against
   authenticated original GitHub events and replies **and** the archived
   replay. Trace all 19 ordered starts and seven boundaries by identity,
@@ -225,9 +260,11 @@ wrong-PR and incomplete histories in a separate policy assessment.
   input must each block offline use.
 - **SC-002**: All five stages agree on every applicable boundary and
   pending instruction for equivalent complete evidence. For #185, require
-  7/7 boundaries and 19/19 matching starts per hosted reader; equal counts
-  with a different event, actor or UTC time fail. Routine cases gain no
-  new read and lose no blocker.
+  7/7 boundaries and 19/19 matching starts at each stage: gates, sweep and
+  pre-check by reviewed read-only diagnostics, the locked snapshot and
+  publication by controlled integration verification. Equal counts with a
+  different event, actor or UTC time fail; any stage without its own proof
+  stays unverified. Routine cases gain no new read and lose no blocker.
 - **SC-003**: Every incomplete case stops visibly with zero downstream
   actions based on that read and no stranded lock.
 - **SC-004**: Without both the hosted reproduction and the documented
@@ -240,4 +277,6 @@ wrong-PR and incomplete histories in a separate policy assessment.
 The hosted logs summarize reads, not the seven individual comparisons.
 Neither availability of the original replay nor a verified reconstruction
 is assumed. Use sanitized evidence; never infer missing details from totals
-or assume different credentials see the same history.
+or assume different credentials see the same history. No hosted run of
+either verification level is authorized; until one is, all five stages
+remain unverified.
