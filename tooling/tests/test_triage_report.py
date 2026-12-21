@@ -910,8 +910,16 @@ class EffectTest(unittest.TestCase):
                          ("E10", "reply", "uncertain", ("readback",)))
 
     def test_invalid_reply_timestamp_is_uncertain(self):
-        self.assertEqual(self.changed(lambda d: self.comments(d)[-1].update(createdAt="2026-12-03T99:00:00Z"))[0],
-                         ("E10", "reply", "uncertain", ("observation",)))
+        source = person(13, "triage: reject -- already covered", "2026-12-03T00:00:00Z")
+        posted = triage(15, "Not applied: already covered\n"
+                        "Decision E10: [decision](https://github.com/octo/repo/pull/14#discussion_r13)",
+                        "2026-12-03T00:05:00Z", footer=footer())
+        document = history([thread(10, source, posted)], runs=[{"id": RUN, "attempt": 1, "head_sha": HEAD}],
+                           publications=[receipt("reply", source=13, action="reject", reason="already covered",
+                                                 reply=15)])
+        self.assertEqual(effects(document)[0], self.CONFIRMED)
+        posted["createdAt"] = "2026-12-03T99:00:00Z"
+        self.assertEqual(effects(document)[0], ("E10", "reply", "uncertain", ("observation",)))
 
     def test_copied_or_mismatched_receipts_never_confirm(self):
         changes = {
