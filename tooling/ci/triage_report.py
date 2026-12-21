@@ -439,6 +439,27 @@ def _thread(snapshot: Snapshot, entry: str) -> dict | None:
     return None
 
 
+def _contains_commit(snapshot: Snapshot, revision: str, fix: str) -> bool:
+    parents: dict[str, set[frozenset[str]]] = {}
+    for record in snapshot.history["commits"]:
+        sha, edges = _text(record.get("sha")), record.get("parents")
+        if (_HEAD.fullmatch(sha) and isinstance(edges, list)
+                and all(_HEAD.fullmatch(_text(parent)) for parent in edges)):
+            parents.setdefault(sha, set()).add(frozenset(edges))
+    pending, visited = [revision], set()
+    while pending:
+        sha = pending.pop()
+        if sha == fix:
+            return True
+        if sha in visited:
+            continue
+        visited.add(sha)
+        edges = parents.get(sha)
+        if edges and len(edges) == 1:
+            pending.extend(next(iter(edges)))
+    return False
+
+
 def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | None:
     """A trusted, unedited triage verdict in the same thread, after its escalation and before the
     instruction, naming a landed commit and a successful latest run attempt at the exact current head.
@@ -461,8 +482,7 @@ def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | N
     if not triage_decisions.completed(body, "resolve", snapshot.head):
         return None
     commit = re.match(r"Applied in [^\n]*?\b([0-9a-f]{40})\b", body)
-    shas = [c.get("sha") for c in snapshot.history["commits"]]
-    if not commit or commit[1] not in shas or snapshot.head not in shas or shas.index(commit[1]) > shas.index(snapshot.head):
+    if not commit or not _contains_commit(snapshot, snapshot.head, commit[1]):
         return None
     server = re.escape(f"https://github.com/{snapshot.pr.repository}/actions/runs/")
     evidence = re.search(rf"^Evidence: passed at `[0-9a-f]{{12}}`: [^\n]*?\({server}([1-9][0-9]*)/attempts/([1-9][0-9]*)\)",

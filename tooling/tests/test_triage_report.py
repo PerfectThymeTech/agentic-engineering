@@ -124,7 +124,7 @@ def acknowledged(roots, grouped=True):
     return history(threads, timeline, indexes,
                    commits=[{"sha": OLD, "pushed_at": "2026-11-30T00:00:00Z"},
                             {"sha": FIX, "pushed_at": "2026-12-01T10:00:00Z"},
-                            {"sha": HEAD, "pushed_at": "2026-12-01T12:00:00Z"}],
+                            {"sha": HEAD, "pushed_at": "2026-12-01T12:00:00Z", "parents": [FIX]}],
                    runs=[{"id": 7, "attempt": 1, "head_sha": HEAD, "ref": "refs/heads/feature",
                           "status": "completed", "conclusion": "success"}],
                    jobs=[{"run": 7, "attempt": 1, "conclusion": "success"},
@@ -558,6 +558,15 @@ class ProofTest(unittest.TestCase):
         document["head"] = "e" * 40
         document["history"]["commits"].append({"sha": "e" * 40, "pushed_at": "2026-12-04T00:00:00Z"})
         self.assertEqual({r[1:] for r in classified(document)}, {("reconfirmation_required", "stale")})
+
+    def test_push_order_without_ancestry_cannot_prove_a_fix(self):
+        for parents in (None, [OLD]):
+            with self.subTest(parents=parents):
+                document = six(grouped=False)
+                head = document["history"]["commits"][-1]
+                self.assertEqual(head["sha"], HEAD)
+                head["parents"] = parents
+                self.assertEqual({r[1:] for r in classified(document)}, {("outstanding", "edit")})
 
 
 class RenderTest(unittest.TestCase):

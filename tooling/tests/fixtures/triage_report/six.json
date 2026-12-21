@@ -354,7 +354,8 @@
       },
       {
         "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "pushed_at": "2026-12-01T12:00:00Z"
+        "pushed_at": "2026-12-01T12:00:00Z",
+        "parents": ["cccccccccccccccccccccccccccccccccccccccc"]
       }
     ],
     "runs": [
