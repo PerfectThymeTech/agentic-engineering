@@ -120,6 +120,43 @@ Rejected candidates: local sessions stop by design (plan), optional
 readings stay advisory (FR-004), the recorded-binding path is approved
 test scope, and `.specify` changes came only from the Spec Kit sync.
 
+## Converge pass 2
+
+**Identity.** Pass 2, full (intermediate, no verified baseline history),
+on 2026-12-21, after T011–T013. Head
+[`9e8056a`](https://github.com/PerfectThymeTech/agentic-engineering/commit/9e8056a84331096a3b40f4781b1402ace616f671),
+approval `5afe136` with no drift (`approved_commit` and `approval_drift`
+in `tooling/ci/sdd_gates.py`), base `d2e215c`, tree `da25132`. Inputs:
+spec blob `c7a12c4`, tasks blob `9227e32`, constitution blob `1bbe981`,
+tests tree `710c578`; SHA-256 digests plan `2b380277…` (plan, data model,
+contract, quickstart), implementation `04868740…` (source and installed
+`ordinary.py`, `ordinary_host.py`), config `99a2a42b…`. All 54 keys
+checked (pass 1's 51 plus T011–T013); none omitted.
+
+**Checks, all successful.** Local on `9e8056a`: the full unit suite
+(1346 of 1348 passed, including 53 ordinary tests and the 118 quickstart
+regressions; the two supply-chain tests that require the CI-provisioned
+dependency-review action and PSScriptAnalyzer 1.24.0 failed locally and
+passed in Harness checks) and the default-host quickstart check. On the
+PR head:
+[CI run 50791471787](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50791471787)
+attempt 1 (Harness checks job 156742648787, Project checks job
+156742648271, Dependency review job 156742648928) and
+[SDD gates run 50791471731](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50791471731)
+attempt 1 (job 156742511349).
+
+**Gaps.** An independent review of the T011–T013 diff found three, each
+confirmed against the code and matched to T011's outcome (accept tasks
+appended after approval and keep rejecting changed wording);
+`next=repair` reopens T011. F2 and F3 of pass 1 are resolved by T012 and
+T013. The default host still stops before the child runs (FR-010).
+
+| ID | Gap type | Severity | Source | Evidence | Task |
+| --- | --- | --- | --- | --- | --- |
+| F4 | partial | HIGH | FR-005 | `ordinary.py` `history()` starts `earlier` at the reviewed `tasks.md` but first checks the transition commit, and accepts appends there when `converge` is `in-progress`. A replay that appended an open task in the approval commit returned `consistent` (before T011: `stop`). | T011 |
+| F5 | partial | MEDIUM | FR-005 | `appended()` checks earlier non-task lines by membership only and replaced the exact task-text comparison for every commit. A tick commit that inserted a free-text note above T003 returned `consistent` (before T011: `stop`). | T011 |
+| F6 | partial | MEDIUM | test:ordinary | The T011 regression's final `assert_stop` checks no reason. Its tasks-only commit stops as an unexplained branch advance (child) and a launch/published mismatch (host) before `appended()` runs. | T011 |
+
 ## Activation prerequisites
 
 **2026-12-21 decision (Q6):** [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7909383776)

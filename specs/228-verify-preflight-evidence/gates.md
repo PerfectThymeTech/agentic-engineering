@@ -13,8 +13,8 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: in-progress
-converge_passes: 1
-converge_gap_passes: 1
+converge_passes: 2
+converge_gap_passes: 2
 review_rounds: 0
 updated: 2026-12-21
 ---
@@ -118,3 +118,4 @@ on the human's behalf.
 - 2026-12-21 — T013: host reports the installed check's first blocker and actor on refusal: reserve exhaustion names the agent in both host and child, a projection-only takeover returns the child's maintainer reason, a second active writer stays a host maintainer stop, and malformed, mode-converting, foreign-actor, wrong-event, empty-reason or exit-2 output stays the maintainer refusal; 53 ordinary and 118 regression tests passed with the synced copy
 - 2026-12-21 — implementation complete
 - 2026-12-21 — converge pass 2 started: full comparison after T011-T013 (no reconstructed history)
+- 2026-12-21 — converge pass 2 (full, intermediate): head 9e8056a, approval 5afe136 (no drift); 54/54 keys; 7/7 checks success (CI 50791471787, SDD gates 50791471731); gaps F4-F6 (FR-005 x2, test:ordinary) match T011; next=repair, reopen T011 (research.md Converge pass 2)
