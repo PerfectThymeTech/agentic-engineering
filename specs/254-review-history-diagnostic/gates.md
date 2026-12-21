@@ -79,3 +79,4 @@ on the human's behalf.
 - 2026-12-21 — tasks updated for P254e answers (T004-T010, T013 reworded; IDs stable; size 15/4/4, nothing exceeded)
 - 2026-12-21 — analyze pass 3 started on b3ac773 after applying P254e
 - 2026-12-21 — analyze pass 3: 18 finding(s) posted as questions (P254f, Q22-Q38; K1 CRITICAL constitution)
+- 2026-12-21 — analyze pass 3 answers (P254f) from @marvinbuss in a live session (Copilot app Project conversation): Q22-Q27 A, Q28 A with pre-check qualifier, Q29 A with REST-only header qualifier, Q30-Q38 A; reply recorded verbatim in questions.md (Live reply to P254f)

@@ -364,6 +364,17 @@ Scope, premises and consequences: tasks change only, so analyze reruns
 
 None.
 
+## Live reply to P254f
+
+@marvinbuss answered presentation `P254f` in a live agent session (the
+GitHub Copilot app Project conversation that coordinates this PR's local
+follow-up session) on 2026-12-21: "A for all 17, with the Q28 and Q29
+qualifiers (recommended)". The answer line, verbatim:
+
+```text
+P254f Q22: A, Q23: A, Q24: A, Q25: A, Q26: A, Q27: A, Q28: A; pre-check cross-check uses needs_triage and its report counts, Q29: A but header check REST only; GraphQL needs error-free success, Q30: A, Q31: A, Q32: A, Q33: A, Q34: A, Q35: A, Q36: A, Q37: A, Q38: A
+```
+
 ## Settled
 
 Q16–Q21 were answered by @marvinbuss in
