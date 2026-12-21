@@ -6,7 +6,7 @@ clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
+analyze: in-progress
 analyze_passes: 5
 accepted_risks: 0
 approval: pending
@@ -124,3 +124,5 @@ on the human's behalf.
 - 2026-12-21 — clarify loop closed: fresh scan of the revised spec found nothing left to ask
 - 2026-12-21 — plan created or updated: review revision (Q18-Q20); claim evaluation without automatic retirement (recovery rows 1-12, reset_required), completed-round index reread (index_unreadable), unknown-kind publisher blocks rotation, lock pager stops before request 11, selection lookup split (original_unverified at selection); contracts, data-model, quickstart and research R3/R6/R8/R10 updated; #267 linked
 - 2026-12-21 — tasks updated: Phase 7 review revision T010-T014 appended; T001-T009 unchanged
+- 2026-12-21 — analyze cycle reopened for the review revision; Q17 approval prompt superseded
+- 2026-12-21 — tasks fix before analyze pass 6: Phase 7 heading renamed to a shared (cross-cutting) title so size.py can parse it

@@ -88,7 +88,7 @@ Repository automation: `tooling/ci/` (code), `tooling/tests/` (tests),
 - [X] T009 Update the grouped-decision guidance in docs/process.md: what a status line means, when to wait, the manual reset (confirm the round published nothing, then delete the **Review decisions** comment), that posted replies remain the record, and answering the refreshed index (FR-007, SC-004).
   Check: `python3 -m unittest discover -s tooling/tests -v` (Harness checks) passes; manually, each code in the [status contract](contracts/grouped-status.md) maps to one documented action.
 
-## Phase 7: Review revision (PR #266 findings, Q18–Q20)
+## Phase 7: Cross-cutting review revision (PR #266 findings, Q18–Q20)
 
 **Goal**: Keep every failed claim (no automatic retirement, Q18), block rotation on unknown runs whose publisher ran (Q19), report an unreadable original at selection (Q20), and close E6–E8. Tasks T001–T009 stay as delivered; where this phase changes their outcome, it says so.
 
