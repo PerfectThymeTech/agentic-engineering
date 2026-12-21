@@ -897,7 +897,8 @@ def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides:
     view.status = ""
     selected = _choose_group(view, timeline, decides)
     if selected and not original_response(timeline, selected):
-        selected = None
+        # An edited or hidden original is no eligible response.
+        selected, view.refusal = None, "selection_missing"
     if view.claim:
         claimed_at = view.index["updated_at"]
         if selected and not round_started_since(timeline, claimed_at):
@@ -930,6 +931,8 @@ def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides:
         return selected
     elif view.index:
         rejected = has_response_attempt(view, timeline, decides)
+        if rejected:
+            view.status = group_status("selection", view.refusal or "selection_missing")
         if rejected or view.render() != view.index["body"]:
             view.rotate(rejected)
     refresh_index(view, dry_run)
@@ -958,18 +961,22 @@ def validate_group(view: triage_decisions.View, timeline: list[dict], decides: C
     `lock_events` is the independent lock history, or None when it could not be read."""
     stage = "publication" if snapshot is None else "preparation"
     selected = _choose_group(view, timeline, decides)
-    if not selected or view.claim != locator or selected.id != locator:
-        raise ValueError("Grouped decision expired, changed or already consumed. Review the refreshed index.")
+    if not selected:
+        raise GroupRefusal(stage, view.refusal or "selection_missing")
+    if view.claim != locator:
+        raise GroupRefusal(stage, "claim_mismatch")
+    if selected.id != locator:
+        raise GroupRefusal(stage, "response_mismatch")
     # Exactly one acquisition since the claim, still held, in both histories (lock-sequence contract).
     if code := ("lock_incomplete" if lock_events is None
                 else claim_lock_check(stage, timeline, lock_events, view.index["updated_at"])):
         raise GroupRefusal(stage, code)
     if not original_response(timeline, selected):
-        raise ValueError("Grouped decision expired, changed or already consumed. Review the refreshed index.")
+        raise GroupRefusal(stage, "original_unverified")
     if snapshot is None:
         return
     if snapshot["evidence"]["head"] != view.head:
-        raise ValueError("The grouped decision does not match the checkout.")
+        raise GroupRefusal(stage, "checkout_changed")
     for key in selected.ids:
         live = view.entries[key][0]
         rows = snapshot["resolved_threads" if live["isResolved"] else "unresolved_threads"]
@@ -977,7 +984,7 @@ def validate_group(view: triage_decisions.View, timeline: list[dict], decides: C
         if (not row or row["reply_to_comment_id"] != live["comments"][0]["databaseId"]
                 or [c["comment_id"] for c in row["comments"]] != [c["databaseId"] for c in live["comments"]]
                 or any(a["readable"] and a["body"] != b["body"] for a, b in zip(row["comments"], live["comments"]))):
-            raise ValueError("The grouped decision does not match the locked review threads.")
+            raise GroupRefusal(stage, "threads_changed")
         row.update(needs_action=True, explain_only=False, decision=selected.action,
                    grouped={"entry": key, "author": selected.login, "reason": selected.reason,
                             "audit": triage_decisions.audit_line(view.url, key, selected),
@@ -1028,7 +1035,12 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
               or (edited and edited >= max(locks, default=""))):
             raise ValueError("The inline decision changed before publication.")
     if locator:
-        triage_decisions.check_outputs(view, view.response, items, guards)
+        try:
+            triage_decisions.check_outputs(view, view.response, items, guards)
+        except (HistoryIncomplete, GroupRefusal):
+            raise
+        except ValueError as err:
+            raise GroupRefusal("publication", "outputs_invalid") from err
     else:
         triage_decisions.check_inline_outputs(guards, items)
 
@@ -1482,6 +1494,14 @@ def history_error(err: HistoryIncomplete | PermissionUnavailable) -> str:
             "Check timeline, review and permission access and refresh the check on a stable PR head.")
 
 
+def _grouped_stage() -> str:
+    """The grouped stage this run validates, or "" for the sweep, gates and inline-only rounds."""
+    if not re.fullmatch(r"[1-9][0-9]*", os.environ.get("DECISION_ID", "")):
+        return ""
+    return ("preparation" if "--prepare-group" in sys.argv
+            else "publication" if "--verify-decisions" in sys.argv else "")
+
+
 def main() -> int:
     try:
         return _main()
@@ -1489,7 +1509,14 @@ def main() -> int:
         print(f"::error::{err}")
         return 1
     except (HistoryIncomplete, PermissionUnavailable) as err:
-        print(f"::error::{history_error(err)}")
+        message = history_error(err)
+        if stage := _grouped_stage():
+            code = "authority_unavailable" if isinstance(err, PermissionUnavailable) else "history_incomplete"
+            try:
+                message = group_status(stage, code, action=message)
+            except ValueError:
+                pass
+        print(f"::error::{message}")
         return 1
 
 

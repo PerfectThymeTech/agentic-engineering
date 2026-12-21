@@ -839,7 +839,111 @@ class DecisionTest(unittest.TestCase):
                     self.assertEqual((refused.exception.stage, refused.exception.code), (stage, code))
         with patch.object(sweep, "original_response", return_value=True), self.assertRaises(ValueError) as first:
             sweep.validate_group(self.view(events), events, self.writer, 402, lock_events=None)
-        self.assertNotIsInstance(first.exception, sweep.GroupRefusal, "a selection failure is reported first")
+        self.assertEqual(first.exception.code, "claim_mismatch", "a claim failure is reported before the lock history")
+
+    def snapshot(self):
+        rows = {"evidence": {"head": HEAD}, "unresolved_threads": [], "resolved_threads": []}
+        for t in self.threads:
+            rows["resolved_threads" if t["isResolved"] else "unresolved_threads"].append({
+                "thread_id": t["id"], "reply_to_comment_id": t["comments"][0]["databaseId"],
+                "comments": [{"comment_id": c["databaseId"], "body": c["body"], "readable": True}
+                             for c in t["comments"]], "needs_action": False})
+        return rows
+
+    def test_choose_records_why_no_response_was_selected(self):
+        index, source = self.published()
+        tie = comment(source["body"], 402, 4, "writer", "User")
+        cases = [
+            ("no index", [source], "selection_missing"),
+            ("no response", [index], "selection_missing"),
+            ("unauthorized only", [index, dict(source, user={"login": "reader", "type": "User"})], "selection_missing"),
+            ("unparsable", [index, dict(source, body="triage: apply all")], "selection_missing"),
+            ("wrong code", [index, dict(source, body=source["body"][:-12] + "0123456789ab")], "selection_changed"),
+            ("unselectable ID", [index, dict(source, body=source["body"].replace("E22", "E999"))], "selection_changed"),
+            ("index changed", [dict(index, body=index["body"] + "\nforged"), source], "selection_changed"),
+            ("tie", [index, source, tie], "selection_ambiguous"),
+            ("selected", [index, source], ""),
+        ]
+        for name, timeline, code in cases:
+            with self.subTest(name):
+                view = self.view(timeline)
+                selected = view.choose(timeline, self.writer)
+                self.assertEqual((selected is None, view.refusal), (bool(code), code))
+        events = self.claimed()
+        later = dict(events[1], id=403, created_at=at(7), updated_at=at(7))
+        for name, timeline, index_change, code in (
+                ("newer response", [*events, later], {}, "response_mismatch"),
+                ("claim written before the response", events, {"updated_at": at(3)}, "claim_mismatch"),
+                ("claim issued before the index", events, {"created_at": at(9)}, "claim_mismatch")):
+            with self.subTest(name):
+                timeline = [dict(timeline[0], **index_change), *timeline[1:]]
+                view = self.view(timeline)
+                self.assertIsNone(view.choose(timeline, self.writer))
+                self.assertEqual(view.refusal, code)
+
+    def test_each_failed_grouped_check_reports_its_own_code(self):
+        """Quickstart scenario 6: the first failed check, in evaluation order, and nothing sensitive."""
+        events = self.claimed()
+        later = dict(events[1], id=403, created_at=at(7), updated_at=at(7))
+        for stage in ("preparation", "publication"):
+            cases = [
+                ("selection_missing", events, {"writer": lambda _: False}),
+                ("selection_changed", events, {"outdated": True}),
+                ("claim_mismatch", events, {"locator": 402}),
+                ("response_mismatch", [*events, later], {}),
+                ("original_unverified", events, {"original": False}),
+                ("several", events, {"writer": lambda _: False, "locator": 402, "original": False,
+                                     "head": "b" * 40}),
+            ]
+            if stage == "preparation":
+                cases += [("checkout_changed", events, {"head": "b" * 40}),
+                          ("threads_changed", events, {"drop_rows": True})]
+            for code, timeline, change in cases:
+                rows = self.snapshot() if stage == "preparation" else None
+                if rows and change.get("head"):
+                    rows["evidence"]["head"] = change["head"]
+                if rows and change.get("drop_rows"):
+                    rows["resolved_threads"] = []
+                self.threads[-1]["isOutdated"] = bool(change.get("outdated"))
+                with self.subTest(stage=stage, code=code):
+                    with patch.object(sweep, "original_response", return_value=change.get("original", True)), \
+                            self.assertRaises(sweep.GroupRefusal) as refused:
+                        sweep.validate_group(self.view(timeline), timeline, change.get("writer", self.writer),
+                                             change.get("locator", 401), rows, lock_events=self.locks)
+                    expected = "selection_missing" if code == "several" else code
+                    self.assertEqual((refused.exception.stage, refused.exception.code), (stage, expected))
+                    self.assertNotIn("owner", str(refused.exception))
+                    self.assertNotIn(self.view(events).code, str(refused.exception))
+            self.threads[-1]["isOutdated"] = False
+
+    def test_sweep_reports_a_refused_grouped_response_once(self):
+        index, source = self.published()
+        cases = [("refused response", [index, dict(source, body=source["body"][:-12] + "0123456789ab")],
+                  sweep.group_status("selection", "selection_changed")),
+                 ("no response attempt", [index], None)]
+        for name, events, line in cases:
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                summary = Path(tmp) / "summary.md"
+                env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "DRY_RUN": "true", "GITHUB_STEP_SUMMARY": str(summary)}
+                with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["sweep"]), \
+                        patch.object(sweep, "select_prs", return_value=[PR]), \
+                        patch.object(sweep, "fetch_timeline", return_value=events), \
+                        patch.object(sweep, "refresh_gates"), \
+                        patch.object(sweep, "fetch_threads", return_value=self.threads), \
+                        patch.object(sweep, "permission_checker", return_value=self.writer), \
+                        patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
+                        patch.object(sweep, "fetch_triage_runs", return_value=[]), \
+                        patch.object(sweep, "fetch_lock_events", side_effect=AssertionError("no claim, no lock read")), \
+                        patch.object(sweep, "gh_text", return_value="main"), \
+                        patch.object(sweep, "run_gh"), redirect_stdout(StringIO()) as out:
+                    self.assertEqual(sweep.main(), 0)
+                self.assertNotIn("::error::", out.getvalue())
+                if line:
+                    self.assertEqual(out.getvalue().count(line), 1)
+                    self.assertIn(f"| #14 | grouped | {line} |", summary.read_text(encoding="utf-8"))
+                    self.assertNotIn("owner", line)
+                else:
+                    self.assertNotIn("Grouped decision", out.getvalue())
 
     def reviewed_outputs(self, action="apply"):
         items = []
@@ -963,9 +1067,30 @@ class DecisionTest(unittest.TestCase):
                     redirect_stdout(StringIO()) as out:
                 self.assertEqual(sweep.main(), 1)
                 self.assertIn("Review history incomplete", out.getvalue())
+                errors = [line for line in out.getvalue().splitlines() if line.startswith("::error::")]
+                self.assertEqual(len(errors), 1)
+                stage = "preparation" if mode == "--prepare-group" else "publication"
+                self.assertEqual(errors[0].startswith(f"::error::Grouped decision {stage}: history_incomplete. "),
+                                 bool(inputs["DECISION_ID"]), "inline rounds keep their existing message")
                 read.assert_not_called()
                 write.assert_not_called()
                 validate.assert_not_called()
+
+    def test_grouped_permission_failure_is_one_line_without_the_login(self):
+        locked = dict(PR, labels=[{"name": sweep.LOCK_LABEL}])
+        env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "GITHUB_RUN_ATTEMPT": "1", "DECISION_ID": "401",
+               "THREADS_JSON": "snapshot.json", "GH_AW_AGENT_OUTPUT": "detected.json"}
+        failure = sweep.PermissionUnavailable("Cannot confirm repository permission for @owner; retry later.")
+        for mode, stage in (("--prepare-group", "preparation"), ("--verify-decisions", "publication")):
+            with self.subTest(mode=mode), patch.dict(os.environ, env, clear=True), \
+                    patch.object(sys, "argv", ["sweep", mode]), patch.object(sweep, "select_prs", return_value=[locked]), \
+                    patch.object(sweep, "permission_checker", return_value=self.writer), \
+                    patch.object(sweep, "verified_review_history", side_effect=failure), \
+                    redirect_stdout(StringIO()) as out:
+                self.assertEqual(sweep.main(), 1)
+            line = sweep.group_status(stage, "authority_unavailable", action=sweep.history_error(failure))
+            self.assertEqual(out.getvalue(), f"::error::{line}\n")
+            self.assertNotIn("owner", out.getvalue())
 
     def test_live_publication_requires_fresh_permission_and_output_associations(self):
         events = self.claimed()
@@ -988,13 +1113,17 @@ class DecisionTest(unittest.TestCase):
                 self.assertEqual(sweep.main(), 1)
             errors = [line for line in out.getvalue().splitlines() if line.startswith("::error::")]
             self.assertEqual(errors, ["::error::" + sweep.group_status("publication", "lock_incomplete")])
-            with patch.dict(os.environ, {"BLOCKED_USERS": "OWNER"}), self.assertRaises(ValueError):
+            for change, code in (({"BLOCKED_USERS": "OWNER"}, "selection_missing"), ({}, "outputs_invalid")):
+                if not change:
+                    items.pop(0)
+                with self.subTest(code=code), patch.dict(os.environ, change), redirect_stdout(StringIO()) as out:
+                    self.assertEqual(sweep.main(), 1)
+                errors = [line for line in out.getvalue().splitlines() if line.startswith("::error::")]
+                self.assertEqual(errors, ["::error::" + sweep.group_status("publication", code)])
+            # A rerun attempt is refused before any grouped check, as before.
+            with patch.dict(os.environ, {"GITHUB_RUN_ATTEMPT": "2"}), self.assertRaises(ValueError) as rerun:
                 sweep.main()
-            with patch.dict(os.environ, {"GITHUB_RUN_ATTEMPT": "2"}), self.assertRaises(ValueError):
-                sweep.main()
-            items.pop(0)
-            with self.assertRaises(ValueError):
-                sweep.main()
+            self.assertNotIsInstance(rerun.exception, sweep.GroupRefusal)
 
     def test_resolve_and_reject_are_not_interchangeable(self):
         events = self.claimed()
@@ -1224,8 +1353,9 @@ class DecisionTest(unittest.TestCase):
                 self.assertEqual(sweep.main(), 0)
             with patch.dict(os.environ, {"BLOCKED_USERS": "owner"}), self.assertRaises(ValueError):
                 sweep.main()
-            with patch.dict(locked["head"], {"ref": "other"}), self.assertRaises(ValueError):
+            with patch.dict(locked["head"], {"ref": "other"}), self.assertRaises(ValueError) as inline:
                 sweep.main()
+            self.assertNotIsInstance(inline.exception, sweep.GroupRefusal, "inline-only errors are unchanged")
             with patch.dict(source, {"body": "triage: leave this unchanged"}), self.assertRaises(ValueError):
                 sweep.main()
             lock = [{"event": "labeled", "label": {"name": sweep.LOCK_LABEL}, "created_at": at(5)}]
@@ -1239,6 +1369,7 @@ class DecisionTest(unittest.TestCase):
             self.threads[0]["comments"].append(dict(source, databaseId=78, url=url[:-1] + "8", createdAt=at(7)))
             with self.assertRaises(ValueError):
                 sweep.main()
+
 
 class GroupStatusTest(unittest.TestCase):
     """One line per grouped decision outcome (specs/253-recover-grouped-claims/contracts/grouped-status.md)."""
