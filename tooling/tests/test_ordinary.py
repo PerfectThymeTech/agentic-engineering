@@ -233,7 +233,7 @@ class OrdinaryResumeTest(unittest.TestCase):
     def setUp(self):
         self.prepare()
 
-    def prepare(self, extra_tasks="", unreviewed=None):
+    def prepare(self, extra_tasks="", unreviewed=None, approval_reference=DECISION):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.work = Path(temp.name) / "work"
@@ -269,7 +269,7 @@ class OrdinaryResumeTest(unittest.TestCase):
             pending = pending.replace("converge: pending", "converge: in-progress")
         ledger.write_text(pending.replace("approval: pending", "approval: approved\napproved_by: reviewer")
                           .replace("human", "agent").replace("implement: pending", "implement: in-progress")
-                          + f"- 2026-12-21 — approved for implementation by @reviewer: {DECISION}\n")
+                          + f"- 2026-12-21 — approved for implementation by @reviewer: {approval_reference}\n")
         approval = self.commit("docs(example): record approval Refs #42")
         self.git("push", "origin", "HEAD")
         tasks.write_text(tasks.read_text().replace("[ ] T001", "[X] T001"))
@@ -1451,6 +1451,25 @@ class OrdinaryResumeTest(unittest.TestCase):
         runs["workflow_runs"].append(dict(first[1]["run"], run_attempt=2, status="completed"))
         result, _ = self.host_resume(first, deepcopy(first))
         self.assert_inspection(result)
+
+    def test_approval_permalinks_in_ledger_prose(self):
+        for reference, accepted in (
+            (f"({DECISION}) for the reviewed design", True),
+            (f"[approval]({DECISION})", True),
+            (f"[approval]({DECISION}9)", False),
+            (f"[approval]({DECISION}?other=id)", False),
+        ):
+            with self.subTest(reference=reference):
+                self.prepare(approval_reference=reference)
+                installed, host, child = self.resume_both()
+                self.assertEqual(0 if accepted else 1, installed.returncode, installed.stdout)
+                self.assertEqual("consistent" if accepted else "stop", host["result"], host)
+                if accepted:
+                    child.assert_called_once()
+                else:
+                    self.assertIn("human decision", json.loads(installed.stdout)["reason"])
+                    self.assertIn("decision source", host["reason"])
+                    child.assert_not_called()
 
     def test_host_invalidates_child_on_final_read(self):
         for path, value in (

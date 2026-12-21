@@ -9,8 +9,11 @@ import sys
 import time
 from pathlib import Path
 
-sys.dont_write_bytecode = True
-import gates
+if __package__:
+    from . import gates
+else:
+    sys.dont_write_bytecode = True
+    import gates
 
 
 class Stop(Exception):
@@ -163,6 +166,11 @@ def ledger(text):
     require(data.get("kind", "sdd") == "sdd" and not gates._validate(data), "Verify the SDD ledger")
     history = gates.HISTORY_ENTRY_RE.findall(text[front.end():].partition("## History")[2])
     return data, [entry for entry in history if "approved for implementation" in entry]
+
+
+def has_approval_source(entry, permalink):
+    """Match a bare permalink, a parenthesized link destination, or an autolink."""
+    return bool(re.search(rf"(?<![^\s(<]){re.escape(permalink)}(?=$|[\s)>])", entry))
 
 
 LINE_BREAKS = re.compile(r"[\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")
@@ -335,7 +343,7 @@ def history(feature, approval, writer, action, checkpoint, report):
         data, approvals = ledger(record)
         require(data.get("feature") == feature.name and data.get("issue") == str(int(feature.name.split("-")[0]))
                 and data.get("approval") == "approved" and data.get("approved_by", "").lstrip("@") == approval["author"]
-                and len(approvals) == approval["round"] and approval["source"] in approvals[-1].split(),
+                and len(approvals) == approval["round"] and has_approval_source(approvals[-1], approval["source"]),
                 "Reconcile the approved ledger, round and human decision")
         text = git("show", f"{sha}:{feature}/tasks.md")
         added = appended(earlier, text)

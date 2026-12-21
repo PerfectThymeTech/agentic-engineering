@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Protocol
 
 from tooling.ci import auto_continue, sdd_gates
-from tooling.speckit.extensions.agentic.scripts.python import gates
+from tooling.speckit.extensions.agentic.scripts.python import gates, ordinary
 
 INSTALLED = Path(__file__).resolve().parents[2] / sdd_gates.GATES.with_name("ordinary.py")
 
@@ -162,7 +162,7 @@ def verify_approval(feature, github, evidence):
             and prompt["revision"] == approval["reviewed"]
             and ledger["approval_round"] == approval["round"]
             and ledger["data"]["approved_by"].lstrip("@") == user["login"]
-            and approval["source"] in ledger["history"][-1].split(),
+            and ordinary.has_approval_source(ledger["history"][-1], approval["source"]),
             "Verify the reviewed revision, approval round and decision source")
 
 
