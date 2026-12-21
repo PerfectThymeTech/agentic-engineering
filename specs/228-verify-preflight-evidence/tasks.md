@@ -55,7 +55,7 @@ Goal: verify the evidence boundary independently of work selection.
   rejects duplicate keys, path escapes and substituted tips without writes;
   both status formats exit 0 for a readable ledger, preserving confirmed
   facts and reporting unavailable observations as unknown.
-- [ ] T004 Test and implement [independent host verification](contracts/ordinary.md#host-verification) around installed `resume` in `tooling/tests/test_ordinary.py` and `tooling/ci/ordinary_host.py` (FR-002, SC-002).
+- [X] T004 Test and implement [independent host verification](contracts/ordinary.md#host-verification) around installed `resume` in `tooling/tests/test_ordinary.py` and `tooling/ci/ordinary_host.py` (FR-002, SC-002).
   Check [data-model.md](data-model.md) Approval.round, Approval.transition,
   Session.run, Session.attempt and Session.job. Obtain the publisher's
   own native assignment independently of the child. Corroborate with

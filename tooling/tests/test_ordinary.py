@@ -8,8 +8,12 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import chdir
 from copy import deepcopy
 from pathlib import Path
+from unittest.mock import Mock, patch
+
+from tooling.ci import ordinary_host
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -62,6 +66,10 @@ class OrdinaryResumeTest(unittest.TestCase):
                    "implement: pending\nconverge: pending\nconverge_gap_passes: 0\n---\n## History\n")
         ledger.write_text(pending)
         reviewed = self.commit("docs(example): request approval Refs #42")
+        prompt = self.feature / "questions.md"
+        prompt.write_text(f"---\ngate: analyze\nstatus: open\nrevision: {reviewed}\n---\n## Q5: Approval\n")
+        self.commit("docs(example): present approval Refs #42")
+        prompt.write_text(prompt.read_text().replace("status: open", "status: answered"))
         ledger.write_text(pending.replace("approval: pending", "approval: approved\napproved_by: reviewer")
                           .replace("human", "agent").replace("implement: pending", "implement: in-progress")
                           + f"- 2026-12-21 — approved for implementation by @reviewer: {DECISION}\n")
@@ -365,3 +373,161 @@ class OrdinaryResumeTest(unittest.TestCase):
     def test_remote_ref_must_match_tracking_history(self):
         self.git("update-ref", f"refs/remotes/origin/{BRANCH}", self.evidence["approval"]["transition"])
         self.assert_stop(self.evidence)
+
+    def host_reads(self):
+        """Separate host assignment, GitHub reads and installed-check projection."""
+        caller = deepcopy(self.evidence["session"]["caller"])
+        assignment = dict(task_id="cloud-task", caller=caller, published=[],
+                          approval=self.evidence["approval"]["transition"], round=1)
+        run = dict(id=10, run_attempt=1, event="dynamic", path="dynamic/copilot-swe-agent/copilot",
+                   status="in_progress", created_at="2026-12-21T00:00:00Z", head_branch=BRANCH,
+                   head_sha=caller["launch"], pull_requests=[dict(number=43)], repository=dict(full_name=REPO))
+        job = dict(id=20, name="copilot", run_id=10, run_attempt=1, runner_id=30, head_branch=BRANCH,
+                   head_sha=caller["launch"], status="in_progress")
+        pr = dict(number=43, state="open", labels=[], body="Fixes #42")
+        for side in ("head", "base"):
+            tip = self.evidence["action"][side]
+            pr[side] = dict(repo=dict(full_name=REPO), ref=tip["ref"].removeprefix("refs/heads/"), sha=tip["sha"])
+        author = dict(type="User", login="reviewer", id=15)
+        comment = dict(id=101, html_url=DECISION, user=author, body="@copilot approve",
+                       created_at="2026-12-21T00:00:00Z", updated_at="2026-12-21T00:00:00Z")
+        github = dict(pr=pr, run=run, runs=dict(total_count=1, workflow_runs=[deepcopy(run)]),
+                      jobs=dict(total_count=1, jobs=[job]), holds=[], takeovers=[], complete=True,
+                      sessions=[dict(task_id="cloud-task", session_id="session-2")], approval=comment,
+                      access=dict(user=author.copy(), permission="write"))
+        return assignment, github, deepcopy(self.evidence)
+
+    def host_resume(self, first, last):
+        host = Mock()
+        host.assignment.side_effect = [first[0], last[0]]
+        host.github.side_effect = [first[1], last[1]]
+        host.observations.side_effect = [first[2], last[2]]
+        with chdir(self.work), patch.dict(os.environ, self.env, clear=True), \
+                patch.object(ordinary_host, "INSTALLED", self.work / CLI):
+            result = ordinary_host.resume(FEATURE, host)
+        return result, host
+
+    def assert_inspection(self, result):
+        self.assertEqual("stop", result["result"])
+        self.assertTrue(result["reason"])
+        self.assertIn(result["actor"], ("agent", "maintainer"))
+        self.assertIsNone(result["task"])
+        self.assertNotIn("next", result)
+
+    def test_host_checks_twice_around_installed_resume(self):
+        refs = self.git("ls-remote", "origin")
+        with patch.object(ordinary_host, "installed_resume", wraps=ordinary_host.installed_resume) as child:
+            result, host = self.host_resume(self.host_reads(), self.host_reads())
+        child.assert_called_once()
+        self.assertEqual(2, host.assignment.call_count)
+        self.assertEqual(2, host.github.call_count)
+        self.assertEqual(2, host.observations.call_count)
+        self.assertEqual("consistent", result["result"])
+        self.assertEqual("T002", result["task"])
+        self.assertNotIn("next", result)
+        self.assertEqual(refs, self.git("ls-remote", "origin"))
+        self.assertEqual("", self.git("status", "--porcelain"))
+
+    def test_host_requires_own_binding_not_a_successful_child(self):
+        self.assertEqual(0, self.resume(self.evidence).returncode)
+        result = ordinary_host.resume(FEATURE)
+        self.assert_inspection(result)
+        self.assertIn("host binding unavailable", result["reason"])
+        first = (None, *self.host_reads()[1:])
+        result, host = self.host_resume(first, self.host_reads())
+        self.assert_inspection(result)
+        host.github.assert_not_called()
+        host.observations.assert_not_called()
+
+    def test_host_distinguishes_launch_from_a_later_verified_tip(self):
+        assignment, github, projection = self.host_reads()
+        launch = projection["approval"]["transition"]
+        for writer in (assignment["caller"], projection["session"]["caller"], *projection["session"]["active"]):
+            writer["launch"] = launch
+        for record in (github["run"], github["runs"]["workflow_runs"][0], github["jobs"]["jobs"][0]):
+            record["head_sha"] = launch
+        projection["session"]["scope"] = ["T001", "T002"]
+        first = assignment, github, projection
+        self.assertEqual(0, self.resume(projection).returncode)
+        result, _ = self.host_resume(first, deepcopy(first))
+        self.assert_inspection(result)
+        assignment["published"] = [projection["checkpoint"]["tip"]]
+        result, _ = self.host_resume(first, deepcopy(first))
+        self.assertEqual("consistent", result["result"])
+        self.assertEqual("T002", result["task"])
+
+    def test_host_rejects_replayed_approval_and_superseded_attempt(self):
+        for field, value in (("round", 2), ("approval", "a" * 40)):
+            with self.subTest(field=field):
+                first = self.host_reads()
+                first[0][field] = value
+                result, _ = self.host_resume(first, deepcopy(first))
+                self.assert_inspection(result)
+        first = self.host_reads()
+        runs = first[1]["runs"]
+        runs["total_count"] += 1
+        runs["workflow_runs"].append(dict(first[1]["run"], run_attempt=2, status="completed"))
+        result, _ = self.host_resume(first, deepcopy(first))
+        self.assert_inspection(result)
+
+    def test_host_invalidates_child_on_final_read(self):
+        for path, value in (
+            ("0", None), ("0.caller.session", "other"), ("0.caller.run", 11),
+            ("0.caller.attempt", 2), ("0.caller.job", 21), ("0.task_id", "replay"),
+            ("1.complete", False), ("1.sessions", []), ("1.jobs.total_count", 2),
+            ("1.jobs.jobs.0.runner_id", 31), ("1.jobs.jobs.0.run_attempt", 2),
+            ("1.run.run_attempt", 2), ("1.run.head_sha", "0" * 40), ("1.run.status", "completed"),
+            ("1.runs.workflow_runs.0.status", "completed"), ("1.pr.head.sha", "0" * 40),
+            ("1.pr.base.sha", "1" * 40), ("1.pr.labels", [{"name": "sdd:review-triage"}]),
+            ("1.takeovers", [42]), ("1.holds", ["human"]), ("1.approval.updated_at", "edited"),
+            ("1.approval.user.type", "Bot"), ("1.approval.body", "@copilot continue"),
+            ("1.access.permission", "read"), ("1.approval.html_url", DECISION + "1"),
+            ("2.approval.round", 2), ("2.approval.transition", "0" * 40),
+            ("2.action.validation.0.result", "failure"), ("2.policy.refusals", ["stop"]),
+        ):
+            with self.subTest(path=path):
+                last = list(self.host_reads())
+                target = last
+                *keys, field = path.split(".")
+                for key in keys:
+                    target = target[int(key) if isinstance(target, list) else key]
+                target[int(field) if isinstance(target, list) else field] = value
+                result, host = self.host_resume(self.host_reads(), last)
+                self.assertEqual(2, host.assignment.call_count)
+                self.assert_inspection(result)
+
+    def test_host_rejects_stable_but_unrelated_evidence(self):
+        for case in ("competing", "edited", "wrong job", "wrong approval", "other caller", "runner"):
+            with self.subTest(case=case):
+                first = self.host_reads()
+                assignment, github, projection = first
+                if case == "competing":
+                    runs = github["runs"]
+                    runs["total_count"] += 1
+                    runs["workflow_runs"].append(dict(github["run"], id=9, status="queued"))
+                elif case == "edited":
+                    github["approval"]["updated_at"] = "2026-12-21T00:00:01Z"
+                elif case == "wrong job":
+                    github["jobs"]["jobs"][0]["id"] = 21
+                elif case == "wrong approval":
+                    projection["approval"]["transition"] = projection["action"]["local"]
+                elif case == "other caller":
+                    assignment["caller"]["session"] = "replayed"
+                else:
+                    github["jobs"]["jobs"][0]["runner_id"] = 31
+                result, _ = self.host_resume(first, deepcopy(first))
+                self.assert_inspection(result)
+
+    def test_host_checks_child_response_and_local_drift(self):
+        good = self.resume(self.evidence)
+        for change in (dict(task="T001"), dict(scope=[]), dict(event="save"), dict(head="a" * 40),
+                       dict(base="0" * 40), dict(result="stop")):
+            with self.subTest(change=change):
+                bad = subprocess.CompletedProcess([], 0, json.dumps(dict(json.loads(good.stdout), **change)))
+                with patch.object(ordinary_host, "installed_resume", return_value=bad):
+                    result, _ = self.host_resume(self.host_reads(), self.host_reads())
+                self.assert_inspection(result)
+        (self.feature / "plan.md").write_text("unapproved\n")
+        with patch.object(ordinary_host, "installed_resume", return_value=good):
+            result, _ = self.host_resume(self.host_reads(), self.host_reads())
+        self.assert_inspection(result)
