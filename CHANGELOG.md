@@ -34,6 +34,10 @@ and how to upgrade a repository created from the template.
   `COPILOT_GITHUB_TOKEN` account `gpt-6.2-sol`.
 - `SDD gates` reads issue and waiting-round fields together and stops looking
   through older ledger revisions once it finds the latest approval boundary.
+- Review triage may now run `mktemp` and `node` (`tools.bash` in
+  `sdd-review-triage.md`): unattended rounds were denied both, so they
+  couldn't verify fixes (#247, #251). Like `python3:*`, the CLI matches the
+  command name only; `network.allowed` is unchanged.
 
 ### Removed
 
