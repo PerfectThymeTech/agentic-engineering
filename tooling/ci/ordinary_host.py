@@ -41,12 +41,14 @@ class Publisher(Protocol):
 
 
 class Stop(Exception):
-    pass
+    def __init__(self, reason, actor="maintainer"):
+        super().__init__(reason)
+        self.actor = actor
 
 
-def require(condition, reason):
+def require(condition, reason, actor="maintainer"):
     if not condition:
-        raise Stop(reason)
+        raise Stop(reason, actor)
 
 
 def identifiers(*values):
@@ -310,7 +312,7 @@ def verify_limits(feature, assignment, evidence):
     budget = gates.session_budget({gates.SESSION_START_ENV: start, gates.SESSION_LIMIT_ENV: limit}, now)
     require(budget["limited"] and now < writer["start"] + int(limit) * 60
             and (evidence["action"]["event"] == "save" or not budget["stop"]),
-            "Preserve the shutdown reserve and session limit")
+            "Preserve the shutdown reserve and session limit", "agent")
 
 
 def collect(feature, host):
@@ -346,6 +348,19 @@ def installed_resume(feature, evidence, task=None):
                           input=json.dumps(evidence), capture_output=True, text=True, timeout=15, env=env)
 
 
+def refusal(child, event):
+    """Report the installed check's own first blocker; any other output stays a maintainer stop."""
+    try:
+        report = json.loads(child.stdout)
+    except ValueError:
+        report = None
+    if (child.returncode == 1 and isinstance(report, dict) and report.get("event") == event
+            and report.get("result") == "stop" and report.get("actor") in ("agent", "maintainer")
+            and isinstance(report.get("reason"), str) and report["reason"].strip() and report["reason"].isprintable()):
+        return Stop(report["reason"], report["actor"])
+    return Stop("Installed check refused; inspect current status")
+
+
 def resume(feature: Path, host: Publisher | None = None) -> dict:
     return verify(feature, host, "resume", None)
 
@@ -370,7 +385,8 @@ def verify(feature, host, event, task):
         require(action["event"] == event and (event == "resume" or task == action["task"]),
                 "Match the requested event and task")
         child = installed_resume(feature, evidence, task)
-        require(child.returncode == 0, "Installed check refused; inspect current status")
+        if child.returncode != 0:
+            raise refusal(child, event)
         report = json.loads(child.stdout)
         current = git("show", f"{action['head']['sha']}:{feature}/tasks.md")
         confirmed = re.findall(r"^\s*- \[[xX]\] (T[0-9]+)\b", current, re.M)
@@ -391,7 +407,7 @@ def verify(feature, host, event, task):
                         reason="Confirm remote inclusion after one fast-forward")
         return dict(result="consistent", actor="agent", task=remaining[0], reason="Ordinary checks agree")
     except Stop as exc:
-        reason = str(exc)
+        reason, actor = str(exc), exc.actor
     except (OSError, subprocess.SubprocessError, ValueError, TypeError, LookupError, AttributeError, RuntimeError):
-        reason = "Refresh incomplete host, GitHub or installed observations"
-    return dict(result="stop", actor="maintainer", task=None, reason=reason)
+        reason, actor = "Refresh incomplete host, GitHub or installed observations", "maintainer"
+    return dict(result="stop", actor=actor, task=None, reason=reason)

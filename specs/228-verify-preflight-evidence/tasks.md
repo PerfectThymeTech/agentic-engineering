@@ -153,7 +153,7 @@ in isolated fixtures. None changes the single-writer rule.
 - [X] T012 In `tooling/tests/test_ordinary.py` assert that the default host without a provider returns `stop`, `Native host binding unavailable; inspect only`, the maintainer and no task for `resume`, `before` and `save` per SC-006 (partial).
   Check: `python3 -m unittest tooling.tests.test_ordinary` covers all
   three events with exact result, reason, actor and task.
-- [ ] T013 In `tooling/tests/test_ordinary.py` and `tooling/ci/ordinary_host.py` report the installed check's first actionable blocker and actor when the host stops after a child refusal per plan:host-check (partial).
+- [X] T013 In `tooling/tests/test_ordinary.py` and `tooling/ci/ordinary_host.py` report the installed check's first actionable blocker and actor when the host stops after a child refusal per plan:host-check (partial).
   Name the agent for a safe refresh or shutdown and the maintainer for
   conflicts or missing authority, as the [results](contracts/ordinary.md#results)
   require. A missing or mismatched native binding still names the

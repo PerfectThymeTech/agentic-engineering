@@ -1116,6 +1116,47 @@ class OrdinaryResumeTest(unittest.TestCase):
                 self.assert_inspection(result)
         self.assert_inspection(self.host_resume(first, deepcopy(first), before="T001")[0])
 
+    def test_host_reports_the_installed_blocker_and_actor(self):
+        start = int(time.time()) - 48 * 60
+        self.env["SDD_SESSION_START"] = str(start)
+        for writer in (self.evidence["session"]["caller"], *self.evidence["session"]["active"]):
+            writer["start"] = start
+        first = self.host_reads()
+        first[2]["action"]["event"] = "before"
+        refs = self.git("ls-remote", "origin")
+        reserve = dict(result="stop", actor="agent", task=None, reason="Preserve the shutdown reserve and session limit")
+        with patch.object(ordinary_host, "installed_resume", wraps=ordinary_host.installed_resume) as child:
+            self.assertEqual(reserve, self.host_resume(first, deepcopy(first), before="T002")[0])
+            child.assert_not_called()
+            with patch.object(ordinary_host, "time") as clock:
+                clock.time.return_value = start + 60
+                self.assertEqual(reserve, self.host_resume(first, deepcopy(first), before="T002")[0])
+                child.assert_called_once()
+                taken = deepcopy(first)
+                taken[2]["session"]["takeover"] = ["new owner"]
+                self.assertEqual(dict(result="stop", actor="maintainer", task=None,
+                                      reason="Resolve holds, takeover or triage before acting"),
+                                 self.host_resume(taken, deepcopy(taken), before="T002")[0])
+                self.assertEqual(2, child.call_count)
+                rival = deepcopy(first)
+                rival[2]["session"]["active"].append(dict(rival[2]["session"]["caller"], session="session-3"))
+                result, _ = self.host_resume(rival, deepcopy(rival), before="T002")
+                self.assertEqual(2, child.call_count)
+                self.assertEqual(("stop", "maintainer"), (result["result"], result["actor"]))
+        refused = "Installed check refused; inspect current status"
+        stop = dict(event="before", result="stop", actor="agent", task=None, reason="Refresh the local revision")
+        for code, output in ((1, "not json"), (1, json.dumps(dict(stop, result="consistent"))),
+                             (1, json.dumps(dict(stop, actor="reviewer"))), (1, json.dumps(dict(stop, event="save"))),
+                             (1, json.dumps(dict(stop, reason=""))), (2, json.dumps(stop))):
+            with self.subTest(code=code, output=output), patch.object(ordinary_host, "time") as clock, \
+                    patch.object(ordinary_host, "installed_resume") as child:
+                clock.time.return_value = start + 60
+                child.return_value = subprocess.CompletedProcess([], code, output, "")
+                self.assertEqual(dict(result="stop", actor="maintainer", task=None, reason=refused),
+                                 self.host_resume(first, deepcopy(first), before="T002")[0])
+        self.assertEqual(refs, self.git("ls-remote", "origin"))
+        self.assertEqual("", self.git("status", "--porcelain"))
+
     def test_before_uses_actual_relay_progress_and_cap(self):
         self.prepare("".join(f"- [ ] T{i:03d} Task\n" for i in range(3, 10)))
         tips = [self.evidence["checkpoint"]["tip"]]
