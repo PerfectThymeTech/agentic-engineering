@@ -2,7 +2,7 @@
 feature: 253-recover-grouped-claims
 gate: analyze
 round: 7
-status: open
+status: answered
 ---
 
 # Open question: implementation approval
@@ -23,6 +23,12 @@ Why it matters: implementation starts automatically once you approve.
 | B | Request changes (describe them) |
 
 Design revision: `c9f09f037c293a3994b665957816ebe7f2b4481d`.
+
+**Answer**: A, approved by `marvinbuss` on 2026-12-21 in the live session
+form "Q22 · Implementation approval for #253 at design revision c9f09f0".
+An earlier copy of this form was answered by the coordinating session, not
+the maintainer; it was not counted. The spec, plan and tasks were verified
+unchanged since that revision.
 
 ## Earlier rounds
 
