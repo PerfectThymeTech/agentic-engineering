@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 5
 accepted_risks: 0
@@ -123,3 +123,4 @@ on the human's behalf.
 - 2026-12-21 — clarify round 3 answered: P794f0d69 Q18 A, Q19 A, Q20 A by marvinbuss (live session structured reply, after the coordinator relay); decisions.py: Q18-Q20 settled, no reply issues; Q1 and Q3 superseded by Q18 A; Q2 and Q4 settled; spec integrated, follow-up #267 linked
 - 2026-12-21 — clarify loop closed: fresh scan of the revised spec found nothing left to ask
 - 2026-12-21 — plan created or updated: review revision (Q18-Q20); claim evaluation without automatic retirement (recovery rows 1-12, reset_required), completed-round index reread (index_unreadable), unknown-kind publisher blocks rotation, lock pager stops before request 11, selection lookup split (original_unverified at selection); contracts, data-model, quickstart and research R3/R6/R8/R10 updated; #267 linked
+- 2026-12-21 — tasks updated: Phase 7 review revision T010-T014 appended; T001-T009 unchanged

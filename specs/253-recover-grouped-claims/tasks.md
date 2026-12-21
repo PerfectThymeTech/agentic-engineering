@@ -88,9 +88,29 @@ Repository automation: `tooling/ci/` (code), `tooling/tests/` (tests),
 - [X] T009 Update the grouped-decision guidance in docs/process.md: what a status line means, when to wait, the manual reset (confirm the round published nothing, then delete the **Review decisions** comment), that posted replies remain the record, and answering the refreshed index (FR-007, SC-004).
   Check: `python3 -m unittest discover -s tooling/tests -v` (Harness checks) passes; manually, each code in the [status contract](contracts/grouped-status.md) maps to one documented action.
 
+## Phase 7: Review revision (PR #266 findings, Q18–Q20)
+
+**Goal**: Keep every failed claim (no automatic retirement, Q18), block rotation on unknown runs whose publisher ran (Q19), report an unreadable original at selection (Q20), and close E6–E8. Tasks T001–T009 stay as delivered; where this phase changes their outcome, it says so.
+
+**Independent Test**: Quickstart scenarios 9–20 pass offline.
+
+- [ ] T010 [US2] Update the status table in tooling/ci/triage_sweep.py to the [status contract](contracts/grouped-status.md): remove `recovered`, add `index_unreadable` and `reset_required` (stage `recovery`, actor `maintainer`, contract actions), and allow `original_unverified` at stage `selection` with its selection action, keeping the existing action at preparation and publication. Tests first in tooling/tests/test_triage_decisions.py (`GroupStatusTest`): the exact line for each new or changed code and stage, `recovered` rejected as unknown, and no line carrying a login, comment text, code or token.
+  Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py` passes.
+- [ ] T011 [US1] Stop the grouped lock-history read before an eleventh request (E7, [lock-sequence contract](contracts/lock-sequence.md)): give `_pr_nodes` in tooling/ci/triage_sweep.py an optional page limit, used only by `fetch_lock_events`, that raises `HistoryIncomplete` when the last allowed page still reports more, before requesting another page. Routine readers keep their paging. Tests first in tooling/tests/test_triage_decisions.py (quickstart 16): a tenth page reporting more makes exactly ten requests and yields `lock_incomplete` at selection and preparation; ten pages that end are read in full.
+  Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py` and `python3 -m unittest discover -s tooling/tests -p test_sweep_replay.py` pass.
+- [ ] T012 [US2] In `grouped_decision` in tooling/ci/triage_sweep.py, evaluate a claimed index before choosing a response or looking up its original (E8, plan step 5). On an unclaimed index, a lookup that fails or returns malformed data stops selection with `original_unverified` at stage `selection`: no claim, no write, one line in the sweep row and log, job not failed. A verified edited or hidden original stays `selection_missing`. Tests first in tooling/tests/test_triage_decisions.py (quickstart 10 and 20): a claimed index never calls the original lookup, even when it would fail; a failing or malformed lookup on the unclaimed path gives that line and no claim or dispatch.
+  Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py` passes.
+- [ ] T013 [US3] Replace the claim evaluation in tooling/ci/triage_sweep.py with the revised [recovery rules](contracts/recovery-rules.md) rows 1–12 and the [data-model.md](data-model.md) `RecoveryOutcome`. Remove `rotate_recovered` and its write: an expired failed claim with no other blocker is `reset_required` with no write (Q18, E1, E3, E4, E5, E9). Before the completed-round check, block as `publication_possible` when a run of unknown kind ran `safe_outputs` in any attempt, success included (row 4, Q19, E2). Before a completed-round rotation, reread the live index: rotate when unchanged, skip a verified replacement with no write and no line, and report `index_unreadable` with no write when the reread fails or is malformed (E6). This changes T008's outcome for scenario 9. Tests first in tooling/tests/test_triage_decisions.py (quickstart 9, 10, 12, 13, 17–19): a failed claim after expiry is kept with `reset_required`; a failed grouped run for an older locator and an inline round's lock pair never retire a claim; an unknown run whose publisher succeeded blocks a completed rotation, and one whose publisher never ran does not; the three reread outcomes. Update `test_failed_round_waits_then_recovers_once_with_a_fresh_code`, `test_recovery_rechecks_the_live_index_before_its_one_write` and `test_recovery_ignores_changes_by_others` to the new outcomes.
+  Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py` and `python3 -m unittest discover -s tooling/tests -p test_sweep_replay.py` pass.
+- [ ] T014 Update the grouped-decision guidance in docs/process.md: the sweep never retires a failed claim, so after the three-hour window `reset_required` and the other recovery codes name the manual reset; link #267 for automatic recovery; describe `index_unreadable`, `original_unverified` at selection, and runs of unknown kind blocking rotation; remove the *Recovered* guidance (FR-007, SC-004).
+  Check: `python3 -m unittest discover -s tooling/tests -v` (Harness checks) passes; manually, each code in the [status contract](contracts/grouped-status.md) maps to one documented action.
+
+**Checkpoint**: No failed claim is retired by the sweep; every stopped claim has one line and a safe next action.
+
 ## Dependencies & Execution Order
 
 - T001 → T002 → T003 → T004 → T005 → T006 → T007 → T008 → T009.
+- T009 → T010 → T011 → T012 → T013 → T014. T012 restructures `grouped_decision` before T013 changes its claim branch; T014 documents T010–T013.
 - Every code task edits tooling/ci/triage_sweep.py and tooling/tests/test_triage_decisions.py, so none runs in parallel.
 - US2 (T006) and US3 (T007–T008) need T002 and T003; US3's rows 1 and 9 also use T004's lock checks.
 
@@ -104,6 +124,7 @@ None: all tasks share the two modules and their test file. T009 is documentation
 2. **US2**: T006. Every refusal is diagnosable.
 3. **US3**: T007–T008. Proven-safe recovery and explicit reset guidance.
 4. **Polish**: T009.
+5. **Review revision**: T010–T014. Q18–Q20 and findings E1–E9 ([research.md](research.md#pr-266-review-findings)).
 
 Record observed check results and any evidence in ledger history
 (`gates.py log`) or the pull request, never in this file.
