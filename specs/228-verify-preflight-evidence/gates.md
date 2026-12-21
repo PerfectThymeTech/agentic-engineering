@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: in-progress
-converge_passes: 3
+converge: converged
+converge_passes: 4
 converge_gap_passes: 3
 review_rounds: 0
 updated: 2026-12-21
@@ -130,3 +130,5 @@ on the human's behalf.
 - 2026-12-21 — implement session: T011–T011 (Phase 7: Convergence)
 - 2026-12-21 — T011 repair: installed and host task parsers accept only LF or CRLF line breaks (F8 lone CR, form feed, NEL, U+2028 stop before admission; host refuses before the installed check) and drop a final CR (F7 CRLF append consistent); failing tests first; test_ordinary 55/56 (installed copy awaits Spec Kit sync), 118 regressions OK
 - 2026-12-21 — implementation complete
+- 2026-12-21 — converge pass 4 (full) on a792aef: 54/54 keys, 7/7 checks success (CI 50799267522, SDD gates 50799267508, attempt 1); no gaps; next=eligible; F7-F8 resolved (research.md Converge pass 4)
+- 2026-12-21 — converged after 4 pass(es); tests green

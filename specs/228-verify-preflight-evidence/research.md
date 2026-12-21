@@ -191,6 +191,46 @@ T011's outcome; `next=repair` reopens T011.
 | F7 | partial | MEDIUM | FR-005 | `git()` strips only the final LF, so the last line of a CRLF `tasks.md` keeps its CR and `appended()` no longer matches it once a convergence phase follows. A valid CRLF append stops with "Reconcile changed task wording or verification lines" (before T011: accepted). | T011 |
 | F8 | partial | HIGH | FR-005 | `appended()` and `blocks()` split on LF only, while `tasks()` and `gates.task_progress()` use `splitlines()`. An appended `- [ ] T003` followed by form feed, NEL or U+2028 and `- [X] T004` returns `added == ['T003']`, while `tasks()` counts an already-ticked T004. The review reproduced `consistent` through installed and host `resume`. | T011 |
 
+## Converge pass 4
+
+**Identity.** Pass 4, full (intermediate, no verified baseline history),
+on 2026-12-21, after the second T011 repair (`f221d24`, synced in
+`ab5c8c5`). Head
+[`a792aef`](https://github.com/PerfectThymeTech/agentic-engineering/commit/a792aef1aa52320ec93c4c6c4310784a5e6188d2),
+approval `5afe136` with no drift, base `d2e215c`, tree `78b9241`. Inputs:
+spec blob `c7a12c4`, tasks blob `9227e32`, constitution blob `1bbe981`,
+tests tree `79750f6`; SHA-256 digests plan `2b380277…`, implementation
+`430836d9…`, config `fe0fe3c5…` (same file sets as pass 2). All 54 keys
+checked; none omitted. Since pass 3 only the T011 repair changed code
+(`ordinary.py`, `ordinary_host.py`, `test_ordinary.py`); the spec, plan,
+constitution and approved task wording are unchanged.
+
+**Checks, all successful.** Local on `a792aef`: the full unit suite (1349
+of 1351 passed; the same two supply-chain tests that need CI-provisioned
+tools failed locally and passed in Harness checks), 56 ordinary tests, the
+118 quickstart regressions, byte parity of the installed `ordinary.py` and
+the default-host quickstart check. On the PR head:
+[CI run 50799267522](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50799267522)
+attempt 1 (Harness checks job 156768915996, Project checks job
+156768915431, Dependency review job 156768916040) and
+[SDD gates run 50799267508](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50799267508)
+attempt 1 (job 156768915452).
+
+**Gaps.** None; `next=eligible`. F7 and F8 are resolved: `tasks.md` is
+split only at LF or CRLF after trimming the final line break, and any other
+line boundary stops installed and host checks with "Use only LF or CRLF
+line breaks in tasks.md" before the child runs. The host reads `tasks.md`
+as bytes so universal newlines can't hide a lone CR. An independent review
+of the repair found no gaps:
+
+- 200,000 random inputs that pass the check gave the same task IDs and
+  ticks in every parser.
+- Valid CRLF, mixed, BOM and repository `tasks.md` files are accepted.
+- Removing each protection fails its regression.
+
+Remaining differences predate T011 and only lead to a stop: Unicode-digit
+IDs and ticks after non-ASCII indentation.
+
 ## Activation prerequisites
 
 **2026-12-21 decision (Q6):** [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7909383776)
