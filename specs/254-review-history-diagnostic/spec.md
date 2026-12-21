@@ -246,6 +246,7 @@ explicitly checked by the operator.
   separate from normal checks, locks, concurrency and cancellation groups
   and downstream automation. Never accept instructions or code from the
   target PR.
+  [NEEDS CLARIFICATION: Which written approvals are accepted, and how is each kept to one run?]
 - **FR-009**: Use a read-only transport that refuses every state-changing
   request before sending it. Produce no PR mutations, label or lock
   changes, comments, reviews, agent starts, workflow dispatches,
