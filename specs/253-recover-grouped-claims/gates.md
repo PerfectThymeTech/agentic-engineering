@@ -1,8 +1,8 @@
 ---
 feature: 253-recover-grouped-claims
 issue: 253
-awaiting: agent
-clarify: pending
+awaiting: human
+clarify: in-progress
 clarify_rounds: 0
 plan: pending
 tasks: pending
@@ -42,3 +42,5 @@ on the human's behalf.
 <!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
 
 ## History
+
+- 2026-12-21 — clarify round 1: 2 questions posted locally (P5250f46e) at f38b8dc4d3e5f25c25def7bb35de22a3dd25baff. No remote publication. Awaiting human choices on sweep trigger and status layout.
