@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 4
 converge_gap_passes: 3
-review_rounds: 3
+review_rounds: 4
 updated: 2026-12-21
 ---
 
@@ -135,3 +135,4 @@ on the human's behalf.
 - 2026-12-21 — review round 1: 0 applied, 0 rejected, 3 escalated; permalink source fix pending Spec Kit sync and installed-head verification
 - 2026-12-21 — review round 2: 3 applied, 0 rejected, 0 escalated
 - 2026-12-21 — review round 3: 1 applied, 0 rejected, 0 escalated
+- 2026-12-21 — review round 4: 0 applied, 0 rejected, 1 escalated
