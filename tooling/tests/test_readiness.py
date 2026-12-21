@@ -2047,6 +2047,25 @@ class SweepTest(SweepFixture):
         self.assertFalse(ready["summary"] or ready["comments"] or ready["writes"] or ready["validation"])
         self.assertNotIn("sdd-handoff", ready["body"])
 
+    def test_ineligible_draft_made_ready_during_sweep_stays_silent(self):
+        self.issue_labels = [{"name": "sdd:triage"}]
+        body = self.pr["body"]
+        request = self.api.gh
+
+        def mark_ready(args, *, timeout):
+            if args[-1] == f"repos/{REPO}/branches/main":
+                self.ready()
+            return request(args, timeout=timeout)
+
+        with patch.object(self.api, "gh", mark_ready):
+            self.sweep()
+
+        self.assertFalse(self.pr["draft"])
+        self.assertEqual(self.pr["body"], body)
+        self.assertEqual(self.summary.getvalue(), "")
+        self.assertFalse(self.comments or self.writes)
+        self.ci.assert_not_called()
+
     def test_corrected_issue_label_promotes_and_replaces_the_notice(self):
         self.issue_labels = [{"name": "sdd:triage"}]
         self.sweep()

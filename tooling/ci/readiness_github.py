@@ -1171,7 +1171,7 @@ def sweep(api: GitHub, number: int, *, root: Path, branch: str, checkout_sha: st
         kind = "confirmed"
 
     live = read_pr()
-    if live["state"] != "open":
+    if live["state"] != "open" or (kind == "issue" and not live["draft"]):
         return
     if kind != "disputed" and live["head"]["sha"] != head["sha"]:
         raise Ineligible("Head changed during handoff")
