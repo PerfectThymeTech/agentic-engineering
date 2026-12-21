@@ -157,6 +157,40 @@ T013. The default host still stops before the child runs (FR-010).
 | F5 | partial | MEDIUM | FR-005 | `appended()` checks earlier non-task lines by membership only and replaced the exact task-text comparison for every commit. A tick commit that inserted a free-text note above T003 returned `consistent` (before T011: `stop`). | T011 |
 | F6 | partial | MEDIUM | test:ordinary | The T011 regression's final `assert_stop` checks no reason. Its tasks-only commit stops as an unexplained branch advance (child) and a launch/published mismatch (host) before `appended()` runs. | T011 |
 
+## Converge pass 3
+
+**Identity.** Pass 3, full (intermediate, no verified baseline history),
+on 2026-12-21, after the T011 repair (`30647a6`, synced in `27d434e`).
+Head
+[`bb2b2f1`](https://github.com/PerfectThymeTech/agentic-engineering/commit/bb2b2f1a780e9e981e9377cedafcb8616386be3c),
+approval `5afe136` with no drift, base `d2e215c`, tree `437d006`. Inputs:
+spec blob `c7a12c4`, tasks blob `9227e32`, constitution blob `1bbe981`,
+tests tree `f7475d9`; SHA-256 digests plan `2b380277…`, implementation
+`2aeeb816…`, config `b1674016…` (same file sets as pass 2). All 54 keys
+checked; none omitted.
+
+**Checks, all successful.** Local on `bb2b2f1`: the full unit suite (1348
+of 1350 passed; the same two supply-chain tests that need CI-provisioned
+tools failed locally and passed in Harness checks), 55 ordinary tests, the
+118 quickstart regressions, byte parity of the installed `ordinary.py` and
+the default-host quickstart check. On the PR head:
+[CI run 50795060842](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50795060842)
+attempt 1 (Harness checks job 156754840520, Project checks job
+156754840547, Dependency review job 156754840095) and
+[SDD gates run 50795060770](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50795060770)
+attempt 1 (job 156754687996).
+
+**Gaps.** F4–F6 are resolved: the F4 and F5 replays now stop with the
+expected reason, and the F6 regression fails without the fix. An
+independent review of the T011 repair found two more, each confirmed by
+calling the installed `appended()` and `tasks()` directly and matched to
+T011's outcome; `next=repair` reopens T011.
+
+| ID | Gap type | Severity | Source | Evidence | Task |
+| --- | --- | --- | --- | --- | --- |
+| F7 | partial | MEDIUM | FR-005 | `git()` strips only the final LF, so the last line of a CRLF `tasks.md` keeps its CR and `appended()` no longer matches it once a convergence phase follows. A valid CRLF append stops with "Reconcile changed task wording or verification lines" (before T011: accepted). | T011 |
+| F8 | partial | HIGH | FR-005 | `appended()` and `blocks()` split on LF only, while `tasks()` and `gates.task_progress()` use `splitlines()`. An appended `- [ ] T003` followed by form feed, NEL or U+2028 and `- [X] T004` returns `added == ['T003']`, while `tasks()` counts an already-ticked T004. The review reproduced `consistent` through installed and host `resume`. | T011 |
+
 ## Activation prerequisites
 
 **2026-12-21 decision (Q6):** [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7909383776)
