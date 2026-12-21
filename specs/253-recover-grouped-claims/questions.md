@@ -2,11 +2,19 @@
 feature: 253-recover-grouped-claims
 gate: analyze
 round: 6
-status: open
+status: answered
 presentation_id: Pcc01498d
 ---
 
-# Open questions: analyze round 6 (presentation Pcc01498d)
+# Analyze round 6 (presentation Pcc01498d): answered
+
+## Answers Pcc01498d
+
+Live session structured reply by `marvinbuss` on 2026-12-21 to the form
+titled "Analyze round 6 for #253 (presentation Pcc01498d, revision
+e8a1e94)": `presentation=Pcc01498d, q21=A`. Reconciliation settled Q21 with
+no reply issues; no risk was accepted. Applied to tasks T010 and T013:
+removing `recovered` and its test moved to T013. Pass 7 verifies the fix.
 
 Answer from any device: on the pull request, comment
 `@copilot Pcc01498d Q21: A`, or answer in a live agent session with the
