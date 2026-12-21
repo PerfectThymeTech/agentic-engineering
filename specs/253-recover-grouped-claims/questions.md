@@ -1,49 +1,58 @@
 ---
 feature: 253-recover-grouped-claims
 gate: analyze
-round: 2
-status: answered
-presentation_id: Pffdd2b72
+round: 3
+status: open
+presentation_id: Pc96b2fc6
 ---
 
-# Open questions: analyze round 2
+# Open questions: analyze round 3
 
-**Presentation Pffdd2b72** (design revision `9776125`). Reply with
-`Pffdd2b72 Q13: A` (or `yes`, another option, or `accept Q13: <reason>`).
+**Presentation Pc96b2fc6** (design revision `f51bb8e`). Reply with
+`Pc96b2fc6 Q14: A` (or `yes`, another option, or `accept Q14: <reason>`).
 This is not implementation approval.
 
 ### Analysis scan
 
 ```json
-{"revision": "97761259480c1068d9cac91d5f43d50b083a8a60", "pass": 2, "finding_ids": ["C5"]}
+{"revision": "f51bb8e13270a40f3fa81ed9ca1cdfd4600fd39d", "pass": 3, "finding_ids": ["C6"]}
 ```
 
-Pass 2 confirmed the pass-1 fixes (C1–C4, I1–I3, U1); none reappeared.
-Size: 9 tasks, 3 story phases, largest phase 2; no limit exceeded.
+Pass 3 confirmed the Q13 fix (C5); no earlier finding reappeared. Size:
+9 tasks, 3 story phases, largest phase 2; no limit exceeded.
 
 ## Ready
 
-## Q13: Selection-stage reporting
+## Q14: Existing end-to-end test companions
 
-**Question:** How should selection-stage refusals be reported, given that the contract lists them for every stage but no task reports them in the sweep? (C5, MEDIUM)
+**Question:** How should T004 and T005 handle existing end-to-end tests that will reach the new lock reads? (C6, MEDIUM)
 
-Why it matters: When the sweep refuses a person's grouped response before claiming it, they see only the index notice, with no reason code.
+Why it matters: Grouped `main()` runs with `--prepare-group` or `--verify-decisions` reach `validate_live_decisions`, and sweep runs that select a grouped response reach the new selection check. Without updates, the T004 and T005 checks fail.
 
-**Recommended:** Option A: SC-002 expects each refusal to show its distinct reason.
+**Recommended:** Option A: Each push must pass its own check; the companions belong to the change that breaks them.
 
 | Option | Description |
 | --- | --- |
-| A | In T006, add the selection-stage line to the sweep row when an authorized response is refused; keep existing history and permission rows. |
-| B | Limit selection, history and authority codes to preparation and publication in the contract. |
+| A | T004 updates grouped preparation and publication main() tests; T005 updates sweep main() tests that select a grouped response. |
+| B | Add a new task after T005 that updates those tests. |
 | C | Accept as a known risk |
 | Short | Your own resolution (10 words or fewer) |
 
-Depends on: none. Covers: C5 (MEDIUM) [contracts/grouped-status.md](contracts/grouped-status.md):18-20, 23, 34; tasks.md:62.
-A adds one sweep line per refused response; B keeps today's notice without a code.
+Depends on: none. Covers: C6 (MEDIUM) tasks.md:49-52; tooling/tests/test_triage_decisions.py:451-531, 754-802, 1008-1046.
+B leaves T004 and T005 red until the later task.
 
 ## Blocked
 
 None.
+
+### Frozen presentation Pc96b2fc6
+
+```json
+{
+  "presentation": {"gate":"analyze","revision":"f51bb8e13270a40f3fa81ed9ca1cdfd4600fd39d","presentation_id":"Pc96b2fc6","ready_ids":["Q14"],"prior_ids":["P5250f46e","P5b00fdcb","P484a5108","Pffdd2b72"]}
+}
+```
+## Settled
 
 ### Frozen presentation Pffdd2b72
 
@@ -52,7 +61,8 @@ None.
   "presentation": {"gate":"analyze","revision":"97761259480c1068d9cac91d5f43d50b083a8a60","presentation_id":"Pffdd2b72","ready_ids":["Q13"],"prior_ids":["P5250f46e","P5b00fdcb","P484a5108"]}
 }
 ```
-## Settled
+
+The full presented question (Q13) is in this file at commit `9b324aa`.
 
 ### Answers Pffdd2b72
 
@@ -135,5 +145,6 @@ describes the bug, not a human answer.
   "Q4": {"presented":{"gate":"clarify","revision":"edc7b60825547cf09bab94a812067b19ea7ba262","presentation_id":"P5b00fdcb","status":"ready"}}
 }
 ```
+
 
 
