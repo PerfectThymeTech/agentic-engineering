@@ -118,16 +118,17 @@ missing observations without reporting false savings.
 
 ## Phase 6: Verification and handoff
 
-- [ ] T010 Validate [quickstart.md](quickstart.md) on a fresh actual Spec Kit install and record revision, parity, evidence class, comparison and unresolved native gaps in `specs/228-verify-preflight-evidence/research.md` (FR-001–009).
+- [ ] T010 Validate [quickstart.md](quickstart.md) on a fresh actual Spec Kit install and record revision, parity, evidence class, comparison, inspection-only host results and both [activation prerequisites](research.md#activation-prerequisites) in `specs/228-verify-preflight-evidence/research.md` (FR-001–010, SC-006).
   Check: run both quickstart `unittest` commands after its installation
   step, exercising the installed copy directly, plus
   `python3 -m unittest discover -s tooling/tests -v` (Harness checks).
   Expect green tests, unchanged ordinary selector rejection and offline
   refusal, no writes outside fixtures and no claimed advanced proof.
   Verify the [host matrix](quickstart.md#host-and-installed-checks)
-  separately from replay. Cite existing native invocation provenance and
-  corroborating reads or report the missing binding to the maintainer;
-  without it, do not mark cloud acceptance or T010 complete. No live probe.
+  separately from replay: recorded bindings in tests only, and the
+  default host without a provider returns `stop`, a reason, the
+  maintainer and no task for `resume`, `before` and `save`. Do not wire a
+  provider, run a live probe or claim cloud acceptance (Q6).
   Hand off on #251 for separate #244 review, never retry #221.
 
 ## Dependencies and delivery
