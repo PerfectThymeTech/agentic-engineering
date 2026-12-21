@@ -6,10 +6,10 @@ observation time and an unavailable reason. Never persist raw responses.
 
 | Record | Identity and validation |
 | --- | --- |
-| Approval | Repository, PR, feature, human decision permalink, reviewed revision, actual approval transition and round. Compare the spec, plan and existing tasks including verification lines. Only ticks and genuinely new in-scope work leave intent unchanged. |
-| Session | Approval, cloud host invocation, dynamic run, attempt, job, runner, launch SHA and setup start. One active writer; a new attempt invalidates prior observations. Freeze the first open phase and up to ten IDs at launch, subtract completed IDs without refilling. |
-| Action | Session, event, task if applicable, exact head/base repository, full refs and SHAs, local tip, prerequisite changes, policy and required validation records. Re-read after changes. Optional readings cannot decide eligibility. |
-| Checkpoint | Approval, intended branch, confirmed tip and ordered task transitions since approval. For each task retain the introducing commit, matching result and current open/closed state. A reopened task keeps its ID; revalidate it and count it once only when closed. |
+| Approval | Repository, PR, feature, human decision permalink, reviewed revision, actual approval `transition` and `round`. Compare the spec, plan and existing tasks including verification lines. Only ticks and genuinely new in-scope work leave intent unchanged. |
+| Session | Approval, cloud host invocation, dynamic `run`, `attempt`, `job`, runner, launch SHA and setup `start`. One active writer; a new attempt invalidates prior observations. Freeze `scope` at the first open phase and up to ten IDs at launch, subtract completed IDs without refilling. |
+| Action | Session, `event`, `task` if applicable, exact `head` and `base` (repository, full ref and SHA), local tip, `prerequisites`, policy and required `validation` records. Re-read after changes. Optional readings cannot decide eligibility. |
+| Checkpoint | Approval, intended branch, confirmed `tip` and ordered task `transitions` since approval. For each task retain the introducing commit, matching result and current open/closed state. A reopened task keeps its ID; revalidate it and count it once only when closed. |
 
 ## Recovery transitions
 
