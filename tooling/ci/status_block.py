@@ -443,6 +443,7 @@ def publish_handoff(item: notify.Handoff, *, repo: str, issue: str, pr: dict,
                     summary: TextIO | None = None) -> bool:
     """Publish from the trusted sweep without running the PR's ledger or rewriting its summary."""
     text = notify.handoff_body(item)
+    issue_handoff = item.kind == "issue"
     live = pr
     try:
         body = pr["body"]
@@ -472,7 +473,7 @@ def publish_handoff(item: notify.Handoff, *, repo: str, issue: str, pr: dict,
         notice(item.round_id, text)
         return True
     except notify.REVIEW_READ_ERRORS:
-        if item.kind == "issue" and live.get("draft") is False:
+        if issue_handoff and live.get("draft") is False:
             return False
         if summary is not None:
             print(text, file=summary)

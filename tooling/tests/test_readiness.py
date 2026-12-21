@@ -2049,6 +2049,9 @@ class SweepTest(SweepFixture):
 
     def test_ineligible_draft_made_ready_during_sweep_stays_silent(self):
         def transition_during_hold_read(case):
+            if returned:
+                case.event("ready_for_review")
+                case.event("convert_to_draft")
             read_holds = readiness_github.read_holds
 
             def mark_ready(api, pr):
@@ -2059,13 +2062,15 @@ class SweepTest(SweepFixture):
 
             reader = case.enterContext(patch.object(readiness_github, "read_holds", side_effect=mark_ready))
 
-        for hold_read, stage in ((1, "before sweep guard"), (2, "before publication"), (3, "before status write")):
-            with self.subTest(stage=stage):
-                result = self.outcome([{"name": "sdd:triage"}], transition_during_hold_read)
-                self.assertFalse(result["draft"])
-                self.assertEqual(result["body"], self.pr["body"])
-                self.assertEqual(result["summary"], "")
-                self.assertFalse(result["comments"] or result["writes"] or result["validation"])
+        stages = ((1, "before sweep guard"), (2, "before publication"), (3, "before status write"))
+        for returned in (False, True):
+            for hold_read, stage in stages:
+                with self.subTest(stage=stage, returned=returned):
+                    result = self.outcome([{"name": "sdd:triage"}], transition_during_hold_read)
+                    self.assertFalse(result["draft"])
+                    self.assertEqual(result["body"], self.pr["body"])
+                    self.assertEqual(result["summary"], "")
+                    self.assertFalse(result["comments"] or result["writes"] or result["validation"])
 
     def test_corrected_issue_label_promotes_and_replaces_the_notice(self):
         self.issue_labels = [{"name": "sdd:triage"}]
