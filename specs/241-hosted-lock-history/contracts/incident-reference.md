@@ -49,8 +49,8 @@ missing proof.
 
 | Stage | Level | Owner | Qualifying proof | Status here |
 | --- | --- | --- | --- | --- |
-| Gates, sweep, pre-check | Read-only diagnostics | #254 / #257 | Reviewed, separately authorized run of that stage's pinned trusted reader | Unverified |
-| Locked snapshot, publication | Controlled integration | #258 | Real lock on #185, taken by trusted triage under separate future written authorization naming that run | Unverified |
+| Gates, sweep, pre-check | Read-only diagnostics | #254 / #257 | Separately authorized run of that stage's pinned trusted reader, after independent review establishes job equivalence, identity binding, isolation from PR state, finite budgets and safe per-stage reporting | Unverified |
+| Locked snapshot, publication | Controlled integration | #258 | Independently reviewed #258 procedure and a real lock on #185, taken by trusted triage under separate future written authorization naming that run | Unverified |
 
 At either level each stage compares both complete original views in
 memory against the same verified incident reference. Check repository,
