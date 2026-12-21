@@ -34,6 +34,21 @@ this feature owns the two it cannot.
 | Incident reference `185-replay-v1` | Approved for offline use only | Source of the pinned incident set, reached only through #257's reviewed digests |
 | Trusted triage workflow on `main` | Read-only | Today's lock, snapshot, publication and release stages (`.github/workflows/sdd-review-triage.md`) |
 
+### Today's locked stages (observed on `main` at `8e65ebe`, configuration only)
+
+| Stage | Where it runs | Runs when |
+| --- | --- | --- |
+| Lock | Triage lock job, step `opening`: adds `sdd:review-triage`, dispatches SDD gates on the head and waits | The read-only pre-check found triage work |
+| **Locked snapshot** | Lock job, step `snapshot`: GraphQL label timeline, then REST timeline | The lock was verified |
+| **Publication** | Safe-output job, step "Verify live decisions and handoffs before publication" (`triage_sweep.py --verify-decisions`) | A real agent round produced a decision and threat detection passed |
+| Release | Finish job: removes the label; may comment, approve held runs, dispatch CI, rerun SDD gates and restart the spec review | Always, after a lock job that ran |
+
+Both readers log per-view counts only, never identities, so the unchanged
+workflow cannot produce identity-level evidence. Reaching publication today
+requires a real agent round whose passing check leads straight to
+publication on #185, which the hold forbids. This is why Q1 chose a
+verification round.
+
 ## Clarifications
 
 ### Session 2026-12-21
@@ -306,7 +321,9 @@ shows refusal or stop with release, and no comparison result.
   questions.md Q7], produce a sanitized report bound to the exact design
   revision with pass or fail per criterion and open blockers with owners,
   and need the maintainer's approval of that exact report. Self-review or a
-  stale report MUST block.
+  stale report MUST block. The review MUST check the reused Level 1 parts
+  against a fixed #257 revision [NEEDS CLARIFICATION: review after #257 is
+  approved and merged, or now against its open head — see questions.md Q9].
 - **FR-015 Unsupported cases.** The procedure MUST refuse, leaving the stage
   unverified, when: agentic workflows are off; the lock is already present
   or its last event is `labeled`; #185 is closed, draft, cross-repository or
@@ -375,9 +392,9 @@ shows refusal or stop with release, and no comparison result.
 ## Assumptions
 
 - #257's Level 1 contract (digests, transport, derivation, outcomes,
-  authorization) is approved and merged before this procedure is reviewed
-  against it; until then the reused parts are cited from #257's head and may
-  change.
+  authorization) is reused as is. Until #257 is approved and merged, the
+  reused parts are cited from its open head `9918fd9` and may change; when
+  the review runs against them is Q9.
 - The verification-round production change is a separate SDD feature opened
   by the maintainer. This feature delivers the procedure, its contract and
   its review only.

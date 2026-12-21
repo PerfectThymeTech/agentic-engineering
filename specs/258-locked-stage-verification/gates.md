@@ -1,9 +1,9 @@
 ---
 feature: 258-locked-stage-verification
 issue: 258
-awaiting: agent
-clarify: pending
-clarify_rounds: 0
+awaiting: human
+clarify: in-progress
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -42,3 +42,6 @@ on the human's behalf.
 <!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
 
 ## History
+
+- 2026-12-21 — clarify round 1 (P258a, presented in the pre-feature design draft): Q1-Q5 answered A by @marvinbuss in a live session (Copilot app Project conversation, relayed by its coordinator); recorded in spec.md Clarifications and questions.md
+- 2026-12-21 — clarify round 2 (P258b): 3 question(s) posted (Q6 caps, Q7 reviewer, Q9 review timing); Q8 reserved and withdrawn
