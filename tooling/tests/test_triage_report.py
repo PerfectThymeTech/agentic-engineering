@@ -918,16 +918,18 @@ class EffectTest(unittest.TestCase):
         document["history"]["publications"].append(receipt("reply", outcome="failure", readback="absent"))
         self.assertEqual(effects(document)[0], ("E10", "reply", "uncertain", ("readback",)))
 
-    def test_receipts_from_multiple_attempts_cannot_supply_attribution(self):
-        for i, kind in enumerate(("reply", "resolution")):
-            with self.subTest(kind=kind):
+    def test_multiple_recorded_attempts_cannot_attribute_a_run_only_reply(self):
+        for second_receipt in (False, True):
+            with self.subTest(second_receipt=second_receipt):
                 document = interrupted()
                 history = document["history"]
-                history["threads"][0].update(isResolved=True, resolvedBy=dict(BOT))
+                self.assertEqual(effects(document)[0], self.CONFIRMED)
                 history["runs"].append(dict(history["runs"][-1], attempt=2))
-                history["publications"][1] = receipt("resolution")
-                history["publications"].append(dict(history["publications"][i], attempt=2))
-                self.assertEqual(effects(document)[i], ("E10", kind, "uncertain", ("attempt",)))
+                if second_receipt:
+                    history["publications"].append(dict(history["publications"][0], attempt=2))
+                else:
+                    history["publications"][0]["attempt"] = 2
+                self.assertEqual(effects(document)[0], ("E10", "reply", "uncertain", ("attempt",)))
 
     def test_lost_readback_never_confirms(self):
         def lost(document, i=0):

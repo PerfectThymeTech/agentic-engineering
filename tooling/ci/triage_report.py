@@ -712,7 +712,7 @@ def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruct
 def _receipt(snapshot: Snapshot, receipt: dict, instruction: Instruction | None, thread: dict | None) -> bool:
     """A receipt belongs to its instruction only if every recorded field matches the original records."""
     run, attempt = _number(receipt.get("run")), _number(receipt.get("attempt"))
-    runs = [r for r in snapshot.history["runs"] if r.get("id") == run and r.get("attempt") == attempt]
+    runs = [r for r in snapshot.history["runs"] if _number(r.get("id")) == run and _number(r.get("attempt")) == attempt]
     return bool(instruction and thread and run and attempt and len(runs) == 1
                 and receipt.get("thread") == thread.get("id") and receipt.get("revision") == instruction.revision
                 and runs[0].get("head_sha") == instruction.revision and receipt.get("action") == instruction.action
@@ -763,7 +763,8 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
         if not backing:
             return effect(UNCERTAIN, "receipt", seen=count)
         for r in backing:
-            if any(run == r["run"] and attempt != r["attempt"] for run, attempt in readbacks):
+            if kind == "reply" and any(_number(run.get("attempt")) != r["attempt"]
+                                       for run in snapshot.history["runs"] if _number(run.get("id")) == r["run"]):
                 return effect(UNCERTAIN, "attempt", seen=count)  # The observation only identifies the run.
         if any(r.get("reply") is not None and (r["reply"], r["run"]) not in seen for r in receipts):
             return effect(UNCERTAIN, "readback", seen=count)  # A copied receipt names another reply.
