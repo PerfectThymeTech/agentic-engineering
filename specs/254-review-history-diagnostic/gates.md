@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 3
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 6
 accepted_risks: 0
@@ -103,3 +103,4 @@ on the human's behalf.
 - 2026-12-21 — analyze pass 6 answers (P254i) from @marvinbuss in a live session (Copilot app Project conversation, relayed by its coordinator): Q52 A, Q53 A; recorded in questions.md (Live reply to P254i)
 - 2026-12-21 — P254i reconciled with decisions.py (presentation P254i at 86a9412 verified; 2 settled, 2/2 findings dispositioned, no reply issues); design-only changes: plan, tasks, analyze and approval reset (clarify unaffected)
 - 2026-12-21 — plan updated for P254i answers: Q52 source skipped only for intentional non-reads, fail-closed unread views keep the R5 fault outcome (R6, state machine, R5 table, quickstart); Q53 grouped-response categories removed from R5 with a note
+- 2026-12-21 — tasks updated for P254i answers (IDs stable; T007 REST duplicate keeps rest incomplete; T009 thread fault before REST keeps graphql inconsistent; size 15/4/4)
