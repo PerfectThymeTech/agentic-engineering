@@ -1100,6 +1100,7 @@ class OrdinaryResumeTest(unittest.TestCase):
             runs=[dict(id=12, workflow_id=11, run_attempt=1, check_suite_id=15, event="pull_request",
                        repository=REPO, pr=43, head_branch=BRANCH, head_sha=head,
                        base_branch=pr["base"]["ref"], base_sha=pr["base"]["sha"],
+                       run_started_at="2026-12-21T00:02:00Z",
                        status="completed", conclusion="success")],
             jobs=[dict(id=13, run_id=12, run_attempt=1, name="Harness", check_id=14,
                        status="completed", conclusion="success")],
@@ -1357,6 +1358,7 @@ class OrdinaryResumeTest(unittest.TestCase):
             ("runs", "event", "push"), ("runs", "repository", "other/project"),
             ("runs", "run_attempt", 2), ("runs", "head_sha", "0" * 40),
             ("runs", "base_sha", "b" * 40), ("runs", "workflow_id", 99),
+            ("runs", "run_started_at", "2026-12-21T00:01:00Z"),
             ("jobs", "id", 99), ("jobs", "name", "Other"), ("jobs", "run_attempt", 2),
             ("jobs", "check_id", 99), ("jobs", "conclusion", "failure"),
             ("checks", "status", "queued"), ("checks", "app", "other"),
@@ -1376,28 +1378,50 @@ class OrdinaryResumeTest(unittest.TestCase):
                 self.assert_inspection(result)
 
     def test_host_rejects_stale_success_when_latest_validation_failed(self):
-        for change in (dict(run_attempt=2), dict(id=19, run_number=3, check_suite_id=21)):
+        for change in (dict(run_attempt=2), dict(id=19, run_number=3, check_suite_id=21),
+                       dict(id=9, run_number=1, run_attempt=2, check_suite_id=19)):
             for on_refresh in (False, True):
                 with self.subTest(change=change, on_refresh=on_refresh):
                     first = self.host_reads()
                     last = deepcopy(first)
                     listing = last[3]
                     previous = listing["workflow_runs"][0]
-                    failed = dict(previous, **change, conclusion="failure")
+                    failed = dict(previous, **change, conclusion="failure", run_started_at="2026-12-21T00:03:00Z")
                     if failed["id"] == previous["id"]:
                         listing["workflow_runs"] = [failed]
                     else:
                         listing.update(total_count=2, workflow_runs=[previous, failed])
+                        if failed["run_number"] < previous["run_number"]:
+                            older = dict(failed, run_attempt=1, conclusion="success",
+                                         run_started_at="2026-12-21T00:01:00Z")
+                            first[3].update(total_count=2, workflow_runs=[older, previous])
                     with patch.object(ordinary_host, "installed_resume", wraps=ordinary_host.installed_resume) as child:
                         result, _ = self.host_resume(first if on_refresh else last, last)
                     self.assert_inspection(result)
                     self.assertEqual(int(on_refresh), child.call_count)
 
+    def test_host_stops_when_current_attempt_order_is_unknown(self):
+        first = self.host_reads()
+        run = first[3]["workflow_runs"][0]
+        for stamp in (None, "not a GitHub timestamp", run["run_started_at"]):
+            with self.subTest(stamp=stamp):
+                older = dict(run, id=9, run_number=1, run_attempt=2, check_suite_id=19, conclusion="failure")
+                if stamp is None:
+                    del older["run_started_at"]
+                else:
+                    older["run_started_at"] = stamp
+                unclear = (*first[:3], dict(total_count=2, workflow_runs=[older, run]))
+                with patch.object(ordinary_host, "installed_resume", wraps=ordinary_host.installed_resume) as child:
+                    result, _ = self.host_resume(unclear, unclear)
+                self.assert_inspection(result)
+                child.assert_not_called()
+
     def test_host_requires_complete_scoped_validation_run_listing(self):
         first = self.host_reads()
         run = first[3]["workflow_runs"][0]
         for listing in (None, dict(total_count=2, workflow_runs=[run]),
-                        dict(total_count=2, workflow_runs=[run, dict(run, id=19)]),
+                        dict(total_count=2, workflow_runs=[run, dict(run, run_attempt=2,
+                                                                    run_started_at="2026-12-21T00:03:00Z")]),
                         dict(total_count=1, workflow_runs=[dict(run, base_sha="b" * 40)])):
             with self.subTest(listing=listing):
                 incomplete = (*first[:3], listing)
@@ -1415,8 +1439,9 @@ class OrdinaryResumeTest(unittest.TestCase):
         action["validation"][0]["latest_attempt"] = 2
         current = listing["workflow_runs"][0]
         current["run_attempt"] = 2
-        older = dict(current, id=9, run_number=1, run_attempt=3, check_suite_id=19)
-        listing.update(total_count=2, workflow_runs=[current, older])
+        earlier_attempt = dict(current, id=19, run_number=3, run_attempt=1, check_suite_id=21,
+                               conclusion="failure", run_started_at="2026-12-21T00:01:00Z")
+        listing.update(total_count=2, workflow_runs=[current, earlier_attempt])
 
         result, host = self.host_resume(first, deepcopy(first))
         self.assertEqual(("consistent", "T002"), (result["result"], result["task"]), result)

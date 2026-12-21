@@ -32,6 +32,7 @@ class Publisher(Protocol):
 
         relay_access maps logins to repository permission records read independently of relay comments.
         A relay linked to a launch carries the observed run and run_attempt for that request.
+        Each validation run carries its current attempt's run_started_at.
         """
 
     def validation_policy(self) -> list[dict]:
@@ -42,7 +43,9 @@ class Publisher(Protocol):
         """Independently read all matching Actions runs with totals and current attempt metadata.
 
         Scope to the exact PR and revisions, regardless of status or result, without reusing github()
-        or child observations. Return None if complete scope or current attempts cannot be established.
+        or child observations. Establish run_started_at from the Actions record for each current
+        run_attempt, not from the original run or an earlier attempt. Return None if complete scope
+        or current attempt metadata cannot be established.
         """
 
     def local_checks(self) -> list[dict]:
@@ -263,10 +266,15 @@ def latest_validation_run(host, pr, workflow):
                                 head_ref=head["ref"], head_sha=head["sha"], base_ref=base["ref"], base_sha=base["sha"])
     require(page is not None, "Verify current validation runs independently; inspect only")
     runs = rows(page, "workflow_runs")
-    require(runs and all(validation_run_matches(run, pr, workflow) and identifiers(run["run_number"]) for run in runs)
-            and len({run["id"] for run in runs}) == len({run["run_number"] for run in runs}) == len(runs),
-            "Verify complete, unambiguous validation run order for this PR and base")
-    return max(runs, key=lambda run: run["run_number"])
+    require(runs and all(validation_run_matches(run, pr, workflow) for run in runs)
+            and len({run["id"] for run in runs}) == len(runs),
+            "Verify the complete validation run listing for this PR and base")
+    try:
+        starts = {run["id"]: auto_continue._stamp(run.get("run_started_at")) for run in runs}
+    except (TypeError, ValueError):
+        raise Stop("Verify the start time of every current validation attempt") from None
+    require(len(set(starts.values())) == len(runs), "Resolve tied start times for current validation attempts")
+    return max(runs, key=lambda run: starts[run["id"]])
 
 
 def verify_validation(feature, github, evidence, rules, host):
@@ -284,7 +292,7 @@ def verify_validation(feature, github, evidence, rules, host):
         run = one_record(runs, workflow_id=workflow)
         require(validation_run_matches(run, pr, workflow)
                 and all(run[key] == latest[workflow][key]
-                        for key in ("id", "run_attempt", "check_suite_id", "status", "conclusion")),
+                        for key in ("id", "run_attempt", "run_started_at", "check_suite_id", "status", "conclusion")),
                 "Refresh validation results for the latest run and attempt on this PR and base")
         job = one_record(jobs, run_id=run["id"], name=name)
         check = one_record(checks, suite_id=run["check_suite_id"], name=name)
