@@ -4,9 +4,9 @@ issue: 228
 awaiting: agent
 clarify: passed
 clarify_rounds: 1
-plan: pending
-tasks: pending
-analyze: pending
+plan: done
+tasks: done
+analyze: in-progress
 analyze_passes: 2
 accepted_risks: 0
 approval: pending
@@ -97,3 +97,5 @@ on the human's behalf.
 - 2026-12-21 — analyze reset for Q6 redesign; prior Q5 approval (0b6f065) superseded, not carried forward.
 - 2026-12-21 — before analysis pass 3: reopened clarify to normalize FR-002 to 'verified native publisher identity (FR-010)' and list FR-010 after FR-009; no requirement meaning changed.
 - 2026-12-21 — clarify passed after 1 round; fresh scan of the FR-002/FR-010 normalization found no remaining questions; checklist unchanged at 15/16.
+- 2026-12-21 — plan rechecked against d013e4c: FR-002 wording and FR-010 order need no plan change.
+- 2026-12-21 — tasks rechecked against d013e4c: T010 already covers FR-001-010 and SC-006; no task change.
