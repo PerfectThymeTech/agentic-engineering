@@ -92,7 +92,7 @@ Keep #185's patch and rechecks on hold.
 
 ## Phase 6: Cross-cutting verification
 
-- [ ] T008 Follow `specs/241-hosted-lock-history/quickstart.md`. Recheck
+- [X] T008 Follow `specs/241-hosted-lock-history/quickstart.md`. Recheck
   T001's evidence binding and require green Harness CI. Record the
   [hosted stage status](contracts/incident-reference.md#hosted-identity-proof)
   in ledger history: all five stages unverified, each with its owner and
