@@ -60,3 +60,4 @@ on the human's behalf.
 - 2026-12-21 — approved for implementation by @marvinbuss (direct live reply Q10: A, 2026-12-21 11:39:25 +01:00) on design 23a2690cc8f1bfc6e7d926b259976f64f7eac0f7. Local implementation only; no push, PR or merge authorized.
 - 2026-12-21 — implement session: T001-T001 (Phase 1: Setup)
 - 2026-12-21 — T001 done: tooling/tests/test_repair.py adds 4 characterization tests for the pass-4 fixture. They pass on current code (unittest -v and discover: 4 OK). Unmapped failure routes to investigate and two mapped defects to repair T001/T002, both ineligible. The human wait has no open question and fails the merge check. Relay and recovery start no writer. The agent-wait control still needs full convergence.
+- 2026-12-21 — paused after T001: Phase 1: Setup done. Local commits only (no push or PR, per the approval terms).
