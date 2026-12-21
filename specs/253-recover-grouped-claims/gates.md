@@ -1,9 +1,9 @@
 ---
 feature: 253-recover-grouped-claims
 issue: 253
-awaiting: human
-clarify: in-progress
-clarify_rounds: 1
+awaiting: agent
+clarify: passed
+clarify_rounds: 2
 plan: pending
 tasks: pending
 analyze: pending
@@ -46,3 +46,5 @@ on the human's behalf.
 - 2026-12-21 — clarify round 1: 2 questions posted locally (P5250f46e) at f38b8dc4d3e5f25c25def7bb35de22a3dd25baff. No remote publication. Awaiting human choices on sweep trigger and status layout.
 - 2026-12-21 — clarify round 1: 2 answered (P5250f46e Q1: A, Q2: A by marvinbuss, live session), 0 deferred
 - 2026-12-21 — clarify round 2: 2 questions posted locally (P5b00fdcb, Q3 recovery after unrelated changes, Q4 manual reset) at edc7b60825547cf09bab94a812067b19ea7ba262. No remote publication.
+- 2026-12-21 — clarify round 2: 2 answered (P5b00fdcb Q3: A, Q4: A by marvinbuss, live session form), 0 deferred
+- 2026-12-21 — clarify passed after 2 round(s); fresh scan found no remaining questions

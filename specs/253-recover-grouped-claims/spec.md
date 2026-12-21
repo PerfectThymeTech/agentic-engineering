@@ -27,6 +27,8 @@ do not by themselves establish the history of a grouped claim.
 
 - Q: Once every safety check passes for an expired failed request, which sweep may offer a fresh decision? → A: [Q1 A](questions.md#answers-p5250f46e). The next eligible routine or targeted sweep for the PR; no separate maintainer request.
 - Q: How should the existing run summary show a blocked grouped decision at a glance? → A: [Q2 A](questions.md#answers-p5250f46e). One line: stage, reason, next actor and action.
+- Q: If the PR, the original response or its author's access changes after a round failed without publishing, may the sweep still offer a fresh decision? → A: [Q3 A](questions.md#answers-p5b00fdcb). Yes; the fresh index shows the current findings.
+- Q: When the sweep cannot prove a failed claim is safe to retire, what reset should the status tell a maintainer to use? → A: [Q4 A](questions.md#answers-p5b00fdcb). After confirming the round ended without publishing, delete the decision index; the next sweep posts a fresh one.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -93,12 +95,16 @@ missing and conflicting evidence. Repeat each event and deliver it late.
    **when** recovery is eligible, **then** refresh the same index once with
    a new code and current outstanding findings. Only a new authorized
    response can request work. No previous response becomes valid again.
-2. **Given** an unexpired claim, a live or unaccounted attempt, changed
-   authority or target, missing release, or uncertain effects, **when**
-   recovery is considered, **then** preserve the claim and all blockers.
+2. **Given** an unexpired claim, a live or unaccounted attempt, missing
+   release, or uncertain effects, **when** recovery is considered, **then**
+   preserve the claim and all blockers. Changes by others after the
+   failure, such as new commits, an edited or deleted response or changed
+   access, do not block recovery on their own; the fresh index shows the
+   current findings.
 3. **Given** publication started, failed, or partly succeeded, **when** a
    sweep runs, **then** this recovery path neither retires the claim nor
-   continues publication. Direct the maintainer to reconcile actual effects.
+   continues publication. Direct the maintainer to confirm the actual
+   effects, then delete the decision index so the next sweep posts a fresh one.
 4. **Given** a lost refresh confirmation or a concurrent change, **when**
    another sweep runs, **then** confirm current state before acting. Never
    overwrite a newer decision or issue a second replacement for the same claim.
@@ -126,8 +132,9 @@ missing and conflicting evidence. Repeat each event and deliver it late.
   this decision at selection, locked preparation, publication and recovery.
   At selection exclude conflicting work; under lock require exactly one
   matching acquisition since the claim, still owned by the original round.
-  At recovery prove the same acquisition and release with no intervening
-  or later conflicting activity. Include events at the boundary; block
+  At recovery prove the same acquisition and its release by the bound
+  round, with no other acquisition between them and none still held.
+  Include events at the boundary; block
   ambiguous ordering. Recheck before writes. Do not weaken routine checks
   or require unrelated historical totals to match.
 - **FR-003**: Fail closed on missing, contradictory, stale or unbounded
@@ -144,20 +151,25 @@ missing and conflicting evidence. Repeat each event and deliver it late.
   submitted content, codes in diagnostics or credentials. Do not update the
   claim's age or authority merely to report failure.
 - **FR-005**: Require expiry of the existing three-hour protection window,
-  unchanged original decision and ownership, one proven corresponding
-  terminal failed run, all attempts accounted for, proof publication never
-  began and complete confirmation of zero associated effects (including
-  pushes, replies, handoffs and resolutions). Reconfirm no active, queued
-  or competing writer under existing exclusive control. Never unlock work.
+  one proven corresponding terminal failed run that took and released the
+  claim's lock, all attempts accounted for, proof publication never began
+  and complete confirmation of zero effects from this claim (including
+  pushes, replies, handoffs and resolutions). Changes by others after the
+  failure do not block recovery. Reconfirm no active, queued or competing
+  writer under existing exclusive control. Never unlock work.
   The next eligible routine or targeted sweep for the PR performs recovery.
 - **FR-006**: Only on full proof, retire once in the existing index and
   require a fresh decision. Do not dispatch, retry, publish outcomes, change
   findings or clear gates on that basis. Keep attempted publication and
-  unknown or partial effects blocked for separate verified reconciliation.
-  Preserve normal completed-round handling.
+  unknown or partial effects blocked for separate verified reconciliation;
+  their status names the manual reset: after confirming the round ended
+  without publishing, a maintainer deletes the decision index and the next
+  sweep posts a fresh one. Preserve normal completed-round handling.
 - **FR-007**: Document the operator steps for waiting, restoring evidence,
-  reconciling possible effects and answering a newly issued selection.
-  Reproduce the failure offline first using synthetic data, not live actions.
+  confirming possible effects, the manual reset and answering a newly
+  issued selection. Replies already posted to threads remain the record of
+  completed work. Reproduce the failure offline first using synthetic data,
+  not live actions.
 
 ### Key Entities
 
@@ -179,7 +191,7 @@ missing and conflicting evidence. Repeat each event and deliver it late.
   Repeated, delayed, overlapping or uncertain cases produce zero duplicate
   writes, replays, false resolutions or automatic unlocks.
 - **SC-004**: A maintainer following the operator guidance can distinguish
-  wait, reconcile and decide again in each scenario without raw logs.
+  wait, reset and decide again in each scenario without raw logs.
 
 ## Assumptions
 

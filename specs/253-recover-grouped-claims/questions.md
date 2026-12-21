@@ -2,7 +2,7 @@
 feature: 253-recover-grouped-claims
 gate: clarify
 round: 2
-status: open
+status: answered
 presentation_id: P5b00fdcb
 ---
 
@@ -61,6 +61,16 @@ an authority path; C may block indefinitely.
 None.
 
 ## Settled
+
+### Answers P5b00fdcb
+
+Live session structured reply by `marvinbuss` on 2026-12-21 to the form
+titled "Clarify round 2 · presentation P5b00fdcb (spec revision edc7b60)":
+`q3=A, q4=A`. It matches the frozen presentation below (ready Q3 and Q4).
+Reconciliation settled both with no reply issues.
+
+- Q3: A. Yes; the fresh index shows the current findings. Covers FR-005, User Story 3.
+- Q4: A. Delete the decision index; the next sweep posts a fresh one. Covers FR-004, FR-006, FR-007.
 
 Q1 and Q2 were answered in round 1 and verified unchanged at revision
 `edc7b60`. Both are integrated into the spec.
