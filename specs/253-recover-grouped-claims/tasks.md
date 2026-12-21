@@ -1,0 +1,103 @@
+# Tasks: Recover failed grouped review claims
+
+**Input**: Design documents from `specs/253-recover-grouped-claims/`
+
+**Prerequisites**: [plan.md](plan.md), [spec.md](spec.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/](contracts/), [quickstart.md](quickstart.md)
+
+**Tests**: Required. This is a bug. T001 is the mandatory failing reproducer;
+every later task writes its tests first in the same commit.
+
+**Check (all tasks)**: the CI *Harness checks* job runs
+`python3 -m unittest discover -s tooling/tests -v` (`.github/workflows/ci.yml`).
+Each task names the focused subset to run before pushing. Tests patch every
+GitHub read and write; no task dispatches a workflow or touches a live PR.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel (different files, no dependencies)
+- **[Story]**: User story from spec.md (US1, US2, US3)
+
+## Path Conventions
+
+Repository automation: `tooling/ci/` (code), `tooling/tests/` (tests),
+`docs/` (operator guide).
+
+## Phase 1: Reproduce
+
+**Purpose**: Pin the demonstrated defect offline before changing behavior (FR-007).
+
+- [ ] T001 [US1] Add a failing reproducer to tooling/tests/test_triage_decisions.py: a 30-entry claim where the REST timeline lacks the post-claim acquisition that the independent history shows (incident shape, quickstart scenario 2), and one where REST lacks a second post-claim acquisition (scenario 4). Assert that `validate_group(..., lock_events=...)` raises a refusal whose text starts with `Grouped decision preparation: lock_disagrees` in both cases.
+  Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py`. Expected failure: the new tests error with `TypeError` (no `lock_events` input) and the second case is accepted today. T004 restores green with the same command.
+
+## Phase 2: Foundational
+
+**Purpose**: Shared status and lock-sequence primitives for all stories.
+
+- [ ] T002 Add `GroupRefusal(ValueError)` and the one-line status format in tooling/ci/triage_sweep.py ([data-model.md](data-model.md) `GroupRefusal.stage`, `GroupRefusal.code`, `GroupRefusal.actor`, `GroupRefusal.action`; [grouped-status contract](contracts/grouped-status.md)). Make `main()` print a `GroupRefusal` as one `::error::` line and exit 1. Tests first in tooling/tests/test_triage_decisions.py: the line format, rejecting unknown codes and stages, and no login, comment body or code (`Claim.code`) in any line.
+  Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py` passes except T001's tests.
+- [ ] T003 Add the claim lock-sequence reader and comparison in tooling/ci/triage_sweep.py per the [lock-sequence contract](contracts/lock-sequence.md): a GraphQL query for labeled and unlabeled events through `_pr_nodes` with head binding, cursor guards and a 10-page cap; REST normalization from the verified timeline; and stage-specific classification ([data-model.md](data-model.md) `LockEvent.kind`, `LockEvent.id`, `LockEvent.at`, `LockEvent.source`, `Claim.claimed_at`). Tests first in tooling/tests/test_triage_decisions.py: equal and different sequences, a boundary event at `claimed_at`, repeated or missing IDs, same-second events, reordered times, page cap and each stage's outcomes.
+  Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py` passes except T001's tests.
+
+**Checkpoint**: Primitives ready; no behavior has changed yet.
+
+## Phase 3: User Story 1 - Trust only the current round (Priority: P1) 🎯 MVP
+
+**Goal**: Preparation, publication and selection act only on proven lock evidence for this claim.
+
+**Independent Test**: Quickstart scenarios 1–5 and 7 pass offline.
+
+- [ ] T004 [US1] Make `validate_group` in tooling/ci/triage_sweep.py require the T003 preparation/publication outcome in place of the REST start count, raising `GroupRefusal` with `lock_*` codes. Have `validate_live_decisions` load the independent lock events and pass them through (`lock_events`), and bind `Claim.locator` ([data-model.md](data-model.md)) as today. Update existing `validate_group` tests in tooling/tests/test_triage_decisions.py to supply both histories, and add scenarios 1, 3 and 5.
+  Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py` passes, including T001.
+- [ ] T005 [US1] In the no-claim branch of `grouped_decision` in tooling/ci/triage_sweep.py, apply the T003 selection outcome before claiming. On `lock_disagrees` or `lock_held`, leave the index and response untouched and add one status line to the sweep's per-PR row and log. Supply the loader from `_main`. Tests first in tooling/tests/test_triage_decisions.py (scenario 7), and give the `decision_actions` replay fixture in tooling/tests/test_sweep_replay.py agreeing lock histories.
+  Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py` and `python3 -m unittest discover -s tooling/tests -p test_sweep_replay.py` pass.
+
+**Checkpoint**: The incident shape and a hidden second acquisition are refused with a precise reason.
+
+## Phase 4: User Story 2 - Know why an action stopped (Priority: P1)
+
+**Goal**: Every grouped refusal names its first failed check, next actor and action.
+
+**Independent Test**: Quickstart scenario 6 passes offline.
+
+- [ ] T006 [US2] Record why `View.choose` returns nothing in tooling/ci/triage_decisions.py (`selection_missing`, `selection_ambiguous`, `selection_changed`, `claim_mismatch` including inconsistent `Claim.issued` ([data-model.md](data-model.md)), `response_mismatch`). In tooling/ci/triage_sweep.py, make `validate_group` and `validate_live_decisions` raise one `GroupRefusal` per [contract](contracts/grouped-status.md) code in evaluation order, including `original_unverified`, `checkout_changed`, `threads_changed`, `outputs_invalid`, `authority_unavailable` and `history_incomplete`, at stage `preparation` or `publication`. Tests first in tooling/tests/test_triage_decisions.py: each check failing alone gives its code; several failing give only the first; no line contains sensitive content.
+  Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py` passes.
+
+**Checkpoint**: Refusals are diagnosable from one line.
+
+## Phase 5: User Story 3 - Request a fresh decision safely (Priority: P1)
+
+**Goal**: An expired claim whose round provably stopped before publication gets exactly one fresh index; everything else waits or names the reset.
+
+**Independent Test**: Quickstart scenarios 8–14 pass offline.
+
+- [ ] T007 [US3] Add run evidence in tooling/ci/triage_sweep.py: for each #N triage run created at or after `Claim.claimed_at`, list every attempt's jobs, require the listing to be complete, and classify the run ([data-model.md](data-model.md) `RunEvidence.grouped`, `RunEvidence.publication`, `RunEvidence.complete`; research R3). Tests first in tooling/tests/test_triage_decisions.py: binding step ran or skipped, `safe_outputs` skipped, succeeded or started in any attempt, multiple attempts and incomplete listings.
+  Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py` passes.
+- [ ] T008 [US3] Replace the claim-branch rotation in `grouped_decision` in tooling/ci/triage_sweep.py with the [recovery rules](contracts/recovery-rules.md). Rows 1–10 cover the scan for trusted triage replies citing the claimed response, rereading the live index before the single refresh, and the status line in the sweep row without failing the job. Never dispatch, retry or unlock. Tests first in tooling/tests/test_triage_decisions.py: scenarios 8–14, including Q3's head, response and access changes, a completed round, and an index deleted by a maintainer. Update `test_claim_is_persisted_before_dispatch_and_never_redispatched`, `test_active_run_prevents_retirement_even_after_a_changed_selection` and `test_claim_is_invalidated_by_partial_publication_and_cannot_fall_back` to the new outcomes.
+  Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py` and `python3 -m unittest discover -s tooling/tests -p test_sweep_replay.py` pass.
+
+**Checkpoint**: Recovery is safe, single-use and explained.
+
+## Phase 6: Polish
+
+- [ ] T009 Update the grouped-decision guidance in docs/process.md: what a status line means, when to wait, the manual reset (confirm the round published nothing, then delete the **Review decisions** comment), that posted replies remain the record, and answering the refreshed index (FR-007, SC-004).
+  Check: `python3 -m unittest discover -s tooling/tests -v` (Harness checks) passes; manually, each code in the [status contract](contracts/grouped-status.md) maps to one documented action.
+
+## Dependencies & Execution Order
+
+- T001 → T002 → T003 → T004 → T005 → T006 → T007 → T008 → T009.
+- Every code task edits tooling/ci/triage_sweep.py and tooling/tests/test_triage_decisions.py, so none runs in parallel.
+- US2 (T006) and US3 (T007–T008) need T002 and T003; US3's rows 1 and 9 also use T004's lock checks.
+
+## Parallel Example
+
+None: all tasks share the two modules and their test file. T009 is documentation only, but it describes behavior that T008 delivers, so it follows T008.
+
+## Implementation Strategy
+
+1. **MVP (US1)**: T001–T005. Grouped actions refuse unproven lock history precisely.
+2. **US2**: T006. Every refusal is diagnosable.
+3. **US3**: T007–T008. Proven-safe recovery and explicit reset guidance.
+4. **Polish**: T009.
+
+Record observed check results and any evidence in ledger history
+(`gates.py log`) or the pull request, never in this file.
