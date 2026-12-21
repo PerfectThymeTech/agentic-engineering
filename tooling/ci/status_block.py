@@ -77,6 +77,7 @@ class RepairEntry:
     runs: tuple[tuple[str, int, int, int], ...]  # defect, run, attempt, job
     checks: str
     blockers: str
+    scope: str
 
 
 @dataclass(frozen=True)
@@ -131,7 +132,8 @@ def _repair_question(comment: object, repo: str, number: int, server: str) -> Re
                                repair.Target(repo, number, *target.groups()), supersedes, replaces)
     return RepairEntry(question, repair.Decision("waiting", cid),
                        tuple((d, int(run), int(attempt), int(job)) for d, run, attempt, job in rows),
-                       fields.get("Required checks", ""), fields.get("Still blocking completion or merge", ""))
+                       fields.get("Required checks", ""), fields.get("Still blocking completion or merge", ""),
+                       repair.question_scope(text))
 
 
 def repair_view(comments: list, *, repo: str, number: int, head: str, base: str, server: str,
@@ -142,12 +144,11 @@ def repair_view(comments: list, *, repo: str, number: int, head: str, base: str,
     for task in sorted({entry.question.task for entry in found}):
         mine = sorted((e for e in found if e.question.task == task), key=lambda e: (e.question.created_at,
                                                                                     e.question.id))
-        current = mine[-1].question
-        # Like repair.question_chain: only questions identical to the newest one carry its answers.
-        chain = [e.question for e in mine if (e.question.target, e.question.defects) == (current.target,
-                                                                                         current.defects)]
-        decision = repair.decide(chain, comments, current.target, can_write, server=server)
-        entries.append(RepairEntry(current, decision, mine[-1].runs, mine[-1].checks, mine[-1].blockers))
+        current = mine[-1]
+        chain = repair.current_question_chain([(entry.question, entry.scope) for entry in mine])
+        decision = repair.decide(chain, comments, current.question.target, can_write, server=server)
+        entries.append(RepairEntry(current.question, decision, current.runs, current.checks, current.blockers,
+                                   current.scope))
     return RepairView(head, base, server, tuple(entries))
 
 

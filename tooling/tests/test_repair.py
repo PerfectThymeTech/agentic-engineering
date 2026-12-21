@@ -304,6 +304,26 @@ class RepairDecisionTest(unittest.TestCase):
                 self.assertEqual(decision.state, "waiting")
                 self.assertEqual([issue[0] for issue in decision.issues], [1001])
 
+    def test_instructions_in_markdown_examples_are_ignored(self):
+        for example in ("    @copilot repair 900: D1", "\t@copilot repair 900: D1",
+                        "<!-- example\n@copilot decline 900\n-->",
+                        "> Example\n@copilot decline 900"):
+            with self.subTest(example=example):
+                reply = comment(1001, f"{example}\n\n   @copilot repair 900: D2")
+                self.assertEqual(self.decide(self.q1, reply).selection, ("D2",))
+
+    def test_reverting_scope_needs_a_new_question(self):
+        narrower = obligation(scope={**SCOPE, "checks": ["Project checks"]})
+        q2 = posted(901, repair.render_question(narrower, TARGET, supersedes=(900,)), at="2026-12-21T11:00:00Z")
+        old_grant = comment(1001, "@copilot repair 900: D1")
+        comments = [self.q1, old_grant, q2]
+        chain, stale, _ = repair.question_chain(comments, self.ob, TARGET, WRITER, server=SERVER)
+        self.assertEqual((chain, stale), ([], (900, 901)))
+        fresh = repair.plan_question(self.ob, TARGET, chain, stale)
+        self.assertIsInstance(fresh, repair.Ask)
+        q3 = posted(902, fresh.body, at="2026-12-21T12:00:00Z")
+        self.assertEqual(self.decide(*comments, q3).state, "waiting")
+
     def test_conflicting_replies_need_a_fresh_question_listing_every_reply(self):
         r1 = comment(1001, "@copilot repair 900: D1")
         r2 = comment(1002, "@copilot decline 900", login="maintainer", uid=42, at="2026-12-21T10:05:00Z")

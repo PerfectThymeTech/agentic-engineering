@@ -1769,10 +1769,11 @@ and record lower-severity findings as risks.
         return d
 
     def question(self, cid, *, head=CHECKED_OUT_SHA, defects=("D1", "D2"), at="2026-12-21T09:00:00Z",
-                 login="Copilot", kind="Bot", blockers=("review history incomplete",), replaces=()):
+                 login="Copilot", kind="Bot", blockers=("review history incomplete",), replaces=(),
+                 attempt=1):
         repair = status_block.repair
         failures = tuple(repair.Failure(defect, "convergence-before-repair", ".github/workflows/ci.yml",
-                                        "Harness checks", "Run tests", 77, 1, 500 + n, "tooling.tests.test_x")
+                                        "Harness checks", "Run tests", 77, attempt, 500 + n, "tooling.tests.test_x")
                          for n, defect in enumerate(defects))
         ob = repair.Obligation("003-x", 3, "b" * 40, 4, "T005", failures, ("tooling/ci/x.py",),
                                ("Harness checks",), blockers)
@@ -1857,6 +1858,18 @@ and record lower-severity findings as risks.
             block, _ = self.repair_block(self.repair_ledger(tmp, "verification-due", "publication uncertain"), [])
             self.assertIn("published: question 812 D1,D2 by run 9 attempt 1 from `9999999`", block)
             self.assertIn("stopped: publication uncertain", block)
+
+    def test_new_attempt_with_same_defect_ids_does_not_inherit_the_previous_answer(self):
+        old = self.question(812)
+        grant = self.reply(1001, "@copilot repair 812: D1")
+        new = self.question(813, at="2026-12-21T11:00:00Z", attempt=2)
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.repair_ledger(tmp)
+            _, rows = self.repair_block(d, [old, grant, new])
+            self.assertIn("Maintainer: answer repair question 813", rows["Next"])
+            new_grant = self.reply(1002, "@copilot repair 813: D2", at="2026-12-21T12:00:00Z")
+            _, rows = self.repair_block(d, [old, grant, new, new_grant])
+            self.assertIn("Agent: repair D2 from question 813", rows["Next"])
 
     def test_repair_blockers_never_report_missing_or_disputed_review_history_as_agreement(self):
         with tempfile.TemporaryDirectory() as tmp:

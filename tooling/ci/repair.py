@@ -315,7 +315,7 @@ def question_chain(comments: list, ob: Obligation, target: Target, writer: dict,
     question is unrelated and stays untouched."""
     _target(target)
     prefix = f"{server}/{target.repo}/pull/{target.number}#issuecomment-"
-    chain, stale, issues = [], [], []
+    questions, matches, issues = [], set(), []
     for comment in comments:
         body = comment.get("body") if isinstance(comment, dict) else None
         if not isinstance(body, str):
@@ -344,14 +344,38 @@ def question_chain(comments: list, ob: Obligation, target: Target, writer: dict,
         if supersedes is None or replaces is None:
             issues.append((cid, "malformed question marker"))
             continue
+        question = Question(cid, comment["html_url"], created, ob.task, tuple(f.id for f in ob.failures),
+                            target, supersedes, replaces)
+        questions.append((question, question_scope(text)))
         expected = render_question(ob, target, supersedes=supersedes, replaces=replaces)
-        if text.rstrip("\n") != expected.rstrip("\n"):
-            stale.append(cid)
-            continue
-        chain.append(Question(cid, comment["html_url"], created, ob.task, tuple(f.id for f in ob.failures),
-                              target, supersedes, replaces))
-    chain.sort(key=lambda question: (_time(question.created_at), question.id))
+        if text.rstrip("\n") == expected.rstrip("\n"):
+            matches.add(cid)
+    chain = current_question_chain(questions)
+    chain = [question for question in chain if question.id in matches] if chain and chain[-1].id in matches else []
+    stale = {question.id for question, _ in questions} - {question.id for question in chain}
     return chain, tuple(sorted(stale)), tuple(issues)
+
+
+def question_scope(text: str) -> str:
+    """The complete question content apart from the generated supersession and conflict notices."""
+    notices = ("**Supersedes questions:** comments ", "**Replaces conflicting replies:** comments ")
+    return "\n".join(line for line in text.rstrip("\n").split("\n")[1:] if not line.startswith(notices))
+
+
+def current_question_chain(questions: list[tuple[Question, str]]) -> list[Question]:
+    """Retain only the newest contiguous scope and never revive explicitly superseded questions."""
+    ordered = sorted(questions, key=lambda item: (_time(item[0].created_at), item[0].id), reverse=True)
+    if not ordered:
+        return []
+    current_scope = ordered[0][1]
+    superseded, chain = set(), []
+    for question, scope in ordered:
+        if scope != current_scope:
+            break
+        if question.id not in superseded:
+            chain.append(question)
+        superseded.update(question.supersedes)
+    return chain[::-1]
 
 
 def plan_question(ob: Obligation, target: Target, chain: list[Question], stale: tuple[int, ...]) -> Ask | Reuse:
@@ -394,16 +418,33 @@ class Decision:
 def _instructions(body: str) -> list[str]:
     """Unquoted lines outside code blocks that address a repair question."""
     found, fence = [], ""
+    in_comment = quoted = False
     for line in body.replace("\r\n", "\n").split("\n"):
-        stripped = line.strip()
+        start = line.lstrip(" ")
+        stripped = start.rstrip()
+        indented = len(line) - len(start) > 3 or start.startswith("\t")
         if fence:
-            if stripped.startswith(fence) and not stripped.strip(fence[0]):
+            if not indented and stripped.startswith(fence) and not stripped.strip(fence[0]):
                 fence = ""
+            continue
+        if not stripped:
+            if not in_comment:
+                quoted = False
+        elif stripped.startswith(">"):
+            quoted = True
+        if in_comment:
+            close = line.find("-->")
+            if close != -1:
+                in_comment = bool(re.search(r"<!--(?:(?!-->).)*$", line[close + 3:]))
+            continue
+        if indented or quoted:
             continue
         opening = auto_continue.FENCE_RE.match(line)
         if opening:
             fence = opening.group(1)
-        elif not stripped.startswith(">") and MENTION_RE.search(line):
+        elif "<!--" in line:
+            in_comment = bool(re.search(r"<!--(?:(?!-->).)*$", line))
+        elif MENTION_RE.search(line):
             found.append(stripped)
     return found
 
