@@ -1,0 +1,32 @@
+# Repair state and evidence
+
+The existing SDD ledger is the durable progress record. An optional `repair`
+field defaults to `none` for legacy SDD ledgers. Assessments are unchanged.
+The value is never an authorization. Preserve earlier history rather than
+rewriting a failed pass or storing raw logs.
+
+| Record | Identity and facts | Validation |
+| --- | --- | --- |
+| Obligation | Repository and PR, issue, approved revision, comparison ordinal, stable defect IDs and unmet outcomes, supporting run/job/attempt and tested target, expected checks, permitted edits, task matches, remaining blockers | Distinct IDs, complete evidence and reproducible failures. A repeated observation of the same obligation does not create a new pass. |
+| Question | Original PR comment ID, creation time, exact published head, base and tested revision, obligation and evidence references, explicit authorization and refusal syntax | Posted after the ledger stop, linked to the current checks. Recheck the original, not a quote or status copy. Replace stale questions explicitly; never recycle IDs. |
+| Decision | Original reply ID and link, actor ID and login, time, question ID, exact selected IDs or refusal, supersession link where applicable | Human authority verified at use. Record immutable references, not reusable permission. |
+| Writer and result | PR-bound implementing identity, native run and attempt, starting head, task, permitted delta, before/after evidence, publication outcome and resulting revision | Compare with independently observed ownership, actual diff and remote history. Store the resulting head in subsequent evidence, never inside its own commit. |
+
+## Transitions
+
+| From | Event | Result |
+| --- | --- | --- |
+| `none` or `verification-due` | Confirmed in-scope CI failure at a convergence stop | `repair-required`; invalidate any completion claim, leave convergence in progress and retain human blockers. |
+| `repair-required` | No answer, refusal, missing authority, interruption or conflict | Remain blocked, with the precise reason. A refusal does not reopen itself. |
+| `repair-required` | Valid current reply and exclusive writer | Permit only named work for this evaluation. Do not change the remote head to record a grant. |
+| `repair-required` | Verified correction published | Record consumption with the task. If defects remain, stay `repair-required` and re-evaluate them on the new head; otherwise enter `verification-due`. |
+| `repair-required` | Current checks disprove the defect before work | Retire the stale question with evidence, without a write grant; recheck any remaining obligations, otherwise enter `verification-due`. |
+| `verification-due` | Fresh full comparison satisfies ordinary convergence criteria | Record the new proof and return to `none` via normal convergence. No readiness or merge decision follows from this transition alone. |
+
+Both non-default states exclude `converge=converged`. While an obligation
+is open, `awaiting=human` must not be cleared to route a repair. After a
+verified correction recompute who must act from **all** outstanding stops;
+return to normal agent verification only when no human stop remains.
+Unknown state, inconsistent evidence or lost history stops advancement.
+Scope drift invalidates the decision and returns to the earliest affected
+design gate, preserving the obligations and all counts for reassessment.

@@ -1,0 +1,54 @@
+# Research: bounded CI repairs
+
+Baseline: `7f46fc722dd4aeb4199533fc6b0cf2b5adefdf8f`. The
+[three decisions](spec.md#session-2026-12-21) are design inputs, not live
+repair authority. No branch involved in the example was changed.
+
+## Why repair and completion need different answers
+
+- [Pass 4](https://github.com/PerfectThymeTech/agentic-engineering/blob/9e58383e2753f7a6fa630483892aa7775adf1209/specs/173-lightweight-sdd/gates.md)
+  records `investigate`, `eligible=false` and a prohibition on repairs.
+  The [question file](https://github.com/PerfectThymeTech/agentic-engineering/blob/9e58383e2753f7a6fa630483892aa7775adf1209/specs/173-lightweight-sdd/questions.md)
+  contains answered analysis, not an open convergence question. The
+  [later direction](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7896949334)
+  explicitly stops if mandatory gates prevent the fixes.
+- Offline on the baseline, start with `final_assessment()` from
+  [the convergence fixtures](../../tooling/tests/test_convergence.py).
+  Remove intermediate history, set the assessment and result ordinals to 4
+  and fail `lint`. `assess` returned `investigate`, not eligible. Fail the
+  two test checks too and map their distinct in-scope outcomes to T001 and
+  T002. It returned `repair` with both IDs to reopen, still not eligible.
+  The helper routes gaps; it cannot grant authority.
+- Separately, two checked tasks, approved design, implementation done,
+  convergence in progress at pass 4, three unsuccessful passes, human wait
+  and answered analysis reproduced the stop. `waiting_reason` reported a
+  human wait, `approved_feature` rejected recovery and `feature_summary`
+  said "see the open decision" with none open. An agent-wait control still
+  needed convergence. These observations are not tests of the proposed fix.
+
+## Design choices
+
+1. **An obligation, not another kind of approval.** Keep the existing
+   [convergence](../183-focused-convergence/spec.md) and
+   [automatic recovery](../165-automatic-ci-recovery/spec.md) contracts.
+   A missing question is a reason to ask, not to infer permission. A
+   separate repair record can coexist with the normal question file.
+   Replacing the file could destroy an open decision.
+2. **Bind the question after recording the stop.** A commit containing its
+   own future head is impossible. Record the obligation, observe the actual
+   head and checks again, then ask on the PR without another branch commit.
+   Verify the original question and human comment on each use. Editable
+   status, a label and cached approval fields are not sources of authority.
+3. **Reuse observations, not automatic dispatch.** The
+   [attribution helper](../../tooling/ci/ci_recovery.py) checks dynamic run
+   identity, branch, PR links and pending requests; the
+   [readiness reader](../../tooling/ci/readiness_github.py) also checks
+   timeline and triage activity. Neither a finished run nor lack of recent
+   activity proves that the caller owns the active session. Require positive
+   current identity and fresh complete reads. If the existing environment
+   cannot supply them, report a manual stop, not a new permission request.
+4. **Separate unrelated review uncertainty from missing authority.** The
+   [review history policy](../../docs/process.md#comparing-review-history)
+   requires agreement on relevant locks. Do not change those readers or
+   infer agreement from counts. Only an independent defect with complete
+   authority can proceed while an unrelated review remains blocked.
