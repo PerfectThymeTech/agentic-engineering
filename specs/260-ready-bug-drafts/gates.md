@@ -61,3 +61,6 @@ on the human's behalf.
 - 2026-12-21 — implement session: T001–T001 (Phase 1: Reproduce the stall)
 - 2026-12-21 — T001: reproducer SweepTest.test_converged_bug_draft_is_promoted_like_a_feature fails as expected (bug+sdd:triage draft stays draft, 0 ready writes, empty summary; the same draft with sdd:feature is promoted); 155 other readiness tests pass
 - 2026-12-21 — paused after T001: Phase 1: Reproduce the stall done
+- 2026-12-21 — resumed: T002 (Phase 2)
+- 2026-12-21 — implement session: T002–T002 (Phase 2: User Story 1 — Ready a converged bug fix (P1))
+- 2026-12-21 — T002 done: readiness.eligible_request accepts sdd:feature or bug without assess:idea; candidate() and sweep() use it. test_readiness 160/160 OK (T001 now passes); bug parity holds for hold, return, failing checks, open question, revoked approval, author activity and already-ready; failed or incomplete label reads promote and publish nothing. Full suite 1303/1305: the 2 test_supply_chain failures need CI-only tooling and fail identically without this change. No workflow or permission change.

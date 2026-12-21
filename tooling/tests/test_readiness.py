@@ -191,6 +191,18 @@ class DraftFixture(unittest.TestCase):
     def read(self):
         return readiness_github.candidate(self.api, 7)
 
+    def unreadable_labels(self, failure):
+        request = self.api.gh
+
+        def read(args, *, timeout):
+            if args[-1].split("?")[0] == f"repos/{REPO}/issues/42/labels":
+                if isinstance(failure, Exception):
+                    raise failure
+                return failure
+            return request(args, timeout=timeout)
+
+        return patch.object(self.api, "gh", read)
+
 
 class CandidateTest(DraftFixture):
     def test_both_authors_and_session_before_final_push(self):
@@ -202,15 +214,39 @@ class CandidateTest(DraftFixture):
         self.pr["user"]["login"] = "copilot-swe-agent[bot]"
         self.assertEqual(self.read().author_id, 198982749)
 
-    def test_feature_issue_and_unique_directory_required(self):
-        for labels in ([], [{"name": "bug"}], [{"name": "sdd:feature"}, {"name": "assess:idea"}]):
+    def test_eligible_request_accepts_features_and_bugs_but_not_ideas(self):
+        for labels in (["sdd:feature"], ["bug"], ["bug", "sdd:triage"], ["sdd:feature", "bug"],
+                       ["bug", "sdd:implement", "sdd:hold-ready"]):
+            with self.subTest(labels=labels):
+                self.assertTrue(readiness.eligible_request(labels))
+        for labels in ([], ["sdd:triage"], ["enhancement"], ["assess:idea"], ["sdd:feature", "assess:idea"],
+                       ["bug", "assess:idea"]):
+            with self.subTest(labels=labels):
+                self.assertFalse(readiness.eligible_request(labels))
+
+    def test_feature_or_bug_issue_and_unique_directory_required(self):
+        for labels in ([{"name": "bug"}], [{"name": "bug"}, {"name": "sdd:triage"}],
+                       [{"name": "sdd:feature"}, {"name": "bug"}]):
             self.issue_labels = labels
-            with self.subTest(labels=labels), self.assertRaises(recovery.Ineligible):
+            with self.subTest(labels=labels):
+                self.assertEqual(self.read().issue, 42)
+        for labels in ([], [{"name": "sdd:triage"}], [{"name": "sdd:feature"}, {"name": "assess:idea"}],
+                       [{"name": "bug"}, {"name": "sdd:triage"}, {"name": "assess:idea"}]):
+            self.issue_labels = labels
+            with self.subTest(labels=labels), self.assertRaisesRegex(recovery.Ineligible, "eligible SDD request"):
                 self.read()
         self.issue_labels = [{"name": "sdd:feature"}]
         self.files[1]["previous_filename"] = "specs/001-other/tasks.md"
         with self.assertRaises(recovery.Ineligible):
             self.read()
+
+    def test_failed_or_incomplete_issue_label_read_is_not_an_eligibility_decision(self):
+        self.issue_labels = [{"name": "bug"}]
+        for failure in (subprocess.CalledProcessError(1, "gh"), "[]", '[[{"name": "bug"}]'):
+            with self.subTest(failure=failure), self.unreadable_labels(failure), \
+                    self.assertRaises(recovery.Ineligible) as caught:
+                self.read()
+            self.assertNotIn("eligible SDD request", str(caught.exception))
 
     def test_only_current_same_repository_feature_draft(self):
         for obj, changes in (
@@ -1928,6 +1964,64 @@ class SweepTest(SweepFixture):
         for text in (self.pr["body"], self.comments[0]["body"]):
             for part in ("**Ready**", HEAD[:12], "Code review", "Spec review", "Full validation"):
                 self.assertIn(part, text)
+
+    def outcome(self, labels, scenario):
+        case = type(self)(self._testMethodName)
+        case.setUp()
+        try:
+            case.issue_labels = labels
+            scenario(case)
+            case.sweep()
+            return {"draft": case.pr["draft"], "body": case.pr["body"], "summary": case.summary.getvalue(),
+                    "writes": len(case.writes), "comments": [row["body"] for row in case.comments],
+                    "validation": [call.kwargs for call in case.ci.call_args_list],
+                    "checks": case.check_reader.call_count, "watches": case.watches}
+        finally:
+            case.doCleanups()
+
+    def test_bug_draft_gets_the_feature_outcome_in_every_readiness_state(self):
+        def returned(case):
+            case.sweep()
+            case.event("converted_to_draft")
+
+        def failing(case):
+            case.check_reader.side_effect = recovery.Ineligible("Mandatory check failed")
+
+        def revoked(case):
+            case.artifacts["gates"]["text"] = GATES.replace("approval: approved", "approval: pending")
+
+        def active(case):
+            case.agents[0]["status"] = "in_progress"
+
+        scenarios = {
+            "hold": lambda case: case.event("labeled"),
+            "returned": returned,
+            "failing checks": failing,
+            "open question": lambda case: case.artifacts["questions"].update(text="---\nstatus: open\n---"),
+            "revoked approval": revoked,
+            "author activity": active,
+            "already ready": lambda case: case.ready(),
+        }
+        bugs = ([{"name": "bug"}], [{"name": "bug"}, {"name": "sdd:triage"}],
+                [{"name": "sdd:feature"}, {"name": "bug"}])
+        for name, scenario in scenarios.items():
+            feature = self.outcome([{"name": "sdd:feature"}], scenario)
+            self.assertTrue(feature["summary"] or feature["body"] != self.pr["body"] or feature["validation"], name)
+            for labels in bugs:
+                with self.subTest(scenario=name, labels=labels):
+                    self.assertEqual(self.outcome(labels, scenario), feature)
+
+    def test_failed_or_incomplete_issue_label_read_promotes_and_publishes_nothing(self):
+        self.issue_labels = [{"name": "bug"}]
+        body = self.pr["body"]
+        for failure in (subprocess.CalledProcessError(1, "gh"), "[]", '[[{"name": "bug"}]'):
+            with self.subTest(failure=failure), self.unreadable_labels(failure), \
+                    self.assertRaises(recovery.Ineligible):
+                self.sweep()
+        self.assertTrue(self.pr["draft"])
+        self.assertEqual(self.pr["body"], body)
+        self.assertFalse(self.writes or self.comments or self.summary.getvalue())
+        self.ci.assert_not_called()
 
     def test_pending_final_check_allows_fresh_sweep_after_completion(self):
         self.check_reader.side_effect = [self.checks, recovery.Pending("rerun"), self.checks, self.checks]

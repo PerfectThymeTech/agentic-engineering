@@ -141,8 +141,8 @@ def candidate(api: GitHub, number: int) -> Candidate:
         if paused:
             raise Pending("Implementation has not converged")
         issue_labels = {item["name"] for item in api.pages(f"issues/{_id(issue)}/labels")}
-        if "sdd:feature" not in issue_labels or "assess:idea" in issue_labels:
-            raise Ineligible("Expected a cloud SDD feature issue")
+        if not readiness.eligible_request(issue_labels):
+            raise Ineligible("Expected an eligible SDD request issue")
         if not api.can_write(approver):
             raise Ineligible("Cannot verify implementation approver", Stop.ACCESS)
         try:
@@ -1109,7 +1109,7 @@ def sweep(api: GitHub, number: int, *, root: Path, branch: str, checkout_sha: st
     if paused:
         return
     labels = {row["name"] for row in api.pages(f"issues/{_id(issue)}/labels")}
-    if "sdd:feature" not in labels or "assess:idea" in labels:
+    if not readiness.eligible_request(labels):
         return
     holds = read_holds(api, pr)
     item = notify.Handoff(head["sha"], holds.round_id, "record", actual)
