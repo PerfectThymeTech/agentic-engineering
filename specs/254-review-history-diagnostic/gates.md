@@ -7,7 +7,7 @@ clarify_rounds: 3
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 7
+analyze_passes: 8
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -111,3 +111,4 @@ on the human's behalf.
 - 2026-12-21 — plan updated for P254j answers: Q54 auxiliary reader reads (permission, IssueComment node, pre-check getComment) with fixed outcomes outside the timeline views and counts; Q55 sweep's own precheck before history reads, gates has no entry-point skip; related: pre-check bound context (workflow_dispatch, item_number, no decision_id), permission unavailable row now access differs
 - 2026-12-21 — tasks updated for P254j answers (IDs stable; T001 grouped-decision completion; T002 auxiliary purpose tag; T004 derivation uses auxiliary reads; T006 sweep precheck and auxiliary faults; T008 bound context and auxiliary faults; size 15/4/4)
 - 2026-12-22 — P254j round closed (questions.md status answered, Q54-Q55 settled); analyze pass 8 started
+- 2026-12-22 — analyze pass 8 (independent read-only review at 1c5a935): 2 findings, both fixes directed by settled answers, applied without a new question: D1 (HIGH) auxiliary GraphQL errors/null node restored to access differs per Q54 A's non-access wording, Q21 A and Q48 A; D2 (MEDIUM) test for an unreadable or malformed sweep precheck pulls/{pr} read, behavior already set by Q24 A and Q55 A (constitution VI hostile-input tests); size 15/4/4

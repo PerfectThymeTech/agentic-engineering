@@ -25,8 +25,11 @@ or one labeled `sdd:review-triage` or `sdd:re-triage`
 (`auto_continue.TRIAGE_BUSY_LABELS`). Before the sweep stage reads
 history, the diagnostic evaluates that unchanged `precheck(pr)` on a
 `pulls/{pr}` response it reads when the stage binds (a diagnostic read
-during the stage, counted in the caps; unreadable → `stopped`,
-`visibility uncertain`). A non-empty reason is `source skipped` (`not
+during the stage, counted in the caps). Unreadable means a 403 or 404, a
+non-JSON body, or any exception the unchanged `precheck(pr)` raises on
+the body (for example `labels: [null]`); it stops only that stage
+(`stopped`, `visibility uncertain`) with zero history reads, and the run
+continues (Q24, Q55). A non-empty reason is `source skipped` (`not
 read`) in both views, with zero history reads. Gates has no entry-point
 skip: `--count-review-threads` calls `verified_review_history` directly
 (:1392). The pre-check's own early returns run inside its script (R3,
@@ -186,11 +189,11 @@ offline test path; rejected). Python port (reimplementation; rejected).
 
   | Purpose | Requests | 403 / 404 | Body faults | Unreadable value |
   | --- | --- | --- | --- | --- |
-  | Reader read | Every request the stage's reader makes | `access differs` | hidden or `ghost` actor, `null` node → `access differs` | — |
+  | Reader read | Every request the stage's reader makes, including its auxiliary reads (R5) | `access differs` | hidden or `ghost` actor, `null` node, GraphQL `errors` → `access differs`; for an auxiliary read, other non-access faults take R5's auxiliary outcome (Q54) | — |
   | Actor enrichment | The R1 `nodes(ids:)` batches | `access differs` | missing node or actor, other shape → `graphql inconsistent` (`invalid record`) | — |
   | Diagnostic read, at authorization | `GET /rate_limit` (first), run record (second), approval comment, collaborator permission, run listing | run `refused` with that check's fixed reason (R7); `/rate_limit` → `visibility uncertain` | run `refused` with that check's fixed reason | run `refused` (`run values missing` for run values; `visibility uncertain` for `/rate_limit`); headroom already below the reserve → run `refused` (`rate limit reserve`) |
   | Identity read | `GET /installation/repositories` | every Level 1 stage `equivalence not established` (`identity unknown`) | repository not listed → same | same |
-  | Diagnostic read, during a stage | Head re-read, `pulls/{pr}/files`, rate-limit headers | stage `stopped` (`visibility uncertain`), except `pulls/{pr}/files` → `gates ran PR code` (R1) | same | stage `stopped` (`visibility uncertain`) |
+  | Diagnostic read, during a stage | Head re-read, the sweep stage's `pulls/{pr}` read for its `precheck` (R1), `pulls/{pr}/files`, rate-limit headers | stage `stopped` (`visibility uncertain`), except `pulls/{pr}/files` → `gates ran PR code` (R1) | same | stage `stopped` (`visibility uncertain`) |
 
   Enrichment and diagnostic reads leave the reader's own request
   sequence unchanged.
@@ -274,12 +277,21 @@ all three readers, for `decides`), the grouped-decision IssueComment
 sdd-review-triage.md:189) and the pre-check's `issues/comments/{id}` read
 (`getComment`, :181). They decide escalation boundaries, so the
 derivation uses their responses. They count only in the request caps and
-never set `View.read`, `pages`, `events`, `locks` or the page cap. A 403
-or 404 on any of them is `access differs`. Other faults: a GraphQL
-auxiliary read → `graphql inconsistent`, the REST `issues/comments/{id}`
-read → `rest incomplete`, a permission read whose body can't be
-classified with no transport fault (`permission unavailable`) →
-`access differs`. Access failures keep their precedence.
+never set `View.read`, `pages`, `events`, `locks` or the page cap. They
+are reader reads, so R4's access rules apply to them first: a 403 or 404,
+GraphQL `errors`, a `null` node, a hidden or `ghost` author, or a REST
+response without a read-only `x-accepted-github-permissions` header that
+fits the stage job is `access differs` (FR-002, Q21, Q29, Q48). Only
+other, non-access faults (a malformed or non-JSON body, missing fields)
+take the auxiliary outcome: a GraphQL auxiliary read → `graphql
+inconsistent`, the REST `issues/comments/{id}` read → `rest incomplete`,
+and a permission read whose body can't be classified with no transport
+fault (`permission unavailable`) → `access differs`. Access failures keep
+their precedence. The same fault therefore gives the same outcome in
+every stage: gates and sweep raise `partial review history response` for
+IssueComment `errors` (triage_sweep.py:861,1011-1012), the pre-check
+throws an untyped error, and both reach `access differs` through the
+access fault the transport recorded.
 
 The cross-check compares the view and the outcome class (`rest
 incomplete` or `graphql inconsistent`, `observation changed`, `source
