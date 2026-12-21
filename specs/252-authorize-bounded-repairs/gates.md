@@ -16,7 +16,7 @@ converge: pending
 converge_passes: 2
 converge_gap_passes: 1
 repair: none
-review_rounds: 9
+review_rounds: 10
 updated: 2026-12-21
 ---
 
@@ -104,3 +104,4 @@ on the human's behalf.
 - 2026-12-21 — review round 6 findings folded into the spec without a new decision: questions bound to their repair episode (FR-002, E5008815751) and omitted review counts never count as agreement (FR-008, E5008815824). Presentation Pea6a5d4d is unchanged.
 - 2026-12-21 — review round 7 findings folded into the spec without a new decision: repair commits keep gates and holds (FR-005, E5008955711), the feature comes from the PR ownership check (FR-004, E5008955775), scope derives from the approved tasks and hosted failure (FR-005, E5008955828; shared paths still wait on Q14), and verification-due needs consumption or disproval evidence (FR-002, E5008955865). Presentation Pea6a5d4d is unchanged.
 - 2026-12-21 — review round 9: 0 applied, 0 rejected, 2 escalated
+- 2026-12-21 — review round 10: 0 applied, 0 rejected, 4 escalated
