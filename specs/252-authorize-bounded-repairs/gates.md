@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: in-progress
-converge_passes: 1
+converge: converged
+converge_passes: 2
 converge_gap_passes: 1
 repair: none
 review_rounds: 0
@@ -90,3 +90,5 @@ on the human's behalf.
 - 2026-12-21 — Pass 1: full (initial), 51 obligations checked, 0 omitted, no gaps, no open tasks; next=collect_evidence, not eligible. Snapshot head 269465d41b2916d2691859dd58c392c1d6442e9c, base 8e65ebe, approval b388885. Checks: harness modules, action pins, diff check and Spec Kit sync succeeded; checkpoint replay and hosted linters unavailable locally (research.md#convergence-pass-1).
 - 2026-12-21 — blocked after pass 1: the missing evidence needs hosted CI on the pushed branch (or a Linux environment with git 2.38+ and the hosted linters); this session may not push. Waiting for a human decision.
 - 2026-12-21 — maintainer chose (relayed by the coordinator): push the branch and open a draft PR so hosted CI supplies the missing pass 1 evidence; resuming converge for pass 2 on the hosted results
+- 2026-12-21 — Pass 2: full (no impact baseline after pass 1), 51 obligations checked, 0 omitted, no gaps, no open tasks; next=eligible, eligible. Snapshot head e3ec3c5a665f11b7501419bdf40dc194beef0b3e, base 8e65ebe, approval b388885, no drift. Hosted evidence: CI run 50861220164 attempt 1 on merge 41fa9a9 (Harness checks job 156983304128: unittest discover 1,344 tests OK including all 71 checkpoint replay cases, ShellCheck, PSScriptAnalyzer, action pins, actionlint, gh-aw lock check; Project checks 156983304798; Dependency review 156983304774), SDD gates run 50861220237 (job 156983304324) and Spec Kit sync run 50861137721 on the head, all success; git diff --check clean. Resolves the pass 1 evidence gap.
+- 2026-12-21 — converged after 2 pass(es); tests green
