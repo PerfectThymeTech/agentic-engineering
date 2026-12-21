@@ -27,6 +27,7 @@ import tempfile
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cache
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Iterable
 from urllib.parse import quote
@@ -415,17 +416,48 @@ class Decision:
     issues: tuple[tuple[int, str], ...] = ()
 
 
+class _HTMLExamples(HTMLParser):
+    def __init__(self, ignored_starts: set[int]) -> None:
+        super().__init__(convert_charrefs=False)
+        self.ignored_starts = ignored_starts
+        self.tags: list[str] = []
+        self.start = 0
+        self.lines: set[int] = set()
+
+    def handle_starttag(self, tag: str, attrs: list) -> None:
+        if tag in ("pre", "code"):
+            if not self.tags:
+                number = self.getpos()[0]
+                if number in self.ignored_starts:
+                    return
+                self.start = number
+            self.tags.append(tag)
+
+    def handle_endtag(self, tag: str) -> None:
+        if self.tags and self.tags[-1] == tag:
+            self.tags.pop()
+            if not self.tags:
+                self.lines.update(range(self.start, self.getpos()[0] + 1))
+
+    def handle_startendtag(self, tag: str, attrs: list) -> None:
+        self.handle_starttag(tag, attrs)
+
+
 def _instructions(body: str) -> list[str]:
     """Unquoted lines outside code blocks that address a repair question."""
     found, fence = [], ""
     in_comment = quoted = False
-    for line in body.replace("\r\n", "\n").split("\n"):
+    lines = body.replace("\r\n", "\n").split("\n")
+    markup = list(lines)
+    ignored_starts = set()
+    for index, line in enumerate(lines):
         start = line.lstrip(" ")
         stripped = start.rstrip()
         indented = len(line) - len(start) > 3 or start.startswith("\t")
         if fence:
             if not indented and stripped.startswith(fence) and not stripped.strip(fence[0]):
                 fence = ""
+            markup[index] = ""
             continue
         if not stripped:
             if not in_comment:
@@ -438,15 +470,26 @@ def _instructions(body: str) -> list[str]:
                 in_comment = bool(re.search(r"<!--(?:(?!-->).)*$", line[close + 3:]))
             continue
         if indented or quoted:
+            ignored_starts.add(index + 1)
             continue
         opening = auto_continue.FENCE_RE.match(line)
         if opening:
             fence = opening.group(1)
+            markup[index] = ""
         elif "<!--" in line:
             in_comment = bool(re.search(r"<!--(?:(?!-->).)*$", line))
         elif MENTION_RE.search(line):
-            found.append(stripped)
-    return found
+            found.append((index + 1, stripped))
+    if not found:
+        return []
+    examples = _HTMLExamples(ignored_starts)
+    try:
+        examples.feed("\n".join(markup))
+        examples.close()
+    except AssertionError:  # HTMLParser rejects some malformed declarations.
+        return []
+    return [text for number, text in found
+            if number not in examples.lines and not (examples.tags and number >= examples.start)]
 
 
 def _reply(comment: object, prefix: str, can_write) -> Reply | tuple[int, str] | None:

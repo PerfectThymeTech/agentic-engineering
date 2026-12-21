@@ -307,9 +307,19 @@ class RepairDecisionTest(unittest.TestCase):
     def test_instructions_in_markdown_examples_are_ignored(self):
         for example in ("    @copilot repair 900: D1", "\t@copilot repair 900: D1",
                         "<!-- example\n@copilot decline 900\n-->",
-                        "> Example\n@copilot decline 900"):
+                        "> Example\n@copilot decline 900", "```html\n<pre>\n```", "    <pre>"):
             with self.subTest(example=example):
                 reply = comment(1001, f"{example}\n\n   @copilot repair 900: D2")
+                self.assertEqual(self.decide(self.q1, reply).selection, ("D2",))
+
+    def test_instructions_in_html_code_examples_are_ignored(self):
+        example = "@copilot decline 900"
+        for opening, closing in (("<PRE class='example'>", "</PRE>"), ("<pre><code>", "</code></pre>"),
+                                 ("<code\n    class='example'>", "</code>")):
+            with self.subTest(opening=opening):
+                body = f"{opening}\n{example}\n{closing}"
+                self.assertEqual(self.decide(self.q1, comment(1001, body)).state, "waiting")
+                reply = comment(1001, f"{body}\n\n@copilot repair 900: D2")
                 self.assertEqual(self.decide(self.q1, reply).selection, ("D2",))
 
     def test_reverting_scope_needs_a_new_question(self):
