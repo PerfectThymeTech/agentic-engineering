@@ -28,7 +28,7 @@ class Publisher(Protocol):
         """Native task, caller, bound approval and this writer's published revisions since launch."""
 
     def github(self) -> dict:
-        """Fresh PR, writer, approval/access, current-round relay sources and latest check records."""
+        """Fresh PR, writer, approval/access, relay sources and check records with totals from each collection."""
 
     def validation_policy(self) -> list[dict]:
         """Trusted ordered workflow/job rules by gate, task and literal input path, never from the PR."""
@@ -55,9 +55,9 @@ def identifiers(*values):
     return all(type(value) is int and value > 0 for value in values)
 
 
-def rows(page, key):
-    items = page[key]
-    require(isinstance(items, list) and type(page["total_count"]) is int and len(items) == page["total_count"],
+def rows(page, key, *, count_key="total_count"):
+    items, count = page[key], page[count_key]
+    require(isinstance(items, list) and type(count) is int and len(items) == count,
             "Refresh incomplete GitHub pages")
     return items
 
@@ -234,6 +234,8 @@ def verify_validation(feature, github, evidence, rules):
     pr, validation = github["pr"], github["validation"]
     head, base = pr["head"]["sha"], pr["base"]["sha"]
     runs = rows(validation, "runs")
+    jobs = rows(validation, "jobs", count_key="jobs_total_count")
+    checks = rows(validation, "checks", count_key="checks_total_count")
     required, results = [], []
     for workflow, name in applicable_checks(feature, pr, evidence, rules):
         run = one_record(runs, workflow_id=workflow)
@@ -242,8 +244,8 @@ def verify_validation(feature, github, evidence, rules):
                 and run["pr"] == pr["number"] and run["head_branch"] == pr["head"]["ref"]
                 and run["head_sha"] == head and run["base_sha"] == base,
                 "Refresh the validation run for this PR and base")
-        job = one_record(validation["jobs"], run_id=run["id"], name=name)
-        check = one_record(validation["checks"], suite_id=run["check_suite_id"], name=name)
+        job = one_record(jobs, run_id=run["id"], name=name)
+        check = one_record(checks, suite_id=run["check_suite_id"], name=name)
         require(identifiers(job["id"], job["run_id"], job["run_attempt"], job["check_id"],
                             check["id"], check["suite_id"], check["job_id"])
                 and job["run_attempt"] == run["run_attempt"] and check["app"] == "github-actions"

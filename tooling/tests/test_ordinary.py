@@ -1096,7 +1096,7 @@ class OrdinaryResumeTest(unittest.TestCase):
                       access=dict(user=author.copy(), permission="write"))
         head = pr["head"]["sha"]
         github["validation"] = dict(
-            total_count=1,
+            total_count=1, jobs_total_count=1, checks_total_count=1,
             runs=[dict(id=12, workflow_id=11, run_attempt=1, check_suite_id=15, event="pull_request",
                        repository=REPO, pr=43, head_branch=BRANCH, head_sha=head, base_sha=pr["base"]["sha"],
                        status="completed", conclusion="success")],
@@ -1328,6 +1328,18 @@ class OrdinaryResumeTest(unittest.TestCase):
                 result, _ = self.host_resume(first, deepcopy(first))
                 self.assert_inspection(result)
 
+    def test_host_rejects_truncated_validation_pages_even_with_matching_records(self):
+        first = self.host_reads()
+        for key in ("jobs_total_count", "checks_total_count"):
+            for on_refresh in (False, True):
+                with self.subTest(count=key, on_refresh=on_refresh):
+                    partial = deepcopy(first)
+                    partial[1]["validation"][key] = 2
+                    initial = first if on_refresh else partial
+                    result, _ = self.host_resume(initial, partial)
+                    self.assert_inspection(result)
+                    self.assertEqual("Refresh incomplete GitHub pages", result["reason"])
+
     def test_host_derives_task_order_and_required_checks_before_child(self):
         first = self.host_reads()
         second = deepcopy(first)
@@ -1388,6 +1400,7 @@ class OrdinaryResumeTest(unittest.TestCase):
         validation = first[1]["validation"]
         validation["jobs"].append(dict(validation["jobs"][0], id=23, check_id=24, name="Input check"))
         validation["checks"].append(dict(validation["checks"][0], id=24, job_id=23, name="Input check"))
+        validation.update(jobs_total_count=2, checks_total_count=2)
         for key in ("required", "validation"):
             records = first[2]["action"][key]
             records.append(dict(records[0], job=23, check=24))
