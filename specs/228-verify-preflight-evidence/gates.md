@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -60,3 +60,5 @@ on the human's behalf.
 - 2026-12-21 — Fresh analysis at 0b6f065 after P228b remediation; no approval carried forward.
 - 2026-12-21 — analyze passed after 2 passes; waiting for approval. Scan {"revision":"0b6f065f962f05fc82b3d56d99cbde716951cd00","pass":2,"finding_ids":[]}. A1 resolved in the host contract and T004–T007/T010; C1 resolved in T001/T002. 9 FR and 5 SC mapped, 10 open tasks, 3 story phases, largest 2, no size finding, risks or approval. Answered P228b: https://github.com/PerfectThymeTech/agentic-engineering/blob/0b6f065f962f05fc82b3d56d99cbde716951cd00/specs/228-verify-preflight-evidence/questions.md. Q5 separately requests implementation approval; outcomes and native binding still unverified.
 - 2026-12-21 — approved for implementation by @marvinbuss: Q5 at https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7906705973 for design 0b6f065f962f05fc82b3d56d99cbde716951cd00 (P228c at 59ce431). Requirements checklist 15/16; the one outstanding measurable outcomes item remains required for completion. No activation or change to permissions or limits.
+- 2026-12-21 — implement session: T001–T002 (Phase 1: Setup and bug reproduction)
+- 2026-12-21 — T001 red: python3 -m unittest tooling.tests.test_ordinary ran one test. The fresh synced checkout contained the published first task, but installed ordinary.py was absent (exit 2 instead of 0). Unlike the historical b464af4 advanced refusal (exit 1), main has no ordinary resume companion yet. Readable status is not recovery.

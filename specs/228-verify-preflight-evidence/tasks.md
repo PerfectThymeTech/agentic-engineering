@@ -14,7 +14,7 @@ the same tests in [Harness checks](../../.github/workflows/ci.yml#L56-L59).
 Goal: demonstrate the missing installed ordinary recovery path without
 requiring advanced preflight or a new CI dependency.
 
-- [ ] T001 In `tooling/tests/test_ordinary.py` reproduce the [lost-acknowledgement resume failure](quickstart.md#first-regression) without optional telemetry (FR-001, FR-004–005, SC-001, SC-003).
+- [X] T001 In `tooling/tests/test_ordinary.py` reproduce the [lost-acknowledgement resume failure](quickstart.md#first-regression) without optional telemetry (FR-001, FR-004–005, SC-001, SC-003).
   Use the disposable extension layout from `tooling/tests/test_gates.py`,
   a clean synced Git fixture, fresh subprocesses and a local bare remote.
   Publish the first of two approved tasks with its tick, discard the
