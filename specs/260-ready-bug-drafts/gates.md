@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 2
 converge_gap_passes: 0
-review_rounds: 7
+review_rounds: 8
 updated: 2026-12-21
 ---
 
@@ -94,3 +94,4 @@ on the human's behalf.
 - 2026-12-21 — converged after 2 pass(es); tests green
 - 2026-12-21 — review round 6: 2 applied, 0 rejected, 2 escalated; verified existing fixes d75bf75 and 6de8648; no plan or behavior change
 - 2026-12-21 — review round 7: 1 applied, 1 rejected, 0 escalated; removed the stale clarification note and recorded the maintainer dismissal of the superseded status finding
+- 2026-12-21 — review round 8: 0 applied, 0 rejected, 3 escalated
