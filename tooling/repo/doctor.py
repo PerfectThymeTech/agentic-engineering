@@ -420,7 +420,7 @@ class Doctor:
         review = engines["sdd-spec-review"]
         self.check(bool(strong == f"{profiles['review-triager']}?effort=high"
                         and review == f"{profiles['spec-reviewer']}?effort=high"
-                        and isinstance(cheap, str) and cheap.endswith("?effort=medium")
+                        and cheap == f"{profiles['review-triager']}?effort=medium"
                         and engines["sdd-review-triage"] == "${{ needs.lock.outputs.model || '" + strong + "' }}"
                         and field(r"^      model: (\S+)$", block(triage, "  threat-detection")) == strong
                         and engines["sdd-intake"] == engines["assess-intake"]
