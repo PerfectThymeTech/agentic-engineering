@@ -432,6 +432,18 @@ class InlineSelectionTest(unittest.TestCase):
         [result] = selected(document)
         self.assertEqual((result.state, result.reason), ("incomplete", "history_gap"))
 
+    def test_instruction_revision_uses_latest_push_regardless_of_order(self):
+        for grouped in (False, True):
+            with self.subTest(grouped=grouped):
+                document = six(grouped)
+                expected = [(f"E{root}", "proven_fix", "matching_proof") for root in ROOTS]
+                self.assertEqual(classified(document), expected)
+                commits = document["history"]["commits"]
+                commits.reverse()
+                self.assertEqual(classified(document), expected)
+                commits.append({"sha": OLD, "pushed_at": "2026-12-01T12:00:00Z"})
+                self.assertTrue(all(state == "incomplete" for _, state, _ in classified(document)))
+
 
 class GroupSelectionTest(unittest.TestCase):
     def group(self, body, *extra, threads=None, **changes):

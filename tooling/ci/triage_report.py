@@ -226,14 +226,16 @@ def revision_at(snapshot: Snapshot, moment: str) -> str | None:
     """The PR head when a comment was written, from recorded head history; never the latest head."""
     if not snapshot.covered("commits") or not _time(moment):
         return None
-    found = None
+    latest, heads = "", set()
     for commit in snapshot.history["commits"]:
         sha, pushed = commit.get("sha"), _time(commit.get("pushed_at"))
         if not isinstance(sha, str) or not _HEAD.fullmatch(sha) or not pushed or pushed == moment:
             return None
-        if pushed < moment:
-            found = sha
-    return found
+        if latest < pushed < moment:
+            latest, heads = pushed, {sha}
+        elif pushed == latest:
+            heads.add(sha)
+    return next(iter(heads)) if len(heads) == 1 else None
 
 
 def _escalations(comments: list) -> Iterator[dict]:
