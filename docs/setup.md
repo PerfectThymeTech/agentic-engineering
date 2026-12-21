@@ -726,8 +726,8 @@ dashboard run on Claude Opus too (they don't review the developer's work),
 and every model that can take an effort runs at **high**, except review
 triage's cheap tier (**medium**). The IDs are exact catalog IDs, verified on
 2026-12-21: `gh aw models` (its *AWF Model Inventory* lists what the
-`COPILOT_GITHUB_TOKEN` account can use) lists `claude-opus-5.5`,
-`gpt-6.2-sol`, and `gpt-6.1-terra`; for the cloud agent, `claude-opus-5.5`
+`COPILOT_GITHUB_TOKEN` account can use) lists `claude-opus-5.5` and
+`gpt-6.2-sol`; for the cloud agent, `claude-opus-5.5`
 must be in the assigning user's catalog (the Assign dialog's model picker,
 or `GET https://api.githubcopilot.com/models` with that user's token, which
 also lists each model's effort levels).
@@ -737,7 +737,7 @@ also lists each model's effort levels).
 | `sdd-developer` | Copilot cloud agent | `claude-opus-5.5`, effort **high** (the Assign dialog and the comment model picker set it; an automated assignment runs the model's default, [see below](#cloud-agent-model-and-effort)) | The strongest Claude model for specify, plan, and implement, a different family than the GPT reviewers (maintainer's choice, 2026-12-21) | `model:` in `.github/agents/sdd-developer.agent.md`, and `assign-to-agent.model` and `reasoning-effort` in `.github/workflows/sdd-intake.md` |
 | `idea-assessor` | Copilot cloud agent | `claude-opus-5.5`, effort **high** (as for `sdd-developer`) | Research and writing for the go or kill decision; the same model as `sdd-developer` (maintainer's choice, 2026-12-21) | `model:` in `.github/agents/idea-assessor.agent.md`, and `assign-to-agent.model` and `reasoning-effort` in `.github/workflows/assess-intake.md` |
 | SDD spec-conformance review (`spec-reviewer`) | gh-aw | `gpt-6.2-sol?effort=high`, threat detection the same | A different family (OpenAI) than the developer (Anthropic), so the review is independent; at high effort for a careful review (maintainer's choice, 2026-12-21). About 20–50 AIC per review, by the size of the diff ([measured](#reasoning-effort-measured) before #143) | `engine.model` in `.github/workflows/sdd-spec-review.md` (and `model:` in the agent file for IDE use) |
-| SDD review triage (`review-triager`) | gh-aw | Two tiers, chosen per round ([see below](#review-triage-model-tiers)): **strong** `gpt-6.2-sol?effort=high`, **cheap** `gpt-6.1-terra?effort=medium`; threat detection always strong | Judges review comments on the developer's work, so also the OpenAI family; the strong tier for decisions, security-relevant changes, and late rounds; the cheap tier for a few short Copilot findings | `TIERS` in the thread snapshot step of `.github/workflows/sdd-review-triage.md` (and the agent file's `model:` for IDE use); the fallback in `engine.model` and `safe-outputs.threat-detection` stay on the strong tier |
+| SDD review triage (`review-triager`) | gh-aw | Two tiers, chosen per round ([see below](#review-triage-model-tiers)): **strong** `gpt-6.2-sol?effort=high`, **cheap** `gpt-6.2-sol?effort=medium`; threat detection always strong | Judges review comments on the developer's work, so also the OpenAI family; both tiers use the same model, the strong tier at high effort for decisions, security-relevant changes, and late rounds, the cheap tier at medium effort for a few short Copilot findings | `TIERS` in the thread snapshot step of `.github/workflows/sdd-review-triage.md` (and the agent file's `model:` for IDE use); the fallback in `engine.model` and `safe-outputs.threat-detection` stay on the strong tier |
 | SDD intake, Assess intake | gh-aw | `claude-opus-5.5?effort=high`, threat detection the same | A completeness check and an assignment, on the strongest Claude model at high effort (maintainer's choice, 2026-12-14, #143). It costs 20 to 40 times as much per token as the former Claude Haiku 5.5 at low (20× on cached input, 40× otherwise), and high effort uses more tokens: expect about 35–50 AIC per run instead of 0.8 | `engine.model` in `sdd-intake.md` and `assess-intake.md` |
 | SDD daily dashboard | gh-aw | `claude-opus-5.5?effort=high` | A summary of open work, on the same model as the intakes (maintainer's choice, 2026-12-14, #143): about 45–60 AIC per run instead of 1.1 (43 AIC measured on 2026-12-14), so about 1,300–1,800 AIC a month with `SDD_DASHBOARD=on` | `engine.model` in `sdd-dashboard.md` |
 | Copilot code review | GitHub | GitHub's choice, effort **Adaptive** with a maximum of **Balanced** | The model isn't configurable; the effort is (Settings → Copilot → Code review, or `review_effort` in the API). The maximum is UI-only ([manual step 9](#manual-steps)) | `setup-repo.sh` |
@@ -772,15 +772,16 @@ How the settings apply:
 
 ### Review triage model tiers
 
-Review triage picks a model per round with fixed rules, so a few short
-Copilot findings don't pay for the strongest model. After the workflow takes
+Review triage picks a model setting per round with fixed rules, so a few
+short Copilot findings don't pay for high effort. Both tiers run the same
+model, `gpt-6.2-sol`; only the reasoning effort differs. After the workflow takes
 the lock, the `lock` job writes the round's thread snapshot (`threads.json`)
 and routes the round from it, before gh-aw's activation and agent jobs start.
 When no thread needs action any more, neither runs.
 
 | Tier | Model | When |
 | --- | --- | --- |
-| Cheap | `gpt-6.1-terra?effort=medium` | All of these: at most 3 threads need action; each is a Copilot code review thread without replies, with at most 1,000 characters of prose outside code blocks (4,000 in all, so a suggestion block fits); no thread is security-relevant; the round is round 1 or 2 |
+| Cheap | `gpt-6.2-sol?effort=medium` | All of these: at most 3 threads need action; each is a Copilot code review thread without replies, with at most 1,000 characters of prose outside code blocks (4,000 in all, so a suggestion block fits); no thread is security-relevant; the round is round 1 or 2 |
 | Strong | `gpt-6.2-sol?effort=high` | Everything else, in particular: a person's `triage:` reply waits (a decision or `triage: explain`), in an unresolved or a resolved thread; round 3 (the last before the limit) and later; a thread that a person or the spec-conformance review started; a security-relevant thread |
 
 A thread is **security-relevant** when its path, or a path or file name in
@@ -794,16 +795,16 @@ vulnerabilities, exploits, or a CVE. Threat detection always runs on the
 strong tier. The run's summary page and the round summary comment's last line
 name the tier and why.
 
-Why `gpt-6.1-terra` at medium effort (maintainer's choice, 2026-12-21,
-restoring the tiers used before #143): the cheap tier has to stay in the
-OpenAI family, independent of the developer's Claude family, and
-`gpt-6.1-terra` is in the `COPILOT_GITHUB_TOKEN` account's catalog at about
-half of `gpt-6.2-sol`'s price per token. From 2026-12-14 (#143) to
-2026-12-21, while the developer ran on GPT-6.3 Astra, the tiers were
-`claude-opus-5.5` at high and `claude-sonnet-5.5` at medium.
+Why `gpt-6.2-sol` at medium effort (maintainer's choice, 2026-12-21): every
+review runs on the same model, in the OpenAI family and independent of the
+developer's Claude family, and the cheap tier only lowers the effort. Expect
+modest savings: in the 2026-12-11 replays below, medium effort cost only 15
+to 37% less than high. From 2026-12-14 (#143) to 2026-12-21, while the
+developer ran on GPT-6.3 Astra, the tiers were `claude-opus-5.5` at high and
+`claude-sonnet-5.5` at medium.
 
-How these tiers were chosen (2026-12-11, when the developer also ran on
-Claude): in offline replays of four past rounds (local Copilot CLI with the
+Earlier tier measurements (2026-12-11, when the developer also ran on
+Claude; they informed the tiers then, not the current choice): in offline replays of four past rounds (local Copilot CLI with the
 workflow's prompt and profile), `gpt-6.1-terra` made the same or better
 decisions than `gpt-6.2-sol` at high effort for 5 to 10 AIC instead of 21 to
 38. `gpt-6-luna` and `gpt-5.6-luna` cost 1 to 4 AIC but applied suggestions
@@ -1330,7 +1331,7 @@ hands-off starts from any device.
 
 These measurements predate #143 and name the model of each row. The
 current defaults (2026-12-21: Claude Opus 5.5 for development, `gpt-6.2-sol`
-for spec review and strong-tier triage, `gpt-6.1-terra` for the cheap tier,
+for spec review and both triage tiers (high, and medium for the cheap tier),
 Claude Opus 5.5 for the intakes and the dashboard) match the rows' review
 models again. The measurements of the #143 models (2026-12-14, the pull
 request for #143): a GPT-6.3 Astra developer session 109 AIC, a spec review
