@@ -620,7 +620,7 @@ safe-outputs:
         done
         grep -q -- '--verify-decisions' "$trusted/triage_sweep.py"
         HARNESS_SHA="$ref" python3 -I "$trusted/triage_sweep.py" --verify-decisions
-  # Threat detection keeps the strong model in every tier: the cheap tier
+  # Threat detection keeps the strong setting in every tier: the cheap tier
   # saves on the agent, not on the security check of its output.
   threat-detection:
     engine:
@@ -1419,10 +1419,10 @@ jobs:
 
           # Route the round to a model tier (docs/setup.md#models-per-agent). Cheap: a few short Copilot code
           # review threads without replies, on nothing security-relevant, before the last round. Everything else
-          # stays on the strong model: a person's `triage:` reply (a decision or a question), round 3 and later, a
+          # stays on the strong tier: a person's `triage:` reply (a decision or a question), round 3 and later, a
           # thread that a person or the spec-conformance review started, a security-relevant path or topic, or more
           # or longer threads.
-          TIERS = {"strong": "gpt-6.2-sol?effort=high", "cheap": "gpt-6.1-terra?effort=medium"}
+          TIERS = {"strong": "gpt-6.2-sol?effort=high", "cheap": "gpt-6.2-sol?effort=medium"}
           CHEAP_MAX_THREADS = 3
           CHEAP_MAX_PROSE = 1000  # characters outside code blocks
           CHEAP_MAX_BODY = 4000  # with code, such as a suggestion block

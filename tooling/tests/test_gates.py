@@ -3046,9 +3046,9 @@ esac
     def test_the_round_runs_on_the_routed_model_and_threat_detection_stays_strong(self):
         frontmatter = self.WORKFLOW.split("\n---\n", 1)[0]
         tiers = dict(re.findall(r'"(strong|cheap)": "([^"]+)"', frontmatter.split("TIERS = ", 1)[1].split("\n", 1)[0]))
-        # The fallback (no routing output) is the strong tier, and the cheap tier is a different model.
+        # The fallback (no routing output) is the strong tier, and the cheap tier is the same model at medium effort.
         self.assertIn(f"  model: ${{{{ needs.lock.outputs.model || '{tiers['strong']}' }}}}\n", frontmatter)
-        self.assertNotEqual(tiers["cheap"], tiers["strong"])
+        self.assertEqual(tiers["strong"].replace("?effort=high", "?effort=medium"), tiers["cheap"])
         # Contract C2 and C3 (specs/143-astra-dev-opus-reviews/contracts/model-settings.md): the spec review and the
         # reviewer profiles use the strong tier's model, and no reviewer shares the developer's model family.
         self.assertEqual(ModelDocsTest.engine_model("sdd-spec-review"), tiers["strong"])

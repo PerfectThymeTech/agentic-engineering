@@ -25,12 +25,13 @@ and how to upgrade a repository created from the template.
   now select `claude-opus-5.5`; the 🔔 hints name Claude Opus 5.5 and High.
   Spec review, strong-tier triage and their threat detection use
   `gpt-6.2-sol?effort=high`, and the reviewer profiles `gpt-6.2-sol`.
-  Triage's cheap tier moves to `gpt-6.1-terra?effort=medium` so every
-  reviewer stays on a different model family than the developer. The intakes
-  and the dashboard stay on `claude-opus-5.5?effort=high`; Copilot code
-  review stays GitHub's choice. The assigning account (or
+  Triage's cheap tier runs the same model at medium effort
+  (`gpt-6.2-sol?effort=medium`), so every reviewer stays on a different
+  model family than the developer; expect modest savings over high effort.
+  The intakes and the dashboard stay on `claude-opus-5.5?effort=high`;
+  Copilot code review stays GitHub's choice. The assigning account (or
   `GH_AW_AGENT_TOKEN`) needs `claude-opus-5.5`, and the
-  `COPILOT_GITHUB_TOKEN` account `gpt-6.2-sol` and `gpt-6.1-terra`.
+  `COPILOT_GITHUB_TOKEN` account `gpt-6.2-sol`.
 - `SDD gates` reads issue and waiting-round fields together and stops looking
   through older ledger revisions once it finds the latest approval boundary.
 

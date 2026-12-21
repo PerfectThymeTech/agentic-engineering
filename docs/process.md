@@ -511,7 +511,8 @@ lists every decision. In feature PRs, the round is also counted in `gates.md`
 (`review_rounds`). After fixing spec-conformance findings, triage adds
 `sdd:re-review` so that review runs again.
 
-**Model tiers.** Each round runs on one of two models, chosen by fixed rules
+**Model tiers.** Each round runs on one of two model settings (the same
+review model at medium or high effort), chosen by fixed rules
 before the agent starts ([setup](setup.md#models-per-agent)). A round of up
 to 3 short Copilot code review threads without replies, in round 1 or 2, with
 nothing security-relevant (the harness, CI, agent instructions, repository
