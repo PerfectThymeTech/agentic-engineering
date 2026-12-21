@@ -514,10 +514,11 @@ Keep unsupported installations manual; never add grants to make this work.
 repository and a harmless cloud feature, not a production PR.
 
 1. Verify a same-repository `copilot/*` branch into the default branch, one
-   closing `sdd:feature` issue and one feature ledger. The author must be
-   Copilot or a person with write access or higher. Confirm an attributable,
-   completed Copilot session, no pending author or triage work, verified
-   approval, completed tasks, convergence and no open questions.
+   closing `sdd:feature` or `bug` issue without `assess:idea` and one feature
+   ledger. The author must be Copilot or a person with write access or
+   higher. Confirm an attributable, completed Copilot session, no pending
+   author or triage work, verified approval, completed tasks, convergence
+   and no open questions.
 2. Check that the existing `GH_AW_AGENT_TOKEN` identifies an unblocked
    writer who can update this PR (`viewerCanUpdate`). Only the trusted
    readiness step uses that identity for the ready call. The job token must

@@ -38,7 +38,7 @@ the only push meant to fail. Record observed results in ledger history or
 
 ## Phase 4: Polish
 
-- [ ] T004 [P] Update the maintainer documentation (FR-009):
+- [X] T004 [P] Update the maintainer documentation (FR-009):
   - `docs/setup.md`, Cloud draft readiness, capability step 1: name a closing `sdd:feature` or `bug` issue without `assess:idea`.
   - `docs/process.md`, the automatic readiness paragraph: say "feature or bug fix".
   - `docs/process.md`, the **Manual action required** examples: add a closing issue that isn't an eligible SDD request type, and what the maintainer does about it.

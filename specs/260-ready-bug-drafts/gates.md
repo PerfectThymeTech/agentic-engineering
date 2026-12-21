@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -69,3 +69,5 @@ on the human's behalf.
 - 2026-12-21 — implement session: T003–T003 (Phase 3: User Story 2 — Explain a skipped converged draft (P1))
 - 2026-12-21 — T003 done: ineligible converged drafts get a Manual action required notice (summary + status, Maintainer named); held/disputed keep their notice; ready PRs stay silent; readiness 164/164, full suite 1307/1309 (2 env-only test_supply_chain)
 - 2026-12-21 — paused after T003: Phase 3: User Story 2 — Explain a skipped converged draft (P1) done
+- 2026-12-21 — resumed: T004 (Phase 4)
+- 2026-12-21 — T004 done: setup.md capability step names sdd:feature or bug without assess:idea; process.md says feature or bug fix and explains the ineligible-issue Manual action required notice; full suite 1307/1309 (2 env-only test_supply_chain)
