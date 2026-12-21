@@ -1395,7 +1395,7 @@ and record lower-severity findings as risks.
                 self.assertIsNone(status_block.replace_block(body, "replacement"))
 
     def refresh(self, directory, *, first=None, second=None, paths=(), note="", counts=None, checks=None,
-                preview=False):
+                preview=False, modes=("100644", "100644")):
         pr = pull(sha=self.CHECKED_OUT_SHA, body="Closes #3\n\n" + status_block.START +
                   "\nold\n" + status_block.END + "\n\n- [x] Author checklist")
         pr["base"]["sha"] = "f" * 40
@@ -1419,6 +1419,11 @@ and record lower-severity findings as risks.
             if cmd[1] == "rev-parse":
                 return self.CHECKED_OUT_SHA + "\n"
             self.assertIn("f" * 40 + "..." + self.CHECKED_OUT_SHA, cmd)
+            if "--raw" in cmd:
+                path = cmd[-1]
+                self.assertEqual(cmd[-2:], ["--", path])
+                self.assertIn(path, paths)
+                return f":{modes[0]} {modes[1]} {'1' * 40} {'2' * 40} M\t{path}\n"
             return "".join(f"{name}\0" for name in paths)
 
         env = {"GITHUB_REPOSITORY": "o/r", "GITHUB_SERVER_URL": "https://github.com",
@@ -1729,6 +1734,36 @@ and record lower-severity findings as risks.
             self.assertIn("completed | success", updated)
             self.assertEqual(self.refresh(d, first={"body": updated},
                                           checks={"total_count": 4, "check_runs": checks}), [])
+
+    def test_refresh_shows_focused_draft_advice_beside_evidence_until_the_pr_is_ready(self):
+        sha = self.CHECKED_OUT_SHA
+        job = "https://github.com/o/r/actions/runs/77/job/5"
+        checks = {"total_count": 1, "check_runs": [
+            {"name": "Harness checks", "head_sha": sha, "id": 5, "status": "completed",
+             "conclusion": "success", "html_url": job}]}
+        mapped = [status_block.DRAFT_MAPPING_PATH]
+        advice = "**Advisory draft classification:** `focused-suggestion` — sole-mapped-path."
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, questions="")
+            draft, = self.refresh(d, first={"draft": True}, paths=mapped, checks=checks)
+            self.assertEqual(draft.count(advice), 1)
+            self.assertIn("<summary>Check details</summary>", draft)
+            self.assertLess(draft.index(job), draft.index(advice))
+            self.assertLess(draft.index("</details>", draft.index(job)), draft.index(advice))
+            self.assertIn("**Still required:** verify full remote CI", draft)
+            notice = draft[draft.index(advice):].split("\n\n", 1)[0].lower()
+            for claim in ("check created", "validation pass", "authorized", "ready for"):
+                self.assertNotIn(claim, notice)
+
+            changed, = self.refresh(d, first={"draft": True}, paths=mapped, checks=checks,
+                                    modes=("100644", "100755"))
+            self.assertIn("`full-coverage` — mode-change", changed)
+            self.assertNotIn("focused-suggestion", changed)
+
+            ready, = self.refresh(d, first={"body": draft, "draft": False}, paths=mapped, checks=checks)
+            self.assertNotIn("Advisory draft classification", ready)
+            self.assertIn(job, ready)
+            self.assertIn("<summary>Check details</summary>", ready)
 
     def test_missing_or_denied_evidence_keeps_revision_link_and_removes_stale_claim(self):
         with tempfile.TemporaryDirectory() as tmp:
