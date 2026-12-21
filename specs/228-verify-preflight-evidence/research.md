@@ -19,6 +19,59 @@ These observations are read-only, not an authorization test. The proposed
 native access by the host does not imply equivalent access by its child
 process. No new secret, permission or service is proposed.
 
+## T010 verification
+
+**Host binding unavailable.** On 2026-12-21, [run 50776668913](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50776668913)
+identified PR #251, `copilot/fix-preflight-dependency`, launch
+[`b645421`](https://github.com/PerfectThymeTech/agentic-engineering/commit/b645421582f1f732e4f97494109f14af5f77cafa)
+and attempt 1. The [Copilot job](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50776668913/job/156692417383)
+matched that attempt and identified its runner. These reads describe a job,
+not the caller. No verified source supplied the publisher's own task and
+session assignment for [independent comparison](contracts/ordinary.md#host-verification).
+Without a provider, `resume`, `before` and `save` each returned `stop`,
+no task and `Native host binding unavailable; inspect only` to the maintainer.
+
+**Installed checks.** In a clean detached worktree at that revision,
+`specify extension add --dev tooling/speckit/extensions/agentic --force`
+installed all five Python modules byte-for-byte identical to source and
+the committed installation. The [quickstart](quickstart.md) passed 49
+ordinary tests and 118 regressions, including selector rejection and
+offline refusal. After a lost acknowledgement and checkout loss, installed
+`resume` confirmed T001 and selected only T002 without optional telemetry.
+Unlike the [historical refusal](gates.md#history), this is an ordinary
+consistency result, not advanced `next=work`.
+
+`python3 -m unittest discover -s tooling/tests -v` passed 1,343 of 1,344
+tests locally. Only `test_lint_step_on_fixture_scripts` failed: the runner
+had PSScriptAnalyzer 1.25.0, not the required 1.24.0, and PowerShell Gallery
+was unreachable. [Harness checks](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50776446895/job/156691703671)
+installed the pinned version and passed on `b645421`.
+
+**Recorded host controls.** Separately, `python3 -m unittest -v
+tooling.tests.test_ordinary.OrdinaryResumeTest -k test_host_` passed all 13
+cases (a subset of the 49). Matching reads around the installed child
+allowed consistency or preservation only. Missing binding, takeover and
+changes to assignment, attempt, approval, checks or tips stopped action
+even with valid child input. These fixtures cannot prove cloud ownership.
+
+**Synthetic comparison.** Both bare-remote runs confirmed 18 distinct
+tasks without repeats. Restarts count actual starts after the first.
+
+| Scenario | Starts | Restarts | Requests | Elapsed seconds | Runner-seconds | Jobs observed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ordinary | 5 | 4 | 4 | 1,140 | 1,260 | 23/23 |
+| Checkout lost after T001 | 6 | 5 | 5 | 1,155 | 1,260 | 24/24 |
+
+The simulated 15-second handoff adds elapsed time, not runner time.
+Incomplete observations report unavailable, not zero. No live savings
+were measured.
+
+**Handoff.** Keep T010 open on [#251](https://github.com/PerfectThymeTech/agentic-engineering/pull/251)
+pending [Q6](questions.md). Do not retry #221: its merged candidate is
+offline only. [#244](https://github.com/PerfectThymeTech/agentic-engineering/issues/244)
+requires separate review and the [advanced evidence](#missing-contract);
+neither replay nor ordinary recovery enables it.
+
 ## Original investigation: Can the installed command prove cloud capacity?
 
 **Decision (2026-12-20): Stop before implementation.** No reviewed source

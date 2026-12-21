@@ -1,7 +1,7 @@
 ---
 feature: 228-verify-preflight-evidence
 issue: 228
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -85,3 +85,8 @@ on the human's behalf.
 - 2026-12-21 — implement session: T009 (Phase 5: User Story 3 — Measure recovery)
 - 2026-12-21 — T009: first four cases failed without the comparison report and replay. python3 -m unittest tooling.tests.test_ordinary passed 49 tests; the quickstart ledger, continuation and checkpoint suites passed 118. Same approved bare-remote replay, 18/18 distinct completions each. Synthetic baseline [4,10,1,2,1]: 5 starts, 4 automatic restarts, 4 requests, 0–1140 s, 23/23 jobs. Fresh checkout after T001 [1,3,10,1,2,1]: 6 starts, 5 automatic restarts, 5 requests, 0–1155 s, 24/24 jobs. Both: 1260 runner-seconds (60 writer + 10 overlapping validation per task; 15 s waits excluded). Separate controls distinguish unstarted requests, manual restarts, retries, duplicate notices, 10 elapsed vs 20 runner-seconds and incomplete totals vs measured zero. No live savings or admission inferred.
 - 2026-12-21 — paused after T009: Phase 5: User Story 3 — Measure recovery done
+- 2026-12-21 — resumed: T010 after the fifth automatic request for approval round 1
+- 2026-12-21 — implement session: T010 (Phase 6: Verification and handoff)
+- 2026-12-21 — T010 verification at b645421582f1f732e4f97494109f14af5f77cafa: specify extension add --dev tooling/speckit/extensions/agentic --force in a detached worktree; all five installed Python modules matched source and HEAD. python3 -m unittest tooling.tests.test_ordinary passed 49; python3 -m unittest tooling.tests.test_gates.GatesLedgerTest tooling.tests.test_auto_continue tooling.tests.test_checkpoint_replay passed 118. Host subset separately passed 13 recorded controls, not native authentication. See research.md for comparison and handoff.
+- 2026-12-21 — T010: python3 -m unittest discover -s tooling/tests -v passed 1343/1344 locally; only the PowerShell fixture lacked pinned PSScriptAnalyzer 1.24.0. Harness job 156691703671 and CI run 50776446895 passed at b645421 with the pinned tooling.
+- 2026-12-21 — Blocked at T010 (Q6): run 50776668913 attempt 1 and job 156692417383 corroborate launch but do not authenticate the calling publisher. Without an independent native assignment, resume, before and save returned inspection only. Awaiting a documented native source with existing access; no cloud acceptance, convergence, #221 retry or #244 activation.
