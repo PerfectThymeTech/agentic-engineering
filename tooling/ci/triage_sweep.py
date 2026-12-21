@@ -134,6 +134,45 @@ DISPATCH_CLOCK_SKEW = timedelta(seconds=10)
 WAITER_TITLE = re.compile(r"\bwait for PR #(\d+)(?: requested (\S+))?\s*$")
 # A review_requested run appears within seconds; give it this long before starting a waiting run instead.
 WAITER_GRACE = timedelta(minutes=1)
+# Grouped decision status (specs/253-recover-grouped-claims/contracts/grouped-status.md):
+# code -> (stages it may be reported at, next actor, action).
+_ALL_STAGES = ("selection", "preparation", "publication", "recovery")
+_LOCKED_STAGES = ("preparation", "publication")
+_NEW_DECISION = "None; a new decision is required."
+_RESET = "Confirm nothing was published, then delete the index."
+GROUP_STATUS = {
+    "selection_missing": (_ALL_STAGES, "maintainer", "Answer the current index or reply inline."),
+    "selection_ambiguous": (_ALL_STAGES, "maintainer", "Post one new response with the current code."),
+    "selection_changed": (_ALL_STAGES, "maintainer", "Review the refreshed index and decide again."),
+    "claim_mismatch": (_LOCKED_STAGES, "sweep", _NEW_DECISION),
+    "response_mismatch": (_LOCKED_STAGES, "sweep", _NEW_DECISION),
+    "history_incomplete": (_LOCKED_STAGES, "maintainer", "Restore access and refresh on a stable head."),
+    "lock_incomplete": (_ALL_STAGES, "maintainer",
+                        "Restore history access; at recovery, confirm nothing was published, then delete the index."),
+    "lock_disagrees": (_ALL_STAGES, "maintainer",
+                       "Reply inline, or wait for #241. At recovery, confirm nothing was published, then delete the index."),
+    "lock_held": (("selection", "recovery"), "triage", "Wait for the round to finish."),
+    "lock_missing": ((*_LOCKED_STAGES, "recovery"), "maintainer",
+                     "At recovery, confirm nothing was published, then delete the index."),
+    "lock_multiple": (_LOCKED_STAGES, "sweep", _NEW_DECISION),
+    "lock_released": (_LOCKED_STAGES, "sweep", _NEW_DECISION),
+    "original_unverified": (_LOCKED_STAGES, "maintainer", "Post a new response with the current code."),
+    "checkout_changed": (("preparation",), "maintainer", "Decide again on the new head."),
+    "threads_changed": (("preparation",), "maintainer", "Decide again."),
+    "outputs_invalid": (("publication",), "maintainer",
+                        "Review the round summary; nothing more was published by this check."),
+    "authority_unavailable": (_LOCKED_STAGES, "maintainer", "Retry when access data is available."),
+    "waiting": (("recovery",), "triage", "Wait for the round to finish."),
+    "run_missing": (("recovery",), "maintainer", _RESET),
+    "run_ambiguous": (("recovery",), "maintainer", _RESET),
+    "run_unverifiable": (("recovery",), "maintainer", _RESET),
+    "publication_possible": (("recovery",), "maintainer", "Check the cited threads and branch, then delete the index."),
+    "recovered": (("recovery",), "maintainer", "Answer the refreshed index."),
+}
+GROUP_ACTORS = frozenset({"maintainer", "triage", "sweep"})
+# Only these take the caller's action: the recheck time, or the existing review-history message.
+GROUP_DETAIL = frozenset({"waiting", "history_incomplete", "authority_unavailable"})
+GROUP_STATUS_ONLY = frozenset({"waiting", "recovered"})
 
 THREADS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
@@ -628,6 +667,33 @@ def target_blocker(repo: str, pr: dict) -> str:
 
 class HistoryIncomplete(ValueError):
     """Only fixed categories, never API payloads, belong in the gate diagnostic."""
+
+
+def group_status(stage: str, code: str, *, actor: str = "", action: str = "") -> str:
+    """One grouped decision status line. Logins, comment bodies, codes and raw history never reach it."""
+    if code not in GROUP_STATUS:
+        raise ValueError(f"unknown grouped status: {code}")
+    stages, default_actor, default_action = GROUP_STATUS[code]
+    if (stage not in stages or (actor and actor not in GROUP_ACTORS)
+            or (actor and actor != default_actor and code != "waiting") or (action and code not in GROUP_DETAIL)):
+        raise ValueError(f"invalid grouped status for {code}")
+    action = action or default_action
+    if any(c in action for c in "\r\n@") or "triage:" in action or re.search(r"\b[0-9a-f]{12}\b", action):
+        raise ValueError("a grouped status must not carry logins, comment text or codes")
+    return f"Grouped decision {stage}: {code}. Next: {actor or default_actor}. {action}"
+
+
+class GroupRefusal(ValueError):
+    """The first failed check of a grouped decision; its text is the status line."""
+
+    def __init__(self, stage: str, code: str, *, actor: str = "", action: str = ""):
+        if code in GROUP_STATUS_ONLY:
+            raise ValueError(f"{code} is a status, not a refusal")
+        line = group_status(stage, code, actor=actor, action=action)
+        _, default_actor, default_action = GROUP_STATUS[code]
+        self.stage, self.code = stage, code
+        self.actor, self.action = actor or default_actor, action or default_action
+        super().__init__(line)
 
 
 def fetch_timeline(repo: str, number: int, *, timeout: float | None = None, verify: bool = False,
@@ -1310,6 +1376,9 @@ def history_error(err: HistoryIncomplete | PermissionUnavailable) -> str:
 def main() -> int:
     try:
         return _main()
+    except GroupRefusal as err:
+        print(f"::error::{err}")
+        return 1
     except (HistoryIncomplete, PermissionUnavailable) as err:
         print(f"::error::{history_error(err)}")
         return 1

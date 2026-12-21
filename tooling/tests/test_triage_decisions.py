@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1095,3 +1096,47 @@ class DecisionTest(unittest.TestCase):
             self.threads[0]["comments"].append(dict(source, databaseId=78, url=url[:-1] + "8", createdAt=at(7)))
             with self.assertRaises(ValueError):
                 sweep.main()
+
+class GroupStatusTest(unittest.TestCase):
+    """One line per grouped decision outcome (specs/253-recover-grouped-claims/contracts/grouped-status.md)."""
+
+    def test_status_line_names_stage_code_actor_and_action(self):
+        self.assertEqual(sweep.group_status("preparation", "lock_disagrees"),
+                         "Grouped decision preparation: lock_disagrees. Next: maintainer. Reply inline, or wait for "
+                         "#241. At recovery, confirm nothing was published, then delete the index.")
+        self.assertEqual(sweep.group_status("recovery", "waiting", actor="sweep",
+                                            action="Recheck after 2026-12-21T03:39:42Z."),
+                         "Grouped decision recovery: waiting. Next: sweep. Recheck after 2026-12-21T03:39:42Z.")
+        refusal = sweep.GroupRefusal("publication", "outputs_invalid")
+        self.assertIsInstance(refusal, ValueError)
+        self.assertEqual((refusal.stage, refusal.code, refusal.actor), ("publication", "outputs_invalid", "maintainer"))
+        self.assertEqual(refusal.action, "Review the round summary; nothing more was published by this check.")
+        self.assertEqual(str(refusal), sweep.group_status("publication", "outputs_invalid"))
+
+    def test_unknown_codes_stages_and_actors_and_status_only_codes_are_rejected(self):
+        for stage, code, options in (("preparation", "unknown", {}), ("review", "lock_missing", {}),
+                                     ("selection", "checkout_changed", {}), ("recovery", "waiting", {"actor": "owner"}),
+                                     ("preparation", "lock_missing", {"action": "Delete the index now."})):
+            with self.subTest(stage=stage, code=code, options=options), self.assertRaises(ValueError):
+                sweep.group_status(stage, code, **options)
+        for code in ("waiting", "recovered"):
+            with self.subTest(code=code), self.assertRaisesRegex(ValueError, "not a refusal"):
+                sweep.GroupRefusal("recovery", code)
+
+    def test_lines_never_carry_logins_bodies_or_codes(self):
+        for code, (stages, _, _) in sweep.GROUP_STATUS.items():
+            for stage in stages:
+                line = sweep.group_status(stage, code)
+                self.assertNotIn("\n", line)
+                self.assertNotIn("@", line)
+                self.assertNotIn("triage:", line)
+                self.assertIsNone(re.search(r"\b[0-9a-f]{12}\b", line), line)
+        for action in ("Ask @owner.", "Use 0123456789ab.", "First line\nsecond line", "triage: apply E11 E22"):
+            with self.subTest(action=action), self.assertRaises(ValueError):
+                sweep.group_status("recovery", "waiting", actor="sweep", action=action)
+
+    def test_main_reports_a_grouped_refusal_on_one_error_line(self):
+        with patch.object(sweep, "_main", side_effect=sweep.GroupRefusal("preparation", "lock_missing")), \
+                redirect_stdout(StringIO()) as out:
+            self.assertEqual(sweep.main(), 1)
+        self.assertEqual(out.getvalue(), "::error::" + sweep.group_status("preparation", "lock_missing") + "\n")
