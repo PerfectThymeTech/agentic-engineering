@@ -70,18 +70,33 @@ Analyze pass 1 answers (presentation `P254d`), from @marvinbuss's
 [reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7919997964):
 
 - Q: How should boundary eligibility enter the canonical Boundary record? → A: Option A. Each canonical boundary record carries its eligibility (`eligible`, per #215's rule), as #241's Boundary does, so the boundary digest changes when any boundary's eligibility changes. Covers FR-004.
-- Q: Which head must a stage's live head equal, and is scope checked first? → A: Option B. Scope is checked first. The live head must equal the head the approval names; the reference's incident head is recorded as metadata and isn't compared with it. #185's head moved from `e4da6d6` to `c12efc1` when main was merged into it, so requiring the incident head would block every run until a new reference is accepted. At a live head other than the incident head, a view whose boundaries differ from the reviewed ones only in eligibility reports `equivalence not established` (`eligibility at later head`), never `agree`. Covers FR-002, FR-004, FR-005.
+- Q: Which head must a stage's live head equal, and is scope checked first? → A: Option B. Scope is checked first. The live head must equal the head the approval names; the reference's incident head is recorded as metadata and isn't compared with it (refined by Q17: compared only to classify an eligibility-only difference). #185's head moved from `e4da6d6` to `c12efc1` when main was merged into it, so requiring the incident head would block every run until a new reference is accepted. At a live head other than the incident head, a view whose boundaries differ from the reviewed ones only in eligibility reports `equivalence not established` (`eligibility at later head`), never `agree`. Covers FR-002, FR-004, FR-005.
 - Q: What should each view's reviewed digests encode? → A: Option A. The complete verified incident set (19 starts and 7 boundaries for #185) in that view's own stable IDs, never the view as it was observed at incident time with its omissions. Covers FR-004.
 
 Analyze pass 2 answers (presentation `P254e`), from @marvinbuss's
 [reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7921094228):
 
-- Q: How should the GraphQL view establish each start's actor ID, which the unchanged readers never request? → A: Option A. After the stage's reader finishes, the diagnostic makes one separately reviewed, bounded, read-only GraphQL `nodes(ids:)` query for the actor of each labeled event the reader returned, keyed by event ID. It counts against the caps, never alters the reader's request or response, and fails closed (`graphql inconsistent`, `invalid record`) if any actor can't be established. Covers FR-004.
+- Q: How should the GraphQL view establish each start's actor ID, which the unchanged readers never request? → A: Option A. After the stage's reader finishes, the diagnostic makes one separately reviewed, bounded, read-only GraphQL `nodes(ids:)` query for the actor of each labeled event the reader returned, keyed by event ID. It counts against the caps, never alters the reader's request or response, and fails closed (`graphql inconsistent`, `invalid record`) if any actor can't be established. (Refined by Q24 below: one query document sent as one request per batch of at most 100 event IDs; a 403 or 404 on it is `access differs`.) Covers FR-004.
 - Q: How should the eligibility-at-later-head rule be stated consistently? → A: Option A. `incident_head` is neither an authorization nor a scope gate; it is compared with the live head only to classify an eligibility-only difference. The rule applies only when the same view is complete and fault-free, its start digest, boundary identity digest and counts match, and its boundary digest differs. Drift and a head change take precedence; a start mismatch in the same view prevents it; it takes precedence over a mismatch in the other view. Covers FR-002, FR-005.
 - Q: Which outcome does a scope mismatch produce: run refusal or a stage's `equivalence not established`? → A: Option A. At authorization, a repository, PR or head unequal to the approval refuses the run (`approval mismatch`). A stage's `scope mismatch` applies only when, after authorization, the live head no longer equals the approval's head before that stage binds. Both happen with zero history requests. Covers FR-002, FR-008, SC-001.
 - Q: How should the pre-check stage's SC-001 tests be specified? → A: Option A. The pre-check control asserts 19/19 starts and 7/7 boundaries in both views, and a pre-check case where REST isn't read yields `source skipped`. Covers SC-001.
 - Q: How should a reference for a different incident be rejected? → A: Option B. The independently reviewed digest PR verifies the incident (provenance); the run checks repository, PR and reference version. Covers FR-004, Edge cases.
-- Q: Which visibility faults are access-equivalence failures and which stop the run? → A: Option A. On an endpoint the stage's reader used, a 403 or 404, a hidden or `ghost` actor or a `null` node means `equivalence not established` (`access differs`). `stopped` (`visibility uncertain`) applies only when the diagnostic can't read completeness or its own binding reads (authorization, rate limit) fail. Covers FR-002, FR-006, Edge cases.
+- Q: Which visibility faults are access-equivalence failures and which stop the run? → A: Option A. On an endpoint the stage's reader used, a 403 or 404, a hidden or `ghost` actor or a `null` node means `equivalence not established` (`access differs`). `stopped` (`visibility uncertain`) applies only when the diagnostic can't read completeness or its own binding reads (authorization, rate limit) fail. (Refined by Q24 below: faults are classified by request purpose, and an unreadable authorization value refuses the run.) Covers FR-002, FR-006, Edge cases.
+
+Analyze pass 3 answers (presentation `P254f`, spec revision `b3ac773`),
+from @marvinbuss in a live agent session (the GitHub Copilot app Project
+conversation that coordinates this PR's follow-up work), recorded
+verbatim in [questions.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/d4e44a3711486eee69c6ec51f78de999d0e5a168/specs/254-review-history-diagnostic/questions.md#live-reply-to-p254f).
+Q22, Q27, Q30, Q34 and Q37 change only the design, and Q31, Q32, Q35, Q36
+and Q38 only the tasks; they are applied there.
+
+- Q23: How should single use hold when an approval is edited between two runs? → A: Option A. Refuse any approval that was ever edited (its `updated_at` differs from its `created_at`), with reason `approval edited`, even if the edit came before the run was created. Test an edit between runs that names a later run number, and a lagging listing. Covers FR-008, SC-008.
+- Q24: How should faults be classified by request purpose, and how is the actor query batched? → A: Option A. Three purposes. Reader read (a request the stage's reader itself makes): 403/404, a hidden or `ghost` actor or a `null` node is `access differs`. Actor enrichment (one reviewed query document, sent as one request per batch of at most 100 event IDs, outside the reader-equivalence evidence): 403/404 is `access differs`; a missing node or actor is `graphql inconsistent` (`invalid record`). Diagnostic reads: a value unreadable at authorization refuses the run with that check's fixed reason; one unreadable during a stage (the head re-read, rate-limit headers) stops the stage (`visibility uncertain`). Test 101 IDs, cap accounting and unchanged reader traffic. Covers FR-002, FR-004, FR-006.
+- Q25: How should FR-005 name the qualifying outcome and the Q13 clarification be reconciled with Q17? → A: Option A. Only `agree`, from an authorized run after the independent review, is that stage's read-only diagnostic evidence under #241 FR-007. The Q13 clarification is marked as refined by Q17, and the reviewed digest set entity no longer calls the incident head metadata. Covers FR-005, Key entities.
+- Q26: How should the caps be guaranteed when a request in flight can cross them? → A: Option A. Each request and the pre-check's Node child get a timeout equal to the remaining stage or run budget minus the exit reserve; the run budget starts at the run's `created_at`. (The run budget is the job's 12 minutes, so after the 2-minute exit reserve every request ends by the 10-minute run deadline; a stage's timeout also ends by its own 3-minute deadline.) Before each send, the last observed headroom minus one request's cost must be at least 50%. The rate-limit guarantee is stated as "never sends when its last observation would fall below the reserve". Test a slow request and a response crossing the reserve. Covers FR-006, SC-005.
+- Q28: How should the diagnostic obtain each reader's start and boundary records, which neither reader returns? → A: Option A, with the short qualifier "pre-check cross-check uses needs_triage and its report counts". Derive records from the transport-recorded pages with one reviewed derivation of #215's and #241's rules, then cross-check them against the reader's own decision: for gates and sweep, the reply-time set the reader computes; for the pre-check, `needs_triage` and the counts in its `Review history:` report. Any disagreement is `equivalence not established` (`reader decision differs`). A start is eligible when the reader's start rule accepts the event. Covers FR-003, FR-004.
+- Q29: What evidence demonstrates a stage's identity and equal read visibility? → A: Option A, with the short qualifier "A but header check REST only; GraphQL needs error-free success". Identity: `GET /installation/repositories` succeeds and lists this repository (only installation tokens can make it). Visibility: every REST reader request succeeds and its `x-accepted-github-permissions` header names only read permissions; every GraphQL reader request succeeds without `errors`. Missing evidence is `equivalence not established` (`identity unknown` or `access differs`), never `agree`. Covers FR-002.
+- Q33: Should FR-003 require exhausting only the sources the reader requests? → A: Option A. Exhaust only the sources the unchanged reader requests; never fetch a skipped source to complete the comparison. Covers FR-003.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -202,9 +217,9 @@ explicitly checked by the operator.
 
 ### Edge Cases
 
-- A partial or repeated page, a missing or non-advancing cursor, or a
-  missing next link stops that view as incomplete; a later page can't
-  repair it.
+- A partial or repeated page, a missing or non-advancing cursor while
+  another page exists, or a missing next link stops that view as
+  incomplete; a later page can't repair it. A last page needs no cursor.
 - Duplicate events, or two events at the same UTC second whose order the
   view can't establish, are ambiguous, not agreement.
 - New label events after the reference's boundary are drift. They're
@@ -223,11 +238,16 @@ explicitly checked by the operator.
   the digest file's PR, not by the run. #185's reference is never applied
   to #237, #224 or #253.
 - Rate-limit headroom below the reserve or an expired time cap stops with
-  a fixed reason. So does a completeness or binding read (authorization,
-  rate limit) the diagnostic itself can't make: `stopped` (`visibility
-  uncertain`). A 403 or 404, a hidden or `ghost` actor or a `null` node on
-  an endpoint the stage's reader used means that stage's access differs:
-  `equivalence not established` (`access differs`).
+  a fixed reason; a slow request ends at its stage or run deadline
+  instead of overrunning it. So does a completeness or binding read the
+  diagnostic itself can't make during a stage (the head re-read,
+  rate-limit headers): `stopped` (`visibility uncertain`). A value the
+  diagnostic can't read at authorization refuses the run. A 403 or 404,
+  a hidden or `ghost` actor or a `null` node on a request the stage's
+  reader made means that stage's access differs: `equivalence not
+  established` (`access differs`). On the diagnostic's actor query, a
+  403 or 404 is `access differs` and a missing node or actor is
+  `graphql inconsistent` (`invalid record`).
 - A request to run on a PR branch, a fork, or code other than the trusted
   default branch is refused.
 - A missing approval link, an approval not written by a maintainer, or
@@ -241,8 +261,9 @@ explicitly checked by the operator.
   prior use.
 - A run whose number differs from the one its approval names, a rerun
   (attempt above 1), a run created before its approval, or an approval
-  edited after the run was created stops before any history read and
-  needs a new approval.
+  that was ever edited (including an edit between two runs that renames
+  a later run number) stops before any history read and needs a new
+  approval.
 
 ## Requirements *(mandatory)*
 
@@ -278,15 +299,30 @@ explicitly checked by the operator.
   from the pinned default-branch workflow, check its digest and run it with
   a read-only client; if extraction or the digest check fails, report
   `equivalence not established`. Read with `GITHUB_TOKEN` holding read
-  scopes only. Count a stage's effective access as matching only when the
-  diagnostic demonstrates the same read visibility that stage has;
-  otherwise report `equivalence not established`. A 403 or 404, a hidden
-  or `ghost` actor or a `null` node on an endpoint the stage's reader
-  used is such a difference (`access differs`).
-- **FR-003**: Read the REST timeline and the GraphQL label timeline in full,
-  following next links and cursors to explicit exhaustion, within the caps
-  of FR-006. Report separately whether the stage's own reader read or
-  skipped each source.
+  scopes only. Demonstrate identity by a read only an installation token
+  can make: `GET /installation/repositories` succeeds and lists this
+  repository. Count a stage's effective access as matching only when the
+  diagnostic demonstrates the same read visibility that stage has: every
+  REST reader request succeeds and its `x-accepted-github-permissions`
+  header names only read permissions, and every GraphQL reader request
+  succeeds without `errors`. Missing evidence is `equivalence not
+  established` (`identity unknown` or `access differs`), never `agree`.
+  Classify each fault by the request's purpose. On a reader read (a
+  request the stage's reader itself makes), a 403 or 404, a hidden or
+  `ghost` actor or a `null` node is an access difference (`access
+  differs`). On the diagnostic's actor enrichment (FR-004), a 403 or 404
+  is `access differs` and a missing node or actor is `graphql
+  inconsistent` (`invalid record`); enrichment is not reader-equivalence
+  evidence and leaves the reader's own traffic unchanged. On the
+  diagnostic's own reads, a value it can't read at authorization refuses
+  the run with that check's fixed reason (FR-008); one it can't read
+  during a stage (the head re-read, rate-limit headers) stops that stage
+  (`stopped`, `visibility uncertain`).
+- **FR-003**: Exhaust each source the stage's unchanged reader requests
+  (the REST timeline, the GraphQL label timeline), following next links
+  and cursors to explicit exhaustion, within the caps of FR-006. Never
+  fetch a source the reader skipped to complete the comparison. Report
+  separately whether the stage's own reader read or skipped each source.
 - **FR-004**: Compare each view independently to a separately reviewed,
   versioned, private identity reference bound to one repository, PR and
   incident. The private reference itself never enters a hosted run.
@@ -303,14 +339,23 @@ explicitly checked by the operator.
   boundary counts. Each view's digests and counts encode the complete
   verified incident set (for #185, 19 starts and 7 boundaries) in that
   view's own IDs, never the view as observed at incident time with its
-  omissions. Events after the cut-off count as drift. The unchanged
+  omissions. Events after the cut-off count as drift. Derive each view's
+  start and boundary records from the pages the transport recorded, with
+  one reviewed derivation of #215's and #241's rules; a start is eligible
+  when the reader's start rule accepts the event. Cross-check the
+  derivation against the reader's own decision: for gates and sweep, the
+  reply-time set the reader computes; for the pre-check, `needs_triage`
+  and the counts in its
+  `Review history:` report. Any disagreement makes the stage
+  `equivalence not established` (`reader decision differs`). The unchanged
   GraphQL readers don't request actors, so after a stage's reader
-  finishes, the diagnostic makes one separately reviewed, bounded,
-  read-only GraphQL `nodes(ids:)` query for the actor of each labeled
-  event that reader returned, keyed by event ID. It counts against the
-  caps and never alters the reader's request or response; if any actor
-  can't be established, the GraphQL view is `graphql inconsistent`
-  (`invalid record`). Use only
+  finishes, the diagnostic sends one separately reviewed, bounded,
+  read-only GraphQL `nodes(ids:)` query document, as one request per
+  batch of at most 100 event IDs, for the actor of each labeled event
+  that reader returned, keyed by event ID. It counts against the caps and
+  never alters the reader's request or response; a missing node or actor
+  makes the GraphQL view `graphql inconsistent` (`invalid record`), and a
+  403 or 404 is `access differs` (FR-002). Use only
   these reviewed digests, counts and cut-off as the comparison target,
   never the private source. They live in a versioned file on the default
   branch, added through its own independently reviewed PR and bound to
@@ -338,17 +383,25 @@ explicitly checked by the operator.
   `eligibility at later head`), never `agree`: eligibility computed at
   the incident head can't be assumed at a later one. A head change or
   drift takes precedence; a start mismatch in the same view prevents
-  this outcome; it takes precedence over a mismatch in the other view. From an authorized
-  run after the independent review, it is
-  that one stage's read-only diagnostic evidence under #241 FR-007. Every
+  this outcome; it takes precedence over a mismatch in the other view.
+  Only `agree`, from an authorized run after the independent review, is
+  that stage's read-only diagnostic evidence under #241 FR-007. Every
   other outcome leaves the stage unverified.
 - **FR-006**: Bound every run by finite caps: 20 pages per view; 60
   requests and 3 minutes per stage; 200 requests and 10 minutes per run.
   Stop when REST or GraphQL rate-limit headroom falls below 50% of the
   hourly limit, keeping that reserve for normal automation, and reserve
-  2 minutes of the run for clean exit. Stop on exhaustion, missing
-  inputs or uncertain visibility: a completeness or binding read
-  (authorization, rate limit) the diagnostic itself can't make.
+  2 minutes of the run for clean exit. Give each request, and the
+  pre-check's Node child, a timeout equal to the remaining stage or run
+  budget minus the exit reserve, so no request outlives a cap; the run
+  budget starts at the run's `created_at`. Before each send, require the
+  last observed headroom minus one request's cost to be at least 50%:
+  the diagnostic never sends when its last observation would fall below
+  the reserve (it can't bound other workflows' API use). Stop on
+  exhaustion, missing inputs or uncertain visibility: a completeness or
+  binding read during a stage (the head re-read, rate-limit headers) the
+  diagnostic itself can't make. An unreadable authorization value
+  refuses the run instead (FR-008).
 - **FR-007**: Emit only the fixed per-stage outcomes with validated
   revisions, counts, reference version and UTC times, and only to the run
   log. Never emit raw history, reference contents, observed or reference
@@ -378,8 +431,11 @@ explicitly checked by the operator.
   workflow and keeps it on re-run, so concurrent dispatches get different
   numbers and every rerun has an attempt above 1. A run whose number
   another dispatch took first stops and needs a new approval. So does a
-  run created before its approval, or whose approval was edited after the
-  run was created. The listing
+  run created before its approval, or whose approval was ever edited (its
+  `updated_at` differs from its `created_at`, reason `approval edited`),
+  even before the run was created: an edit could rebind one approval to
+  a later run number, and a listing can't disprove the earlier use. The
+  listing
   check is an extra refusal, never proof of no prior use. If any of these
   values is missing or can't be read, or prior use or exclusive
   authorization otherwise can't be established, stop; never treat an
@@ -439,14 +495,14 @@ explicitly checked by the operator.
   and boundary counts and a cut-off time, all encoding the complete
   verified incident set. Stored in a versioned default-branch file bound
   to one repository, PR, incident and reference version, naming the
-  incident head as metadata.
+  incident head.
 - **Diagnostic outcome**: One fixed result per stage, with validated
   revision, counts and observation time. Present agreement only.
 - **Run authorization**: The separate written approval of one hosted run:
   a maintainer's issue or PR comment naming one repository, PR, head SHA,
   reference version, diagnostic workflow file and run number, linked
-  through a dispatch input and carried in the run name. Usable only by
-  the first attempt of the run with that number.
+  through a dispatch input and carried in the run name. Never edited.
+  Usable only by the first attempt of the run with that number.
 
 ## Success Criteria *(mandatory)*
 
@@ -472,8 +528,10 @@ explicitly checked by the operator.
   #258 as owner, in 100% of outcomes.
 - **SC-005**: Every cap exhaustion (20 pages per view, 60 requests or
   3 minutes per stage, 200 requests or 10 minutes per run) stops within
-  its cap, keeps at least 50% REST and GraphQL headroom and the 2-minute
-  exit reserve, and reports a fixed reason.
+  its cap, keeps the 2-minute exit reserve, and reports a fixed reason:
+  a slow request ends at its stage or run deadline. The diagnostic never
+  sends a request when its last observed REST or GraphQL headroom minus
+  that request's cost would fall below 50%.
 - **SC-006**: An independent reviewer can verify isolation and stage
   equivalence from the documentation, compiled workflow and offline tests
   alone, with zero hosted runs during development.
@@ -485,7 +543,9 @@ explicitly checked by the operator.
   tests include a run number taken by another dispatch, a run number or
   workflow that doesn't match the approval, an attempt above 1, a run
   created before its approval, an approval edited after the run was
-  created, missing run values and an empty or lagging run listing.
+  created, an approval edited between two runs to name a later run
+  number while the listing lags, missing run values and an empty or
+  lagging run listing.
 
 ## Assumptions
 
