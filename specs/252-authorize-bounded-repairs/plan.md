@@ -2,7 +2,8 @@
 
 **Branch**: `marvinbuss-repair-authorization-gates` | **Date**: 2026-12-21 | **Spec**: [#252](spec.md)
 
-**Input**: [Human clarification](spec.md#session-2026-12-21) and
+**Input**: [Human clarification](spec.md#session-2026-12-21),
+[analysis decisions](research.md#analysis-decisions) and
 [baseline reproduction](research.md).
 
 ## Summary
@@ -58,9 +59,13 @@ Conventional Commits referencing #252. No exception requested.
    evidence and fixture inputs in tests. Reuse `ci_recovery.py` attribution,
    `auto_continue.py` trust rules and `sdd_gates.py` approval comparisons;
    check every intervening revision. Do not weaken automatic recovery's
-   entry conditions. The existing start, converge and `speckit.implement.wrap.md`
-   commands enforce the same [preflight](contracts/repair.md) before task
-   or code changes and before publication. Update the shared SDD rules in
+   entry conditions. Before the first edit, a capability check proves
+   native writer identity and that the publication route rejects a changed
+   head; if either is unproven, stop before editing. A conflict between
+   replies needs a fresh question listing each one. The existing start,
+   converge and `speckit.implement.wrap.md` commands enforce the same
+   [preflight](contracts/repair.md) before task or code changes and before
+   publication. Update the shared SDD rules in
    `.github/copilot-instructions.md` to distinguish this manual path.
 3. **Verify separately (FR-007).** Keep incomplete work visibly incomplete
    even for older readers. Reject contradictory state in ledger checks,
@@ -85,3 +90,9 @@ Conventional Commits referencing #252. No exception requested.
 - A branch-wide or reusable grant cannot distinguish selected defects from
   a subsequent regression. An instruction before the current question is
   not a reply to it.
+- Checking the head only just before publishing leaves a race window (U1).
+  A separate capability study before planning (Q4 B) was not chosen; the
+  pre-edit check fails closed instead.
+- Letting the newest conflicting reply win decides by timing. A reply that
+  lists the replies it replaces (Q5 B) invites partial or mistyped lists;
+  the fresh question carries the complete list instead.

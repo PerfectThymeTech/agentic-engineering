@@ -2,17 +2,16 @@
 feature: 252-authorize-bounded-repairs
 gate: analyze
 round: 1
-status: open
+status: answered
 presentation_id: Pcf96016d
 revision: 9de69a25cf1982c653600fbcf8fa5acb12cd1762
 ---
 
 # Repair design review for #252 · Pcf96016d
 
-Reply in the live session with `Pcf96016d Q4: <letter>, Q5: <letter>`.
-Name either or both choices. A named `yes` accepts that recommendation.
-Omissions stay open. Both findings require fixes; neither can be waived.
-This is not implementation approval.
+Answered by @marvinbuss in the [live session](research.md#analysis-decisions):
+`Pcf96016d Q4: A, Q5: A`. Both fixes are applied in the design; a fresh
+analysis pass verifies them. This is not implementation approval.
 
 ### Analysis scan
 
@@ -20,7 +19,7 @@ This is not implementation approval.
 {"revision":"9de69a25cf1982c653600fbcf8fa5acb12cd1762","pass":1,"finding_ids":["U1","I1"]}
 ```
 
-## Ready
+## Frozen analysis round 1
 
 ## Q4: Proving the writer can safely publish
 
@@ -74,6 +73,11 @@ require rejecting partial references, stale questions and new conflicts.
 None.
 
 ## Settled
+
+- Q4: A (U1) and Q5: A (I1), @marvinbuss, [live reply](research.md#analysis-decisions)
+  on design revision `9de69a25cf1982c653600fbcf8fa5acb12cd1762`. Applied to
+  [the contract](contracts/repair.md), [data model](data-model.md), [plan](plan.md),
+  [quickstart](quickstart.md) and the affected tasks.
 
 ### Frozen clarification round 1
 

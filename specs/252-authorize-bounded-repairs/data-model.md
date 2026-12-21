@@ -8,9 +8,9 @@ rewriting a failed pass or storing raw logs.
 | Record | Identity and facts | Validation |
 | --- | --- | --- |
 | Obligation | Repository and PR, issue, approved revision, comparison ordinal, stable defect IDs and unmet outcomes, supporting run/job/attempt and tested target, expected checks, permitted edits, task matches, remaining blockers | Distinct IDs, complete evidence and reproducible failures. A repeated observation of the same obligation does not create a new pass. |
-| Question | Original PR comment ID, creation time, exact published head, base and tested revision, obligation and evidence references, explicit authorization and refusal syntax | Posted after the ledger stop, linked to the current checks. Recheck the original, not a quote or status copy. Replace stale questions explicitly; never recycle IDs. |
-| Decision | Original reply ID and link, actor ID and login, time, question ID, exact selected IDs or refusal, supersession link where applicable | Human authority verified at use. Record immutable references, not reusable permission. |
-| Writer and result | PR-bound implementing identity, native run and attempt, starting head, task, permitted delta, before/after evidence, publication outcome and resulting revision | Compare with independently observed ownership, actual diff and remote history. Store the resulting head in subsequent evidence, never inside its own commit. |
+| Question | Original PR comment ID, creation time, exact published head, base and tested revision, obligation and evidence references, explicit authorization and refusal syntax, conflicting replies it replaces (if any) | Posted after the ledger stop, linked to the current checks. Recheck the original, not a quote or status copy. Replace stale questions explicitly; never recycle IDs. A replacement lists every conflicting reply. |
+| Decision | Original reply ID and link, actor ID and login, time, question ID, exact selected IDs or refusal, replacement question where applicable | Human authority verified at use. Only a new answer to the replacement question resolves a conflict. Record immutable references, not reusable permission. |
+| Writer and result | PR-bound implementing identity, native run and attempt, publication route and its changed-head rejection evidence, starting head, task, permitted delta, before/after evidence, publication outcome and resulting revision | Identity and changed-head rejection proven before the first edit, otherwise stop. Compare with independently observed ownership, actual diff and remote history. Store the resulting head in subsequent evidence, never inside its own commit. |
 
 ## Contract fields
 
@@ -18,16 +18,16 @@ rewriting a failed pass or storing raw logs.
 `Obligation.identity`, `Obligation.failures` and `Obligation.scope`.
 The question row defines `Question.id` and `Question.target`; the decision
 row defines `Decision.source` and `Decision.selection`. The writer and result
-row defines `Writer.identity`, `Result.delta` and `Result.publication`.
-These are logical fields, not a second persistence format.
+row defines `Writer.identity`, `Writer.capability`, `Result.delta` and
+`Result.publication`. These are logical fields, not a second persistence format.
 
 ## Transitions
 
 | From | Event | Result |
 | --- | --- | --- |
 | `none` or `verification-due` | Confirmed in-scope CI failure at a convergence stop | `repair-required`; invalidate any completion claim, leave convergence in progress and retain human blockers. |
-| `repair-required` | No answer, refusal, missing authority, interruption or conflict | Remain blocked, with the precise reason. A refusal does not reopen itself. |
-| `repair-required` | Valid current reply and exclusive writer | Permit only named work for this evaluation. Do not change the remote head to record a grant. |
+| `repair-required` | No answer, refusal, missing authority, conflicting replies, unproven capability or interruption | Remain blocked, with the precise reason. A refusal does not reopen itself. |
+| `repair-required` | Valid current reply, exclusive writer and proven changed-head rejection | Permit only named work for this evaluation. Do not change the remote head to record a grant. |
 | `repair-required` | Verified correction published | Record consumption with the task. If defects remain, stay `repair-required` and re-evaluate them on the new head; otherwise enter `verification-due`. |
 | `repair-required` | Current checks disprove the defect before work | Retire the stale question with evidence, without a write grant; recheck any remaining obligations, otherwise enter `verification-due`. |
 | `verification-due` | Fresh full comparison satisfies ordinary convergence criteria | Record the new proof and return to `none` via normal convergence. No readiness or merge decision follows from this transition alone. |

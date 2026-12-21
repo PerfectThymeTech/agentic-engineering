@@ -14,16 +14,21 @@ git diff --check
    failing regression before implementation. Check one stable PR question
    after the stop, including current tested inputs and a refusal option.
    Replay an earlier instruction, duplicate delivery, supersession, edited
-   or forged sources and incomplete reads. Assert no unauthorized writes.
+   or forged sources and incomplete reads. Conflicting replies need a fresh
+   question listing each; only a new answer to it decides. Assert no
+   unauthorized writes.
 2. **Bounds:** Give two defects the same task. Select none, one, then
    both in fresh fixtures. Require exactly the selected correction set.
    Demonstrate broken ordering still fails and a stale generated digest
    fails before regeneration. Refuse an unrelated generated change. Split
    the defects across tasks and require new authorization at a new head.
-3. **Race:** Vary head, base, attempt, original approval, scope, writer,
-   competing work and limits between preflight and publication. Interrupt
-   before, during and after a push. Confirm no replay, duplicate work,
-   reset or grant transfer. Exercise both verified resume and manual stop.
+3. **Race:** Without proven writer identity or changed-head rejection,
+   stop before any edit. Vary head, base, attempt, original approval, scope,
+   writer, competing work and limits between preflight and publication.
+   Move the head between the last check and publication: expect rejection,
+   no consumption and no retry. Interrupt before, during and after a push.
+   Confirm no replay, duplicate work, reset or grant transfer. Exercise
+   both verified resume and manual stop.
 4. **Completion:** Feed equal counts with different lock histories,
    unresolved findings, old success, missing results and failed queue
    checks. None may pass as current agreement. Check the separate Next

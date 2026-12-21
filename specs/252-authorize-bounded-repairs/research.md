@@ -52,3 +52,19 @@ repair authority. No branch involved in the example was changed.
    requires agreement on relevant locks. Do not change those readers or
    infer agreement from counts. Only an independent defect with complete
    authority can proceed while an unrelated review remains blocked.
+
+## Analysis decisions
+
+Direct live reply from @marvinbuss at 2026-12-21 09:53:02 +01:00:
+`Pcf96016d Q4: A, Q5: A`. It answers analysis round 1 (scan pass 1,
+findings U1 and I1) on design revision
+`9de69a25cf1982c653600fbcf8fa5acb12cd1762`, as presented in `questions.md`
+at `343e7fd30fa346e01e5488728b9a70d6989596ad`. It directs two fixes and
+does not approve implementation.
+
+- Q4 (U1): Add an early capability check. Before any edit, require evidence
+  of native writer identity and that the publication route rejects a
+  changed head, including an offline race test. Stop if either is missing.
+- Q5 (I1): A conflict requires a fresh question that names every
+  conflicting reply and states that answering replaces them. Only a new
+  named answer to that question decides.
