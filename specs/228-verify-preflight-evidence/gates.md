@@ -11,7 +11,7 @@ analyze_passes: 3
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 3
 converge_gap_passes: 3
@@ -129,3 +129,4 @@ on the human's behalf.
 - 2026-12-21 — resumed: T011 repair (converge pass 3 F7-F8)
 - 2026-12-21 — implement session: T011–T011 (Phase 7: Convergence)
 - 2026-12-21 — T011 repair: installed and host task parsers accept only LF or CRLF line breaks (F8 lone CR, form feed, NEL, U+2028 stop before admission; host refuses before the installed check) and drop a final CR (F7 CRLF append consistent); failing tests first; test_ordinary 55/56 (installed copy awaits Spec Kit sync), 118 regressions OK
+- 2026-12-21 — implementation complete
