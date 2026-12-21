@@ -509,7 +509,8 @@ def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | N
             or current[0].get("status") != "completed" or current[0].get("conclusion") != "success"):
         return None
     jobs = [j for j in snapshot.history["jobs"] if j.get("run") == run and j.get("attempt") == attempt]
-    if not jobs or any(j.get("conclusion") != "success" for j in jobs):
+    if not jobs or any(j.get("conclusion") != "success" or j.get("checkout") != "head"
+                       or j.get("tested") != instruction.revision for j in jobs):
         return None
     return Proof(thread["id"], verdict["databaseId"], commit, (run, attempt))
 

@@ -16,7 +16,9 @@ a fixed diagnostic on stderr and no report. Never echo input on error.
   `coverage` records which collections were completely and reliably read.
   For a fix other than the tested commit itself, commit records must connect
   it to that exact revision through recorded `parents` SHA lists. Earlier
-  appearance in push history does not prove ancestry.
+  appearance in push history does not prove ancestry. Successful jobs in
+  the cited run attempt must record `checkout: "head"` and the full `tested`
+  SHA matching the instruction revision. The run head alone is not proof.
 - All conclusions are conditional on the recorded observations. Replay
   cannot authenticate an arbitrary file against GitHub. Do not accept a
   caller-provided verdict flag, a quote or a URL as evidence. Check the

@@ -127,8 +127,8 @@ def acknowledged(roots, grouped=True):
                             {"sha": HEAD, "pushed_at": "2026-12-01T12:00:00Z", "parents": [FIX]}],
                    runs=[{"id": 7, "attempt": 1, "head_sha": HEAD, "ref": "refs/heads/feature",
                           "status": "completed", "conclusion": "success"}],
-                   jobs=[{"run": 7, "attempt": 1, "conclusion": "success"},
-                         {"run": 7, "attempt": 1, "conclusion": "success"}])
+                   jobs=[{"run": 7, "attempt": 1, "conclusion": "success", "checkout": "head", "tested": HEAD}
+                         for _ in range(2)])
 
 
 def classified(document):
@@ -520,7 +520,7 @@ class ProofTest(unittest.TestCase):
                 {"id": 7, "attempt": 2, "head_sha": HEAD, "ref": "refs/heads/feature",
                  "status": "completed", "conclusion": "failure"}),
             "merge ref": lambda t, d: d["history"]["runs"][0].update(ref="refs/pull/14/merge"),
-            "failed job": lambda t, d: d["history"]["jobs"].append({"run": 7, "attempt": 1, "conclusion": "failure"}),
+            "failed job": lambda t, d: d["history"]["jobs"][1].update(conclusion="failure"),
             "handoff": lambda t, d: t["comments"].__setitem__(2, handoff),
             "forged footer": lambda t, d: t["comments"].__setitem__(2, dict(
                 verdict(72), body=verdict(72)["body"] + "\n<!-- gh-aw-agentic-workflow: workflow_id: other -->")),
@@ -543,6 +543,15 @@ class ProofTest(unittest.TestCase):
                 else:
                     self.assertEqual(len(proven), 5)
                 self.assertIn(("E70", "outstanding", "edit"), results)
+
+    def test_run_head_does_not_prove_what_its_successful_jobs_tested(self):
+        cases = ({"checkout": "merge", "tested": OLD}, {"checkout": "head", "tested": OLD},
+                 {"checkout": "unknown", "tested": HEAD}, {"checkout": "head"})
+        for checkout in cases:
+            with self.subTest(checkout=checkout):
+                document = six(grouped=False)
+                document["history"]["jobs"][1] = {"run": 7, "attempt": 1, "conclusion": "success", **checkout}
+                self.assertEqual(classified(document), [(f"E{root}", "outstanding", "edit") for root in ROOTS])
 
     def test_dismissals_need_an_explicit_reason(self):
         threads = [thread(10, person(20, "triage: reject -- duplicate of E30", "2026-12-03T00:00:00Z")),

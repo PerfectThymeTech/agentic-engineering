@@ -166,12 +166,16 @@
       {
         "run": 7,
         "attempt": 1,
-        "conclusion": "success"
+        "conclusion": "success",
+        "checkout": "head",
+        "tested": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       },
       {
         "run": 7,
         "attempt": 1,
-        "conclusion": "success"
+        "conclusion": "success",
+        "checkout": "head",
+        "tested": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       }
     ],
     "publications": [
