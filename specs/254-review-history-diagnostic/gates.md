@@ -119,3 +119,4 @@ on the human's behalf.
 - 2026-12-22 — approved for implementation by @marvinbuss (live session, Q56: A, design 1bd0d58)
 - 2026-12-22 — implement session: T001 (Phase 1: Setup)
 - 2026-12-22 — T001 done: synthetic control (115 REST events in 2 pages, 25 label nodes in 2 pages, 7 boundary threads plus a grouped-decision completion) read by the unchanged triage_sweep reader: 19/19 starts and 7/7 boundaries in both views, coverage complete; mutation checks (one GraphQL start dropped, grouped source tampered) fail the test; targeted unittest 3/3 OK; check_action_pins OK; local full harness not completed on Windows (stopped after 20 min), CI Harness checks is authoritative
+- 2026-12-22 — paused after T001: Phase 1: Setup done
