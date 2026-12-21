@@ -94,6 +94,43 @@ def selected(document):
     return report.select(report.load(document))
 
 
+FIX = "c" * 40
+FIXTURES = ROOT / "tooling" / "tests" / "fixtures" / "triage_report"
+ROOTS = (10, 30, 50, 70, 90, 110)
+
+
+def verdict(cid, at="2026-12-01T13:00:00Z", commit=FIX, head=HEAD, run=7, attempt=1, **changes):
+    reply = triage(cid, f"Applied in `{commit}`.\nEvidence: passed at `{head[:12]}`: "
+                        f"[checks](https://github.com/octo/repo/actions/runs/{run}/attempts/{attempt})", at)
+    reply.update(changes)
+    return reply
+
+
+def six(grouped=True):
+    """Six escalated findings, each with a verified fix at the current head; one maintainer acknowledges all."""
+    threads = [thread(root, verdict(root + 2)) for root in ROOTS]
+    ids = " ".join(f"E{root}" for root in ROOTS)
+    timeline, indexes = [], []
+    if grouped:
+        timeline = [index(), comment(901, f"triage: resolve {ids} @{CODE}", "2026-12-03T00:00:00Z")]
+        indexes = [record(threads)]
+    else:
+        for t in threads:
+            t["comments"].append(person(t["comments"][0]["databaseId"] + 3, "triage: apply", "2026-12-03T00:00:00Z"))
+    return history(threads, timeline, indexes,
+                   commits=[{"sha": OLD, "pushed_at": "2026-11-30T00:00:00Z"},
+                            {"sha": FIX, "pushed_at": "2026-12-01T10:00:00Z"},
+                            {"sha": HEAD, "pushed_at": "2026-12-01T12:00:00Z"}],
+                   runs=[{"id": 7, "attempt": 1, "head_sha": HEAD, "ref": "refs/heads/feature",
+                          "status": "completed", "conclusion": "success"}],
+                   jobs=[{"run": 7, "attempt": 1, "conclusion": "success"},
+                         {"run": 7, "attempt": 1, "conclusion": "success"}])
+
+
+def classified(document):
+    return [(c.entry, c.state, c.reason) for c in report.classify(report.load(document))]
+
+
 class Boundaries:
     """Count attempted network, subprocess, model and write requests while active."""
 
@@ -376,6 +413,88 @@ class GroupSelectionTest(unittest.TestCase):
         self.assertEqual(self.results(document), [("E10", "", "")])
         document["coverage"]["timeline"] = "timeout"
         self.assertEqual(self.results(document), [("E10", "incomplete", "history_gap")])
+
+
+class ProofTest(unittest.TestCase):
+    def test_fixture_matches_the_builder(self):
+        self.assertEqual(json.loads((FIXTURES / "six.json").read_text(encoding="utf-8")), six())
+
+    def test_six_inline_or_grouped_fixes_are_proven(self):
+        for grouped in (True, False):
+            with self.subTest(grouped=grouped):
+                document = six(grouped)
+                with Boundaries() as seen:
+                    results = report.classify(report.load(document))
+                self.assertEqual(seen.total, 0)
+                self.assertEqual([(c.entry, c.state, c.reason, c.actor, c.step, c.revision) for c in results],
+                                 [(f"E{r}", "proven_fix", "matching_proof", "none", "none", HEAD) for r in ROOTS])
+                self.assertEqual({c.via for c in results}, {"grouped" if grouped else "inline"})
+
+    def test_one_missing_verdict_leaves_five_proven(self):
+        document = six()
+        del document["history"]["threads"][3]["comments"][2]
+        results = classified(document)
+        self.assertEqual([r for r in results if r[1] == "proven_fix"], [(f"E{r}", "proven_fix", "matching_proof")
+                                                                         for r in ROOTS if r != 70])
+        self.assertIn(("E70", "outstanding", "missing_proof"), results)
+
+    def test_lookalike_evidence_earns_no_credit(self):
+        handoff = triage(72, "🙋 **Escalated:** blocked\nHandoff E70: [decision](https://github.com/octo/repo/pull/14"
+                             f"#discussion_r73) on `feature` at `{HEAD}`", "2026-12-01T13:00:00Z")
+        cases = {
+            "green check alone": lambda t, d: t["comments"].pop(2),
+            "wrong attempt": lambda t, d: d["history"]["runs"].append(
+                {"id": 7, "attempt": 2, "head_sha": HEAD, "ref": "refs/heads/feature",
+                 "status": "completed", "conclusion": "failure"}),
+            "merge ref": lambda t, d: d["history"]["runs"][0].update(ref="refs/pull/14/merge"),
+            "failed job": lambda t, d: d["history"]["jobs"].append({"run": 7, "attempt": 1, "conclusion": "failure"}),
+            "handoff": lambda t, d: t["comments"].__setitem__(2, handoff),
+            "forged footer": lambda t, d: t["comments"].__setitem__(2, dict(
+                verdict(72), body=verdict(72)["body"] + "\n<!-- gh-aw-agentic-workflow: workflow_id: other -->")),
+            "edited reply": lambda t, d: t["comments"][2].update(lastEditedAt="2026-12-01T14:00:00Z"),
+            "wrong bot": lambda t, d: t["comments"][2].update(author={"__typename": "Bot", "login": "evil[bot]"}),
+            "person quoting": lambda t, d: t["comments"][2].update(author={"__typename": "User", "login": "maintainer"}),
+            "closed thread": lambda t, d: (t["comments"].pop(2), t.update(isResolved=True)),
+            "other patch": lambda t, d: t["comments"].__setitem__(2, verdict(72, commit="d" * 40)),
+            "earlier revision": lambda t, d: t["comments"].__setitem__(2, verdict(72, head=OLD)),
+            "after the instruction": lambda t, d: t["comments"].__setitem__(2, verdict(72, at="2026-12-04T00:00:00Z")),
+        }
+        for name, change in cases.items():
+            with self.subTest(name):
+                document = six(grouped=False)
+                change(document["history"]["threads"][3], document)
+                results = classified(document)
+                proven = [r for r in results if r[1] == "proven_fix"]
+                if name in ("wrong attempt", "merge ref", "failed job"):
+                    self.assertEqual(proven, [])  # One shared run: no thread keeps credit.
+                else:
+                    self.assertEqual(len(proven), 5)
+                self.assertIn(("E70", "outstanding", "edit"), results)
+
+    def test_dismissals_need_an_explicit_reason(self):
+        threads = [thread(10, person(20, "triage: reject -- duplicate of E30", "2026-12-03T00:00:00Z")),
+                   thread(30, person(40, "triage: reject", "2026-12-03T00:00:00Z")),
+                   thread(50, person(60, "triage: rename the helper instead", "2026-12-03T00:00:00Z"))]
+        self.assertEqual(classified(history(threads)), [("E10", "reasoned_dismissal", "explicit_reason"),
+                                                         ("E30", "outstanding", "missing_reason"),
+                                                         ("E50", "outstanding", "judgment")])
+        document = six()
+        document["history"]["timeline"][1]["body"] = f"triage: reject E10 E30 @{CODE} -- tracked in #12"
+        self.assertEqual(classified(document), [("E10", "reasoned_dismissal", "explicit_reason"),
+                                                ("E30", "reasoned_dismissal", "explicit_reason")])
+
+    def test_unread_evidence_is_incomplete_not_missing(self):
+        for source in ("runs", "jobs", "commits"):
+            with self.subTest(source):
+                document = six()
+                document["coverage"][source] = "missing_page"
+                self.assertEqual({r[1:] for r in classified(document)}, {("incomplete", "history_gap")})
+
+    def test_changed_head_reuses_no_proof(self):
+        document = six()
+        document["head"] = "e" * 40
+        document["history"]["commits"].append({"sha": "e" * 40, "pushed_at": "2026-12-04T00:00:00Z"})
+        self.assertEqual({r[1:] for r in classified(document)}, {("reconfirmation_required", "stale")})
 
 
 class CommandTest(unittest.TestCase):

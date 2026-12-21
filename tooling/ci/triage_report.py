@@ -50,6 +50,19 @@ _WRITERS = frozenset({"admin", "maintain", "write"})
 
 RECONFIRM = "reconfirmation_required"
 INCOMPLETE = "incomplete"
+PROVEN, DISMISSED, OUTSTANDING, AWAITING = "proven_fix", "reasoned_dismissal", "outstanding", "awaiting_integration"
+# The fixed vocabulary (contracts/publication.md#report): state and reason decide next actor and missing step.
+STEPS = {
+    (PROVEN, "matching_proof"): ("none", "none"),
+    (DISMISSED, "explicit_reason"): ("none", "none"),
+    (OUTSTANDING, "missing_reason"): ("maintainer", "supply_reason"),
+    **{(OUTSTANDING, reason): ("triage", "review") for reason in ("missing_proof", "edit", "judgment")},
+    **{("reconfirmation_required", reason): ("maintainer", "reconfirm")
+       for reason in ("unclear_claim", "stale", "unauthorized", "invalid_selection")},
+    ("incomplete", "history_gap"): ("triage", "obtain_history"),
+    (AWAITING, "unsupported_identity"): ("integration", "check_185"),
+}
+_PROOF_SOURCES = ("threads", "commits", "runs", "jobs")
 UNCLEAR, STALE, UNAUTHORIZED, INVALID, GAP = "unclear_claim", "stale", "unauthorized", "invalid_selection", "history_gap"
 
 
@@ -366,6 +379,127 @@ def select(snapshot: Snapshot) -> list[Selection]:
         if chosen:
             results.append(chosen)
     return results + grouped(snapshot, selections)
+
+
+@dataclass(frozen=True)
+class Proof:
+    thread: str
+    verdict: int
+    commit: str
+    checks: tuple[int, int]
+
+
+@dataclass(frozen=True)
+class Classification:
+    entry: str | None
+    state: str
+    reason: str
+    revision: str
+    via: str
+    links: Mapping[str, str]
+
+    @property
+    def actor(self) -> str:
+        return STEPS[(self.state, self.reason)][0]
+
+    @property
+    def step(self) -> str:
+        return STEPS[(self.state, self.reason)][1]
+
+
+def _thread(snapshot: Snapshot, entry: str) -> dict | None:
+    for thread in snapshot.history["threads"]:
+        comments = thread.get("comments") if isinstance(thread.get("comments"), list) else []
+        if comments and isinstance(comments[0], dict) and f"E{_number(comments[0].get('databaseId'))}" == entry:
+            return thread
+    return None
+
+
+def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | None:
+    """A trusted, unedited triage verdict in the same thread, after its escalation and before the
+    instruction, naming a landed commit and a successful latest run attempt at the exact current head.
+    A green check, a closed thread, a handoff or a person's word alone is never proof (FR-003)."""
+    thread = _thread(snapshot, entry)
+    if not thread or not isinstance(thread.get("id"), str):
+        return None
+    comments = thread["comments"]
+    escalation = _escalation(comments)
+    since = _text(escalation.get("createdAt")) if escalation else ""
+    verdicts = [c for c in comments[1:] if isinstance(c, dict) and trusted_reply(c)
+                and since < _text(c.get("createdAt")) < instruction.created
+                and _text(c.get("body")).startswith("Applied in ")]
+    if not verdicts:
+        return None
+    verdict = verdicts[-1]
+    body = _text(verdict.get("body"))
+    if verdict.get("lastEditedAt") or verdict.get("isMinimized") or not _number(verdict.get("databaseId")):
+        return None
+    if not triage_decisions.completed(body, "resolve", snapshot.head):
+        return None
+    commit = re.match(r"Applied in [^\n]*?\b([0-9a-f]{40})\b", body)
+    shas = [c.get("sha") for c in snapshot.history["commits"]]
+    if not commit or commit[1] not in shas or snapshot.head not in shas or shas.index(commit[1]) > shas.index(snapshot.head):
+        return None
+    server = re.escape(f"https://github.com/{snapshot.pr.repository}/actions/runs/")
+    evidence = re.search(rf"^Evidence: passed at `[0-9a-f]{{12}}`: [^\n]*?\({server}([1-9][0-9]*)/attempts/([1-9][0-9]*)\)",
+                         body, re.M)
+    if not evidence:
+        return None
+    run, attempt = int(evidence[1]), int(evidence[2])
+    attempts = [r for r in snapshot.history["runs"] if r.get("id") == run]
+    current = [r for r in attempts if r.get("attempt") == attempt]
+    if (len(current) != 1 or any(type(r.get("attempt")) is not int or r["attempt"] > attempt for r in attempts)
+            or current[0].get("head_sha") != snapshot.head
+            or current[0].get("ref") != f"refs/heads/{snapshot.pr.branch}"
+            or current[0].get("status") != "completed" or current[0].get("conclusion") != "success"):
+        return None
+    jobs = [j for j in snapshot.history["jobs"] if j.get("run") == run and j.get("attempt") == attempt]
+    if not jobs or any(j.get("conclusion") != "success" for j in jobs):
+        return None
+    return Proof(thread["id"], verdict["databaseId"], commit[1], (run, attempt))
+
+
+def _links(snapshot: Snapshot, entry: str | None, instruction: Instruction | None,
+           found: Proof | None) -> dict[str, str]:
+    """Only public GitHub links built from validated numbers and hashes; nothing copied from input."""
+    pr = f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}"
+    links = {}
+    if instruction and _number(instruction.source):
+        anchor = "issuecomment-" if instruction.grouped else "discussion_r"
+        links["instruction"] = f"{pr}#{anchor}{instruction.source}"
+    if entry and re.fullmatch(r"E[1-9][0-9]*", entry):
+        links["thread"] = f"{pr}#discussion_r{entry[1:]}"
+    if found:
+        links["verdict"] = f"{pr}#discussion_r{found.verdict}"
+        links["commit"] = f"{pr}/commits/{found.commit}"
+        links["checks"] = (f"https://github.com/{snapshot.pr.repository}/actions/runs/"
+                           f"{found.checks[0]}/attempts/{found.checks[1]}")
+    return links
+
+
+def judge(snapshot: Snapshot, chosen: Selection) -> Classification:
+    """Within a valid selection, judge one target: an explicit reason or exact-head proof, or why not."""
+    instruction, entry = chosen.instruction, chosen.entry
+    via = ("grouped" if instruction.grouped else "inline") if instruction else "unknown"
+    revision = instruction.revision if instruction and instruction.revision else snapshot.head
+    if chosen.state:
+        return Classification(entry, chosen.state, chosen.reason, revision, via, _links(snapshot, entry, instruction, None))
+    found = None
+    if instruction.action == "reject":
+        state, reason = (DISMISSED, "explicit_reason") if instruction.reason.strip() else (OUTSTANDING, "missing_reason")
+    elif instruction.action == "instructions":
+        state, reason = OUTSTANDING, "judgment"
+    elif (found := proof(snapshot, entry, instruction)) and all(snapshot.covered(s) for s in _PROOF_SOURCES):
+        state, reason = PROVEN, "matching_proof"
+    elif not all(snapshot.covered(s) for s in _PROOF_SOURCES):
+        state, reason, found = "incomplete", GAP, None
+    else:
+        state, reason = OUTSTANDING, "edit" if instruction.action == "apply" else "missing_proof"
+    return Classification(entry, state, reason, revision, via, _links(snapshot, entry, instruction, found))
+
+
+def classify(snapshot: Snapshot) -> list[Classification]:
+    return [judge(snapshot, chosen) for chosen in select(snapshot)]
 
 
 def render(snapshot: Snapshot) -> dict:
