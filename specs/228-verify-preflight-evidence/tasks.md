@@ -139,3 +139,24 @@ recovery. No parallel pushes: US1 and US2 share the verifier and tests,
 and US3 measures the recovered trace. Within each story independent cases
 (timer vs. scope, lost response vs. takeover, timing vs. counts) may run
 in isolated fixtures. None changes the single-writer rule.
+
+## Phase 7: Convergence
+
+- [ ] T011 In `tooling/tests/test_ordinary.py`, `ordinary.py` and `tooling/ci/ordinary_host.py` accept genuinely new in-scope tasks appended after approval in the task-history and applicable-check comparisons per FR-005 (partial).
+  Write the failing regression first: append a convergence phase with a
+  new open task after confirmed history. Match the `approval_drift` rule
+  in `tooling/ci/sdd_gates.py`: keep rejecting changed wording or
+  verification lines, removed, reordered or duplicate IDs and reversed
+  ticks. Check: `python3 -m unittest tooling.tests.test_ordinary` selects
+  the appended task through installed `resume` and host verification and
+  still stops on each rejected edit.
+- [ ] T012 In `tooling/tests/test_ordinary.py` assert that the default host without a provider returns `stop`, `Native host binding unavailable; inspect only`, the maintainer and no task for `resume`, `before` and `save` per SC-006 (partial).
+  Check: `python3 -m unittest tooling.tests.test_ordinary` covers all
+  three events with exact result, reason, actor and task.
+- [ ] T013 In `tooling/tests/test_ordinary.py` and `tooling/ci/ordinary_host.py` report the installed check's first actionable blocker and actor when the host stops after a child refusal per plan:host-check (partial).
+  Name the agent for a safe refresh or shutdown and the maintainer for
+  conflicts or missing authority, as the [results](contracts/ordinary.md#results)
+  require. A missing or mismatched native binding still names the
+  maintainer. Check: `python3 -m unittest tooling.tests.test_ordinary`
+  exercises the recorded-binding path with a timer refusal (agent) and an
+  ownership conflict (maintainer); no refusal becomes consistent.

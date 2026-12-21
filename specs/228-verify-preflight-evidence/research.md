@@ -89,6 +89,37 @@ remain open. [#244](https://github.com/PerfectThymeTech/agentic-engineering/issu
 neither replay nor ordinary recovery enables it. Do not retry #221: its
 merged candidate is offline only.
 
+## Converge pass 1
+
+**Identity.** Pass 1, full (initial comparison), on 2026-12-21. Head
+[`605698e`](https://github.com/PerfectThymeTech/agentic-engineering/commit/605698e42f1354969501d7764e8cccf09ebe0435),
+approval `5afe136` with no drift, base `d2e215c`, tree `b04cf1e`. Inputs:
+spec blob `c7a12c4`, tasks blob `b5da60c`, constitution blob `1bbe981`,
+tests tree `2176a49`; SHA-256 digests plan `0714fe27…`, implementation
+`2ffb7db1…`, config `4fedeec2…`. All 51 keys checked (10 FR, 8 AC, 6 SC,
+6 plan steps, T001–T010, 7 principles, 4 tests); none omitted.
+
+**Checks, all successful.** Local: 49 ordinary tests, 118 quickstart
+regressions and the default-host check. On the PR head:
+[CI run 50787050718](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50787050718)
+attempt 1 (Harness checks job 156727648313, Project checks job
+156727648370, Dependency review job 156727647977) and
+[SDD gates run 50787050544](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50787050544)
+attempt 1 (job 156727666627).
+
+**Gaps.** Each is a new outcome with no covering task; `next=repair`
+appended T011–T013.
+
+| ID | Gap type | Severity | Source | Evidence | Task |
+| --- | --- | --- | --- | --- | --- |
+| F1 | partial | HIGH | FR-005 | `ordinary.py:292-293` compares task intent with the approved `tasks.md`, and `ordinary_host.py:167-169` requires the exact approved task list. A disposable replay that appended a convergence task stopped with "Reconcile changed task wording or verification lines", although [data-model.md](data-model.md) Approval keeps intent for genuinely new in-scope work. | T011 |
+| F2 | partial | LOW | SC-006 | `test_ordinary.py:996` and `:1192-1194` cover default `save` and `resume` with either actor; no test calls default `before`. Only the manual quickstart asserts all three with the maintainer. | T012 |
+| F3 | partial | LOW | plan:host-check | `ordinary_host.py:371` replaces any child refusal with "Installed check refused" and `:395` always names the maintainer. The [Results](contracts/ordinary.md#results) name the agent for a safe refresh or shutdown. | T013 |
+
+Rejected candidates: local sessions stop by design (plan), optional
+readings stay advisory (FR-004), the recorded-binding path is approved
+test scope, and `.specify` changes came only from the Spec Kit sync.
+
 ## Activation prerequisites
 
 **2026-12-21 decision (Q6):** [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7909383776)
