@@ -2,10 +2,12 @@
 
 **Input:** [Spec](spec.md), [plan](plan.md), [contract](contracts/repair.md)
 and [quickstart](quickstart.md). Paths are repository-relative. Each task
-is a separate, independently checked commit. T002-T010 write their
-regressions first, observe the expected failure and restore green in that
-same task. T001 adds characterization tests that pass on the current code.
-T011 documents and validates. Record observations in ledger history or the
+is a separate, independently checked commit. T002-T010 and T012-T021
+write their regressions first, observe the expected failure and restore
+green in that same task. T001 adds characterization tests that pass on the
+current code. T011 and T022 document and validate. Revision 2
+([plan items 5-13](plan.md#revision-2-review-on-265-clarify-round-2))
+corrects the T001-T011 implementation in place. Record observations in ledger history or the
 PR, never in this list.
 
 For each change under `tooling/speckit/`, include the matching generated
@@ -39,6 +41,18 @@ and smoke steps from the quickstart and verify final bytes, not hand edits.
   readiness. Allow ordinary verification only after human holds clear.
   Check: `python3 -m unittest tooling.tests.test_auto_continue tooling.tests.test_ci_recovery tooling.tests.test_readiness -v`
   (quickstart) shows no second writer, promotion or recovery-limit reset.
+- [ ] T012 Test `tooling/tests/test_gates.py`, `tooling/tests/test_readiness.py` and `tooling/tests/test_ci_recovery.py` first, then add the canonical full-pass record and one shared validator in `tooling/speckit/extensions/agentic/scripts/python/gates.py` used by the merge check, `tooling/ci/sdd_gates.py` and the readiness and recovery reader in `tooling/ci/ci_recovery.py`, with generated companions (FR-007, SC-004).
+  The record carries ordinal, type, `next`, approval, head, base, tree and
+  hosted check runs and attempts. It counts only after the latest entry
+  into `verification-due`, before the return to `none`, with no other
+  repair record between, and while only the feature ledger differs from
+  the assessed tree. Check: `python3 -m unittest tooling.tests.test_gates tooling.tests.test_readiness tooling.tests.test_ci_recovery -v`
+  (quickstart 5) rejects free-form `next=eligible` text, older proof and
+  another tree on the PR, queue and readiness paths, and accepts the
+  canonical record on the assessed tree.
+- [ ] T013 Test `tooling/tests/test_gates.py` and `tooling/tests/test_repair.py` first, then require consumption or disproval evidence for every outstanding defect before `verification-due` and limit a repair commit's ledger change to the single `repair` transition and appended history in `tooling/speckit/extensions/agentic/scripts/python/gates.py` and `tooling/ci/repair.py`, with generated companions (FR-002, FR-005).
+  Check: `python3 -m unittest tooling.tests.test_gates tooling.tests.test_repair -v`
+  (quickstart 5) refuses a bare transition, gate rewrites and hold clearing.
 
 ## Phase 3: User Story 1 - Decide what may be repaired (P1)
 
@@ -65,6 +79,16 @@ accepted selection with the original human reply.
   cross-PR, edited, superseded, quoted or duplicate-ID replies never grant.
   Conflicts stay blocked until answered, including replies to older
   questions, an incomplete list and a further conflict.
+- [ ] T014 [US1] Test `tooling/tests/test_repair.py` first, then read the failed run, latest attempt, job, step and tested revisions from GitHub in `tooling/ci/repair.py` at question, preflight and publish time, retire disproved defects without a grant, bind questions to their repair episode and resolve the feature from the PR's own changed files (FR-001, FR-002, FR-004).
+  Check: `python3 -m unittest tooling.tests.test_repair -v` (quickstart 5)
+  shows a changed upstream result disproving one of two defects without
+  changing the request or head, refuses an earlier-episode question and
+  another approved feature, and keeps the remaining defect outstanding.
+- [ ] T015 [US1] Test `tooling/tests/test_repair.py` and `tooling/tests/test_pr_state.py` first, then accept only a comment whose entire trimmed body is one instruction line in `tooling/ci/repair.py` and the status reader in `tooling/ci/status_block.py` (FR-003).
+  Check: `python3 -m unittest tooling.tests.test_repair tooling.tests.test_pr_state.StatusBlockTest -v`
+  (quickstart 5) accepts the one-line reply and refuses the same instruction
+  with prose, quotes, code, HTML attributes, comments or reference
+  definitions.
 
 ## Phase 4: User Story 2 - Repair only named failures (P1)
 
@@ -91,6 +115,24 @@ with zero, one and two authorized defects.
   test moves the head between the last check and publication and expects
   rejection, no consumption and no retry. Only a verified unused grant
   survives the interruption control.
+- [ ] T016 [US2] Test `tooling/tests/test_repair.py` first, then require the PR approval receipt and apply the applicable-hold rule in `tooling/ci/repair.py` preflight, and bind grants to the writer's run and attempt (FR-004, FR-006).
+  The receipt is an unedited write-access comment answering the approval
+  question for the approved design revision. Open `questions.md` decisions
+  and escalated threads on a permitted path or naming a selected defect
+  block; uncertainty blocks. Check: `python3 -m unittest tooling.tests.test_repair -v`
+  (quickstart 5) stops on a missing or live-only approval, an applicable or
+  uncertain decision and a new attempt of the same run, and proceeds with
+  an unrelated thread recorded as a blocker.
+- [ ] T017 [US2] Test `tooling/tests/test_repair.py` first, then derive each defect's paths and checks from `tasks.md` at the approval commit and the hosted failure, enforce the shared-path rule, and read changed files only as regular files inside the checkout in `tooling/ci/repair.py` (FR-005, FR-011).
+  Check: `python3 -m unittest tooling.tests.test_repair -v` (quickstart 5)
+  stops a D1-only grant on a file D2 also uses, refuses agent-supplied
+  extra paths, symlinks, escaping paths and protected-path variants, and
+  records local runs as unverified evidence.
+- [ ] T018 [US2] Test `tooling/tests/test_repair.py` first, then post the publication record comment before the single send, treat any earlier record as a used grant, reconcile against the remote commit and delta, and validate existing local edits on resume in `tooling/ci/repair.py` (FR-006, FR-010).
+  Check: `python3 -m unittest tooling.tests.test_repair -v` (quickstart 5)
+  stops when the record can't be posted, refuses reuse from a fresh
+  workspace after a recorded send, never retries and allows only a
+  validated resume of the same attempt's unused grant.
 
 ## Phase 5: User Story 3 - Distinguish repair from completion (P1)
 
@@ -112,6 +154,10 @@ disputed locks, followed by clean current evidence on the correct targets.
   shows both rows before details and preserves unrelated authored text.
   Hostile repair fields render as plain text and cannot add mentions,
   links, HTML, commands or table cells.
+- [ ] T019 [US3] Test `tooling/tests/test_pr_state.py` and `tooling/tests/test_gates.py` first, then in `tooling/ci/status_block.py` rank a recorded stop or unreconciled publication above a current grant, show superseded CI as unverified and list non-blocking threads in Blockers, and make missing counts unknown by default in `tooling/ci/sdd_gates.py` `evaluate` (FR-008).
+  Check: `python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest tooling.tests.test_gates.SddGatesTest -v`
+  (quickstart 5) shows the stop with a current grant, the unverified
+  superseded result and an omitted-count call failing closed.
 
 ## Phase 6: Integration and validation
 
@@ -123,6 +169,23 @@ disputed locks, followed by clean current evidence on the correct targets.
   Include generated companions. Check: `python3 -m unittest tooling.tests.test_repair tooling.tests.test_agent_rules -v`
   (quickstart) exercises the legacy stop through recheck, no premature
   work or lost blockers, an uncertain publication and a clean final control.
+- [ ] T020 Start with regressions in `tooling/tests/test_repair.py` and `tooling/tests/test_agent_rules.py`, then update `tooling/speckit/presets/agentic-sdd/commands/speckit.converge.wrap.md`, `tooling/speckit/presets/agentic-sdd/commands/speckit.implement.wrap.md`, `tooling/speckit/extensions/agentic/commands/speckit.agentic.start.md` and `.github/copilot-instructions.md` with generated companions (FR-007, FR-009, FR-010, FR-012).
+  Run `repair.py` from an extracted default-branch `tooling/ci` and stop
+  without it; push nothing after a rejected, uncertain or invalid send;
+  route `verification-due` to the full final pass; write the canonical pass
+  record; keep holds in the implement handoff; describe one-line replies.
+  Check: `python3 -m unittest tooling.tests.test_repair tooling.tests.test_agent_rules -v`
+  (quickstart 5) covers the missing helper, the no-push stop and a
+  committed `verification-due` ledger reaching the full pass without a
+  second decision, with sources and generated bytes in sync.
+- [ ] T021 Test the prompt-to-helper handoff end to end in `tooling/tests/test_repair.py` first, then reconcile `tooling/ci/repair.py`'s command line with T014-T020 (FR-001 through FR-012).
+  Check: `python3 -m unittest tooling.tests.test_repair -v` (quickstart)
+  replays the legacy stop through a one-defect repair, an uncertain send
+  and verification with the trusted helper, and a clean final control.
+- [ ] T022 Update `docs/process.md` and the `CHANGELOG.md` Unreleased entry for the changed human steps (approval confirmed on the PR, one-line replies) and the path staying unavailable until merged, then validate `specs/252-authorize-bounded-repairs/quickstart.md` (SC-001 through SC-005).
+  Check: compare examples with `contracts/repair.md`, run `python3 -m unittest discover -s tooling/tests -v`
+  and the remaining quickstart Harness checks; expect consistent examples,
+  passing tests and lints, no generated drift and no change to permissions.
 - [X] T011 Document decision syntax including conflict replacement, limits, the pre-edit capability stop, other manual stops and separate verification in `docs/process.md` (FR-008), add a `CHANGELOG.md` Unreleased entry that names the new maintainer repair decision as a changed human step under `docs/versioning.md`, and validate `specs/252-authorize-bounded-repairs/quickstart.md` scenarios (SC-001 through SC-004).
   Check: compare examples with `contracts/repair.md`, confirm the changelog
   entry states the changed human step, run `python3 -m unittest discover -s tooling/tests -v`
@@ -135,6 +198,8 @@ T001 precedes T002 and T003. T004 then T005 form the first read-only
 decision increment. T006 then T007 require those decisions. T008 and T009
 use the completed safeguards; both precede T010, then T011. No parallel
 writers: the shared fixture, generated outputs and one-owner contract
-require serialized changes. Independent read-only checks can compare
+require serialized changes. Revision 2: T012 and T013 precede T014-T019;
+T014 precedes T015-T018; T016-T018 run in that order; T019 follows T015;
+T020 follows T012-T019, then T021, then T022. Independent read-only checks can compare
 refusal versus selection (US1), scope versus ownership (US2), and status
 versus queue outcomes (US3). No increment is permission to ship alone.

@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 3
 accepted_risks: 0
@@ -106,3 +106,4 @@ on the human's behalf.
 - 2026-12-22 — clarify round 2: 6 answered, 0 deferred (direct live reply from @marvinbuss, Pea6a5d4d Q11-Q16: A; the coordinator relay was confirmed in-session). Round 8 proof findings E5009133120, E5009133181 and E5009133251 folded into FR-007 and SC-004 without a new decision. Checklist 14/16 -> 16/16.
 - 2026-12-22 — clarify passed after 2 round(s); fresh scan found no remaining questions
 - 2026-12-22 — plan created or updated: revision 2 adds plan items 5-13 (hosted CI evidence and disproval, authority and holds, defect-bound scope, writer attempt and publication record, one-line replies, trusted default-branch helper, verification resume and shared proof parser, status and stops, prompts and docs) with the rejected Q11-Q16 alternatives; contract, data model and quickstart updated to match.
+- 2026-12-22 — tasks updated for revision 2: T012-T022 appended inside the existing phases (T001-T011 unchanged and ticked); 22 tasks, 3 story phases, largest phase 5.
