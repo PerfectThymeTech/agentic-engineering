@@ -502,17 +502,44 @@ def classify(snapshot: Snapshot) -> list[Classification]:
     return [judge(snapshot, chosen) for chosen in select(snapshot)]
 
 
+def _row(kind: str, state: str, reason: str, revision: str, links: Mapping[str, str], **extra: str) -> dict:
+    actor, step = STEPS[(state, reason)]
+    return {"kind": kind, "state": state, "reason": reason, "actor": actor, "step": step,
+            "revision": revision, "links": dict(links), **extra}
+
+
 def render(snapshot: Snapshot) -> dict:
-    return {"head": snapshot.head, "complete": snapshot.complete, "items": [], "effects": []}
+    """Fixed vocabulary, validated links and local ordinals only: no raw history, people or reasons."""
+    rows = []
+    for item in classify(snapshot):
+        extra = {"entry": item.entry} if item.entry else {}
+        rows.append(_row("thread" if item.entry else "group", item.state, item.reason, item.revision,
+                         item.links, via=item.via, **extra))
+    pr = f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}"
+    for finding in snapshot.history["findings"]:
+        # Body-only and #185-specific findings wait for integration; never mirror them onto a thread (FR-017).
+        review = _number(finding.get("review"))
+        rows.append(_row("finding", AWAITING, "unsupported_identity", snapshot.head,
+                         {"review": f"{pr}#pullrequestreview-{review}"} if review else {}))
+    for source, state in snapshot.gaps:
+        rows.append(_row("history", "incomplete", GAP, snapshot.head, {}, source=source, coverage=state))
+    for ordinal, row in enumerate(rows, 1):
+        row["ordinal"] = ordinal
+    return {"head": snapshot.head, "complete": snapshot.complete, "items": rows, "effects": []}
 
 
 def main(stdin: IO[bytes], stdout: IO[str], stderr: IO[str]) -> int:
     try:
         snapshot = parse(stdin.read())
+        try:
+            result = render(snapshot)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            # A recorded item of the wrong shape: refuse rather than guess, and never echo it.
+            raise InvalidSnapshot(ENVELOPE) from None
     except InvalidSnapshot as error:
         stderr.write(f"triage_report: {error}\n")
         return 2
-    stdout.write(json.dumps(render(snapshot), ensure_ascii=True, sort_keys=True) + "\n")
+    stdout.write(json.dumps(result, ensure_ascii=True, sort_keys=True) + "\n")
     return 0
 
 

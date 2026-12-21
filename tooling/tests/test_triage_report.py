@@ -497,6 +497,117 @@ class ProofTest(unittest.TestCase):
         self.assertEqual({r[1:] for r in classified(document)}, {("reconfirmation_required", "stale")})
 
 
+class RenderTest(unittest.TestCase):
+    LINK = re.compile(r"https://github\.com/octo/repo/(pull/14(#(discussion_r|issuecomment-|pullrequestreview-)[0-9]+"
+                      r"|/commits/[0-9a-f]{40})|actions/runs/[0-9]+/attempts/[0-9]+)")
+
+    def run_script(self, data):
+        script = ROOT / "tooling" / "ci" / "triage_report.py"
+        done = subprocess.run([sys.executable, "-B", str(script)], input=data, capture_output=True,
+                              check=False, timeout=30)
+        return done.returncode, done.stdout.decode(), done.stderr.decode()
+
+    def test_six_fixture_reports_six_linked_proven_fixes(self):
+        code, out, err = self.run_script((FIXTURES / "six.json").read_bytes())
+        self.assertEqual((code, err), (0, ""))
+        result = json.loads(out)
+        self.assertEqual((result["head"], result["complete"], result["effects"]), (HEAD, True, []))
+        self.assertEqual([(i["ordinal"], i["entry"], i["state"], i["actor"], i["step"]) for i in result["items"]],
+                         [(n, f"E{r}", "proven_fix", "none", "none") for n, r in enumerate(ROOTS, 1)])
+        first = result["items"][0]["links"]
+        self.assertEqual(first, {
+            "instruction": "https://github.com/octo/repo/pull/14#issuecomment-901",
+            "thread": "https://github.com/octo/repo/pull/14#discussion_r10",
+            "verdict": "https://github.com/octo/repo/pull/14#discussion_r12",
+            "commit": f"https://github.com/octo/repo/pull/14/commits/{FIX}",
+            "checks": "https://github.com/octo/repo/actions/runs/7/attempts/1"})
+
+    def test_every_state_uses_the_fixed_vocabulary(self):
+        document = six()
+        document["history"]["findings"] = [{"kind": "body", "review": 5}, {"kind": "185"}]
+        document["coverage"]["publications"] = "rate_limit"
+        threads = document["history"]["threads"]
+        threads.append(thread(200, person(210, "triage: reject", "2026-12-03T00:00:00Z")))
+        threads.append(thread(220, person(230, "triage: apply", "2026-12-03T00:00:00Z", login="stranger")))
+        document["history"]["indexes"][0]["entries"] = [
+            e for e in report.context(report.load(document), {}) if e["key"] not in ("E200", "E220")] + [
+            {"key": "E200", "thread": "PRRT_200", "escalation": 201, "decision": "reject"},
+            {"key": "E220", "thread": "PRRT_220", "escalation": 221, "decision": "blocked"}]
+        result = report.render(report.load(document))
+        rows = [(i["kind"], i["state"], i["reason"], i["actor"], i["step"]) for i in result["items"]]
+        self.assertEqual(rows[:2], [("thread", "outstanding", "missing_reason", "maintainer", "supply_reason"),
+                                    ("thread", "reconfirmation_required", "unauthorized", "maintainer", "reconfirm")])
+        self.assertEqual(rows[2:8], [("thread", "proven_fix", "matching_proof", "none", "none")] * 6)
+        self.assertEqual(rows[8:], [("finding", "awaiting_integration", "unsupported_identity", "integration",
+                                     "check_185")] * 2 + [("history", "incomplete", "history_gap", "triage",
+                                                           "obtain_history")])
+        self.assertFalse(result["complete"])
+        self.assertEqual(result["items"][8]["links"], {"review": "https://github.com/octo/repo/pull/14#pullrequestreview-5"})
+        for key, value in report.STEPS.items():
+            self.assertEqual(len(key + value), 4)
+
+    def test_findings_do_not_change_thread_results(self):
+        plain = report.render(report.load(six()))["items"]
+        document = six()
+        document["history"]["findings"] = [{"kind": "body"}, {"kind": "body"}]
+        items = report.render(report.load(document))["items"]
+        self.assertEqual(items[:6], plain)
+        self.assertEqual([i["state"] for i in items[6:]], ["awaiting_integration"] * 2)
+
+    def test_output_is_deterministic_safe_and_leak_free(self):
+        document = six()
+        for t in document["history"]["threads"]:
+            t["comments"][0]["body"] = SECRET
+        document["history"]["timeline"][1]["body"] += f" -- {SECRET}"
+        document["history"]["timeline"][1]["body"] = document["history"]["timeline"][1]["body"].replace(
+            "resolve", "reject")
+        document["history"]["permissions"].append({"login": SECRET, "permission": "admin", "blocked": False})
+        document["history"]["findings"] = [{"kind": SECRET, "review": SECRET}]
+        data = json.dumps(document).encode()
+        first, second = self.run_script(data), self.run_script(data)
+        self.assertEqual(first, second)
+        code, out, err = first
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn("HOSTILE", out)
+        self.assertNotIn("PRRT_", out)
+        for item in json.loads(out)["items"]:
+            for link in item["links"].values():
+                self.assertRegex(link, f"^{self.LINK.pattern}$")
+
+    def test_invalid_input_exits_2_without_leaks(self):
+        for data in (b"{", json.dumps(snapshot(pr={"repository": SECRET, "number": 1, "branch": "x"})).encode(),
+                     b'{"pr": 1, "pr": 2}'):
+            with self.subTest(data=data[:8]):
+                code, out, err = self.run_script(data)
+                self.assertEqual((code, out), (2, ""))
+                self.assertNotIn("HOSTILE", err)
+
+    def test_misshapen_items_exit_2_without_leaks(self):
+        changes = (lambda d: d["history"]["timeline"][1].update(user=SECRET),
+                   lambda d: d["history"]["threads"][0].update(comments=[SECRET]),
+                   lambda d: d["history"]["threads"][0]["comments"][1].update(author=SECRET),
+                   lambda d: d["history"]["commits"].append({"sha": [SECRET], "pushed_at": 1}),
+                   lambda d: d["history"]["runs"][0].update(attempt=SECRET))
+        for number, change in enumerate(changes):
+            with self.subTest(number):
+                document = six()
+                change(document)
+                stdout, stderr = io.StringIO(), io.StringIO()
+                code = report.main(io.BytesIO(json.dumps(document).encode()), stdout, stderr)
+                self.assertNotIn("HOSTILE", stdout.getvalue() + stderr.getvalue())
+                self.assertIn(code, (0, 2))
+                if code == 2:
+                    self.assertEqual((stdout.getvalue(), stderr.getvalue()), ("", f"triage_report: {report.ENVELOPE}\n"))
+
+    def test_unknown_counts_are_never_zero(self):
+        document = history()
+        document["coverage"]["threads"] = "missing_page"
+        result = report.render(report.load(document))
+        self.assertFalse(result["complete"])
+        self.assertEqual([(i["kind"], i["source"], i["coverage"]) for i in result["items"]],
+                         [("history", "threads", "missing_page")])
+
+
 class CommandTest(unittest.TestCase):
     def run_main(self, data):
         stdout, stderr = io.StringIO(), io.StringIO()
@@ -509,7 +620,9 @@ class CommandTest(unittest.TestCase):
         document["coverage"]["runs"] = "timeout"
         code, out, err, seen = self.run_main(json.dumps(document).encode())
         self.assertEqual((code, err, seen.total), (0, "", 0))
-        self.assertEqual(json.loads(out), {"head": HEAD, "complete": False, "items": [], "effects": []})
+        self.assertEqual(json.loads(out), {"head": HEAD, "complete": False, "effects": [], "items": [
+            {"ordinal": 1, "kind": "history", "source": "runs", "coverage": "timeout", "state": "incomplete",
+             "reason": "history_gap", "actor": "triage", "step": "obtain_history", "revision": HEAD, "links": {}}]})
 
     def test_invalid_snapshot_exits_2_without_echo(self):
         for data in (b"", SECRET.encode(), json.dumps(snapshot(head=SECRET)).encode()):

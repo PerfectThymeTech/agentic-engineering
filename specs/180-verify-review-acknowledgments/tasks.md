@@ -30,7 +30,7 @@ All focused checks below come from the [quickstart](quickstart.md).
 - [X] T018 [US1] Add `tooling/tests/fixtures/triage_report/six.json` and proof variants in `tooling/tests/test_triage_report.py`, then classify valid selections per thread in `tooling/ci/triage_report.py` (FR-011–012, SC-005–006).
   Match [data-model.md](data-model.md) `Proof.thread`, `Proof.verdict`, `Proof.commit`, `Proof.checks`.
   Check: `python3 -m unittest -v tooling.tests.test_triage_report` proves six inline or grouped fixes, five with one missing verdict. A green check alone, wrong attempt, merge ref, handoff, forged footer, edited reply, wrong bot, closed thread or other patch earns no credit. Only explicit individual or shared reasons yield dismissals; edits and judgment remain outstanding.
-- [ ] T019 [US1] Exercise the CLI in `tooling/tests/test_triage_report.py`, then render classifications and separate unsupported findings in `tooling/ci/triage_report.py` (FR-014–017).
+- [X] T019 [US1] Exercise the CLI in `tooling/tests/test_triage_report.py`, then render classifications and separate unsupported findings in `tooling/ci/triage_report.py` (FR-014–017).
   Emit [data-model.md](data-model.md) `Classification.state`, `Classification.revision`, `Classification.reason`, `Classification.actor`, `Classification.step`, `Classification.links` per the [report table](contracts/publication.md#report).
   Check: `python3 -m unittest -v tooling.tests.test_triage_report` verifies deterministic output, safe source and proof links, fixed reasons and next steps for every state, exit 2 without leaks for invalid input, and two independent awaiting-integration rows without changing a proven thread. No unknown count becomes zero.
 

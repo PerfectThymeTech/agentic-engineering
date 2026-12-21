@@ -76,3 +76,4 @@ on the human's behalf.
 - 2026-12-21 — implement session: T017–T019 (Phase 3: User Story 1 - Classify acknowledgments (P1, MVP))
 - 2026-12-21 — T017: inline precedence and whole-group validation in tooling/ci/triage_report.py; 20 tests in tooling.tests.test_triage_report green, input unchanged after selection
 - 2026-12-21 — T018: six.json fixture and exact-head proof; six inline and six grouped fixes proven with 0 boundary requests, five with one missing verdict, 13 lookalike variants earn no credit; 27 tests green
+- 2026-12-21 — T019: CLI renders fixed state/reason/actor/step, validated public links, finding and history-gap rows; six.json gives six linked proven_fix items; hostile and misshapen input do not leak; 34 report tests and 209 focused baseline tests green
