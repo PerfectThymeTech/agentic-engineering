@@ -2,18 +2,17 @@
 feature: 181-escalate-stalled-findings
 gate: analyze
 round: 1
-status: open
+status: answered
 presentation_id: P3J9R
 ---
 
-# Open questions: analysis pass 1
+# Answered questions: analysis pass 1
 
 **Presentation `P3J9R`** · [Design and tasks reviewed](https://github.com/PerfectThymeTech/agentic-engineering/tree/6ad5341c628d8d1f1aa57e4cfa213a6b3f8c7dcd/specs/181-escalate-stalled-findings)
 
-Reply on [PR #249](https://github.com/PerfectThymeTech/agentic-engineering/pull/249)
-with the presentation ID and any named choices. To select all three
-recommendations: `@copilot P3J9R Q8: A, Q9: A, Q10: A`. Omitted items
-stay open. All three findings require fixes, not risk acceptance.
+[@marvinbuss answered Q8: A, Q9: A, Q10: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/249#issuecomment-7897155987)
+on 2026-12-21. These answers direct fixes for U1–U3, not risk acceptance
+or implementation approval.
 
 ### Analysis scan
 
@@ -21,7 +20,7 @@ stay open. All three findings require fixes, not risk acceptance.
 {"revision":"6ad5341c628d8d1f1aa57e4cfa213a6b3f8c7dcd","pass":1,"finding_ids":["U1","U2","U3"]}
 ```
 
-## Ready
+## Original options
 
 ## Q8: Pre-push proof source
 

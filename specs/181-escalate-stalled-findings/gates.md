@@ -1,12 +1,12 @@
 ---
 feature: 181-escalate-stalled-findings
 issue: 181
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: in-progress
+analyze: pending
 analyze_passes: 1
 accepted_risks: 0
 approval: pending
@@ -16,7 +16,7 @@ converge: pending
 converge_passes: 0
 converge_gap_passes: 0
 review_rounds: 0
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # Gate ledger: 181-escalate-stalled-findings
@@ -52,3 +52,5 @@ on the human's behalf.
 - 2026-12-20 — tasks created: 14 test-first pushes across 3 stories; named model fields for traceability. Existing quickstart baselines: 100 decision/replay tests and 137 workflow/sweep/notification tests passed, not evidence of new behavior.
 - 2026-12-20 — analysis started at 6ad5341 with approval pending; no prior approval or open analysis presentation.
 - 2026-12-20 — analyze pass 1: 3 HIGH findings posted as questions P3J9R (U1/Q8 pre-push proof, U2/Q9 no-agent audit, U3/Q10 interrupted notices) on 6ad5341. Q1–Q7 verified and settled; no accepted risks. Prior P8V2N and P7K4M answers archived at https://github.com/PerfectThymeTech/agentic-engineering/blob/4b5034e660e2f2dc10efa8f64a62940fb0cebe19/specs/181-escalate-stalled-findings/questions.md
+- 2026-12-21 — resumed analysis at 66676f0 for P3J9R; approval remains pending, no earlier approval to carry forward.
+- 2026-12-21 — P3J9R: @marvinbuss chose Q8: A, Q9: A, Q10: A at https://github.com/PerfectThymeTech/agentic-engineering/pull/249#issuecomment-7897155987 against 6ad5341 (https://github.com/PerfectThymeTech/agentic-engineering/blob/66676f0aefb67cb711a5afb21e7850683ea55847/specs/181-escalate-stalled-findings/questions.md). Reopen analysis before revising the contract, model and affected tasks for U1–U3. No approval or risk acceptance.

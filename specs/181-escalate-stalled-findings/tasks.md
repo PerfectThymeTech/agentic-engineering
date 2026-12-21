@@ -62,13 +62,16 @@ process authorized instructions. No fourth attempt or evaluation 31 (SC-002).
   Correction.change and Correction.outcome. Include no-fix retries, repeated
   checks, delayed reports, reversals, and pending versus proven-unused slots.
   Check: `python3 -m unittest tooling.tests.test_triage_decisions` (quickstart)
-  stops at the first blocker, counts each verified failure once and keeps
-  authorized work separate from automatic allowances.
+  stops at the first blocker and counts each verified failure once. A
+  mismatched change, run, attempt or assertion stops repair without adding
+  a failure. Keep authorized work separate from automatic allowances.
 - [ ] T007 [US2] Test admission and recovery in `tooling/tests/test_gates.py`, then implement checkpoint validation and effect reconciliation in `tooling/ci/triage_sweep.py` and `tooling/ci/triage_decisions.py` (FR-002–007).
   Bind [data-model.md](data-model.md) Evaluation.source_run, Evaluation.attempt,
   Decision.instruction and Effect.target to original records. Compare sweep,
   `--count-review-threads` and `--verify-decisions` for legacy and new
-  histories. Check: `python3 -m unittest tooling.tests.test_gates.TriageSweepTest
+  histories. Verify independent CI jobs against the contract, including
+  actual checkout and failed assertion. Project stops even without replies.
+  Check: `python3 -m unittest tooling.tests.test_gates.TriageSweepTest
   tooling.tests.test_triage_decisions` (quickstart) keeps gaps, partial
   effects and unfulfilled commands blocking; validated dismissals still
   clear. Duplicate, edited or interrupted reservations never grant capacity.
@@ -76,7 +79,8 @@ process authorized instructions. No fourth attempt or evaluation 31 (SC-002).
   Keep the pre-check conservative. Prepare the compact reservation under
   lock without spending slots yet. Derive permitted work with reasons,
   evidence, pending overflow and authorized actions. Cover cancellations,
-  reruns, concurrent input and PRs at 29 and 30. Regenerate
+  reruns, concurrent input and PRs at 29 and 30. At zero capacity admit
+  only independently authorized actions, never stopped reports. Regenerate
   `.github/workflows/sdd-review-triage.lock.yml`. Check: `python3 -m unittest
   tooling.tests.test_gates.TriageWorkflowTest` (quickstart) agrees with
   T007 on admitted IDs and remaining capacity; `gh aw compile --validate --no-check-update`
@@ -84,7 +88,10 @@ process authorized instructions. No fourth attempt or evaluation 31 (SC-002).
 - [ ] T009 [US2] Test publication in `tooling/tests/test_gates.py` and `tooling/tests/test_triage_decisions.py`, then replace blanket escalation in `.github/workflows/sdd-review-triage.md` and `.github/agents/review-triager.agent.md` (FR-001–007).
   Remove the cutoff flag. Write and verify T008's checkpoint under lock
   before exposing only admitted work. Require the contract's per-thread outcomes,
-  verified pre-push failure references, attempted fixes and one next action.
+  attempted fixes and one next action. Keep local failures unverified
+  until T007 confirms the exact job evidence. In `tooling/ci/triage_sweep.py`
+  persist thread-keyed stop audits and refresh the existing index even
+  without an agent. Test a fully stopped batch and one with an instruction.
   Bind every automatic or instructed write to live evidence and the same
   attempt in `tooling/ci/triage_sweep.py` and both isolated bundles. Validate
   after detection before writes; reconcile actual effects on finish and
@@ -92,7 +99,8 @@ process authorized instructions. No fourth attempt or evaluation 31 (SC-002).
   Check: `python3 -m unittest discover -s tooling/tests -v` and
   `gh aw compile --validate --no-check-update` (CI) pass without drift;
   stale authority, narrative-only evidence and extra outputs fail closed,
-  while a new late defect proceeds and budget stops remain visible.
+  while a new late defect proceeds. Every stopped thread stays linked,
+  audited once and blocking; authorized work proceeds in the mixed case.
 
 ## Phase 5: User Story 3 — Show only what needs attention (P2)
 
@@ -107,18 +115,22 @@ actors, gate results and delivered mentions with uninterrupted runs (SC-003).
   inline fallback, even on overflow. Exact inline reminders leave selections,
   instructions, evidence and blockers unchanged; genuine replies still count.
 - [ ] T011 [US3] Test live notification and recovery in `tooling/tests/test_gates.py`, then update `tooling/ci/notify.py` and `tooling/ci/triage_sweep.py` using the existing `.github/workflows/sdd-gates.yml` waiting step (FR-007–008).
-  Compare confirmed receipts across label cycles, reread before posting,
+  Verify a non-mentioning send intent before each review notice, match
+  receipts by intent and item across label cycles, reread before posting,
   defer on active triage and use the existing gate refresh for missing
   notices. Check: `python3 -m unittest tooling.tests.test_gates.NotifyTest
   tooling.tests.test_gates.TriageSweepTest` (quickstart) sends changed
   requests only, at most one eligible reminder and none for stale, edited,
   unauthorized, grouped or quoted requests. No reminder starts a model,
-  clears a gate or suppresses other waiting reasons.
+  clears a gate or suppresses other waiting reasons. An unmatched intent
+  holds only its keys for reconciliation, never a blind retry.
 - [ ] T012 [US3] Exercise interrupted publication in `tooling/tests/test_sweep_replay.py` and document recovery and reminder syntax in `docs/process.md` and `docs/setup.md` (FR-002, FR-006–008).
   Check: `python3 -m unittest tooling.tests.test_sweep_replay` (quickstart)
   preserves every decision through push, reply, resolution, index and
-  notice interruptions, reordered events and changed heads. Confirm only
-  proven missing effects resume and uncertain writes require reconciliation.
+  notice interruptions, reordered events and changed heads. Cancel after
+  intent read-back both before and after sending; delay receipt visibility.
+  Expect no duplicate mention, one reminder at most, unrelated notices
+  delivered and late receipts reconciled without resending.
 
 ## Phase 6: Cross-cutting validation
 

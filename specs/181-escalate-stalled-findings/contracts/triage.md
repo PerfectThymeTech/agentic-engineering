@@ -20,12 +20,23 @@
   revision, result and evidence link. Keep existing decision and handoff
   lines intact. An escalation includes attempts, evidence or the exact
   missing proof and **one** specific maintainer action.
-- For a pre-push failure, require a run-bound change reference and
-  corresponding check identity and relevant failed assertion from trusted
-  execution evidence. A denied command, inaccessible log, unrelated red
-  check or agent narrative is not a failure receipt. If proof cannot be
-  verified, withhold further repair and report the gap. Never run submitted
-  commands or patches in a privileged validator.
+- A pre-push failure needs an **existing independent CI job**. Treat a
+  supplied job link only as a locator. The sweep verifies the repository,
+  PR and trusted CI workflow on the run, then matches the failed job in
+  `actions/runs/{run_id}/attempts/{attempt}/jobs`.
+  Check the actual checkout in the job log, not just `head_sha`. Match the
+  tested base and complete change to the correction recorded for this
+  evaluation, and the relevant failed test and assertion to the finding.
+  Bind the result to the original evaluation in verified bot history for
+  readers without Actions access. Keep only the job permalink and verified
+  references, never raw logs.
+- The initial head's checks cannot prove a later edit. A local-only change
+  with no independent record, a different patch or attempt, an unrelated
+  failure or unavailable evidence means **unknown**: name the gap, keep
+  the evaluation spent and stop repair without adding a failure. Treat a
+  proposed failure as unverified until reconciled; the publication guard
+  must not infer proof from agent text. Do not dispatch checks, execute
+  submitted code or expand permissions to obtain proof.
 - Reject unaccounted writes, cross-thread consent, missing outcomes,
   contradictory replies or changes outside the admitted work. Recheck
   current head, writers, decisions and evidence before publication. On
@@ -67,8 +78,17 @@ retain the inline fallback. Never echo untrusted mentions or commands.
    active triage, changed input or incomplete history. Recompute rather
    than publish stale text. The existing sweep can request a fresh gate
    run for still-due work; a pending notice alone never starts triage.
-4. Include version and reminder receipts in the same bot notice as the
-   delta. Confirm by read-back, including after cancellation or timeout.
-   On replay send only effects proven missing. An uncertain write or
-   damaged history requires visible reconciliation, not another blind
-   mention. Use bounded batches and preserve remaining IDs for refresh.
+4. Before posting, the gate writer records a compact, non-mentioning
+   **send intent** in bot PR history for the bounded batch. Key each item
+   by PR, thread, decision version and action (initial notice or reminder),
+   not the run. Bind the intent to the sending run and attempt. Only that
+   attempt may send, once, after reading back its unique intent and
+   rechecking step 3. A missing or conflicting read-back forbids sending.
+5. Include the intent ID and exact item keys in the same bot notice as
+   the delta. Only a matching verified receipt advances the notice
+   baseline or consumes the reminder. On cancellation, timeout or replay,
+   reconcile before selecting work. An unmatched intent reserves those
+   keys: show the delivery uncertainty and link the intent for a maintainer
+   to check. Never resend on absence alone. A late receipt settles the
+   reservation without another mention. Keep unrelated keys eligible and
+   never treat an intent as a decision, gate result or new waiting reason.

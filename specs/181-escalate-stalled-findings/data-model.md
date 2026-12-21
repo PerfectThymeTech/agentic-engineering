@@ -42,8 +42,8 @@ revision before deriving state. Do not expose unreadable reviewer content.
    before another evaluation; unknown execution holds its slot and blocks
    repeat repair. Never assume a new run is a safe retry.
 5. Associate a correction with its evaluation and affected finding. Count
-   failure once on a tied, relevant failed assertion for that exact change,
-   even before push, or verified persistence after push. A later report
+   failure once on an [independent check of that exact change](contracts/triage.md#admission-and-proof)
+   before push, or verified persistence after push. A later report
    against an older head is not proof. No refund on rename, resolution,
    reopening or bookkeeping. Preserve history when an explicit decision
    is carried out; it is not another automatic evaluation.
@@ -56,6 +56,18 @@ uncertain match, missing proof, protected path or a return to a known
 failing state. Stop at three distinct failures or the aggregate ceiling.
 Escalation-only work must not send over-budget findings for assessment.
 Show the blocker and required action even when output capacity runs out.
+
+For stops outside the agent's admitted work, the sweep, index and gates
+derive the same pending decision directly from verified history, even
+before any reply exists. The serialized sweep writes the audit separately
+from the mutable index, including when **no** agent runs. Batch compact,
+non-mentioning bot records in PR history, keyed by thread root and stop
+transition. Link the original thread and retain the reason, attempts,
+evidence or gap, next actor and one action. Recheck before writing and
+verify by read-back. Reuse confirmed records; surface uncertain writes
+for reconciliation. Keep overflow pending for the next sweep. Neither a
+missing audit nor a closed thread implies success. Do not synthesize a
+triage reply or spend another evaluation to publish a stop.
 
 Fresh authorization and matching evidence are required for each thread.
 A human instruction, an unanswered escalation or an unconfirmed required
