@@ -1820,6 +1820,9 @@ and record lower-severity findings as risks.
             "interrupted": ({"stop": "publication uncertain"}, [stale, grant],
                             "Maintainer: comment `@copilot continue` so the agent reconciles the stopped repair "
                             "at `aaaaaaa`", ["repair stopped"]),
+            "interrupted with a current grant": ({"stop": "publication uncertain"}, [q, grant],
+                                                 "reconciles the stopped repair at `aaaaaaa`",
+                                                 ["repair stopped", "D1, D2 outstanding", "review history incomplete"]),
             "verification due": ({"state": "verification-due"}, [stale], "Agent: run a fresh full convergence pass "
                                  "on `aaaaaaa`", []),
             "forged question": ({}, [self.question(812, login="mallory", kind="User")],
@@ -1834,6 +1837,8 @@ and record lower-severity findings as risks.
                 d = self.repair_ledger(tmp, options.get("state", "repair-required"), options.get("stop", ""))
                 block, rows = self.repair_block(d, comments, readable=options.get("readable", True))
                 self.assertIn(next_action, rows["Next"])
+                if options.get("stop"):
+                    self.assertNotIn("Agent: repair", rows["Next"])
                 for blocker in blockers + ["full verification due", "review history unavailable (not agreement)"]:
                     self.assertIn(blocker, rows["Blockers"])
                 self.assertNotIn("see the open decision", block)

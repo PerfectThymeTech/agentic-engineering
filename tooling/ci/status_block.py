@@ -187,6 +187,14 @@ def repair_summary(ledger_dir: Path, snapshot: dict, view: RepairView | None,
                if (entry.question.target.head, entry.question.target.base) == (view.head, view.base)]
     if snapshot.get("repair") == "verification-due":
         actions.append(f"Agent: run a fresh full convergence pass on {revision}")
+    elif stopped:
+        actions.append(f"Maintainer: comment `@copilot continue` so the agent reconciles the stopped repair "
+                       f"at {revision}")
+        blockers.append("repair stopped")
+        for entry in current:
+            blockers.append(f"{', '.join(entry.question.defects)} outstanding (repair evidence needs rechecking)")
+            if entry.blockers and entry.blockers != "none recorded":
+                blockers.append(plain(entry.blockers))
     elif not view.readable:
         actions.append("Maintainer: read the newest repair question on this pull request; the status couldn't "
                        f"verify the repair question at {revision}")
@@ -215,10 +223,6 @@ def repair_summary(ledger_dir: Path, snapshot: dict, view: RepairView | None,
                 blockers.append(f"{defects} outstanding")
             if entry.blockers and entry.blockers != "none recorded":
                 blockers.append(plain(entry.blockers))
-    elif stopped:
-        actions.append(f"Maintainer: comment `@copilot continue` so the agent reconciles the stopped repair "
-                       f"at {revision}")
-        blockers.append("repair stopped")
     elif view.entries:
         for entry in view.entries:
             question = entry.question
