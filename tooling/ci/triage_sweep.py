@@ -170,14 +170,13 @@ GROUP_STATUS = {
     "index_unreadable": (("recovery",), "maintainer", "Restore access; the claim is kept and nothing was written."),
     "reset_required": (("recovery",), "maintainer",
                        "Confirm nothing was published, then delete the index. Automatic recovery is tracked in #267."),
-    "recovered": (("recovery",), "maintainer", "Answer the refreshed index."),
 }
 # A code whose action differs by stage (contracts/grouped-status.md).
 GROUP_STAGE_ACTIONS = {("original_unverified", "selection"): "Restore access and refresh; nothing was claimed."}
 GROUP_ACTORS = frozenset({"maintainer", "triage", "sweep"})
 # Only these take the caller's action: the recheck time, or the existing review-history message.
 GROUP_DETAIL = frozenset({"waiting", "history_incomplete", "authority_unavailable"})
-GROUP_STATUS_ONLY = frozenset({"waiting", "recovered"})
+GROUP_STATUS_ONLY = frozenset({"waiting"})
 
 THREADS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
@@ -919,20 +918,22 @@ def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides:
                 # An edited or hidden original is no eligible response.
                 selected, view.refusal = None, "selection_missing"
     if view.claim:
-        # Never replay, retry or unlock: either retire the spent claim once or explain what it waits for.
+        # Never replay, retry, unlock or retire a failed claim (Q18): rotate only after a completed round.
         outcome, code, actor, action = claim_recovery(view, timeline, load_lock_events)
         if outcome == "blocked" or outcome == "waiting":
             view.status = group_status("recovery", code, actor=actor, action=action)
             return None
-        if outcome == "rotate_recovered":
-            try:
-                live = fetch_index_comment(view.repo, view.index["id"])
-            except (subprocess.SubprocessError, OSError, ValueError):
-                return None
-            if (not isinstance(live, dict) or live.get("body") != view.index["body"]
-                    or live.get("updated_at") != view.index["updated_at"]):
-                return None
-            view.status = group_status("recovery", "recovered")
+        try:
+            live = fetch_index_comment(view.repo, view.index["id"])
+        except (subprocess.SubprocessError, OSError, ValueError):
+            live = None
+        if not (isinstance(live, dict) and isinstance(live.get("body"), str)
+                and isinstance(live.get("updated_at"), str)):
+            view.status = group_status("recovery", "index_unreadable")
+            return None
+        if live["body"] != view.index["body"] or live["updated_at"] != view.index["updated_at"]:
+            # A verified replacement: the next sweep evaluates the newer index.
+            return None
         view.rotate(True)
     elif selected:
         if any(r.get("status") != "completed" for r in _runs_for(
@@ -974,7 +975,7 @@ def _cites_claim(view: triage_decisions.View) -> bool:
 def claim_recovery(view: triage_decisions.View, timeline: list[dict],
                    load_lock_events: Callable[[], list[dict]]) -> tuple[str, str, str, str]:
     """(outcome, code, actor, action) for a claimed index (contracts/recovery-rules.md, rows in order).
-    Outcomes: blocked, waiting, rotate_completed or rotate_recovered. Only the rotations write."""
+    Outcomes: blocked, waiting or rotate_completed. Only rotate_completed writes; a failed claim is never retired."""
     claimed_at = view.index["updated_at"]
     try:
         lock = claim_lock_check("recovery", timeline, load_lock_events(), claimed_at)
@@ -993,11 +994,13 @@ def claim_recovery(view: triage_decisions.View, timeline: list[dict],
     evidence = run_evidence(view.repo, view.number, claimed_at, runs)
     if any(not run["complete"] for run in evidence):
         return "blocked", "run_unverifiable", "", ""
+    # A run of unknown kind whose publisher ran in any attempt, success included, may have acted on the claim (Q19).
+    if any(run["grouped"] is None and run["publication"] != "none" for run in evidence):
+        return "blocked", "publication_possible", "", ""
     grouped = [run for run in evidence if run["grouped"]]
     if len(grouped) == 1 and grouped[0]["publication"] == "succeeded":
         return "rotate_completed", "", "", ""
-    if (any(run["grouped"] is not False and run["publication"] == "started" for run in evidence)
-            or _cites_claim(view)):
+    if any(run["grouped"] and run["publication"] == "started" for run in evidence) or _cites_claim(view):
         return "blocked", "publication_possible", "", ""
     expiry = datetime.fromisoformat(claimed_at.replace("Z", "+00:00")) + ACTIVE_RUN_WINDOW
     if datetime.now(timezone.utc) < expiry:
@@ -1010,7 +1013,8 @@ def claim_recovery(view: triage_decisions.View, timeline: list[dict],
         return "blocked", "lock_missing", "", ""
     if grouped[0]["conclusion"] not in FAILED_CONCLUSIONS:
         return "blocked", "run_unverifiable", "", ""
-    return "rotate_recovered", "", "", ""
+    # Neither the run's locator nor exclusive writer control can be proven here: keep the claim (Q18, #267).
+    return "blocked", "reset_required", "", ""
 
 
 def original_response(timeline: list[dict], selected: triage_decisions.Response, *,
