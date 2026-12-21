@@ -181,6 +181,7 @@ class Instruction:
     targets: tuple[str, ...]
     created: str
     grouped: bool
+    thread: str | None = None  # The node that supplied an inline instruction.
 
 
 @dataclass(frozen=True)
@@ -312,6 +313,9 @@ def inline(snapshot: Snapshot, thread: dict) -> Selection | None:
             continue  # Only a confirmed denial lets an older decision count.
         if not match or unknown_boundary or missing_lock:
             return Selection(entry, state=INCOMPLETE, reason=GAP)
+        node = _text(thread.get("id"))
+        if not node or not _thread(snapshot, entry, node):
+            return Selection(entry, state=RECONFIRM, reason=INVALID)
         if allowed is None:
             return _unknown(snapshot, entry)
         source = _number(comment.get("databaseId"))
@@ -333,7 +337,7 @@ def inline(snapshot: Snapshot, thread: dict) -> Selection | None:
         action = word if word in ("apply", "reject") else "instructions"
         reason = match.group(2).strip().removeprefix("--").strip() if action == "reject" else ""
         found = Instruction(source, author["login"], action, reason, revision_at(snapshot, created) or "",
-                            (entry,), created, False)
+                            (entry,), created, False, node)
         return _revision(snapshot, entry, found)
     return None
 
@@ -654,12 +658,19 @@ class Classification:
         return STEPS[(self.state, self.reason)][1]
 
 
-def _thread(snapshot: Snapshot, entry: str) -> dict | None:
+def _thread(snapshot: Snapshot, entry: str, expected_node: str | None = None) -> dict | None:
+    match = None
     for thread in snapshot.history["threads"]:
         comments = thread.get("comments") if isinstance(thread.get("comments"), list) else []
         if comments and isinstance(comments[0], dict) and f"E{_number(comments[0].get('databaseId'))}" == entry:
-            return thread
-    return None
+            if match is not None:
+                return None
+            match = thread
+    node = _text(match.get("id")) if match else ""
+    if (not node or (expected_node is not None and node != expected_node)
+            or sum(thread.get("id") == node for thread in snapshot.history["threads"]) != 1):
+        return None
+    return match
 
 
 def _contains_commit(snapshot: Snapshot, revision: str, fix: str) -> bool:
@@ -702,8 +713,8 @@ def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | N
     A green check, a closed thread, a handoff or a person's word alone is never proof (FR-003)."""
     if not instruction.revision or not all(snapshot.covered(s) for s in _PROOF_SOURCES):
         return None
-    thread = _thread(snapshot, entry)
-    if not thread or not isinstance(thread.get("id"), str):
+    thread = _thread(snapshot, entry, instruction.thread)
+    if not thread:
         return None
     comments = thread["comments"]
     escalations = [_time(c.get("createdAt")) for c in _escalations(comments)]
@@ -749,7 +760,7 @@ def _links(snapshot: Snapshot, entry: str | None, instruction: Instruction | Non
         links["instruction"] = f"{pr}#issuecomment-{grouped_source}"
     elif inline_source:
         links["instruction"] = f"{pr}#discussion_r{inline_source}"
-    if entry and re.fullmatch(r"E[1-9][0-9]*", entry):
+    if entry and re.fullmatch(r"E[1-9][0-9]*", entry) and _thread(snapshot, entry):
         links["thread"] = f"{pr}#discussion_r{entry[1:]}"
     if found:
         links["verdict"] = f"{pr}#discussion_r{found.verdict}"
@@ -896,7 +907,7 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
     """Confirmed only with a matching receipt and an independent observation; absent only with complete,
     trustworthy evidence of absence; otherwise uncertain, naming the missing observation (FR-013)."""
     source, entry, revision, kind = key
-    thread = _thread(snapshot, entry)
+    thread = _thread(snapshot, entry, instruction.thread if instruction else None)
     links = _links(snapshot, entry, instruction, None)
     sources = (*_EFFECT_SOURCES, "timeline") if kind == "resolution" else _EFFECT_SOURCES
     known = all(snapshot.covered(s) for s in sources)

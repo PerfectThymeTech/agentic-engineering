@@ -725,6 +725,28 @@ class ProofTest(unittest.TestCase):
         document["history"]["threads"][0]["comments"].insert(3, verdict(15, at="2026-12-01T99:00:00Z"))
         self.assertEqual(classified(document), [("E10", "outstanding", "edit")])
 
+    def test_conflicting_inline_thread_nodes_cannot_share_proof_or_effects(self):
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                document = acknowledged((10, 30), grouped=False)
+                history = document["history"]
+                with_verdict = history["threads"][0]
+                decision = with_verdict["comments"].pop()
+                without_verdict = dict(thread(10, decision), id="PRRT_other")
+                reply = published(15, source=13)
+                reply["body"] = reply["body"].replace("resolve by", "apply by").replace("#issuecomment-13", "#discussion_r13")
+                with_verdict["comments"].append(reply)
+                history["threads"][:1] = [with_verdict, without_verdict][::(-1 if reverse else 1)]
+                history["runs"].append(dict(history["runs"][0], id=RUN))
+                history["publications"] = [receipt("reply", source=13, action="apply", reply=15)]
+                result = report.render(report.load(document))
+                self.assertEqual([i["entry"] for i in result["items"] if i["state"] == "proven_fix"], ["E30"])
+                [item] = [i for i in result["items"] if i["entry"] == "E10"]
+                self.assertEqual((item["state"], item["reason"], item["links"]),
+                                 ("reconfirmation_required", "invalid_selection", {}))
+                self.assertEqual([(e["state"], e["links"]) for e in result["effects"] if e["entry"] == "E10"],
+                                 [("uncertain", {}), ("uncertain", {})])
+
     def test_malformed_escalation_blocks_current_and_historical_proof(self):
         malformed = triage(19, "🙋 **Escalated:** newer boundary", "2026-12-01T99:00:00Z")
         document = acknowledged((10,))
