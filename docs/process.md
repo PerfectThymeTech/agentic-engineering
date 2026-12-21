@@ -413,6 +413,65 @@ answer changes the scope, the agent records it in the spec and reopens
 clarify, plan, tasks, analyze, and approval, so the changed design is
 analyzed and approved again before anything else is built.
 
+### Bounded repair decisions
+
+Sometimes convergence stops on a human stop (a pass that ended waiting on
+you, an earlier "don't repair" instruction or the safety valve) while
+confirmed CI failures need a code change. `@copilot continue` can't
+authorize that change. Instead, the agent records `repair: repair-required`
+in the ledger, pushes that bookkeeping, rechecks the failures on the new
+head and posts one **repair decision** comment per task. It names the head,
+base and tested revisions, the approved outcome, the defects (`D1`, `D2`,
+...) with their failing runs and tests, the allowed changes, the required
+checks and everything still blocking completion or merge.
+
+Answer in one pull request comment, on its own unquoted line, with the
+question's comment ID from its link:
+
+- `@copilot repair 812: D1, D2` authorizes exactly those defects. Omitted
+  defects stay blocked.
+- `@copilot decline 812` refuses. A refusal doesn't reopen itself.
+
+`continue`, `approve`, labels, assignments and thread decisions are not
+answers, and an instruction written before the question doesn't count.
+Only a person with write access decides; edited, quoted, automated or
+stale replies are ignored and listed in the status details. If maintainers
+reply differently, the agent posts a fresh question that lists every
+conflicting reply, and only a new answer to that question decides. A
+question about an older head is stale: the agent asks again on the current
+revision.
+
+An answer authorizes one bounded correction, nothing more:
+
+- **Capability first.** Before its first edit, and on resume, the agent
+  proves it is the pull request's only active implementing run and that
+  its publication route (`createCommitOnBranch` with the expected head)
+  rejects a moved branch. It also needs the triage trust rule
+  (`BLOCKED_USERS`). If any of these is missing, it stops before editing
+  and reports the missing capability instead of asking you again.
+- **Limits.** Only the named defects change, in the allowed paths and the
+  matching task's checkbox, each with a failing-then-passing regression and
+  a negative control. The agent publishes once. A rejected or uncertain
+  publication is reconciled, never retried, and a new head needs a new
+  question. An answer never resets the five-pass safety valve, carries over
+  to another session or survives a design change.
+- **Other manual stops.** Unrelated open decisions, missing review reads,
+  competing work, a later session, design drift or the time budget stop the
+  repair. The reason goes to the ledger (`repair stopped: ...`) and the
+  status block.
+- **Separate verification.** A published repair sets
+  `repair: verification-due`; it is never completion. Only a fresh full
+  convergence pass on the final inputs returns `repair` to `none` and
+  records `Converged`. After a repair, SDD gates rejects older, focused or
+  claimed proof and any rewrite of the ledger's repair history. Reviews,
+  required and queue checks and your merge decision stay separate.
+
+While a repair is open, the status block's **Next** row names who acts,
+what they may do and at which revision. A separate **Blockers** row lists
+what still prevents completion or merge, including missing or inconsistent
+review history, which never counts as agreement. Details link the question,
+replies, failing runs and published repairs.
+
 When every gate passes, `/speckit-agentic-pr` refreshes the status block.
 (`SDD gates` also refreshes the block from the ledger when the checked-out
 commit still matches the PR head, and links to artifacts at that commit.)

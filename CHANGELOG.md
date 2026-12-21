@@ -19,6 +19,18 @@ and how to upgrade a repository created from the template.
 
 ### Changed
 
+- **Changed human step (major release):** a convergence stop with confirmed
+  CI failures now asks a [repair decision](docs/process.md#bounded-repair-decisions)
+  instead of waiting on an unexplained decision. Maintainers answer
+  `@copilot repair <question-id>: D1, D2` or `@copilot decline <question-id>`;
+  `continue` and `approve` don't authorize a repair. The agent edits only the
+  named defects after proving it is the sole writer on a head-checked route,
+  publishes once and must then pass a fresh full convergence pass. The
+  ledger gains an optional `repair` field (default `none`, so existing
+  ledgers still validate). After a repair, SDD gates rejects stale or
+  focused proof and rewritten repair history. Ready pull requests with
+  missing or inconsistent review thread counts fail. While a repair is open,
+  the status block adds a **Blockers** row (#252).
 - Develop with Claude Opus 5.5, review with GPT-6.2 Sol (maintainer's
   choice, 2026-12-21; see [models per agent](docs/setup.md#models-per-agent)).
   `sdd-developer`, `idea-assessor` and the intakes' `assign-to-agent.model`

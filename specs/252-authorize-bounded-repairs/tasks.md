@@ -123,7 +123,7 @@ disputed locks, followed by clean current evidence on the correct targets.
   Include generated companions. Check: `python3 -m unittest tooling.tests.test_repair tooling.tests.test_agent_rules -v`
   (quickstart) exercises the legacy stop through recheck, no premature
   work or lost blockers, an uncertain publication and a clean final control.
-- [ ] T011 Document decision syntax including conflict replacement, limits, the pre-edit capability stop, other manual stops and separate verification in `docs/process.md` (FR-008), add a `CHANGELOG.md` Unreleased entry that names the new maintainer repair decision as a changed human step under `docs/versioning.md`, and validate `specs/252-authorize-bounded-repairs/quickstart.md` scenarios (SC-001 through SC-004).
+- [X] T011 Document decision syntax including conflict replacement, limits, the pre-edit capability stop, other manual stops and separate verification in `docs/process.md` (FR-008), add a `CHANGELOG.md` Unreleased entry that names the new maintainer repair decision as a changed human step under `docs/versioning.md`, and validate `specs/252-authorize-bounded-repairs/quickstart.md` scenarios (SC-001 through SC-004).
   Check: compare examples with `contracts/repair.md`, confirm the changelog
   entry states the changed human step, run `python3 -m unittest discover -s tooling/tests -v`
   and the remaining quickstart Harness checks; expect consistent examples,
