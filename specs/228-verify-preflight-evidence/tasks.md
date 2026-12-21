@@ -98,7 +98,7 @@ and without the checkout. Never repeat a confirmed task.
   task delta, even at shutdown. Check: `python3 -m unittest tooling.tests.test_ordinary`
   separates preservation from work; dirty, untested, competing or multiple
   pending changes cannot produce a save recommendation.
-- [ ] T008 In `tooling/tests/test_ordinary.py` and `ordinary.py` implement `confirm` and reconcile resume from verified remote history (FR-005–006, SC-002–003).
+- [X] T008 In `tooling/tests/test_ordinary.py` and `ordinary.py` implement `confirm` and reconcile resume from verified remote history (FR-005–006, SC-002–003).
   Simulate rejection, lost response, checkout loss, concurrent advancement,
   duplicate wake, takeover and explicit reopening. Re-read observations
   at each boundary. Check: `python3 -m unittest tooling.tests.test_ordinary`

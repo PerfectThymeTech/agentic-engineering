@@ -407,10 +407,14 @@ class OrdinaryResumeTest(unittest.TestCase):
     def advance(self):
         head = self.commit("docs(example): record progress Refs #42")
         self.git("push", "origin", "HEAD")
+        self.observe_head(head)
+
+    def observe_head(self, head):
         self.evidence["checkpoint"]["tip"] = head
         self.evidence["advertised"][f"refs/heads/{BRANCH}"] = head
         action = self.evidence["action"]
-        action["head"]["sha"] = action["local"] = head
+        action["head"]["sha"] = head
+        action["local"] = self.git("rev-parse", "HEAD")
         for check in action["required"] + action["validation"]:
             check["sha"] = head
 
@@ -562,6 +566,160 @@ class OrdinaryResumeTest(unittest.TestCase):
                     path.write_text(path.read_text().replace("approved_by: reviewer", "approved_by: other"))
                 self.pending_task(tick=change != "missing tick", work=change != "tick only")
                 self.checkpoint_event("save", "--task", "T002", code=1)
+
+    def publish_pending(self):
+        sha = self.pending_task()
+        self.assertEqual([sha], self.checkpoint_event("save", "--task", "T002")["pending"])
+        self.git("push", "origin", "HEAD")
+        self.observe_head(self.git("rev-parse", f"origin/{BRANCH}"))
+        self.evidence["action"].pop("pre_save")
+        self.evidence["checkpoint"]["transitions"].append(dict(task="T002", commit=sha, result="success"))
+        return sha
+
+    def test_confirm_after_lost_response_and_duplicate_wake(self):
+        self.prepare("- [ ] T003 Third\n")
+        self.evidence["session"]["scope"].append("T003")
+        sha = self.publish_pending()
+        refs = self.git("ls-remote", "origin")
+        self.checkpoint_event("confirm", code=2)
+        self.checkpoint_event("confirm", "--commit", sha[:8], code=2)
+        self.checkpoint_event("confirm", "--commit", sha, "--commit", sha, code=2)
+        self.checkpoint_event("confirm", "--commit", sha, "--task", "T002", code=2)
+        self.checkpoint_event("save", "--task", "T002", code=1)
+        self.checkpoint_event("confirm", "--commit", self.git("rev-parse", "HEAD^"), code=1)
+        action = self.evidence["action"]
+        required, validation = action["required"], action["validation"]
+        action.update(required=[], validation=[])
+        for _ in range(2):
+            report = self.checkpoint_event("confirm", "--commit", sha)
+            self.assertEqual("confirmed", report["result"])
+            self.assertEqual(["T001", "T002"], report["confirmed"])
+            self.assertEqual([], report["pending"])
+        action.update(event="resume", task="T003", prerequisites=["T001", "T002"])
+        self.assert_stop(self.evidence)
+        action.update(required=required, validation=validation)
+        self.assertEqual("T003", json.loads(self.resume(self.evidence).stdout)["task"])
+        self.assertEqual(refs, self.git("ls-remote", "origin"))
+
+    def test_confirm_non_inclusion_and_checkout_loss(self):
+        original = deepcopy(self.evidence)
+        sha = self.pending_task()
+        # The publisher was refused: no update on the bare remote.
+        self.evidence["policy"]["refusals"] = ["write"]
+        report = self.checkpoint_event("confirm", "--commit", sha, code=1)
+        self.assertEqual(["T001"], report["confirmed"])
+        self.checkpoint_event("save", "--task", "T002", code=1)
+        self.evidence["policy"]["refusals"] = []
+        report = self.checkpoint_event("confirm", "--commit", sha, code=1)
+        self.assertEqual([sha], report["pending"])
+        self.assertEqual(["T001"], report["confirmed"])
+        shutil.rmtree(self.work)
+        self.checkout()
+        self.git("fetch", "-q", "origin")
+        self.git("checkout", "-q", "-B", BRANCH, f"origin/{BRANCH}")
+        self.evidence = original
+        self.checkpoint_event("confirm", "--commit", sha, code=1)
+        report = json.loads(self.resume(self.evidence).stdout)
+        self.assertEqual(["T001"], report["confirmed"])
+        self.assertEqual("T002", report["task"])
+
+    def test_confirm_after_non_fast_forward_rejection(self):
+        sha = self.pending_task()
+        self.checkpoint_event("save", "--task", "T002")
+        other = self.work.parent / "other"
+        self.git("worktree", "add", "--detach", str(other), "HEAD^")
+        ledger = other / FEATURE / "gates.md"
+        ledger.write_text(ledger.read_text() + "- 2026-12-21 — takeover\n")
+        self.git("-C", str(other), "commit", "-qam", "record takeover")
+        self.git("-C", str(other), "push", "origin", f"HEAD:refs/heads/{BRANCH}")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.git("push", "origin", "HEAD")
+        self.git("fetch", "origin")
+        tip = self.git("rev-parse", f"origin/{BRANCH}")
+        self.observe_head(tip)
+        report = self.checkpoint_event("confirm", "--commit", sha, code=1)
+        self.assertEqual(["T001"], report["confirmed"])
+        self.assertEqual("maintainer", report["actor"])
+        self.checkpoint_event("save", "--task", "T002", code=1)
+        self.assertEqual(tip, self.git("ls-remote", "origin", f"refs/heads/{BRANCH}").split()[0])
+
+    def test_confirm_reconciles_later_tip_without_republishing(self):
+        sha = self.publish_pending()
+        ledger = self.feature / "gates.md"
+        ledger.write_text(ledger.read_text() + "- 2026-12-21 — paused after T002\n")
+        self.advance()
+        descendant = self.git("rev-parse", "HEAD")
+        self.git("reset", "--hard", sha)
+        self.observe_head(descendant)
+        refs = self.git("ls-remote", "origin")
+        report = self.checkpoint_event("confirm", "--commit", sha)
+        self.assertEqual("confirmed", report["result"])
+        self.assertEqual(["T001", "T002"], report["confirmed"])
+        self.assertIn("reconcile", report["reason"].lower())
+        self.checkpoint_event("confirm", "--commit", descendant, code=1)
+        self.evidence["action"]["event"] = "resume"
+        self.assert_stop(self.evidence)
+        self.assertEqual(refs, self.git("ls-remote", "origin"))
+
+    def test_confirm_reports_known_inclusion_on_takeover_or_conflict(self):
+        sha = self.publish_pending()
+        valid = deepcopy(self.evidence)
+        for field, value in (("takeover", ["new session"]), ("active", []), ("holds", ["pause"])):
+            with self.subTest(field=field):
+                self.evidence = deepcopy(valid)
+                self.evidence["session"][field] = value
+                report = self.checkpoint_event("confirm", "--commit", sha, code=1)
+                self.assertEqual(["T001", "T002"], report["confirmed"])
+                self.assertEqual("maintainer", report["actor"])
+        self.evidence = valid
+        self.evidence["advertised"][f"refs/heads/{BRANCH}"] = "0" * 40
+        report = self.checkpoint_event("confirm", "--commit", sha, code=1)
+        self.assertIn("confirmed", report["unknown"])
+
+    def test_resume_reopened_task_requires_fresh_transition(self):
+        old = self.publish_pending()
+        ledger = self.feature / "gates.md"
+        ledger.write_text(ledger.read_text().replace("converge: pending", "converge: in-progress")
+                          + "- 2026-12-21 — convergence: reopened T001: first result incomplete\n")
+        tasks = self.feature / "tasks.md"
+        tasks.write_text(tasks.read_text().replace("[X] T001", "[ ] T001"))
+        self.advance()
+        checkpoint = self.evidence["checkpoint"]
+        session = self.evidence["session"]
+        for writer in (session["caller"], *session["active"]):
+            writer["launch"] = checkpoint["tip"]
+        session["scope"] = ["T001"]
+        self.evidence["action"].update(event="resume", task="T001", prerequisites=[])
+        self.assert_stop(self.evidence)
+        checkpoint["transitions"].append(dict(task="T001", commit=checkpoint["tip"], result="reopened"))
+        report = json.loads(self.resume(self.evidence).stdout)
+        self.assertEqual(["T002"], report["confirmed"])
+        self.assertEqual("T001", report["task"])
+        result, _ = self.host_resume(self.host_reads(), self.host_reads())
+        self.assertEqual("consistent", result["result"], result)
+        self.finish_task(1)
+        self.evidence["action"].update(task="T001", prerequisites=[])
+        initial = checkpoint["transitions"][0]["commit"]
+        self.checkpoint_event("confirm", "--commit", initial, code=1)
+        self.checkpoint_event("confirm", "--commit", old, code=1)
+        report = self.checkpoint_event("confirm", "--commit", checkpoint["tip"])
+        self.assertEqual(["T001", "T002"], report["confirmed"])
+        self.assert_stop(self.evidence)
+
+    def test_reopening_requires_a_new_explicit_record(self):
+        ledger = self.feature / "gates.md"
+        ledger.write_text(ledger.read_text().replace("converge: pending", "converge: in-progress")
+                          + "- 2026-12-21 — convergence: not reopened T001: first result complete\n")
+        tasks = self.feature / "tasks.md"
+        tasks.write_text(tasks.read_text().replace("[X] T001", "[ ] T001"))
+        self.advance()
+        checkpoint = self.evidence["checkpoint"]
+        checkpoint["transitions"].append(dict(task="T001", commit=checkpoint["tip"], result="reopened"))
+        for writer in (self.evidence["session"]["caller"], *self.evidence["session"]["active"]):
+            writer["launch"] = checkpoint["tip"]
+        self.evidence["session"]["scope"] = ["T001", "T002"]
+        self.evidence["action"].update(task="T001", prerequisites=[])
+        self.assert_stop(self.evidence)
 
     def host_reads(self):
         """Separate host assignment, GitHub reads and installed-check projection."""
