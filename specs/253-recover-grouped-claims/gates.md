@@ -1,8 +1,8 @@
 ---
 feature: 253-recover-grouped-claims
 issue: 253
-awaiting: agent
-clarify: pending
+awaiting: human
+clarify: in-progress
 clarify_rounds: 2
 plan: pending
 tasks: pending
@@ -118,3 +118,4 @@ on the human's behalf.
 - 2026-12-21 — review round 4: 0 applied, 0 rejected, 3 escalated
 - 2026-12-21 — review round 5: 0 applied, 0 rejected, 1 escalated
 - 2026-12-21 — design revision for PR #266 review: 9 escalated findings (E1-E9, threads at head c0823e7) mapped in research.md R10; spec FR-002 to FR-006, SC-003, US3/AC1, edge cases and assumptions revised; Q17 approval at 68900dd no longer covers the design; clarify and all later gates reopened; branch implementation is not the approved design and is not changed in this session
+- 2026-12-21 — clarify round 3 (presentation P794f0d69, revision aa214ec): Q18 recovery scope under the no-workflow-change contract, Q19 runs of unknown kind, Q20 unreadable original at selection; Q1 and Q3 blocked on Q18; Q2 and Q4 re-verified; E6, E7 and the spent-claim part of E8 decided by FR-002 to FR-006; awaiting human answers

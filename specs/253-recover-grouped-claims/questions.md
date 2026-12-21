@@ -1,17 +1,119 @@
 ---
 feature: 253-recover-grouped-claims
-gate: analyze
-round: 5
-status: answered
+gate: clarify
+round: 3
+status: open
+presentation_id: P794f0d69
 ---
 
-# Open question: implementation approval
+# Open questions: clarify round 3 (presentation P794f0d69)
+
+The PR #266 review escalated nine findings (E1-E9). The design revision at
+`aa214ec` maps them in [research.md R10](research.md#pr-266-review-findings)
+and reopened every gate. These decisions need a human. Answer them from any
+device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
+
+- **On the pull request**, add one comment that starts with `@copilot`, for
+  example: `@copilot P794f0d69 Q18: A, Q19: A, Q20: A`.
+- **In a live agent session**, answer in chat with the presentation ID.
+
+Name any or all ready IDs in one reply. Omitted items stay open.
+`Q19: yes` or `Q19: recommended` accepts the recommendation. Short answers
+allow five words. Write `defer Qn: <reason>` to defer a low-impact question.
+
+## Ready
+
+## Q18: Failed-claim recovery under the current contract
+
+**Question:** This feature changes no workflow, and existing evidence can't bind a failed run and its lock pair to the exact claim or give the sweep exclusive writer control. How should this feature handle failed-before-publication claims? ([FR-002, FR-005, FR-006](spec.md#functional-requirements); E1, E3, E4, E5, E9)
+
+Why it matters: Automatic retirement without that proof could let a stale or competing round stand in for this claim, while new coordination needs its own design and approval.
+
+**Recommended:** Option A: It's the smallest safe change and adds no new trust source or coordination. Diagnostics, lock checks and completed-round handling still ship, and the operator reset already exists (Q4).
+
+| Option | Description |
+| --- | --- |
+| A | Retain every failed claim in this feature: after the three-hour window, the status names the manual reset. Remove automatic retirement and open a follow-up issue for a coordination and binding design. |
+| B | Keep automatic retirement in scope, but first land a dedicated workflow PR that puts the claim locator in the triage run's identity and gives the final check and write exclusive control shared with triage. This PR waits for that PR's own design and approval. |
+| Short | Provide a different short answer (5 words) |
+
+Depends on: none. Covers: [FR-002, FR-005, FR-006, SC-003, US3/AC1](spec.md#functional-requirements); review threads [E1](https://github.com/PerfectThymeTech/agentic-engineering/pull/266#discussion_r5005803594), [E3](https://github.com/PerfectThymeTech/agentic-engineering/pull/266#discussion_r5005803759), [E4](https://github.com/PerfectThymeTech/agentic-engineering/pull/266#discussion_r5005833167), [E5](https://github.com/PerfectThymeTech/agentic-engineering/pull/266#discussion_r5005833178), [E9](https://github.com/PerfectThymeTech/agentic-engineering/pull/266#discussion_r5006825525).
+Scope, premises and consequences: No trusted record names the locator a triage run checked (the run name carries only the PR number). The sweep and event-triggered triage share no mutex, and triage adds its lock label without checking it. Any `.github/` change needs a dedicated PR. Completed-round rotation stays, because a successful publication validated the live claim. Under A, Q1 and Q3 are superseded; under B, they stand unchanged.
+
+## Q19: Runs of unknown kind
+
+**Question:** How should a #N triage run since the claim whose kind (grouped or inline) can't be determined affect claim rotation? ([FR-005, FR-006](spec.md#functional-requirements); E2)
+
+Why it matters: Today a run of unknown kind whose publisher succeeded doesn't block rotation, so its effects could go unaccounted for.
+
+**Recommended:** Option A: It closes the success gap without stalling on runs that never published.
+
+| Option | Description |
+| --- | --- |
+| A | Block every rotation (`publication_possible`) when its publisher ran in any attempt, success included; ignore it when the publisher never ran in any attempt; incomplete job data stays `run_unverifiable` |
+| B | Block every rotation on any run of unknown kind, even one that never published |
+| C | Keep the approved rule: block only unsuccessful publication |
+| Short | Provide a different short answer (5 words) |
+
+Depends on: none. Covers: [FR-005, FR-006](spec.md#functional-requirements); [E2](https://github.com/PerfectThymeTech/agentic-engineering/pull/266#discussion_r5005803702).
+Scope, premises and consequences: Applies to completed-round rotation and to any recovery. Every attempt's job list must be complete.
+
+## Q20: Unreadable original at selection
+
+**Question:** How should a new selection report an original response that can't be read? ([FR-003, FR-004](spec.md#functional-requirements); E8)
+
+Why it matters: A failed lookup is different from a verified edited or hidden response, and the maintainer's next step differs.
+
+**Recommended:** Option A: It keeps a lookup failure distinct from an ineligible response and stays fail-closed.
+
+| Option | Description |
+| --- | --- |
+| A | Extend `original_unverified` to the selection stage: "Restore access; nothing was claimed." |
+| B | Reuse `selection_missing`, as for an edited original |
+| C | Report the routine review-history error instead of a grouped status |
+| Short | Provide a different short answer (5 words) |
+
+Depends on: none. Covers: [FR-003, FR-004](spec.md#functional-requirements); [E8](https://github.com/PerfectThymeTech/agentic-engineering/pull/266#discussion_r5006591167).
+Scope, premises and consequences: Nothing is claimed when the original can't be verified. Separating spent-claim recovery from this lookup is already required (FR-005), so it isn't asked here.
+
+## Blocked
+
+- Q1 (recovery runs on the next eligible sweep) and Q3 (changes by others don't block recovery) assume automatic retirement in this feature. They wait for Q18: under A they're superseded, and under B they stand as answered. No reply is needed now. Covers: FR-005, FR-006, SC-003.
+
+## Not asked (decided by requirements)
+
+- E6, unreadable final index: retain the claim and report it; a verified replacement is skipped without a write (FR-004, FR-006).
+- E7, lock-history cap: no request beyond page 10; more pages is `lock_incomplete` (FR-002).
+- E8, spent-claim part: recovery uses recovery evidence only (FR-005).
+
+## Frozen presentation P794f0d69
+
+```json
+{
+  "presentation": {"gate":"clarify","revision":"aa214ecf993bdc549bc4a5d7b402092ed116e774","presentation_id":"P794f0d69","ready_ids":["Q18","Q19","Q20"],"prior_ids":["P5250f46e","P5b00fdcb","P484a5108","Pffdd2b72","Pc96b2fc6","P9f935044"]}
+}
+```
+
+Reconciliation at `aa214ec` (decisions.py): ready Q18, Q19, Q20; blocked Q1, Q3 (prerequisite Q18); settled Q2, Q4 (re-verified); no reply issues.
+
+## Settled
+
+- Q2: A, `marvinbuss`, [answers P5250f46e](#answers-p5250f46e). One status line. Re-verified at `aa214ec`.
+- Q4: A, `marvinbuss`, [answers P5b00fdcb](#answers-p5b00fdcb). Manual reset by deleting the index. Re-verified at `aa214ec`.
+- Analyze answers Q5-Q16 applied to the plan and tasks at `68900dd`. They are context for the revised plan, not answers to it.
+
+## Earlier rounds
+
+### Implementation approval Q17 (superseded)
+
+The design revision at `aa214ec` reopened every gate after the PR #266
+review, so this approval no longer covers the design. It stays on record.
 
 Analysis pass 5 at design revision `68900dd` found no unresolved findings
 after five passes. No risks were accepted. The requirements checklist has
 0 unchecked items.
 
-## Q17: Implementation approval
+#### Q17: Implementation approval
 
 **Question:** Do you approve the spec, plan, and tasks for implementation?
 
@@ -27,7 +129,6 @@ Design revision: `68900ddd15bd8bb618f55142772a60cd9972169f`.
 **Answer**: A, approved by `marvinbuss` on 2026-12-21 in the live session
 form "Q17 · Implementation approval for #253 at design revision 68900dd".
 The spec, plan and tasks were verified unchanged since that revision.
-## Settled
 
 ### Frozen presentation P9f935044
 
