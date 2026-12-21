@@ -52,6 +52,9 @@ MAX_CHECK_LINKS = 4
 FEATURE_FILES = ["spec.md", "plan.md", "tasks.md", "gates.md", "questions.md"]
 ASSESSMENT_FILES = ["intake.md", "research.md", "problem.md", "concept.md", "decision.md", "gates.md",
                     "questions.md"]
+DRAFT_MAPPING_PATH = "tooling/repo/actions_latency.py"
+DRAFT_MAPPING_REVISION = "179-validation-tiers-v1"
+REGULAR_FILE_MODES = frozenset(("100644", "100755"))
 
 
 def open_questions(ledger_dir: Path) -> tuple[dict[str, str], list[tuple[str, str]]]:
@@ -157,6 +160,79 @@ def change_scope(ledger_dir: Path, paths: list[str] | None) -> str:
     return (f"{artifacts} feature artifact{'s' if artifacts != 1 else ''} · "
             f"{tests} test path{'s' if tests != 1 else ''} · "
             f"{len(other) - tests} other path{'s' if len(other) - tests != 1 else ''}")
+
+
+def classify_draft(
+    repository: str | None, expected_repository: str, pull_request: int | None,
+    draft_state: bool | None, base: str | None, head: str | None,
+    changed_paths: list[str] | None, changed_paths_complete: bool,
+    mapping_revision: str | None, change_status: str | None,
+    old_file_mode: str | None, new_file_mode: str | None,
+) -> dict[str, object]:
+    """Return display-only advice for a trusted, complete draft change snapshot."""
+    result: dict[str, object] = {
+        "repository": repository,
+        "pull_request": pull_request,
+        "draft_state": draft_state,
+        "base": base,
+        "head": head,
+        "changed_paths": changed_paths,
+        "mapping_revision": mapping_revision,
+        "change_status": change_status,
+        "old_file_mode": old_file_mode,
+        "new_file_mode": new_file_mode,
+        "advice": "unavailable",
+        "reason": "incomplete-input",
+    }
+
+    def finish(advice: str, reason: str) -> dict[str, object]:
+        result["advice"] = advice
+        result["reason"] = reason
+        return result
+
+    repo_pattern = r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
+    revision_pattern = r"(?:[0-9a-f]{40}|[0-9a-f]{64})"
+    if (not isinstance(repository, str) or not re.fullmatch(repo_pattern, repository)
+            or not isinstance(expected_repository, str) or repository != expected_repository
+            or type(pull_request) is not int or pull_request <= 0
+            or type(draft_state) is not bool or not isinstance(base, str)
+            or not re.fullmatch(revision_pattern, base) or not isinstance(head, str)
+            or not re.fullmatch(revision_pattern, head) or base == head):
+        return finish("unavailable", "incomplete-input")
+    if not draft_state:
+        return finish("not-a-draft", "not-a-draft")
+    if not isinstance(mapping_revision, str) or not mapping_revision:
+        return finish("unavailable", "incomplete-input")
+    if mapping_revision != DRAFT_MAPPING_REVISION:
+        return finish("full-coverage", "unknown-mapping")
+    if (changed_paths_complete is not True or not isinstance(changed_paths, list) or not changed_paths
+            or any(not isinstance(path, str) or not path for path in changed_paths)
+            or len(set(changed_paths)) != len(changed_paths)):
+        return finish("unavailable", "incomplete-input")
+    if len(changed_paths) != 1:
+        return finish("full-coverage", "mixed-change")
+
+    path = changed_paths[0]
+    if path != DRAFT_MAPPING_PATH:
+        shared_or_policy = path.startswith((".github/", ".specify/", "specs/",
+                                        "tooling/ci/", "tooling/tests/"))
+        reason = "shared-or-policy-path" if shared_or_policy else "unknown-path"
+        return finish("full-coverage", reason)
+    if change_status is None or not isinstance(change_status, str):
+        return finish("full-coverage", "unknown-metadata")
+    if change_status not in ("added", "modified", "removed", "renamed", "copied", "changed", "unchanged"):
+        return finish("full-coverage", "unknown-metadata")
+    if change_status != "modified":
+        return finish("full-coverage", "not-content-modification")
+    if not isinstance(old_file_mode, str) or not isinstance(new_file_mode, str):
+        return finish("full-coverage", "unknown-metadata")
+    if not re.fullmatch(r"[0-7]{6}", old_file_mode) or not re.fullmatch(r"[0-7]{6}", new_file_mode):
+        return finish("full-coverage", "unknown-metadata")
+    if old_file_mode not in REGULAR_FILE_MODES or new_file_mode not in REGULAR_FILE_MODES:
+        return finish("full-coverage", "file-type-change")
+    if old_file_mode != new_file_mode:
+        return finish("full-coverage", "mode-change")
+    return finish("focused-suggestion", "sole-mapped-path")
 
 
 def review_action(pr_url: str) -> str:

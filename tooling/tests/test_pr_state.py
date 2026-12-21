@@ -1083,6 +1083,92 @@ class HandoffTest(unittest.TestCase):
         self.assertNotIn("unsafe diagnostic", self.summary.getvalue())
 
 
+class DraftClassificationTest(unittest.TestCase):
+    def classify(self, **overrides):
+        inputs = {
+            "repository": "o/r",
+            "expected_repository": "o/r",
+            "pull_request": 7,
+            "draft_state": True,
+            "base": "f" * 40,
+            "head": "a" * 40,
+            "changed_paths": ["tooling/repo/actions_latency.py"],
+            "changed_paths_complete": True,
+            "mapping_revision": "179-validation-tiers-v1",
+            "change_status": "modified",
+            "old_file_mode": "100644",
+            "new_file_mode": "100644",
+        }
+        inputs.update(overrides)
+        return status_block.classify_draft(**inputs)
+
+    def test_only_complete_regular_file_modification_receives_focused_advice(self):
+        result = self.classify()
+        self.assertEqual(result["advice"], "focused-suggestion")
+        self.assertEqual(result["reason"], "sole-mapped-path")
+        self.assertEqual(result["repository"], "o/r")
+        self.assertEqual(result["pull_request"], 7)
+        self.assertEqual(result["draft_state"], True)
+        self.assertEqual(result["base"], "f" * 40)
+        self.assertEqual(result["head"], "a" * 40)
+        self.assertEqual(result["changed_paths"], ["tooling/repo/actions_latency.py"])
+        self.assertEqual(result["mapping_revision"], "179-validation-tiers-v1")
+        self.assertEqual(result["change_status"], "modified")
+        self.assertEqual(result["old_file_mode"], "100644")
+        self.assertEqual(result["new_file_mode"], "100644")
+        executable = self.classify(old_file_mode="100755", new_file_mode="100755")
+        self.assertEqual(executable["advice"], "focused-suggestion")
+
+    def test_ready_or_mismatched_identity_never_receives_focused_advice(self):
+        ready = self.classify(draft_state=False, changed_paths=None, mapping_revision=None)
+        self.assertEqual((ready["advice"], ready["reason"]), ("not-a-draft", "not-a-draft"))
+
+        for overrides in (
+                {"repository": "fork/r"},
+                {"expected_repository": "o/other"},
+                {"pull_request": 0},
+                {"pull_request": True},
+                {"base": "unknown"},
+                {"head": ""},
+                {"base": "a" * 40, "head": "a" * 40},
+        ):
+            with self.subTest(overrides=overrides):
+                result = self.classify(**overrides)
+                self.assertEqual(result["advice"], "unavailable")
+
+    def test_nonmapped_mixed_empty_and_ambiguous_path_inputs_fail_closed(self):
+        cases = (
+            ({"changed_paths": ["tooling/repo/other.py"]}, "full-coverage"),
+            ({"changed_paths": [".github/workflows/ci.yml"]}, "full-coverage"),
+            ({"changed_paths": ["tooling/repo/actions_latency.py", "docs/other.md"]}, "full-coverage"),
+            ({"changed_paths_complete": False}, "unavailable"),
+            ({"changed_paths": []}, "unavailable"),
+            ({"changed_paths": None}, "unavailable"),
+            ({"changed_paths": ["tooling/repo/actions_latency.py"] * 2}, "unavailable"),
+        )
+        for overrides, expected in cases:
+            with self.subTest(overrides=overrides):
+                self.assertEqual(self.classify(**overrides)["advice"], expected)
+
+    def test_unknown_mapping_and_change_metadata_deletion_symlink_and_modes_fail_closed(self):
+        cases = (
+            ({"mapping_revision": None}, "unavailable"),
+            ({"mapping_revision": "unreviewed"}, "full-coverage"),
+            ({"change_status": None}, "full-coverage"),
+            ({"change_status": "unknown"}, "full-coverage"),
+            ({"change_status": "removed", "new_file_mode": None}, "full-coverage"),
+            ({"change_status": "added"}, "full-coverage"),
+            ({"old_file_mode": None}, "full-coverage"),
+            ({"new_file_mode": None}, "full-coverage"),
+            ({"new_file_mode": "unknown"}, "full-coverage"),
+            ({"old_file_mode": "100644", "new_file_mode": "120000"}, "full-coverage"),
+            ({"old_file_mode": "100644", "new_file_mode": "100755"}, "full-coverage"),
+        )
+        for overrides, expected in cases:
+            with self.subTest(overrides=overrides):
+                self.assertEqual(self.classify(**overrides)["advice"], expected)
+
+
 class StatusBlockTest(unittest.TestCase):
     QUESTIONS = "---\nfeature: 003-x\ngate: analyze\nround: 2\nstatus: open\n---\n\n# Open questions\n\n## Q1: Keep the review trigger?\n"
     CHECKED_OUT_SHA = "a" * 40

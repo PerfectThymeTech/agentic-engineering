@@ -16,7 +16,7 @@ converge: pending
 converge_passes: 3
 converge_gap_passes: 2
 review_rounds: 13
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # Gate ledger: 179-validation-tiers
@@ -211,3 +211,5 @@ on the human's behalf.
 - 2026-12-20 — T032 verified for A-FR-002/A-FR-003: status evidence shows the head revision, safe check links, coverage unavailable from check-run metadata, and remaining full-CI work; expandable details show each current check status and outcome without readiness claims. tooling.tests.test_pr_state passed (101 tests).
 - 2026-12-20 — T032 final targeted verification: PR-state, readiness and supply-chain suites passed 264 tests; two local optional integrations skipped because their CI-provided fixtures/tools are absent.
 - 2026-12-20 — paused after T032: Phase 10 done
+- 2026-12-21 — T027 verified: classifier tests cover the sole regular-file mapping, repository/PR/revision validation, complete path metadata, mixed and policy paths, deletion, symlink, permission changes and unknown metadata; tooling.tests.test_pr_state passed 105 tests. No check execution or workflow behavior changed.
+- 2026-12-21 — paused after T027: Phase 11 done
