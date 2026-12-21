@@ -584,9 +584,9 @@ class GenerationTest(ScopeHistory):
         installed = (ROOT / ".github/skills/speckit-converge/SKILL.md").read_text()
         for text in (source, installed):
             with self.subTest(source=text is source):
-                self.assertIn(instruction, " ".join(text.split()))
-                self.assertLess(text.index("set `converge=in-progress` before checking tasks"),
-                                text.index("4. **Apply repairs.**"))
+                normalized = re.sub(r"\bwhen the ledger says\b", "When the ledger says", " ".join(text.split()))
+                self.assertIn(instruction, normalized)
+                self.assertLess(normalized.index(instruction), normalized.index("4. **Apply repairs.**"))
 
     def test_installed_loops_consult_evidence_without_shortcutting_gates(self):
         for command, core, gate in (

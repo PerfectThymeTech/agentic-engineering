@@ -16,7 +16,7 @@ converge: in-progress
 converge_passes: 4
 converge_gap_passes: 3
 review_rounds: 20
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # Gate ledger: 173-lightweight-sdd
@@ -178,3 +178,5 @@ on the human's behalf.
 - 2026-12-20 — review round 18: 0 applied, 0 rejected, 1 escalated (triage round limit reached)
 - 2026-12-20 — review round 19: 0 applied, 0 rejected, 1 escalated (triage round limit reached)
 - 2026-12-20 — review round 20: 5 applied, 0 rejected, 3 escalated (verified landed fixes; empty FR block fix blocked on Spec Kit sync; triage round limit reached)
+- 2026-12-21 — Pass 4 investigation direction, local only: verified @marvinbuss (repository admin) at https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7897590738 on 9e58383e2753f7a6fa630483892aa7775adf1209. This supersedes only the repair prohibition for E4995618883 and E4995618912 and their independent validation. No new pass, counter reset, review disposition, history repair, publication, final proof, convergence or merge. All other holds remain.
+- 2026-12-21 — Local repair entry: checked #173, original policy 567bcd9, Q10 A (7845817260), approved revision 5e796b4 and grant d794b5a against the full 73-path diff from 7f46fc7 and clean checkout. Only approved ticks changed in the design. Sole local writer; no open design questions, drift or missing due evidence. Analysis passed, implementation approved, convergence already in progress, three of five gap passes. T015 test and generated metadata only. Pass 4 remains failed and the incomplete-review-history block remains in force.
