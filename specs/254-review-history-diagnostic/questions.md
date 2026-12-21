@@ -6,7 +6,7 @@ status: answered
 presentation_id: P254c
 ---
 
-# Open questions: clarify round 3
+# Clarify round 3 (answered)
 
 **Presentation ID: `P254c`**
 
@@ -26,7 +26,10 @@ round 2 found one ready question; none is blocked. Q1–Q10 are settled
 are recorded in the ledger history and under `## Clarifications` in the
 spec.
 
-## Ready
+## Answered in this round
+
+Q11 was answered with Option A and is integrated in the spec. The full
+question is kept below for reference; nothing is open.
 
 ### Group 1 of 1 (Q11)
 

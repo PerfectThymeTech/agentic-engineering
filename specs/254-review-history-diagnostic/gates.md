@@ -1,8 +1,8 @@
 ---
 feature: 254-review-history-diagnostic
 issue: 254
-awaiting: human
-clarify: in-progress
+awaiting: agent
+clarify: passed
 clarify_rounds: 3
 plan: pending
 tasks: pending
@@ -55,3 +55,4 @@ on the human's behalf.
 - 2026-12-21 — clarify round 3: 1 question(s) posted (presentation P254c; decisions.py: 1 ready, 0 blocked, 10 settled)
 - 2026-12-21 — clarify round 3 (P254c, spec 190c9a0) answered by @marvinbuss: https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7913973897; spec updated (FR-008, SC-008, edge cases, key entities)
 - 2026-12-21 — clarify round 3: 1 answered, 0 deferred
+- 2026-12-21 — clarify passed after 3 round(s); fresh scan found no remaining questions (decisions.py: 0 ready, 11 settled)
