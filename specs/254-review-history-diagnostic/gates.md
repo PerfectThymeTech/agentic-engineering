@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 3
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 0
 accepted_risks: 0
@@ -57,3 +57,4 @@ on the human's behalf.
 - 2026-12-21 — clarify round 3: 1 answered, 0 deferred
 - 2026-12-21 — clarify passed after 3 round(s); fresh scan found no remaining questions (decisions.py: 0 ready, 11 settled)
 - 2026-12-21 — plan created or updated
+- 2026-12-21 — tasks created or updated

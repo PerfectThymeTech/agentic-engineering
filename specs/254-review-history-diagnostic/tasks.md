@@ -1,0 +1,179 @@
+# Tasks: Diagnose hosted review history without changing PR state
+
+**Input**: Design documents from `specs/254-review-history-diagnostic/`
+
+**Prerequisites**: plan.md, spec.md, research.md, data-model.md,
+contracts/, quickstart.md
+
+**Tests**: Required. The spec mandates offline control, fault-class,
+negative transport, authorization and workflow-inspection tests (FR-010,
+FR-011, SC-001–SC-008). Each task writes its tests first, in the same
+commit as the code they cover.
+
+**Checks** (from `.github/workflows/ci.yml` "Harness checks"; "Project
+checks" has no commands): `python3 -m unittest discover -s tooling/tests -v`,
+`python3 tooling/ci/check_action_pins.py`, and actionlint on
+`.github/workflows/*.yml` (non-lock files). Each task names the narrow
+check to run before its push; the full harness must stay green after every
+task (SC-007).
+
+**Never**: run the hosted diagnostic (FR-015), edit an existing workflow,
+reader or test, add a secret, permission, lock or concurrency group, or put
+results in this file. Record observed results with `gates.py log` or in
+the pull request.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel (different files, no dependencies)
+- **[Story]**: US1–US4 from spec.md
+
+## Path Conventions
+
+`tooling/ci/` for code, `tooling/tests/` for tests and fixtures,
+`.github/workflows/` for the workflow, `docs/` for the operator
+documentation. Module: `tooling/ci/review_history_diagnostic.py`; tests:
+`tooling/tests/test_review_history_diagnostic.py`.
+
+---
+
+## Phase 1: Setup (Shared Infrastructure)
+
+**Purpose**: Synthetic offline control and the reference directory.
+
+- [ ] T001 Add the synthetic 19-start, 7-boundary control in `tooling/tests/fixtures/review_history_diagnostic/control.json` (REST timeline pages, GraphQL label timeline pages, review threads with instruction and reply comments, PR head; synthetic IDs and logins only, never live identities), `tooling/ci/review_history_references/README.md` (points to `specs/254-review-history-diagnostic/contracts/reviewed-digests.md` and states that digest files arrive only through their own reviewed PR), and a first `tooling/tests/test_review_history_diagnostic.py` test that loads the fixture and asserts 19 `sdd:review-triage` starts and 7 boundaries in both views.
+  Check: `python3 -m unittest discover -s tooling/tests -p 'test_review_history_diagnostic.py' -v` (quickstart.md §1) passes.
+
+---
+
+## Phase 2: Foundational (Blocking Prerequisites)
+
+**Purpose**: Transport, caps, canonicalization, reference loading and log
+output that every stage uses. All tasks edit the same two files, so none
+is `[P]`.
+
+- [ ] T002 Implement the read-only transport per `contracts/transport.md` in `tooling/ci/review_history_diagnostic.py`: request allow-list, GraphQL single-`query` check, REST `Link` pagination with the `--slurp` page shape, partial-page detection and in-memory recording tagged by stage, view and page (`data-model.md` View.source, View.pages, View.complete, View.faults). Tests first in `tooling/tests/test_review_history_diagnostic.py`: every state-changing request type (`PUT`, `PATCH`, `DELETE`, REST `POST`, GraphQL `mutation` and `subscription`, a second operation, other host or scheme, redirect off-host, body on `GET`, `gh` non-`api` subcommands and write flags) is refused before any send, using a fake opener that fails the test if called.
+  Check: `python3 -m unittest discover -s tooling/tests -p 'test_review_history_diagnostic.py' -v` passes; the fake opener records zero calls for refused requests (SC-002).
+- [ ] T003 Add the FR-006 caps and rate-limit reserve to the transport in `tooling/ci/review_history_diagnostic.py` (20 pages per view, 60 requests and 3 minutes per stage, 200 requests and 10 minutes per run, ≥50% REST and GraphQL headroom, missing rate-limit header as `visibility uncertain`), checked before each request with an injectable clock. Tests first: each cap stops at its limit with its fixed reason, never one request past it, and headroom below 50% stops (SC-005).
+  Check: the same targeted unittest command passes, including one test per cap row in `contracts/transport.md`.
+- [ ] T004 Implement `sha256-canonical-v1` canonicalization (`data-model.md` Canonical records: Start.event_id, Start.actor_id, Start.action, Start.label, Start.utc, Start.order, Start.eligible; Boundary.thread_id, Boundary.instruction_id, Boundary.reply_id, Boundary.start_event_id) and the reviewed digest file loader per `contracts/reviewed-digests.md` (`data-model.md` Reviewed digest set) in `tooling/ci/review_history_diagnostic.py`. Tests first: the control's digests are stable; equal-count substitution at an equal UTC second changes the digest; records after the cut-off are reported as drift; two starts in one UTC second are ambiguous; hostile files (extra or missing fields, wrong schema, algorithm, version, repository or PR, non-hex digests, negative counts, bad cut-off) are rejected; the #247 sanitized fixture digest is rejected as a reviewed set.
+  Check: the same targeted unittest command passes.
+- [ ] T005 Implement the outcome and run log lines with the fixed outcome and reason tokens of `contracts/outcome-log.md` (`data-model.md` Diagnostic outcome) in `tooling/ci/review_history_diagnostic.py`, plus a test helper that scans captured output for IDs, logins, comment text, digests, tokens and headers. Tests first: unknown outcomes or reasons raise; every rendered line matches the contract grammar; the scanner flags planted secrets and identities and passes clean lines (SC-003).
+  Check: the same targeted unittest command passes.
+
+**Checkpoint**: Transport, caps, digests and output are ready for the stages.
+
+---
+
+## Phase 3: User Story 1 - Learn whether each trusted reader sees the reviewed history (Priority: P1) 🎯 MVP
+
+**Goal**: One fixed outcome per Level 1 stage from that stage's own reader.
+
+**Independent Test**: Replay the control and every fault class through
+gates, sweep and pre-check offline; each yields its one intended outcome.
+
+- [ ] T006 [US1] Implement the gates and sweep stage runners in `tooling/ci/review_history_diagnostic.py` per research.md R1, R2: import `triage_sweep` from the trusted checkout, replace only its `gh_text` with the transport, discard the reader's stdout, pass each entry point's own `decides`, bind gates with `head=None` and sweep with the selected head, and fill `data-model.md` Stage binding.revision, Stage binding.reader_digest and Stage binding.scope (gates on a PR that changes `tooling/ci` → `equivalence not established`, reason `gates ran PR code`). Tests first: the control yields `agree` with 19/19 starts and 7/7 boundaries for gates and sweep; a changed reader digest and a `tooling/ci` PR each yield `equivalence not established`; `tooling/ci/triage_sweep.py` stays byte-identical.
+  Check: the targeted unittest command passes, and `git diff --stat origin/main -- tooling/ci/triage_sweep.py` shows no change.
+- [ ] T007 [US1] Implement the R6 outcome precedence (`data-model.md` Outcome state machine) for the Python stages in `tooling/ci/review_history_diagnostic.py`, mapping the reader's `HistoryIncomplete` categories and the transport's faults to fixed outcomes. Tests first, for gates and sweep: REST omission → `rest incomplete`; GraphQL substitution at an equal UTC second → `graphql inconsistent`; duplicates and ambiguous order → the faulted view's outcome; drift and head change → `observation changed`; GraphQL not read (no decisive boundary) → `source skipped`; partial page → the faulted view's outcome; no fault case yields `agree` (SC-001).
+  Check: the targeted unittest command passes with one test per fault class per stage.
+- [ ] T008 [US1] Add `tooling/ci/review_history_precheck.mjs` (Node built-ins only) and the pre-check stage runner in `tooling/ci/review_history_diagnostic.py` per research.md R3: extract the "Find review threads that need triage" script byte-for-byte from the pinned `.github/workflows/sdd-review-triage.lock.yml`, check it equals the block in `sdd-review-triage.md` and its pinned SHA-256, and run it with `github`, `context`, `core` and `process.env` stubs whose client calls go only to the Python transport over stdin/stdout (no token in Node). Tests first: the control yields `agree`; altered script bytes, a failed extraction, an unexpected global, method or environment read each yield `equivalence not established`; the Node process environment holds no token. Tests fail, not skip, when `CI=true` and `node` is missing.
+  Check: the targeted unittest command passes; `node --check tooling/ci/review_history_precheck.mjs` exits 0.
+- [ ] T009 [US1] Apply the R6 precedence to the pre-check stage in `tooling/ci/review_history_diagnostic.py`. Tests first in `tooling/tests/test_review_history_diagnostic.py`: the same seven fault classes plus head change yield the same intended outcomes as T007 for `precheck`; no fault case yields `agree`.
+  Check: the targeted unittest command passes with one test per fault class for `precheck`.
+
+**Checkpoint**: US1 is testable offline for all three Level 1 stages.
+
+---
+
+## Phase 4: User Story 2 - Verify isolation before any hosted run (Priority: P1)
+
+**Goal**: Authorization, single use and a workflow that can't change state.
+
+**Independent Test**: Negative transport and authorization tests plus the
+workflow inspection test, with no hosted run.
+
+- [ ] T010 [US2] Implement the authorization and single-use checks of `contracts/dispatch-and-approval.md` in `tooling/ci/review_history_diagnostic.py` (`data-model.md` Run authorization.comment_id, Run authorization.author, Run authorization.named, Run authorization.created_at, Run authorization.updated_at, Run authorization.run_number, Run authorization.run_attempt, Run authorization.workflow, Run authorization.prior_use), reusing the existing maintainer rule (`tooling/ci/notify.py` `maintainers()` and the collaborator permission read) without editing those files. Tests first (SC-008): two concurrent dispatches naming one approval (only the matching run number proceeds), a rerun (attempt 2), a lagging or empty listing (never proof), a listing showing prior use, a wrong run number or workflow, a run created before its approval, an approval edited after the run was created, missing run values, a non-maintainer actor or author, a malformed, duplicated or mismatched approval block; every refusal happens with zero history reads.
+  Check: the targeted unittest command passes; the fake transport records no timeline or label-timeline request in any refusal test.
+- [ ] T011 [US2] Implement the CLI entry point in `tooling/ci/review_history_diagnostic.py`: validate inputs, load the reviewed digest file, authorize, run each Level 1 stage under the run caps, print exactly five stage lines and one run line, and set the run conclusion per `data-model.md` (success whenever every stage has an outcome). Tests first: end-to-end with a fake transport for the control, a refused authorization (non-zero exit, no stage reads), a rejected reference (non-zero exit, no reads) and run-cap exhaustion; nothing is written to `GITHUB_OUTPUT`, `GITHUB_STEP_SUMMARY` or any file (temporary paths assert unchanged).
+  Check: the targeted unittest command passes.
+- [ ] T012 [US2] Add `.github/workflows/review-history-diagnostic.yml` per research.md R9 and `contracts/dispatch-and-approval.md` (`workflow_dispatch` with `pr`, `approval`, `reference`; `run-name` with the approval ID; default-branch `if:`; `permissions: {}` plus job read scopes `contents`, `issues`, `pull-requests`, `actions`; `actions/checkout` at the repository's pinned SHA with `persist-credentials: false`; `timeout-minutes: 12`; one step running the CLI). Tests first: a workflow inspection test parses the file text and asserts the only trigger, read-only scopes, the default-branch guard, and no `concurrency`, `outputs`, `needs`, `services`, `upload-artifact`, `cache`, `GITHUB_OUTPUT`, `GITHUB_STEP_SUMMARY`, `workflow_dispatch`/`repository_dispatch` API calls or `gh workflow run` (SC-002), and that no existing workflow file changed (FR-013).
+  Check: the targeted unittest command passes; `python3 tooling/ci/check_action_pins.py` passes; actionlint (Harness checks "Lint workflows") reports no findings for the new file.
+
+**Checkpoint**: Isolation is reviewable from code, workflow and tests.
+
+---
+
+## Phase 5: User Story 3 - Keep unprovable stages visibly unverified (Priority: P1)
+
+**Goal**: Level 2 always `unverified`; unprovable identity or access never
+yields a comparison.
+
+**Independent Test**: Every outcome set has `unverified` Level 2 lines;
+identity or access gaps yield `equivalence not established`.
+
+- [ ] T013 [US3] Implement the identity and effective-access demonstrations of research.md R4 (`data-model.md` Stage binding.identity, Stage binding.access) and the always-`unverified` Level 2 lines (`data-model.md` Stage.level) in `tooling/ci/review_history_diagnostic.py`. Tests first: identity not demonstrable, a 403 or 404 on any endpoint the reader used, a hidden or `ghost` actor, or a `null` node each yield `equivalence not established` with no comparison result; `snapshot` and `publication` are `unverified` with reason `needs controlled integration verification` in every test outcome, including refused and stopped runs (SC-004).
+  Check: the targeted unittest command passes.
+
+---
+
+## Phase 6: User Story 4 - Follow a safe operator procedure (Priority: P2)
+
+**Goal**: Documented isolation review, approval and operator procedure.
+
+**Independent Test**: A reviewer walks the procedure against the workflow
+and finds every precondition enforced or explicitly operator-checked.
+
+- [ ] T014 [US4] Write `docs/review-history-diagnostic.md`: the two levels, the independent isolation review required before any hosted run, the separate written approval per run (format from `contracts/dispatch-and-approval.md`), the operator procedure and stop conditions from quickstart.md §2–3, the disclosed run metadata (research.md R10), and the explicit statement that a passing diagnostic does not unblock #185, #237 or #224 and grants no repair, review, readiness, publication, activation or merge authority. Link it from `tooling/ci/review_history_references/README.md`.
+  Check: manual walk-through: every precondition in the document maps to a check in T010–T012 or is marked operator-checked, and the non-unblock statement names #185, #237 and #224; the full harness command stays green.
+
+---
+
+## Phase 7: Polish & Cross-Cutting Concerns
+
+- [ ] T015 Run the full quickstart.md §1 validation: `python3 -m unittest discover -s tooling/tests -v`, `python3 tooling/ci/check_action_pins.py`, and confirm `git diff --stat origin/main` touches no existing workflow, reader or test file. Record the observed results with `gates.py log`, not here.
+  Check: all commands pass; the diff lists only the new files from plan.md and this feature directory (SC-006, SC-007).
+
+---
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- Setup (T001) → Foundational (T002–T005, in order) → US1 (T006–T009) →
+  US2 (T010–T012) → US3 (T013) → US4 (T014) → Polish (T015).
+- US2's CLI (T011) needs the stage runners from US1; US3 (T013) extends the
+  binding from T006 and T008 and the CLI from T011.
+- US4 (T014) needs the final procedure and checks from T010–T012.
+
+### Within Each Task
+
+Tests first in the same commit; they must fail without the task's code and
+pass with it. One pushed commit per task, ticked `[X]` in the same commit.
+
+### Parallel Opportunities
+
+None in practice: T002–T013 edit the same module and test file. T014 edits
+only documentation and could run beside T013 once T012 is done.
+
+## Parallel Example: User Story 1
+
+```text
+Sequential: T006 → T007 → T008 → T009 (shared module and test file).
+```
+
+## Implementation Strategy
+
+### MVP First (User Story 1 Only)
+
+Setup, Foundational and US1 give an offline-verified comparison for all
+three Level 1 stages. Nothing is hosted; US2 adds the only entry point.
+
+### Incremental Delivery
+
+Each phase is pushed and tested on its own. One implement session takes at
+most one phase (≤10 tasks). Implementation starts only after
+`approval: approved`, which waits for #247's revised contract (FR-014).
+
+## Notes
+
+- Never run the hosted diagnostic, even to test the workflow (FR-015).
+- Observed results go to `gates.py log`, `research.md` or the pull request.
