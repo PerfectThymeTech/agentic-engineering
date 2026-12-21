@@ -25,7 +25,10 @@ class Publisher(Protocol):
         """Native task, caller, bound approval and this writer's published revisions since launch."""
 
     def github(self) -> dict:
-        """Fresh PR, branch runs, exact run, jobs, active sessions, holds, takeovers and approval/access."""
+        """Fresh PR, writer, approval/access and latest validation runs with jobs and checks."""
+
+    def validation_policy(self) -> list[dict]:
+        """Trusted ordered workflow/job rules by gate, task and literal input path, never from the PR."""
 
     def observations(self) -> dict:
         """The minimal observation projection for the installed consistency check."""
@@ -141,6 +144,83 @@ def verify_approval(feature, github, evidence):
             "Verify the reviewed revision, approval round and decision source")
 
 
+def applicable_checks(feature, pr, evidence, rules):
+    action = evidence["action"]
+    head, base = pr["head"]["sha"], pr["base"]["sha"]
+    reviewed = evidence["approval"]["reviewed"]
+    require(re.fullmatch("[0-9a-f]{40}", reviewed) and git("merge-base", head, base) == base,
+            "Integrate the observed base before relying on checks")
+    approved, _ = sdd_gates._task_blocks(git("show", f"{reviewed}:{feature}/tasks.md"))
+    current = git("show", f"{head}:{feature}/tasks.md")
+    tasks = re.findall(r"^\s*- \[([ xX])\] (T[0-9]+)\b", current, re.M)
+    done = [task for mark, task in tasks if mark != " "]
+    require([task for _, task in tasks] == list(approved) and len(done) < len(tasks)
+            and list(approved)[:len(done)] == done == action["prerequisites"]
+            and tasks[len(done)][1] == action["task"], "Reconcile approved task order and prerequisite ticks")
+
+    # Include both sides of renames, even when the integration resolved a change back to the reviewed version.
+    fork = git("merge-base", reviewed, base)
+    changed = set()
+    for start, end in ((fork, base), (reviewed, head), (base, head)):
+        changed.update(git("diff", "--no-ext-diff", "--no-textconv", "--no-renames",
+                           "--name-only", "-z", start, end, "--").split("\0")[:-1])
+    required = []
+    for rule in rules:
+        paths, targets = rule["paths"], rule["tasks"]
+        require(rule["gate"] in ("published", "pre-save") and identifiers(rule["workflow"])
+                and isinstance(rule["name"], str) and rule["name"].strip()
+                and isinstance(targets, list) and all(re.fullmatch(r"T[0-9]+", key) for key in targets)
+                and isinstance(paths, list) and all(isinstance(p, str) and p and not p.startswith("/")
+                                                    and ".." not in p.split("/") for p in paths),
+                "Verify the trusted validation policy")
+        if rule["gate"] != "published" or (targets and action["task"] not in targets):
+            continue
+        if not paths or any(p == name or name.startswith(p.rstrip("/") + "/") for p in paths for name in changed):
+            required.append((rule["workflow"], rule["name"]))
+    require(required and len(set(required)) == len(required), "Resolve missing or duplicate required checks")
+    return required
+
+
+def one_record(records, **keys):
+    matches = [row for row in records if all(row[key] == value for key, value in keys.items())]
+    require(len(matches) == 1, "Refresh missing or ambiguous validation runs, jobs and checks")
+    return matches[0]
+
+
+def verify_validation(feature, github, evidence, rules):
+    """Join policy to the latest per-workflow reads, not to child-supplied success records."""
+    pr, validation = github["pr"], github["validation"]
+    head, base = pr["head"]["sha"], pr["base"]["sha"]
+    runs = rows(validation, "runs")
+    required, results = [], []
+    for workflow, name in applicable_checks(feature, pr, evidence, rules):
+        run = one_record(runs, workflow_id=workflow)
+        require(identifiers(run["id"], run["workflow_id"], run["run_attempt"], run["check_suite_id"], run["pr"])
+                and run["event"] == "pull_request" and run["repository"] == pr["head"]["repo"]["full_name"]
+                and run["pr"] == pr["number"] and run["head_branch"] == pr["head"]["ref"]
+                and run["head_sha"] == head and run["base_sha"] == base,
+                "Refresh the validation run for this PR and base")
+        job = one_record(validation["jobs"], run_id=run["id"], name=name)
+        check = one_record(validation["checks"], suite_id=run["check_suite_id"], name=name)
+        require(identifiers(job["id"], job["run_id"], job["run_attempt"], job["check_id"],
+                            check["id"], check["suite_id"], check["job_id"])
+                and job["run_attempt"] == run["run_attempt"] and check["app"] == "github-actions"
+                and job["check_id"] == check["id"] and check["job_id"] == job["id"]
+                and all(row["status"] == "completed" and row["conclusion"] == "success"
+                        for row in (run, job, check)), "Verify successful checks from the latest attempt")
+        tested = check["head_sha"]
+        require(tested == head or (re.fullmatch("[0-9a-f]{40}", tested)
+                and git("show", "-s", "--format=%P", tested).split() == [base, head]
+                and git("rev-parse", tested + "^{tree}") == git("rev-parse", head + "^{tree}")),
+                "Verify the tested revision and ordered merge parents")
+        record = dict(origin=check["app"], workflow=workflow, run=run["id"], attempt=job["run_attempt"],
+                      job=job["id"], check=check["id"], sha=tested)
+        required.append(record)
+        results.append(dict(record, latest_attempt=run["run_attempt"], result=check["conclusion"]))
+    require(evidence["action"]["required"] == required and evidence["action"]["validation"] == results,
+            "Refresh the complete required checks and their validation results")
+
+
 def collect(feature, host):
     assignment = host.assignment() if host is not None else None
     require(assignment, "Native host binding unavailable; inspect only")
@@ -148,8 +228,10 @@ def collect(feature, host):
     evidence = host.observations()
     verify_writer(assignment, github, evidence)
     verify_approval(feature, github, evidence)
+    rules = host.validation_policy()
+    verify_validation(feature, github, evidence, rules)
     # Freeze values before the child runs, even if the transport reuses mutable records.
-    snapshot = json.dumps([assignment, github, {k: v for k, v in evidence.items() if k != "readings"}],
+    snapshot = json.dumps([assignment, github, rules, {k: v for k, v in evidence.items() if k != "readings"}],
                           sort_keys=True, allow_nan=False)
     return evidence, snapshot
 

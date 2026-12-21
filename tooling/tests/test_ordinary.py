@@ -53,6 +53,7 @@ class OrdinaryResumeTest(unittest.TestCase):
         self.checkout()
         self.git("init", "--bare", "-q", "-b", BRANCH, str(self.remote))
         shutil.copytree(SOURCE, self.work / EXTENSION, ignore=shutil.ignore_patterns("__pycache__"))
+        (self.work / "input.txt").write_text("approved input\n")
         base = self.commit("chore(example): install extension Refs #42")
         self.git("push", "origin", "HEAD:refs/heads/main")
         self.feature.mkdir(parents=True)
@@ -395,10 +396,22 @@ class OrdinaryResumeTest(unittest.TestCase):
                       jobs=dict(total_count=1, jobs=[job]), holds=[], takeovers=[], complete=True,
                       sessions=[dict(task_id="cloud-task", session_id="session-2")], approval=comment,
                       access=dict(user=author.copy(), permission="write"))
+        head = pr["head"]["sha"]
+        github["validation"] = dict(
+            total_count=1,
+            runs=[dict(id=12, workflow_id=11, run_attempt=1, check_suite_id=15, event="pull_request",
+                       repository=REPO, pr=43, head_branch=BRANCH, head_sha=head, base_sha=pr["base"]["sha"],
+                       status="completed", conclusion="success")],
+            jobs=[dict(id=13, run_id=12, run_attempt=1, name="Harness", check_id=14,
+                       status="completed", conclusion="success")],
+            checks=[dict(id=14, job_id=13, name="Harness", suite_id=15, app="github-actions",
+                         head_sha=head, status="completed", conclusion="success")])
         return assignment, github, deepcopy(self.evidence)
 
-    def host_resume(self, first, last):
+    def host_resume(self, first, last, *, rules=None):
         host = Mock()
+        host.validation_policy.return_value = rules if rules is not None else [
+            dict(workflow=11, name="Harness", gate="published", tasks=[], paths=[])]
         host.assignment.side_effect = [first[0], last[0]]
         host.github.side_effect = [first[1], last[1]]
         host.observations.side_effect = [first[2], last[2]]
@@ -427,6 +440,96 @@ class OrdinaryResumeTest(unittest.TestCase):
         self.assertNotIn("next", result)
         self.assertEqual(refs, self.git("ls-remote", "origin"))
         self.assertEqual("", self.git("status", "--porcelain"))
+
+    def test_host_requires_independent_latest_validation(self):
+        for group, field, value in (
+            ("runs", "status", "in_progress"), ("runs", "conclusion", "failure"),
+            ("runs", "event", "push"), ("runs", "repository", "other/project"),
+            ("runs", "run_attempt", 2), ("runs", "head_sha", "0" * 40),
+            ("runs", "base_sha", "b" * 40), ("runs", "workflow_id", 99),
+            ("jobs", "id", 99), ("jobs", "name", "Other"), ("jobs", "run_attempt", 2),
+            ("jobs", "check_id", 99), ("jobs", "conclusion", "failure"),
+            ("checks", "status", "queued"), ("checks", "app", "other"),
+            ("checks", "suite_id", 16), ("checks", "job_id", 99), ("checks", "id", 99),
+            ("checks", "head_sha", "0" * 40), ("checks", "conclusion", "cancelled"),
+        ):
+            with self.subTest(group=group, field=field):
+                first = self.host_reads()
+                first[1]["validation"][group][0][field] = value
+                result, _ = self.host_resume(first, deepcopy(first))
+                self.assert_inspection(result)
+        for group in ("runs", "jobs", "checks"):
+            for count in (0, 2):
+                first = self.host_reads()
+                first[1]["validation"][group] *= count
+                result, _ = self.host_resume(first, deepcopy(first))
+                self.assert_inspection(result)
+
+    def test_host_derives_task_order_and_required_checks_before_child(self):
+        first = self.host_reads()
+        second = deepcopy(first)
+        second[2]["action"]["prerequisites"] = []
+        with patch.object(ordinary_host, "installed_resume", return_value=self.resume(self.evidence)) as child:
+            result, _ = self.host_resume(second, deepcopy(second))
+            self.assert_inspection(result)
+            child.assert_not_called()
+        harness = dict(workflow=11, name="Harness", gate="published", tasks=[], paths=[])
+        extra = dict(harness, name="Task checks", tasks=["T002"])
+        for rules in ([], [harness, extra], [harness, harness]):
+            self.assert_inspection(self.host_resume(first, deepcopy(first), rules=rules)[0])
+        rules = [harness, dict(extra, gate="pre-save"), dict(extra, tasks=["T003"])]
+        result, _ = self.host_resume(first, deepcopy(first), rules=rules)
+        self.assertEqual("consistent", result["result"])
+
+    def test_host_checks_exact_test_merge_parents(self):
+        action = self.evidence["action"]
+        base, head = action["base"]["sha"], action["head"]["sha"]
+        for parents in ((head, base), (base, head)):
+            tested = self.git("commit-tree", "HEAD^{tree}", "-p", parents[0], "-p", parents[1], "-m", "test merge")
+            first = self.host_reads()
+            first[1]["validation"]["checks"][0]["head_sha"] = tested
+            projection = first[2]["action"]
+            projection["required"][0]["sha"] = projection["validation"][0]["sha"] = tested
+            result, _ = self.host_resume(first, deepcopy(first))
+            self.assertEqual("consistent" if parents == (base, head) else "stop", result["result"])
+
+    def test_host_revalidates_both_sides_of_integrated_base_rename(self):
+        stale = self.host_reads()[1]["validation"]
+        checkout = str(self.work.parent / "base")
+        self.git("worktree", "add", "--detach", checkout, "origin/main")
+        self.git("-C", checkout, "mv", "input.txt", "renamed.txt")
+        self.git("-C", checkout, "commit", "-qm", "rename input")
+        self.git("-C", checkout, "push", "origin", "HEAD:refs/heads/main")
+        action = self.evidence["action"]
+        base = self.git("rev-parse", "origin/main")
+        self.evidence["advertised"]["refs/heads/main"] = action["base"]["sha"] = base
+        first = self.host_reads()
+        self.assert_inspection(self.host_resume(first, deepcopy(first))[0])
+        self.git("merge", "--no-edit", "origin/main")
+        self.git("push", "origin", "HEAD")
+        head = self.git("rev-parse", "HEAD")
+        self.evidence["checkpoint"]["tip"] = self.evidence["advertised"][f"refs/heads/{BRANCH}"] = head
+        action["local"] = action["head"]["sha"] = head
+        action["required"][0]["sha"] = action["validation"][0]["sha"] = head
+        for writer in (self.evidence["session"]["caller"], *self.evidence["session"]["active"]):
+            writer["launch"] = head
+        first = self.host_reads()
+        first[1]["validation"] = stale
+        self.assert_inspection(self.host_resume(first, deepcopy(first))[0])
+        first = self.host_reads()
+        harness = dict(workflow=11, name="Harness", gate="published", tasks=[], paths=[])
+        for path in ("input.txt", "renamed.txt", "unaffected.txt"):
+            rules = [harness, dict(harness, name="Input check", paths=[path])]
+            result, _ = self.host_resume(first, deepcopy(first), rules=rules)
+            self.assertEqual("consistent" if path == "unaffected.txt" else "stop", result["result"])
+        validation = first[1]["validation"]
+        validation["jobs"].append(dict(validation["jobs"][0], id=23, check_id=24, name="Input check"))
+        validation["checks"].append(dict(validation["checks"][0], id=24, job_id=23, name="Input check"))
+        for key in ("required", "validation"):
+            records = first[2]["action"][key]
+            records.append(dict(records[0], job=23, check=24))
+        rules = [harness, dict(harness, name="Input check", paths=["input.txt"])]
+        self.assertEqual("consistent", self.host_resume(first, deepcopy(first), rules=rules)[0]["result"])
 
     def test_host_requires_own_binding_not_a_successful_child(self):
         self.assertEqual(0, self.resume(self.evidence).returncode)

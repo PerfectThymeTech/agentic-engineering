@@ -72,7 +72,7 @@ Goal: verify the evidence boundary independently of work selection.
 Independent test: change one mandatory fact between installed resume and
 before calls. Optional readings alone never change ordinary scope.
 
-- [ ] T005 In `tooling/tests/test_ordinary.py` and `tooling/ci/ordinary_host.py` independently derive [data-model.md](data-model.md) Action.prerequisites and Action.validation for comparison with `ordinary.py` (FR-003).
+- [X] T005 In `tooling/tests/test_ordinary.py` and `tooling/ci/ordinary_host.py` independently derive [data-model.md](data-model.md) Action.prerequisites and Action.validation for comparison with `ordinary.py` (FR-003).
   Cover dependency order, renamed paths, base integration, changed inputs,
   exact tested parents, origin and latest attempt/job/check identity.
   Check: `python3 -m unittest tooling.tests.test_ordinary` rejects stale
