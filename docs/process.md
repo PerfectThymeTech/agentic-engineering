@@ -131,6 +131,16 @@ evidence rather than copying a pass/fail snapshot. The agent pushes after
 each task and round of answers, so the block can catch up even if a session
 stops early.
 
+On a draft SDD pull request, the block may also show an **Advisory draft
+classification** line, kept apart from the check links. It reports
+`focused-suggestion` only when the complete diff is an ordinary content edit
+to `tooling/repo/actions_latency.py`, and `full-coverage` or `unavailable`
+for anything else or for incomplete input. It is advice only: it doesn't
+select, skip or speed up any work, and it creates no check, pass, readiness
+claim or validation evidence. Every required check, review, readiness step
+and merge-queue run still applies unchanged. Once the pull request is
+ready for review, the next refresh drops the line.
+
 Keep your notes and checklist outside the block. Refresh preserves custom
 titles and only moves an explicitly marked final issue reference past an
 appended suffix. Older PRs with just status markers get an advisory squash

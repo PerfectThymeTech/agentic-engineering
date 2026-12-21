@@ -237,3 +237,5 @@ on the human's behalf.
 - 2026-12-21 — resumed: T029 (Phase 13)
 - 2026-12-21 — T029 verified: fixed 20-ID cohort reconciled once at collection 2026-12-21T15:36:03Z (0 eligible + 16 ineligible + 4 unknown = 20); 20 final-head CI attempt-1 runs itemized with durations recomputed from run/job timestamps; #6 job data unavailable; no comparable pair, no speedup claim
 - 2026-12-21 — paused after T029: Phase 13: User Story 3 — see actual draft eligibility and timings done
+- 2026-12-21 — resumed: T030 (Phase 14) after merging main
+- 2026-12-21 — T030: docs/process.md (stage 3 status block) and docs/setup.md (Draft advice row) describe the fixed Advisory draft classification label as non-authoritative, with required checks, reviews, readiness and merge queue unchanged; no activation or independent execution documented; git diff --check passes
