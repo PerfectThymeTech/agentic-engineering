@@ -60,8 +60,14 @@ Read `reply` and `resolution` separately for each instruction and thread.
 Match revision, source, root, action and proof or reason to the originating
 run and attempt. A reply needs a visible unedited Actions-bot observation
 whose final gh-aw footer identifies `sdd-review-triage` and matches the run.
+If the footer names only a run, complete run history must identify a single
+attempt for it.
 Resolution needs an attributable success and observed thread transition,
-not merely a closed conversation. Deduplicate repeated observations.
+not merely a closed conversation. Record an independent transition in
+`history.timeline` with `event: "review_thread_resolution"`, matching `source`,
+`root`, `thread`, `revision`, `run` and `attempt`, and `before: false` and
+`after: true` for the thread's resolved state. A publication receipt is not
+this observation. Deduplicate repeated observations.
 
 Report `confirmed` only with the matching evidence, `absent` only with
 complete trustworthy evidence of absence, and `uncertain` for conflicting,

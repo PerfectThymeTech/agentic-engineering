@@ -875,6 +875,15 @@ class EffectTest(unittest.TestCase):
     def comments(document):
         return document["history"]["threads"][0]["comments"]
 
+    @staticmethod
+    def resolve(document, **observation):
+        history = document["history"]
+        history["threads"][0].update(isResolved=True, resolvedBy=dict(BOT))
+        history["publications"][1].update(outcome="success", readback="confirmed")
+        history["timeline"].append({"event": "review_thread_resolution", "source": 901, "root": 10,
+                                    "thread": "PRRT_10", "revision": HEAD, "run": RUN, "attempt": 1,
+                                    "before": False, "after": True, **observation})
+
     def test_fixture_reads_a_confirmed_reply_and_an_absent_resolution(self):
         self.assertEqual(json.loads((FIXTURES / "interrupted.json").read_text(encoding="utf-8")), interrupted())
         with Boundaries() as seen:
@@ -900,10 +909,22 @@ class EffectTest(unittest.TestCase):
         self.assertEqual(self.changed(lost), [self.CONFIRMED, ("E10", "resolution", "uncertain", ("readback",))])
 
     def test_confirmed_transition(self):
-        def resolved(document):
-            document["history"]["threads"][0].update(isResolved=True, resolvedBy=dict(BOT))
-            document["history"]["publications"][1].update(outcome="success", readback="confirmed")
-        self.assertEqual(self.changed(resolved), [self.CONFIRMED, ("E10", "resolution", "confirmed", ())])
+        self.assertEqual(self.changed(self.resolve), [self.CONFIRMED, ("E10", "resolution", "confirmed", ())])
+
+    def test_resolution_needs_success_and_the_independent_transition_for_this_attempt(self):
+        for name, change in (
+            ("missing", lambda h: h["timeline"].pop()),
+            ("different attempt", lambda h: h["timeline"][-1].update(attempt=2)),
+            ("different source", lambda h: h["timeline"][-1].update(source=902)),
+            ("already closed", lambda h: h["timeline"][-1].update(before=True)),
+            ("conflicting", lambda h: h["timeline"].append(dict(h["timeline"][-1], before=True))),
+            ("failed write", lambda h: h["publications"][1].update(outcome="failure")),
+        ):
+            with self.subTest(name=name):
+                document = interrupted()
+                self.resolve(document)
+                change(document["history"])
+                self.assertEqual(effects(document), [self.CONFIRMED, ("E10", "resolution", "uncertain", ("transition",))])
 
     def test_repeated_observations_count_once(self):
         document = interrupted()
@@ -1103,9 +1124,8 @@ class EffectTest(unittest.TestCase):
 
     def test_resolution_waits_for_a_confirmed_reply(self):
         def unreplied(document):
+            self.resolve(document)
             self.comments(document).pop()
-            document["history"]["threads"][0].update(isResolved=True, resolvedBy=dict(BOT))
-            document["history"]["publications"][1].update(outcome="success", readback="confirmed")
         self.assertEqual(self.changed(unreplied), [("E10", "reply", "uncertain", ("observation",)),
                                                    ("E10", "resolution", "uncertain", ("reply",))])
 

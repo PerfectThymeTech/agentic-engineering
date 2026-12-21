@@ -721,6 +721,22 @@ def _receipt(snapshot: Snapshot, receipt: dict, instruction: Instruction | None,
                 and (receipt.get("reply") is None or _number(receipt.get("reply"))))
 
 
+def _resolution_transitions(snapshot: Snapshot, source: int, entry: str, revision: str,
+                            thread: dict) -> set[tuple[int, int]]:
+    observations: dict[tuple[int, int], set[tuple[bool | None, bool | None]]] = {}
+    for event in snapshot.history["timeline"]:
+        if (event.get("event") != "review_thread_resolution" or _number(event.get("source")) != source
+                or f"E{_number(event.get('root'))}" != entry or event.get("thread") != thread["id"]
+                or event.get("revision") != revision):
+            continue
+        run, attempt = _number(event.get("run")), _number(event.get("attempt"))
+        if run and attempt:
+            before, after = event.get("before"), event.get("after")
+            states = observations.setdefault((run, attempt), set())
+            states.add((before if isinstance(before, bool) else None, after if isinstance(after, bool) else None))
+    return {origin for origin, states in observations.items() if states == {(False, True)}}
+
+
 def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict],
          instruction: Instruction | None, reply: str = "", *, context_missing: bool = False) -> Effect:
     """Confirmed only with a matching receipt and an independent observation; absent only with complete,
@@ -728,19 +744,21 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
     source, entry, revision, kind = key
     thread = _thread(snapshot, entry)
     links = _links(snapshot, entry, instruction, None)
+    sources = (*_EFFECT_SOURCES, "timeline") if kind == "resolution" else _EFFECT_SOURCES
+    known = all(snapshot.covered(s) for s in sources)
 
     def effect(state: str, *missing: str, seen: int | None = None) -> Effect:
-        known = all(snapshot.covered(s) for s in _EFFECT_SOURCES)
         counts = {"receipts": len(receipts) if known else None, "readbacks": seen if known else None}
         return Effect(source, entry, revision, kind, counts, state, missing, links)
 
-    if context_missing or not all(snapshot.covered(s) for s in _EFFECT_SOURCES):
+    if context_missing or not known:
         return effect(UNCERTAIN, "history")
     if not instruction or not thread or not all(_receipt(snapshot, r, instruction, thread) for r in receipts):
         return effect(UNCERTAIN, "receipt")
     if kind == "reply":
         seen, doubtful = _replies(snapshot, thread, entry, instruction, revision)
         present, origins = bool(seen), {origin for _, origin in seen}
+        count = len(seen)
     else:
         closer = thread.get("resolvedBy") if isinstance(thread.get("resolvedBy"), dict) else {}
         present = thread.get("isResolved") is True and closer.get("__typename") == "Bot" \
@@ -748,7 +766,8 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
         if thread.get("isResolved") is not False and not present:
             return effect(UNCERTAIN, "transition", seen=0)  # A closed conversation alone proves nothing.
         seen, origins, doubtful = [], set(), False
-    count = len(seen) if kind == "reply" else int(present)
+        transitions = _resolution_transitions(snapshot, source, entry, revision, thread)
+        count = len(transitions)
     readbacks: dict[tuple[int, int], set[str]] = {}
     for r in receipts:
         readbacks.setdefault((r["run"], r["attempt"]), set()).add(r["readback"])
@@ -768,8 +787,11 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
                 return effect(UNCERTAIN, "attempt", seen=count)  # The observation only identifies the run.
         if any(r.get("reply") is not None and (r["reply"], r["run"]) not in seen for r in receipts):
             return effect(UNCERTAIN, "readback", seen=count)  # A copied receipt names another reply.
-        if kind == "resolution" and reply != CONFIRMED:
-            return effect(UNCERTAIN, "reply", seen=count)  # Resolve only after a confirmed reply.
+        if kind == "resolution":
+            if not any(r["outcome"] == "success" and (r["run"], r["attempt"]) in transitions for r in backing):
+                return effect(UNCERTAIN, "transition", seen=count)
+            if reply != CONFIRMED:
+                return effect(UNCERTAIN, "reply", seen=count)  # Resolve only after a confirmed reply.
         if kind == "reply":
             pr = f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}"
             first = next(comment for comment, origin in seen
