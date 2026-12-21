@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 3
+review_rounds: 4
 updated: 2026-12-21
 ---
 
@@ -77,3 +77,4 @@ on the human's behalf.
 - 2026-12-21 — review round 1: 1 applied, 0 rejected, 0 escalated; preserved the uncertain ready-attempt notice after closing-issue eligibility changes (T003). Readiness tests: 165/165 passed. Harness: 1308/1310 passed; the dependency-review action and PSScriptAnalyzer 1.24.0 test prerequisites were unavailable.
 - 2026-12-21 — review round 2: 1 applied, 0 rejected, 1 escalated; fixed the ineligible-issue handoff after a manual ready transition (T003), and left the approved plan unchanged pending a maintainer decision. Readiness: 166/166 passed; action pins passed. Harness: 1309/1311 passed; the pinned dependency-review action and PSScriptAnalyzer 1.24.0 test prerequisites were unavailable.
 - 2026-12-21 — review round 3: 1 applied, 0 rejected, 0 escalated; suppressed the ineligible-issue fallback when a publication read sees a ready PR (T003). Readiness: 166/166 passed; PR state: 100/100 passed; action pins passed. Harness: 1309/1311 passed; the pinned dependency-review action and PSScriptAnalyzer 1.24.0 test prerequisites were unavailable.
+- 2026-12-21 — review round 4: 0 applied, 0 rejected, 1 escalated
