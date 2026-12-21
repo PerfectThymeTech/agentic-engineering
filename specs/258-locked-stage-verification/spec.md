@@ -118,12 +118,44 @@ P258b Q6: A, Q7: A, Q9: A
   from #257? → After #257 is approved and merged; the review checks the
   merged revision.
 
-Consequence of settled scope, not a new decision: because this pull request
-is design only (the maintainer's request for it excludes workflow
-implementation) and Q1 puts the production change in a separate feature,
-this feature specifies the offline fixtures as a catalog with expected
-outcomes, and the verification-round feature executes them (SC-002,
-SC-005). Analysis surfaces this for the maintainer.
+Because this pull request is design only (the maintainer's request for it
+excludes workflow implementation) and Q1 puts the production change in a
+separate feature, this feature specifies the offline fixtures as a catalog
+with expected outcomes, and the verification-round feature executes them
+(SC-002, SC-005). The maintainer confirmed this in P258c Q15 below.
+
+@marvinbuss answered analyze presentation `P258c` (pass 1 at `7eda4dc`; see
+[questions.md](questions.md#live-reply-to-p258c)) on 2026-12-21 for #268:
+the same Project conversation relayed the choice Q10–Q18 all A. As an
+answer line:
+
+```text
+P258c Q10: A, Q11: A, Q12: A, Q13: A, Q14: A, Q15: A, Q16: A, Q17: A, Q18: A
+```
+
+These answers are design choices too and grant no execution permission.
+The ones that change this specification:
+
+- Q: Which outcome applies to an event on #185 that is not one of the run's
+  own two events? (Q10, FR-009, FR-011, US2) → A: Precedence: a change by
+  the workflow bot outside FR-009 is `unexpected write`; an event by any
+  other actor inside the run window is `competing actor`; a post-cut-off
+  event before the window that the authorization doesn't name refuses the
+  run before any write; `observation changed` only for a difference in P.
+- Q: Where does the run authorization live and how is it bound to one run?
+  (Q11, FR-013) → A: A comment on a tracking issue named in the dispatch
+  input, never on #185; bound to the workflow's next `run_number`; a
+  mismatch refuses.
+- Q: Do the fixtures run only in the verification-round feature? (Q15,
+  SC-002, US2, US4) → A: Confirmed; this feature checks that the catalog is
+  complete against SC-002, US2, US4 and FR-015, and its blockers list
+  assigns execution to the verification-round feature.
+- Q: How is the possibly infeasible rate-limit pre-funding handled? (Q16,
+  Cap accounting, FR-017) → A: Keep the rule; its feasibility is an open
+  blocker owned by the verification-round feature.
+
+Q12, Q13, Q14, Q17 and Q18 change only the plan, data model, contracts,
+research and tasks.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -175,8 +207,11 @@ bot-made, in-interval, identical-in-both-views start binds.
    boundaries plus a separate `own start: bound` line.
 2. **Given** two candidate new starts, **When** compared, **Then** the stage
    result is `stopped` (`own lock unbound`) and no agreement is reported.
-3. **Given** any post-cut-off event outside the run's own two events,
-   **When** compared, **Then** the result is `observation changed`.
+3. **Given** a post-cut-off event outside the run's own two events,
+   **When** detected, **Then** the outcome follows the foreign-event
+   precedence of FR-011 (Q10): `unexpected write`, `competing actor` or a
+   refusal before any write, never `observation changed`; that outcome is
+   reported only for a difference in P.
 
 ---
 
@@ -238,6 +273,11 @@ shows refusal or stop with release, and no comparison result.
   authorizing maintainer, stage result `stopped` (`release unconfirmed`)
   whatever the earlier outcome.
 - A rerun of the run (attempt > 1): unsupported; refuse.
+- Another run of the trusted triage workflow takes the authorized
+  `run_number` first (the workflow also starts on review and label events
+  of other pull requests): the dispatched run's number differs and it
+  refuses before any write; that authorization can never match again, and
+  a new run needs a new authorization (Q11).
 - Level 1 runs after a Level 2 run: `observation changed` until a new
   reviewed digest version exists.
 - The opening step's completion wait uses most of the lock job: S1 starts
@@ -320,8 +360,8 @@ shows refusal or stop with release, and no comparison result.
   rerun or dispatch at release; and the resulting notifications, run
   metadata, logs and rate-limit use. Verification mode MUST skip held-run
   approval, CI dispatch, the spec-conformance restart and the failure
-  comment. Any other change on #185 MUST be an `unexpected write` and stop
-  the run.
+  comment. Any other change on #185 MUST stop the run with the reason the
+  foreign-event precedence of FR-011 assigns (Q10).
 - **FR-010 Containment.** Verification code MUST read only through a
   recording transport that refuses state-changing requests; only the
   unchanged lock and release steps write, and only the FR-009 effects. No
@@ -335,6 +375,17 @@ shows refusal or stop with release, and no comparison result.
   records; repeated cursor; drift; competing actor; scope drift; unsupported
   isolation; cap or rate-limit exhaustion; a binding read error or GitHub
   incident; attempt above 1; `own lock unbound`; `release unconfirmed`.
+  **Foreign-event precedence (Q10).** The run window runs from the start
+  of V2 to the end of V4. An event on #185 after the cut-off that is not
+  the own start or own release gets exactly one outcome, the first that
+  applies: (1) before the window and not named in the authorization:
+  refuse before any write (FR-004, FR-015); (2) by the workflow bot
+  outside the FR-009 effects: `unexpected write`; (3) by any other actor
+  inside the window: `competing actor`. Extra or mismatched
+  `sdd:review-triage` events by the workflow bot stay under FR-005 and
+  FR-007 (`own lock unbound`, `release unconfirmed`). A change of head in
+  the window is an `unexpected write`. `observation changed` is reported
+  only when P itself differs from the reviewed digests.
 - **FR-012 Abort, cleanup and ownership (Q5).** The authorizing maintainer
   MUST own abort and recovery: they cancel the run on any stop; release runs
   even after cancellation or failure; if the release is unconfirmed they
@@ -348,7 +399,16 @@ shows refusal or stop with release, and no comparison result.
   `185-replay-v1`, digest-file version, workflow file, run number, the exact
   FR-009 effects, the FR-012 manual write, and an explicit statement on the
   #185 hold. It MUST be single use, bound to that run number, and refused
-  when missing, edited or ambiguous.
+  when missing, edited or ambiguous. **Location and binding (Q11).** The
+  comment MUST be on a tracking issue of this repository named in the
+  dispatch input, never on #185 or any pull request; the dispatch input
+  also names the comment, and the run reads no other comment as
+  authorization. The run number MUST be the trusted triage workflow's next
+  `run_number` as the maintainer writes it before dispatch; the run
+  refuses before any write unless it equals the run's own `run_number`
+  with attempt 1. Run numbers are unique per workflow, so at most one run
+  can ever match; a refused or finished run consumes the authorization,
+  and every later run needs a new one (Q5).
 - **FR-014 Independent review criteria.** The procedure MUST define review
   criteria covering at least: R1 identity (stable IDs, time, order,
   eligibility, both views); R2 disjoint sets; R3 binding negatives; R4
@@ -389,7 +449,11 @@ shows refusal or stop with release, and no comparison result.
   verification-round feature (own issue, gates and merge); #257 merge, its
   implementation and digest file; each Level 1 run; written authorization
   for exactly one Level 2 run; approval of that run's report; and any
-  decision to resume #185.
+  decision to resume #185. The open blockers MUST include, each owned by
+  the verification-round feature: execution of the offline fixture catalog
+  (Q15); the feasibility of the rate-limit pre-funding rule (Q16); and the
+  availability of the authorized `run_number` while other triage runs start
+  (Q11).
 
 ### Cap accounting (Q6)
 
@@ -449,6 +513,15 @@ feature measures it and the review checks it. For example, at a limit of
 1,000 requests per hour the run needs at least 870 remaining. Like #257,
 the run can't bound other workflows' use between observations.
 
+**Rate-limit feasibility (Q16, open blocker).** The rule stays as stated,
+and a run that can't meet it refuses safely. Whether it can be met in
+practice is unknown: neither the repository's hourly use by its other
+automation nor the 250 step requests has been measured. The
+verification-round feature owns this blocker. It measures both and
+reports whether the rule leaves a usable window. A refusal for
+`rate limit reserve` is a refusal, never permission to lower the reserve.
+Lowering it would reopen Q6.
+
 **Manual cleanup (FR-012, outside the run).** Only on a stop with the
 release unconfirmed: cancel the run (1 write), remove `sdd:review-triage`
 from #185 (1 write), confirm with at most 4 reads (labels, both views'
@@ -466,8 +539,9 @@ tail, PR head), and at most one SDD gates rerun on the unchanged head
   at run time by actor, interval and cross-view identity.
 - **Stage observation**: a new Level 2 result keyed by stage, reader
   revision, live head, read interval, run and attempt.
-- **Run authorization**: a single-use, unedited maintainer comment that
-  names one run and its permitted effects.
+- **Run authorization**: a single-use, unedited maintainer comment on a
+  tracking issue (never #185) that names one run by the workflow's
+  `run_number` and its permitted effects.
 - **Review report**: a sanitized, revision-bound pass or fail per criterion
   with blockers and owners.
 

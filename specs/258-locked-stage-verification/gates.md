@@ -1,12 +1,12 @@
 ---
 feature: 258-locked-stage-verification
 issue: 258
-awaiting: human
-clarify: passed
+awaiting: agent
+clarify: pending
 clarify_rounds: 2
-plan: done
-tasks: done
-analyze: in-progress
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 1
 accepted_risks: 0
 approval: pending
@@ -51,3 +51,5 @@ on the human's behalf.
 - 2026-12-21 — tasks created or updated
 - 2026-12-21 — analyze started (pass 1)
 - 2026-12-21 — analyze pass 1: 9 finding(s) posted as questions (P258c Q10-Q18; 4 HIGH, 4 MEDIUM, 1 LOW; scan at 7eda4dc)
+- 2026-12-21 — analyze round 1 (P258c): 9 answered by @marvinbuss, live reply relayed for #268 (Q10-Q18: A; questions.md#live-reply-to-p258c); decisions.py settled all, no reply issues
+- 2026-12-21 — spec changed by P258c Q10, Q11, Q15, Q16 (foreign-event precedence, authorization location and run_number binding, fixture deferral, rate-limit feasibility blocker); clarify, plan, tasks, analyze and approval reset to pending

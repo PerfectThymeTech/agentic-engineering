@@ -2,29 +2,19 @@
 feature: 258-locked-stage-verification
 gate: analyze
 round: 1
-status: open
+status: answered
 presentation_id: P258c
 ---
 
-# Open questions: analyze round 1 (presentation P258c)
+# Questions: analyze round 1 (presentation P258c, answered)
 
-Design only. Answering these questions authorizes no run, lock, dispatch,
-retry, private read, change to #185 or its hold, setting change, readiness or
+Design only. These answers authorize no run, lock, dispatch, retry,
+private read, change to #185 or its hold, setting change, readiness or
 merge. The procedure stays **unverified**.
 
-The agent paused because these decisions need a human. Answer from any
-device:
-
-- **On the pull request**, one comment that starts with `@copilot`, for
-  example: `@copilot P258c Q10: A, Q11: A, Q12: recommended`.
-- **In a live agent session**, answer in chat with the presentation ID
-  `P258c`.
-
-Name any or all ready IDs (Q10-Q18) in one reply. Omitted items stay open.
-`Qn: yes` or `Qn: recommended` accepts the recommendation. Short answers
-allow ten words. `accept Qn: <reason>` accepts a MEDIUM or LOW finding
-(Q14-Q18) as a known risk; HIGH findings (Q10-Q13) must be fixed.
-Implementation approval is asked separately, only after a clean pass.
+@marvinbuss answered every ready question (Q10-Q18: all A); nothing in
+this round is open. See [Live reply to P258c](#live-reply-to-p258c). The
+frozen list below is kept as presented at `407fb39` (scan at `7eda4dc`).
 
 ### Analysis scan
 
@@ -46,7 +36,7 @@ Implementation approval is asked separately, only after a clean pass.
 
 ## Ready
 
-One group (Q10-Q18).
+None. As presented, one group (Q10-Q18), now settled.
 
 ## Q10: Foreign event outcome
 
@@ -212,7 +202,45 @@ None.
 
 ## Settled
 
-None in this round. Clarify decisions Q1-Q7 and Q9 are settled below; Q8 is withdrawn.
+All by @marvinbuss, [live reply to P258c](#live-reply-to-p258c);
+`decisions.py` settled each with no reply issues and one disposition per
+finding (A1-A9).
+
+- Q10: A, foreign-event precedence. Covers: [A1](#a1); FR-009, FR-011,
+  US2 AC3, fixture F13.
+- Q11: A, tracking-issue comment bound to the workflow's next `run_number`.
+  Covers: [A2](#a2); FR-013, contracts/authorization.md.
+- Q12: A, runtime entities implemented by the verification-round feature;
+  T002 cites each field as review scope. Covers: [A3](#a3).
+- Q13: A, T004 leaves blockers.md unchanged; the report's blocker list is
+  authoritative. Covers: [A4](#a4).
+- Q14: A, fixtures F26-F29. Covers: [A5](#a5).
+- Q15: A, deferral confirmed; T006 checks catalog completeness. Covers:
+  [A6](#a6).
+- Q16: A, rule kept; feasibility blocker owned by the verification-round
+  feature. Covers: [A7](#a7).
+- Q17: A, research decisions renamed D1-D8. Covers: [A8](#a8).
+- Q18: A, V1 has six reads and one spare. Covers: [A9](#a9).
+
+Clarify decisions Q1-Q7 and Q9 are settled below; Q8 is withdrawn.
+
+### Live reply to P258c
+
+@marvinbuss answered presentation `P258c` on 2026-12-21 for #268, relayed
+live by the GitHub Copilot app Project conversation that coordinates this
+session. Before applying it the agent confirmed that `P258c` was the open
+presentation, that the pull request head was still `407fb39`, that no reply
+comment, review, assignee, agent run or other commit existed since it was
+posted (only the `SDD gates` bot's labels and notice), and that
+`decisions.py` settled Q10-Q18 with no reply issues. As an answer line:
+
+```text
+P258c Q10: A, Q11: A, Q12: A, Q13: A, Q14: A, Q15: A, Q16: A, Q17: A, Q18: A
+```
+
+The coordinator's integration guidance: keep rate-limit feasibility
+explicit and keep the run binding consistent with the earlier single-use
+constraints. These are design choices only, not execution permission.
 
 
 ## Clarify record (rounds 1-2, answered)
