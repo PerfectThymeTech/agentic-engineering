@@ -1,8 +1,8 @@
 ---
 feature: 252-authorize-bounded-repairs
 issue: 252
-awaiting: agent
-clarify: pending
+awaiting: human
+clarify: in-progress
 clarify_rounds: 0
 plan: pending
 tasks: pending
@@ -42,3 +42,6 @@ on the human's behalf.
 <!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
 
 ## History
+
+- 2026-12-21 — Offline baseline 7f46fc7: synthetic approved feature, 2/2 tasks, pass 4 in progress, awaiting human, last analysis answered. An unmapped failed check returned investigate; two mapped defects returned repair for T001/T002, not eligibility. With zero open questions, status still directed the maintainer to an open decision; relay and CI recovery both stopped. No live PR changed.
+- 2026-12-21 — clarify round 1: 3 questions posted locally (P7ea67936; spec 641af4af934de4276d8068f94a84a2f430640171); no answers. Local-only handoff, no push or PR.
