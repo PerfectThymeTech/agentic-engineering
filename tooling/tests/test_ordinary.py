@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+from copy import deepcopy
 from pathlib import Path
 
 
@@ -84,8 +85,10 @@ class OrdinaryResumeTest(unittest.TestCase):
         writer = dict(session="session-2", run=10, attempt=1, job=20, runner=30, launch=head,
                       repository=REPO, pr=43, ref=f"refs/heads/{BRANCH}", start=self.start)
         check = dict(origin="github-actions", workflow=11, run=12, attempt=1, job=13, check=14, sha=head)
+        refs = self.git("ls-remote", "--heads", "origin").splitlines()
+        advertised = {ref: sha for sha, ref in (line.split() for line in refs)}
         self.evidence = {
-            "version": 1, "complete": True,
+            "version": 1, "complete": True, "advertised": advertised,
             "approval": dict(repository=REPO, pr=43, feature=str(FEATURE), source=DECISION,
                              author="reviewer", role="write", edited=False, reviewed=reviewed,
                              transition=approval, round=1),
@@ -128,3 +131,147 @@ class OrdinaryResumeTest(unittest.TestCase):
                 self.assertEqual(refs, self.git("ls-remote", "origin"))
                 self.assertEqual(self.evidence["checkpoint"]["tip"], self.git("rev-parse", "HEAD"))
                 self.assertEqual("", self.git("status", "--porcelain"))
+
+    def assert_stop(self, evidence):
+        result = self.resume(evidence)
+        self.assertEqual(1, result.returncode, result.stderr or result.stdout)
+        report = json.loads(result.stdout)
+        self.assertEqual("stop", report["result"])
+        self.assertTrue(report["reason"])
+        self.assertIn(report["actor"], ("agent", "maintainer"))
+        self.assertFalse(report["task"])
+        self.assertNotIn("next", report)
+        return report
+
+    def test_missing_or_conflicting_observations_stop(self):
+        head = self.evidence["checkpoint"]["tip"]
+        for path, value in (
+            ("version", True), ("complete", False), ("approval.source", DECISION + "9"),
+            ("approval.edited", True), ("approval.author", "other"), ("approval.role", "read"),
+            ("approval.transition", head), ("approval.round", 2), ("approval.reviewed", head),
+            ("approval.feature", "specs/043-other"), ("session.caller.job", 99),
+            ("session.caller.attempt", 2), ("session.caller.run", 42), ("session.latest_attempt", 2),
+            ("session.active", self.evidence["session"]["active"] * 2), ("session.holds", ["hold"]),
+            ("session.takeover", [3]), ("session.triage", [1]), ("session.scope", ["T001", "T002"]),
+            ("action.event", "save"), ("action.task", "T001"), ("action.head.ref", "refs/heads/main"),
+            ("action.head.repository", "other/project"), ("action.base.sha", head),
+            ("action.local", "0" * 40), ("advertised.refs/heads/main", head),
+            ("action.prerequisites", []), ("action.validation", []), ("action.required", []),
+            ("action.validation.0.result", "failure"), ("action.validation.0.latest_attempt", 2),
+            ("action.validation.0.job", 99), ("action.validation.0.origin", "other"),
+            ("action.validation.0.sha", "0" * 40), ("checkpoint.tip", "0" * 40),
+            ("checkpoint.transitions", []), ("checkpoint.transitions.0.task", "T002"),
+            ("checkpoint.transitions.0.commit", self.evidence["approval"]["transition"]),
+            ("checkpoint.transitions.0.result", "failure"), ("policy.exhausted", ["credit"]),
+            ("policy.refusals", ["platform"]), ("policy.conflicts", ["base"]),
+            ("policy.automatic", True), ("policy.relays", [{}] * 9),
+        ):
+            with self.subTest(path=path):
+                evidence = deepcopy(self.evidence)
+                target = evidence
+                *keys, field = path.split(".")
+                for key in keys:
+                    target = target[int(key) if isinstance(target, list) else key]
+                target[field] = value
+                self.assert_stop(evidence)
+        for field in self.evidence:
+            with self.subTest(missing=field):
+                self.assert_stop({k: v for k, v in self.evidence.items() if k != field})
+
+    def test_unsafe_input_and_selector(self):
+        for data in ("", "[]", '{"version": 2, ' + json.dumps(self.evidence)[1:],
+                     json.dumps(dict(self.evidence, grant="sensitive-value"))):
+            result = subprocess.run([sys.executable, "-B", self.work / CLI, "resume", "--format", "json",
+                                     "--feature-dir", self.feature], cwd=self.work, env=self.env,
+                                    input=data, capture_output=True, text=True, timeout=15)
+            self.assertEqual(1, result.returncode)
+            self.assertEqual("stop", json.loads(result.stdout)["result"])
+            self.assertNotIn("sensitive-value", result.stdout + result.stderr)
+        self.assertEqual(2, self.resume(self.evidence, None, "--advanced").returncode)
+        self.feature = self.work.parent
+        self.assert_stop(self.evidence)
+
+    def test_timer_and_advisory_data(self):
+        self.evidence["readings"] = {"context": 500, "usage": 30, "observed": 1}
+        self.assertEqual(0, self.resume(self.evidence).returncode)
+        self.env["SDD_SESSION_START"] = str(self.start - 10)
+        self.assert_stop(self.evidence)
+        for start in (int(time.time()) - 48 * 60, int(time.time()) + 60):
+            self.env["SDD_SESSION_START"] = str(start)
+            for writer in (self.evidence["session"]["caller"], *self.evidence["session"]["active"]):
+                writer["start"] = start
+            self.assert_stop(self.evidence)
+
+    def test_subtract_confirmed_task_from_original_scope(self):
+        session = self.evidence["session"]
+        for writer in (session["caller"], *session["active"]):
+            writer["launch"] = self.evidence["approval"]["transition"]
+        session["scope"] = ["T001", "T002"]
+        result = self.resume(self.evidence)
+        self.assertEqual(0, result.returncode, result.stdout)
+        self.assertEqual(["T002"], json.loads(result.stdout)["scope"])
+        session["scope"] = ["T002"]
+        self.assert_stop(self.evidence)
+
+    def test_dirty_or_unpublished_work_is_not_confirmation(self):
+        tasks = self.feature / "tasks.md"
+        tasks.write_text(tasks.read_text().replace("[ ] T002", "[X] T002"))
+        self.assert_stop(self.evidence)
+        self.commit("feat(example): complete second result (T002) Refs #42")
+        self.assert_stop(self.evidence)
+        self.evidence["action"]["local"] = self.git("rev-parse", "HEAD")
+        self.assert_stop(self.evidence)
+
+    def advance(self):
+        head = self.commit("docs(example): record progress Refs #42")
+        self.git("push", "origin", "HEAD")
+        self.evidence["checkpoint"]["tip"] = head
+        self.evidence["advertised"][f"refs/heads/{BRANCH}"] = head
+        action = self.evidence["action"]
+        action["head"]["sha"] = action["local"] = head
+        for check in action["required"] + action["validation"]:
+            check["sha"] = head
+
+    def test_remote_history_cannot_change_approved_tasks(self):
+        tasks = self.feature / "tasks.md"
+        tasks.write_text(tasks.read_text().replace("first result", "weaker check"))
+        self.advance()
+        self.assert_stop(self.evidence)
+
+    def test_duplicate_task(self):
+        tasks = self.feature / "tasks.md"
+        tasks.write_text(tasks.read_text() + "- [ ] T002 Duplicate\n")
+        self.advance()
+        self.assert_stop(self.evidence)
+
+    def test_unexplained_reversal(self):
+        tasks = self.feature / "tasks.md"
+        tasks.write_text(tasks.read_text().replace("[X]", "[ ]"))
+        self.advance()
+        self.assert_stop(self.evidence)
+
+    def test_reconcile_ledger_only_but_not_unexplained_advances(self):
+        ledger = self.feature / "gates.md"
+        ledger.write_text(ledger.read_text() + "- 2026-12-21 — paused after T001\n")
+        self.advance()
+        self.assertEqual(0, self.resume(self.evidence).returncode)
+        (self.work / "first.txt").write_text("unexpected change\n")
+        self.advance()
+        self.assert_stop(self.evidence)
+
+    def test_open_question_or_convergence_limit_blocks_work(self):
+        questions = self.feature / "questions.md"
+        questions.write_text("---\nstatus: open\n---\n## Q1\n")
+        self.advance()
+        self.assert_stop(self.evidence)
+        questions.write_text("---\nstatus: answered\n---\n")
+        self.advance()
+        self.assertEqual(0, self.resume(self.evidence).returncode)
+        ledger = self.feature / "gates.md"
+        ledger.write_text(ledger.read_text().replace("gap_passes: 0", "gap_passes: 5"))
+        self.advance()
+        self.assert_stop(self.evidence)
+
+    def test_remote_ref_must_match_tracking_history(self):
+        self.git("update-ref", f"refs/remotes/origin/{BRANCH}", self.evidence["approval"]["transition"])
+        self.assert_stop(self.evidence)

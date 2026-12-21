@@ -28,7 +28,7 @@ requiring advanced preflight or a new CI dependency.
   only the first task confirmed and only the second in scope and next.
   Assert no repeat work or publication. Status alone cannot pass. T002
   restores green without changing the assertion or selector rejection.
-- [ ] T002 Implement read-only `resume` in `ordinary.py` with negative cases first in `tooling/tests/test_ordinary.py` (FR-001–005, SC-001–003).
+- [X] T002 Implement read-only `resume` in `ordinary.py` with negative cases first in `tooling/tests/test_ordinary.py` (FR-001–005, SC-001–003).
   Include the [contract](contracts/ordinary.md) parser and mandatory
   consistency checks here, not in a later phase. Verify the exact remote
   and [data-model.md](data-model.md) Checkpoint.tip and Checkpoint.transitions
