@@ -16,7 +16,7 @@ implementation re-verifies them against the pinned revision.
 
 `--prepare-group` (locked snapshot) and `--verify-decisions` (publication)
 also call `verified_review_history`, but only inside a real lock; they are
-Level 2 and always `unverified` (FR-001).
+Level 2 and always `unverified`, naming #258 as owner (FR-001).
 
 **Rationale**: FR-002 requires the stage's own logic from one pinned
 default-branch revision. For gates, a PR that changes `tooling/ci` ran

@@ -14,7 +14,7 @@ GraphQL label timeline it recorded, computes the aggregate digests of
 [contracts/reviewed-digests.md](contracts/reviewed-digests.md) and compares
 them with the independently reviewed digests in a versioned default-branch
 file. Each stage gets exactly one fixed outcome in the run log; Level 2
-(locked snapshot, publication) is always `unverified`. Authorization
+(locked snapshot, publication) is always `unverified`, owned by #258. Authorization
 (FR-008) and single use (Q10, Q11) are checked with reads only, before any
 history read. Nothing is written anywhere except the run log.
 
@@ -24,8 +24,10 @@ JavaScript pre-check) is replaced by the read-only transport, and each
 stage's binding is demonstrated or reported `equivalence not established`
 ([research.md](research.md) R1–R4).
 
-Analyze and implementation approval wait for #247's revised two-level
-contract (FR-014, Q1). No hosted run happens during development (FR-015).
+#247's two-level contract is merged (`d081219`) and reconciled (FR-014):
+#258 owns Level 2, and the reviewed digests come only from a reference
+accepted under #241's offline reference acceptance. No hosted run happens
+during development (FR-015).
 
 ## Technical Context
 
@@ -75,7 +77,7 @@ stages; two Level 2 stages reported `unverified`.
 | Principle | Status | Evidence |
 | --- | --- | --- |
 | I. Specification before code | Pass | Every component maps to FR-001–FR-015; nothing beyond the spec. |
-| II. Humans own decisions | Pass | Q1–Q11 answered by a maintainer; analyze and approval wait for #247 (FR-014); each hosted run needs a separate written approval (FR-008). |
+| II. Humans own decisions | Pass | Q1–Q11 answered by a maintainer; #247's contract reconciled before analyze (FR-014); each hosted run needs a separate written approval (FR-008). |
 | III. Test-first | Pass | Offline control, fault classes, negative transport, authorization and workflow-inspection tests are written first and must fail without the implementation (quickstart.md). |
 | IV. One issue, one PR | Pass with note | The feature *is* a tooling change, so `tooling/ci/` and one new workflow are its deliverable, not a side effect. The reviewed digest file is excluded and lands in its own PR (Q9). No existing workflow, reader or shared asset is edited. |
 | V. Separation of duties | Pass | Independent isolation review is documented as a precondition of any hosted run (FR-012); this agent reviews nothing. |

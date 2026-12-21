@@ -16,7 +16,9 @@ never enters GitHub.
   "repository": "<owner>/<name>",
   "pr": 185,
   "incident": "<incident id>",
+  "incident_head": "<40 hex>",
   "reference_version": "<reference>",
+  "report": "<immutable id of the approved #241 acceptance report>",
   "cutoff": "YYYY-MM-DDTHH:MM:SSZ",
   "views": {
     "rest":    {"start_digest": "<64 hex>", "boundary_digest": "<64 hex>", "starts": 19, "boundaries": 7},
@@ -28,7 +30,20 @@ never enters GitHub.
 Rejected before any history read (run stops): unknown schema or algorithm,
 extra or missing fields, `reference_version` not equal to the file stem
 and the input, `repository`/`pr` not equal to the run's, non-hex digests,
-negative or non-integer counts, an unparseable cut-off.
+negative or non-integer counts, an unparseable cut-off, a non-hex
+`incident_head` or an empty `report`.
+
+## Provenance (checked by the reviewing PR, not the run)
+
+The digests may only be computed from a reference version accepted under
+[#241's offline reference acceptance](../../241-hosted-lock-history/contracts/incident-reference.md#offline-reference-acceptance):
+an independently reviewed, maintainer-approved passing report naming that
+version, its digest and the incident head. `report` and `incident_head`
+name that acceptance. Each view's records use that view's own stable IDs
+from the reference's proven cross-view mapping
+([#241 evidence model](../../241-hosted-lock-history/data-model.md), Start).
+Without an accepted reference or a provable mapping, no digest file is
+produced: a missing prerequisite, never a match.
 
 ## `sha256-canonical-v1`
 

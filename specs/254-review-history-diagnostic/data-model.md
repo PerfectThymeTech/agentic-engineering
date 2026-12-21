@@ -20,7 +20,7 @@ All entities live in memory for one run, except the reviewed digest file
 | `reader_digest` | demonstrated \| `unknown` | SHA-256 of reader bytes equals the hosted stage's source per R1 |
 | `identity` | demonstrated \| `unknown` | Installation token of this repository |
 | `access` | demonstrated \| `unknown` | Same read visibility on every endpoint the reader used |
-| `scope` | demonstrated \| `unknown` | Repository, PR and head equal approval and reference |
+| `scope` | demonstrated \| `unknown` | Repository and PR equal approval and reference; live head equals the approval's; the read interval is recorded (checked first, #241 Observation) |
 
 Any `unknown` → outcome `equivalence not established` with the reason of the
 first unknown field, in the order above. `revision`, `reader_digest`,
@@ -54,7 +54,8 @@ other shape is `invalid` for that view.
 
 ## Reviewed digest set (FR-004, Q8, Q9)
 
-Bound to `repository`, `pr`, `incident`, `reference_version`,
+Bound to `repository`, `pr`, `incident`, `incident_head`,
+`reference_version`, `report` (the approved #241 acceptance report),
 `algorithm`, `cutoff`; per view `start_digest`, `boundary_digest`,
 `starts`, `boundaries`. Schema in
 [contracts/reviewed-digests.md](contracts/reviewed-digests.md). A binding
@@ -108,7 +109,7 @@ authorized ──► bind ──unknown──► equivalence not established
 ```
 
 Level 2 stages: always `unverified`, reason `needs controlled integration
-verification`.
+verification (#258)`.
 
 Run conclusion: success when every stage has an outcome; failure when
 authorization is refused, the digest file is rejected, the run cap or exit

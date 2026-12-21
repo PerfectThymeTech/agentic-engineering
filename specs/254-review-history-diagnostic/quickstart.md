@@ -31,7 +31,7 @@ Expected results:
 | Concurrent dispatches, rerun (attempt 2), lagging listing, wrong run number or workflow, run created before approval, approval edited after run, missing run values | refused before any history read (SC-008) |
 | PR that changes `tooling/ci` | gates `equivalence-not-established` (`gates ran PR code`) |
 | Altered pre-check script bytes | precheck `equivalence-not-established` |
-| Any run | `snapshot` and `publication` `unverified` (SC-004) |
+| Any run | `snapshot` and `publication` `unverified`, owner #258 (SC-004) |
 | All captured stdout across tests | no IDs, logins, bodies, digests or tokens (SC-003) |
 | Workflow inspection | `workflow_dispatch` only, read scopes only, no artifacts, caches, outputs, concurrency, dispatches (SC-002) |
 
@@ -42,13 +42,13 @@ Contracts: [dispatch-and-approval](contracts/dispatch-and-approval.md),
 ## 2. Before any hosted run (all required; any missing one is a blocker)
 
 1. This feature is merged after analyze, approval, converge and human
-   review; #247's revised two-level contract is approved and reconciled
-   (FR-014).
+   review; #247's two-level contract is merged and reconciled (FR-014).
 2. An independent reviewer (not the implementing agent) has reviewed the
    isolation design from the docs, the workflow file and the offline tests
    and recorded the review (FR-012, SC-006).
-3. The reviewed digest file for the reference version is on the default
-   branch through its own reviewed PR (Q9).
+3. The reference version is accepted under #241's offline reference
+   acceptance, and the reviewed digest file computed from it is on the
+   default branch through its own reviewed PR (Q9, FR-004).
 4. A separate written approval for this one run exists, in the
    [approval format](contracts/dispatch-and-approval.md), naming the next
    run number of the workflow.

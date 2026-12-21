@@ -41,7 +41,7 @@ whatever the stage outcomes are.
 `rate limit reserve`, `visibility uncertain`, `head changed`, `drift`,
 `partial page`, `duplicate event`, `ambiguous order`, `invalid record`,
 `digest mismatch`, `count mismatch`, `not read`,
-`needs controlled integration verification`.
+`needs controlled integration verification (#258)`.
 
 ## Never printed
 
