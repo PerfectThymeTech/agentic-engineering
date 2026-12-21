@@ -17,7 +17,7 @@ and smoke steps from the quickstart and verify final bytes, not hand edits.
 
 **Goal:** Make the deadlock reproducible without invoking a live writer.
 
-- [ ] T001 Build the pass-4 fixture and clean control from `specs/252-authorize-bounded-repairs/research.md` in `tooling/tests/test_repair.py`.
+- [X] T001 Build the pass-4 fixture and clean control from `specs/252-authorize-bounded-repairs/research.md` in `tooling/tests/test_repair.py`.
   Exercise the existing comparison, unanswered wait, recovery and relay
   guards with two real synthetic failures; assert no implicit grant, no
   completed comparison and no automatic writer, not the misleading wording.

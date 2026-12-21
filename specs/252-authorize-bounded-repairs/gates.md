@@ -11,7 +11,7 @@ analyze_passes: 3
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -58,3 +58,5 @@ on the human's behalf.
 - 2026-12-21 — analyze passed after 3 pass(es); waiting for approval. Pass 3 on 23a2690cc8f1bfc6e7d926b259976f64f7eac0f7: C1, G1, U2 and I2 resolved, inventory empty, 16/16 checklist items, 11 tasks within size limits. Answered round 2 preserved in questions.md at 23a2690.
 - 2026-12-21 — approval round 3: Q10 implementation approval posted locally for design 23a2690cc8f1bfc6e7d926b259976f64f7eac0f7. No push or PR.
 - 2026-12-21 — approved for implementation by @marvinbuss (direct live reply Q10: A, 2026-12-21 11:39:25 +01:00) on design 23a2690cc8f1bfc6e7d926b259976f64f7eac0f7. Local implementation only; no push, PR or merge authorized.
+- 2026-12-21 — implement session: T001-T001 (Phase 1: Setup)
+- 2026-12-21 — T001 done: tooling/tests/test_repair.py adds 4 characterization tests for the pass-4 fixture. They pass on current code (unittest -v and discover: 4 OK). Unmapped failure routes to investigate and two mapped defects to repair T001/T002, both ineligible. The human wait has no open question and fails the merge check. Relay and recovery start no writer. The agent-wait control still needs full convergence.
