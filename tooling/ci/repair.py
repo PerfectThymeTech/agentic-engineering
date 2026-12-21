@@ -425,7 +425,7 @@ class _HTMLExamples(HTMLParser):
         self.lines: set[int] = set()
 
     def handle_starttag(self, tag: str, attrs: list) -> None:
-        if tag in ("pre", "code"):
+        if tag in ("pre", "code", "blockquote"):
             if not self.tags:
                 number = self.getpos()[0]
                 if number in self.ignored_starts:
@@ -441,6 +441,29 @@ class _HTMLExamples(HTMLParser):
 
     def handle_startendtag(self, tag: str, attrs: list) -> None:
         self.handle_starttag(tag, attrs)
+
+
+def _span_lines(lines: list[str]) -> set[int]:
+    """A Markdown code span can cross lines, but not a blank paragraph break."""
+    ignored: set[int] = set()
+    runs: list[tuple[int, int, int]] = []
+    for number, line in enumerate([*lines, ""], 1):
+        if line.strip():
+            for match in re.finditer(r"(\\*)(`+)", line):
+                width = len(match[2])
+                runs.append((number, width, width - (len(match[1]) % 2)))
+            continue
+        last = {width: index for index, (_, width, _) in enumerate(runs)}
+        opening = start = 0
+        for index, (row, width, unescaped) in enumerate(runs):
+            if opening:
+                if width == opening:
+                    ignored.update(range(start, row + 1))
+                    opening = 0
+            elif unescaped and last.get(unescaped, -1) > index:
+                opening, start = unescaped, row
+        runs.clear()
+    return ignored
 
 
 def _instructions(body: str) -> list[str]:
@@ -488,8 +511,10 @@ def _instructions(body: str) -> list[str]:
         examples.close()
     except AssertionError:  # HTMLParser rejects some malformed declarations.
         return []
+    spans = _span_lines(markup)
     return [text for number, text in found
-            if number not in examples.lines and not (examples.tags and number >= examples.start)]
+            if number not in spans and number not in examples.lines
+            and not (examples.tags and number >= examples.start)]
 
 
 def _reply(comment: object, prefix: str, can_write) -> Reply | tuple[int, str] | None:

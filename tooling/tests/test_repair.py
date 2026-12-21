@@ -322,6 +322,18 @@ class RepairDecisionTest(unittest.TestCase):
                 reply = comment(1001, f"{body}\n\n@copilot repair 900: D2")
                 self.assertEqual(self.decide(self.q1, reply).selection, ("D2",))
 
+    def test_instructions_in_html_quotes_and_multiline_code_spans_are_ignored(self):
+        for body in ("<BLOCKQUOTE cite='example'>\n@copilot repair 900: D1\n</BLOCKQUOTE>",
+                     "An example: `\n@copilot repair 900: D1\n`",
+                     "An example: ``text `\n@copilot repair 900: D1\nend``"):
+            with self.subTest(body=body):
+                self.assertEqual(self.decide(self.q1, comment(1001, body)).state, "waiting")
+                reply = comment(1001, f"{body}\n\n@copilot repair 900: D2")
+                self.assertEqual(self.decide(self.q1, reply).selection, ("D2",))
+
+        reply = comment(1001, "A literal \\` followed by an answer:\n@copilot repair 900: D2\n`")
+        self.assertEqual(self.decide(self.q1, reply).selection, ("D2",))
+
     def test_reverting_scope_needs_a_new_question(self):
         narrower = obligation(scope={**SCOPE, "checks": ["Project checks"]})
         q2 = posted(901, repair.render_question(narrower, TARGET, supersedes=(900,)), at="2026-12-21T11:00:00Z")
