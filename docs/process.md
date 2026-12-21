@@ -630,29 +630,36 @@ lists every code with its next actor and action. In short:
   lock, or the claim is younger than three hours. `waiting` names the
   recheck time. Don't post the command again.
 - **Decide again** (`selection_*`, `claim_mismatch`, `response_mismatch`,
-  `lock_multiple`, `lock_released`, `original_unverified`,
-  `checkout_changed`, `threads_changed`). The selection, code, head or
-  threads changed, the response was edited or a newer one arrived, or the
-  claim no longer matches this round. Answer the refreshed index with its
-  new code, or reply inline.
+  `lock_multiple`, `lock_released`, `original_unverified` at preparation or
+  publication, `checkout_changed`, `threads_changed`). The selection, code,
+  head or threads changed, the response was edited or a newer one arrived,
+  or the claim no longer matches this round. Answer the refreshed index with
+  its new code, or reply inline.
 - **Restore evidence** (`history_incomplete`, `authority_unavailable`,
-  `lock_incomplete`, `lock_disagrees`). The review or lock history can't
-  prove this claim. Restore access and refresh on a stable head. While the
-  two lock histories disagree (#241), reply inline or use the reset below.
+  `lock_incomplete`, `lock_disagrees`, `original_unverified` at selection,
+  `index_unreadable`). The review or lock history, the response or the index
+  can't be read. Nothing was claimed or written. Restore access and refresh
+  on a stable head. While the two lock histories disagree (#241), reply
+  inline or use the reset below.
 - **Check what landed** (`outputs_invalid`). Publication stopped before
   this check published anything more. Read the round summary and the
   thread replies, then use the reset below for anything left.
-- **Recovered.** After three hours the sweep retires a claim once, without
-  a new request. It needs proof: one grouped round took and released the
-  lock and failed before it started publishing in any attempt. No reply
-  may cite the response, and the index must be unchanged. The index then
-  shows *Previous selection no longer applies* and a new code. Answer it
-  with a new comment; the old command never becomes valid again. Nothing is
-  replayed, retried or unlocked, and no finding changes.
+- **Completed.** When the claimed round published successfully, the sweep
+  rereads the index and then posts a fresh one with a new code, once. If
+  the index changed in the meantime, it leaves the newer one alone.
 
-**Manual reset.** When the line names the reset (`run_missing`,
-`run_ambiguous`, `run_unverifiable`, `lock_missing` or
-`publication_possible`), the sweep
+The sweep never retires a failed claim itself. It can't prove which claim a
+failed round checked, or keep other triage rounds out while it writes, so
+automatic recovery is a separate proposal
+([#267](https://github.com/PerfectThymeTech/agentic-engineering/issues/267)).
+A run whose kind (grouped or inline) can't be determined blocks every
+rotation as `publication_possible` once its publisher ran in any attempt,
+even successfully.
+
+**Manual reset.** After the three-hour window, a failed claim stays in
+place and its line names the reset: `reset_required` when nothing else is
+wrong, or the specific reason (`run_missing`, `run_ambiguous`,
+`run_unverifiable`, `lock_missing` or `publication_possible`). The sweep
 can't prove the round published nothing. First check the round's run and
 the threads it lists: a triage reply that links your response, a
 resolution or a pushed commit means part of the work landed. Those
