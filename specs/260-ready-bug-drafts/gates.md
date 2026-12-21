@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -58,3 +58,6 @@ on the human's behalf.
 - 2026-12-21 — analyze passed after 2 pass(es); waiting for approval
 - 2026-12-21 — implementation approval requested (Q6, analyze round 2, design revision 7e3bcdd)
 - 2026-12-21 — approved for implementation by @marvinbuss (PR #262 comment 7921093463, design revision 7e3bcdd)
+- 2026-12-21 — implement session: T001–T001 (Phase 1: Reproduce the stall)
+- 2026-12-21 — T001: reproducer SweepTest.test_converged_bug_draft_is_promoted_like_a_feature fails as expected (bug+sdd:triage draft stays draft, 0 ready writes, empty summary; the same draft with sdd:feature is promoted); 155 other readiness tests pass
+- 2026-12-21 — paused after T001: Phase 1: Reproduce the stall done

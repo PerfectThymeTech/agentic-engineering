@@ -11,7 +11,7 @@ the only push meant to fail. Record observed results in ledger history or
 
 **Goal:** Show that a converged bug draft is skipped silently.
 
-- [ ] T001 Reproduce #260 in `tooling/tests/test_readiness.py` with the offline sweep fixture. A converged same-repository `copilot/*` draft whose closing issue carries `bug` and `sdd:triage`, with an approval, holds and checks identical to the passing feature case, must be marked ready once and report **Ready**, as the feature fixture does (FR-003, FR-008, SC-001).
+- [X] T001 Reproduce #260 in `tooling/tests/test_readiness.py` with the offline sweep fixture. A converged same-repository `copilot/*` draft whose closing issue carries `bug` and `sdd:triage`, with an approval, holds and checks identical to the passing feature case, must be marked ready once and report **Ready**, as the feature fixture does (FR-003, FR-008, SC-001).
   Check: `python3 -m unittest discover -s tooling/tests -p 'test_readiness.py' -v` (quickstart.md). Only the new test fails, because no ready call is made and the summary is empty. T002 restores it.
 
 ## Phase 2: User Story 1 — Ready a converged bug fix (P1)

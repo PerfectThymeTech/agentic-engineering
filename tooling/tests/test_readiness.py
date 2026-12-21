@@ -1919,6 +1919,16 @@ class SweepTest(SweepFixture):
                 self.assertIn(part, text)
         self.assertFalse(self.summary.getvalue())
 
+    def test_converged_bug_draft_is_promoted_like_a_feature(self):
+        self.issue_labels = [{"name": "bug"}, {"name": "sdd:triage"}]
+        self.sweep()
+        self.assertFalse(self.pr["draft"])
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(len(self.comments), 1)
+        for text in (self.pr["body"], self.comments[0]["body"]):
+            for part in ("**Ready**", HEAD[:12], "Code review", "Spec review", "Full validation"):
+                self.assertIn(part, text)
+
     def test_pending_final_check_allows_fresh_sweep_after_completion(self):
         self.check_reader.side_effect = [self.checks, recovery.Pending("rerun"), self.checks, self.checks]
         self.sweep()
