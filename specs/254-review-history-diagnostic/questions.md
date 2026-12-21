@@ -2,7 +2,7 @@
 feature: 254-review-history-diagnostic
 gate: analyze
 round: 6
-status: open
+status: answered
 presentation_id: P254i
 ---
 
@@ -50,41 +50,9 @@ Shared cause: none; Q52 and Q53 are independent.
 
 ## Ready
 
-### Group 1 of 1 (Q52–Q53)
-
-## Q52: `source skipped` after a reader fails closed
-
-**Question:** What should a view left unread because the reader failed closed on the other view report? (B1, MEDIUM)
-
-Why it matters: R6 (research.md:315-316) and the data-model state machine (data-model.md:130) still rank `source skipped` ahead of view faults. Gates and sweep read REST first, so a REST fault such as `repeated timeline event` stops them before the GraphQL label read (triage_sweep.py:1193-1200); the pre-check reads REST last, so its Q50 thread-fault case always leaves REST unread (sdd-review-triage.lock.yml:4127-4188). R6 then prints `source skipped`, while T006, T007, T009 and the quickstart (lines 25, 52) expect the fault, and Q50 rejected option B because a fault would print as a skipped source.
-
-**Recommended:** Option A: it keeps `source skipped` for a reader that chose not to read a view, keeps faults visible, and matches the tests, the quickstart and Q50's reasoning.
-
-| Option | Description |
-| --- | --- |
-| A | research.md R6 and the data-model state machine: `source skipped` covers only a view the reader didn't request under its own rule (no decisive or eligible boundary) or after an R5 early return. A view left unread because the reader failed closed isn't skipped; the R5-assigned fault class applies, and access failures keep their precedence. Add a T007 case (gates REST duplicate leaves GraphQL unread → `rest incomplete`) and restate T009's Q50 case with REST unread. |
-| B | Keep R6 as written, change T006, T007, T009 and quickstart.md lines 25 and 52 to expect `source skipped` whenever a fail-closed reader leaves the other view unread, and narrow Q50's exception in R5 to match. |
-| Short | Your own resolution (10 words or fewer) |
-
-Depends on: none. Covers: [research.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/86a941227117e52bfd8bae122f5c45f52f4f1031/specs/254-review-history-diagnostic/research.md), [data-model.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/86a941227117e52bfd8bae122f5c45f52f4f1031/specs/254-review-history-diagnostic/data-model.md); B1.
-Scope, premises and consequences: design change (plan, data model or contracts), so tasks and analyze rerun
-
-## Q53: Grouped-response categories in the R5 table
-
-**Question:** Should the R5 table drop the two grouped-response categories the Level 1 readers never raise? (B2, LOW)
-
-Why it matters: `missing grouped response author` and `invalid grouped response time` come only from `_choose_group` (triage_sweep.py:793-815), reached from `grouped_decision` after `verified_review_history` returns (sweep, :1448) and from `validate_group` (Level 2, :912). They sit under `invalid record`, contradicting FR-004's "missing or hidden author → `access differs`", and T006 must test every R5 row.
-
-**Recommended:** Option A: the table then lists only what the Level 1 readers can raise, so T006 has no untestable or contradictory row.
-
-| Option | Description |
-| --- | --- |
-| A | research.md R5: remove both grouped categories, with a note that they are raised only after `verified_review_history` returns (sweep's post-read decision, Level 2). |
-| C | Accept as a known risk (give a reason) |
-| Short | Your own resolution (10 words or fewer) |
-
-Depends on: none. Covers: [research.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/86a941227117e52bfd8bae122f5c45f52f4f1031/specs/254-review-history-diagnostic/research.md); B2.
-Scope, premises and consequences: design change (plan, data model or contracts), so tasks and analyze rerun
+None. Both decisions were answered in one live reply (below) and applied;
+the presented options are preserved at
+[e7fa580](https://github.com/PerfectThymeTech/agentic-engineering/blob/e7fa580cfa7df23b8e8cf0a3466f1d9ac1a664f7/specs/254-review-history-diagnostic/questions.md).
 
 ## Blocked
 
@@ -149,6 +117,16 @@ P254f Q22: A, Q23: A, Q24: A, Q25: A, Q26: A, Q27: A, Q28: A; pre-check cross-ch
 
 ## Settled
 
+Q52 and Q53 were answered by @marvinbuss in a live agent session (the
+GitHub Copilot app Project conversation, relayed by its coordinator) to
+presentation `P254i` at design revision `86a9412`, recorded in
+[Live reply to P254i](https://github.com/PerfectThymeTech/agentic-engineering/blob/042d67a/specs/254-review-history-diagnostic/questions.md#live-reply-to-p254i).
+`decisions.py` verified the presentation and settled both (2/2 findings
+dispositioned, no reply issues). Applied to the design (`35bcff3`) and
+tasks (`143c227`); analyze reruns on the updated artifacts.
+
+- Q52 (`source skipped` after a reader fails closed, B1): A. `source skipped` only for intentional non-reads; a fail-closed unread view keeps the R5 fault outcome. Covers: [research.md R6](research.md), [data-model.md](data-model.md).
+- Q53 (grouped-response categories, B2): A. Removed from R5; raised only after the Level 1 read. Covers: [research.md R5](research.md).
 Q46–Q51 were answered by @marvinbuss in a live agent session (the GitHub
 Copilot app Project conversation, relayed by its coordinator) to
 presentation `P254h` at design revision `8acbf27`, recorded in
