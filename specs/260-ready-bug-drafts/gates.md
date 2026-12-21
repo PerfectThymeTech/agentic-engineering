@@ -1,7 +1,7 @@
 ---
 feature: 260-ready-bug-drafts
 issue: 260
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 2
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 0
@@ -57,3 +57,4 @@ on the human's behalf.
 - 2026-12-21 — analyze round 1 record (P260-a1, revision 714804b, answers PR #262 comment 7919996690) preserved in commit 7e3bcdd before the approval prompt replaces questions.md
 - 2026-12-21 — analyze passed after 2 pass(es); waiting for approval
 - 2026-12-21 — implementation approval requested (Q6, analyze round 2, design revision 7e3bcdd)
+- 2026-12-21 — approved for implementation by @marvinbuss (PR #262 comment 7921093463, design revision 7e3bcdd)
