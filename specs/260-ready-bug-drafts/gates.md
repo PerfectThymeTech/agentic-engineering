@@ -1,13 +1,13 @@
 ---
 feature: 260-ready-bug-drafts
 issue: 260
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: in-progress
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -48,3 +48,6 @@ on the human's behalf.
 - 2026-12-21 — clarify passed after 1 round(s); fresh scan found no remaining questions
 - 2026-12-21 — plan created or updated
 - 2026-12-21 — tasks created or updated
+- 2026-12-21 — analyze cycle started: pass 1
+- 2026-12-21 — clarify round 1 record (P260-c1, revision 8c66db5, answers PR #262 comment 7917709408) preserved in spec.md Clarifications and commit 2fdf9f6 before analyze replaces questions.md
+- 2026-12-21 — analyze pass 1: 2 finding(s) posted as questions (P260-a1)
