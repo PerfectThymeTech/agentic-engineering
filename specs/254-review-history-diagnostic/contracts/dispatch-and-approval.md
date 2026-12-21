@@ -37,7 +37,8 @@ an extra key in the block refuses.
 1. Inputs match their formats; the job runs on the default branch.
 2. `github.actor` is a maintainer: listed in `SDD_MAINTAINERS`, else an
    individual `@user` in `CODEOWNERS` from the trusted checkout, and holding
-   `admin`, `maintain` or `write` (collaborator permission read).
+   `admin`, `maintain` or `write` (collaborator permission read), and not
+   listed in `BLOCKED_USERS`.
 3. The comment exists in this repository; its author is a maintainer by
    the same rule; the block parses.
 4. Named repository, PR and reference equal the inputs; named head equals
@@ -49,9 +50,31 @@ an extra key in the block refuses.
    `GITHUB_RUN_ATTEMPT` is `1`. A missing or unreadable value refuses.
 6. `GET /actions/runs/{GITHUB_RUN_ID}`: run number, attempt and workflow
    path equal the environment values; comment `created_at` is before the
-   run's `created_at`; comment `updated_at` is not after it.
+   run's `created_at`; comment `updated_at` equals its `created_at`
+   (never edited, Q23; otherwise `approval edited`). An edit at any time,
+   even between two runs, refuses: it could rebind one approval to a
+   later run number.
 7. Listing (extra refusal only): any other run of this workflow whose name
    carries this approval ID refuses. An empty, partial or lagging listing
    is not proof and never allows a run that failed checks 1–6.
 
+Any value these checks can't read (a 403 or 404, a missing field, a
+non-JSON body) refuses the run with that check's fixed reason (`run
+values missing` for checks 5 and 6), before any history read (Q24). No
+authorization read is a stage-level `stopped`.
+
 Refusal reasons are fixed strings (see [outcome-log.md](outcome-log.md)).
+
+## Trust inputs (Q30)
+
+The workflow's one step passes the same repository variables the existing
+workflows pass, so the hosted run and the tests use the same rule:
+
+```yaml
+env:
+  SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
+  BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
+```
+
+No new variable or secret. The workflow inspection test asserts both
+lines.

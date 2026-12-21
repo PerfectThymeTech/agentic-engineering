@@ -13,7 +13,9 @@ page the reader received. The diagnostic canonicalizes the REST timeline and
 GraphQL label timeline it recorded, computes the aggregate digests of
 [contracts/reviewed-digests.md](contracts/reviewed-digests.md) and compares
 them with the independently reviewed digests in a versioned default-branch
-file. Each stage gets exactly one fixed outcome in the run log; Level 2
+file. The records come from one reviewed derivation of the recorded pages,
+cross-checked against each reader's own decision (Q28); identity and read
+visibility rest on observable reads (Q29). Each stage gets exactly one fixed outcome in the run log; Level 2
 (locked snapshot, publication) is always `unverified`, owned by #258. Authorization
 (FR-008) and single use (Q10, Q11) are checked with reads only, before any
 history read. Nothing is written anywhere except the run log.
@@ -54,6 +56,13 @@ pre-check tests run under the same command; they fail, not skip, when
 `CI=true` and `node` is missing. Pin and workflow checks:
 `python3 tooling/ci/check_action_pins.py`; the existing `SDD gates` check.
 
+**Linter**: actionlint, the Harness checks step "Lint workflows":
+`go run "github.com/rhysd/actionlint/cmd/actionlint@${ACTIONLINT_REF}" -color`
+over every non-lock workflow file (`ACTIONLINT_REF` pinned to the v1.7.12
+commit in `ci.yml`). It covers the new workflow. The feature adds no
+shell or PowerShell scripts, so the ShellCheck and PSScriptAnalyzer steps
+of the same job apply unchanged; no Python linter runs in CI.
+
 **Target Platform**: GitHub Actions, `ubuntu-latest`, `workflow_dispatch`
 only, default branch only.
 
@@ -63,9 +72,13 @@ only, default branch only.
 60 requests and 3 minutes per stage, 200 requests and 10 minutes per run.
 
 **Constraints**: Read-only transport; `GITHUB_TOKEN` read scopes only;
-≥50% REST and GraphQL rate-limit headroom kept; 2-minute exit reserve
-(job `timeout-minutes: 12`); fixed sanitized log lines only; no new secret,
-permission, lock, concurrency group or infrastructure.
+≥50% REST and GraphQL rate-limit headroom kept before every send;
+per-request and Node-child timeouts ending at the stage or run deadline;
+run budget counted from the run's `created_at`, with a 2-minute exit
+reserve (job `timeout-minutes: 12`); trust inputs from the existing
+`SDD_MAINTAINERS` and `GH_AW_GITHUB_BLOCKED_USERS` repository variables;
+fixed sanitized log lines only; no new secret, variable, permission,
+lock, concurrency group or infrastructure.
 
 **Scale/Scope**: One PR and one reference version per run; three Level 1
 stages; two Level 2 stages reported `unverified`.
@@ -77,12 +90,12 @@ stages; two Level 2 stages reported `unverified`.
 | Principle | Status | Evidence |
 | --- | --- | --- |
 | I. Specification before code | Pass | Every component maps to FR-001–FR-015; nothing beyond the spec. |
-| II. Humans own decisions | Pass | Q1–Q11 and analyze Q12–Q21 answered by a maintainer; #247's contract reconciled before analyze (FR-014); each hosted run needs a separate written approval (FR-008). |
+| II. Humans own decisions | Pass | Q1–Q11 and analyze Q12–Q38 answered by a maintainer; #247's contract reconciled before analyze (FR-014); each hosted run needs a separate written approval (FR-008). |
 | III. Test-first | Pass | Offline control, fault classes, negative transport, authorization and workflow-inspection tests are written first and must fail without the implementation (quickstart.md). |
 | IV. One issue, one PR | Pass with note | The feature *is* a tooling change, so `tooling/ci/` and one new workflow are its deliverable, not a side effect. The reviewed digest file is excluded and lands in its own PR (Q9). No existing workflow, reader or shared asset is edited. |
 | V. Separation of duties | Pass | Independent isolation review is documented as a precondition of any hosted run (FR-012); this agent reviews nothing. |
 | VI. Secure by default | Pass | Read scopes only, `persist-credentials: false`, SHA-pinned actions, hostile-input tests for transport, approval parsing, digest file and recorded pages. |
-| VII. Simplicity and traceability | Pass with note | One Python module, one Node host file, one workflow. The Node file is a justified exception to the Bash/Python helper convention (Complexity Tracking). |
+| VII. Simplicity and traceability | Pass with note | One Python module, one Node host file, one workflow. The Node file is a justified exception to the Bash/Python helper convention (Complexity Tracking). Every rejected alternative is recorded below with its reason (Rejected alternatives); the linter and CI commands are named in Technical Context. |
 
 Post-design re-check: unchanged (Pass). No violation needs a waiver.
 
@@ -140,3 +153,33 @@ workflow must satisfy it as-is rather than the test being changed.
 | --- | --- | --- |
 | Node host file (`review_history_precheck.mjs`) beside Bash/Python helpers | The pre-check reader is inline JavaScript; Q2 requires running it byte-for-byte, not reimplementing it | Porting it to Python is reimplementation (FR-002). Running it in `actions/github-script` would give the script a full Octokit client with write methods and no offline test path; the read-only boundary couldn't be proved before sending (FR-009). |
 | Replacing `triage_sweep.gh_text` at the process boundary | The diagnostic must see, cap and refuse each request before it is sent | Running the readers through the real `gh` CLI lets `--paginate` send pages past the cap and gives no per-request refusal point. A `gh` PATH wrapper would still have to reimplement pagination, with more moving parts. |
+
+## Rejected alternatives
+
+Every alternative considered in [research.md](research.md) R1–R10, with
+the reason it was rejected (constitution VII). R8 lists Q26 B; R10 has
+none.
+
+| Research | Rejected alternative | Reason |
+| --- | --- | --- |
+| R1 | Treat gates and sweep as one stage because they share `verified_review_history` | They differ in head binding and code source; FR-002 forbids inferring equivalence from shared names. |
+| R1 | Decide gates' code selection with `git diff` in the trusted checkout (Q30 B) | The checkout holds only the default branch, without the PR's commits or credentials, so gates could never be evaluated. |
+| R1 | Classify every actor-query fault, including 403/404, as `invalid record` (Q24 B) | The transport classifies HTTP 403/404 the same way for every request; only body-level faults depend on purpose. |
+| R2 | Run the readers through the real `gh` CLI | `--paginate` can send pages past the cap, and there's no per-request refusal point. |
+| R2 | Put a `gh` wrapper on `PATH` | It still reimplements pagination, plus argument parsing. |
+| R2 | Fork the reader | Reimplementation, forbidden by FR-002. |
+| R3 | `actions/github-script` with `base-url` pointing to a local proxy | Gives the script a full Octokit with write methods in reach and no offline test path. |
+| R3 | Port the pre-check to Python | Reimplementation, forbidden by FR-002 and Q2. |
+| R4 | Reuse the stages' own reported `revision` field | Self-reported by the reader; insufficient alone. |
+| R4 | Declare no admissible identity or visibility evidence, so every stage reports `equivalence not established` (Q29 B) | The diagnostic could never report `agree`. |
+| R4 | Require `x-accepted-github-permissions` on GraphQL too | GitHub defines the header for REST only, so no GraphQL-reading stage could ever be demonstrated. |
+| R5 | Compare counts only | Can't see substitution at equal counts (US1-6). |
+| R5 | Per-record digests | More data in the reviewed file, no gain. |
+| R5 | Report boundary digests from an unchecked derivation (Q28 B) | An independent selector could build different boundaries and still reach `agree`. |
+| R6 | Report several outcomes per stage | Violates FR-005 (exactly one outcome). |
+| R6 | Refused run prints only the run line; stopped run prints only started stages (Q27 B) | Drops the Level 2 lines SC-004 requires and makes the log shape depend on the failure. |
+| R7 | Prove single use from the run listing only | A listing can't prove absence; rejected by the maintainer (Q10, Q11). |
+| R7 | A second confirmation comment (Q11 B) | Not chosen; the run number and attempt prove single use without it. |
+| R7 | Read the approval's edit history (`userContentEdits`) and refuse only if an earlier version named another run number (Q23 B) | Adds a query and a parse surface to prove what refusing any edit proves with values the run already reads. |
+| R8 | Keep check-before-send only and restate SC-005 as "never starts a request past a cap" (Q26 B) | A slow request could overrun the stage or run cap, weakening a fail-closed bound. |
+| R9 | An agentic (gh-aw) workflow | Adds an agent and safe outputs to a read-only diagnostic. |

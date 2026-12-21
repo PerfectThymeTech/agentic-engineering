@@ -5,12 +5,14 @@ No step here runs the hosted diagnostic during development (FR-015).
 ## 1. Offline validation (developers and reviewers)
 
 Prerequisites: Python 3.12, Node.js (preinstalled on GitHub-hosted Ubuntu
-runners and Copilot cloud agent sessions). No network or token.
+runners and Copilot cloud agent sessions). The tests need no network or
+token; the actionlint line needs Go and module download, as in CI.
 
 ```bash
 python3 -m unittest discover -s tooling/tests -p 'test_review_history_diagnostic.py' -v
 python3 -m unittest discover -s tooling/tests -v    # full harness, must stay green (SC-007)
 python3 tooling/ci/check_action_pins.py             # SHA pins
+go run "github.com/rhysd/actionlint/cmd/actionlint@${ACTIONLINT_REF}" -color .github/workflows/review-history-diagnostic.yml   # as ci.yml "Lint workflows"
 ```
 
 Expected results:
@@ -31,15 +33,28 @@ Expected results:
 | Live head moves after authorization, before a stage binds | that stage `equivalence-not-established` (`scope mismatch`), no history read |
 | Pre-check reads GraphQL but not REST | precheck `source-skipped` (`not read`) |
 | GraphQL actor can't be established for a returned event | `graphql-inconsistent` (`invalid record`) |
-| 403/404, hidden or `ghost` actor, `null` node on a reader endpoint | `equivalence-not-established` (`access differs`) |
+| 101 returned label events | two actor-query requests (100 + 1), both counted in the caps; the reader's own requests unchanged |
+| 403/404 on the actor query | `equivalence-not-established` (`access differs`) |
+| 403/404, hidden or `ghost` actor, `null` node on a reader request | `equivalence-not-established` (`access differs`) |
+| REST reader response without a read-only `x-accepted-github-permissions` header, or a GraphQL reader response with `errors` | `equivalence-not-established` (`access differs`), never `agree` |
+| `GET /installation/repositories` fails or doesn't list the repository | every Level 1 stage `equivalence-not-established` (`identity unknown`) |
+| Derived boundaries or counts differ from the reader's own decision (reply-time set; pre-check `needs_triage` and report counts) | `equivalence-not-established` (`reader decision differs`) |
+| Empty single GraphQL page with `hasNextPage=false` and no cursor | complete view (a count mismatch, not `partial page`) |
+| Digest file or input changes during a stage | `observation-changed` (`input changed`) |
 | Every state-changing request type (`PUT`, `PATCH`, `DELETE`, REST `POST`, GraphQL mutation, other host) | refused before sending (SC-002) |
 | Each cap and the rate-limit reserve | `stopped` with its fixed reason, within the cap (SC-005) |
-| Concurrent dispatches, rerun (attempt 2), lagging listing, wrong run number or workflow, run created before approval, approval edited after run, missing run values | refused before any history read (SC-008) |
-| PR that changes `tooling/ci` | gates `equivalence-not-established` (`gates ran PR code`) |
+| A request that is still running at its stage or run deadline | ends at the deadline with `stage time cap` or `run time cap` |
+| A response whose headroom is already below the reserve | no further send; `stopped` (`rate limit reserve`) |
+| Concurrent dispatches, rerun (attempt 2), lagging listing, wrong run number or workflow, run created before approval, approval ever edited (including between two runs), unreadable run values | refused before any history read (SC-008) |
+| Configured `SDD_MAINTAINERS` list; an actor or approval author in `BLOCKED_USERS` | the list decides who is a maintainer; a blocked user is refused |
+| PR whose `pulls/{pr}/files` lists a `tooling/ci/` path, or can't be read in full | gates `equivalence-not-established` (`gates ran PR code`) |
 | Altered pre-check script bytes | precheck `equivalence-not-established` |
 | Any run | `snapshot` and `publication` `unverified`, owner #258 (SC-004) |
-| All captured stdout across tests | no IDs, logins, bodies, digests or tokens (SC-003) |
-| Workflow inspection | `workflow_dispatch` only, read scopes only, no artifacts, caches, outputs, concurrency, dispatches (SC-002) |
+| Refused run | five stage lines (Level 1 `stopped` with the refusal reason, counts and `observed` `-`) and `run=refused`, non-zero exit |
+| Run cap reached mid-run | finished stages keep their outcome, the rest `stopped`; `run=stopped`, non-zero exit |
+| Stage cap only | that stage `stopped`; `run=complete`, exit 0 |
+| All captured stdout and stderr across tests, including refused and stopped runs and Node failures | no IDs, logins, bodies, digests or tokens (SC-003) |
+| Workflow inspection | `workflow_dispatch` only, read scopes only, `SDD_MAINTAINERS` and `BLOCKED_USERS` from repository variables, no artifacts, caches, outputs, concurrency, dispatches (SC-002) |
 
 Contracts: [dispatch-and-approval](contracts/dispatch-and-approval.md),
 [reviewed-digests](contracts/reviewed-digests.md),
@@ -57,7 +72,8 @@ Contracts: [dispatch-and-approval](contracts/dispatch-and-approval.md),
    default branch through its own reviewed PR (Q9, FR-004).
 4. A separate written approval for this one run exists, in the
    [approval format](contracts/dispatch-and-approval.md), naming the next
-   run number of the workflow.
+   run number of the workflow. It has never been edited: to correct it,
+   write a new comment, because any edited approval is refused (Q23).
 
 ## 3. Operator procedure (only after section 2)
 

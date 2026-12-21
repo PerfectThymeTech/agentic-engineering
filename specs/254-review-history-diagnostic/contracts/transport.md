@@ -8,15 +8,34 @@ see the token.
 
 | Method | Endpoint (relative to `GITHUB_API_URL`) |
 | --- | --- |
-| `GET` | `/repos/{this repo}/...` paths on the allow-list: `issues/{pr}/timeline`, `issues/comments/{id}`, `pulls/{pr}`, `collaborators/{user}/permission`, `actions/runs/{id}`, `actions/workflows/{file}/runs`. No other path, including `contents/...` |
-| `POST` | `/graphql` only (reader queries and the diagnostic's own reviewed `nodes(ids:)` actor query, research.md R1), body `{"query", "variables"}` whose document is a single anonymous or named `query` operation; any `mutation` or `subscription` token outside string literals, a second operation, or a non-JSON body refuses |
+| `GET` | `/repos/{this repo}/...` paths on the allow-list: `issues/{pr}/timeline`, `issues/comments/{id}`, `pulls/{pr}`, `pulls/{pr}/files` (gates' code selection, research.md R1), `collaborators/{user}/permission`, `actions/runs/{id}`, `actions/workflows/{file}/runs`. No other path, including `contents/...` |
+| `GET` | `/installation/repositories` (identity, research.md R4) |
+| `POST` | `/graphql` only (reader queries and the diagnostic's own reviewed `nodes(ids:)` actor query, research.md R1), body `{"query", "variables"}` whose document is a single anonymous or named `query` operation; any `mutation` or `subscription` token outside string literals, a second operation, or a non-JSON body refuses. The actor query is one reviewed document, sent once per batch of at most 100 event IDs |
 
 Also refused: any other host, scheme or port; `PUT`, `PATCH`, `DELETE`,
 `POST` elsewhere; request bodies on `GET`; redirects to another host;
 `gh` subcommands other than `api`; `gh api` with `-X`/`--method` other than
 `GET`, `--input`, `-f`/`-F` on a REST path, or `--hostname`.
 
-## Caps (FR-006)
+## Request purposes and faults (Q24)
+
+Each request is tagged with its purpose when it is made. Enrichment and
+diagnostic reads never change the reader's own request sequence.
+
+| Purpose | 403 / 404 | Body faults | Unreadable value |
+| --- | --- | --- | --- |
+| Reader read | `access differs` | hidden or `ghost` actor, `null` node → `access differs`; GraphQL `errors` → `access differs` (R4) | — |
+| Actor enrichment | `access differs` | missing node or actor, unrequested ID, other shape → `graphql inconsistent` (`invalid record`) | — |
+| Diagnostic read at authorization | run `refused` with that check's fixed reason | same | same (`run values missing` for run values) |
+| Identity read | `identity unknown` | repository not listed → `identity unknown` | same |
+| Diagnostic read during a stage (head re-read, `pulls/{pr}/files`, rate-limit headers) | stage `stopped` (`visibility uncertain`); `pulls/{pr}/files` → `gates ran PR code` | same | same |
+
+Every REST reader response must carry `x-accepted-github-permissions`
+whose every `<permission>=<level>` pair has level `read`; a missing or
+non-read header is `access differs` (R4). GraphQL has no such header;
+error-free success is its evidence.
+
+## Caps and timeouts (FR-006)
 
 | Cap | Limit | On reaching it |
 | --- | --- | --- |
@@ -24,13 +43,21 @@ Also refused: any other host, scheme or port; `PUT`, `PATCH`, `DELETE`,
 | Requests per stage | 60 | stage `stopped` (`stage request cap`) |
 | Time per stage | 3 min | stage `stopped` (`stage time cap`) |
 | Requests per run | 200 | run `stopped` (`run request cap`) |
-| Time per run | 10 min (job timeout 12) | run `stopped` (`run time cap`) |
-| Rate-limit headroom | `remaining` ≥ 50% of `limit`, REST and GraphQL separately | stage `stopped` (`rate limit reserve`) |
+| Time per run | 10 min from the run's `created_at` (job timeout 12) | run `stopped` (`run time cap`) |
+| Rate-limit headroom | last observed `remaining` minus one request's cost ≥ 50% of `limit`, REST and GraphQL separately | stage `stopped` (`rate limit reserve`) |
 
-Caps are checked before each request, including actor queries; a missing
-rate-limit header counts as `visibility uncertain`. A 403 or 404 on an
-endpoint the reader used is returned to the stage as `access differs`,
-not as a stop.
+Caps are checked before each request, including actor queries and
+diagnostic reads. Each request, and the pre-check's Node child, has a
+timeout equal to the remaining stage or run budget minus the exit
+reserve: it ends at the earlier of the stage deadline and the run
+deadline (`created_at` + 10 minutes), so it can't outlive either cap
+(Q26). A timed-out request reports the cap whose deadline it hit. One
+request's cost is the largest drop in `x-ratelimit-remaining` seen
+between consecutive responses of that API in this run, and at least 1.
+The transport never sends when its last observation, minus that cost,
+would fall below the reserve; it can't bound other workflows' use
+between observations. A missing rate-limit header is `visibility
+uncertain`.
 
 ## Pagination
 
@@ -38,8 +65,9 @@ REST: follow `Link: rel="next"` on the same path to exhaustion; return the
 list of pages (the `gh api --paginate --slurp` shape). A repeated `next`
 URL, a non-list page, or an empty page followed by another page is a
 partial page. GraphQL: one request per reader-supplied cursor; the reader's
-own cursor checks apply.
-
+own cursor checks apply. A page with `hasNextPage=false` ends the view
+whatever its `endCursor` (both readers accept that); a valid, advancing
+cursor is required only when another page exists (Q34).
 ## Recording
 
 Each response body is kept in memory, tagged with stage, view and page

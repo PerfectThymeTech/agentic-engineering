@@ -19,15 +19,19 @@ All entities live in memory for one run, except the reviewed digest file
 | `scope` | demonstrated \| `unknown` | Checked first (#241 Observation). Repository and PR equal the approval's and the reviewed digests'; live head equals the approval's head (Q13). A mismatch at authorization refuses the run; `unknown` here means the head moved after authorization and before this stage binds (Q18), with zero history requests. `incident_head` is no scope gate (Q17). The read interval is recorded |
 | `revision` | 40-hex SHA or `unknown` | Pinned default-branch commit of the reader bytes |
 | `reader_digest` | demonstrated \| `unknown` | SHA-256 of reader bytes equals the hosted stage's source per R1 |
-| `identity` | demonstrated \| `unknown` | Installation token of this repository |
-| `access` | demonstrated \| `unknown` | Same read visibility on every endpoint the reader used; a 403/404, hidden or `ghost` actor or `null` node → `unknown`, reason `access differs` (Q21) |
+| `identity` | demonstrated \| `unknown` | Installation token of this repository: `GET /installation/repositories` succeeds and lists it (Q29); otherwise reason `identity unknown` |
+| `access` | demonstrated \| `unknown` | Same read visibility on every request the reader made: each REST response's `x-accepted-github-permissions` names only read permissions, each GraphQL response has no `errors` (Q29). A missing or non-read header, a 403/404, a hidden or `ghost` actor or a `null` node on a reader read, or a 403/404 on the actor query → `unknown`, reason `access differs` (Q21, Q24) |
+| `decision` | demonstrated \| `unknown` | The derivation matches the reader's own decision (Q28): reply-time set for gates and sweep; `needs_triage` and the per-view report counts for the pre-check. Otherwise reason `reader decision differs` |
 
 Any `unknown` → outcome `equivalence not established` with the reason of the
 first unknown field, in the order above (`scope` mismatch → reason
 `scope mismatch`). `scope`, `revision`, `reader_digest` and `identity`
-are bound before the stage reads history; `access`
-is confirmed from the reads themselves and, if it differs, replaces any
-comparison result with `equivalence not established`.
+are bound before the stage reads history; `access` and `decision`
+are confirmed from the reads themselves and, if either differs, replaces any
+comparison result with `equivalence not established`. For gates,
+`reader_digest` is also `unknown` (reason `gates ran PR code`) when
+`pulls/{pr}/files` lists a `tooling/ci/` path or can't be read in full
+(Q30).
 
 ## View
 
@@ -36,10 +40,10 @@ comparison result with `equivalence not established`.
 | `source` | `rest` \| `graphql` | REST timeline or GraphQL label timeline |
 | `read` | bool | `false` when the stage's reader didn't request it |
 | `pages` | int ≤ 20 | Counted by the transport |
-| `complete` | bool | Explicit exhaustion: no next link / `hasNextPage=false` with a valid end cursor |
+| `complete` | bool | Explicit exhaustion: no next link / `hasNextPage=false`, whatever the cursor; a valid, advancing end cursor is required only when another page exists (Q34) |
 | `faults` | set of `partial`, `duplicate`, `ambiguous`, `invalid` | From the transport and the reader's own `HistoryIncomplete` category |
-| `starts` | list of Start record | Canonicalized, ordered as returned |
-| `boundaries` | set of Boundary record | Canonicalized |
+| `starts` | list of Start record | Derived from the recorded pages (Q28), ordered as returned |
+| `boundaries` | set of Boundary record | Derived from the recorded pages (Q28) |
 
 ## Canonical records (R5)
 
@@ -48,7 +52,7 @@ comparison result with `equivalence not established`.
   `action`
   (`labeled`), `label` (`sdd:review-triage`), `utc`
   (`YYYY-MM-DDTHH:MM:SSZ`), `order` (0-based index within the view),
-  `eligible` (bool, per the reader's lock rule).
+  `eligible` (bool: the reader's start rule accepts the event, Q28).
 - **Boundary**: `thread_id`, `instruction_id`, `reply_id`,
   `start_event_id` (all strings), `eligible` (bool, per #215's boundary
   rule, as in #241's Boundary; Q12).
@@ -81,7 +85,7 @@ or version mismatch stops the run before any history read.
 | `comment_id` | dispatch input `approval` | Digits only; also in the run name |
 | `author` | `GET /repos/{r}/issues/comments/{id}` | Maintainer under the existing rule |
 | `named` | parsed comment body | Repository, PR, head SHA, reference version, workflow file, run number |
-| `created_at`, `updated_at` | comment | `created_at` < run `created_at`; `updated_at` ≤ run `created_at` |
+| `created_at`, `updated_at` | comment | `created_at` < run `created_at`; `updated_at` = `created_at` (never edited, Q23), otherwise reason `approval edited` |
 | `run_number`, `run_attempt`, `workflow` | `GITHUB_RUN_NUMBER`, `GITHUB_RUN_ATTEMPT`, `GITHUB_WORKFLOW_REF` | Equal the named values; attempt `1` |
 | `prior_use` | workflow run listing | Another run naming the ID → refuse; empty listing proves nothing |
 
@@ -92,25 +96,35 @@ allows any history read.
 
 Fixed values: `agree`, `rest incomplete`, `graphql inconsistent`,
 `source skipped`, `observation changed`, `equivalence not established`,
-`stopped`, `unverified`. Carried fields: stage, level, revision (short
-SHA), reference version, start and boundary counts per view (observed /
-reviewed), observation start and end (UTC), fixed reason, and the literal
+`stopped`, `unverified`. The log writes each value with spaces replaced
+by hyphens (`rest-incomplete`, Q37). Carried fields: stage, level,
+revision (short SHA), reference version, start and boundary counts per
+view (observed / reviewed, `-` when not read), observation start and end
+(UTC, `-` when the stage didn't run), fixed reason, and the literal
 `present agreement only` qualifier on Level 1 lines.
 
 ## Outcome state machine (per Level 1 stage, R6)
 
 ```text
 authorized ──► bind ──unknown──► equivalence not established
+                 │                (identity unknown, gates ran PR code,
+                 │                 reader digest mismatch, scope mismatch, ...)
+                 ▼
+               read (transport) ──cap/rate/refused/diagnostic read uncertain/missing──► stopped(reason)
                  │
                  ▼
-               read (transport) ──cap/rate/refused/own read uncertain/missing──► stopped(reason)
-                 │
-                 ▼
-               403/404, hidden or ghost actor, null node on a reader endpoint
+               reader read: 403/404, hidden or ghost actor, null node,
+               missing or non-read REST permissions header, GraphQL errors;
+               actor query: 403/404
                ──► equivalence not established (access differs)
                  │
                  ▼
-               head/reference/input changed, or records after cut-off ──► observation changed
+               derivation ≠ reader's own decision
+               ──► equivalence not established (reader decision differs)
+                 │
+                 ▼
+               head changed, digest file or input changed, or records after cut-off
+               ──► observation changed (head changed | input changed | drift)
                  │
                  ▼
                a view not read by the reader ──► source skipped
@@ -126,7 +140,8 @@ authorized ──► bind ──unknown──► equivalence not established
                REST: incomplete, faulted or digest/count mismatch ──► rest incomplete
                  │
                  ▼
-               GraphQL: incomplete, faulted or digest/count mismatch ──► graphql inconsistent
+               GraphQL: incomplete, faulted (including a missing actor on
+               the actor query) or digest/count mismatch ──► graphql inconsistent
                  │
                  ▼
                agree (present agreement only)
@@ -135,7 +150,16 @@ authorized ──► bind ──unknown──► equivalence not established
 Level 2 stages: always `unverified`, reason `needs controlled integration
 verification (#258)`.
 
-Run conclusion: success when every stage has an outcome; failure when
-authorization is refused, the digest file is rejected, the run cap or exit
-reserve is reached before every stage has an outcome, or the diagnostic
-itself errs. The conclusion is never a verdict on the PR (FR-007).
+## Run log shape and conclusion (FR-007, Q27)
+
+Every run prints exactly five stage lines and one run line
+([contracts/outcome-log.md](contracts/outcome-log.md)):
+
+| Run | Level 1 lines | Level 2 lines | Run line | Exit |
+| --- | --- | --- | --- | --- |
+| Every stage reached an outcome, including a stage-local stop (stage cap, rate-limit reserve) | each stage's outcome | `unverified` | `run=complete` | 0 |
+| Refused at authorization or rejected reference | `stopped`, reason = the refusal reason, counts `-`, `observed=-` | `unverified` | `run=refused` | non-zero |
+| Run cap or exit reserve reached mid-run | finished stages keep their outcome; the rest `stopped` with the run's reason | `unverified` | `run=stopped` | non-zero |
+| The diagnostic itself errs (an unexpected exception; its text is never printed) | finished stages keep their outcome; the rest `stopped` (`diagnostic error`) | `unverified` | `run=stopped`, reason `diagnostic error` | non-zero |
+
+The conclusion is never a verdict on the PR (FR-007).

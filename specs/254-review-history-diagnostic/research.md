@@ -1,7 +1,7 @@
 # Research: Diagnose hosted review history without changing PR state
 
 Every decision below traces to the spec (FR/SC), the clarify answers
-(Q1–Q11) and the analyze answers (Q12–Q21). Line references are to the default branch at plan time; the
+(Q1–Q11) and the analyze answers (Q12–Q38). Line references are to the default branch at plan time; the
 implementation re-verifies them against the pinned revision.
 
 ## R1. Which code each Level 1 stage runs
@@ -24,21 +24,39 @@ candidate code; the diagnostic never runs candidate-PR code (constraint), so
 that stage reports `equivalence not established` (reason: `gates ran PR
 code`) instead of substituting the default-branch reader.
 
-**GraphQL actors** (Q16 A): no Level 1 reader requests a label event's
+**Gates' code selection** (Q30 A): gates picks the PR's scripts when
+`git diff $(git merge-base origin/<default> HEAD) HEAD -- tooling/ci` is
+non-empty (`sdd-gates.yml` "Pick the gate scripts"). The diagnostic reads
+the same three-dot diff with `GET /repos/{r}/pulls/{pr}/files`
+(`per_page=100`, `Link` pagination, counted in the caps). Any file path
+under `tooling/ci/`, an unreadable list, or a list GitHub truncates
+(more than 3000 files, or a page cap) makes gates `equivalence not
+established` (`gates ran PR code`).
+
+**GraphQL actors** (Q16 A, Q24 A): no Level 1 reader requests a label event's
 actor (`LABELS_QUERY` in `triage_sweep.py` and the pre-check's labels
 query return only `id`, `createdAt` and `label`). After a stage's reader
-finishes, the diagnostic sends its own reviewed, read-only query
+finishes, the diagnostic sends one reviewed, read-only query document
 `query($ids: [ID!]!) { nodes(ids: $ids) { ... on LabeledEvent { id actor
 { ... on Node { id } } } } }` for the event IDs that reader's GraphQL view
-returned, in batches of at most 100 IDs, through the same transport and
-caps. It never changes the reader's request or response. A missing node,
-a missing or `null` actor, an ID not returned by the reader or a response
-of another shape makes that GraphQL view `graphql inconsistent` (`invalid
-record`). If the reader didn't read GraphQL, no actor query is sent.
+returned, as one request per batch of at most 100 IDs (GraphQL's
+`nodes(ids:)` limit), through the same transport and caps. It never
+changes the reader's request or response, and it isn't evidence of
+reader equivalence (R4). A 403 or 404 on it is `access differs`; a
+missing node, a missing or `null` actor, an ID not returned by the
+reader or a response of another shape makes that GraphQL view `graphql
+inconsistent` (`invalid record`). If the reader didn't read GraphQL, no
+actor query is sent.
 
 **Alternatives considered**: Treat gates and sweep as one stage because they
 share `verified_review_history`: rejected; they differ in head binding and
 code source, and FR-002 forbids inferring equivalence from shared names.
+Decide gates' code selection with `git diff` in the trusted checkout
+(Q30 B): rejected; the checkout is the default branch only, without the
+PR's commits or credentials, so gates could never be evaluated.
+Classify every actor-query fault, including 403 or 404, as `invalid
+record` (Q24 B): rejected; the transport classifies HTTP 403/404 the same
+way for every request, so only body-level faults depend on purpose.
 
 ## R2. Python readers: transport replacement, not reimplementation
 
@@ -51,7 +69,10 @@ reader's own `_pr_nodes`/`_review_nodes`. The reader's stdout (its `Review
 history:` report) is captured in memory and discarded; only its fixed
 category (`HistoryIncomplete` reason) and the recorded pages are used.
 Each stage's `decides` callable is the one its hosted entry point passes,
-taken from the same module.
+taken from the same module. For the Q28 cross-check (R5), the reader's
+reply-time set is computed by the reader module's own
+`decisive_boundaries` over the threads and REST label starts the reader
+returned, with the same `decides`; nothing is reimplemented.
 
 **Rationale**: The reader's inputs, source order, page validation, boundary
 rules and head binding stay byte-identical. The transport is the only
@@ -84,6 +105,12 @@ target PR as an `item_number` dispatch input), `core` (`info`, `setOutput`,
 process gets no token and no network use: every client call is a JSON line
 to the Python parent, which applies the transport rules. Any other global,
 method or environment read makes the stage `equivalence not established`.
+`process.env.BLOCKED_USERS` carries the same `GH_AW_GITHUB_BLOCKED_USERS`
+variable the hosted step receives (R9). The Node child runs under a
+timeout equal to the remaining stage or run budget (R8). For the Q28
+cross-check (R5), the parent keeps the script's `needs_triage` output and
+the per-view `pages`, `events` and `locks` counts of its captured
+`Review history:` line in memory; none of it is printed.
 
 **Rationale**: Q2 A. The script runs unchanged; its client can't send a
 state-changing request because the only route out is the read-only
@@ -99,17 +126,33 @@ offline test path; rejected). Python port (reimplementation; rejected).
 
 - **Revision**: SHA-256 of the reader bytes at the pinned revision equals
   the bytes the hosted stage loads per R1.
-- **Identity**: the reads authenticate with this job's `GITHUB_TOKEN`, the
-  same installation identity as the stages' `github.token`; demonstrated by
-  a read that only that installation token can perform for this repository,
-  never by the workflow name or permission block.
-- **Effective access**: Q3 A, Q21 A. The diagnostic requests only the
-  endpoints the stage's reader requests and checks each succeeds with the
-  same visibility. A 403 or 404, a hidden or `ghost` actor or a `null`
-  node on any of them is `equivalence not established` (`access differs`).
-  `stopped` (`visibility uncertain`) is kept for the diagnostic's own
-  completeness and binding reads (authorization, run values, rate-limit
-  headers) that it can't make.
+- **Identity** (Q29 A): the reads authenticate with this job's
+  `GITHUB_TOKEN`, the same installation identity as the stages'
+  `github.token`. Demonstrated by `GET /installation/repositories`, which
+  only an installation token can make: it must succeed and list this
+  repository. Never by the workflow name or permission block. Otherwise
+  `equivalence not established` (`identity unknown`).
+- **Effective access** (Q3 A, Q21 A, Q29 A): the diagnostic requests the
+  endpoints the stage's reader requests and shows the same read
+  visibility: every REST reader request succeeds and its
+  `x-accepted-github-permissions` header names only read permissions
+  (each `<permission>=<level>` pair has level `read`); every GraphQL
+  reader request succeeds without `errors`. GitHub defines that header
+  for REST endpoints only, so GraphQL rests on error-free success. A
+  missing or non-read header is `equivalence not established` (`access
+  differs`); success alone never yields `agree`.
+- **Fault classes by request purpose** (Q24 A):
+
+  | Purpose | Requests | 403 / 404 | Body faults | Unreadable value |
+  | --- | --- | --- | --- | --- |
+  | Reader read | Every request the stage's reader makes | `access differs` | hidden or `ghost` actor, `null` node → `access differs` | — |
+  | Actor enrichment | The R1 `nodes(ids:)` batches | `access differs` | missing node or actor, other shape → `graphql inconsistent` (`invalid record`) | — |
+  | Diagnostic read, at authorization | Approval comment, collaborator permission, run record, run listing | run `refused` with that check's fixed reason (R7) | run `refused` with that check's fixed reason | run `refused` (`run values missing` for run values) |
+  | Identity read | `GET /installation/repositories` | every Level 1 stage `equivalence not established` (`identity unknown`) | repository not listed → same | same |
+  | Diagnostic read, during a stage | Head re-read, `pulls/{pr}/files`, rate-limit headers | stage `stopped` (`visibility uncertain`), except `pulls/{pr}/files` → `gates ran PR code` (R1) | same | stage `stopped` (`visibility uncertain`) |
+
+  Enrichment and diagnostic reads leave the reader's own request
+  sequence unchanged.
 - **Scope** (checked first): repository and PR number equal the
   approval's and the reviewed digests' binding; the live head equals the
   head the approval names, and is re-read after the stage. A mismatch at
@@ -125,7 +168,12 @@ offline test path; rejected). Python port (reimplementation; rejected).
 implementation can't demonstrate one, the stage stops with a fixed reason.
 
 **Alternatives considered**: Reuse the stages' own reported `revision`
-field (self-reported by the reader; insufficient alone).
+field (self-reported by the reader; insufficient alone). Declare that no
+admissible identity or visibility evidence exists, so every Level 1
+stage reports `equivalence not established` (Q29 B): rejected; the
+diagnostic could then never report `agree`. Require the permissions
+header on GraphQL too: rejected; GitHub doesn't define it there, so no
+GraphQL-reading stage could ever be demonstrated.
 
 ## R5. Canonical records and digests
 
@@ -139,6 +187,28 @@ function computes the reviewed digests offline from the private reference.
 Records after the reviewed cut-off are drift. Two starts at the same UTC
 second whose relative order the view can't fix make the view ambiguous.
 
+**Derivation and cross-check** (Q28 A): neither reader returns the
+records it chose. The sweep and gates reader returns the REST timeline and
+review threads, and its boundaries exist only as a set of reply times.
+The pre-check outputs only `needs_triage` and its `Review history:` report.
+So one reviewed derivation of #215's and #241's rules turns the pages the
+transport recorded into Start and Boundary records. A start is eligible
+when the reader's start rule accepts the event (an `sdd:review-triage`
+`labeled` event the reader counts as a lock start). The derivation is then
+cross-checked against the reader's own decision:
+
+- gates and sweep: the set of boundary reply times the derived eligible
+  boundaries give equals the reader's reply-time set (R2), and a reader
+  that raised `HistoryIncomplete` agrees with a derived fault in the same
+  view;
+- pre-check: `needs_triage` and the per-view `pages`, `events` and
+  `locks` counts in its `Review history:` report (R3) equal the
+  derivation's.
+
+Any disagreement makes the stage `equivalence not established` (`reader
+decision differs`). The derivation's tests include boundaries at equal
+times and escalation-specific replies.
+
 **Rationale**: Q4, Q8 A. A match covers every field FR-004 lists; a
 substitution at an equal timestamp changes the digest even with equal counts
 (US1-6). Each view's reviewed digests encode the complete verified set
@@ -149,21 +219,28 @@ or substituted boundary (Q13 B).
 
 **Alternatives considered**: Counts only (can't see substitution;
 rejected). Per-record digests (more data in the file, no gain; rejected).
+Compare only what the reader returns and report boundary digests from an
+unchecked derivation (Q28 B): rejected; an independent selector could
+build different boundaries and still reach `agree`.
 
 ## R6. Outcome precedence
 
 **Decision**: Per stage, the first that applies: `stopped` (cap, rate
-limit, refused request, `visibility uncertain` on the diagnostic's own
-completeness or binding reads, missing input) → `equivalence not
-established` (binding unknown, `scope mismatch`, `access differs`) →
-`observation changed` (head change, drift after cut-off, reference or
-input changed during the stage) → `source skipped` (the reader didn't
+limit, refused request, `visibility uncertain` on a diagnostic read
+during the stage, missing input) → `equivalence not established`
+(binding unknown: `identity unknown`, `gates ran PR code`, `reader digest
+mismatch`, script faults, `scope mismatch`, `access differs`, `reader
+decision differs`) → `observation changed` (`head changed`, `drift`
+after cut-off, `input changed`: the digest file or a dispatch input
+changed during the stage) → `source skipped` (the reader didn't
 read a view) → `equivalence not established` (`eligibility at later
 head`: live head ≠ `incident_head`, and in at least one view that is
 complete and fault-free the start digest, boundary identity digest and
 counts match while the boundary digest doesn't) → `rest incomplete`
 (REST view incomplete, partial, duplicated, ambiguous or mismatched) →
-`graphql inconsistent` (GraphQL view the same) → `agree`.
+`graphql inconsistent` (GraphQL view the same) → `agree`. The log writes
+each outcome with spaces replaced by hyphens (Q37 A,
+[contracts/outcome-log.md](contracts/outcome-log.md)).
 
 Precedence for the eligibility rule (Q17 A): drift and a head change
 win; a start-digest or count mismatch, or any fault, in the same view
@@ -175,8 +252,19 @@ wins. The same predicate is stated in FR-005 and the state machine. See the stat
 **Rationale**: FR-005 needs exactly one outcome; the order puts safety and
 validity before comparison, so no fault can reach `agree` (SC-001).
 
+**Log shape** (Q27 A): every run prints the same five stage lines plus
+the run line. A refused run prints each Level 1 line as `stopped` with
+the refusal reason, counts `-` and `observed=-`. A run-level stop
+mid-run keeps the outcomes of finished stages and prints the rest as
+`stopped` with the run's reason. A stage-local stop (a stage cap or the
+rate-limit reserve) still allows `run=complete`; only a run cap, a
+refusal or a rejected reference sets `run=stopped` or `run=refused` and a
+non-zero exit. Level 2 lines are `unverified` in every shape.
+
 **Alternatives considered**: Report several outcomes per stage (violates
-FR-005).
+FR-005). Print only the run line for a refused run and only started
+stages for a stopped run (Q27 B): rejected; it drops the Level 2 lines
+SC-004 requires and makes the log's shape depend on the failure.
 
 ## R7. Authorization and single use
 
@@ -188,27 +276,58 @@ and it names this repository, PR, live head SHA, reference version, workflow
 file and run number. The job's own `GITHUB_WORKFLOW_REF` path and
 `GITHUB_RUN_NUMBER` match, `GITHUB_RUN_ATTEMPT` is `1`, the run (read via
 `GET /actions/runs/{GITHUB_RUN_ID}`) was created after the approval, and the
-approval's `updated_at` isn't after the run's `created_at`. The run name
+approval was never edited: its `updated_at` equals its `created_at`
+(Q23 A, reason `approval edited`). An edit between two runs could
+rebind one approval to a later run number, and the listing can't
+disprove the earlier use. The run name
 carries the comment ID; any other run of the workflow listed with that ID
 refuses (Q10), but an empty or lagging listing never counts as proof.
+The maintainer rule reads `SDD_MAINTAINERS` and `BLOCKED_USERS` from the
+same repository variables the existing workflows pass (R9). Any value
+these checks can't read refuses the run with that check's fixed reason
+(Q24 A); the run never treats it as a stage-level stop.
 
 **Rationale**: Q10, Q11 A. GitHub assigns run numbers once per workflow and
 keeps them on rerun, so the number and attempt prove single use without a
 lock, secret or permission change.
 
 **Alternatives considered**: Listing only (can't prove absence; rejected by
-the maintainer). Second confirmation comment (Q11 B, not chosen).
+the maintainer). Second confirmation comment (Q11 B, not chosen). Read
+the comment's edit history (GraphQL `userContentEdits`) and refuse only
+if an earlier version named another run number (Q23 B): rejected; it
+adds a query and a parse surface to prove what refusing any edit proves
+with values the run already reads.
 
 ## R8. Caps and rate limits
 
 **Decision**: The transport counts requests per stage and per run and pages
-per view, checks the monotonic clock against the per-stage and per-run
-deadlines before each request, reads `x-ratelimit-remaining` /
-`x-ratelimit-limit` from every response and stops when headroom is below
-50%. The job's `timeout-minutes: 12` is the 10-minute run cap plus the
-2-minute exit reserve; the internal deadline is 10 minutes.
+per view, and checks before each request that a page or request cap
+isn't reached and that the stage and run deadlines haven't passed. The
+run budget starts at the run's `created_at` (already read in R7): the
+job's `timeout-minutes: 12` is the run budget, and after the 2-minute
+exit reserve the run deadline is `created_at` + 10 minutes; each stage's
+deadline is its start + 3 minutes. Each request, and the pre-check's Node
+child, gets a timeout equal to the remaining stage or run budget minus
+the exit reserve, that is, the earlier of the two deadlines minus now, so
+a slow request ends at its deadline (`stage time cap` or `run time cap`)
+instead of overrunning it (Q26 A). The transport reads
+`x-ratelimit-remaining` / `x-ratelimit-limit` from every response
+(REST and GraphQL separately) and, before each send, requires the last
+observed headroom minus one request's cost to be at least 50% of the
+limit. One request's cost is the largest drop in `x-ratelimit-remaining`
+seen between consecutive responses of that API in this run, and at
+least 1 (REST and GraphQL separately). It never sends when its last
+observation would fall below the reserve; other workflows' use between
+observations can't be bounded, and the guarantee is stated that way. A
+response that shows headroom already below the reserve stops the stage
+before the next send (`rate limit reserve`).
 
-**Rationale**: Q6 A, FR-006, SC-005.
+**Rationale**: Q6 A, Q26 A, FR-006, SC-005.
+
+**Alternatives considered**: Keep the check-before-send rule only and
+restate SC-005 as "never starts a request past a cap" (Q26 B): rejected;
+a slow request could overrun the stage or run cap, weakening a
+fail-closed bound.
 
 ## R9. Workflow isolation
 
@@ -218,7 +337,11 @@ deadlines before each request, reads `x-ratelimit-remaining` /
 `contents: read`, `issues: read`, `pull-requests: read`, `actions: read` on
 the job; no `concurrency`, `outputs`, `needs`, services, artifacts, caches,
 `GITHUB_OUTPUT`/`GITHUB_STEP_SUMMARY` writes or `workflow_run` consumers;
-`actions/checkout` at the pinned SHA with `persist-credentials: false`. A
+`actions/checkout` at the pinned SHA with `persist-credentials: false`. The
+one step passes `SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}` and
+`BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}`, exactly as
+`sdd-gates.yml` and `sdd-triage-sweep.yml` do (Q30 A), so the hosted run
+uses the same trust inputs as the tests; no new variable. A
 test parses the workflow text and asserts each property (FR-010, SC-002).
 
 **Rationale**: FR-008, FR-009, FR-013. Each read scope is one existing

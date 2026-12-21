@@ -70,5 +70,9 @@ produced: a missing prerequisite, never a match.
    string.
 
 The same function computes the reviewed digests offline and the observed
-digests in the run. Digests are compared, never printed. The sanitized
+digests in the run. In the run, the records come from one reviewed
+derivation of the recorded pages, cross-checked against the reader's own
+decision before any digest is compared (research.md R5, Q28); a start's
+`eligible` is whether the reader's start rule accepts the event.
+Digests are compared, never printed. The sanitized
 fixture digest from #247 is never accepted as a reviewed digest set.
