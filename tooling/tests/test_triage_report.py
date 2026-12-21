@@ -1094,6 +1094,19 @@ class EffectTest(unittest.TestCase):
         document["history"]["publications"].append(receipt("reply", outcome="failure", readback="absent"))
         self.assertEqual(effects(document)[0], ("E10", "reply", "uncertain", ("readback",)))
 
+    def test_conflicting_outcomes_with_the_same_readback_are_uncertain(self):
+        for outcome in ("success", "failure"):
+            with self.subTest(outcome=outcome):
+                document = interrupted()
+                receipts = document["history"]["publications"]
+                receipts.append(dict(receipts[0], outcome=outcome))
+                reply = report.effects(report.load(document))[0]
+                if outcome == "success":
+                    self.assertEqual((reply.state, reply.observations["receipts"]), ("confirmed", 1))
+                else:
+                    self.assertEqual((reply.state, reply.missing), ("uncertain", ("readback",)))
+                    self.assertNotIn("reply", reply.links)
+
     def test_multiple_recorded_attempts_cannot_attribute_a_run_only_reply(self):
         for second_receipt in (False, True):
             with self.subTest(second_receipt=second_receipt):

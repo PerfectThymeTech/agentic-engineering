@@ -938,11 +938,11 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
         count = len(transitions)
         if malformed:
             return effect(UNCERTAIN, "transition", seen=count)
-    readbacks: dict[tuple[int, int], set[str]] = {}
+    receipt_states: dict[tuple[int, int], set[tuple[str, str]]] = {}
     for r in receipts:
-        readbacks.setdefault((r["run"], r["attempt"]), set()).add(r["readback"])
+        receipt_states.setdefault((r["run"], r["attempt"]), set()).add((r["outcome"], r["readback"]))
     if (any(r["readback"] == "lost" or (r["outcome"] == "success" and r["readback"] == ABSENT) for r in receipts)
-            or any(len(states) > 1 for states in readbacks.values())):
+            or any(len(states) > 1 for states in receipt_states.values())):
         return effect(UNCERTAIN, "readback", seen=count)
     if doubtful:
         return effect(UNCERTAIN, "observation", seen=count)
