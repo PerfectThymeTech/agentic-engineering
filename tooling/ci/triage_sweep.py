@@ -905,10 +905,19 @@ def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides:
                      dry_run: bool, *, load_lock_events: Callable[[], list[dict]]) -> triage_decisions.Response | None:
     """Prepare a new claim in memory; only the dispatch path may persist it. `view.status` names a stopped claim."""
     view.status = ""
-    selected = _choose_group(view, timeline, decides)
-    if selected and not original_response(timeline, selected):
-        # An edited or hidden original is no eligible response.
-        selected, view.refusal = None, "selection_missing"
+    selected = None
+    if not view.claim:
+        # A spent claim is judged on recovery evidence alone; only a new selection reads the original (E8).
+        selected = _choose_group(view, timeline, decides)
+        if selected:
+            try:
+                verified = original_response(timeline, selected)
+            except (HistoryIncomplete, subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError):
+                view.status = group_status("selection", "original_unverified")
+                return None
+            if not verified:
+                # An edited or hidden original is no eligible response.
+                selected, view.refusal = None, "selection_missing"
     if view.claim:
         # Never replay, retry or unlock: either retire the spent claim once or explain what it waits for.
         outcome, code, actor, action = claim_recovery(view, timeline, load_lock_events)

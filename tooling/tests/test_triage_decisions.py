@@ -422,14 +422,21 @@ class DecisionTest(unittest.TestCase):
         for change in ({"user": None}, {"user": {"type": "User"}}, {"user": {"login": "writer"}},
                        {"created_at": None}, {"created_at": "invalid"}):
             timeline = [*events, dict(newer, **change)]
-            for stage in ("select", "prepare", "publish"):
+            with self.subTest(change=change, stage="sweep"), \
+                    patch.object(sweep, "claim_recovery", return_value=("waiting", "waiting", "", "")) as recovery, \
+                    patch.object(sweep, "original_response", side_effect=AssertionError("no lookup for a claim")), \
+                    patch.object(sweep, "run_gh") as write:
+                # A spent claim is judged on recovery evidence alone (E8); the competitor is never read.
+                view = self.view(timeline)
+                self.assertIsNone(sweep.grouped_decision(view, timeline, self.writer, False, load_lock_events=lambda: []))
+                recovery.assert_called_once()
+                write.assert_not_called()
+                self.assertEqual((view.claim, view.response), (401, None))
+            for stage in ("prepare", "publish"):
                 with self.subTest(change=change, stage=stage), patch.object(sweep, "original_response", return_value=True):
                     view = self.view(timeline)
                     with self.assertRaises(sweep.HistoryIncomplete) as caught:
-                        if stage == "select":
-                            sweep.grouped_decision(view, timeline, self.writer, False, load_lock_events=lambda: [])
-                        else:
-                            sweep.validate_group(view, timeline, self.writer, 401, {} if stage == "prepare" else None, lock_events=self.locks)
+                        sweep.validate_group(view, timeline, self.writer, 401, {} if stage == "prepare" else None, lock_events=self.locks)
                     self.assertIn("stable PR head", sweep.history_error(caught.exception))
                     self.assertIsNone(view.response)
 
@@ -581,6 +588,54 @@ class DecisionTest(unittest.TestCase):
                 else:
                     self.assertEqual((selected.id, view.claim, view.status), (401, 401, ""))
 
+    def test_selection_reports_an_unreadable_original_without_claiming(self):
+        """Quickstart scenario 20 (Q20, E8): a failed lookup is not an edited response."""
+        events, independent = self.selection((True, False), (True, False))
+        unread = Mock(side_effect=AssertionError("no claim, no lock read"))
+        for failure in (sweep.HistoryIncomplete("review history unavailable"),
+                        subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502"), KeyError("node"), TypeError()):
+            view = self.view(events)
+            with self.subTest(failure=type(failure).__name__), \
+                    patch.object(sweep, "original_response", side_effect=failure), \
+                    patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
+                    patch.object(sweep, "run_gh") as write:
+                self.assertIsNone(sweep.grouped_decision(view, events, self.writer, False, load_lock_events=unread))
+                self.assertEqual((view.claim, view.status),
+                                 (None, sweep.group_status("selection", "original_unverified")))
+                write.assert_not_called()
+        unread.assert_not_called()
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.md"
+            env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "DRY_RUN": "true", "GITHUB_STEP_SUMMARY": str(summary)}
+            with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["sweep"]), \
+                    patch.object(sweep, "select_prs", return_value=[PR]), \
+                    patch.object(sweep, "fetch_timeline", return_value=events), patch.object(sweep, "refresh_gates"), \
+                    patch.object(sweep, "fetch_threads", return_value=self.threads), \
+                    patch.object(sweep, "permission_checker", return_value=self.writer), \
+                    patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
+                    patch.object(sweep, "fetch_triage_runs", return_value=[]), \
+                    patch.object(sweep, "original_response", side_effect=KeyError("node")), \
+                    patch.object(sweep, "fetch_lock_events", return_value=independent), \
+                    patch.object(sweep, "gh_text", return_value="main"), \
+                    patch.object(sweep, "run_gh") as write, redirect_stdout(StringIO()) as out:
+                self.assertEqual(sweep.main(), 0)
+            line = sweep.group_status("selection", "original_unverified")
+            write.assert_not_called()
+            self.assertEqual(out.getvalue().count(line), 1)
+            self.assertNotIn("::error::", out.getvalue())
+            self.assertIn(f"| #14 | grouped | {line} |", summary.read_text(encoding="utf-8"))
+
+    def test_spent_claim_is_evaluated_without_choosing_or_looking_up_the_original(self):
+        """Quickstart scenario 10 (E8): recovery evidence alone decides a claimed index."""
+        events, locks = self.failed_round()
+        lookup = Mock(side_effect=sweep.HistoryIncomplete("original unavailable"))
+        with patch.object(sweep, "_choose_group", side_effect=AssertionError("no selection for a claim")):
+            view, write = self.recover(events, locks, hours=2, lookup=lookup)
+        lookup.assert_not_called()
+        write.assert_not_called()
+        self.assertEqual((view.claim, view.status), (401, sweep.group_status(
+            "recovery", "waiting", actor="sweep", action="Recheck after 2026-12-15T04:00:05Z.")))
+
     def test_unreadable_selection_lock_history_is_incomplete(self):
         events, independent = self.selection((True, False), (True, False))
         unnamed = [dict(event, node_id=None) if event["event"] == "unlabeled" else event for event in events]
@@ -718,7 +773,7 @@ class DecisionTest(unittest.TestCase):
         rest, independent = lock_event(False, at(7), 7)
         return [*events, rest], [*self.locks, independent]
 
-    def recover(self, events, locks, runs=None, jobs=None, hours=4, live=None, writer=None, pr=PR):
+    def recover(self, events, locks, runs=None, jobs=None, hours=4, live=None, writer=None, pr=PR, lookup=None):
         """Run the claim branch of one sweep at `hours` after the claim, with every GitHub read patched."""
         runs = [triage_run(50)] if runs is None else runs
         jobs = {(50, 1): attempt_jobs()} if jobs is None else jobs
@@ -733,7 +788,7 @@ class DecisionTest(unittest.TestCase):
         with patch.object(sweep, "datetime", wraps=datetime) as clock, \
                 patch.object(sweep, "fetch_recent_triage_runs", return_value=runs), \
                 patch.object(sweep, "fetch_attempt_jobs", side_effect=lambda repo, run, attempt: jobs[(run, attempt)]), \
-                patch.object(sweep, "original_response", return_value=True), \
+                patch.object(sweep, "original_response", lookup or Mock(return_value=True)), \
                 patch.object(sweep, "fetch_index_comment", return_value=live or dict(events[0])), \
                 patch.object(sweep, "run_gh") as write:
             clock.now.return_value = now
