@@ -90,6 +90,21 @@ Scope, premises and consequences: design change (plan, data model or contracts),
 
 None.
 
+## Live reply to P254i
+
+@marvinbuss answered presentation `P254i` (questions at `e7fa580`) in a
+live agent session on 2026-12-21: the GitHub Copilot app Project
+conversation that coordinates this PR's local follow-up session relayed
+the choice Q52 A, Q53 A. As an answer line:
+
+```text
+P254i Q52: A, Q53: A
+```
+
+The coordinator's integration guidance: keep the fault outcome when a
+reader stops early and reserve `source skipped` for intentional
+non-reads; remove categories raised only after the Level 1 read.
+
 ## Live reply to P254h
 
 @marvinbuss answered presentation `P254h` (questions at `3e3f3d5`) in a
