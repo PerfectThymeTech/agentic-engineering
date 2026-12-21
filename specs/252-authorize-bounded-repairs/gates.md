@@ -6,8 +6,8 @@ clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 3
+analyze: in-progress
+analyze_passes: 4
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -107,3 +107,5 @@ on the human's behalf.
 - 2026-12-22 — clarify passed after 2 round(s); fresh scan found no remaining questions
 - 2026-12-22 — plan created or updated: revision 2 adds plan items 5-13 (hosted CI evidence and disproval, authority and holds, defect-bound scope, writer attempt and publication record, one-line replies, trusted default-branch helper, verification resume and shared proof parser, status and stops, prompts and docs) with the rejected Q11-Q16 alternatives; contract, data model and quickstart updated to match.
 - 2026-12-22 — tasks updated for revision 2: T012-T022 appended inside the existing phases (T001-T011 unchanged and ticked); 22 tasks, 3 story phases, largest phase 5.
+- 2026-12-22 — analyze reset for revision 2 at c11e912; the superseded Q10 approval does not carry over
+- 2026-12-22 — analyze pass 4 on c11e912: 3 finding(s) (U1 MEDIUM approval receipt forms, U2 MEDIUM change digest, D1 LOW T019 dependency); full FR-001..FR-012 and SC-001..SC-005 coverage; size 22 tasks, 3 story phases, largest 5, no SIZE; presented as P7833cd77 Q17-Q19
