@@ -264,9 +264,17 @@ ordinary source fault in the table and over `source skipped` (Q48).
 | `repeated review history cursor` (even on the last page), `review history cursor did not advance`, `missing review history page`, `invalid review history page`, `missing timeline page` | `partial page` in the source's view |
 | `repeated timeline event` | `duplicate event` in the REST view |
 | `review history out of order` | `ambiguous order` in the source's view |
-| `invalid timeline event`, `invalid label history`, `invalid label event identity`, `missing label identity`, `invalid review history time`, `invalid review thread`, `invalid review comment`, `missing review comments`, `invalid grouped response time`, `missing grouped response author` | `invalid record` in the source's view |
+| `invalid timeline event`, `invalid label history`, `invalid label event identity`, `missing label identity`, `invalid review history time`, `invalid review thread`, `invalid review comment`, `missing review comments` | `invalid record` in the source's view |
 | `PR head changed`, `missing PR head` | `head changed` (`observation changed`) |
+| A category raised while the other view was still unread (the reader failed closed) | the row above for that category; the unread view isn't `source skipped` (Q52) |
 | `permission unavailable`, `review data unavailable or invalid`, the pre-check's untyped errors | the transport fault that caused it (`access differs`, a cap or `refused request`); with no recorded transport fault, a fault (outcome class) in the source's view (Q49) |
+
+The table lists only categories the Level 1 readers can raise inside
+`verified_review_history` or the pre-check script. `invalid grouped
+response time` and `missing grouped response author` come only from
+`_choose_group` (triage_sweep.py:793-815), which runs after
+`verified_review_history` returns (the sweep's grouped decision) or in
+Level 2 (`validate_group`), so they aren't listed (Q53).
 
 Any disagreement makes the stage `equivalence not established` (`reader
 decision differs`); it applies only when the reader's decision and the
@@ -312,8 +320,9 @@ during the stage, missing input) → `equivalence not established`
 mismatch`, script faults, `scope mismatch`, `access differs`, `reader
 decision differs`) → `observation changed` (`head changed`, `drift`
 after cut-off, `input changed`: the digest file or a dispatch input
-changed during the stage) → `source skipped` (the reader didn't
-read a view) → `equivalence not established` (`eligibility at later
+changed during the stage) → `source skipped` (the reader intentionally
+didn't read a view: its own rule found no decisive or eligible boundary,
+or an R5 early return before any history read) → `equivalence not established` (`eligibility at later
 head`: live head ≠ `incident_head`, and in at least one view that is
 complete and fault-free the start digest, boundary identity digest and
 counts match while the boundary digest doesn't) → `rest incomplete`
@@ -321,6 +330,14 @@ counts match while the boundary digest doesn't) → `rest incomplete`
 `graphql inconsistent` (GraphQL view the same) → `agree`. The log writes
 each outcome with spaces replaced by hyphens (Q37 A,
 [contracts/outcome-log.md](contracts/outcome-log.md)).
+
+A view left unread because the reader failed closed on the other view,
+or on a review-thread read, isn't skipped (Q52): the stage keeps the
+fault outcome R5 assigns to the reader's category (for example, a gates
+REST duplicate that stops the reader before the GraphQL label read is
+`rest incomplete`; a pre-check thread fault that stops it before the
+REST read is `graphql inconsistent`). Access failures keep their
+precedence over both.
 
 Precedence for the eligibility rule (Q17 A): drift and a head change
 win; a start-digest or count mismatch, or any fault, in the same view
@@ -342,7 +359,10 @@ refusal or a rejected reference sets `run=stopped` or `run=refused` and a
 non-zero exit. Level 2 lines are `unverified` in every shape.
 
 **Alternatives considered**: Report several outcomes per stage (violates
-FR-005). Print only the run line for a refused run and only started
+FR-005). Report `source skipped` whenever a fail-closed reader leaves the
+other view unread and change the tests to match (Q52 B): rejected; a
+fault in a read the reader made would print as a skipped source, the
+outcome Q50 rejected. Print only the run line for a refused run and only started
 stages for a stopped run (Q27 B): rejected; it drops the Level 2 lines
 SC-004 requires and makes the log's shape depend on the failure.
 

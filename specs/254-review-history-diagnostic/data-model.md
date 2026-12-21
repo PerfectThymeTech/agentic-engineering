@@ -127,7 +127,10 @@ authorized ──► bind ──unknown──► equivalence not established
                ──► observation changed (head changed | input changed | drift)
                  │
                  ▼
-               a view not read by the reader ──► source skipped
+               a view the reader intentionally didn't read (its own rule
+               found no decisive or eligible boundary, or an early return)
+               ──► source skipped; a view left unread because the reader
+               failed closed keeps the fault's outcome below (Q52)
                  │
                  ▼
                live head ≠ incident_head and, in a complete, fault-free

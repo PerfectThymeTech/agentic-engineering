@@ -51,6 +51,8 @@ Expected results:
 | Same fault named differently by two readers; null REST label (`review data unavailable or invalid`) | the same view and outcome class in every stage, not `reader decision differs` (Q49) |
 | Review-thread fault while the label timeline wasn't read | `graphql-inconsistent`, not `source-skipped`; thread pages don't count in the GraphQL view (Q50) |
 | Pre-check where every derived boundary is ineligible | REST `not required` matches; no `reader decision differs` (Q51) |
+| Gates REST duplicate stops the reader before the GraphQL label read | `rest-incomplete` (`duplicate event`), not `source-skipped` (Q52) |
+| Pre-check review-thread fault stops the reader before the REST read | `graphql-inconsistent`, not `source-skipped` (Q52) |
 | `GET /rate_limit` unreadable, or headroom already below the reserve | run `refused` (`visibility uncertain` or `rate limit reserve`) before any other read (Q43) |
 | Reference input or digest file rejected | every stage line prints `reference=-` (Q44) |
 | `gh api ... --jq .head.sha` on `pulls/{pr}`; any other `--jq` filter | served as the raw SHA plus a newline; any other filter refused (Q45) |

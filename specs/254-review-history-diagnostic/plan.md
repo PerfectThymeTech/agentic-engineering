@@ -184,6 +184,7 @@ the reason it was rejected (constitution VII). R10 has none.
 | R5 | Compare exact reader categories per stage (Q49 B) | The readers name the same fault differently; the table would track two code bases. |
 | R5 | A separate `threads` attribution where `source skipped` still wins (Q50 B) | A fault in a read the reader made would print as a skipped source. |
 | R6 | Report several outcomes per stage | Violates FR-005 (exactly one outcome). |
+| R6 | Report `source skipped` whenever a fail-closed reader leaves the other view unread (Q52 B) | A fault in a read the reader made would print as a skipped source, the outcome Q50 rejected. |
 | R6 | Refused run prints only the run line; stopped run prints only started stages (Q27 B) | Drops the Level 2 lines SC-004 requires and makes the log shape depend on the failure. |
 | R7 | Prove single use from the run listing only | A listing can't prove absence; rejected by the maintainer (Q10, Q11). |
 | R7 | A second confirmation comment (Q11 B) | Not chosen; the run number and attempt prove single use without it. |
