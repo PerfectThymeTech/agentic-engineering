@@ -34,6 +34,24 @@ git diff --check
    checks. None may pass as current agreement. Check the separate Next
    and Blockers rows and details. Compare with legacy and clean controls.
    Only fresh full evidence can restore ordinary convergence.
+5. **Revision 2 (review on #265):** Change the upstream CI result without
+   changing the request or head: the defect is disproved, retired without
+   a grant, and other defects stay. Reuse a question from an earlier
+   episode: refused. Name another approved feature: refused. Accept only a
+   one-line reply comment; refuse the same instruction inside quotes, code,
+   HTML attributes, comments or reference definitions. Missing approval
+   receipt, a live-only approval, an applicable open decision or an
+   uncertain thread each stop; an unrelated thread only shows in Blockers.
+   A D1-only grant on a file D2 also uses stops; agent-supplied extra paths,
+   gate rewrites, hold clearing, symlinks and escaping paths are refused.
+   A new attempt of the same run, a fresh workspace after a recorded send
+   and a missing publication record each stop; nothing is pushed after an
+   uncertain send. A missing default-branch helper stops before any write.
+   A committed `verification-due` ledger reaches the full pass without a
+   second decision. Free-form `next=eligible` text, a proof older than the
+   latest entry into `verification-due` and a proof on another tree fail
+   on the merge, queue and readiness paths alike; the canonical record on
+   the assessed tree passes.
 
 Use the repository's [Spec Kit sync](../../.github/workflows/speckit-sync.yml)
 generation and smoke steps for the changed sources. Compare the installed
