@@ -158,7 +158,10 @@ def load(document: object) -> Snapshot:
         if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
             raise InvalidSnapshot(ENVELOPE)
         states[source] = state
-        collections[source] = tuple(copy.deepcopy(items))
+        try:
+            collections[source] = tuple(copy.deepcopy(items))
+        except RecursionError:
+            raise InvalidSnapshot(ENVELOPE) from None
     return Snapshot(_pr(document["pr"]), head, MappingProxyType(states), MappingProxyType(collections))
 
 

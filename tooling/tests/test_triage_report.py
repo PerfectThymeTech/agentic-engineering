@@ -1224,6 +1224,14 @@ class CommandTest(unittest.TestCase):
                 self.assertNotIn(SECRET, err)
                 self.assertIn(err.strip(), [f"triage_report: {d}" for d in report.DIAGNOSTICS])
 
+    def test_excessively_nested_history_item_exits_2_without_echo(self):
+        data = json.dumps(history(findings=[{"detail": SECRET}])).encode()
+        depth = sys.getrecursionlimit() * 3 // 4
+        nested = b'{"value":' * depth + json.dumps(SECRET).encode() + b'}' * depth
+        data = data.replace(json.dumps(SECRET).encode(), nested)
+        code, out, err, seen = self.run_main(data)
+        self.assertEqual((code, out, err, seen.total), (2, "", f"triage_report: {report.ENVELOPE}\n", 0))
+
     def test_script_reads_stdin(self):
         script = ROOT / "tooling" / "ci" / "triage_report.py"
         done = subprocess.run([sys.executable, "-B", str(script)], input=json.dumps(snapshot()).encode(),
