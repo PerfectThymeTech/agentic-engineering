@@ -126,3 +126,6 @@ on the human's behalf.
 - 2026-12-21 — implementation complete
 - 2026-12-21 — converge pass 3 (full, head bb2b2f1, approval 5afe136, tree 437d006): 54/54 keys checked, 7/7 checks success (CI 50795060842, SDD gates 50795060770, attempt 1); gaps F7 (CRLF append rejected) and F8 (non-LF line break hides a ticked appended task) match T011; next=repair reopens T011; details in research.md Converge pass 3
 - 2026-12-21 — paused in converge after pass 3: T011 reopened for F7-F8; repair waits for a fresh session
+- 2026-12-21 — resumed: T011 repair (converge pass 3 F7-F8)
+- 2026-12-21 — implement session: T011–T011 (Phase 7: Convergence)
+- 2026-12-21 — T011 repair: installed and host task parsers accept only LF or CRLF line breaks (F8 lone CR, form feed, NEL, U+2028 stop before admission; host refuses before the installed check) and drop a final CR (F7 CRLF append consistent); failing tests first; test_ordinary 55/56 (installed copy awaits Spec Kit sync), 118 regressions OK

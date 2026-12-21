@@ -126,6 +126,16 @@ def git(*args):
                            *args], check=True, capture_output=True, text=True, timeout=5).stdout.rstrip("\n")
 
 
+def task_text(revision, feature):
+    """tasks.md with LF or CRLF lines only; text mode would turn a lone CR into a line the other parsers miss."""
+    data = subprocess.run(["git", "--no-optional-locks", "--no-replace-objects", "-c", "core.fsmonitor=false",
+                           "show", f"{revision}:{feature}/tasks.md"], check=True, capture_output=True, timeout=5)
+    text = data.stdout.decode("utf-8").replace("\r\n", "\n").rstrip("\r\n")
+    require(not re.search(r"[\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029]", text),
+            "Use only LF or CRLF line breaks in tasks.md")
+    return text
+
+
 def verify_approval(feature, github, evidence):
     approval, pr = evidence["approval"], github["pr"]
     comment, access = github["approval"], github["access"]
@@ -162,8 +172,8 @@ def applicable_checks(feature, pr, evidence, rules, gate="published"):
     reviewed = evidence["approval"]["reviewed"]
     require(re.fullmatch("[0-9a-f]{40}", reviewed) and git("merge-base", head, base) == base,
             "Integrate the observed base before relying on checks")
-    approved, approved_other = sdd_gates._task_blocks(git("show", f"{reviewed}:{feature}/tasks.md"))
-    current = git("show", f"{head}:{feature}/tasks.md")
+    approved, approved_other = sdd_gates._task_blocks(task_text(reviewed, feature))
+    current = task_text(head, feature)
     tasks = re.findall(r"^\s*- \[([ xX])\] (T[0-9]+)\b", current, re.M)
     ids = [task for _, task in tasks]
     first_open = next((i for i, (mark, _) in enumerate(tasks) if mark == " "), None)
@@ -172,7 +182,7 @@ def applicable_checks(feature, pr, evidence, rules, gate="published"):
             and tasks[first_open][1] == action["task"], "Reconcile approved task order and prerequisite ticks")
     # Converge may only append tasks under new Convergence phases after approval; approval_drift is
     # membership-based, so reject unreviewed tasks and any other added or changed line here too.
-    transition = git("show", f"{evidence['approval']['transition']}:{feature}/tasks.md")
+    transition = task_text(evidence["approval"]["transition"], feature)
     require(sdd_gates._task_blocks(transition) == (approved, approved_other),
             "Reapprove tasks added before approval was recorded")
     found, other = sdd_gates._task_blocks(current)
@@ -184,7 +194,7 @@ def applicable_checks(feature, pr, evidence, rules, gate="published"):
     # Include both sides of renames, even when the integration resolved a change back to the reviewed version.
     if gate == "pre-save":
         local = action["local"]
-        pending = git("show", f"{local}:{feature}/tasks.md")
+        pending = task_text(local, feature)
         unticked, count = re.subn(rf"(?m)^(\s*- )\[[xX]\]( {action['task']}\b)", r"\1[ ]\2", pending)
         require(count == 1 and unticked == current,
                 "Verify the pending tick and unchanged approval")
@@ -273,7 +283,7 @@ def verify_relays(feature, assignment, github, policy):
                 and git("merge-base", assignment["approval"], sha) == assignment["approval"],
                 "Verify the checkpoint for each continuation request")
         ledger = auto_continue.parse_ledger(git("show", f"{sha}:{feature}/gates.md"),
-                                            git("show", f"{sha}:{feature}/tasks.md"))
+                                            task_text(sha, feature))
         after = int(marker["after"])
         previous = one_record(runs, id=after)
         require(previous["path"] == auto_continue.AGENT_PATH and previous["status"] == "completed"
@@ -303,7 +313,7 @@ def verify_relays(feature, assignment, github, policy):
 
 def verify_limits(feature, assignment, evidence):
     writer = assignment["caller"]
-    tasks = git("show", f"{writer['launch']}:{feature}/tasks.md")
+    tasks = task_text(writer["launch"], feature)
     scope = []
     for line in tasks.splitlines():
         if scope and gates.SECTION_RE.match(line):
@@ -397,7 +407,7 @@ def verify(feature, host, event, task):
         if child.returncode != 0:
             raise refusal(child, event)
         report = json.loads(child.stdout)
-        current = git("show", f"{action['head']['sha']}:{feature}/tasks.md")
+        current = task_text(action["head"]["sha"], feature)
         confirmed = re.findall(r"^\s*- \[[xX]\] (T[0-9]+)\b", current, re.M)
         remaining = [task for task in evidence["session"]["scope"] if task not in confirmed]
         saving = event == "save"

@@ -1015,10 +1015,33 @@ class OrdinaryResumeTest(unittest.TestCase):
                 self.assert_inspection(host)
                 self.assertEqual(reason, host["reason"])
 
+    def test_crlf_task_history_accepts_appended_tasks(self):
+        """CRLF line endings are not changed wording (converge pass 3 F7)."""
+        write = Path.write_text
+
+        def crlf(path, text, *args, **kwargs):
+            return write(path, text, *args, **dict(kwargs, newline="\r\n") if path.name == "tasks.md" else kwargs)
+
+        with patch.object(Path, "write_text", crlf):
+            self.prepare()
+            self.append_tasks()
+        self.assertIn(b"- [X] T002 Second\r\n## Phase 9: Convergence\r\n", (self.feature / "tasks.md").read_bytes())
+        result, host, child = self.resume_both()
+        self.assertEqual(0, result.returncode, result.stderr or result.stdout)
+        self.assertEqual("T003", json.loads(result.stdout)["task"])
+        child.assert_called_once()
+        self.assertEqual(("consistent", "T003"), (host["result"], host["task"]), host)
+
     def test_appended_tasks_keep_approved_history(self):
         ordered = "- [X] T001 First\n  Check: first result\n- [X] T002 Second\n"
         changed, order = "changed task wording", "Reconcile approved task order"
+        # Every task parser must see the same lines, or a str.splitlines() boundary hides a tick (converge pass 3 F8).
+        hidden, breaks = "## Phase 9: Convergence\n- [ ] T003 Third{}- [X] T004 Hidden\n", "LF or CRLF line breaks"
         for case, edit, text, options, reason in (
+            ("carriage return", lambda t: t, hidden.format("\r"), {}, breaks),
+            ("form feed", lambda t: t, hidden.format("\x0c"), {}, breaks),
+            ("next line", lambda t: t, hidden.format("\x85"), {}, breaks),
+            ("line separator", lambda t: t, hidden.format("\u2028"), {}, breaks),
             ("wording", lambda t: t.replace("T002 Second", "T002 Later"), APPENDED, {}, changed),
             ("verification", lambda t: t.replace("first result", "weaker check"), APPENDED, {}, changed),
             ("removed", lambda t: t.replace("- [X] T002 Second\n", ""), APPENDED, {}, changed),
@@ -1044,6 +1067,10 @@ class OrdinaryResumeTest(unittest.TestCase):
                 if case in ("reordered", "inserted"):
                     # approval_drift accepts moved blocks, so the host checks approved order itself.
                     self.assertIn(order, result["reason"])
+                    child.assert_not_called()
+                if reason == breaks:
+                    # The host reads tasks.md itself and refuses before the installed check runs.
+                    self.assertIn(breaks, result["reason"])
                     child.assert_not_called()
 
     def host_reads(self):
