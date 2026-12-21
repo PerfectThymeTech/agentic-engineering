@@ -1,9 +1,9 @@
 ---
 feature: 258-locked-stage-verification
 issue: 258
-awaiting: human
-clarify: in-progress
-clarify_rounds: 2
+awaiting: agent
+clarify: passed
+clarify_rounds: 3
 plan: pending
 tasks: pending
 analyze: pending
@@ -54,3 +54,6 @@ on the human's behalf.
 - 2026-12-21 — analyze round 1 (P258c): 9 answered by @marvinbuss, live reply relayed for #268 (Q10-Q18: A; questions.md#live-reply-to-p258c); decisions.py settled all, no reply issues
 - 2026-12-21 — spec changed by P258c Q10, Q11, Q15, Q16 (foreign-event precedence, authorization location and run_number binding, fixture deferral, rate-limit feasibility blocker); clarify, plan, tasks, analyze and approval reset to pending
 - 2026-12-21 — clarify round 3: 1 question(s) posted (P258d Q19, SDD gates writes on #185 inside the run window vs FR-009 and Q10 precedence)
+- 2026-12-21 — clarify round 3: 1 answered, 0 deferred (P258d Q19: A, relayed by the Project conversation; sole writer verified at 154ae6e)
+- 2026-12-21 — spec changed (Q19: FR-009, FR-009a, FR-011, FR-016, FR-017, cap accounting): plan, tasks, analyze and approval stay pending
+- 2026-12-21 — clarify passed after 3 round(s); fresh scan found no remaining questions (linked-issue label sync read as part of the Q19 label sync, reported not observed)

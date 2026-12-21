@@ -2,19 +2,23 @@
 feature: 258-locked-stage-verification
 gate: clarify
 round: 3
-status: open
+status: answered
 presentation_id: P258d
 ---
 
-# Open questions: clarify round 3 (presentation P258d)
+# Questions: clarify round 3 (presentation P258d, answered)
 
 Design only. Answering this question authorizes no run, lock, dispatch,
 retry, private read, change to #185 or its hold, setting change, readiness
 or merge. The procedure stays **unverified**.
 
+@marvinbuss answered Q19 (A); nothing in this round is open. See
+[Live reply to P258d](#live-reply-to-p258d). The list below is kept as
+presented at `154ae6e` (scan at `c4f4dc3`).
+
 The P258c answers changed the specification (Q10, Q11, Q15, Q16), so
 clarify reopened. A fresh scan of the updated specification at `c4f4dc3`
-found one decision that needs a human. The agent paused here. Answer from
+found one decision that needs a human. It was presented for answers from
 any device:
 
 - **On the pull request**, one comment that starts with `@copilot`, for
@@ -28,7 +32,7 @@ only after a clean analysis.
 
 ## Ready
 
-One group (Q19).
+None. As presented, one group (Q19), now settled.
 
 ## Q19: SDD gates writes during the run
 
@@ -70,6 +74,30 @@ effects line, the fixture catalog and review criterion R5.
 None.
 
 ## Settled
+
+- Q19: A (P258d). Integrated as [FR-009, FR-009a, FR-011, FR-016 and
+  FR-017](spec.md#functional-requirements) and the
+  [cap accounting](spec.md#cap-accounting-q6).
+
+### Live reply to P258d
+
+Verified on 2026-12-21: the pull request head was still `154ae6e`, every
+commit on the branch is the implementing agent's, and since P258d was
+posted the only events on #268 were labels and a waiting notice by
+github-actions[bot]. The same Project conversation relayed the
+maintainer's choice:
+
+```text
+P258d Q19: A
+```
+
+Guidance relayed with it, recorded as design scope: permit only the gates
+runs' expected phase and `sdd:needs-input` label sync and generated
+status-block refresh, separately accounted for; any comment stops the run;
+keep the stop for unrelated writes and for uncertain attribution, because
+the shared bot identity alone doesn't prove which run wrote a change; if
+attribution is infeasible, document the blocker. This answer authorizes no
+run, lock, change to #185, activation or merge.
 
 Analyze round 1 (P258c, Q10-Q18) and clarify rounds 1-2 (P258a Q1-Q5,
 P258b Q6, Q7, Q9) are settled below. Q8 is withdrawn.
