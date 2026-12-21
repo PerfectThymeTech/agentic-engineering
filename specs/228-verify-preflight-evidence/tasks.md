@@ -142,7 +142,7 @@ in isolated fixtures. None changes the single-writer rule.
 
 ## Phase 7: Convergence
 
-- [X] T011 In `tooling/tests/test_ordinary.py`, `ordinary.py` and `tooling/ci/ordinary_host.py` accept genuinely new in-scope tasks appended after approval in the task-history and applicable-check comparisons per FR-005 (partial).
+- [ ] T011 In `tooling/tests/test_ordinary.py`, `ordinary.py` and `tooling/ci/ordinary_host.py` accept genuinely new in-scope tasks appended after approval in the task-history and applicable-check comparisons per FR-005 (partial).
   Write the failing regression first: append a convergence phase with a
   new open task after confirmed history. Match the `approval_drift` rule
   in `tooling/ci/sdd_gates.py`: keep rejecting changed wording or
