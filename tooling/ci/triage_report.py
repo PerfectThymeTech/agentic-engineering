@@ -322,15 +322,16 @@ def grouped(snapshot: Snapshot, selections: Mapping[str, Selection | None]) -> l
     attempts = []
     for event in snapshot.history["timeline"]:
         body = _text(event.get("body"))
-        if event.get("event") != "commented" or not body.startswith("triage:") or _DECISION.match(body):
+        if event.get("event") != "commented" or not body.startswith("triage:"):
             continue
         user = event.get("user") if isinstance(event.get("user"), dict) else {}
         if user.get("type") == "Bot":
             continue
         attempts.append(event)
-    if not attempts:
+    grouped_bodies = [body for event in attempts if not _DECISION.match(body := _text(event.get("body")))]
+    if not grouped_bodies:
         return []
-    named = tuple(dict.fromkeys(e for event in attempts for e in _named(_text(event.get("body")))))
+    named = tuple(dict.fromkeys(e for body in grouped_bodies for e in _named(body)))
 
     def everyone(state: str, reason: str) -> list[Selection]:
         return [Selection(entry, state=state, reason=reason) for entry in named] or [

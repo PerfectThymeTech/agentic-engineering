@@ -477,6 +477,16 @@ class GroupSelectionTest(unittest.TestCase):
         document = self.group(f"triage: resolve E10 @{CODE}", rival)
         self.assertEqual(self.results(document), [("E10", "incomplete", "history_gap")])
 
+    def test_newer_top_level_response_cannot_revive_an_older_group(self):
+        for body in ("triage: reject -- do not apply this batch", "triage: explain why"):
+            with self.subTest(body=body):
+                rival = comment(902, body, "2026-12-03T01:00:00Z", login="other")
+                document = self.group(f"triage: resolve E10 E30 @{CODE}", rival)
+                self.assertEqual(self.results(document), [
+                    (entry, "reconfirmation_required", "invalid_selection") for entry in ("E10", "E30")])
+                rival["user"]["login"] = "reader"
+                self.assertEqual(self.results(document), [("E10", "", ""), ("E30", "", "")])
+
 
 class ProofTest(unittest.TestCase):
     def test_fixture_matches_the_builder(self):
