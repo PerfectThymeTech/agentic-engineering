@@ -1,13 +1,13 @@
 ---
 feature: 252-authorize-bounded-repairs
 issue: 252
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: in-progress
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -49,3 +49,5 @@ on the human's behalf.
 - 2026-12-21 — clarify passed after 1 round; fresh scan found no remaining questions. At a3fed6babdab40a603769d16777c6771b008d00d all three live answers matched; quality checklist 16/16. Answered questions.md and spec.md#session-2026-12-21 preserved at that revision.
 - 2026-12-21 — plan created: scoped ledger, revision-bound PR decision, one verified writer and independent reassessment. Constitution I-VII checked before and after design.
 - 2026-12-21 — tasks created: 11 scoped tasks, 3 story phases, largest phase 2, no exceeded size limit. Logical field names added to data-model.md for traceable checks.
+- 2026-12-21 — Starting analysis of 9de69a25cf1982c653600fbcf8fa5acb12cd1762; approval pending, no earlier approval prompt. Round 1 clarification source and options retained at a3fed6babdab40a603769d16777c6771b008d00d.
+- 2026-12-21 — analyze pass 1: 2 HIGH findings posted as local questions Pcf96016d Q4 (U1) and Q5 (I1) against 9de69a25cf1982c653600fbcf8fa5acb12cd1762. No accepted risks, remediation or implementation approval. Prior clarification evidence remains in spec.md#session-2026-12-21.
