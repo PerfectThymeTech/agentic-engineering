@@ -1,13 +1,13 @@
 ---
 feature: 253-recover-grouped-claims
 issue: 253
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 3
+analyze_passes: 4
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -67,3 +67,4 @@ on the human's behalf.
 - 2026-12-21 — tasks T004 and T005 updated from analyze pass 3 answer; tasks and analyze reopened
 - 2026-12-21 — tasks created or updated: T004 and T005 name existing main() test companions; size unchanged (9 tasks)
 - 2026-12-21 — analyze cycle resumed for pass 4 after remediation; approval remains pending
+- 2026-12-21 — analyze pass 4: 2 findings posted as questions (P9f935044, Q15 escalated reappearance of C6 as C7, Q16 I4; both MEDIUM) at 82827abca7813302656bc44a3e34073411fb064f

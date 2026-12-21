@@ -1,49 +1,76 @@
 ---
 feature: 253-recover-grouped-claims
 gate: analyze
-round: 3
-status: answered
-presentation_id: Pc96b2fc6
+round: 4
+status: open
+presentation_id: P9f935044
 ---
 
-# Open questions: analyze round 3
+# Open questions: analyze round 4
 
-**Presentation Pc96b2fc6** (design revision `f51bb8e`). Reply with
-`Pc96b2fc6 Q14: A` (or `yes`, another option, or `accept Q14: <reason>`).
-This is not implementation approval.
+**Presentation P9f935044** (design revision `82827ab`). Name your choices in
+one reply, for example `P9f935044 Q15: A, Q16: A`. Omitted items stay
+open. This is not implementation approval.
 
 ### Analysis scan
 
 ```json
-{"revision": "f51bb8e13270a40f3fa81ed9ca1cdfd4600fd39d", "pass": 3, "finding_ids": ["C6"]}
+{"revision": "82827abca7813302656bc44a3e34073411fb064f", "pass": 4, "finding_ids": ["C7", "I4"]}
 ```
 
-Pass 3 confirmed the Q13 fix (C5); no earlier finding reappeared. Size:
-9 tasks, 3 story phases, largest phase 2; no limit exceeded.
+Pass 4 confirmed the Q14 change in T004 and T005, but the gap reappeared
+for direct callers (C7). Size: 9 tasks, 3 story phases, largest phase 2;
+no limit exceeded.
 
 ## Ready
 
-## Q14: Existing end-to-end test companions
+## Q15: Existing test companions beyond main()
 
-**Question:** How should T004 and T005 handle existing end-to-end tests that will reach the new lock reads? (C6, MEDIUM)
+**Question:** How should tasks cover existing tests that call `grouped_decision` directly or use the `claimed()` helper, which T005 will break? (C7, MEDIUM, reappeared after remediation of C6/Q14)
 
-Why it matters: Grouped `main()` runs with `--prepare-group` or `--verify-decisions` reach `validate_live_decisions`, and sweep runs that select a grouped response reach the new selection check. Without updates, the T004 and T005 checks fail.
+Why it matters: Q14 named only `main()` tests. Direct callers (test_triage_decisions.py:376-423, 549-594) and the `claimed()` helper also reach T005's selection check, so T005's check would fail.
 
-**Recommended:** Option A: Each push must pass its own check; the companions belong to the change that breaks them.
+**Recommended:** Option A: A general rule stops this class of gap recurring task by task.
 
 | Option | Description |
 | --- | --- |
-| A | T004 updates grouped preparation and publication main() tests; T005 updates sweep main() tests that select a grouped response. |
-| B | Add a new task after T005 that updates those tests. |
+| A | Add a shared rule: each task updates every test, helper and fixture it reaches; T005 names direct callers and claimed(). |
+| B | Enumerate only T005's affected direct callers and the claimed() helper. |
 | C | Accept as a known risk |
 | Short | Your own resolution (10 words or fewer) |
 
-Depends on: none. Covers: C6 (MEDIUM) tasks.md:49-52; tooling/tests/test_triage_decisions.py:451-531, 754-802, 1008-1046.
-B leaves T004 and T005 red until the later task.
+Depends on: none. Covers: C7 (MEDIUM) tasks.md:10, 51; tooling/tests/test_triage_decisions.py:376-423, 549-594.
+
+## Q16: T006 refusal scope
+
+**Question:** How should T006 scope coded refusals so inline rounds and existing history and permission errors behave as today? (I4, MEDIUM)
+
+Why it matters: Inline-only publication also runs this validation. Existing tests expect `validate_group` to raise history and permission errors and `main()` to print the review-history message, and some expect grouped refusals to raise `ValueError`.
+
+**Recommended:** Option A: It keeps inline behavior and existing error propagation unchanged.
+
+| Option | Description |
+| --- | --- |
+| A | Grouped rounds only; keep raised errors; main() prints one grouped line keeping the history message; update affected main() tests. |
+| B | Convert inside validate_group too and update the affected direct tests. |
+| C | Accept as a known risk |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: I4 (MEDIUM) tasks.md:62; [contracts/grouped-status.md](contracts/grouped-status.md); tooling/tests/test_triage_decisions.py:394-432, 754-802, 1008-1046.
+A is the smallest change; B rewrites more existing tests.
 
 ## Blocked
 
 None.
+
+### Frozen presentation P9f935044
+
+```json
+{
+  "presentation": {"gate":"analyze","revision":"82827abca7813302656bc44a3e34073411fb064f","presentation_id":"P9f935044","ready_ids":["Q15","Q16"],"prior_ids":["P5250f46e","P5b00fdcb","P484a5108","Pffdd2b72","Pc96b2fc6"]}
+}
+```
+## Settled
 
 ### Frozen presentation Pc96b2fc6
 
@@ -52,7 +79,8 @@ None.
   "presentation": {"gate":"analyze","revision":"f51bb8e13270a40f3fa81ed9ca1cdfd4600fd39d","presentation_id":"Pc96b2fc6","ready_ids":["Q14"],"prior_ids":["P5250f46e","P5b00fdcb","P484a5108","Pffdd2b72"]}
 }
 ```
-## Settled
+
+The full presented question (Q14) is in this file at commit `5723101`.
 
 ### Answers Pc96b2fc6
 
@@ -152,6 +180,7 @@ describes the bug, not a human answer.
   "Q4": {"presented":{"gate":"clarify","revision":"edc7b60825547cf09bab94a812067b19ea7ba262","presentation_id":"P5b00fdcb","status":"ready"}}
 }
 ```
+
 
 
 
