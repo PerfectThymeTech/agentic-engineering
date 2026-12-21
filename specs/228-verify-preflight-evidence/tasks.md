@@ -47,7 +47,7 @@ requiring advanced preflight or a new CI dependency.
 
 Goal: verify the evidence boundary independently of work selection.
 
-- [ ] T003 Add text and JSON `status` using the same strict parser in `ordinary.py`, testing malformed, hostile and incomplete observations first in `tooling/tests/test_ordinary.py` (FR-006).
+- [X] T003 Add text and JSON `status` using the same strict parser in `ordinary.py`, testing malformed, hostile and incomplete observations first in `tooling/tests/test_ordinary.py` (FR-006).
   Validate [data-model.md](data-model.md) Action.event, Action.task,
   Action.head and Action.base; restrict paths and compare exact refs,
   local tip and immutable objects. Never execute supplied text or log

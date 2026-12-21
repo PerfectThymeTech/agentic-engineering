@@ -109,6 +109,96 @@ class OrdinaryResumeTest(unittest.TestCase):
                               input=json.dumps(evidence), cwd=self.work, env=self.env,
                               text=True, capture_output=True, timeout=15)
 
+    def status(self, raw="", fmt="json", code=0):
+        result = subprocess.run([sys.executable, "-B", self.work / CLI, "status",
+                                 "--feature-dir", self.feature, "--format", fmt],
+                                input=raw, cwd=self.work, env=self.env, text=True, capture_output=True, timeout=15)
+        self.assertEqual(code, result.returncode, result.stderr or result.stdout)
+        self.assertNotIn("sensitive-value", result.stderr + result.stdout)
+        if fmt == "text":
+            return result.stdout
+        report = json.loads(result.stdout)
+        self.assertEqual("report" if not code else "stop", report["result"])
+        self.assertEqual("status", report["event"])
+        self.assertIsNone(report["task"])
+        self.assertNotIn("next", report)
+        return report
+
+    def test_status_without_usable_observations_is_not_zero_progress(self):
+        self.evidence["action"].update(event="status", task=None)
+        raw = json.dumps(self.evidence)
+        for data in ("", "{", "null", '{"complete":false,' + raw[1:],
+                     json.dumps(dict(self.evidence, complete=False)),
+                     json.dumps(dict(self.evidence, command="touch sensitive-value"))):
+            with self.subTest(data=data[:10]):
+                report = self.status(data)
+                self.assertEqual(self.evidence["checkpoint"]["tip"], report["local"])
+                self.assertIsNone(report["confirmed"])
+                self.assertIn("confirmed", report["unknown"])
+                self.assertTrue(report["reason"])
+        text = self.status(fmt="text")
+        self.assertIn("result=report", text)
+        self.assertIn("unknown", text)
+        self.assertEqual("", self.git("status", "--porcelain"))
+
+    def test_status_preserves_remote_facts_without_granting_work(self):
+        action = self.evidence["action"]
+        action.update(event="status", task=None)
+        raw = json.dumps(self.evidence)
+        self.assertIn("T001", self.status(raw, "text"))
+        report = self.status(raw)
+        self.assertEqual(["T001"], report["confirmed"])
+        self.assertEqual(action["head"]["sha"], report["head"])
+        self.assertEqual(action["base"]["sha"], report["base"])
+        self.assertFalse(report["unfinished"])
+        self.assertEqual([], report["pending"])
+        self.assertNotIn("confirmed", report["unknown"])
+        self.assert_stop(self.evidence)
+        self.evidence["session"]["holds"] = ["hold"]
+        report = self.status(raw=json.dumps(self.evidence))
+        self.assertEqual(["T001"], report["confirmed"])
+        self.assertIn("holds", report["reason"])
+        self.evidence["session"]["holds"] = []
+        action["validation"][0]["result"] = "failure"
+        self.assertEqual(["T001"], self.status(json.dumps(self.evidence))["confirmed"])
+        (self.work / "second.txt").write_text("not published\n")
+        report = self.status(json.dumps(self.evidence))
+        self.assertTrue(report["unfinished"])
+        self.assertEqual(["T001"], report["confirmed"])
+        self.assertEqual("?? second.txt", self.git("status", "--porcelain"))
+
+    def test_status_rejects_mismatched_action_and_revisions(self):
+        refs = self.git("ls-remote", "origin")
+        self.assertIsNone(self.status(json.dumps(self.evidence))["confirmed"])
+        self.evidence["action"].update(event="status", task=None)
+        for path, value in (("task", "T002"), ("head.ref", "refs/heads/main"),
+                            ("base.ref", "refs/heads/main~1"), ("local", "a" * 40),
+                            ("head.sha", "--help"), ("base.sha", "b" * 40)):
+            with self.subTest(path=path):
+                data = deepcopy(self.evidence)
+                target = data["action"]
+                *keys, field = path.split(".")
+                for key in keys:
+                    target = target[key]
+                target[field] = value
+                self.assertIsNone(self.status(json.dumps(data))["confirmed"])
+        self.assertEqual(refs, self.git("ls-remote", "origin"))
+        self.assertEqual("", self.git("status", "--porcelain"))
+
+    def test_status_requires_only_a_safe_readable_ledger(self):
+        original = self.feature
+        self.feature = self.work / "specs/../specs/042-example"
+        self.status(code=1)
+        self.feature = original
+        (self.feature / "tasks.md").unlink()
+        self.status()
+        ledger = self.feature / "gates.md"
+        ledger.write_text("not a ledger\n")
+        self.status(code=1)
+        ledger.unlink()
+        ledger.symlink_to(self.work / "first.txt")
+        self.status(code=1)
+
     def test_resume_after_lost_acknowledgement_without_optional_telemetry(self):
         paths = [self.work / CLI]
         if (ROOT / CLI).exists():
