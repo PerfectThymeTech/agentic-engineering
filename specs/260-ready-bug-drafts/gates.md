@@ -6,7 +6,7 @@ clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
+analyze: in-progress
 analyze_passes: 2
 accepted_risks: 0
 approval: pending
@@ -82,3 +82,4 @@ on the human's behalf.
 - 2026-12-21 — plan.md updated (maintainer request, PR #262 comment 7928439663, E5006867660): Technical Context names lint/format (none configured; git diff --check) and the Harness CI commands per constitution Technology Constraints; tasks, analyze, approval, implement and converge reset to pending
 - 2026-12-21 — tasks rechecked against the updated plan: tasks.md unchanged (T001–T003 already name python3 -m unittest discover -s tooling/tests -v from Harness checks; no task touches workflows, so check_action_pins.py adds no task check); size: 4 tasks, 2 story phases, no limits exceeded
 - 2026-12-21 — tasks created or updated
+- 2026-12-21 — analyze cycle restarted after the plan change: pass 3; the Q6 approval for design revision 7e3bcdd is superseded and not carried forward
