@@ -847,7 +847,7 @@ def publish(send, ob: Obligation, grant: Grant, target: Target, changes: tuple[C
         raise Stop("publication route unproven: stop before publishing")
     if grant.head != target.head:
         raise Stop("stale grant: the target moved")
-    if not isinstance(headline, str) or not headline.strip() or "\n" in headline or len(headline) > 120:
+    if not isinstance(headline, str) or not headline.strip() or "\n" in headline or "\r" in headline or len(headline) > 120:
         raise Stop("malformed commit headline")
     record = consumption(grant)
     ledger = next((change for change in changes if change.path == f"specs/{ob.feature}/gates.md"), None)
@@ -1038,13 +1038,13 @@ def run(request: dict, api, *, server: str, environ: dict) -> dict:
     changes = check_delta(ob, grant, before={"tasks": files["tasks.md"], "gates": files["gates.md"]},
                           changes=_working_changes(), evidence=request.get("results"),
                           generated=request.get("generated") if isinstance(request.get("generated"), dict) else {})
-    RUNTIME.mkdir(parents=True, exist_ok=True)
-    marker.write_text(f"{grant.head}\n", encoding="utf-8")
 
     def send(payload: dict) -> dict:
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as handle:
             json.dump(payload, handle)
         try:
+            RUNTIME.mkdir(parents=True, exist_ok=True)
+            marker.write_text(f"{grant.head}\n", encoding="utf-8")
             return api.request(["graphql", "--input", handle.name])
         finally:
             os.unlink(handle.name)

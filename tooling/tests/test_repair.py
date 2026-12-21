@@ -785,6 +785,25 @@ class RepairEndToEndTest(unittest.TestCase):
                 self.cli(operation, **request)
         self.assertEqual(len(self.api.payloads), 1)
 
+    def test_invalid_headline_does_not_spend_a_publication_attempt(self):
+        self.record_obligation()
+        request = self.fix(self.ask_and_grant())
+        invalid_headlines = (None, "fix(exports): first line\nsecond line", "fix(exports): first line\rsecond line",
+                             "fix(exports): " + "x" * 120)
+        for headline in invalid_headlines:
+            with self.subTest(headline=headline), self.assertRaisesRegex(repair.Stop, "malformed commit headline"):
+                self.cli("publish", **{**request, "headline": headline})
+        self.assertEqual(self.api.payloads, [])
+
+        def accept(payload):
+            self.api.head = "e" * 40
+            self.api.remote_gates = (self.dir / "gates.md").read_text(encoding="utf-8")
+            return {"data": {"createCommitOnBranch": {"commit": {"oid": self.api.head}}}}
+
+        self.api.graphql = accept
+        self.assertEqual(self.cli("publish", **request)["publication"], "landed")
+        self.assertEqual(len(self.api.payloads), 1)
+
     def test_preflight_and_publication_stop_if_fresh_comments_no_longer_grant(self):
         self.record_obligation()
         grant = self.ask_and_grant()
