@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 4
 converge_gap_passes: 3
-review_rounds: 12
+review_rounds: 13
 updated: 2026-12-21
 ---
 
@@ -144,3 +144,4 @@ on the human's behalf.
 - 2026-12-21 — review round 10: 0 applied, 1 rejected, 0 escalated; maintainer deferred independent host triage verification to activation (#244)
 - 2026-12-21 — review round 11: 0 applied, 0 rejected, 2 escalated
 - 2026-12-21 — review round 12: 0 applied, 2 rejected, 0 escalated; maintainer confirmed the existing open-PR guard and deferred approval-decision history binding to activation (#244)
+- 2026-12-21 — review round 13: 0 applied, 0 rejected, 1 escalated
