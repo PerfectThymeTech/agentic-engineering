@@ -181,21 +181,26 @@ def repair_summary(ledger_dir: Path, snapshot: dict, view: RepairView | None,
     stops = [i for i, entry in enumerate(episode) if entry.startswith(REPAIR_STOPPED)]
     used = [i for i, entry in enumerate(episode) if repair.CONSUMED_RE.fullmatch(entry)]
     stopped = bool(stops) and (not used or stops[-1] > used[-1])
+    verification_due = snapshot.get("repair") == "verification-due"
+    human_hold = verification_due and snapshot.get("awaiting") == "human"
     idle = "; comment `@copilot continue` if no session runs"
 
     actions, blockers = [], []
     current = [entry for entry in view.entries
                if (entry.question.target.head, entry.question.target.base) == (view.head, view.base)]
-    if snapshot.get("repair") == "verification-due":
-        actions.append(f"Agent: run a fresh full convergence pass on {revision}")
-    elif stopped:
+    if stopped:
         actions.append(f"Maintainer: comment `@copilot continue` so the agent reconciles the stopped repair "
                        f"at {revision}")
         blockers.append("repair stopped")
-        for entry in current:
-            blockers.append(f"{', '.join(entry.question.defects)} outstanding (repair evidence needs rechecking)")
-            if entry.blockers and entry.blockers != "none recorded":
-                blockers.append(plain(entry.blockers))
+        if not verification_due:
+            for entry in current:
+                blockers.append(f"{', '.join(entry.question.defects)} outstanding (repair evidence needs rechecking)")
+                if entry.blockers and entry.blockers != "none recorded":
+                    blockers.append(plain(entry.blockers))
+    elif human_hold:
+        actions.append(f"Maintainer: see the open decision at {revision}")
+    elif verification_due:
+        actions.append(f"Agent: run a fresh full convergence pass on {revision}")
     elif not view.readable:
         actions.append("Maintainer: read the newest repair question on this pull request; the status couldn't "
                        f"verify the repair question at {revision}")
@@ -234,6 +239,8 @@ def repair_summary(ledger_dir: Path, snapshot: dict, view: RepairView | None,
     else:
         actions.append(f"Agent: ask the repair question for {revision}{idle}")
         blockers.append("repair obligation outstanding")
+    if human_hold:
+        blockers.append("human decision pending")
     blockers.append("full verification due")
     unresolved = sdd_gates.thread_count("UNRESOLVED_THREADS")
     escalated = sdd_gates.thread_count("ESCALATED_THREADS")

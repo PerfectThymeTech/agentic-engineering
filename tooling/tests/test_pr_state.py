@@ -1855,9 +1855,21 @@ and record lower-severity findings as risks.
             self.assertIn("[D1: run 77 attempt 1 job 500](https://github.com/o/r/actions/runs/77/job/500)", details)
             self.assertIn("Harness checks", details)
         with tempfile.TemporaryDirectory() as tmp:
-            block, _ = self.repair_block(self.repair_ledger(tmp, "verification-due", "publication uncertain"), [])
+            block, rows = self.repair_block(self.repair_ledger(tmp, "verification-due", "publication uncertain"), [])
+            self.assertIn("reconciles the stopped repair at `aaaaaaa`", rows["Next"])
+            self.assertIn("repair stopped", rows["Blockers"])
             self.assertIn("published: question 812 D1,D2 by run 9 attempt 1 from `9999999`", block)
             self.assertIn("stopped: publication uncertain", block)
+
+    def test_repair_verification_waits_for_a_retained_human_hold(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.repair_ledger(tmp, "verification-due")
+            subprocess.run([sys.executable, str(GATES), "set", "--feature-dir", str(d), "awaiting=human"],
+                           check=True, capture_output=True)
+            _, rows = self.repair_block(d, [])
+            self.assertIn("Maintainer: see the open decision at `aaaaaaa`", rows["Next"])
+            self.assertIn("human decision pending", rows["Blockers"])
+            self.assertIn("full verification due", rows["Blockers"])
 
     def test_new_attempt_with_same_defect_ids_does_not_inherit_the_previous_answer(self):
         old = self.question(812)
