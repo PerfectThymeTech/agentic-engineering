@@ -1754,7 +1754,7 @@ and record lower-severity findings as risks.
         self.assertIn("[Harness checks]", evidence)
         self.assertIn("<details>", evidence)
         self.assertIn("<summary>Check details</summary>", evidence)
-        self.assertIn("| Check | Check revision | Status | Outcome | Evidence |", evidence)
+        self.assertIn("| Check | Check head | Tested revision | Environment | Tree/base | Workflow run | Attempt | Status | Outcome | Evidence |", evidence)
         self.assertIn("| Harness checks |", evidence)
         self.assertIn("completed | success", evidence)
         self.assertIn("| Project checks |", evidence)
@@ -1765,6 +1765,29 @@ and record lower-severity findings as risks.
         self.assertIn("completed | failure", evidence)
         self.assertNotIn("readiness", evidence.lower())
         self.assertNotIn(" pass", evidence.lower())
+
+    def test_check_evidence_preserves_pending_states_provenance_and_snapshot_time(self):
+        sha = self.CHECKED_OUT_SHA
+        base = "https://github.com/o/r"
+        checks = [
+            {"name": "Waiting", "head_sha": sha, "id": 20, "status": "waiting",
+             "html_url": f"{base}/actions/runs/88/job/20"},
+            {"name": "Requested", "head_sha": sha, "id": 21, "status": "requested",
+             "html_url": f"{base}/actions/runs/88/job/21"},
+            {"name": "Pending", "head_sha": sha, "id": 22, "status": "pending",
+             "html_url": f"{base}/actions/runs/88/job/22"},
+        ]
+        with patch.object(status_block, "gh", return_value=json.dumps({"total_count": 3, "check_runs": checks})):
+            evidence = status_block.check_evidence("https://github.com", "o/r", sha)
+
+        self.assertIn("Snapshot (UTC", evidence)
+        self.assertRegex(evidence, r"Snapshot \(UTC [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\)")
+        self.assertIn("| Check head | Tested revision | Environment | Tree/base | Workflow run | Attempt |", evidence)
+        self.assertIn("| Waiting |", evidence)
+        self.assertIn("waiting | pending", evidence)
+        self.assertIn("requested | pending", evidence)
+        self.assertIn("pending | pending", evidence)
+        self.assertIn("unavailable", evidence)
 
     def test_partial_evidence_is_bounded_and_never_trusts_external_links_or_markup(self):
         sha = self.CHECKED_OUT_SHA

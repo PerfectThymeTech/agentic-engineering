@@ -55,6 +55,7 @@ ASSESSMENT_FILES = ["intake.md", "research.md", "problem.md", "concept.md", "dec
 DRAFT_MAPPING_PATH = "tooling/repo/actions_latency.py"
 DRAFT_MAPPING_REVISION = "179-validation-tiers-v1"
 REGULAR_FILE_MODES = frozenset(("100644", "100755"))
+CHECK_SNAPSHOT_OBSERVED_AT: dict[tuple[str, str, str], str] = {}
 
 
 def open_questions(ledger_dir: Path) -> tuple[dict[str, str], list[tuple[str, str]]]:
@@ -296,6 +297,10 @@ def check_evidence(server: str, repo: str, head: str, *, offline: bool = False) 
     """Show current-revision check runs without asserting required coverage."""
     base = f"{server}/{repo}"
     revision_link = f"Revision: [`{head[:7]}`]({base}/commit/{head})"
+    snapshot_key = (server, repo, head)
+    observed_at = CHECK_SNAPSHOT_OBSERVED_AT.setdefault(
+        snapshot_key, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    metadata: dict[str, tuple[str, str, str, str, str, str]] = {}
 
     def render(label: str, links: dict[str, tuple[int, str, str, str]] | None = None,
                partial: bool = False) -> str:
@@ -307,7 +312,7 @@ def check_evidence(server: str, repo: str, head: str, *, offline: bool = False) 
             partial = True
         if partial:
             label = "Checks (partial)" if label == "Checks" else f"{label} (partial)"
-        summary = f"{revision_link} · {label}"
+        summary = f"{revision_link} · Snapshot (UTC {observed_at}) · {label}"
         if shown:
             summary += ": " + " · ".join(
                 f"[{name}]({links[name][1]}) ({links[name][3]})" for name in shown)
@@ -316,11 +321,16 @@ def check_evidence(server: str, repo: str, head: str, *, offline: bool = False) 
         if not shown:
             return summary
         details = ["<details>", "<summary>Check details</summary>", ""]
-        details += ["| Check | Check revision | Status | Outcome | Evidence |", "| --- | --- | --- | --- | --- |"]
+        details += ["| Check | Check head | Tested revision | Environment | Tree/base | Workflow run | Attempt | Status | Outcome | Evidence |",
+                    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
         for name in shown:
             identifier, _, status, outcome = links[name]
             evidence = f"#{identifier}" if identifier else "link in summary"
-            details.append(f"| {name} | `{head}` | {status} | {outcome} | {evidence} |")
+            check_head, tested_revision, environment, tree_base, workflow_run, attempt = metadata.get(
+                name, ("unavailable", "unavailable", "unavailable", "unavailable", "unavailable", "unavailable"))
+            details.append(
+                f"| {name} | `{check_head}` | `{tested_revision}` | {environment} | `{tree_base}` | "
+                f"{workflow_run} | {attempt} | {status} | {outcome} | {evidence} |")
         details += ["", "</details>"]
         return summary + "\n\n" + "\n".join(details)
 
@@ -354,20 +364,36 @@ def check_evidence(server: str, repo: str, head: str, *, offline: bool = False) 
         identifier = run.get("id")
         identifier = identifier if type(identifier) is int and identifier > 0 else 0
         status = run.get("status")
-        if status not in ("queued", "in_progress", "completed"):
+        if status not in ("queued", "in_progress", "waiting", "requested", "pending", "completed"):
             status = "unavailable"
         conclusion = run.get("conclusion")
         if status == "completed" and conclusion in (
                 "action_required", "cancelled", "failure", "neutral", "skipped", "stale", "success",
                 "timed_out", "startup_failure"):
             outcome = conclusion
-        elif status in ("queued", "in_progress"):
+        elif status in ("queued", "in_progress", "waiting", "requested", "pending"):
             outcome = "pending"
         else:
             outcome = "unavailable"
         candidate = (identifier, url, status, outcome)
         if name not in links or candidate[0] > links[name][0]:
             links[name] = candidate
+        check_head = run.get("head_sha")
+        check_head = check_head if isinstance(check_head, str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", check_head) else "unavailable"
+        tested_revision = run.get("tested_revision")
+        tested_revision = tested_revision if isinstance(tested_revision, str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", tested_revision) else "unavailable"
+        environment = run.get("environment")
+        environment = environment if isinstance(environment, str) and environment else "unavailable"
+        tree_base = run.get("tree_base")
+        if not isinstance(tree_base, str):
+            tree_base = "unavailable"
+        workflow_match = re.search(r"/actions/runs/([0-9]+)", url)
+        workflow_run = f"run {workflow_match[1]}" if workflow_match else "unavailable"
+        attempt = run.get("attempt")
+        if type(attempt) is not int or attempt < 1:
+            attempt = run.get("attempt_number")
+        attempt_value = str(attempt) if type(attempt) is int and attempt >= 1 else "unavailable"
+        metadata[name] = (check_head, tested_revision, environment, tree_base, workflow_run, attempt_value)
     if not links:
         return render("Checks unavailable (no matching links)")
     partial = len(links) != len(runs) or page.get("total_count") != len(runs)

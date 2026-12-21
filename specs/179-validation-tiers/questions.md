@@ -2,7 +2,7 @@
 feature: 179-validation-tiers
 gate: analyze
 round: 13
-status: open
+status: answered
 presentation_id: P179k
 ---
 

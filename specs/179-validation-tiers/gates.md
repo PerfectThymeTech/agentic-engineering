@@ -1,7 +1,7 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 3
 plan: done
@@ -9,9 +9,9 @@ tasks: done
 analyze: passed
 analyze_passes: 14
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
+approval: approved
+approved_by: marvinbuss
+implement: in-progress
 converge: pending
 converge_passes: 3
 converge_gap_passes: 2
@@ -228,3 +228,5 @@ on the human's behalf.
 - 2026-12-21 — analyze passed after 14 pass(es); waiting for approval
 - 2026-12-21 — approval requested P179k Q33 for design revision 68eadf505d3ed8b7f6c61a1eb0bfeebdefedaf86; P179j/Q32 superseded unanswered
 - 2026-12-21 — review round 16: 0 applied, 0 rejected, 2 escalated (triage round limit reached)
+- 2026-12-21 — approved for implementation by @marvinbuss: P179k Q33=A, https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7910065818, design 68eadf505d3ed8b7f6c61a1eb0bfeebdefedaf86
+- 2026-12-21 — T033: status evidence now keeps check head separate from unavailable tested revision, environment, tree/base, run and attempt; waiting/requested/pending map to pending and summaries carry UTC snapshot observation time; targeted and full StatusBlockTest pass
