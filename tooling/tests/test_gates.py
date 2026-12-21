@@ -691,6 +691,22 @@ class SddGatesTest(unittest.TestCase):
         self.assertTrue(sdd_gates.repair_audit(self.feature.as_posix(), head))
         self.assertEqual(self.queue(APPROVAL_HISTORY=head)[0], 1)
 
+    def test_repair_audit_preserves_the_order_of_committed_convergence_records(self):
+        self.git("init", "-q")
+        for key, value in (("user.email", "t@example.com"), ("user.name", "T"), ("commit.gpgsign", "false")):
+            self.git("config", key, value)
+        repaired_ledger(self.feature, "eligible")
+        ledger = self.feature / "gates.md"
+        self.git("add", str(self.feature))
+        self.git("commit", "-qm", "record repair and verification")
+        run("log", "--feature-dir", str(self.feature), "review round 1")
+        self.assertEqual(sdd_gates.repair_audit(self.feature.as_posix()), [])
+        lines = ledger.read_text(encoding="utf-8").splitlines(keepends=True)
+        prior = [line for line in lines if "Pass 1: full" in line or "converged after 1 pass(es)" in line]
+        self.assertEqual(len(prior), 2)
+        ledger.write_text("".join(line for line in lines if line not in prior) + "".join(prior), encoding="utf-8")
+        self.assertIn("repair history", "\n".join(sdd_gates.repair_audit(self.feature.as_posix())))
+
     def test_clean_control_is_unaffected(self):
         paths = ["src/app.py", "specs/007-login/gates.md"]
         (self.feature / "tasks.md").write_text("- [x] T001 done\n", encoding="utf-8")

@@ -45,7 +45,6 @@ import os
 import re
 import subprocess
 import sys
-from collections import Counter
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -232,18 +231,23 @@ def approval_drift(feature_dir: str, history: str = "HEAD") -> list[str]:
 
 
 REPAIR_LINE_RE = re.compile(r"^- \d{4}-\d{2}-\d{2} — (?:repair: \S+ → \S+|repair consumed: .+)$", re.MULTILINE)
+HISTORY_LINE_RE = re.compile(r"^- \d{4}-\d{2}-\d{2} — .+$", re.MULTILINE)
 
 
 def repair_audit(feature_dir: str, history: str = "HEAD") -> list[str]:
-    """Repair records committed in `history` (the pull request's head in the merge queue) that the ledger no
-    longer has. History is append-only, so a rewritten ledger can't hide a repair and pass as a clean control."""
+    """On a repair branch, committed ledger history must stay in order, even before the first repair."""
     current = Path(feature_dir) / "gates.md"
-    now = Counter(REPAIR_LINE_RE.findall(current.read_text(encoding="utf-8"))) if current.exists() else Counter()
+    text = current.read_text(encoding="utf-8").partition("## History")[2] if current.exists() else ""
+    has_repair = bool(REPAIR_LINE_RE.search(text))
+    now = HISTORY_LINE_RE.findall(text)
     for sha in (_git("log", "--format=%H", history, "--", f"{feature_dir}/gates.md") or "").split():
-        lost = Counter(REPAIR_LINE_RE.findall(_git("show", f"{sha}:{feature_dir}/gates.md") or "")) - now
-        if lost:
-            return [f"`{feature_dir}/gates.md` lost repair history recorded in `{sha[:7]}` "
-                    f"(`{next(iter(lost))}`). History is append-only: restore the records, then verify the "
+        old = (_git("show", f"{sha}:{feature_dir}/gates.md") or "").partition("## History")[2]
+        if not (has_repair or REPAIR_LINE_RE.search(old)):
+            continue
+        recorded = HISTORY_LINE_RE.findall(old)
+        if now[:len(recorded)] != recorded:
+            return [f"`{feature_dir}/gates.md` changed committed repair history or its order from `{sha[:7]}`. "
+                    "History is append-only: restore the records in order, then verify the "
                     "repair with a fresh full convergence pass."]
     return []
 
