@@ -85,6 +85,21 @@ on specification `c3f7713`:
   Q1's threshold, the Q7 evidence and the [Q9 stop](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7906706153)
   stand. Nothing here authorizes live execution.
 
+[@marvinbuss’s reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7909888648)
+to [P241d](https://github.com/PerfectThymeTech/agentic-engineering/blob/dd93201d89ac4ac8c34abaff52a66e0f3e2e2731/specs/241-hosted-lock-history/questions.md)
+on specification `6409b86`:
+
+- Q10 (A, FR-007, SC-002): Where is the controlled integration procedure
+  written and reviewed? → Outside this feature. This feature delivers the
+  offline work and acceptance criteria only; [#258](https://github.com/PerfectThymeTech/agentic-engineering/issues/258)
+  writes and independently reviews the procedure, and #254 / [#257](https://github.com/PerfectThymeTech/agentic-engineering/pull/257)
+  own the diagnostics. T008 records all five stages as unverified and names
+  those owners.
+- Q11 (A, FR-007, SC-002): Must the locked stages prove the #185 starts
+  under a real lock on #185? → Yes. Only a real lock on #185, taken by
+  trusted triage under separate future written authorization naming that
+  run, may qualify. Until then both stages remain unverified.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Locate the first affected decision (Priority: P1)
@@ -213,16 +228,23 @@ wrong-PR and incomplete histories in a separate policy assessment.
     separately with pinned trusted reader logic. Before any run, independent
     review must establish job equivalence with that stage, identity binding,
     isolation from PR state, finite budgets and safe per-stage reporting.
-    #254 owns this workflow; this feature implements none of it.
+    #254 / #257 own this workflow; this feature implements none of it.
   - **Controlled integration verification** for the locked snapshot and
-    publication, which require a real lock and their other prerequisites,
-    under a separate, independently reviewed procedure.
+    publication, under a separate, independently reviewed procedure owned
+    by #258. Only a real lock on #185, taken by trusted triage under
+    separate future written authorization naming that run, may qualify.
+    That run's own lock start and release are accounted for separately
+    from the 19 pinned starts and seven boundaries, whose original
+    observations stay unchanged, as #258's acceptance criteria require.
 
-  An unlocked replica, simulated lock, skipped source or another stage's
-  result is not proof. Three diagnostic matches are not five verified
-  readers. Neither this specification nor #254 authorizes live execution;
-  each level needs its own explicit authorization. Record every stage as
-  verified, failed or unverified with the missing proof traceable.
+  An unlocked replica, simulated lock, different PR, skipped source or
+  another stage's result is not proof. Three diagnostic matches are not
+  five verified readers. Neither this specification, #254 nor #258
+  authorizes live execution, a lock or a triage run; each level needs its
+  own explicit authorization. This feature delivers the offline work and
+  these acceptance criteria only. It records every stage as verified,
+  failed or unverified with its owner and the missing proof traceable;
+  completing it does not establish recovery.
   #237's evidence and the #224 post-claim interval in #253 are separate;
   the #185 reference and its results prove neither.
   For a reconstructed reference, privately automate comparison against
@@ -262,9 +284,10 @@ wrong-PR and incomplete histories in a separate policy assessment.
   pending instruction for equivalent complete evidence. For #185, require
   7/7 boundaries and 19/19 matching starts at each stage: gates, sweep and
   pre-check by reviewed read-only diagnostics, the locked snapshot and
-  publication by controlled integration verification. Equal counts with a
-  different event, actor or UTC time fail; any stage without its own proof
-  stays unverified. Routine cases gain no new read and lose no blocker.
+  publication by controlled integration verification under a real lock on
+  #185. Equal counts with a different event, actor or UTC time fail; any
+  stage without its own proof stays unverified and names its owner (#254 /
+  #257 or #258). Routine cases gain no new read and lose no blocker.
 - **SC-003**: Every incomplete case stops visibly with zero downstream
   actions based on that read and no stranded lock.
 - **SC-004**: Without both the hosted reproduction and the documented
@@ -278,5 +301,5 @@ The hosted logs summarize reads, not the seven individual comparisons.
 Neither availability of the original replay nor a verified reconstruction
 is assumed. Use sanitized evidence; never infer missing details from totals
 or assume different credentials see the same history. No hosted run of
-either verification level is authorized; until one is, all five stages
-remain unverified.
+either verification level, lock or triage run on #185 is authorized;
+until one is, all five stages remain unverified and #185 stays frozen.

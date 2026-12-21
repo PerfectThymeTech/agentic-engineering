@@ -2,11 +2,11 @@
 feature: 241-hosted-lock-history
 gate: clarify
 round: 3
-status: open
+status: answered
 presentation_id: P241d
 ---
 
-# Clarify round 3: Two-level hosted verification
+# Clarify round 3: Two-level hosted verification (answered)
 
 **P241d** — two questions on [specification `6409b86`](https://github.com/PerfectThymeTech/agentic-engineering/blob/6409b86f8dd859ac9c066a3ee18620869c4ff737/specs/241-hosted-lock-history/spec.md).
 [@marvinbuss’s decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7907034597),
@@ -21,10 +21,12 @@ All gates after clarification are reopened; the earlier Q8 approval
 covered only design `5fdc968`. No answer here authorizes a hosted run, a
 write to #185, a trust change or lifting any hold.
 
-**How to answer:** comment on this pull request with the presentation ID,
-for example `@copilot P241d Q10: A, Q11: A`.
+**P241d** — [@marvinbuss answered Q10: A, Q11: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7909888648)
+on 2026-12-21. Both answers are integrated in the
+[specification](spec.md#session-2026-12-21). Neither authorizes a hosted
+run, a lock, a trust change or lifting any hold.
 
-## Q10: Controlled integration procedure
+## Q10: Controlled integration procedure — A
 
 **Question:** Where should the controlled integration procedure for the locked snapshot and publication be written and independently reviewed? (FR-007)
 
@@ -54,7 +56,14 @@ stays unverified and traceable to #254 and the new work item; with B, this
 pull request stays in draft until that review passes. Neither choice
 unblocks #185.
 
-## Q11: Locked-stage proof scope
+**Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7909888648).
+This feature keeps the offline work and acceptance criteria.
+[#258](https://github.com/PerfectThymeTech/agentic-engineering/issues/258)
+owns the controlled integration procedure for the locked snapshot and
+publication; #254 / [#257](https://github.com/PerfectThymeTech/agentic-engineering/pull/257)
+own the diagnostics for gates, sweep and pre-check.
+
+## Q11: Locked-stage proof scope — A
 
 **Question:** Must the locked snapshot and publication prove the #185 incident starts while holding a real lock on #185 itself? (FR-007, SC-002)
 
@@ -85,7 +94,12 @@ Consequences: with A, #185 cannot be cleared without a separately
 authorized triage run on it; with B, Q1 changes for two stages and no
 stage observes the #185 identities under a lock.
 
-## Frozen presentation: P241d (open)
+**Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7909888648).
+Only a real lock on #185, taken by trusted triage under separate future
+written authorization naming that run, may qualify. Until then the locked
+snapshot and publication remain unverified.
+
+## Frozen presentation: P241d (answered)
 
 ```json
 {

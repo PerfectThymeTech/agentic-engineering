@@ -1,9 +1,9 @@
 ---
 feature: 241-hosted-lock-history
 issue: 241
-awaiting: human
-clarify: in-progress
-clarify_rounds: 2
+awaiting: agent
+clarify: passed
+clarify_rounds: 3
 plan: pending
 tasks: pending
 analyze: pending
@@ -101,3 +101,5 @@ on the human's behalf.
 - 2026-12-21 — [@marvinbuss answered Q9: stop](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7906706153). T008 remains open without separate authorization and fresh proof from all five hosted readers. No automatic continuation. Recovery remains unverified and #185 stays on hold.
 - 2026-12-21 — Reopened clarification and all later gates for [@marvinbuss’s two-level verification decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7907034597), applied per [this request](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7909473781). It replaces the single no-write proof assumed for all five readers: read-only diagnostics for gates, sweep and pre-check (workflow owned by #254) and a separate controlled integration procedure for the locked snapshot and publication. Q9 remains a stop, not a pass. Q7 offline evidence, T001–T007 results and the Q8 history are preserved; Q8 approved only the earlier design. No hosted run, write to an incident PR or hold change; #185 stays frozen.
 - 2026-12-21 — clarify round 3: 2 question(s) posted (P241d: Q10, Q11)
+- 2026-12-21 — clarify round 3: 2 answered, 0 deferred (P241d Q10: A, Q11: A; owners #254/#257 and #258)
+- 2026-12-21 — clarify passed after 3 round(s); fresh scan found no remaining questions (checklist 16/16)
