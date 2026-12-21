@@ -89,7 +89,7 @@ class DoctorTest(unittest.TestCase):
                 body = ("imports:\n  - .github/agents/review-triager.agent.md\n"
                         'tools:\n  bash: ["python3:*"]\n'
                         "safe-outputs:\n  threat-detection:\n    engine:\n      model: claude-pro?effort=high\n"
-                        '  TIERS = {"strong":"claude-pro?effort=high","cheap":"claude-small?effort=medium"}\n')
+                        '  TIERS = {"strong":"claude-pro?effort=high","cheap":"claude-pro?effort=medium"}\n')
             self.put(doctor.WF + name + ".md", "---\nif: vars.AGENTIC_WORKFLOWS == 'on'\n"
                      "env:\n  COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}\n"
                      f"engine:\n  id: copilot\n  model: {engine}\nmodel-routing: false\n{body}---\n")

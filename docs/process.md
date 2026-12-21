@@ -90,7 +90,7 @@ Choose one way to start:
 | Start from | How |
 | --- | --- |
 | Any device, hands-off | Add the `sdd:ready` label. The **SDD intake** agentic workflow checks that a collaborator wrote the issue and that it's complete, then locks the conversation to collaborators. If information is missing, it comments with questions and adds `sdd:needs-info`. Otherwise, it assigns Copilot with the `sdd-developer` agent. With the repository variable `SDD_INTAKE_ASSIGN` set to `manual`, it posts a 🔔 asking a maintainer to assign Copilot from the issue's dialog instead ([setup](setup.md#intake-assignment)). |
-| Web, with the effort you choose | On the issue, choose **Assign** → **Copilot**. In the dialog, pick the repository and branch (`main`), the `sdd-developer` custom agent, **GPT-6.3 Astra**, and effort **High**. Use this instead of `sdd:ready` when you want High rather than the model's default effort. |
+| Web, with the effort you choose | On the issue, choose **Assign** → **Copilot**. In the dialog, pick the repository and branch (`main`), the `sdd-developer` custom agent, **Claude Opus 5.5**, and effort **High**. Use this instead of `sdd:ready` when you want High rather than the model's default effort. |
 | GitHub Mobile | Assign the issue to **Copilot** and pick the `sdd-developer` custom agent. |
 | VS Code, the Copilot CLI, or the Copilot app | In a checkout, run `/speckit-agentic-start 42`. |
 | Terminal | `gh agent-task create "Run /speckit-agentic-start #42" --custom-agent sdd-developer` (preview) |
@@ -99,7 +99,7 @@ The agent runs `/speckit-agentic-start`. That command reads the gate ledger
 and continues from wherever the feature stands, so the same command works for
 a new feature and for resuming one.
 
-The `sdd:ready` intake assigns GPT-6.3 Astra but runs at the model's
+The `sdd:ready` intake assigns Claude Opus 5.5 but runs at the model's
 default effort: GitHub ignores the effort an API assignment asks for, so only
 the pickers set it ([setup](setup.md#cloud-agent-model-and-effort)).
 
@@ -303,7 +303,7 @@ question commit, not D or the latest head:
 @copilot approve <R>
 ```
 
-On GitHub.com, choose **GPT-6.3 Astra** and **High** in the comment box's
+On GitHub.com, choose **Claude Opus 5.5** and **High** in the comment box's
 model picker before sending. For a question allowing short answers,
 `@copilot approve` or `@copilot Q1: A` works only after one unedited
 `github-actions[bot]` notice identifying that exact request and design.
@@ -653,7 +653,8 @@ lists every decision. In feature PRs, the round is also counted in `gates.md`
 (`review_rounds`). After fixing spec-conformance findings, triage adds
 `sdd:re-review` so that review runs again.
 
-**Model tiers.** Each round runs on one of two models, chosen by fixed rules
+**Model tiers.** Each round runs on one of two model settings (the same
+review model at medium or high effort), chosen by fixed rules
 before the agent starts ([setup](setup.md#models-per-agent)). A round of up
 to 3 short Copilot code review threads without replies, in round 1 or 2, with
 nothing security-relevant (the harness, CI, agent instructions, repository
