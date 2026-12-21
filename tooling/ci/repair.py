@@ -11,9 +11,12 @@ import html
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from functools import cache
 from typing import Iterable
+from urllib.parse import quote
 
 import auto_continue
+import ci_recovery as recovery
 
 SHA_RE = re.compile(r"[0-9a-f]{40}")
 REPO_RE = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -26,7 +29,8 @@ NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._()/-]{0,99}")
 WORKFLOW_RE = re.compile(r"\.github/workflows/[A-Za-z0-9_.-]{1,80}\.ya?ml")
 PATH_RE = re.compile(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+){0,15}")
 TEST_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.]{0,199}")
-MARKER_RE = re.compile(r"\A<!-- sdd-repair-question v1 task=(T[0-9]{3,4}) supersedes=([0-9,]*) replaces=([0-9,]*) -->\n")
+MARKER_RE = re.compile(
+    r"\A<!-- sdd-repair-question v1 task=(T[0-9]{3,4}) supersedes=([0-9,]*) replaces=([0-9,]*) -->\n")
 REVIEW_CHECKS = frozenset({"SDD gates", "SDD review triage", "SDD spec review"})
 REVIEW_WORKFLOWS = frozenset({"sdd-gates.yml", "sdd-review-triage.lock.yml", "sdd-spec-review.lock.yml"})
 ESCAPES = {ord(c): f"&#{ord(c)};" for c in "\\[]`@#/*_~|!"}
@@ -477,3 +481,142 @@ def replacement(ob: Obligation, target: Target, chain: list[Question], decision:
     if decision.state != "conflict" or not chain or decision.question != chain[-1].id or not decision.replaces:
         raise Stop("no conflict to replace")
     return Ask(render_question(ob, target, supersedes=chain[-1].supersedes, replaces=decision.replaces))
+
+
+# --- Writer and preflight ---------------------------------------------------------
+
+# Publication routes whose documented behavior refuses to publish over a different branch head.
+ROUTES = {
+    "graphql-create-commit-on-branch":
+        "https://docs.github.com/en/graphql/reference/input-objects#createcommitonbranchinput",
+}
+MAX_GAP_PASSES = 5  # gates.py MAX_CONVERGE_GAP_PASSES: five nonconverging passes need a human decision
+CONSUMED_RE = re.compile(r"repair consumed: question ([0-9]+) (D[0-9]+(?:,D[0-9]+)*) by run ([0-9]+) "
+                         r"attempt ([0-9]+) from ([0-9a-f]{40})")
+
+
+@dataclass(frozen=True)
+class Observation:
+    """Fresh, complete reads of the pull request and everything that could write to it."""
+    pr: dict
+    runs: tuple[dict, ...]
+    comments: tuple[dict, ...]
+    requests: tuple[dict, ...]  # trusted @copilot requests, which may start another session
+    triage: tuple[dict, ...]  # unfinished review triage runs that may touch this pull request
+    unique: bool  # the branch belongs to this pull request alone
+
+
+@dataclass(frozen=True)
+class Writer:
+    """Writer.identity (the only active implementing run and attempt) and Writer.capability."""
+    run: int
+    attempt: int
+    branch: str
+    route: str
+    reference: str
+
+
+@dataclass(frozen=True)
+class Grant:
+    """Permission for this evaluation only: the named defects, by this writer, from this head."""
+    question: int
+    selection: tuple[str, ...]
+    writer: Writer
+    head: str
+
+
+def observe(api, number: int) -> Observation:
+    """Read every page afresh; an incomplete or changing read is a stop, not an empty result."""
+    try:
+        pr = api.request([f"repos/{api.repo}/pulls/{number}"])
+        if not isinstance(pr, dict) or pr.get("number") != number:
+            raise Stop("missing evidence: pull request")
+        branch = quote(pr["head"]["ref"], safe="")
+        runs = api.pages(f"actions/runs?event=dynamic&branch={branch}", "workflow_runs")
+        owners = api.pages(f"pulls?state=all&head={api.repo.split('/')[0]}:{branch}")
+        comments = api.pages(f"issues/{number}/comments")
+        trusted = auto_continue.comment_trust(cache(api.can_write))
+        requests = [c for c in comments if "@copilot" in (c.get("body") or "").lower() and trusted(c)]
+        path = f"actions/workflows/{api.sweep.TRIAGE_WORKFLOW}/runs?created=%3E%3D{quote(pr['created_at'])}"
+        triage = []
+        for run in api.pages(path, "workflow_runs"):
+            title = api.sweep.RUN_TITLE.search(run.get("display_title") or "")
+            if run.get("status") != "completed" and (
+                    not title or int(title[1]) == number
+                    or any(link.get("number") == number for link in run.get("pull_requests") or [])):
+                triage.append(run)
+    except recovery.Ineligible as error:
+        raise Stop(f"incomplete observation: {error}") from None
+    except (KeyError, TypeError, AttributeError, ValueError):
+        raise Stop("missing evidence: malformed GitHub data") from None
+    return Observation(pr, tuple(runs), tuple(comments), tuple(requests), tuple(triage),
+                       [owner.get("number") for owner in owners] == [number])
+
+
+def writer(observation: Observation, caller: dict | None, route: str | None) -> Writer:
+    """Prove the caller is the only active implementing run and that its route rejects a moved head.
+
+    Call before the first edit and again on resume; either gap stops before any edit."""
+    if (not isinstance(caller, dict) or type(caller.get("run")) is not int or caller["run"] <= 0
+            or type(caller.get("attempt")) is not int or caller["attempt"] <= 0):
+        raise Stop("writer identity unproven: no native implementing run; stop before editing")
+    reference = ROUTES.get(route) if isinstance(route, str) else None
+    if not reference:
+        raise Stop("publication capability unproven: the route can't reject a changed head; stop before editing")
+    if observation.triage:
+        raise Stop("concurrent work: review triage may be active")
+    pr = observation.pr
+    try:
+        agent = recovery.attributed_agent(pr, list(observation.runs), list(observation.requests),
+                                          observation.unique, observe_running=True)
+    except recovery.Pending as error:
+        raise Stop(f"concurrent work: {error}") from None
+    except recovery.Ineligible as error:
+        raise Stop(f"unverifiable writer: {error}") from None
+    except (KeyError, TypeError, AttributeError):
+        raise Stop("unverifiable writer: malformed run data") from None
+    if (agent.get("id"), agent.get("run_attempt"), agent.get("status")) != (caller["run"], caller["attempt"],
+                                                                          "in_progress"):
+        raise Stop("unverifiable writer: the caller isn't the only active implementing run and attempt")
+    return Writer(agent["id"], caller["attempt"], pr["head"]["ref"], route, reference)
+
+
+def preflight(ob: Obligation, target: Target, decision: Decision, writer: Writer, observation: Observation,
+              ledger: dict, *, approved: str, drift: Iterable[str]) -> Grant:
+    """Recheck everything a write depends on, before each write, on resume and before publication."""
+    pr = observation.pr
+    if pr.get("state") != "open" or pr.get("merged"):
+        raise Stop("the pull request isn't open")
+    if (pr["head"]["sha"], pr["base"]["sha"]) != (target.head, target.base):
+        raise Stop("stale head or base: ask again on the current revision")
+    if decision.state != "granted" or not decision.sources or not decision.selection:
+        raise Stop(f"no current repair decision ({decision.state})")
+    if approved != ob.approval:
+        raise Stop("the original approval changed: verify it again")
+    if tuple(drift):
+        raise Stop("design drift: reopen the affected gates before any repair")
+    data = ledger["data"]
+    problem = auto_continue.repair_problem(ledger)
+    if "malformed" in problem:
+        raise Stop(problem)
+    if data.get("repair", "none") != "repair-required":
+        raise Stop("no outstanding repair obligation")
+    if data.get("approval") != "approved" or data.get("analyze") != "passed":
+        raise Stop("the design gates aren't passed")
+    if ledger["questions_open"]:
+        raise Stop("another human decision is open")
+    gaps = data.get("converge_gap_passes", "0")
+    if not gaps.isdecimal() or int(gaps) >= MAX_GAP_PASSES:
+        raise Stop("limit reached: five nonconverging passes need a human decision")
+    for entry in ledger["history"]:
+        used = CONSUMED_RE.fullmatch(entry)
+        if used and int(used[1]) == decision.question:
+            raise Stop("this decision was already used: reconcile what landed")
+    # Only the session the decision started may use it; a later run can't inherit the grant.
+    replied = _time(decision.sources[0].created_at)
+    later = sorted((run for run in observation.runs if run.get("path") == auto_continue.AGENT_PATH
+                    and (_time(run.get("created_at")) or replied) > replied),
+                   key=lambda run: (_time(run["created_at"]), run["id"]))
+    if not later or later[0].get("id") != writer.run:
+        raise Stop("a later run can't inherit the grant: ask again")
+    return Grant(decision.question, decision.selection, writer, target.head)

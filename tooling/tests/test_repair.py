@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from copy import deepcopy
 from io import StringIO
 from pathlib import Path
 
@@ -17,7 +18,9 @@ sys.path.insert(0, str(ROOT / "tooling/ci"))
 
 import auto_continue  # noqa: E402
 import ci_recovery  # noqa: E402
+import ci_recovery_github  # noqa: E402
 import repair  # noqa: E402
+import triage_sweep  # noqa: E402
 from tooling.speckit.extensions.agentic.scripts.python import convergence, gates  # noqa: E402
 from tooling.tests.test_convergence import final_assessment, gap, match  # noqa: E402
 
@@ -325,6 +328,134 @@ class RepairDecisionTest(unittest.TestCase):
         self.assertEqual((further.state, further.replaces), ("conflict", (1001, 1002, 1003, 1005)))
         with self.assertRaises(repair.Stop):
             repair.replacement(self.ob, TARGET, chain, granted)
+
+
+BRANCH = "copilot/demo"
+ROUTE = "graphql-create-commit-on-branch"
+CALLER = {"run": 55, "attempt": 1}
+PR_DATA = {"number": NUMBER, "state": "open", "merged": False, "created_at": "2026-12-20T08:00:00Z",
+           "head": {"ref": BRANCH, "sha": HEAD, "repo": {"id": 18, "full_name": REPO}},
+           "base": {"ref": "main", "sha": BASE, "repo": {"id": 18, "full_name": REPO}}}
+
+
+def agent_run(run_id, at, status="completed", attempt=1, **changes):
+    run = {"id": run_id, "run_attempt": attempt, "event": "dynamic", "path": auto_continue.AGENT_PATH,
+           "head_branch": BRANCH, "head_repository": {"id": 18}, "pull_requests": [{"number": NUMBER}],
+           "created_at": at, "status": status}
+    run.update(changes)
+    return run
+
+
+class RepairWriterTest(unittest.TestCase):
+    def setUp(self):
+        self.ob = obligation()
+        self.question = posted(900, repair.render_question(self.ob, TARGET))
+        self.reply = comment(1001, "@copilot repair 900: D1")
+        self.decision = self.decide(self.reply)
+        self.runs = [agent_run(40, "2026-12-20T09:00:00Z"), agent_run(55, "2026-12-21T10:01:00Z", "in_progress")]
+
+    def decide(self, *replies):
+        comments = [self.question, *replies]
+        chain, _, _ = repair.question_chain(comments, self.ob, TARGET, WRITER, server=SERVER)
+        return repair.decide(chain, comments, TARGET, MAINTAINERS, server=SERVER)
+
+    def observation(self, runs=None, requests=None, triage=(), unique=True, head=HEAD, base=BASE):
+        pr = deepcopy(PR_DATA)
+        pr["head"]["sha"], pr["base"]["sha"] = head, base
+        return repair.Observation(pr, tuple(self.runs if runs is None else runs), (self.question, self.reply),
+                                  tuple((self.reply,) if requests is None else requests), tuple(triage), unique)
+
+    def preflight(self, observation=None, decision=None, ledger=REQUIRED, questions=ANSWERED, approved=APPROVAL,
+                  drift=()):
+        observation = observation or self.observation()
+        writer = repair.writer(observation, CALLER, ROUTE)
+        return repair.preflight(self.ob, TARGET, decision or self.decision, writer, observation,
+                                auto_continue.parse_ledger(ledger, TASKS, questions), approved=approved, drift=drift)
+
+    def test_identity_and_changed_head_rejection_are_proven_before_any_edit(self):
+        writer = repair.writer(self.observation(), CALLER, ROUTE)
+        self.assertEqual((writer.run, writer.attempt, writer.branch, writer.route), (55, 1, BRANCH, ROUTE))
+        self.assertTrue(writer.reference.startswith("https://docs.github.com/"))
+        for caller in (None, {}, {"run": "55", "attempt": 1}, {"run": 55}, {"run": 55, "attempt": 0}):
+            with self.subTest(caller=caller), self.assertRaisesRegex(repair.Stop, "identity unproven"):
+                repair.writer(self.observation(), caller, ROUTE)
+        for route in ("report_progress", "git-push", "", None):
+            with self.subTest(route=route), self.assertRaisesRegex(repair.Stop, "capability unproven"):
+                repair.writer(self.observation(), CALLER, route)
+        for caller in ({"run": 40, "attempt": 1}, {"run": 55, "attempt": 2}):
+            with self.subTest(caller=caller), self.assertRaisesRegex(repair.Stop, "unverifiable writer"):
+                repair.writer(self.observation(), caller, ROUTE)
+
+    def test_competing_or_unverifiable_writers_and_concurrent_work_stop(self):
+        later = comment(1002, "@copilot continue", at="2026-12-21T10:30:00Z")
+        triage = {"id": 9, "status": "in_progress", "display_title": f"SDD review triage PR #{NUMBER}"}
+        for reason, observation in (
+            ("concurrent", self.observation([*self.runs, agent_run(56, "2026-12-21T10:02:00Z", "in_progress")])),
+            ("concurrent", self.observation([*self.runs, agent_run(56, "2026-12-21T10:02:00Z", "queued")])),
+            ("concurrent", self.observation(requests=(self.reply, later))),
+            ("concurrent", self.observation(triage=(triage,))),
+            ("unverifiable", self.observation([self.runs[0], agent_run(55, "2026-12-21T10:01:00Z", "in_progress",
+                                                                       head_branch="other")])),
+            ("unverifiable", self.observation([agent_run(55, "2026-12-21T10:01:00Z", "in_progress",
+                                                         pull_requests=[])], unique=False)),
+        ):
+            with self.subTest(reason=reason), self.assertRaisesRegex(repair.Stop, reason):
+                repair.writer(observation, CALLER, ROUTE)
+
+    def test_preflight_rechecks_revision_authority_drift_limits_and_reuse(self):
+        grant = self.preflight()
+        self.assertEqual((grant.question, grant.selection, grant.writer.run, grant.head), (900, ("D1",), 55, HEAD))
+        self.assertEqual(self.preflight(), grant)
+
+        consumed = REQUIRED + f"- 2026-12-21 — repair consumed: question 900 D1 by run 55 attempt 1 from {HEAD}\n"
+        for reason, kwargs in (
+            ("stale", {"observation": self.observation(head="e" * 40)}),
+            ("stale", {"observation": self.observation(base="e" * 40)}),
+            ("approval", {"approved": "e" * 40}),
+            ("drift", {"drift": ("specs/042-demo/spec.md",)}),
+            ("decision", {"decision": self.decide()}),
+            ("decision", {"decision": self.decide(comment(1001, "@copilot decline 900"))}),
+            ("decision", {"decision": self.decide(self.reply, comment(1002, "@copilot repair 900: D2",
+                                                                      at="2026-12-21T10:00:30Z"))}),
+            ("obligation", {"ledger": GATES.format(awaiting="human")}),
+            ("human decision", {"questions": "---\ngate: converge\nstatus: open\n---\n## Q11: Next passes\n"}),
+            ("limit", {"ledger": REQUIRED.replace("converge_gap_passes: 3", "converge_gap_passes: 5")}),
+            ("already used", {"ledger": consumed}),
+            ("inherit", {"observation": self.observation([self.runs[0], agent_run(50, "2026-12-21T10:01:00Z"),
+                                                          agent_run(55, "2026-12-21T11:00:00Z", "in_progress")])}),
+        ):
+            with self.subTest(reason=reason), self.assertRaisesRegex(repair.Stop, reason):
+                self.preflight(**kwargs)
+
+    def test_fresh_observations_read_every_page_or_stop(self):
+        runs = self.runs
+        responses = {
+            "pulls/7": PR_DATA,
+            "actions/runs?event=dynamic&branch=copilot%2Fdemo": [{"total_count": 2, "workflow_runs": runs}],
+            "pulls?state=all&head=org:copilot%2Fdemo": [[PR_DATA]],
+            "issues/7/comments": [[self.question, self.reply]],
+            f"actions/workflows/{triage_sweep.TRIAGE_WORKFLOW}/runs": [{"total_count": 0, "workflow_runs": []}],
+            "collaborators/owner/permission": {"permission": "admin"},
+        }
+
+        def transport(args, *, timeout):
+            path = args[-1].removeprefix(f"repos/{REPO}/").removesuffix("&per_page=100").removesuffix("?per_page=100")
+            key = next(key for key in responses if path == key or path.startswith(key + "?created="))
+            return ci_recovery_github.json.dumps(responses[key])
+
+        api = ci_recovery_github.GitHub(REPO, transport, triage_sweep)
+        seen = repair.observe(api, NUMBER)
+        self.assertEqual(([run["id"] for run in seen.runs], [c["id"] for c in seen.requests], seen.triage, seen.unique),
+                         ([40, 55], [1001], (), True))
+        self.assertEqual(repair.writer(seen, CALLER, ROUTE).run, 55)
+
+        responses["actions/runs?event=dynamic&branch=copilot%2Fdemo"] = [{"total_count": 3, "workflow_runs": runs}]
+        with self.assertRaisesRegex(repair.Stop, "incomplete"):
+            repair.observe(ci_recovery_github.GitHub(REPO, transport, triage_sweep), NUMBER)
+        responses["actions/runs?event=dynamic&branch=copilot%2Fdemo"] = [{"total_count": 2, "workflow_runs": runs}]
+        responses["pulls/7"] = {"number": NUMBER}
+        with self.assertRaisesRegex(repair.Stop, "missing evidence"):
+            repair.observe(ci_recovery_github.GitHub(REPO, transport, triage_sweep), NUMBER)
 
 
 if __name__ == "__main__":

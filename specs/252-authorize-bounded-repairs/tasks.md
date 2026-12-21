@@ -72,7 +72,7 @@ accepted selection with the original human reply.
 **Independent test:** Replay selection and interruptions from the quickstart
 with zero, one and two authorized defects.
 
-- [ ] T006 [US2] Add competing-writer, capability and drift fixtures to `tooling/tests/test_repair.py`, then implement fresh GitHub observations, the pre-edit capability check and preflight in `tooling/ci/repair.py` (FR-004, FR-006).
+- [X] T006 [US2] Add competing-writer, capability and drift fixtures to `tooling/tests/test_repair.py`, then implement fresh GitHub observations, the pre-edit capability check and preflight in `tooling/ci/repair.py` (FR-004, FR-006).
   Before the first edit and on resume, prove [data-model.md](data-model.md)
   `Writer.identity` and `Writer.capability` (the publication route rejects
   a changed head); otherwise stop before editing. Verify original approval
