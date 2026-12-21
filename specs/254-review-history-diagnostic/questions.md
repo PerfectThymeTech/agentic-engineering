@@ -185,6 +185,21 @@ Scope, premises and consequences: design change (plan, data model or contracts),
 
 None.
 
+## Live reply to P254g
+
+@marvinbuss answered presentation `P254g` in a live agent session (the
+GitHub Copilot app Project conversation that coordinates this PR's local
+follow-up session) on 2026-12-21: "Q39 B, Q40 A, Q41 A, Q42 A, Q43 A, Q44
+A, Q45 A (recommended)". The answer line, verbatim:
+
+```text
+P254g Q39: B, Q40: A, Q41: A, Q42: A, Q43: A, Q44: A, Q45: A
+```
+
+Q39 B replaces the Q28 pre-check qualifier: compare the per-view `pages`,
+`events` and `locks` counts and whether REST was read (`not required`
+means no derived boundaries); leave `needs_triage` uncompared.
+
 ## Live reply to P254f
 
 @marvinbuss answered presentation `P254f` in a live agent session (the
