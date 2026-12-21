@@ -131,7 +131,7 @@ interruption using recorded or synthetic timestamps marked as such.
   writer and caller, session, run and attempt to the actual human approval
   transition and unchanged approved scope. Reject conflicting, incomplete
   or changing observations. Respect holds, open questions, triage and takeover.
-  Without a verified native caller binding, permit inspection only.
+  Without verified native publisher identity (FR-010), permit inspection only.
 - **FR-003**: Verify eligible work, prerequisites, base impact and applicable
   policy from the approved scope and actual history, not readiness flags.
   Require matching successful validation of the exact changes, including
@@ -165,6 +165,10 @@ interruption using recorded or synthetic timestamps marked as such.
   policy. Document the [remaining evidence requirements](research.md#missing-contract)
   and separate #244 review. Neither ordinary success nor the offline
   16-restart model grants advanced authority.
+- **FR-009**: For the same approved workload report unique confirmed
+  completions, actual session restarts separately from requests, elapsed
+  seconds and runner-seconds, with observation coverage and origin.
+  Incomplete data cannot justify a zero or an efficiency claim.
 - **FR-010**: Deliver the host checks without live host integration. With
   no verified native publisher identity, host resume, before-action and
   save return `stop`, a reason and the maintainer as next actor, even
@@ -174,10 +178,6 @@ interruption using recorded or synthetic timestamps marked as such.
   PR, branch, launch revision, run, attempt and job) as an activation
   prerequisite separate from this feature and from the advanced evidence
   contract. Do not wire a provider or claim cloud acceptance.
-- **FR-009**: For the same approved workload report unique confirmed
-  completions, actual session restarts separately from requests, elapsed
-  seconds and runner-seconds, with observation coverage and origin.
-  Incomplete data cannot justify a zero or an efficiency claim.
 
 ### Key Entities
 

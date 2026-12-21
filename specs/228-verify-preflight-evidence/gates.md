@@ -4,8 +4,8 @@ issue: 228
 awaiting: agent
 clarify: passed
 clarify_rounds: 1
-plan: done
-tasks: done
+plan: pending
+tasks: pending
 analyze: pending
 analyze_passes: 2
 accepted_risks: 0
@@ -94,3 +94,6 @@ on the human's behalf.
 - 2026-12-21 — clarify passed after 1 round; fresh scan of d90c0e7 found no remaining questions. Q6 from @marvinbuss (issuecomment-7909383776) is recorded as FR-010 and SC-006; P228a Q1 retained and Q2 revision unchanged. decisions.py reported no ready, blocked or reply issues. Checklist 15/16; outcomes still require implementation evidence. Not an implementation approval.
 - 2026-12-21 — plan revised for Q6: host ships inspection-only by default; live host integration (native assignment provider and wiring) and verified native publisher identity are separate activation prerequisites; added verification and handoff step 6 (FR-010, SC-006). Contract and quickstart aligned. No code change planned for T001-T009.
 - 2026-12-21 — tasks revised for Q6: T010 reworded to validate inspection-only host results and record both activation prerequisites (FR-001-010, SC-006); T001-T009 unchanged and remain ticked; no new tasks.
+- 2026-12-21 — analyze reset for Q6 redesign; prior Q5 approval (0b6f065) superseded, not carried forward.
+- 2026-12-21 — before analysis pass 3: reopened clarify to normalize FR-002 to 'verified native publisher identity (FR-010)' and list FR-010 after FR-009; no requirement meaning changed.
+- 2026-12-21 — clarify passed after 1 round; fresh scan of the FR-002/FR-010 normalization found no remaining questions; checklist unchanged at 15/16.
