@@ -70,3 +70,4 @@ on the human's behalf.
 - 2026-12-21 — clarify passed after a fresh scan of the analyze pass 1 spec changes (no new questions)
 - 2026-12-21 — plan created or updated: analyze pass 1 answers (Boundary.eligible, scope first with approval head, eligibility-free boundary digest, complete verified set)
 - 2026-12-21 — tasks created or updated: T004 (Boundary.eligible, incident_head, report), T006/T008 scope mismatch, T007/T009 eligibility at later head
+- 2026-12-21 — tasks created or updated: T004 cites Reviewed digest set.boundary_id_digest (Q13 eligibility-free digest)
