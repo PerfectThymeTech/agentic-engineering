@@ -11,12 +11,17 @@ preparation check uses one history source and reports a generic refusal.
 The sweep then retires the claim based on elapsed time and an incomplete
 view of the lock. The fix makes every grouped stage prove the claim's own
 lock sequence from both existing history sources and report the first
-failed check as a stable code with the next actor and action. The existing
-sweep retires an expired claim only when one grouped run provably stopped
-before publication and no writer remains. Otherwise it waits or names the
-manual reset: delete the decision index after confirming that nothing was
-published. Answers Q1–Q4 are recorded in the spec; the evidence is in
-[research.md](research.md).
+failed check as a stable code with the next actor and action. The sweep
+never retires a failed claim itself (Q18): the current contract cannot bind
+a failed run and its lock pair to the exact claim or give the sweep
+exclusive writer control. It keeps the claim, waits while a round is
+unfinished or inside the three-hour window, and then names the manual reset:
+delete the decision index after confirming that nothing was published.
+Automatic retirement is [#267](https://github.com/PerfectThymeTech/agentic-engineering/issues/267).
+A completed round still rotates once, after rereading the live index.
+Answers Q2, Q4 and Q18–Q20 are recorded in the spec (Q1 and Q3 are
+superseded by Q18); the evidence, including the nine PR #266 review
+findings, is in [research.md](research.md#pr-266-review-findings).
 
 ## Technical Context
 
@@ -34,7 +39,7 @@ published. Answers Q1–Q4 are recorded in the spec; the evidence is in
 
 **Performance Goals**: At most one additional bounded GraphQL lock-event read per grouped check. At recovery, at most one jobs listing per attempt of each #N triage run since the claim
 
-**Constraints**: No new permissions, secrets, trust source, workflow change or live experiment. Bounded PR-scoped reads (lock events: at most 10 pages of 100) under existing read deadlines. Never unlock, dispatch, retry or replay. Output contains no logins, comment bodies, codes or tokens
+**Constraints**: No new permissions, secrets, trust source, workflow change or live experiment. Bounded PR-scoped reads (lock events: at most 10 requests of 100; an 11th is never issued) under existing read deadlines. Never unlock, dispatch, retry or replay. Output contains no logins, comment bodies, codes or tokens
 
 **Scale/Scope**: 1–30 entries per grouped response; one decision index per PR; PR timelines up to about 1,000 events
 
@@ -45,7 +50,7 @@ published. Answers Q1–Q4 are recorded in the spec; the evidence is in
 | Principle | Check | Status |
 | --- | --- | --- |
 | I. Specification before code | Bug #253 → `specs/253-recover-grouped-claims/`; restores FR-003, FR-004, FR-008 of #154 | Pass |
-| II. Humans own decisions | Clarify Q1–Q4 answered by a human; analyze and approval still pending | Pass |
+| II. Humans own decisions | Clarify Q1–Q4 and Q18–Q20 answered by a human (Q1, Q3 superseded); analyze and approval pending for this revision. The sweep never retires a failed claim; a maintainer decides the reset | Pass |
 | III. Test-first | Each behavior gets a failing offline test before the change (tasks.md) | Pass |
 | IV. One issue, one branch | Only this feature directory plus the tooling and docs that are the fix itself, as in #215 | Pass |
 | V. Separation of duties | Copilot code review, spec review and CI remain independent | Pass |
@@ -64,7 +69,9 @@ shared-asset change outside the fix (see Project Structure).
    events, filtered to the lock label. Both are bound to the selected head
    and use the existing paging guards. Compare kind, node identity and UTC
    second one for one. Repeated identities, same-second neighbours, missing
-   identities, a page cap or a reordered history are `lock_incomplete`.
+   identities, a reordered history or a tenth page that still reports more
+   are `lock_incomplete`. The lock pager stops before an eleventh request;
+   the routine readers keep their paging (E7).
    A mismatch is `lock_disagrees`. See [the lock-sequence
    contract](contracts/lock-sequence.md).
    - **Selection**: both lists end with the same release, or both are
@@ -73,46 +80,66 @@ shared-asset change outside the fix (see Project Structure).
      exactly one acquisition and no release (`lock_missing`,
      `lock_multiple`, `lock_released`).
    - **Recovery**: since the claim, starting with an acquisition, strictly
-     alternating and ending with a release. A held lock means wait.
+     alternating and ending with a release. A held lock means wait. The
+     result only selects the wait or the reported reason; it never proves a
+     run owned the pair and never retires a failed claim (E5).
 2. **First failed check (FR-003, FR-004).** A `GroupRefusal` exception,
    a subclass of `ValueError`, carries stage, code, next actor and action.
    `View.choose` records why it returned nothing, so a selection that
    checks the claim keeps its real cause. `validate_group` raises one coded
    refusal in the existing order: selection, claim, response, lock history,
    original, checkout, threads. The step error and the sweep row show one
-   line ([status contract](contracts/grouped-status.md)).
-3. **Recovery (FR-005, FR-006, Q1, Q3).** In the sweep's claim branch,
-   replace "no lock and no active run means rotate" with the [recovery
-   rules](contracts/recovery-rules.md):
-   - Wait while any #N triage run since the claim is unfinished or the lock
-     is held.
-   - Rotate at once only for a completed round: its grouped run's
-     `safe_outputs` succeeded. Existing behavior is kept.
-   - Block with the reset action when a grouped or unclassifiable run
-     started `safe_outputs` without success, or a triage reply cites the
-     claimed response.
-   - Otherwise wait for expiry, then require one grouped run that ended in
-     failure and whose publisher never started in any attempt, a proven
-     acquisition and release, and no effect. Recheck the live index, then
-     refresh it once with a new code and the existing "Previous selection
-     no longer applies" notice.
-   Changes by others (head, response, access, later inline rounds) do not
-   block recovery.
+   line ([status contract](contracts/grouped-status.md)). New codes:
+   `reset_required` and `index_unreadable` at recovery; `original_unverified`
+   also at selection (Q20). `recovered` is removed.
+3. **Claim evaluation (FR-005, FR-006, Q18, Q19).** The sweep's claim
+   branch runs before any selection work and uses only recovery evidence
+   ([recovery rules](contracts/recovery-rules.md)):
+   - Block on unreadable or disagreeing lock history; wait while the lock is
+     held or any #N triage run since the claim is unfinished.
+   - Block as `run_unverifiable` on any incomplete run or job listing.
+   - Block as `publication_possible` when a run of unknown kind ran its
+     publisher in any attempt, success included (Q19, E2). This comes before
+     the completed-round check.
+   - Rotate once for a completed round: exactly one grouped run whose
+     `safe_outputs` succeeded and never ran without success. The
+     live-decision check inside `safe_outputs` validated this claim, so the
+     binding is proven. Reread the live index first (E6): unchanged means
+     rotate; a readable, changed index is a verified replacement, skipped
+     with no write and no status; an unreadable or malformed reread keeps
+     the claim and reports `index_unreadable`.
+   - Block as `publication_possible` when a grouped publisher started
+     without success or a trusted triage reply cites the claim.
+   - Wait inside the three-hour window (`waiting` with the recheck time).
+   - After it, report the specific blocker that applies (`run_missing`,
+     `run_ambiguous`, `lock_missing`, `run_unverifiable`), otherwise
+     `reset_required`. None of them writes; every one names the manual
+     reset. There is no automatic retirement (Q18, E1, E3, E4, E5, E9).
 4. **Manual reset (Q4, FR-007).** Document it: after confirming the round
    published nothing, delete the **Review decisions** comment; the next
    sweep posts a fresh one. Preparation and publication already refuse a
-   claim whose index is gone. Tests pin that.
+   claim whose index is gone. Tests pin that. The guide links #267 for
+   automatic retirement.
+5. **Selection lookup (FR-003, Q20, E8).** Only an unclaimed index chooses a
+   response and checks its original. A lookup that fails or returns
+   malformed data is `original_unverified` at the selection stage: nothing is
+   claimed, nothing is written, and the line goes to the sweep row. A
+   verified edited or hidden original stays `selection_missing`.
 
 ### Intended behavior changes
 
-| Situation | Today | After |
+| Situation | Before #253 | After |
 | --- | --- | --- |
-| Failed round, lock released, inside 3 h | Rotates at once | Waits; recovers after expiry with proof |
+| Failed round, lock released, inside 3 h | Rotates at once | Waits (`waiting`, recheck time) |
+| Failed round, after 3 h, no other blocker | Rotates | Keeps the claim: `reset_required`, manual reset |
 | Expired claim, no run evidence | Rotates | Blocked: `run_missing`, reset |
 | Grouped publication started, then failed | Rotates | Blocked: `publication_possible`, reset |
-| Grouped round published successfully | Rotates | Rotates (unchanged) |
+| Run of unknown kind whose publisher ran (even successfully) | Rotates | Blocked: `publication_possible`, reset |
+| Grouped round published successfully | Rotates | Rereads the index, then rotates once; skips a verified replacement; `index_unreadable` if the reread fails |
 | Hosted histories disagree about lock events | Generic refusal at preparation; later time-based rotation | Not claimed at selection, or a coded refusal and a block |
 | Hidden second acquisition since the claim | Accepted (REST count 1) | Refused: `lock_disagrees` |
+| Original unreadable while selecting | Sweep error or abort | No claim: `original_unverified` at selection |
+| Lock history longer than 10 pages | 11th page requested, then refused | 10 requests, then `lock_incomplete` |
 
 ## Project Structure
 
@@ -138,7 +165,7 @@ specs/253-recover-grouped-claims/
 
 ```text
 tooling/ci/
-├── triage_sweep.py       # lock sequence, GroupRefusal, validate_group, recovery in grouped_decision, sweep row
+├── triage_sweep.py       # lock sequence and pager cap, GroupRefusal, validate_group, claim evaluation in grouped_decision, sweep row
 └── triage_decisions.py   # View.choose records its refusal reason
 tooling/tests/
 ├── test_triage_decisions.py   # new failing-first tests; fixtures supply both lock histories

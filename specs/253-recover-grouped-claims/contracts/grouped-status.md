@@ -13,7 +13,8 @@ Grouped decision <stage>: <code>. Next: <actor>. <action>
 - Report the first failed check in evaluation order. Never imply that later
   checks ran.
 - At the selection stage, the sweep reports a `selection_*` code only when
-  an authorized response attempt is refused. Routine history and permission
+  an authorized response attempt is refused, and `original_unverified` when
+  the winning response's original cannot be read (Q20); nothing is claimed. Routine history and permission
   failures keep their existing sweep rows, so `history_incomplete` and
   `authority_unavailable` apply only at preparation and publication.
 - Only rounds with a decision ID report these codes. Inline-only validation
@@ -35,7 +36,7 @@ Grouped decision <stage>: <code>. Next: <actor>. <action>
 | `lock_missing` | preparation, publication, recovery | No acquisition since the claim | maintainer | At recovery, confirm nothing was published, then delete the index. |
 | `lock_multiple` | preparation, publication | More than one acquisition since the claim | sweep | None; a new decision is required. |
 | `lock_released` | preparation, publication | The acquisition was already released | sweep | None; a new decision is required. |
-| `original_unverified` | preparation, publication | The original response cannot be confirmed unedited | maintainer | Post a new response with the current code. |
+| `original_unverified` | selection, preparation, publication | The original response cannot be confirmed unedited; at selection, its lookup failed | maintainer | At selection: Restore access and refresh; nothing was claimed. Otherwise: Post a new response with the current code. |
 | `checkout_changed` | preparation | Snapshot head differs from the decision | maintainer | Decide again on the new head. |
 | `threads_changed` | preparation | Locked threads differ from the decision | maintainer | Decide again. |
 | `outputs_invalid` | publication | Output associations failed the existing checks | maintainer | Review the round summary; nothing more was published by this check. |
@@ -44,7 +45,9 @@ Grouped decision <stage>: <code>. Next: <actor>. <action>
 | `run_missing` | recovery | No grouped run since the claim | maintainer | Confirm nothing was published, then delete the index. |
 | `run_ambiguous` | recovery | More than one grouped run since the claim | maintainer | Confirm nothing was published, then delete the index. |
 | `run_unverifiable` | recovery | Run or job data incomplete, or the grouped run did not end in failure | maintainer | Confirm nothing was published, then delete the index. |
-| `publication_possible` | recovery | A grouped or unclassifiable publisher started without success, or a triage reply cites the claim | maintainer | Check the cited threads and branch, then delete the index. |
-| `recovered` | recovery | Retired once; fresh code issued | maintainer | Answer the refreshed index. |
+| `publication_possible` | recovery | A grouped publisher started without success, a run of unknown kind ran its publisher in any attempt (success included, Q19), or a triage reply cites the claim | maintainer | Check the cited threads and branch, then delete the index. |
+| `index_unreadable` | recovery | The live index reread before a completed-round rotation failed or was malformed | maintainer | Restore access; the claim is kept and nothing was written. |
+| `reset_required` | recovery | Expired failed claim with no other blocker; the sweep never retires it (Q18) | maintainer | Confirm nothing was published, then delete the index. Automatic recovery is tracked in #267. |
 
-`waiting` and `recovered` are statuses, not refusals.
+`waiting` is a status, not a refusal. A verified replacement index found by
+the reread produces no line: the newer index is evaluated on its own.

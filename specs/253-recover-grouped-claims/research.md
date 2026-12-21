@@ -129,6 +129,10 @@ it changes the index's update time, which is the claim watermark (FR-004).
 (Q1). A grouped run whose `safe_outputs` succeeded keeps today's immediate
 rotation (FR-006).
 
+> Revised by Q18 A (R10): the claim branch never retires a failed claim; it
+> waits or names the reset. Q1 is superseded. Completed rounds still rotate,
+> after the index reread.
+
 ## R7. Manual reset
 
 **Decision**: Document index deletion as the reset (Q4).
@@ -144,8 +148,10 @@ authority path). No reset (rejected by Q4: can block indefinitely while #241 is 
 
 ## R8. Bounds
 
-**Decision**: Lock-event reads are capped at 10 pages of 100 and run under
-the existing read deadline; exceeding them is `lock_incomplete`. Jobs
+**Decision**: Lock-event reads are capped at 10 requests of 100 and run
+under the existing read deadline. When the tenth page still reports more,
+the pager stops before an eleventh request and the read is
+`lock_incomplete` (E7). Jobs
 listings use `per_page=100` and must match `total_count`.
 
 ## R9. Overlap with work already underway
@@ -163,21 +169,21 @@ listings use `per_page=100` and must match `total_count`.
 
 Nine review threads on #266 were escalated by the review triage at head
 `c0823e7` (rounds 1–5). This table maps each one to the revised
-requirement and the artifact that will carry the change. Plan, contracts,
-data model, quickstart and tasks change only after Q18–Q20 are answered.
-Until then, the implementation on the branch is not the approved design.
+requirement, its answer and the task that delivers it. Until the revision
+is approved and implemented, the implementation on the branch is not the
+approved design.
 
-| ID | Thread root | Finding (sanitized) | Revised requirement | Artifacts to change |
+| ID | Thread root | Finding (sanitized) | Revised requirement and answer | Artifacts and task |
 | --- | --- | --- | --- | --- |
-| E1 | 5005803594 | Retirement rereads only the index; a triage round can start meanwhile (separate concurrency groups) | FR-005 exclusive control through the final check and write; Q18 | spec (done), plan, recovery-rules, tasks |
-| E2 | 5005803702 | An unclassifiable run whose publisher *succeeded* does not block rotation | FR-005 publication proof for runs of unknown kind; FR-006; Q19 | spec (done), recovery-rules, data-model, tasks |
-| E3 | 5005803759 | The binding step proves some `decision_id`, not this locator; a stale dispatch qualifies | FR-002 binding definition; FR-005; Q18 | spec (done), R3 note (done), plan, recovery-rules, data-model, tasks |
-| E4 | 5005833167 | Recheck for competing writers at the write boundary; the sweep slot excludes no event-triggered triage | FR-005; Q18 (same decision as E1) | as E1 |
-| E5 | 5005833178 | No lock event is tied to the grouped run; an inline round's pair can stand in | FR-002 run, attempt and lock pair binding; Q18 | spec (done), lock-sequence, recovery-rules, tasks |
-| E6 | 5006591144 | An unreadable final index reread leaves no status | FR-004 one line per stopped decision; FR-006 unreadable versus verified replacement | spec (done), grouped-status, recovery-rules, tasks |
-| E7 | 5006591160 | The pager fetches page 11 before the ten-page cap trips | FR-002 bounded read before request 11 | spec (done), lock-sequence, R8, tasks |
-| E8 | 5006591167 | The original-response lookup runs before the claim branch; failures abort recovery or escape at selection | FR-005 spent claims on recovery evidence alone; FR-003 unreadable original at selection; Q20 | spec (done), grouped-status, plan, tasks |
-| E9 | 5006825525 | Same as E3 (round 5) | FR-002, FR-005; Q18 | as E3 |
+| E1 | 5005803594 | Retirement rereads only the index; a triage round can start meanwhile (separate concurrency groups) | FR-005 exclusive control through the final check and write; Q18; Q18 A: no automatic retirement; exclusivity is #267 | spec FR-005, plan 3, recovery-rules row 12, T010, T013 |
+| E2 | 5005803702 | An unclassifiable run whose publisher *succeeded* does not block rotation | FR-005 publication proof for runs of unknown kind; FR-006; Q19; Q19 A | spec FR-006, plan 3, recovery-rules row 4, data-model, quickstart 18–19, T010, T013 |
+| E3 | 5005803759 | The binding step proves some `decision_id`, not this locator; a stale dispatch qualifies | FR-002 binding definition; FR-005; Q18; Q18 A; only a successful publication binds | spec FR-002/FR-005, R3 note, recovery-rules notes, data-model, T010, T013 |
+| E4 | 5005833167 | Recheck for competing writers at the write boundary; the sweep slot excludes no event-triggered triage | FR-005; Q18 (same decision as E1); Q18 A (as E1) | as E1 |
+| E5 | 5005833178 | No lock event is tied to the grouped run; an inline round's pair can stand in | FR-002 run, attempt and lock pair binding; Q18; Q18 A; lock result never proves ownership | lock-sequence note, plan 1, recovery-rules, T010, T013 |
+| E6 | 5006591144 | An unreadable final index reread leaves no status | FR-004 one line per stopped decision; FR-006 unreadable versus verified replacement; FR-006 reread outcomes | grouped-status `index_unreadable`, recovery-rules reread, quickstart 13 and 17, T010, T013 |
+| E7 | 5006591160 | The pager fetches page 11 before the ten-page cap trips | FR-002 bounded read before request 11; FR-002 cap before request 11 | plan 1, lock-sequence, R8, quickstart 16, T011 |
+| E8 | 5006591167 | The original-response lookup runs before the claim branch; failures abort recovery or escape at selection | FR-005 spent claims on recovery evidence alone; FR-003 unreadable original at selection; Q20; FR-005 recovery evidence only; Q20 A | plan 5, grouped-status, recovery-rules preamble, quickstart 10 and 20, T010, T012 |
+| E9 | 5006825525 | Same as E3 (round 5) | FR-002, FR-005; Q18; Q18 A (as E3) | as E3 |
 
 **Verified facts (read-only, at `c0823e7`)**:
 
@@ -198,9 +204,12 @@ Until then, the implementation on the branch is not the approved design.
   request, not in this feature.
 
 **Consequence**: Under the current contract, automatic retirement of a
-failed-before-publication claim cannot meet FR-005. Either the claim is
-retained with the manual reset (Q18 A), or a separate coordination and
-binding design lands first (Q18 B). The alternatives R3 rejected (logs,
+failed-before-publication claim cannot meet FR-005. Q18 A (answered by
+`marvinbuss`, P794f0d69) retains the claim with the manual reset and moves
+automatic retirement to
+[#267](https://github.com/PerfectThymeTech/agentic-engineering/issues/267).
+Q19 A and Q20 A settle E2 and the selection part of E8. The revised plan,
+contracts and tasks T010–T014 carry every finding. The alternatives R3 rejected (logs,
 timing and recording the run in the index) remain rejected as proof on
 their own. Recording the dispatched run in the index binds the run but not
 its lock pair, and gives no exclusive control.

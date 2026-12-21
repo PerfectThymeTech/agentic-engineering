@@ -31,13 +31,18 @@ python3 -m unittest discover -s tooling/tests -v
 | 6 | Each other check failed alone (selection, claim, response, original, checkout, threads, outputs, authority) | Its own code; later checks not reported |
 | 7 | Selection: latest lock events differ | No claim, response stays selectable, one status line |
 | 8 | Recovery inside three hours after a failed round | `waiting`, no write |
-| 9 | Recovery after expiry: one grouped failed run, publisher never started in any attempt, acquire/release, no citing reply | One refresh, new code, notice; the old response is no longer selectable |
-| 10 | Same as 9 with a new head, an edited response or lost access | Recovers (Q3) |
+| 9 | After expiry: one grouped failed run, publisher never started in any attempt, acquire/release, no citing reply | `reset_required`, claim kept, no write (Q18) |
+| 10 | Same as 9 with a new head, an edited, hidden or unreadable response or lost access | Same as 9; the original is never looked up (E8) |
 | 11 | Active run, held lock, missing or ambiguous grouped run, incomplete jobs, a grouped run that succeeded without publishing, publisher started, citing reply | Matching blocked or waiting code and next actor, no write |
-| 12 | Grouped round published successfully | Rotates as today |
-| 13 | Recovery repeated, delayed or after a lost confirmation; index changed before write | No second write |
+| 12 | Grouped round published successfully; index unchanged at the reread | Rotates once |
+| 13 | Completed round repeated, delayed or after a lost confirmation; index replaced before the write | No second write and no status line |
 | 14 | Index deleted by a maintainer | Preparation and publication refuse; next sweep posts a fresh index |
-| 15 | Hostile history: repeated IDs, same-second events, missing identities, page cap | `lock_incomplete` |
+| 15 | Hostile history: repeated IDs, same-second events, missing identities | `lock_incomplete` |
+| 16 | Lock history whose tenth page reports more | Exactly 10 requests, `lock_incomplete` (E7) |
+| 17 | Completed round, but the reread fails or returns malformed data | `index_unreadable`, claim kept, no write (E6) |
+| 18 | A run of unknown kind whose publisher succeeded, or started, in any attempt, alongside a completed or failed grouped run | `publication_possible`, no rotation (Q19, E2) |
+| 19 | A run of unknown kind whose publisher never ran | Does not block; the other rows decide |
+| 20 | New selection whose original lookup fails or is malformed | `original_unverified` at selection, nothing claimed or written (Q20, E8) |
 
 No status line or log contains a login, comment body, code or token.
 Contracts: [status](contracts/grouped-status.md), [lock sequence](contracts/lock-sequence.md),

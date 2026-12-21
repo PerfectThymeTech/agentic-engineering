@@ -37,11 +37,11 @@ event only at selection. See [the lock-sequence contract](contracts/lock-sequenc
 | --- | --- |
 | id | Triage runs listing; used to list jobs |
 | status | Must be `completed` before recovery; otherwise `waiting` |
-| conclusion | For recovery, the grouped run must end `failure`, `cancelled`, `timed_out` or `startup_failure`; any other conclusion without publication is `run_unverifiable` |
+| conclusion | Names the reset reason only: a grouped run that ended other than `failure`, `cancelled`, `timed_out` or `startup_failure` without publication is `run_unverifiable` |
 | run_attempt | Jobs are read for every attempt from 1 to `run_attempt` |
 | created_at | Only runs titled `PR #N` with `created_at >= Claim.claimed_at` count |
-| grouped | Any attempt has the binding step with a conclusion other than skipped |
-| publication | `none`, `succeeded` or `started` (ran but did not succeed in some attempt) |
+| grouped | `True` when any attempt has the binding step with a conclusion other than skipped; `False` when it was only skipped; `None` (unknown kind) otherwise. The binding step proves a locator was supplied, not which one |
+| publication | `none`, `succeeded` or `started` (ran but did not succeed in some attempt). For a run of unknown kind, `succeeded` or `started` blocks every rotation (Q19) |
 | complete | Every attempt's jobs listed, total matches |
 
 ## GroupRefusal
@@ -57,5 +57,8 @@ Subclass of `ValueError`; `str()` is the one-line status.
 
 ## RecoveryOutcome
 
-`waiting`, `rotate_completed`, `rotate_recovered` or `blocked(code)`.
-Derived by [the recovery rules](contracts/recovery-rules.md).
+`waiting`, `rotate_completed` or `blocked(code)`. There is no automatic
+retirement of a failed claim (Q18, #267). `rotate_completed` writes only
+after the index reread: `unchanged` rotates, `replaced` skips silently,
+`unreadable` becomes `blocked(index_unreadable)`. Derived by
+[the recovery rules](contracts/recovery-rules.md).
