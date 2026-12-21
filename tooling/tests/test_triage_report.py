@@ -769,6 +769,20 @@ class EffectTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.changed(change)[0], ("E10", "reply", "uncertain", (missing,)))
 
+    def test_receipt_must_match_the_reply_and_run_together(self):
+        document = interrupted()
+        self.comments(document).append(published(16, run=41))
+        document["history"]["runs"].append(dict(document["history"]["runs"][-1], id=41))
+        publication = document["history"]["publications"][0]
+        publication.update(run=41)
+        self.assertEqual(effects(document)[0], ("E10", "reply", "uncertain", ("readback",)))
+
+        publication.update(reply=16)
+        self.comments(document)[-2]["body"] = published(15, run=41)["body"]
+        reply = report.effects(report.load(document))[0]
+        self.assertEqual(reply.state, "confirmed")
+        self.assertEqual(reply.links["reply"], "https://github.com/octo/repo/pull/14#discussion_r16")
+
     def test_published_fix_and_checks_must_match_the_prior_verdict(self):
         for original, replacement in ((FIX, OLD), ("/runs/7/attempts/1", "/runs/8/attempts/2")):
             with self.subTest(original=original):

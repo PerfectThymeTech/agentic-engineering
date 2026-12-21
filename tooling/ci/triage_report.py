@@ -669,16 +669,16 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
     claimed = [r for r in receipts if r["outcome"] == "success" or r["readback"] == CONFIRMED]
     if present:
         backing = [r for r in claimed if kind == "resolution" or r["run"] in origins]
-        named = {r["reply"] for r in receipts if r.get("reply") is not None}
         if not backing:
             return effect(UNCERTAIN, "receipt", seen=count)
-        if not named <= {comment for comment, _ in seen}:
+        if any(r.get("reply") is not None and (r["reply"], r["run"]) not in seen for r in receipts):
             return effect(UNCERTAIN, "readback", seen=count)  # A copied receipt names another reply.
         if kind == "resolution" and reply != CONFIRMED:
             return effect(UNCERTAIN, "reply", seen=count)  # Resolve only after a confirmed reply.
         if kind == "reply":
             pr = f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}"
-            first = next(comment for comment, origin in seen if origin in {r["run"] for r in backing})
+            first = next(comment for comment, origin in seen
+                         if any(r["run"] == origin and r.get("reply") in (None, comment) for r in backing))
             links = {**links, "reply": f"{pr}#discussion_r{first}"}
         return effect(CONFIRMED, seen=count)
     if claimed:
