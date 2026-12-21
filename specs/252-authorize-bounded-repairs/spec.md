@@ -169,6 +169,8 @@ disagreeing review histories, then restore each missing prerequisite.
   and failing check, remaining blockers and instructions to authorize named
   repairs or decline. Reuse an unchanged question; replace stale questions
   without losing previous answers or overwriting other open decisions.
+  A question counts only for the repair episode it was posted in: it must
+  postdate that episode's recorded `repair-required` transition on the PR.
   Retire a disproved defect and its stale question with the superseding
   evidence, without a grant, and keep other defects outstanding.
 - **FR-003**: Accept only explicit, attributable direction from a currently
@@ -235,8 +237,8 @@ disagreeing review histories, then restore each missing prerequisite.
   unreconciled publication outranks a still-current grant, and superseded
   CI evidence shows as unverified. Put decision and evidence links and
   reasons for stopping in details. Never report missing or inconsistent
-  history as agreement, including when counts match. Keep unaffected PRs on
-  their existing process.
+  history as agreement, including when counts match or a caller omits the
+  counts. Keep unaffected PRs on their existing process.
 - **FR-009**: Run the repair verifier and its policy code from
   [NEEDS CLARIFICATION: Q11], never from the writable PR checkout it
   checks. If that trusted copy is unavailable, stop before any write.
