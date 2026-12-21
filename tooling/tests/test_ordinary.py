@@ -458,6 +458,111 @@ class OrdinaryResumeTest(unittest.TestCase):
         self.git("update-ref", f"refs/remotes/origin/{BRANCH}", self.evidence["approval"]["transition"])
         self.assert_stop(self.evidence)
 
+    def pending_task(self, *, tick=True, work=True):
+        tasks = self.feature / "tasks.md"
+        if tick:
+            tasks.write_text(tasks.read_text().replace("[ ] T002", "[X] T002"))
+        if work:
+            (self.work / "second.txt").write_text("second result\n")
+        sha = self.commit("feat(example): deliver second result (T002) Refs #42")
+        action = self.evidence["action"]
+        action.update(event="save", local=sha, pre_save=[
+            dict(workflow=11, name="Unit", task="T002", sha=sha, result="success")])
+        return sha
+
+    def checkpoint_event(self, event, *args, code=0):
+        data = deepcopy(self.evidence)
+        data["action"]["event"] = event
+        result = subprocess.run([sys.executable, "-B", self.work / CLI, event, "--feature-dir", self.feature,
+                                 "--format", "json", *args], input=json.dumps(data), cwd=self.work,
+                                env=self.env, text=True, capture_output=True, timeout=15)
+        self.assertEqual(code, result.returncode, result.stderr or result.stdout)
+        if code == 2:
+            return
+        report = json.loads(result.stdout)
+        self.assertEqual(event, report["event"])
+        self.assertIsNone(report["task"])
+        self.assertEqual([], report["scope"])
+        self.assertNotIn("next", report)
+        if code:
+            self.assert_inspection(report)
+        return report
+
+    def test_save_only_preserves_one_tested_commit_during_shutdown(self):
+        start = int(time.time()) - 50 * 60
+        self.env["SDD_SESSION_START"] = str(start)
+        for writer in (self.evidence["session"]["caller"], *self.evidence["session"]["active"]):
+            writer["start"] = start
+        self.before(code=1)
+        refs = self.git("ls-remote", "origin")
+        ledger = self.feature / "gates.md"
+        ledger.write_text(ledger.read_text().replace("issue: 42", "issue: 42\nupdated: 2026-12-21")
+                          + "- 2026-12-21 — T002 tests passed\n")
+        sha = self.pending_task()
+        self.checkpoint_event("save", code=2)
+        self.checkpoint_event("save", "--task", "T001", code=1)
+        report = self.checkpoint_event("save", "--task", "T002")
+        self.assertEqual("preservable", report["result"])
+        self.assertEqual([sha], report["pending"])
+        self.assertEqual(["T001"], report["confirmed"])
+        self.evidence["action"]["event"] = "resume"
+        self.assert_stop(self.evidence)
+        self.evidence["action"].update(event="status", task=None)
+        self.assertEqual([sha], self.status(json.dumps(self.evidence))["pending"])
+        self.assertIn(sha, self.status(json.dumps(self.evidence), fmt="text"))
+        (self.work / "dirty").touch()
+        status = self.status(json.dumps(self.evidence))
+        self.assertTrue(status["unfinished"])
+        self.assertFalse(status["pending"])
+        self.assertEqual(["T001"], status["confirmed"])
+        self.assertEqual(refs, self.git("ls-remote", "origin"))
+
+    def test_save_rejects_unverified_or_conflicting_work(self):
+        sha = self.pending_task()
+        valid = deepcopy(self.evidence)
+        for change in ("missing", "failed", "stale", "refused", "expired", "takeover", "dirty", "multiple"):
+            with self.subTest(change=change):
+                self.evidence = deepcopy(valid)
+                action = self.evidence["action"]
+                self.env["SDD_SESSION_START"] = str(self.start)
+                if change == "missing":
+                    del action["pre_save"]
+                elif change == "failed":
+                    action["pre_save"][0]["result"] = "failure"
+                elif change == "stale":
+                    action["pre_save"][0]["sha"] = action["head"]["sha"]
+                elif change == "refused":
+                    self.evidence["policy"]["refusals"] = ["write"]
+                elif change == "expired":
+                    start = int(time.time()) - 60 * 60
+                    self.env["SDD_SESSION_START"] = str(start)
+                    for writer in (self.evidence["session"]["caller"], *self.evidence["session"]["active"]):
+                        writer["start"] = start
+                elif change == "takeover":
+                    self.evidence["session"]["takeover"] = ["another agent"]
+                elif change == "dirty":
+                    (self.work / "dirty").touch()
+                else:
+                    action["local"] = action["pre_save"][0]["sha"] = self.commit("docs(example): extra Refs #42")
+                    self.assertNotEqual(sha, action["local"])
+                self.checkpoint_event("save", "--task", "T002", code=1)
+
+    def test_save_rejects_unrelated_or_batched_deltas(self):
+        for change in ("tick only", "missing tick", "batched", "drift", "approval"):
+            with self.subTest(change=change):
+                self.prepare("- [ ] T003 Third\n")
+                self.evidence["session"]["scope"].append("T003")
+                if change == "batched":
+                    path = self.feature / "tasks.md"
+                    path.write_text(path.read_text().replace("[ ] T003", "[X] T003"))
+                if change == "drift":
+                    (self.feature / "plan.md").write_text("new design\n")
+                if change == "approval":
+                    path = self.feature / "gates.md"
+                    path.write_text(path.read_text().replace("approved_by: reviewer", "approved_by: other"))
+                self.pending_task(tick=change != "missing tick", work=change != "tick only")
+                self.checkpoint_event("save", "--task", "T002", code=1)
+
     def host_reads(self):
         """Separate host assignment, GitHub reads and installed-check projection."""
         caller = deepcopy(self.evidence["session"]["caller"])
@@ -491,18 +596,60 @@ class OrdinaryResumeTest(unittest.TestCase):
                          head_sha=head, status="completed", conclusion="success")])
         return assignment, github, deepcopy(self.evidence)
 
-    def host_resume(self, first, last, *, rules=None, before=None):
+    def host_resume(self, first, last, *, rules=None, before=None, save=None, checks=None):
         host = Mock()
         host.validation_policy.return_value = rules if rules is not None else [
             dict(workflow=11, name="Harness", gate="published", tasks=[], paths=[])]
         host.assignment.side_effect = [first[0], last[0]]
         host.github.side_effect = [first[1], last[1]]
         host.observations.side_effect = [first[2], last[2]]
+        host.local_checks.side_effect = checks
         with chdir(self.work), patch.dict(os.environ, self.env, clear=True), \
                 patch.object(ordinary_host, "INSTALLED", self.work / CLI):
-            result = (ordinary_host.before(FEATURE, before, host) if before
-                      else ordinary_host.resume(FEATURE, host))
+            if save:
+                result = ordinary_host.save(FEATURE, save, host)
+            else:
+                result = (ordinary_host.before(FEATURE, before, host) if before
+                          else ordinary_host.resume(FEATURE, host))
         return result, host
+
+    def test_host_save_rechecks_local_results_and_takeover(self):
+        start = int(time.time()) - 50 * 60
+        self.env["SDD_SESSION_START"] = str(start)
+        for writer in (self.evidence["session"]["caller"], *self.evidence["session"]["active"]):
+            writer["start"] = start
+        sha = self.pending_task()
+        first = self.host_reads()
+        rules = [dict(workflow=11, name="Harness", gate="published", tasks=[], paths=[]),
+                 dict(workflow=11, name="Unit", gate="pre-save", tasks=["T002"], paths=["second.txt"])]
+        checks = deepcopy(self.evidence["action"]["pre_save"])
+        for change in ("none", "takeover", "stale", "failed", "missing", "tip", "policy"):
+            with self.subTest(change=change):
+                last, latest = deepcopy(first), deepcopy(checks)
+                policy = deepcopy(rules)
+                if change == "takeover":
+                    last[1]["takeovers"] = ["new owner"]
+                elif change == "stale":
+                    latest[0]["sha"] = self.evidence["checkpoint"]["tip"]
+                elif change == "failed":
+                    latest[0]["result"] = "failure"
+                elif change == "missing":
+                    latest.clear()
+                elif change == "tip":
+                    last[1]["pr"]["head"]["sha"] = sha
+                elif change == "policy":
+                    policy.append(dict(rules[1], name="Required"))
+                result, host = self.host_resume(first, last, rules=policy, save="T002", checks=[checks, latest])
+                if change == "none":
+                    self.assertEqual("preservable", result["result"], result)
+                    self.assertEqual(sha, result["commit"])
+                    self.assertIsNone(result["task"])
+                    self.assertEqual(2, host.local_checks.call_count)
+                else:
+                    self.assert_inspection(result)
+                if change != "policy":
+                    self.assertEqual(2, host.assignment.call_count)
+        self.assert_inspection(ordinary_host.save(FEATURE, "T002"))
 
     def assert_inspection(self, result):
         self.assertEqual("stop", result["result"])

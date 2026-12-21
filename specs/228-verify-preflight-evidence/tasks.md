@@ -92,7 +92,7 @@ before calls. Optional readings alone never change ordinary scope.
 Independent test: interrupt either side of one publication and resume with
 and without the checkout. Never repeat a confirmed task.
 
-- [ ] T007 In `tooling/tests/test_ordinary.py`, `ordinary.py` and `tooling/ci/ordinary_host.py` implement `save` and pending/unfinished status for [data-model.md](data-model.md) Checkpoint.tip and Checkpoint.transitions (FR-005–006).
+- [X] T007 In `tooling/tests/test_ordinary.py`, `ordinary.py` and `tooling/ci/ordinary_host.py` implement `save` and pending/unfinished status for [data-model.md](data-model.md) Checkpoint.tip and Checkpoint.transitions (FR-005–006).
   Repeat the independent host check around `save`; reject a takeover
   after child success. Recheck pre-save validation for one clean fast-forward
   task delta, even at shutdown. Check: `python3 -m unittest tooling.tests.test_ordinary`

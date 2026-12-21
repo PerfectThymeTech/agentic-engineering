@@ -87,18 +87,20 @@ def check_writer(session, approval):
     return writer
 
 
-def check_timer(writer):
+def check_timer(writer, saving=False):
     start, _ = gates.session_start(os.environ)
     limit = os.environ.get(gates.SESSION_LIMIT_ENV, str(gates.DEFAULT_SESSION_MINUTES))
     now = time.time()
     require(start == str(writer["start"]) and writer["start"] <= now and limit.isdecimal()
             and 0 < int(limit) <= gates.DEFAULT_SESSION_MINUTES, "Verify the cloud setup timer")
     budget = gates.session_budget({gates.SESSION_START_ENV: start, gates.SESSION_LIMIT_ENV: limit}, now)
-    require(budget["limited"] and not budget["stop"], "Preserve the shutdown reserve", "agent")
+    require(budget["limited"] and now < writer["start"] + int(limit) * 60
+            and (saving or not budget["stop"]), "Preserve the shutdown reserve and session limit", "agent")
 
 
 def check_refs(action, writer, advertised, checkpoint, report):
-    fields(action, "event task head base local prerequisites required validation", "action")
+    names = "event task head base local prerequisites required validation"
+    fields(action, names + (" pre_save" if "pre_save" in action else ""), "action")
     fields(checkpoint, "tip transitions", "checkpoint")
     require(action["event"] == report["event"], "Match the requested event")
     if report["event"] == "status":
@@ -220,6 +222,43 @@ def check_advance(feature, sha, parents, base, changed):
         require(paths and set(paths) <= metadata, "Reconcile an unexplained branch advance")
 
 
+def pending_commit(feature, action, states, task):
+    local, head = action["local"], action["head"]["sha"]
+    require(git("show", "-s", "--format=%P", local) == head,
+            "Reconcile the local commit with the unchanged remote parent")
+    check_advance(feature, local, [head], action["base"]["sha"], [task])
+    require(not git("diff", "--no-ext-diff", "--no-textconv", "--name-only", head, local, "--",
+                    *(f"{feature}/{name}.md" for name in ("spec", "plan", "questions"))),
+            "Resolve pending changes to the approved design or decisions")
+    before = git("show", f"{head}:{feature}/gates.md")
+    after = git("show", f"{local}:{feature}/gates.md")
+    prior_data, approvals = ledger(before)
+    current_data, decisions = ledger(after)
+    prior_data.pop("updated", None)
+    current_data.pop("updated", None)
+    old_history = before.partition("## History")[2]
+    new_history = after.partition("## History")[2]
+    require(prior_data == current_data and approvals == decisions
+            and (new_history == old_history or new_history.startswith(old_history + "\n")),
+            "Reconcile pending ledger changes")
+    prior = git("show", f"{head}:{feature}/tasks.md")
+    current = git("show", f"{local}:{feature}/tasks.md")
+    require(task_intent(current) == task_intent(prior)
+            and tasks(current) == {**states, task: (states[task][0], True)},
+            "Verify exactly one approved task tick with its work")
+    checks = action.get("pre_save")
+    require(isinstance(checks, list) and checks, "Verify local tests for the pending commit", "agent")
+    seen = set()
+    for check in checks:
+        fields(check, "workflow name task sha result", "pre-save check")
+        key = check["workflow"], check["name"]
+        require(positive(check["workflow"]) and isinstance(check["name"], str) and check["name"].strip()
+                and key not in seen and check["task"] == task and check["sha"] == local
+                and check["result"] == "success", "Revalidate the exact pending task and commit", "agent")
+        seen.add(key)
+    return local
+
+
 def history(feature, approval, writer, action, checkpoint, report):
     """Replay only first-parent ticks, never a merge parent's task state."""
     transition = approval["transition"]
@@ -334,40 +373,48 @@ def inspect(feature, report, requested):
     check_refs(action, writer, data["advertised"], data["checkpoint"], report)
     report.update(head=action["head"]["sha"], base=action["base"]["sha"])
     states, frozen, progress = history(feature, approval, writer, action, data["checkpoint"], report)
+    remaining = [key for key in frozen if not states[key][1]]
     if report["local"] == report["head"]:
         report["pending"] = []
+    elif not report["unfinished"]:
+        require(remaining and remaining[0] == scope(states)[0], "Reconcile pending work with the launch scope")
+        report["pending"] = [pending_commit(feature, action, states, remaining[0])]
+    saving = report["event"] == "save"
     require(session["holds"] == session["takeover"] == session["triage"] == [],
-            "Resolve holds, takeover or triage before resuming")
-    require(not report["unfinished"] and report["local"] == report["head"],
-            "Reconcile pending or unfinished work before resuming", "agent")
+            "Resolve holds, takeover or triage before acting")
+    require(not report["unfinished"], "Reconcile unfinished work before acting", "agent")
     check_policy(data["policy"], approval, writer, progress)
     check_validation(action)
     if report["event"] == "status":
         report.update(reason="Inspection only; no work or publication authorized", actor="agent")
         return
-    remaining = [key for key in frozen if not states[key][1]]
+    require(bool(report["pending"]) == saving, "Reconcile pending work before acting", "agent")
     require(requested is None or requested == action["task"], "Recheck the requested task")
-    require(session["scope"] == frozen and remaining and gates.task_progress(feature)["scope"][:len(remaining)]
-            == remaining and action["task"] == remaining[0], "Refresh the bounded launch scope", "agent")
+    available = scope(states) if saving else gates.task_progress(feature)["scope"]
+    require(session["scope"] == frozen and remaining and available[:len(remaining)] == remaining
+            and action["task"] == remaining[0], "Refresh the bounded launch scope", "agent")
     require(action["prerequisites"] == list(states)[:list(states).index(remaining[0])],
             "Reconcile the preceding task dependencies")
-    check_timer(writer)
+    check_timer(writer, saving)
+    if saving:
+        report.update(result="preservable", actor="agent", reason="Independent publisher verification required")
+        return
     report.update(result="consistent", task=remaining[0], scope=remaining, actor="agent",
                   reason="Independent host verification still required")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("event", choices=["resume", "before", "status"])
+    parser.add_argument("event", choices=["resume", "before", "save", "status"])
     parser.add_argument("--task", action="append")
     parser.add_argument("--feature-dir", type=Path, required=True)
     parser.add_argument("--format", choices=["text", "json"], default="text")
     args = parser.parse_args()
-    if args.event == "before":
+    if args.event in ("before", "save"):
         if not args.task or len(args.task) != 1 or not re.fullmatch(r"T[0-9]+", args.task[0]):
-            parser.error("before requires one --task Tnnn")
+            parser.error(f"{args.event} requires one --task Tnnn")
     elif args.task:
-        parser.error("--task is only valid for before")
+        parser.error("--task is only valid for before or save")
     report = dict(event=args.event, result="stop", actor="maintainer", task=None, scope=[],
                   confirmed=None, pending=None, unfinished=None, local=None, head=None, base=None)
     try:

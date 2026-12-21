@@ -33,6 +33,9 @@ class Publisher(Protocol):
     def validation_policy(self) -> list[dict]:
         """Trusted ordered workflow/job rules by gate, task and literal input path, never from the PR."""
 
+    def local_checks(self) -> list[dict]:
+        """Publisher's own pre-save test results bound to the tested task and local commit."""
+
     def observations(self) -> dict:
         """The minimal observation projection for the installed consistency check."""
 
@@ -78,6 +81,7 @@ def verify_writer(assignment, github, evidence):
     for side in ("head", "base"):
         tip = pr[side]
         require(tip["repo"]["full_name"] == repo and re.fullmatch("[a-f0-9]{40}", tip["sha"])
+                and git("show-ref", "--verify", "--hash", "refs/remotes/origin/" + tip["ref"]) == tip["sha"]
                 and evidence["action"][side] == dict(repository=repo, ref="refs/heads/" + tip["ref"], sha=tip["sha"]),
                 "Refresh the exact PR head and base")
 
@@ -102,9 +106,12 @@ def verify_writer(assignment, github, evidence):
             "Verify the Actions job and runner for this attempt")
 
     launch, head = caller["launch"], pr["head"]["sha"]
+    action = evidence["action"]
+    local = git("rev-parse", "HEAD")
     require(re.fullmatch("[a-f0-9]{40}", launch)
-            and git("rev-parse", "HEAD") == head and git("symbolic-ref", "HEAD") == caller["ref"]
-            and not git("status", "--porcelain", "--untracked-files=all")
+            and local == action["local"] and git("symbolic-ref", "HEAD") == caller["ref"]
+            and (git("show", "-s", "--format=%P", local) == head if action["event"] == "save" else local == head)
+            and not git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
             and git("merge-base", launch, head) == launch
             and git("rev-list", "--first-parent", "--reverse", "--max-count=257",
                     f"{launch}..{head}").splitlines() == assignment["published"]
@@ -147,7 +154,7 @@ def verify_approval(feature, github, evidence):
             "Verify the reviewed revision, approval round and decision source")
 
 
-def applicable_checks(feature, pr, evidence, rules):
+def applicable_checks(feature, pr, evidence, rules, gate="published"):
     action = evidence["action"]
     head, base = pr["head"]["sha"], pr["base"]["sha"]
     reviewed = evidence["approval"]["reviewed"]
@@ -156,15 +163,24 @@ def applicable_checks(feature, pr, evidence, rules):
     approved, _ = sdd_gates._task_blocks(git("show", f"{reviewed}:{feature}/tasks.md"))
     current = git("show", f"{head}:{feature}/tasks.md")
     tasks = re.findall(r"^\s*- \[([ xX])\] (T[0-9]+)\b", current, re.M)
-    done = [task for mark, task in tasks if mark != " "]
-    require([task for _, task in tasks] == list(approved) and len(done) < len(tasks)
-            and list(approved)[:len(done)] == done == action["prerequisites"]
-            and tasks[len(done)][1] == action["task"], "Reconcile approved task order and prerequisite ticks")
+    first_open = next((i for i, (mark, _) in enumerate(tasks) if mark == " "), None)
+    require([task for _, task in tasks] == list(approved) and first_open is not None
+            and list(approved)[:first_open] == action["prerequisites"]
+            and tasks[first_open][1] == action["task"], "Reconcile approved task order and prerequisite ticks")
 
     # Include both sides of renames, even when the integration resolved a change back to the reviewed version.
-    fork = git("merge-base", reviewed, base)
+    if gate == "pre-save":
+        local = action["local"]
+        pending = git("show", f"{local}:{feature}/tasks.md")
+        unticked, count = re.subn(rf"(?m)^(\s*- )\[[xX]\]( {action['task']}\b)", r"\1[ ]\2", pending)
+        require(count == 1 and unticked == current,
+                "Verify the pending tick and unchanged approval")
+        ranges = [(head, local)]
+    else:
+        fork = git("merge-base", reviewed, base)
+        ranges = [(fork, base), (reviewed, head), (base, head)]
     changed = set()
-    for start, end in ((fork, base), (reviewed, head), (base, head)):
+    for start, end in ranges:
         changed.update(git("diff", "--no-ext-diff", "--no-textconv", "--no-renames",
                            "--name-only", "-z", start, end, "--").split("\0")[:-1])
     required = []
@@ -176,7 +192,7 @@ def applicable_checks(feature, pr, evidence, rules):
                 and isinstance(paths, list) and all(isinstance(p, str) and p and not p.startswith("/")
                                                     and ".." not in p.split("/") for p in paths),
                 "Verify the trusted validation policy")
-        if rule["gate"] != "published" or (targets and action["task"] not in targets):
+        if rule["gate"] != gate or (targets and action["task"] not in targets):
             continue
         if not paths or any(p == name or name.startswith(p.rstrip("/") + "/") for p in paths for name in changed):
             required.append((rule["workflow"], rule["name"]))
@@ -290,7 +306,9 @@ def verify_limits(feature, assignment, evidence):
     require(start == str(writer["start"]) and writer["start"] <= now and limit.isdecimal()
             and 0 < int(limit) <= gates.DEFAULT_SESSION_MINUTES, "Verify the original cloud setup timer")
     budget = gates.session_budget({gates.SESSION_START_ENV: start, gates.SESSION_LIMIT_ENV: limit}, now)
-    require(budget["limited"] and not budget["stop"], "Preserve the shutdown reserve")
+    require(budget["limited"] and now < writer["start"] + int(limit) * 60
+            and (evidence["action"]["event"] == "save" or not budget["stop"]),
+            "Preserve the shutdown reserve and session limit")
 
 
 def collect(feature, host):
@@ -302,6 +320,14 @@ def collect(feature, host):
     verify_approval(feature, github, evidence)
     rules = host.validation_policy()
     verify_validation(feature, github, evidence, rules)
+    action = evidence["action"]
+    if action["event"] == "save":
+        required = applicable_checks(feature, github["pr"], evidence, rules, "pre-save")
+        expected = [dict(workflow=workflow, name=name, task=action["task"], sha=action["local"], result="success")
+                    for workflow, name in required]
+        checks = host.local_checks()
+        require(checks == expected == action["pre_save"] and all(identifiers(c["workflow"]) for c in checks),
+                "Verify all publisher tests on the exact pending commit")
     verify_relays(feature, assignment, github, evidence["policy"])
     verify_limits(feature, assignment, evidence)
     # Freeze values before the child runs, even if the transport reuses mutable records.
@@ -313,7 +339,7 @@ def collect(feature, host):
 def installed_resume(feature, evidence, task=None):
     env = {key: os.environ[key] for key in ("PATH", "SDD_SESSION_START", "COPILOT_AGENT_TIMEOUT_MIN")
            if key in os.environ}
-    command = ["resume"] if task is None else ["before", "--task", task]
+    command = ["resume"] if task is None else [evidence["action"]["event"], "--task", task]
     return subprocess.run([sys.executable, "-EsB", INSTALLED, *command, "--feature-dir", feature, "--format", "json"],
                           input=json.dumps(evidence), capture_output=True, text=True, timeout=15, env=env)
 
@@ -324,6 +350,10 @@ def resume(feature: Path, host: Publisher | None = None) -> dict:
 
 def before(feature: Path, task: str, host: Publisher | None = None) -> dict:
     return verify(feature, host, "before", task)
+
+
+def save(feature: Path, task: str, host: Publisher | None = None) -> dict:
+    return verify(feature, host, "save", task)
 
 
 def verify(feature, host, event, task):
@@ -340,15 +370,23 @@ def verify(feature, host, event, task):
         child = installed_resume(feature, evidence, task)
         require(child.returncode == 0, "Installed check refused; inspect current status")
         report = json.loads(child.stdout)
-        confirmed = [item["task"] for item in evidence["checkpoint"]["transitions"]]
+        current = git("show", f"{action['head']['sha']}:{feature}/tasks.md")
+        confirmed = re.findall(r"^\s*- \[[xX]\] (T[0-9]+)\b", current, re.M)
         remaining = [task for task in evidence["session"]["scope"] if task not in confirmed]
-        require(report["event"] == event and report["result"] == "consistent"
-                and report["confirmed"] == confirmed and remaining and report["scope"] == remaining
-                and report["task"] == action["task"] == remaining[0]
+        saving = event == "save"
+        require(report["event"] == event and report["result"] == ("preservable" if saving else "consistent")
+                and report["confirmed"] == confirmed and remaining and action["task"] == remaining[0]
+                and report["scope"] == ([] if saving else remaining)
+                and report["task"] == (None if saving else action["task"])
+                and report["pending"] == ([action["local"]] if saving else [])
+                and report["local"] == action["local"] and report["unfinished"] is False
                 and report["head"] == action["head"]["sha"] and report["base"] == action["base"]["sha"],
                 "Reconcile the installed result with the requested task, scope and revisions")
         _, final = collect(feature, host)
         require(first == final, "Refresh changed observations before acting")
+        if saving:
+            return dict(result="preservable", actor="agent", task=None, commit=action["local"],
+                        reason="Confirm remote inclusion after one fast-forward")
         return dict(result="consistent", actor="agent", task=remaining[0], reason="Ordinary checks agree")
     except Stop as exc:
         reason = str(exc)
