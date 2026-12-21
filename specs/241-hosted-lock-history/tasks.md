@@ -79,7 +79,7 @@ Keep #185's patch and rechecks on hold.
 
 ## Phase 5: US3 — separate assessment criteria (P2)
 
-- [ ] T007 [US3] Evaluate hypothetical input pairs offline against
+- [X] T007 [US3] Evaluate hypothetical input pairs offline against
   `specs/241-hosted-lock-history/contracts/incident-reference.md` (FR-004–006).
   Manually check that a reproducible hosted omission and documented inability
   to restore the feed are both required, not a confirmed cause. Only a

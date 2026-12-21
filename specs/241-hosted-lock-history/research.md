@@ -79,7 +79,48 @@ An incident check needs original identity evidence available to each reader
 under its existing permissions, not an inference from these summaries.
 If unavailable, report unverified. Never add raw identity fields to logs.
 
-**Alternatives:** Counts or invented timestamps cannot reproduce which
-instruction belongs to which round. The reported 82-page repository scan
-proves neither full coverage nor affordability. A third reader is not a
-repair under the current contract.
+Counts or invented timestamps cannot reproduce which instruction belongs
+to which round. A third reader is not a repair under the current contract.
+
+## When could corroboration be considered?
+
+**Blocked for #185.** [Q2](spec.md#session-2026-12-18) requires both a
+reproducible hosted omission and evidence that no permitted correction to
+reader selection, visibility or pagination restores agreement. The hosted
+summaries show disagreement, not a proven ordered omission. The offline
+replay cannot supply that proof or rule out restoration. If both conditions
+were documented, an unknown cause alone would not block separate review.
+
+### Manual checks against [FR-004–006](contracts/incident-reference.md#separate-assessment-only)
+
+These are hypothetical, not incident records. For the omission cases,
+assume both prerequisites. Unless noted, reads are stable, complete and
+within limits. GraphQL reports `A B C`. Each letter denotes one original
+event with its repository, PR, event ID, trusted actor ID, action, label
+and UTC time, in source order.
+
+| PR timeline | Original repository issue events | Result |
+| --- | --- | --- |
+| `A B C` | Not needed | Agreement: keep the routine path. |
+| `A C` | `A B C` | Pure omission and full independent match: evidence for human review only. |
+| `C A` or `A D` | `A B C` | Stop: reordered or substituted, not an exact ordered subsequence. |
+| `A C` | `B` only, `A C B`, or `A B C D` | Stop: matching the gap, reordering or adding a start fails the full comparison. |
+| `A C` | `A B C` but `A` belongs to another repo or PR, or has a different actor, action, label or time | Stop even though the missing `B` matches. |
+| `A C` | `A B C` with an ambiguous same-second order or unverified identity | Stop: no unique one-to-one match. |
+| `A C` | `A B C` but any read is partial, lacks a terminal page, or the head or history changes during the read | Stop: the apparent match is not a stable observation. |
+
+### Resource limits
+
+The [82-page diagnostic](https://github.com/PerfectThymeTech/agentic-engineering/issues/241)
+would require at least 82 page requests for the same traversal, before
+other checks. It sets no upper bound. [Gates](../../.github/workflows/sdd-gates.yml#L62-L65)
+and [sweep](../../.github/workflows/sdd-triage-sweep.yml#L341-L358) each
+allow five minutes for the **whole job**, not for a scan.
+
+**Feasibility unproven.** Do not start without verified access under each
+existing token and finite page, request and elapsed-time caps that fit
+remaining API capacity and job time after reserving cleanup. Neither is
+established here. Even if all expected starts appear, a next link beyond
+the page or request cap, a rate limit or a timeout means stop: the unseen
+remainder could contradict the match. No scan was run; no result permits
+filling gaps, changing trust or resuming #185.
