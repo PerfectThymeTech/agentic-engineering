@@ -120,3 +120,4 @@ on the human's behalf.
 - 2026-12-21 — converge pass 2 started: full comparison after T011-T013 (no reconstructed history)
 - 2026-12-21 — converge pass 2 (full, intermediate): head 9e8056a, approval 5afe136 (no drift); 54/54 keys; 7/7 checks success (CI 50791471787, SDD gates 50791471731); gaps F4-F6 (FR-005 x2, test:ordinary) match T011; next=repair, reopen T011 (research.md Converge pass 2)
 - 2026-12-21 — convergence: reopened T011: approval-transition appends and free-text task edits are admitted, and the regression asserts no stop reason (converge pass 2 F4-F6)
+- 2026-12-21 — paused in converge after pass 2: T011 reopened (F4-F6); repair waits for a fresh session
