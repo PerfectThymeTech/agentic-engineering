@@ -73,6 +73,16 @@ Analyze pass 1 answers (presentation `P254d`), from @marvinbuss's
 - Q: Which head must a stage's live head equal, and is scope checked first? → A: Option B. Scope is checked first. The live head must equal the head the approval names; the reference's incident head is recorded as metadata and isn't compared with it. #185's head moved from `e4da6d6` to `c12efc1` when main was merged into it, so requiring the incident head would block every run until a new reference is accepted. At a live head other than the incident head, a view whose boundaries differ from the reviewed ones only in eligibility reports `equivalence not established` (`eligibility at later head`), never `agree`. Covers FR-002, FR-004, FR-005.
 - Q: What should each view's reviewed digests encode? → A: Option A. The complete verified incident set (19 starts and 7 boundaries for #185) in that view's own stable IDs, never the view as it was observed at incident time with its omissions. Covers FR-004.
 
+Analyze pass 2 answers (presentation `P254e`), from @marvinbuss's
+[reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7921094228):
+
+- Q: How should the GraphQL view establish each start's actor ID, which the unchanged readers never request? → A: Option A. After the stage's reader finishes, the diagnostic makes one separately reviewed, bounded, read-only GraphQL `nodes(ids:)` query for the actor of each labeled event the reader returned, keyed by event ID. It counts against the caps, never alters the reader's request or response, and fails closed (`graphql inconsistent`, `invalid record`) if any actor can't be established. Covers FR-004.
+- Q: How should the eligibility-at-later-head rule be stated consistently? → A: Option A. `incident_head` is neither an authorization nor a scope gate; it is compared with the live head only to classify an eligibility-only difference. The rule applies only when the same view is complete and fault-free, its start digest, boundary identity digest and counts match, and its boundary digest differs. Drift and a head change take precedence; a start mismatch in the same view prevents it; it takes precedence over a mismatch in the other view. Covers FR-002, FR-005.
+- Q: Which outcome does a scope mismatch produce: run refusal or a stage's `equivalence not established`? → A: Option A. At authorization, a repository, PR or head unequal to the approval refuses the run (`approval mismatch`). A stage's `scope mismatch` applies only when, after authorization, the live head no longer equals the approval's head before that stage binds. Both happen with zero history requests. Covers FR-002, FR-008, SC-001.
+- Q: How should the pre-check stage's SC-001 tests be specified? → A: Option A. The pre-check control asserts 19/19 starts and 7/7 boundaries in both views, and a pre-check case where REST isn't read yields `source skipped`. Covers SC-001.
+- Q: How should a reference for a different incident be rejected? → A: Option B. The independently reviewed digest PR verifies the incident (provenance); the run checks repository, PR and reference version. Covers FR-004, Edge cases.
+- Q: Which visibility faults are access-equivalence failures and which stop the run? → A: Option A. On an endpoint the stage's reader used, a 403 or 404, a hidden or `ghost` actor or a `null` node means `equivalence not established` (`access differs`). `stopped` (`visibility uncertain`) applies only when the diagnostic can't read completeness or its own binding reads (authorization, rate limit) fail. Covers FR-002, FR-006, Edge cases.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Tell an incomplete read from a changed observation (Priority: P1)
@@ -201,14 +211,23 @@ explicitly checked by the operator.
   reported as a changed observation for present agreement and never
   re-interpreted as part of the incident.
 - #185's head has moved past the incident head. The run still reads at
-  the head the approval names; a boundary whose eligibility differs at
-  that later head yields `equivalence not established`, not `agree`.
-- A reference bound to a different repository, PR, incident or version is
-  rejected before any read. #185's reference is never applied to #237,
-  #224 or #253.
-- Rate-limit headroom below the reserve, an expired time cap or any
-  uncertain visibility (an authorization error, a hidden or unknown
-  actor) stops the run with a fixed reason.
+  the head the approval names; a view that differs from the reviewed
+  digests only in boundary eligibility at that later head yields
+  `equivalence not established`, not `agree`.
+- The head moves after authorization but before a stage binds: that
+  stage reports `equivalence not established` (`scope mismatch`) without
+  reading history. An approval whose head differs from the live head at
+  authorization refuses the whole run.
+- A reference bound to a different repository, PR or version is rejected
+  before any read. The incident is verified by the independent review of
+  the digest file's PR, not by the run. #185's reference is never applied
+  to #237, #224 or #253.
+- Rate-limit headroom below the reserve or an expired time cap stops with
+  a fixed reason. So does a completeness or binding read (authorization,
+  rate limit) the diagnostic itself can't make: `stopped` (`visibility
+  uncertain`). A 403 or 404, a hidden or `ghost` actor or a `null` node on
+  an endpoint the stage's reader used means that stage's access differs:
+  `equivalence not established` (`access differs`).
 - A request to run on a PR branch, a fork, or code other than the trusted
   default branch is refused.
 - A missing approval link, an approval not written by a maintainer, or
@@ -246,8 +265,12 @@ explicitly checked by the operator.
   access and the scope (repository, PR, live head and read interval),
   checking scope first. The repository and PR must equal both the
   approval's and the reviewed digests'; the live head must equal the head
-  the approval names. The reviewed digests' incident head is metadata and
-  is never compared with the live head. Never infer equivalence
+  the approval names. A mismatch at authorization refuses the run
+  (FR-008); a stage reports `scope mismatch` only when the live head
+  moved after authorization, before that stage binds, and reads no
+  history. The reviewed digests' incident head is neither an
+  authorization nor a scope gate: it is compared with the live head only
+  to classify an eligibility-only difference (FR-005). Never infer equivalence
   from job names or permission declarations. If any item can't be
   demonstrated, report `equivalence not established` with a fixed reason
   and stop that stage. For the triage pre-check, whose reader is inline
@@ -257,7 +280,9 @@ explicitly checked by the operator.
   `equivalence not established`. Read with `GITHUB_TOKEN` holding read
   scopes only. Count a stage's effective access as matching only when the
   diagnostic demonstrates the same read visibility that stage has;
-  otherwise report `equivalence not established`.
+  otherwise report `equivalence not established`. A 403 or 404, a hidden
+  or `ghost` actor or a `null` node on an endpoint the stage's reader
+  used is such a difference (`access differs`).
 - **FR-003**: Read the REST timeline and the GraphQL label timeline in full,
   following next links and cursors to explicit exhaustion, within the caps
   of FR-006. Report separately whether the stage's own reader read or
@@ -278,7 +303,14 @@ explicitly checked by the operator.
   boundary counts. Each view's digests and counts encode the complete
   verified incident set (for #185, 19 starts and 7 boundaries) in that
   view's own IDs, never the view as observed at incident time with its
-  omissions. Events after the cut-off count as drift. Use only
+  omissions. Events after the cut-off count as drift. The unchanged
+  GraphQL readers don't request actors, so after a stage's reader
+  finishes, the diagnostic makes one separately reviewed, bounded,
+  read-only GraphQL `nodes(ids:)` query for the actor of each labeled
+  event that reader returned, keyed by event ID. It counts against the
+  caps and never alters the reader's request or response; if any actor
+  can't be established, the GraphQL view is `graphql inconsistent`
+  (`invalid record`). Use only
   these reviewed digests, counts and cut-off as the comparison target,
   never the private source. They live in a versioned file on the default
   branch, added through its own independently reviewed PR and bound to
@@ -289,8 +321,9 @@ explicitly checked by the operator.
   names that report and the incident head. Each view's records use that
   view's own stable IDs from the reference's proven cross-view mapping.
   An unaccepted reference or an unprovable mapping is a missing
-  prerequisite, not a match. Reject reviewed digests whose binding or
-  version doesn't match before any read. Never use the sanitized fixture
+  prerequisite, not a match. Reject reviewed digests whose repository, PR
+  or reference version doesn't match before any read; the incident is
+  verified by the digest file PR's independent review, not by the run. Never use the sanitized fixture
   digest as proof of live identities.
 - **FR-005**: Classify each stage's result into exactly one fixed outcome:
   `agree`, `rest incomplete`, `graphql inconsistent`, `source skipped`,
@@ -299,10 +332,13 @@ explicitly checked by the operator.
   result as present agreement at its observation time, never as
   historical reconstruction. `agree` requires both views to pass every
   comparison. At a live head other than the reviewed incident head, a
-  complete, fault-free view whose boundaries match the reviewed ones
-  except for eligibility reports `equivalence not established` (reason
+  view that is complete and fault-free, whose start digest, boundary
+  identity digest and counts match the reviewed ones and whose boundary
+  digest doesn't, reports `equivalence not established` (reason
   `eligibility at later head`), never `agree`: eligibility computed at
-  the incident head can't be assumed at a later one. From an authorized
+  the incident head can't be assumed at a later one. A head change or
+  drift takes precedence; a start mismatch in the same view prevents
+  this outcome; it takes precedence over a mismatch in the other view. From an authorized
   run after the independent review, it is
   that one stage's read-only diagnostic evidence under #241 FR-007. Every
   other outcome leaves the stage unverified.
@@ -310,8 +346,9 @@ explicitly checked by the operator.
   requests and 3 minutes per stage; 200 requests and 10 minutes per run.
   Stop when REST or GraphQL rate-limit headroom falls below 50% of the
   hourly limit, keeping that reserve for normal automation, and reserve
-  2 minutes of the run for clean exit. Stop on exhaustion, uncertain
-  visibility or missing inputs.
+  2 minutes of the run for clean exit. Stop on exhaustion, missing
+  inputs or uncertain visibility: a completeness or binding read
+  (authorization, rate limit) the diagnostic itself can't make.
 - **FR-007**: Emit only the fixed per-stage outcomes with validated
   revisions, counts, reference version and UTC times, and only to the run
   log. Never emit raw history, reference contents, observed or reference
@@ -323,7 +360,8 @@ explicitly checked by the operator.
   maintainer starts it manually. Require a dispatch input linking the
   written approval for the run. Before any history read, verify that the
   actor is a maintainer and that a maintainer wrote the linked approval
-  for this PR, head and reference version; otherwise stop. Accept as the
+  for this PR, live head and reference version; otherwise stop
+  (`approval mismatch`) before any history read. Accept as the
   approval only an issue or PR comment in this repository whose author is
   a maintainer under the existing rule (listed in `SDD_MAINTAINERS`, else
   `CODEOWNERS`, and holding admin, maintain or write access) and that
@@ -415,12 +453,15 @@ explicitly checked by the operator.
 ### Measurable Outcomes
 
 - **SC-001**: Offline, the complete control yields `agree` with 19/19
-  starts and 7/7 boundaries for each Level 1 stage. Each of the seven fault
-  classes yields its intended non-agreeing outcome in every stage; no fault
-  case yields `agree`. At a live head other than the incident head, a
-  single flipped boundary eligibility yields `equivalence not established`
-  in every Level 1 stage, and a scope mismatch yields it before any
-  history read.
+  starts and 7/7 boundaries in both views for each Level 1 stage. Each of
+  the seven fault classes yields its intended non-agreeing outcome in
+  every stage, including a skipped REST read in the pre-check and a
+  skipped GraphQL read in gates and sweep; no fault case yields `agree`.
+  At a live head other than the incident head, a single flipped boundary
+  eligibility yields `equivalence not established` in every Level 1
+  stage. A head that moves after authorization yields it (`scope
+  mismatch`) before that stage reads history; an approval head that
+  differs at authorization refuses the run before any history read.
 - **SC-002**: Every state-changing request type in the negative tests is
   refused before sending. Inspection of the compiled workflow finds zero
   write effects, event triggers, artifacts, caches, dispatches or consumed

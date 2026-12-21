@@ -1,12 +1,12 @@
 ---
 feature: 254-review-history-diagnostic
 issue: 254
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 3
-plan: done
-tasks: done
-analyze: in-progress
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 2
 accepted_risks: 0
 approval: pending
@@ -73,3 +73,5 @@ on the human's behalf.
 - 2026-12-21 — tasks created or updated: T004 cites Reviewed digest set.boundary_id_digest (Q13 eligibility-free digest)
 - 2026-12-21 — analyze pass 2 started on the P254d remediation
 - 2026-12-21 — analyze pass 2: 7 finding(s) posted as questions (P254e, Q16-Q21)
+- 2026-12-21 — P254e answers applied from https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7921094228 (Q16 A, Q17 A, Q18 A, Q19 A, Q20 B, Q21 A; presentation P254e at 47cd946 verified); spec changed: clarify, plan, tasks, analyze, approval reset
+- 2026-12-21 — clarify passed after a fresh scan of the analyze pass 2 spec changes (no new questions)
