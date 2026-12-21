@@ -37,6 +37,13 @@ specify → [human] clarify loop → plan → tasks → [human] analyze loop + a
 - Humans answer every clarify and analyze question. Never answer your own
   question, never mark a gate `passed` or `approved` on the human's behalf,
   and never treat silence as consent.
+- A maintainer answers a repair question with
+  `@copilot repair <question-id>: <defect-id>` (more IDs comma-separated)
+  or `@copilot decline <question-id>`. Hand that reply, and any ledger
+  whose `repair` isn't `none`, to the bounded repair decision of
+  `__SPECKIT_COMMAND_CONVERGE__`, even while it waits on a human.
+  `continue` is not an answer, and never clear `awaiting=human` to route
+  a repair.
 - The gate ledger `specs/<feature>/gates.md` is the source of truth for
   progress. Update it with
   `python3 .specify/extensions/agentic/scripts/python/gates.py`

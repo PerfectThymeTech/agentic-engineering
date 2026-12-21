@@ -5,10 +5,15 @@ a repair, completes convergence or starts a writer, and it avoids asserting the 
 The remaining cases cover the read-only repair question and its untrusted inputs.
 """
 
+import base64
+import hashlib
+import json
+import re
+import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import chdir, redirect_stdout
 from copy import deepcopy
 from io import StringIO
 from pathlib import Path
@@ -595,6 +600,255 @@ class RepairWriterTest(unittest.TestCase):
                                      drift=())
                 else:
                     self.preflight(**kwargs)
+
+
+class FakeGitHub:
+    """The pull request as GitHub would report it; only what the command line reads."""
+    repo = REPO
+    sweep = triage_sweep
+
+    def __init__(self, head):
+        self.head, self.comments, self.payloads, self.remote_gates = head, [], [], ""
+        self.runs = [agent_run(40, "2026-12-20T09:00:00Z")]
+        self.graphql = lambda payload: (_ for _ in ()).throw(ci_recovery.Ineligible("transport lost"))
+
+    def request(self, args):
+        if args == [f"repos/{REPO}/pulls/{NUMBER}"]:
+            pr = deepcopy(PR_DATA)
+            pr["head"]["sha"] = self.head
+            return pr
+        if args[:2] == ["graphql", "--input"]:
+            self.payloads.append(json.loads(Path(args[2]).read_text(encoding="utf-8")))
+            return self.graphql(self.payloads[-1])
+        if args[0].startswith(f"repos/{REPO}/contents/specs/{FEATURE}/gates.md?ref="):
+            return {"content": base64.b64encode(self.remote_gates.encode()).decode()}
+        raise AssertionError(args)
+
+    def pages(self, path, key=""):
+        if path == f"issues/{NUMBER}/comments":
+            return list(self.comments)
+        if path.startswith("actions/runs?event=dynamic"):
+            return list(self.runs)
+        if path.startswith("pulls?state=all"):
+            return [{"number": NUMBER}]
+        if path.startswith("actions/workflows/"):
+            return []
+        raise AssertionError(path)
+
+    def can_write(self, login):
+        return login in ("owner", "maintainer")
+
+
+class RepairEndToEndTest(unittest.TestCase):
+    """The legacy pass-4 stop through a bounded repair and fresh verification, offline (quickstart)."""
+    FIX = "src/export.py"
+
+    def setUp(self):
+        self.enterContext(chdir(self.enterContext(tempfile.TemporaryDirectory())))
+        self.git("init", "-q")
+        for key, value in (("user.email", "t@example.com"), ("user.name", "T"), ("commit.gpgsign", "false")):
+            self.git("config", key, value)
+        Path(".gitignore").write_text("**/extensions/agentic/.runtime/\n", encoding="utf-8")
+        Path("src").mkdir()
+        Path(self.FIX).write_text("ENCODING = 'latin-1'\n", encoding="utf-8")
+        self.dir = Path("specs", FEATURE)
+        self.dir.mkdir(parents=True)
+        for name, text in (("spec.md", "# Spec\n"), ("plan.md", "# Plan\n"), ("tasks.md", TASKS),
+                           ("questions.md", ANSWERED), ("gates.md", GATES.format(awaiting="human"))):
+            (self.dir / name).write_text(text, encoding="utf-8", newline="\n")
+        self.approval = self.commit("approved design at the pass-4 stop")
+        self.api = FakeGitHub(self.approval)
+        self.scope = {"paths": [self.FIX], "checks": ["Harness checks"],
+                      "blockers": ["Review history incomplete: 6 escalated threads"]}
+
+    def git(self, *args):
+        return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, message):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+    def ledger(self, *argv):
+        out = StringIO()
+        with redirect_stdout(out):
+            code = gates.main([argv[0], "--feature-dir", self.dir.as_posix(), *argv[1:]])
+        return code, out.getvalue()
+
+    def cli(self, operation, **fields):
+        request = {"operation": operation, "pr": NUMBER, "feature_dir": self.dir.as_posix(), "tested": TESTED,
+                   "identity": {**IDENTITY, "approval": self.approval},
+                   "evidence": [evidence("D1", head=self.api.head)], "scope": self.scope,
+                   "route": ROUTE, **fields}
+        return repair.run(request, self.api, server=SERVER,
+                          environ={"GITHUB_RUN_ID": "55", "GITHUB_RUN_ATTEMPT": "1"})
+
+    def record_obligation(self):
+        self.ledger("set", "repair=repair-required", "awaiting=human")
+        self.api.head = self.commit("record the repair obligation")
+
+    def ask_and_grant(self):
+        asked = self.cli("question")
+        self.assertEqual(asked["action"], "post")
+        self.api.comments.append(posted(900, asked["body"]))
+        self.assertEqual(self.cli("question")["action"], "reuse")
+        self.api.comments.append(comment(1001, "@copilot repair 900: D1"))
+        self.api.runs.append(agent_run(55, "2026-12-21T10:01:00Z", "in_progress"))
+        self.assertEqual(self.cli("decide")["decision"]["state"], "granted")
+        return self.cli("preflight")
+
+    def fix(self, grant):
+        Path(self.FIX).write_text("ENCODING = 'utf-8'\n", encoding="utf-8")
+        self.ledger("log", grant["consumption"])
+        self.ledger("set", "repair=verification-due", "awaiting=agent")
+        test = evidence("D1")["reproduction"]["test"]
+        return {"results": {"D1": {"before": {"test": test, "outcome": "failure"},
+                                   "after": {"test": test, "outcome": "success"},
+                                   "control": {"test": "tooling.tests.test_x.Case.test_other", "outcome": "failure"}}},
+                "headline": "fix(demo): encode exports as UTF-8 (T001)"}
+
+    def test_legacy_stop_asks_before_any_work_and_keeps_every_blocker(self):
+        ledger = auto_continue.parse_ledger((self.dir / "gates.md").read_text(encoding="utf-8"), TASKS, ANSWERED)
+        self.assertEqual(auto_continue.waiting_reason(ledger), "the ledger waits on `human`")
+        with self.assertRaisesRegex(repair.Stop, "record the repair obligation in the ledger first"):
+            self.cli("question")
+        self.record_obligation()
+        with self.assertRaisesRegex(repair.Stop, "stale evidence"):
+            self.cli("question", evidence=[evidence("D1", head=self.approval)])
+        asked = self.cli("question")
+        self.assertIn("Review history incomplete", asked["body"])
+        self.api.comments.append(posted(900, asked["body"]))
+        with self.assertRaisesRegex(repair.Stop, r"no current repair decision \(waiting\)"):
+            self.cli("preflight")
+        self.api.comments.append(comment(1001, "@copilot continue"))
+        with self.assertRaisesRegex(repair.Stop, r"no current repair decision \(waiting\)"):
+            self.cli("preflight")
+        self.assertEqual(self.git("status", "--porcelain"), "", "no edit before a verified decision")
+        data, _ = gates._read(self.dir / "gates.md")
+        self.assertEqual((data["awaiting"], data["repair"], data["converge"]), ("human", "repair-required",
+                                                                              "in-progress"))
+        self.assertEqual((self.dir / "questions.md").read_text(encoding="utf-8"), ANSWERED)
+        Path(self.FIX).write_text("premature\n", encoding="utf-8")
+        with self.assertRaisesRegex(repair.Stop, "uncommitted changes"):
+            self.cli("decide")
+
+    def test_uncertain_publication_is_never_retried(self):
+        self.record_obligation()
+        grant = self.ask_and_grant()
+        self.assertEqual((grant["task"], grant["selection"]), ("T001", ["D1"]))
+        request = self.fix(grant)
+        with self.assertRaisesRegex(repair.Stop, "uncertain publication"):
+            self.cli("publish", **request)
+        self.assertEqual(len(self.api.payloads), 1)
+        sent = self.api.payloads[0]["variables"]["input"]
+        self.assertEqual(sent["expectedHeadOid"], self.api.head)
+        self.assertEqual(sorted(item["path"] for item in sent["fileChanges"]["additions"]),
+                         [f"specs/{FEATURE}/gates.md", self.FIX])
+        for operation in ("publish", "preflight"):
+            with self.subTest(operation=operation), self.assertRaisesRegex(repair.Stop, "never retry"):
+                self.cli(operation, **request)
+        self.assertEqual(len(self.api.payloads), 1)
+
+    def test_landed_repair_still_needs_a_fresh_full_pass_and_human_merge(self):
+        self.record_obligation()
+        request = self.fix(self.ask_and_grant())
+        landed = "e" * 40
+
+        def accept(payload):
+            self.api.head, self.api.remote_gates = landed, (self.dir / "gates.md").read_text(encoding="utf-8")
+            return {"data": {"createCommitOnBranch": {"commit": {"oid": landed}}}}
+
+        self.api.graphql = accept
+        self.assertEqual(self.cli("publish", **request)["publication"], "landed")
+        self.commit("the published repair")
+        code, output = self.ledger("check", "--require", "merge")
+        self.assertEqual(code, 1)
+        self.assertIn("`repair` is `verification-due`", output)
+        self.ledger("log", "Pass 5: full, next=eligible")
+        self.ledger("set", "repair=none", "converge=converged", "implement=done", "awaiting=none",
+                    "converge_passes=5")
+        code, output = self.ledger("check", "--require", "merge")
+        self.assertEqual(code, 1, "a pass without its convergence record proves nothing")
+        self.ledger("log", "converged after 5 pass(es); tests green")
+        self.assertEqual(self.ledger("check", "--require", "merge")[0], 0)
+
+    def test_clean_control_has_nothing_to_repair(self):
+        self.ledger("set", "awaiting=agent")
+        self.api.head = self.commit("ordinary convergence")
+        for operation in repair.OPERATIONS:
+            with self.subTest(operation=operation), self.assertRaisesRegex(repair.Stop, "record the repair"):
+                self.cli(operation)
+        self.assertEqual(self.api.payloads, [])
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+
+def flat(text):
+    return " ".join(text.split())
+
+
+def rendered(text):
+    """A command source as its generated skill shows it (Spec Kit renders command placeholders)."""
+    return re.sub(r"__SPECKIT_COMMAND_([A-Z_]+)__", lambda m: "/speckit-" + m[1].lower().replace("_", "-"), text)
+
+
+class RepairPromptTest(unittest.TestCase):
+    """The commands that drive the agent take the bounded repair path, in sources and generated skills."""
+    PROMPTS = {
+        "converge": ("tooling/speckit/presets/agentic-sdd/commands/speckit.converge.wrap.md",
+                     [".specify/presets/agentic-sdd/commands/speckit.converge.wrap.md",
+                      ".specify/presets/agentic-sdd/.composed/speckit.converge.md",
+                      ".github/skills/speckit-converge/SKILL.md"]),
+        "implement": ("tooling/speckit/presets/agentic-sdd/commands/speckit.implement.wrap.md",
+                      [".specify/presets/agentic-sdd/commands/speckit.implement.wrap.md",
+                       ".specify/presets/agentic-sdd/.composed/speckit.implement.md",
+                       ".github/skills/speckit-implement/SKILL.md"]),
+        "start": ("tooling/speckit/extensions/agentic/commands/speckit.agentic.start.md",
+                  [".specify/extensions/agentic/commands/speckit.agentic.start.md",
+                   ".specify/extensions/agentic/.specify-dev/extension-skills/speckit-agentic-start/SKILL.md",
+                   ".github/skills/speckit-agentic-start/SKILL.md"]),
+    }
+    REQUIRED = {
+        "converge": ("**Bounded repair decision.**", "python3 tooling/ci/repair.py",
+                     "`gates.py set repair=repair-required converge=in-progress`", "`question`", "`reuse`",
+                     "`@copilot repair <question-id>: D1, D2`", "`@copilot decline <question-id>`",
+                     "lists every conflicting reply", "before the first file or task edit",
+                     "`route: graphql-create-commit-on-branch`", "Never use `git push`, `report_progress` or a retry",
+                     "fresh full pass", "`gates.py set repair=none converge=converged",
+                     "Never set `awaiting=agent` to route a repair", "`gates.py log \"repair stopped: <reason>\"`",
+                     "never completion, readiness or merge"),
+        "implement": ("`repair` is `repair-required`", "current `preflight` grant", "failing regression first",
+                      "only the matching checkbox", "`publish`", "never through `git push` or `report_progress`"),
+        "start": ("`@copilot repair <question-id>: <defect-id>`", "`@copilot decline <question-id>`",
+                  "bounded repair decision", "`repair` isn't `none`", "never clear `awaiting=human`"),
+    }
+
+    def test_commands_and_generated_skills_carry_the_repair_path(self):
+        for name, (source, generated) in self.PROMPTS.items():
+            for path in (source, *generated):
+                text = flat(rendered((ROOT / path).read_text(encoding="utf-8")))
+                for phrase in self.REQUIRED[name]:
+                    with self.subTest(path=path, phrase=phrase):
+                        self.assertIn(flat(phrase), text)
+
+    def test_generated_wraps_match_their_sources(self):
+        for name in ("converge", "implement"):
+            source, generated = self.PROMPTS[name]
+            wrap = (ROOT / source).read_text(encoding="utf-8").split("{CORE_TEMPLATE}")[0]
+            self.assertEqual((ROOT / generated[0]).read_bytes(), (ROOT / source).read_bytes())
+            for path in generated[1:]:
+                expected = wrap if path.startswith(".specify/") else rendered(wrap)
+                with self.subTest(path=path):
+                    self.assertIn(flat(expected), flat((ROOT / path).read_text(encoding="utf-8")))
+        source, generated = self.PROMPTS["start"]
+        self.assertEqual((ROOT / generated[0]).read_bytes(), (ROOT / source).read_bytes())
+
+    def test_skill_manifests_match_the_committed_skill_bytes(self):
+        for manifest in sorted((ROOT / ".specify/integrations").glob("*.manifest.json")):
+            for path, digest in json.loads(manifest.read_text(encoding="utf-8")).get("files", {}).items():
+                if path.startswith(".github/skills/speckit-converge/") or path.startswith(
+                        ".github/skills/speckit-implement/"):
+                    with self.subTest(manifest=manifest.name, path=path):
+                        self.assertEqual(hashlib.sha256((ROOT / path).read_bytes()).hexdigest(), digest)
 
 
 if __name__ == "__main__":

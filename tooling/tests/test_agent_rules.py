@@ -159,6 +159,20 @@ class AgentRulesTest(unittest.TestCase):
             with self.subTest(requirement=requirement):
                 self.assertIn(requirement, repair)
 
+    def test_bounded_repair_decisions_are_the_implementers_and_never_completion(self):
+        title = "Bounded repair decisions"
+        rules = flat(heading_block(section(), "####", title))
+        self.assertIn(title, part("sdd-developer"))
+        self.assertNotIn(title, part("idea-assessor"))
+        for requirement in ("/speckit-converge", "`repair=repair-required`", "`tooling/ci/repair.py`",
+                            "`@copilot repair <question-id>: <defect-id>`", "`@copilot decline <question-id>`",
+                            "`continue` and `approve` are not answers", "`preflight`", "sole implementing writer",
+                            "rejects a moved head", "one `publish`", "never retry an uncertain publication",
+                            "fresh full convergence pass", "Never clear `awaiting=human`",
+                            "never completion, readiness or merge"):
+            with self.subTest(requirement=requirement):
+                self.assertIn(requirement, rules)
+
     def test_the_repository_wide_rules_stay_outside_the_section(self):
         text = read(RULES)
         before = flat(text.split(f"\n## {SECTION}\n", 1)[0])

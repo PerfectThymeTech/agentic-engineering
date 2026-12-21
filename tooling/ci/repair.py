@@ -3,6 +3,14 @@
 Nothing here grants a repair, edits the ledger, completes convergence or merges. Pull request
 comments and run data are untrusted: they are validated as data and rendered as plain text.
 A missing fact, a transient failure or a disputed review is a named stop, never a defect.
+
+Command line (the agent's entry point, run from the repository root on the pull request's head):
+send one JSON object on stdin with `operation` (`question`, `decide`, `preflight` or `publish`),
+`pr`, `feature_dir`, `tested`, `identity`, `evidence` and `scope`; `preflight` and `publish` add
+`route`, and `publish` adds `results`, `generated` and `headline`. It reads the pull request, its
+comments and runs itself and prints one JSON object: the result, or `{"stop": reason}` (exit 2).
+Environment: GITHUB_REPOSITORY, BLOCKED_USERS, gh credentials, and GITHUB_RUN_ID and
+GITHUB_RUN_ATTEMPT for the implementing run.
 """
 
 from __future__ import annotations
@@ -10,15 +18,22 @@ from __future__ import annotations
 import base64
 import hashlib
 import html
+import json
+import os
 import re
+import subprocess
+import sys
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cache
+from pathlib import Path
 from typing import Iterable
 from urllib.parse import quote
 
 import auto_continue
 import ci_recovery as recovery
+import sdd_gates
 
 SHA_RE = re.compile(r"[0-9a-f]{40}")
 REPO_RE = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -793,3 +808,204 @@ def reconcile(publication: Publication, grant: Grant, observed_head: str, ledger
     if isinstance(observed_head, str) and SHA_RE.fullmatch(observed_head) and recorded:
         return "landed"
     raise Stop("unverified publication: reconcile manually")
+
+
+# --- Command line -------------------------------------------------------------------
+
+# Questions count only from the implementing Copilot agent (status_block shows the same ones).
+AGENT_LOGINS = frozenset({"Copilot", "copilot-swe-agent[bot]"})
+# Gitignored, next to gates.py's runtime files: a publication attempt is never repeated.
+RUNTIME = Path(".specify/extensions/agentic/.runtime")
+OPERATIONS = ("question", "decide", "preflight", "publish")
+TASK_ID_RE = re.compile(r"^\s*- \[[ xX]\] (T[0-9]{3,4})\b", re.M)
+
+
+def _git(*args: str) -> bytes:
+    try:
+        return subprocess.run(["git", *args], check=True, capture_output=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        raise Stop(f"git {args[0]} unavailable") from None
+
+
+def _committed(path: str) -> str:
+    """A file as committed at HEAD (the published head), never the working tree."""
+    try:
+        return subprocess.run(["git", "show", f"HEAD:{path}"], check=True, capture_output=True).stdout.decode("utf-8")
+    except subprocess.CalledProcessError:
+        return ""
+    except (OSError, UnicodeDecodeError):
+        raise Stop(f"unreadable {path}") from None
+
+
+def _working_changes() -> tuple[Change, ...]:
+    """Every staged, unstaged and untracked change against HEAD, renames as an addition and a deletion."""
+    fields = _git("status", "--porcelain=v1", "-z", "--untracked-files=all").split(b"\0")
+    paths, index = [], 0
+    while index < len(fields) and fields[index]:
+        entry = fields[index].decode("utf-8")
+        paths.append(entry[3:])
+        if entry[0] in "RC":
+            index += 1
+            paths.append(fields[index].decode("utf-8"))
+        index += 1
+    return tuple(Change(path, Path(path).read_bytes() if Path(path).is_file() else None) for path in sorted(set(paths)))
+
+
+def _author(comments: list) -> dict | None:
+    """The one agent identity that posted repair questions here, if any."""
+    authors = set()
+    for comment in comments:
+        user = comment.get("user") if isinstance(comment, dict) else None
+        body = comment.get("body") if isinstance(comment, dict) else None
+        if (isinstance(body, str) and MARKER_RE.match(body.replace("\r\n", "\n")) and isinstance(user, dict)
+                and user.get("type") == "Bot" and user.get("login") in AGENT_LOGINS and type(user.get("id")) is int):
+            authors.add((user["login"], user["id"], "Bot"))
+    if len(authors) > 1:
+        raise Stop("ambiguous question author: reconcile manually")
+    return dict(zip(("login", "id", "type"), authors.pop())) if authors else None
+
+
+def _decision(decision: Decision) -> dict:
+    return {"state": decision.state, "question": decision.question, "selection": list(decision.selection),
+            "replies": [reply.id for reply in decision.sources], "replaces": list(decision.replaces),
+            "ignored": [list(issue) for issue in decision.issues]}
+
+
+def run(request: dict, api, *, server: str, environ: dict) -> dict:
+    """One operation on fresh observations. Agent input supplies only its own evidence and scope."""
+    operation = request.get("operation")
+    if operation not in OPERATIONS:
+        raise Stop("unknown operation")
+    number, feature_dir = request.get("pr"), request.get("feature_dir")
+    if type(number) is not int or number <= 0:
+        raise _missing("pull request number", "")
+    if not isinstance(feature_dir, str) or not re.fullmatch(rf"specs/{FEATURE_RE.pattern}", feature_dir):
+        raise _missing("feature directory", "")
+    pr = api.request([f"repos/{api.repo}/pulls/{number}"])
+    if (not isinstance(pr, dict) or pr.get("number") != number or pr.get("state") != "open"
+            or (pr["head"].get("repo") or {}).get("full_name") != api.repo):
+        raise Stop("not an open pull request in this repository")
+    head, base = pr["head"]["sha"], pr["base"]["sha"]
+    if _git("rev-parse", "HEAD").decode("ascii").strip() != head:
+        raise Stop("stale checkout: check out the pull request's current head first")
+    dirty = bool(_git("status", "--porcelain=v1", "--untracked-files=all").strip())
+    if operation in ("question", "decide") and dirty:
+        raise Stop("uncommitted changes: no edit may precede a verified decision")
+    files = {name: _committed(f"{feature_dir}/{name}") for name in ("gates.md", "tasks.md", "questions.md")}
+    ledger = auto_continue.parse_ledger(files["gates.md"], files["tasks.md"], files["questions.md"])
+    approved, drift = sdd_gates.approved_commit(feature_dir), sdd_gates.approval_drift(feature_dir)
+    identity = request.get("identity") if isinstance(request.get("identity"), dict) else {}
+    if identity.get("feature") != feature_dir.split("/", 1)[1] or not approved or identity.get("approval") != approved:
+        raise Stop("the original approval doesn't match: verify it again")
+    if drift:
+        raise Stop("design drift: reopen the affected gates before any repair")
+    tested = request.get("tested")
+    if not isinstance(tested, str) or not SHA_RE.fullmatch(tested):
+        raise _missing("tested revision", "")
+    target = Target(api.repo, number, head, base, tested)
+    ob = obligation(identity, request.get("evidence"), request.get("scope"), target, ledger,
+                    TASK_ID_RE.findall(files["tasks.md"]))
+    comments = api.pages(f"issues/{number}/comments")
+    author = _author(comments)
+    chain, stale, _ = question_chain(comments, ob, target, author, server=server) if author else ([], (), ())
+    decision = decide(chain, comments, target, api.can_write, server=server) if chain else Decision("waiting", 0)
+
+    if operation == "question":
+        if decision.state == "conflict":
+            return {"action": "post", "reason": "conflicting replies", "decision": _decision(decision),
+                    "body": replacement(ob, target, chain, decision).body}
+        plan = plan_question(ob, target, chain, stale)
+        if isinstance(plan, Reuse):
+            return {"action": "reuse", "question": plan.question.id, "url": plan.question.url,
+                    "decision": _decision(decision)}
+        return {"action": "post", "supersedes": list(stale), "body": plan.body}
+    if not chain:
+        raise Stop("no current question: run the question step and post it first")
+    if operation == "decide":
+        result = {"decision": _decision(decision)}
+        if decision.state == "conflict":
+            result["replacement"] = replacement(ob, target, chain, decision).body
+        return result
+
+    marker = RUNTIME / f"repair-{number}-{decision.question}.attempted"
+    if marker.exists():
+        raise Stop("a publication of this decision was already attempted: reconcile, never retry")
+    if operation == "preflight" and dirty:
+        raise Stop("uncommitted changes: no edit may precede a verified decision")
+    if decision.state != "granted":
+        raise Stop(f"no current repair decision ({decision.state})")
+    run_id, attempt = environ.get("GITHUB_RUN_ID", ""), environ.get("GITHUB_RUN_ATTEMPT", "")
+    caller = {"run": int(run_id), "attempt": int(attempt)} if run_id.isdecimal() and attempt.isdecimal() else None
+    observation = observe(api, number)
+    grant = preflight(ob, target, decision, writer(observation, caller, request.get("route")), observation, ledger,
+                      approved=approved, drift=drift)
+    result = {"task": ob.task, "selection": list(grant.selection), "paths": list(ob.paths),
+              "checks": list(ob.checks), "consumption": consumption(grant)}
+    if operation == "preflight":
+        return result
+    gates = f"{feature_dir}/gates.md"
+    changes = check_delta(ob, grant, before={"tasks": files["tasks.md"], "gates": files["gates.md"]},
+                          changes=_working_changes(), evidence=request.get("results"),
+                          generated=request.get("generated") if isinstance(request.get("generated"), dict) else {})
+    RUNTIME.mkdir(parents=True, exist_ok=True)
+    marker.write_text(f"{grant.head}\n", encoding="utf-8")
+
+    def send(payload: dict) -> dict:
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as handle:
+            json.dump(payload, handle)
+        try:
+            return api.request(["graphql", "--input", handle.name])
+        finally:
+            os.unlink(handle.name)
+
+    publication = publish(send, ob, grant, target, changes, request.get("headline"))
+    observed = api.request([f"repos/{api.repo}/pulls/{number}"])["head"]["sha"]
+    content = api.request([f"repos/{api.repo}/contents/{quote(gates)}?ref={observed}"])
+    try:
+        text = base64.b64decode(content["content"]).decode("utf-8") if isinstance(content, dict) else ""
+    except (KeyError, TypeError, ValueError):
+        text = ""
+    return {**result, "publication": reconcile(publication, grant, observed, text), "head": observed}
+
+
+def _unique(pairs: list) -> dict:
+    keys = [key for key, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError("duplicate key")
+    return dict(pairs)
+
+
+def main() -> int:
+    env = os.environ
+    try:
+        request = json.loads(sys.stdin.read(), object_pairs_hook=_unique)
+        if not isinstance(request, dict):
+            raise Stop("malformed request")
+        repo = env.get("GITHUB_REPOSITORY", "")
+        if not REPO_RE.fullmatch(repo) or "BLOCKED_USERS" not in env:
+            raise Stop("missing environment: GITHUB_REPOSITORY and BLOCKED_USERS (the triage trust rule)")
+        import ci_recovery_github
+        import triage_sweep
+
+        def transport(args: list[str], *, timeout: float) -> str:
+            return subprocess.run(["gh", *args], check=True, capture_output=True, text=True, encoding="utf-8",
+                                  timeout=timeout).stdout
+
+        api = ci_recovery_github.GitHub(repo, transport, triage_sweep, blocked_users=env["BLOCKED_USERS"])
+        result = run(request, api, server=env.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/"),
+                     environ=env)
+    except Stop as stop:
+        print(json.dumps({"stop": str(stop)}))
+        return 2
+    except (recovery.Ineligible, recovery.Unavailable, recovery.Pending) as error:
+        print(json.dumps({"stop": f"incomplete observation: {error}"}))
+        return 2
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        print(json.dumps({"stop": "malformed request or GitHub data"}))
+        return 2
+    print(json.dumps(result))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

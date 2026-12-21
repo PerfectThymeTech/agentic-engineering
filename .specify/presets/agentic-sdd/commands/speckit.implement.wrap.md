@@ -22,6 +22,12 @@ In this section, `gates.py <subcommand>` means
    design before starting work. On exit 1, an open converge question or
    design drift, return to `__SPECKIT_COMMAND_CONVERGE__` for the human gate
    or drift reset before any repair. Stop on other errors.
+   When `repair` is `repair-required`, implement only the task of a
+   current `preflight` grant (`__SPECKIT_COMMAND_CONVERGE__` step 7). Write
+   the failing regression first, fix only the granted defects in the
+   allowed paths, and change only the matching checkbox. That commit goes
+   out once through its `publish`, never through `git push` or
+   `report_progress`; without a grant, stop before editing.
 2. Run `gates.py set implement=in-progress awaiting=agent`.
 3. **Checklist gate (core step 2).** The human's approval in the analyze loop
    listed any unchecked checklist items, so `approval: approved` is the answer

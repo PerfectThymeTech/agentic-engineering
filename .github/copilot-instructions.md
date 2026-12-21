@@ -143,6 +143,20 @@ logs or secrets, push the scoped fix and run `/speckit-converge` again.
 Leave fresh CI and independent reviews to verify the new head. Never mark ready,
 approve, merge or enqueue the PR as part of a repair.
 
+#### Bounded repair decisions
+
+When a human stop holds convergence and confirmed CI failures need code
+changes, follow the bounded repair decision in `/speckit-converge` (step 7):
+record `repair=repair-required`, then ask one current question with
+`tooling/ci/repair.py`. Only a maintainer's
+`@copilot repair <question-id>: <defect-id>` (more IDs comma-separated) or
+`@copilot decline <question-id>` decides; `continue` and `approve` are not
+answers. Edit only the granted defects, only after `preflight` proves you
+are the sole implementing writer and the route rejects a moved head, and
+publish them with one `publish`; never retry an uncertain publication. A
+repair is never completion, readiness or merge: run a fresh full
+convergence pass. Never clear `awaiting=human` to route a repair.
+
 #### Interaction mode
 
 - **Clarify and analyze** (both modes): follow the shared policy in

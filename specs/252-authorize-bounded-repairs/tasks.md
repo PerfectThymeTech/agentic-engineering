@@ -117,7 +117,7 @@ disputed locks, followed by clean current evidence on the correct targets.
 
 **Goal:** Connect the safe path only after its guards exist.
 
-- [ ] T010 Integrate the question, explicit reply and conflict replacement, pre-edit capability check, task handoff and fresh full reassessment in `tooling/speckit/extensions/agentic/commands/speckit.agentic.start.md`, `tooling/speckit/presets/agentic-sdd/commands/speckit.converge.wrap.md`, `tooling/speckit/presets/agentic-sdd/commands/speckit.implement.wrap.md` and `.github/copilot-instructions.md` (FR-001 through FR-008).
+- [X] T010 Integrate the question, explicit reply and conflict replacement, pre-edit capability check, task handoff and fresh full reassessment in `tooling/speckit/extensions/agentic/commands/speckit.agentic.start.md`, `tooling/speckit/presets/agentic-sdd/commands/speckit.converge.wrap.md`, `tooling/speckit/presets/agentic-sdd/commands/speckit.implement.wrap.md` and `.github/copilot-instructions.md` (FR-001 through FR-008).
   Start with end-to-end offline and prompt regressions in
   `tooling/tests/test_repair.py` and `tooling/tests/test_agent_rules.py`.
   Include generated companions. Check: `python3 -m unittest tooling.tests.test_repair tooling.tests.test_agent_rules -v`

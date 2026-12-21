@@ -58,9 +58,8 @@ MAX_CHECK_LINKS = 4
 FEATURE_FILES = ["spec.md", "plan.md", "tasks.md", "gates.md", "questions.md"]
 ASSESSMENT_FILES = ["intake.md", "research.md", "problem.md", "concept.md", "decision.md", "gates.md",
                     "questions.md"]
-# Repair questions (tooling/ci/repair.py) come from the implementing Copilot agent. The status shows them and
-# their replies; it never grants a repair. The repair path rechecks the original comments before any write.
-AGENT_LOGINS = frozenset({"Copilot", "copilot-swe-agent[bot]"})
+# Repair questions (tooling/ci/repair.py) come from the implementing Copilot agent (repair.AGENT_LOGINS). The
+# status shows them and their replies; it never grants a repair. The repair path rechecks the original comments.
 REPAIR_TITLE_RE = re.compile(r"^### Repair decision for (T[0-9]{3,4}) on #([0-9]{1,15})$", re.M)
 REPAIR_TARGET_RE = re.compile(r"^Head `([0-9a-f]{40})` · base `([0-9a-f]{40})` · tested `([0-9a-f]{40})`$", re.M)
 REPAIR_ROW_RE = re.compile(r"^\| (D[1-9][0-9]{0,3}) \| `[^`|\n]*` \| [^|\n]* \| ([0-9]{1,15}) · ([0-9]{1,15}) · "
@@ -117,7 +116,7 @@ def _repair_question(comment: object, repo: str, number: int, server: str) -> Re
     except ValueError:
         dated = False
     if (type(cid) is not int or cid <= 0 or not isinstance(user, dict) or user.get("type") != "Bot"
-            or user.get("login") not in AGENT_LOGINS or not dated or comment.get("updated_at") != created
+            or user.get("login") not in repair.AGENT_LOGINS or not dated or comment.get("updated_at") != created
             or comment.get("html_url") != f"{server}/{repo}/pull/{number}#issuecomment-{cid}"):
         return None
     title, target = REPAIR_TITLE_RE.search(text), REPAIR_TARGET_RE.search(text)
