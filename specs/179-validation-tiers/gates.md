@@ -11,10 +11,10 @@ analyze_passes: 14
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
-converge: pending
-converge_passes: 3
-converge_gap_passes: 2
+implement: in-progress
+converge: in-progress
+converge_passes: 4
+converge_gap_passes: 3
 review_rounds: 19
 updated: 2026-12-21
 ---
@@ -241,3 +241,5 @@ on the human's behalf.
 - 2026-12-21 — T030: docs/process.md (stage 3 status block) and docs/setup.md (Draft advice row) describe the fixed Advisory draft classification label as non-authoritative, with required checks, reviews, readiness and merge queue unchanged; no activation or independent execution documented; git diff --check passes
 - 2026-12-21 — T031 verified at 658ea7c: local unittest discover 1308 tests OK (2 skipped needing CI-provisioned tools), check_action_pins OK (18 files), git diff --check origin/main...HEAD clean; CI run 50853328818 attempt 1: Harness checks, Project checks and Dependency review success; .github/, .specify/ and tooling/repo/ identical to origin/main (only status_block.py, test_pr_state.py and docs differ), so required workflow/readiness behavior is unchanged and no experimental execution or activation path remains. SDD gates fails only on the known hosted review-history check (round starts disagree), left untouched as instructed
 - 2026-12-21 — implementation complete
+- 2026-12-21 — Convergence pass 4 (full, initial comparison after the Q33 approval): head e2c7b61e36aa422ad2bbd1e53fe835f5e6bf896e, base 8e65ebef78935da2dc54562e42af045410ed95df, tree 62fb5c57bbe0ea5fb404b40812419152264e8700, approval 68eadf505d3ed8b7f6c61a1eb0bfeebdefedaf86; 50/50 keys checked (FR-001..006 = A-FR-001..006, US1-3/AC1, plan design and delivery gate, T001-T031 incl. T026-T033, constitution I-VII, three test_pr_state suites); local unittest (1308 OK, 2 CI-tool skips), check_action_pins and git diff --check pass; remote Harness/Project/Dependency review passed on 658ea7c (run 50853328818 attempt 1) but are not yet observed on this head. Gap G1 (MEDIUM, partial, A-FR-005 / contracts/validation.md Retrospective measurement): research.md itemizes only the 20 final-head CI runs; the 79 earlier-head runs, with their attempts, outcomes, cancellations and timings, are not reported (same as open review thread r5003821932). Match: T029 (same outcome). Result: next=repair, reopen T029; no tasks appended; gap passes 3/5
+- 2026-12-21 — paused in converge after pass 4: repair reopened T029 (per-run report for all available cohort runs); this session already implemented T030-T031
