@@ -110,7 +110,7 @@ and without the checkout. Never repeat a confirmed task.
 Independent test: compare identical ordinary workloads and identify
 missing observations without reporting false savings.
 
-- [ ] T009 Extend `tooling/tests/test_ordinary.py` with the ordinary workload from `tooling/tests/test_checkpoint_replay.py` and the [comparison](data-model.md#comparison) report (FR-009, SC-005).
+- [X] T009 Extend `tooling/tests/test_ordinary.py` with the ordinary workload from `tooling/tests/test_checkpoint_replay.py` and the [comparison](data-model.md#comparison) report (FR-009, SC-005).
   Check: `python3 -m unittest tooling.tests.test_ordinary` confirms 18
   unique completions with four versus five restarts; separates requests
   and starts, deduplicates jobs, distinguishes 10 elapsed from 20 runner

@@ -14,6 +14,8 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from tooling.ci import ordinary_host
+from tooling.speckit.extensions.agentic.scripts.python import gates
+from tooling.tests.test_checkpoint_replay import FOLLOW_UP, Replay
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,6 +26,190 @@ FEATURE = Path("specs/042-example")
 REPO = "example/project"
 DECISION = f"https://github.com/{REPO}/pull/43#issuecomment-101"
 BRANCH = "copilot/example"
+
+
+def comparison_report(*, states, starts, requests, jobs, last_confirmed, expected):
+    """One synthetic approval window: verified remote states, writer starts, trusted relays and job records."""
+    unavailable = {}
+    coverage = {}
+
+    def records(group, rows, key_size):
+        unique = {}
+        for row in rows:
+            key, value = row[:key_size], row[key_size:]
+            if None in key or (key in unique and unique[key] != value):
+                unique[key] = None
+            else:
+                unique[key] = value
+        coverage[group] = (len(unique), expected[group])
+        return unique
+
+    writers = records("starts", starts, 2)
+    attempts = records("jobs", jobs, 3)
+    coverage["tasks"] = (len(states), expected["tasks"])
+    coverage["requests"] = (len(set(requests)), expected["requests"])
+
+    def measured(name, group, value, valid=True):
+        covered, total = coverage[group]
+        if total is None or covered != total:
+            unavailable[name] = f"Incomplete {group} coverage"
+        elif not valid:
+            unavailable[name] = "Missing or conflicting attribution or timing"
+        else:
+            return value
+        return None
+
+    closed = [task for task, done in states.items() if done is True]
+    known = all(type(done) is bool for done in states.values())
+    starts_known = bool(writers) and all(None not in key for key in writers)
+    kinds = [row[0] for row in writers.values() if row is not None]
+    classified = (starts_known and len(kinds) == len(writers) and kinds.count("initial") == 1
+                  and set(kinds) <= {"initial", "automatic", "manual"})
+    initial = [row[1] for row in writers.values() if row and row[0] == "initial"]
+    first = initial[0] if len(initial) == 1 else None
+    elapsed = last_confirmed - first if first is not None and last_confirmed is not None else None
+
+    groups = {}
+    seconds = 0
+    complete = True
+    for job in attempts.values():
+        if job == ("skipped", None, None):
+            continue
+        if job is None or job[0] not in ("writer", "validation"):
+            complete = False
+            continue
+        group, start, end = job
+        groups[group] = groups.get(group, 0) + 1
+        if start is None or end is None or end < start:
+            complete = False
+        else:
+            seconds += end - start
+    return dict(origin="synthetic", boundaries=(first, last_confirmed), coverage=coverage,
+                confirmed=closed, completed=measured("completed", "tasks", len(closed), known),
+                requests=measured("requests", "requests", len(set(requests)), None not in requests),
+                restarts=measured("restarts", "starts", len(writers) - 1, starts_known),
+                automatic=measured("automatic", "starts", kinds.count("automatic"), classified),
+                manual=measured("manual", "starts", kinds.count("manual"), classified),
+                elapsed_seconds=measured("elapsed_seconds", "starts", elapsed, elapsed is not None and elapsed >= 0),
+                runner_seconds=measured("runner_seconds", "jobs", seconds, complete),
+                job_groups=groups, unavailable=unavailable)
+
+
+class OrdinaryComparisonTest(unittest.TestCase):
+    def replay(self, interrupt):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        run = Replay(Path(tmp.name))
+        approved = [task for phase in run.phases for task in phase] + [FOLLOW_UP]
+        starts, requests, jobs, sizes = [], [], [], []
+        while scope := gates.task_progress(run.work)["scope"]:
+            session = len(starts) + 1
+            if starts:
+                requests.append(session)
+                run.seconds += 15  # Synthetic handoff wait, not runner use.
+            start = run.seconds
+            starts.append((session, 1, "initial" if session == 1 else "automatic", start))
+            for count, task in enumerate(scope, 1):
+                run.complete(task)
+                run.publish()
+                self.assertEqual(run.git("rev-parse", "HEAD"),
+                                 run.git(f"--git-dir={run.remote}", "rev-parse", "HEAD"))
+                # The last ten seconds of each synthetic minute overlap a validation job.
+                jobs.append((session, 1, count, "validation", run.seconds - 10, run.seconds))
+                if interrupt and task == approved[0]:
+                    run.fresh_checkout()
+                    break
+            sizes.append(count)
+            jobs.append((session, 1, 0, "writer", start, run.seconds))
+            if task == run.phases[-1][-1]:
+                run.append_phase("Phase 4: Convergence", [FOLLOW_UP])
+                run.ledger("append follow-up")
+
+        run.verify_history(self, len(approved))
+        self.assertEqual(run.pushes, [(task,) for task in approved[:-1]] + [(), (FOLLOW_UP,)])
+        remote = run.git(f"--git-dir={run.remote}", "show", "HEAD:tasks.md")
+        states = {match[2]: match[1] != " " for line in remote.splitlines() if (match := gates.TASK_RE.match(line))}
+        self.assertEqual(approved, list(states))
+        report = comparison_report(states=states, starts=starts, requests=requests, jobs=jobs,
+                                   last_confirmed=run.seconds,
+                                   expected=dict(tasks=len(approved), starts=len(sizes), requests=len(sizes) - 1,
+                                                 jobs=len(approved) + len(sizes)))
+        return dict(report, approval=run.approval, session_sizes=sizes, interrupted=interrupt)
+
+    def test_interruption_changes_restarts_not_confirmed_work(self):
+        baseline = self.replay(interrupt=False)
+        recovered = self.replay(interrupt=True)
+        self.assertEqual(baseline["approval"], recovered["approval"])
+        self.assertEqual(baseline["confirmed"], recovered["confirmed"])
+        for report, sizes in ((baseline, [4, 10, 1, 2, 1]), (recovered, [1, 3, 10, 1, 2, 1])):
+            self.assertEqual("synthetic", report["origin"])
+            self.assertEqual(sizes, report["session_sizes"])
+            self.assertEqual(18, report["completed"])
+            self.assertEqual(len(sizes) - 1, report["restarts"])
+            self.assertEqual(report["restarts"], report["automatic"])
+            self.assertEqual(report["automatic"], report["requests"])
+            self.assertEqual(0, report["manual"])
+            self.assertEqual(18 * 60 + (len(sizes) - 1) * 15, report["elapsed_seconds"])
+            self.assertEqual(18 * (60 + 10), report["runner_seconds"])
+            self.assertEqual({"writer": len(sizes), "validation": 18}, report["job_groups"])
+            self.assertEqual({}, report["unavailable"])
+
+    def test_attempts_requests_and_job_identity(self):
+        report = comparison_report(
+            states={"T001": True, "T002": False}, last_confirmed=10,
+            starts=[(1, 1, "initial", 0), (1, 2, "automatic", 4), (1, 2, "automatic", 4),
+                    (2, 1, "manual", 7)],
+            requests=[11, 11, 12],  # One duplicate notice and one request without a start.
+            jobs=[(1, 1, 3, "writer", 0, 4), (1, 2, 3, "writer", 4, 7),
+                  (2, 1, 3, "writer", 7, 10), (2, 1, 4, "validation", 0, 10),
+                  (2, 1, 4, "validation", 0, 10), (2, 1, 5, "skipped", None, None)],
+            expected=dict(tasks=2, starts=3, requests=2, jobs=5))
+        self.assertEqual(1, report["completed"])
+        self.assertEqual((2, 1, 1, 2), tuple(report[k] for k in ("restarts", "automatic", "manual", "requests")))
+        self.assertEqual((10, 20), (report["elapsed_seconds"], report["runner_seconds"]))
+        self.assertEqual({"writer": 3, "validation": 1}, report["job_groups"])
+        self.assertEqual((5, 5), report["coverage"]["jobs"])
+
+    def test_overlapping_jobs_and_missing_observations(self):
+        window = dict(states={"T001": True}, starts=[(1, 1, "initial", 5)], requests=[], last_confirmed=15,
+                      jobs=[(1, 1, 1, "writer", 5, 15), (2, 1, 1, "validation", 5, 15)],
+                      expected=dict(tasks=1, starts=1, requests=0, jobs=2))
+        report = comparison_report(**window)
+        self.assertEqual((5, 15), report["boundaries"])
+        self.assertEqual((10, 20), (report["elapsed_seconds"], report["runner_seconds"]))
+        for change, missing in ((dict(jobs=window["jobs"][:1]), "runner_seconds"),
+                                (dict(jobs=[window["jobs"][0], (2, 1, 1, "validation", 5, None)]), "runner_seconds"),
+                                (dict(jobs=[window["jobs"][0], (2, 1, 1, None, 5, 15)]), "runner_seconds"),
+                                (dict(last_confirmed=None), "elapsed_seconds"),
+                                (dict(states={}), "completed"), (dict(starts=[]), "restarts"),
+                                (dict(expected=dict(window["expected"], requests=1)), "requests")):
+            with self.subTest(change=change):
+                report = comparison_report(**{**window, **change})
+                self.assertIsNone(report[missing])
+                self.assertTrue(report["unavailable"][missing])
+                if missing != "runner_seconds":
+                    self.assertEqual(20, report["runner_seconds"])
+                if missing not in ("elapsed_seconds", "restarts"):
+                    self.assertEqual(10, report["elapsed_seconds"])
+
+    def test_complete_zeros_are_not_missing(self):
+        report = comparison_report(states={}, starts=[(1, 1, "initial", 0)], requests=[], last_confirmed=0,
+                                   jobs=[(1, 1, 1, "writer", 0, 0)],
+                                   expected=dict(tasks=0, starts=1, requests=0, jobs=1))
+        for key in ("completed", "requests", "restarts", "elapsed_seconds", "runner_seconds"):
+            self.assertEqual(0, report[key])
+        self.assertFalse(report["unavailable"])
+
+    def test_missing_boundaries_and_conflicting_duplicates_keep_independent_counts(self):
+        report = comparison_report(
+            states={"T001": True, "T002": None}, last_confirmed=10,
+            starts=[(1, 1, "initial", None), (2, 1, "manual", 5)], requests=[],
+            jobs=[(1, 1, 7, "writer", 0, 5), (1, 1, 7, "writer", 0, 4), (2, 1, 7, "writer", 5, 10)],
+            expected=dict(tasks=2, starts=2, requests=0, jobs=2))
+        self.assertEqual(["T001"], report["confirmed"])
+        self.assertEqual(1, report["restarts"])
+        self.assertEqual(1, report["manual"])
+        self.assertEqual({"completed", "elapsed_seconds", "runner_seconds"}, set(report["unavailable"]))
 
 
 class OrdinaryResumeTest(unittest.TestCase):
