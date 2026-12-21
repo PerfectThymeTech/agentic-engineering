@@ -11,7 +11,7 @@ All focused checks below come from the [quickstart](quickstart.md).
 
 ## Phase 1: Setup
 
-- [ ] T015 Establish the offline baseline (FR-016, FR-018) in `specs/180-verify-review-acknowledgments/gates.md` history via `gates.py log`. Compare planned paths with `specs/180-verify-review-acknowledgments/plan.md` and run `python3 -m unittest tooling.tests.test_triage_decisions tooling.tests.test_gates.TriageWorkflowTest tooling.tests.test_gates.TriageSweepTest tooling.tests.test_pr_state.StatusBlockTest`.
+- [X] T015 Establish the offline baseline (FR-016, FR-018) in `specs/180-verify-review-acknowledgments/gates.md` history via `gates.py log`. Compare planned paths with `specs/180-verify-review-acknowledgments/plan.md` and run `python3 -m unittest tooling.tests.test_triage_decisions tooling.tests.test_gates.TriageWorkflowTest tooling.tests.test_gates.TriageSweepTest tooling.tests.test_pr_state.StatusBlockTest`.
   Expect green unchanged readers and only offline implementation paths. Stop for a new spec, dependency checks and fresh human gates if live changes are needed.
 
 ## Phase 2: Foundational prerequisites
