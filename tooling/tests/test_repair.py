@@ -479,8 +479,8 @@ class RepairWriterTest(unittest.TestCase):
                            "control": {"test": f"{test}_reversed", "outcome": "failure"}}}
         return grant, before, [repair.Change(path, content) for path, content in files.items()], evidence
 
-    def check(self, grant, before, changes, evidence, generated=None):
-        return repair.check_delta(self.ob, grant, before=before, changes=changes, evidence=evidence,
+    def check(self, grant, before, changes, evidence, generated=None, *, ob=None):
+        return repair.check_delta(ob or self.ob, grant, before=before, changes=changes, evidence=evidence,
                                   generated=generated or {})
 
     def test_delta_allows_only_the_authorized_fix_its_regressions_and_records(self):
@@ -508,7 +508,6 @@ class RepairWriterTest(unittest.TestCase):
             ("weak", {}, {"D1": {key: value for key, value in evidence["D1"].items() if key != "control"}}),
             ("exactly", {}, {**evidence, "D2": evidence["D1"]}),
             ("exactly", {}, {}),
-            ("generated", {".specify/extensions/agentic/scripts/python/gates.py": b"copy\n"}, None),
         )
         for reason, files, proof in cases:
             with self.subTest(reason=reason, files=list(files)), self.assertRaisesRegex(repair.Stop, reason):
@@ -517,10 +516,16 @@ class RepairWriterTest(unittest.TestCase):
 
         copy = ".specify/extensions/agentic/scripts/python/gates.py"
         grant, before, changes, evidence = self.repaired(**{copy: b"copy\n"})
-        with self.assertRaisesRegex(repair.Stop, "stale generated digest"):
-            self.check(grant, before, changes, evidence, {copy: "0" * 64})
         digest = repair.hashlib.sha256(b"copy\n").hexdigest()
-        self.assertIn(copy, [change.path for change in self.check(grant, before, changes, evidence, {copy: digest})])
+        with self.assertRaisesRegex(repair.Stop, "unauthorized change"):
+            self.check(grant, before, changes, evidence, {copy: digest})
+        scoped = obligation(scope={**SCOPE, "paths": [*SCOPE["paths"], copy]})
+        with self.assertRaisesRegex(repair.Stop, "unexplained generated change"):
+            self.check(grant, before, changes, evidence, ob=scoped)
+        with self.assertRaisesRegex(repair.Stop, "stale generated digest"):
+            self.check(grant, before, changes, evidence, {copy: "0" * 64}, ob=scoped)
+        allowed = self.check(grant, before, changes, evidence, {copy: digest}, ob=scoped)
+        self.assertIn(copy, [change.path for change in allowed])
 
     def test_publication_uses_the_proven_route_from_the_starting_head_and_lands_once(self):
         grant, before, changes, evidence = self.repaired()

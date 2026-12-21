@@ -739,14 +739,14 @@ def check_delta(ob: Obligation, grant: Grant, *, before: dict, changes: Iterable
                 or any(part in (".", "..") for part in change.path.split("/"))
                 or not (change.content is None or isinstance(change.content, bytes))):
             raise Stop("malformed change")
+        if change.path not in ob.paths and change.path not in (tasks_path, gates_path):
+            raise Stop(f"unauthorized change: {change.path}")
         if change.path.startswith(GENERATED_ROOTS):
             expected = generated.get(change.path)
             if expected is None:
                 raise Stop(f"unexplained generated change: {change.path}")
             if change.content is None or hashlib.sha256(change.content).hexdigest() != expected:
                 raise Stop(f"stale generated digest: {change.path}")
-        elif change.path not in ob.paths and change.path not in (tasks_path, gates_path):
-            raise Stop(f"unauthorized change: {change.path}")
     files = {change.path: change.content for change in changes}
     _tasks(before["tasks"], _text(files[tasks_path]) if tasks_path in files else before["tasks"], ob.task)
     if not files.get(gates_path):
