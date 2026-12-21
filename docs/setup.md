@@ -830,9 +830,11 @@ Review triage verifies a fix before it pushes it, with the repository's
 checks (procedure step 4 in `.github/agents/review-triager.agent.md`). Its
 agent runs unattended (`--no-ask-user`), so the Copilot CLI denies every
 shell command that isn't in `tools.bash`, and every URL, with
-`Denied, no one to approve …`. The template allows only its own stack:
-`git`, `python3`, and `python`. With checks in another language, triage
-can't verify its fixes and escalates them instead (#131).
+`Denied, no one to approve …`. The template allows its own stack, `git`,
+`python3`, and `python`, plus `mktemp` and `node`, which triage rounds
+were denied on this repository's pull requests (#247, #251). With checks
+in another language, triage can't verify its fixes and escalates them
+instead (#131).
 
 **Your project checks.** For each command your `Project checks` job runs
 (`.github/workflows/ci.yml`), add its name to `tools.bash` in
@@ -853,7 +855,7 @@ ecosystem identifier in `network.allowed` (`node`, `python`, `dotnet`,
 network:
   allowed: [defaults, node]
 tools:
-  bash: ["git:*", "python3:*", "python:*", "npm:*"]
+  bash: ["git:*", "python3:*", "python:*", "mktemp:*", "node:*", "npm:*"]
 ```
 
 **External sources.** When reviews should be checked against external
