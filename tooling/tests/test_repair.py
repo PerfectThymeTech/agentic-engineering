@@ -457,6 +457,145 @@ class RepairWriterTest(unittest.TestCase):
         with self.assertRaisesRegex(repair.Stop, "missing evidence"):
             repair.observe(ci_recovery_github.GitHub(REPO, transport, triage_sweep), NUMBER)
 
+    # --- T007: the actual change and its publication ---
+
+    def repaired(self, **changes):
+        """The delta inputs after repairing D1: reopened T001 is ticked again and consumption is logged."""
+        grant = self.preflight()
+        tasks_path, gates_path = f"specs/{FEATURE}/tasks.md", f"specs/{FEATURE}/gates.md"
+        before = {"tasks": TASKS.replace("- [X] T001", "- [ ] T001"), "gates": REQUIRED}
+        record = repair.consumption(grant)
+        files = {"tooling/ci/repair.py": b"fixed\n", "tooling/tests/test_repair.py": b"regression\n",
+                 tasks_path: TASKS.encode(), gates_path: (REQUIRED + f"- 2026-12-21 — {record}\n").encode()}
+        files.update(changes)
+        test = "tooling.tests.test_x.Case.test_d1"
+        evidence = {"D1": {"before": {"test": test, "outcome": "failure"},
+                           "after": {"test": test, "outcome": "success"},
+                           "control": {"test": f"{test}_reversed", "outcome": "failure"}}}
+        return grant, before, [repair.Change(path, content) for path, content in files.items()], evidence
+
+    def check(self, grant, before, changes, evidence, generated=None):
+        return repair.check_delta(self.ob, grant, before=before, changes=changes, evidence=evidence,
+                                  generated=generated or {})
+
+    def test_delta_allows_only_the_authorized_fix_its_regressions_and_records(self):
+        grant, before, changes, evidence = self.repaired()
+        self.assertEqual([change.path for change in self.check(grant, before, changes, evidence)],
+                         sorted(change.path for change in changes))
+        gates_path, tasks_path = f"specs/{FEATURE}/gates.md", f"specs/{FEATURE}/tasks.md"
+        consumed = REQUIRED + f"- 2026-12-21 — {repair.consumption(grant)}\n"
+        test = "tooling.tests.test_x.Case.test_d1"
+        cases = (
+            ("unauthorized", {"docs/process.md": b"x"}, None),
+            ("task list", {tasks_path: TASKS.replace("Keep convergence", "Skip convergence").encode()}, None),
+            ("task list", {tasks_path: TASKS.replace("- [X] T002", "- [ ] T002").encode()}, None),
+            ("ledger", {gates_path: consumed.replace("approved_by: owner", "approved_by: other").encode()}, None),
+            ("ledger", {gates_path: consumed.replace("repair: repair-required", "repair: none").encode()}, None),
+            ("ledger history", {gates_path: consumed.replace("- 2026-12-18 — approved for implementation by @owner\n",
+                                                             "").encode()}, None),
+            ("consumption", {gates_path: REQUIRED.encode()}, None),
+            ("failure first", {}, {"D1": {**evidence["D1"], "before": {"test": test, "outcome": "success"}}}),
+            ("failure first", {}, {"D1": {**evidence["D1"],
+                                          "before": {"test": f"{test}_other", "outcome": "failure"}}}),
+            ("same test", {}, {"D1": {**evidence["D1"], "after": {"test": test, "outcome": "failure"}}}),
+            ("same test", {}, {"D1": {**evidence["D1"], "after": {"test": f"{test}_other", "outcome": "success"}}}),
+            ("weak", {}, {"D1": {**evidence["D1"], "control": {"test": f"{test}_reversed", "outcome": "success"}}}),
+            ("weak", {}, {"D1": {key: value for key, value in evidence["D1"].items() if key != "control"}}),
+            ("exactly", {}, {**evidence, "D2": evidence["D1"]}),
+            ("exactly", {}, {}),
+            ("generated", {".specify/extensions/agentic/scripts/python/gates.py": b"copy\n"}, None),
+        )
+        for reason, files, proof in cases:
+            with self.subTest(reason=reason, files=list(files)), self.assertRaisesRegex(repair.Stop, reason):
+                grant, before, changes, evidence = self.repaired(**files)
+                self.check(grant, before, changes, proof if proof is not None else evidence)
+
+        copy = ".specify/extensions/agentic/scripts/python/gates.py"
+        grant, before, changes, evidence = self.repaired(**{copy: b"copy\n"})
+        with self.assertRaisesRegex(repair.Stop, "stale generated digest"):
+            self.check(grant, before, changes, evidence, {copy: "0" * 64})
+        digest = repair.hashlib.sha256(b"copy\n").hexdigest()
+        self.assertIn(copy, [change.path for change in self.check(grant, before, changes, evidence, {copy: digest})])
+
+    def test_publication_uses_the_proven_route_from_the_starting_head_and_lands_once(self):
+        grant, before, changes, evidence = self.repaired()
+        changes = self.check(grant, before, changes, evidence)
+        sent = []
+
+        def send(payload):
+            sent.append(payload)
+            return {"data": {"createCommitOnBranch": {"commit": {"oid": "f" * 40}}}}
+
+        landed = repair.publish(send, self.ob, grant, TARGET, changes, "fix(demo): keep convergence first (T001)")
+        self.assertEqual((landed.state, landed.head, len(sent)), ("landed", "f" * 40, 1))
+        request = sent[0]["variables"]["input"]
+        self.assertEqual((request["expectedHeadOid"], request["branch"]["branchName"],
+                          request["branch"]["repositoryNameWithOwner"]), (HEAD, BRANCH, REPO))
+        self.assertEqual(sorted(addition["path"] for addition in request["fileChanges"]["additions"]),
+                         [change.path for change in changes])
+        ledger_after = next(change.content for change in changes if change.path.endswith("gates.md")).decode()
+        self.assertEqual(repair.reconcile(landed, grant, "f" * 40, ledger_after), "landed")
+        with self.assertRaisesRegex(repair.Stop, "unverified"):
+            repair.reconcile(landed, grant, "f" * 40, REQUIRED)
+        with self.assertRaisesRegex(repair.Stop, "already used"):
+            self.preflight(ledger=ledger_after)
+
+        unproven = repair.Grant(grant.question, grant.selection,
+                                repair.Writer(55, 1, BRANCH, "report_progress", "manual"), grant.head)
+        missing = [change for change in changes if not change.path.endswith("gates.md")]
+        for bad_grant, bad_changes, reason in ((unproven, changes, "route"), (grant, missing, "consumption")):
+            with self.subTest(reason=reason), self.assertRaisesRegex(repair.Stop, reason):
+                repair.publish(send, self.ob, bad_grant, TARGET, bad_changes, "fix(demo): x (T001)")
+        self.assertEqual(len(sent), 1)
+
+    def test_race_moves_the_head_and_publication_is_rejected_without_consumption_or_retry(self):
+        grant, before, changes, evidence = self.repaired()
+        changes = self.check(grant, before, changes, evidence)
+        ledger_after = next(change.content for change in changes if change.path.endswith("gates.md")).decode()
+        calls = []
+
+        def moved(payload):
+            calls.append(payload)
+            return {"data": {"createCommitOnBranch": None},
+                    "errors": [{"message": f"Expected branch to point to \"{HEAD}\" but it did not."}]}
+
+        rejected = repair.publish(moved, self.ob, grant, TARGET, changes, "fix(demo): keep convergence first (T001)")
+        self.assertEqual((rejected.state, rejected.head, len(calls)), ("rejected", "", 1))
+        with self.assertRaisesRegex(repair.Stop, "rejected"):
+            repair.reconcile(rejected, grant, "e" * 40, REQUIRED)
+
+        def lost(payload):
+            calls.append(payload)
+            raise OSError("connection reset")
+
+        uncertain = repair.publish(lost, self.ob, grant, TARGET, changes, "fix(demo): keep convergence first (T001)")
+        self.assertEqual((uncertain.state, len(calls)), ("uncertain", 2))
+        with self.assertRaisesRegex(repair.Stop, "uncertain"):
+            repair.reconcile(uncertain, grant, HEAD, REQUIRED)
+        with self.assertRaisesRegex(repair.Stop, "unverified"):
+            repair.reconcile(uncertain, grant, "e" * 40, REQUIRED)
+        self.assertEqual(repair.reconcile(uncertain, grant, "f" * 40, ledger_after), "landed")
+
+    def test_only_a_verified_unused_grant_survives_interruption(self):
+        grant = self.preflight()
+        self.assertEqual(self.preflight(), grant)
+        _, _, changes, _ = self.repaired()
+        ledger_after = next(change.content for change in changes if change.path.endswith("gates.md")).decode()
+        for reason, kwargs in (("already used", {"ledger": ledger_after}),
+                               ("stale", {"observation": self.observation(head="f" * 40), "ledger": ledger_after}),
+                               ("inherit", {"observation": self.observation(
+                                   [self.runs[0], agent_run(55, "2026-12-21T10:01:00Z"),
+                                    agent_run(57, "2026-12-21T12:00:00Z", "in_progress")])})):
+            with self.subTest(reason=reason), self.assertRaisesRegex(repair.Stop, reason):
+                if reason == "inherit":
+                    observation = kwargs["observation"]
+                    successor = repair.writer(observation, {"run": 57, "attempt": 1}, ROUTE)
+                    repair.preflight(self.ob, TARGET, self.decision, successor, observation,
+                                     auto_continue.parse_ledger(REQUIRED, TASKS, ANSWERED), approved=APPROVAL,
+                                     drift=())
+                else:
+                    self.preflight(**kwargs)
+
 
 if __name__ == "__main__":
     unittest.main()

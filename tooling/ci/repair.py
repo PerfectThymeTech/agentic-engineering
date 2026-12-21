@@ -7,6 +7,8 @@ A missing fact, a transient failure or a disputed review is a named stop, never 
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import html
 import re
 from dataclasses import dataclass
@@ -620,3 +622,174 @@ def preflight(ob: Obligation, target: Target, decision: Decision, writer: Writer
     if not later or later[0].get("id") != writer.run:
         raise Stop("a later run can't inherit the grant: ask again")
     return Grant(decision.question, decision.selection, writer, target.head)
+
+
+# --- Result: the actual change and its publication ---------------------------------
+
+GENERATED_ROOTS = (".specify/", ".github/skills/")
+# Ledger fields a repair may change; approval, gates, counters and history stay as they were.
+LEDGER_KEYS = frozenset({"repair", "implement", "converge", "awaiting", "updated"})
+TASK_LINE_RE = re.compile(r"(\s*- \[)([ xX])(\] (T[0-9]+)\b.*)")
+CREATE_COMMIT = ("mutation($input: CreateCommitOnBranchInput!) "
+                 "{ createCommitOnBranch(input: $input) { commit { oid } } }")
+
+
+@dataclass(frozen=True)
+class Change:
+    path: str
+    content: bytes | None  # None deletes the path
+
+
+@dataclass(frozen=True)
+class Publication:
+    """Result.publication: `landed` with the new head, `rejected` (nothing landed) or `uncertain`."""
+    state: str
+    head: str = ""
+
+
+def consumption(grant: Grant) -> str:
+    """The ledger entry committed with the repair; once present, the decision can't be used again."""
+    return (f"repair consumed: question {grant.question} {','.join(grant.selection)} "
+            f"by run {grant.writer.run} attempt {grant.writer.attempt} from {grant.head}")
+
+
+def _text(content: bytes | None) -> str:
+    try:
+        return content.decode("utf-8") if isinstance(content, bytes) else ""
+    except UnicodeDecodeError:
+        raise Stop("malformed change: not UTF-8") from None
+
+
+def _tasks(before: str, after: str, task: str) -> None:
+    old, new = before.replace("\r\n", "\n").split("\n"), after.replace("\r\n", "\n").split("\n")
+    if len(old) != len(new):
+        raise Stop("task list changed beyond the repaired task's checkbox")
+    for line, changed in zip(old, new):
+        if line == changed:
+            continue
+        a, b = TASK_LINE_RE.fullmatch(line), TASK_LINE_RE.fullmatch(changed)
+        if not (a and b and (a[1], a[3]) == (b[1], b[3]) and a[4] == task):
+            raise Stop("task list changed beyond the repaired task's checkbox")
+
+
+def _ledger(ob: Obligation, grant: Grant, before: str, after: str) -> None:
+    old, new = auto_continue.parse_ledger(before), auto_continue.parse_ledger(after)
+    changed = {key for key in {*old["data"], *new["data"]} if old["data"].get(key) != new["data"].get(key)}
+    if changed - LEDGER_KEYS:
+        raise Stop(f"ledger authority changed: {', '.join(sorted(changed - LEDGER_KEYS))}")
+    if new["data"].get("converge") == "converged":
+        raise Stop("ledger can't claim convergence while verification is due")
+    if new["history"][:len(old["history"])] != old["history"]:
+        raise Stop("ledger history rewritten")
+    record = consumption(grant)
+    if new["history"][len(old["history"]):].count(record) != 1 or record in old["history"]:
+        raise Stop("consumption record missing: log it once, with the repair")
+    problem = auto_continue.repair_problem(new)
+    if "malformed" in problem:
+        raise Stop(f"ledger: {problem}")
+    expected = "verification-due" if set(grant.selection) == {f.id for f in ob.failures} else "repair-required"
+    if new["data"].get("repair") != expected:
+        raise Stop(f"ledger repair must be {expected} after this repair")
+
+
+def _run(item: object, outcome: str) -> bool:
+    return (isinstance(item, dict) and isinstance(item.get("test"), str) and bool(TEST_RE.fullmatch(item["test"]))
+            and item.get("outcome") == outcome)
+
+
+def _evidence(ob: Obligation, grant: Grant, evidence: object) -> None:
+    if not isinstance(evidence, dict) or set(evidence) != set(grant.selection):
+        raise Stop("evidence must cover exactly the authorized defects")
+    failures = {f.id: f for f in ob.failures}
+    for defect in grant.selection:
+        item = evidence[defect] if isinstance(evidence[defect], dict) else {}
+        before, after = item.get("before"), item.get("after")
+        if not _run(before, "failure") or before["test"] != failures[defect].test:
+            raise Stop(f"{defect}: show the matching failure first")
+        if not _run(after, "success") or after["test"] != before["test"]:
+            raise Stop(f"{defect}: the same test must pass after the fix")
+        if not _run(item.get("control"), "failure"):
+            raise Stop(f"{defect}: weak test: a negative control must still fail")
+
+
+def check_delta(ob: Obligation, grant: Grant, *, before: dict, changes: Iterable[Change], evidence: dict,
+                generated: dict[str, str]) -> tuple[Change, ...]:
+    """Result.delta: the whole change is the authorized fix, its regressions, records and generated copies."""
+    changes = tuple(changes)
+    tasks_path, gates_path = f"specs/{ob.feature}/tasks.md", f"specs/{ob.feature}/gates.md"
+    if len({change.path for change in changes if isinstance(change, Change)}) != len(changes):
+        raise Stop("malformed change: duplicate or unknown entries")
+    for change in changes:
+        if (not isinstance(change.path, str) or not PATH_RE.fullmatch(change.path)
+                or any(part in (".", "..") for part in change.path.split("/"))
+                or not (change.content is None or isinstance(change.content, bytes))):
+            raise Stop("malformed change")
+        if change.path.startswith(GENERATED_ROOTS):
+            expected = generated.get(change.path)
+            if expected is None:
+                raise Stop(f"unexplained generated change: {change.path}")
+            if change.content is None or hashlib.sha256(change.content).hexdigest() != expected:
+                raise Stop(f"stale generated digest: {change.path}")
+        elif change.path not in ob.paths and change.path not in (tasks_path, gates_path):
+            raise Stop(f"unauthorized change: {change.path}")
+    files = {change.path: change.content for change in changes}
+    _tasks(before["tasks"], _text(files[tasks_path]) if tasks_path in files else before["tasks"], ob.task)
+    if not files.get(gates_path):
+        raise Stop("consumption record missing: log it once, with the repair")
+    _ledger(ob, grant, before["gates"], _text(files[gates_path]))
+    _evidence(ob, grant, evidence)
+    return tuple(sorted(changes, key=lambda change: change.path))
+
+
+def publish(send, ob: Obligation, grant: Grant, target: Target, changes: tuple[Change, ...],
+            headline: str) -> Publication:
+    """Publish once through the proven route, expecting the starting head. Never retried."""
+    if grant.writer.route != "graphql-create-commit-on-branch" or grant.writer.route not in ROUTES:
+        raise Stop("publication route unproven: stop before publishing")
+    if grant.head != target.head:
+        raise Stop("stale grant: the target moved")
+    if not isinstance(headline, str) or not headline.strip() or "\n" in headline or len(headline) > 120:
+        raise Stop("malformed commit headline")
+    record = consumption(grant)
+    ledger = next((change for change in changes if change.path == f"specs/{ob.feature}/gates.md"), None)
+    if ledger is None or record not in _text(ledger.content):
+        raise Stop("consumption record missing from the published change")
+    payload = {"query": CREATE_COMMIT, "variables": {"input": {
+        "branch": {"repositoryNameWithOwner": target.repo, "branchName": grant.writer.branch},
+        "expectedHeadOid": grant.head,
+        "message": {"headline": headline, "body": f"{record}\n\nRefs #{ob.issue}"},
+        "fileChanges": {
+            "additions": [{"path": change.path, "contents": base64.b64encode(change.content).decode("ascii")}
+                          for change in changes if change.content is not None],
+            "deletions": [{"path": change.path} for change in changes if change.content is None],
+        },
+    }}}
+    try:
+        response = send(payload)
+    except Exception:  # any transport failure leaves the outcome unknown
+        return Publication("uncertain")
+    if not isinstance(response, dict):
+        return Publication("uncertain")
+    commit = ((response.get("data") or {}).get("createCommitOnBranch") or {}).get("commit")
+    oid = commit.get("oid") if isinstance(commit, dict) else None
+    if not response.get("errors") and isinstance(oid, str) and SHA_RE.fullmatch(oid):
+        return Publication("landed", oid)
+    if response.get("errors") and not oid:
+        return Publication("rejected")
+    return Publication("uncertain")
+
+
+def reconcile(publication: Publication, grant: Grant, observed_head: str, ledger: str) -> str:
+    """Treat a repair as landed only when the observed head carries its consumption record."""
+    recorded = consumption(grant) in auto_continue.parse_ledger(ledger if isinstance(ledger, str) else "")["history"]
+    if publication.state == "rejected":
+        raise Stop("publication rejected: nothing was consumed; reconcile and ask again, never retry")
+    if publication.state == "landed":
+        if observed_head == publication.head and recorded:
+            return "landed"
+        raise Stop("unverified publication: reconcile manually")
+    if observed_head == grant.head:
+        raise Stop("uncertain publication: nothing landed, but the grant can't be reused; ask again")
+    if isinstance(observed_head, str) and SHA_RE.fullmatch(observed_head) and recorded:
+        return "landed"
+    raise Stop("unverified publication: reconcile manually")

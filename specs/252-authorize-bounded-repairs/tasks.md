@@ -82,7 +82,7 @@ with zero, one and two authorized defects.
   (quickstart) stops before edits without proven identity or changed-head
   rejection, and rejects missing pages, stale head/base/attempt, scope
   drift, unverifiable owners, concurrent work and exhausted limits.
-- [ ] T007 [US2] Test first in `tooling/tests/test_repair.py` and enforce [data-model.md](data-model.md) `Result.delta` and `Result.publication` in `tooling/ci/repair.py` (FR-005, FR-006).
+- [X] T007 [US2] Test first in `tooling/tests/test_repair.py` and enforce [data-model.md](data-model.md) `Result.delta` and `Result.publication` in `tooling/ci/repair.py` (FR-005, FR-006).
   Check task matching, actual edits, negative controls, matching failure
   and success, generated consistency, publication through the proven route
   with the starting head as expected head, and observed consumption.
