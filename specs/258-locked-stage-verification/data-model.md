@@ -4,6 +4,14 @@ Design entities for the procedure. No record here holds event IDs, actor
 IDs, logins, comment text, reference contents or digests (FR-016); those
 exist only inside the run's memory and the reviewed digest file.
 
+**Who implements what (Q12).** Entities marked *runtime* (Own start, Own
+release, Gates-run effect, Stage observation, Run authorization, Request
+ledger) are implemented and tested by the verification-round feature.
+This feature defines them as review scope: task T002 cites each of their
+fields as `Entity.field` in the procedure's review packet, so the
+independent review (R1–R9) checks every field. Evidence sets and the
+Review report are documents of this feature.
+
 ## Evidence sets (FR-003)
 
 | Set | Contents | Source | Mutability |
@@ -15,7 +23,7 @@ exist only inside the run's memory and the reviewed digest file.
 Rule: every comparison and tally names its set. R is reported on its own
 lines and never counts toward `n/19` or `n/7`.
 
-## Own start (R.start)
+## Own start (R.start), runtime
 
 | Field | Rule |
 | --- | --- |
@@ -25,7 +33,7 @@ lines and never counts toward `n/19` or `n/7`.
 | presence | Absent in V2; present with the same identity in REST and GraphQL views of the stage |
 | state | `bound` or `unbound` (zero, several, foreign, tied or cross-view-mismatched candidates) |
 
-## Own release (R.release)
+## Own release (R.release), runtime
 
 | Field | Rule |
 | --- | --- |
@@ -35,7 +43,21 @@ lines and never counts toward `n/19` or `n/7`.
 | confirmation | V4 read shows exactly one such event and the label absent |
 | state | `confirmed` or `unconfirmed` (then FR-012 cleanup) |
 
-## Stage observation
+## Gates-run effect, runtime (FR-009, FR-009a, Q19)
+
+| Field | Rule |
+| --- | --- |
+| kind | `label added`, `label removed` (a phase label or `sdd:needs-input`) or `status-block edit` (difference only between the `sdd-status` markers) |
+| gates run | Exactly one FR-009 gates run, by run ID, whose recorded job interval contains the change |
+| overlap | No other bot-writing run queued or in progress in that interval |
+| multiplicity | At most one add or remove per label and one status-block edit per gates run |
+| state | `attributed` (counted, run continues) or `unattributed` (`unexpected write`) |
+| unobserved | The linked issue's label sync and the release's gates run (after V4): `not observed` |
+
+Never part of P, H or R; never counted in the request caps. Comments and
+review requests are never gates-run effects.
+
+## Stage observation, runtime
 
 Key: stage (`locked snapshot` or `publication`), reader revision, live
 head, read interval, run, attempt (always 1).
@@ -47,25 +69,30 @@ head, read interval, run, attempt (always 1).
 | own start | bound or unbound |
 | release | confirmed or unconfirmed |
 | unexpected writes | none or a category |
+| gates-run effects (run level) | counts of labels added, labels removed and status-block edits in the window; `not observed` for the linked issue and the release's gates run |
 
 Level 2 evidence for a stage = outcome `agree` in both views AND own start
 bound AND release confirmed. Nothing else counts.
 
-## Run authorization
+## Run authorization, runtime
 
-A single-use, unedited maintainer comment ([contract](contracts/authorization.md)).
+A single-use, unedited maintainer comment ([contract](contracts/authorization.md))
+on a tracking issue of this repository named in the dispatch input, never
+on #185 or any pull request (Q11). It names the trusted triage workflow's
+next `run_number`; it validates only for the run whose own `run_number`
+equals it, with attempt 1.
 States: `absent` → `valid` → `consumed` (by the run it names). `edited`,
 `ambiguous` or `mismatched` refuse the run. A consumed authorization never
 validates another run or attempt.
 
-## Request ledger (per run)
+## Request ledger (per run), runtime
 
 | Counter | Scope | Limit |
 | --- | --- | --- |
 | verification requests | run | 120, with fixed-phase reserves |
 | verification requests | stage | 60 |
 | timeline pages | stage and view | 20 |
-| phase allowance | V0 3, V1 7, V2 6, V3 5, V4 6 | as listed |
+| phase allowance | V0 3, V1 7, V2 7, V3 10, V4 11 (38 in total; stages share 82) | as listed |
 
 Carried between the run's jobs only through job outputs of the same run
 (counts, never identities); never written as artifacts or caches.

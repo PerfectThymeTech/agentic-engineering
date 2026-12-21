@@ -4,9 +4,11 @@ Design research only. Every observation below comes from reading
 configuration and code on `main` at `8e65ebe` and #257 at `1bd0d58`.
 Nothing was run, locked, dispatched or collected. Statements tagged
 **ASSUMPTION** are unmeasured and are checked by the independent review
-(R6) and measured by the verification-round feature.
+(criterion R6) and measured by the verification-round feature. Headings
+D1–D10 name design decisions; R1–R9 always mean the review criteria of
+[contracts/review.md](contracts/review.md) (Q17).
 
-## R1. Deliverable form
+## D1. Deliverable form
 
 - **Decision**: The feature delivers documents only, all inside
   `specs/258-locked-stage-verification/`: the procedure and its contracts,
@@ -23,11 +25,11 @@ Nothing was run, locked, dispatched or collected. Statements tagged
   procedure is specific to one incident and its review is bound to this
   feature's revision).
 
-## R2. Request accounting (Q6)
+## D2. Request accounting (Q6)
 
 - **Decision**: Three request kinds (verification, step, manual cleanup)
-  and a run cap of 120 verification requests. Fixed phases reserve 27
-  (V0 3, V1 7, V2 6, V3 5, V4 6); the two stages share at most 93 and each
+  and a run cap of 120 verification requests. Fixed phases reserve 38
+  (V0 3, V1 7, V2 7, V3 10, V4 11); the two stages share at most 82 and each
   keeps #257's 60 requests and 20 pages per view. Before each send:
   sent + 1 + unspent later fixed allowances ≤ 120.
 - **Derivation of the fixed phases** (one request each unless noted):
@@ -35,13 +37,19 @@ Nothing was run, locked, dispatched or collected. Statements tagged
     job record.
   - V1: authorization comment (body and edit state in one read), its
     author's permission, PR record (state, draft, head, repository), three
-    run listings (triage, sweep, SDD gates for #185). The reviewed digest
-    file comes from the default-branch checkout. Total 7.
+    run listings (triage, sweep, SDD gates for #185), and one spare for a
+    second listing page, as in V4 (Q18). The reviewed digest file comes
+    from the default-branch checkout. Total 6 + 1 spare = 7.
   - V2: REST timeline tail and GraphQL label-timeline tail (up to 3 pages
-    each) for events after the cut-off. Total 6.
-  - V3: rate limit, job record, PR head, REST tail, GraphQL tail. Total 5.
+    each) for events after the cut-off, and the latest description edit
+    as the FR-009a baseline (Q19). Total 7.
+  - V3: rate limit, job record, PR head, REST tail, GraphQL tail; for
+    FR-009a: description edit history, the lock step's gates run record,
+    runs created since the window start, runs in progress, runs queued.
+    Total 10.
   - V4: rate limit, job record, PR head and labels (one read), REST tail,
-    GraphQL tail, and one spare for a second tail page. Total 6.
+    GraphQL tail, one spare for a second tail page; for FR-009a the same
+    five reads as V3, covering the time since V3. Total 11.
 - **Rationale**: Fixed reserves make the release confirmation impossible
   to starve, which Q6's "releases first" and FR-007 need.
 - **Alternatives considered**: A fixed split of 46/47 between the stages
@@ -49,7 +57,7 @@ Nothing was run, locked, dispatched or collected. Statements tagged
   requests in the 120 (rejected: the unchanged steps can't route through
   the recording transport, FR-010); #257's 200 per run (Q6 C, not chosen).
 
-## R3. Step-request estimate
+## D3. Step-request estimate
 
 - **Decision**: Pre-fund 250 step requests. **ASSUMPTION**, unmeasured.
 - **Derivation from step code**:
@@ -62,6 +70,11 @@ Nothing was run, locked, dispatched or collected. Statements tagged
     most 36 run listings (6 minutes at 10 seconds), at most 3 head
     checks, one rerun or dispatch. Subtotal about 46.
   - Total about 216; 250 keeps a margin.
+  - Not included: the two FR-009 gates runs' own requests (PR and files
+    reads, thread counts, label sync, status block, notify reads), which
+    share the repository's token budget. Called G; not yet estimated
+    (Q19). Until G is measured the pre-funding rule can't be applied and
+    the run refuses (FR-017 blocker, Q16).
 - **Rationale**: The 50 % headroom rule can only cover unchanged steps by
   funding them in advance.
 - **Alternatives considered**: Ignoring step requests (rejected: the run
@@ -69,18 +82,20 @@ Nothing was run, locked, dispatched or collected. Statements tagged
   steps through the transport (rejected: changes the qualifying lock step,
   FR-001).
 
-## R4. Rate-limit pre-funding
+## D4. Rate-limit pre-funding
 
-- **Decision**: Refuse at V0 unless REST remaining − 370 ≥ 50 % of the
-  REST limit and GraphQL remaining − 120 ≥ 50 % of the GraphQL limit.
+- **Decision**: Refuse at V0 unless REST remaining − (370 + G) ≥ 50 % of
+  the REST limit and GraphQL remaining − 120 ≥ 50 % of the GraphQL limit.
   During the run, #257's per-send rule applies to verification requests.
 - **Consequence**: At a 1,000-request hourly limit the run needs at least
-  870 remaining, so it fits only a quiet hour for the repository's
-  automation.
+  870 remaining even with G = 0, so it fits only a quiet hour for the
+  repository's automation. Whether such an hour exists is the Q16 blocker,
+  owned by the verification-round feature; a refusal never lowers the
+  reserve.
 - **Alternatives considered**: Per-send check only (rejected: it can't
   see the step requests).
 
-## R5. Deadlines
+## D5. Deadlines
 
 - **Decision**: Each job reads its own start (`started_at`) from its job
   record and applies #257's rule per job: each request ends by the earliest
@@ -95,7 +110,7 @@ Nothing was run, locked, dispatched or collected. Statements tagged
 - **Alternatives considered**: A run-wide deadline (rejected above);
   raising the lock job timeout (rejected: Q6 A keeps 10 minutes).
 
-## R6. Publication reader under verification mode
+## D6. Publication reader under verification mode
 
 - **Observation**: The publication guard (`Verify live decisions and
   handoffs before publication`) runs only when a decision ID or inline
@@ -110,7 +125,7 @@ Nothing was run, locked, dispatched or collected. Statements tagged
 - **Alternatives considered**: A synthetic agent output (rejected:
   substituted evidence, FR-001, FR-015).
 
-## R7. Independent review (Q7, Q9)
+## D7. Independent review (Q7, Q9)
 
 - **Decision**: After #257 is approved and merged, the maintainer starts an
   agent from a model family different from the author's, plus the
@@ -125,10 +140,70 @@ Nothing was run, locked, dispatched or collected. Statements tagged
   set and reasons, caps mechanics, run authorization.
 - **Alternatives considered**: Q7 B and C, Q9 B (not chosen).
 
-## R8. Ordering against Level 1 (Q3)
+## D8. Ordering against Level 1 (Q3)
 
 - **Decision**: Every planned Level 1 run of #257 completes first, or the
   maintainer records that it won't run first. Afterwards Level 1 reports
   `observation changed` until a new reviewed digest version accounts for
   the own events.
 - **Alternatives considered**: Q3 B (not chosen).
+
+## D9. Gates-run effects and their attribution (Q19)
+
+- **Observations** (configuration only, `.github/workflows/sdd-gates.yml`
+  and `tooling/ci/notify.py` on `main` at `8e65ebe`):
+  - The *Sync phase and needs-input labels* step removes every other phase
+    label, adds the current one and adds or removes `sdd:needs-input` on
+    the pull request and, in the same step, on the issue the ledger names.
+    It writes with `github.token`, the same bot identity as the lock step.
+  - The *Refresh the status block* step rewrites the description's
+    `sdd-status` block when its generated content changed; a new gates run
+    on the head changes the linked check evidence, so an edit is likely.
+  - The *Notify* step runs `notify.py waiting` (a comment when something
+    new waits on people) and `notify.py ready`, which, for an open,
+    non-draft pull request such as #185, requests reviews from maintainers
+    who have not yet been requested or reviewed since it became ready, and
+    for a `copilot/` head may post a ready notice.
+  - Label events and description edits carry the bot actor but no run ID.
+- **Decision**: Permit only the label sync and the status-block refresh
+  (Q19 A), counted separately. Attribute a bot change to an FR-009 gates
+  run only by FR-009a: allowed kind of change, inside that run's recorded
+  job interval, no other bot-writing run queued or in progress in that
+  interval, at most one change per label and one status-block edit per
+  gates run. Description edits are read from the GraphQL edit history of
+  the pull request body (**ASSUMPTION**: it exposes editor, time and the
+  previous body for each edit within the cap). Comments, review requests
+  and every unattributable change are `unexpected write`. The linked
+  issue's label sync is part of the same permitted sync and is reported as
+  `not observed`; the release's gates run acts after V4 and is reported
+  the same way.
+- **Feasibility (open blocker, FR-017)**: unknown. Bot-writing workflows
+  (triage, sweep, SDD gates, notify and others with write permission) run
+  for other pull requests; any overlap with the gates run's interval stops
+  the run. Whether #185's gates run would request reviews or post a notice
+  depends on live state the design doesn't read. The verification-round
+  feature measures both, and if attribution is infeasible every gates-run
+  write stops the run; FR-009a is never relaxed to make a run finish.
+- **Alternatives considered**: Q19 B, permitting notices (not chosen);
+  Q19 C, stopping on every gates-run write (not chosen, and the fallback
+  if attribution is infeasible); attribution by bot identity alone
+  (rejected: the shared identity doesn't prove which run wrote).
+
+## D10. Authorization location and run binding (Q11)
+
+- **Decision**: The authorization comment lives on a tracking issue of
+  this repository named in the dispatch input, never on #185 or any pull
+  request. #258 closes when this design merges, so the tracking issue is
+  chosen with the verification-round feature (for example its own issue).
+  The comment names the trusted triage workflow's next `run_number`; the
+  run refuses before any write unless its own `run_number` matches with
+  attempt 1.
+- **Observation**: the triage workflow also starts on pull request reviews
+  and label events of other pull requests, and runs whose jobs are skipped
+  still take a run number. Predicting the next number is therefore
+  fragile; a mismatch fails closed, consumes the authorization and needs a
+  new one. That availability is an open blocker (FR-017).
+- **Alternatives considered**: Binding by run ID (rejected: a run ID
+  exists only after dispatch, so the comment would have to be written
+  during the run); a comment on #185 (rejected: it is itself a write on
+  the held pull request).

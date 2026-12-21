@@ -6,9 +6,11 @@ nothing, and this feature never creates one (FR-013, FR-017).
 
 ## Where it lives
 
-- On a tracking issue named in the dispatch input (proposed: #258, the
-  issue of this design), **never on #185**: any comment on #185 during the
-  window is an `unexpected write`.
+- On a tracking issue of this repository named in the dispatch input,
+  **never on #185 or any pull request** (Q11): a comment on #185 is itself
+  a write on the held pull request. #258 closes when this design merges,
+  so the issue is chosen with the verification-round feature, for example
+  its own issue.
 - The dispatch passes the comment's ID; the run reads only that comment.
   It never reads any other comment as authorization.
 
@@ -25,8 +27,11 @@ workflow: .github/workflows/sdd-review-triage.md (verification mode)
 run number: <the workflow's next run_number>
 attempt: 1 only
 effects permitted: own lock start; own release; one SDD gates dispatch from
-  the lock step; at most one SDD gates rerun or dispatch at release; the
-  resulting notifications, run metadata, logs and rate-limit use
+  the lock step; at most one SDD gates rerun or dispatch at release; those
+  gates runs' phase-label and sdd:needs-input sync and status-block refresh
+  on #185, attributed under FR-009a and counted separately; the same label
+  sync on the issue #185's ledger names (not observed); GitHub's
+  notifications of these events; run metadata, logs and rate-limit use
 manual write permitted: removal of sdd:review-triage from #185 by me, only
   if the release is unconfirmed
 known post-cut-off events on #185: <category and UTC time each, or none>
@@ -40,11 +45,15 @@ A run number exists only after dispatch. The maintainer writes the
 workflow's next `run_number`. If another run takes that number first, the
 dispatched run's number differs and it refuses; a new authorization is
 needed. Run numbers are unique, so the authorization is single use without
-extra state.
+extra state. The triage workflow also starts on reviews and label events of
+other pull requests, so predicting the next number is fragile; that is an
+open feasibility blocker owned by the verification-round feature
+(FR-017), never a reason to bind more loosely.
 
 ## Validation at V1 (refuse before any write on any mismatch)
 
-1. The comment exists, is on the named tracking issue, and was never edited.
+1. The comment exists, is on the tracking issue named in the dispatch
+   input (an issue, never #185 or a pull request), and was never edited.
 2. Its author has maintainer permission now.
 3. Each field matches the template, with no extra or missing field.
 4. Run number equals this run's `run_number`; the attempt is 1.

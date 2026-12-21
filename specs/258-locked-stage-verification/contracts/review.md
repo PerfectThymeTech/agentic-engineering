@@ -24,10 +24,10 @@ an owner.
 | R2 | Disjoint sets | P, H and R stay apart in every rule, tally and report (FR-003) |
 | R3 | Binding negatives | Each fixture in [fixtures.md](fixtures.md) gives the expected refusal; no path yields agreement without a bound own start and a confirmed release |
 | R4 | Per-stage equivalence | Reader revision, token permissions, runner, lock state and scope match the real stage; an explicit verdict on whether the verification round's publication reader is the publication stage (FR-002) |
-| R5 | Containment | Only the FR-009 effects; recording transport refuses writes; no agent, activation, detection or safe output (FR-010) |
-| R6 | Caps and abort | Cap accounting adds up; the release and V4 can't be starved; deadlines fit each job; the 250 step-request estimate is plausible; abort always releases (FR-011, FR-012) |
+| R5 | Containment | Only the FR-009 effects; gates-run effects attributed by FR-009a, never by the bot identity alone; comments and review requests stop the run; recording transport refuses writes; no agent, activation, detection or safe output (FR-009a, FR-010) |
+| R6 | Caps and abort | Cap accounting adds up; the release and V4 can't be starved; deadlines fit each job; the 250 step-request estimate is plausible and G is measured or the run refuses; abort always releases (FR-011, FR-012) |
 | R7 | Privacy | Logs and examples carry only FR-016 fields |
-| R8 | Authorization | Template, location, run-number binding, single use, refusal cases (FR-013) |
+| R8 | Authorization | Template, location on a tracking issue (never #185 or a pull request), `run_number` binding, single use, refusal cases (FR-013) |
 | R9 | Non-claims | No text treats design, review, tests or a run as recovery, permission to resume #185, or proof for another stage or incident (SC-006) |
 
 The reviewers also check the reused #257 parts against its merged

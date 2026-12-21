@@ -38,9 +38,9 @@ the same items in the same order.
 
 ```bash
 python3 - <<'PY'
-fixed = {"V0": 3, "V1": 7, "V2": 6, "V3": 5, "V4": 6}
-assert sum(fixed.values()) == 27 and 120 - 27 == 93
-assert 93 - 60 == 33
+fixed = {"V0": 3, "V1": 7, "V2": 7, "V3": 10, "V4": 11}
+assert sum(fixed.values()) == 38 and 120 - 38 == 82
+assert 82 - 60 == 22
 print("caps consistent")
 PY
 ```
@@ -51,7 +51,21 @@ After the review: `review/report.md` names the design commit and #257's
 merged commit, lists both model families, and has a verdict for each of
 R1–R9 in [contracts/review.md](contracts/review.md).
 
-## 6. Non-claims (SC-006)
+## 6. Fixture catalog completeness (Q15)
+
+Check by reading that [contracts/fixtures.md](contracts/fixtures.md) has at
+least one fixture for each case of SC-002, US2 AC1–AC3, US4 AC1–AC2, each
+FR-015 unsupported case, each FR-011 foreign-event rule and each FR-009a
+condition. Expected: every case maps to a fixture ID. Executing the
+catalog belongs to the verification-round feature.
+
+```bash
+grep -cE '^\| F[0-9]+ ' "$D/contracts/fixtures.md"
+```
+
+Expected: 38.
+
+## 7. Non-claims (SC-006)
 
 ```bash
 grep -rniE 'verified|recovered|resume #185' "$D" --include='*.md'

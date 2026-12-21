@@ -15,12 +15,17 @@ observes the two locked review stages on #185 (locked snapshot and
 publication) under a real trusted lock. The run stays separate from the 19
 pinned starts and 7 boundaries (set P), the two historical observations
 (set H) and its own lock and release (set R). The approach (research
-R1–R8): reuse #257's Level 1 digests, transport, derivation and outcomes;
-add own-start and release binding, bounded effects, a 120-request cap
-ledger with fixed reserves, a written single-use authorization, a
+D1–D10): reuse #257's Level 1 digests, transport, derivation and outcomes;
+add own-start and release binding, bounded effects with separately counted
+gates-run effects that must be attributed by more than the shared bot
+identity (FR-009a), a 120-request cap ledger with fixed reserves, a written
+single-use authorization on a tracking issue bound to one `run_number`, a
 maintainer-owned cleanup runbook, an offline fixture catalog and an
 independent review by a different model family after #257 merges. The
-production verification mode is a separate feature.
+production verification mode, its runtime records and the fixture
+execution are a separate feature, which also owns the open feasibility
+blockers (rate-limit pre-funding, `run_number` availability, gates-run
+attribution).
 
 ## Technical Context
 
@@ -57,16 +62,17 @@ event or actor IDs, logins or comment text in any document (FR-016).
 
 ## Constitution Check
 
-*Initial check before Phase 0, re-checked after Phase 1 (unchanged).*
+*Initial check before Phase 0, re-checked after Phase 1 and after the
+P258c and P258d answers (unchanged).*
 
 | Principle | Status | Note |
 | --- | --- | --- |
 | I Specification before code | Pass | Issue #258, spec in this directory; no behavior change ships here |
-| II Humans own decisions | Pass | P258a and P258b answered by the maintainer; analyze and approval are human gates; future runs need separate approvals (FR-017) |
+| II Humans own decisions | Pass | P258a, P258b, P258c and P258d answered by the maintainer; feasibility blockers are owned, never resolved by relaxing a rule; analyze and approval are human gates; future runs need separate approvals (FR-017) |
 | III Test-first acceptance | Pass with note | Every FR maps to a document check, a review criterion or a fixture. No executable tests here because there is no code; the fixtures run in the verification-round feature. See Complexity Tracking |
 | IV One issue, one feature | Pass | Only this directory changes; #257, #241 and shared assets are read only |
 | V Separation of duties | Pass | Independent review by a different model family plus the spec-conformance reviewer (Q7); the author never reviews |
-| VI Secure by default | Pass | No secrets; least-privilege bot token unchanged; recording transport refuses writes; privacy rules (FR-016) |
+| VI Secure by default | Pass | No secrets; least-privilege bot token unchanged; recording transport refuses writes; unattributable bot writes stop the run (FR-009a); privacy rules (FR-016) |
 | VII Simplicity and traceability | Pass | Simplest procedure that reuses #257; rejected alternatives in research.md and below |
 
 ## Project Structure
@@ -106,12 +112,14 @@ feature with its own issue, gates and pull request (Q1, FR-017).
 
 | Alternative | Rejected because |
 | --- | --- |
-| Offline reference implementation under `tooling/` | Shared asset and implementation, both out of scope (research R1) |
-| A `docs/` page | The procedure is incident-specific and its review is bound to this revision (R1) |
-| Fixed 46/47 split between stages | Changes #257's per-stage cap that Q6 kept (R2) |
-| Counting step requests in the 120 | The unchanged steps can't use the recording transport (R2, FR-010) |
-| A run-wide deadline from `created_at` | Cuts the release job; deadlines are per job (R5) |
-| A synthetic agent output for the publication reader | Substituted evidence (R6, FR-001) |
+| Offline reference implementation under `tooling/` | Shared asset and implementation, both out of scope (research D1) |
+| A `docs/` page | The procedure is incident-specific and its review is bound to this revision (D1) |
+| Fixed split between stages | Changes #257's per-stage cap that Q6 kept (D2) |
+| Counting step requests in the 120 | The unchanged steps can't use the recording transport (D2, FR-010) |
+| A run-wide deadline from `created_at` | Cuts the release job; deadlines are per job (D5) |
+| A synthetic agent output for the publication reader | Substituted evidence (D6, FR-001) |
+| Attributing gates-run writes by the bot identity alone | The lock step, gates runs and other workflows share it (D9, FR-009a) |
+| Authorization on #185, on a pull request or bound by run ID | A write on the held pull request, or a binding that exists only after dispatch (D10, FR-013) |
 
 ## Complexity Tracking
 

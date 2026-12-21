@@ -12,7 +12,7 @@ verification-round feature, and a written authorization
 | Role | Who | Does |
 | --- | --- | --- |
 | Authorizing maintainer | A repository maintainer | Writes the authorization, dispatches the run, watches it, cancels on any stop, performs FR-012 cleanup |
-| Workflow bot | The trusted triage workflow's token | The only writer during the run, through the unchanged lock and release steps |
+| Workflow bot | The trusted triage workflow's token | The only writer during the run, through the unchanged lock and release steps and the FR-009 gates runs they start (same bot identity; FR-009a attributes their writes) |
 | Agents | None | No agent runs in verification mode; no agent performs cleanup |
 
 ## Sequence
@@ -22,13 +22,13 @@ verification-round feature, and a written authorization
 | 1 | Lock | V0 run binding | none | refuse, no write |
 | 2 | Lock | V1 authorization and preconditions (FR-004, FR-013) | none | refuse, no write |
 | 3 | Lock | V2 pre-read | none | refuse, no write |
-| 4 | Lock | Unchanged opening step: own lock start, one SDD gates dispatch and wait | own start; one gates run | release runs |
+| 4 | Lock | Unchanged opening step: own lock start, one SDD gates dispatch and wait | own start; one gates run and its gates-run effects (label sync, status-block refresh) | release runs |
 | 5 | Lock | S1 locked snapshot stage, own-start binding (FR-005, FR-006) | none | stage `stopped`; release runs |
-| 6 | Publication reader | V3 hand-off check | none | run stops; release runs |
+| 6 | Publication reader | V3 hand-off check and FR-009a attribution of every bot change since V2 | none | run stops; release runs |
 | 7 | Publication reader | S2 publication stage, own-start re-binding | none | stage `stopped`; release runs |
 | 8 | Release | Unchanged label removal, first | own release | cleanup (FR-012) |
-| 9 | Release | V4 release confirmation (FR-007) | none | `release unconfirmed`; cleanup |
-| 10 | Release | At most one SDD gates rerun or dispatch | one gates run | warning only |
+| 9 | Release | V4 release confirmation (FR-007) and FR-009a attribution since V3 | none | `release unconfirmed` or `unexpected write`; cleanup if unconfirmed |
+| 10 | Release | At most one SDD gates rerun or dispatch | one gates run; its effects after V4 are `not observed` | warning only |
 
 Verification mode skips the agent, activation, threat detection, safe
 outputs, held-run approval, CI dispatch, the spec-conformance restart and
@@ -41,12 +41,24 @@ stays unverified (FR-002).
 Any of these stops the run. The run releases, reports the fixed reason and
 is never retried under the same authorization (FR-011).
 
+An event on #185 after the cut-off that is neither the own start nor the
+own release gets exactly one outcome, the first that applies (Q10). The
+run window runs from the start of V2 to the end of V4.
+
+| # | Condition | Reported as |
+| --- | --- | --- |
+| 1 | Before the window and not named in the authorization | refused before any write |
+| 2 | By the workflow bot and not a gates-run effect attributed under FR-009a: head move, any comment or notice, any review request, any other label, a description edit outside the `sdd-status` markers, or a phase, `sdd:needs-input` or status-block change that can't be attributed | `unexpected write` |
+| 3 | By any other actor inside the window | `competing actor` |
+
+Extra or mismatched `sdd:review-triage` events by the bot stay under the
+binding rules below. `observation changed` is reported only when P itself
+differs from the reviewed digests.
+
 | Condition | Reported as |
 | --- | --- |
 | Own start not unique, foreign, tied or cross-view mismatched | `own lock unbound` |
 | Release not confirmed | `release unconfirmed` |
-| Any change on #185 outside FR-009 (head move, comment, label, review) | `unexpected write` |
-| A person or another workflow acts on #185 during the window | `competing actor` |
 | Missing or partial records, repeated cursor, drift | #257's fault outcome |
 | Request, page, time or rate-limit cap | `stage request cap`, `page cap`, `stage time cap`, `run request cap`, `rate limit reserve` |
 | Binding read error or GitHub incident | `visibility uncertain` |
@@ -66,6 +78,7 @@ is never retried under the same authorization (FR-011).
 ## Output
 
 Only the sanitized per-stage log lines of FR-016, plus run-level lines for
-own start, release and unexpected writes. No artifacts, caches or outputs
+own start, release, unexpected writes and gates-run effect counts (with
+`not observed` for the linked issue and the release's gates run). No artifacts, caches or outputs
 used elsewhere. The maintainer copies these lines into a run report that
 needs its own approval (FR-017).
