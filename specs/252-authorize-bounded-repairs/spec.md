@@ -16,6 +16,24 @@ A [later check](https://github.com/PerfectThymeTech/agentic-engineering/actions/
 exposed two separate defects. The maintainer needs a way to permit just
 those corrections without declaring the review settled.
 
+## Clarifications
+
+### Session 2026-12-21
+
+Direct live reply from @marvinbuss at 2026-12-21 01:37:10 +01:00:
+`P7ea67936 Q1: A, Q2: A, Q3: A`. This record covers only the [first
+presentation](questions.md#frozen-clarification-round-1) at commit
+`1e3c3fdd076b9c2241b096d6a258c606e7e582b2` for specification revision
+`641af4af934de4276d8068f94a84a2f430640171`, not implementation approval.
+
+- Q1 (FR-002, FR-003): What counts as authorization? A: Require a reply
+  naming the current question and selected defects.
+- Q2 (FR-008, SC-001): What must appear together? A: Use separate Next
+  and Blockers rows, with evidence links in details.
+- Q3 (FR-004, FR-006, SC-003): Can an interrupted writer resume? A: Only
+  the same verified sole writer may resume an unused grant on unchanged
+  inputs and scope, with no uncertain or partial publication.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Decide what may be repaired (Priority: P1)
@@ -67,7 +85,9 @@ interruption before or after publication.
    or publication and names what must be verified again.
 3. **Given** a repeated decision or interrupted publication, **When**
    work resumes, **Then** the writer reconciles what actually landed;
-   no repair is applied twice or silently extended to another defect.
+   partial or uncertain publication prevents reuse of the grant. An
+   interruption before publication permits only the revalidated resume
+   defined in FR-006.
 
 ---
 
@@ -129,9 +149,9 @@ disagreeing review histories, then restore each missing prerequisite.
   Verify the original decision, actor, authority, timing and any supersession.
   Reject ambiguous, stale, missing, edited without reconfirmation, withdrawn,
   quoted or automated instructions. A previous approval, label, assignment,
-  thread resolution or `continue` alone grants nothing. [NEEDS CLARIFICATION:
-  Must a maintainer answer the published question, or can equally specific
-  direct PR instructions also qualify?]
+  thread resolution or `continue` alone grants nothing. Require a reply
+  naming the current question and selected defects. Even a precise
+  instruction predating the question requires confirmation.
 - **FR-004**: Before writing, on resume and before publication, verify the
   original approval, unchanged approved intent and intervening edits, current
   defect evidence, decision and exclusive ownership by one implementing
@@ -149,8 +169,10 @@ disagreeing review histories, then restore each missing prerequisite.
   evidence and results traceable across sessions. Consume each authorization
   only for its named work. Reconcile partial or uncertain results before any
   retry. Do not replay a decision on a new head or silently transfer it to
-  another writer. [NEEDS CLARIFICATION: May an interrupted writer resume an
-  unused grant on unchanged inputs after full revalidation?]
+  another writer. Resume after interruption without a new reply only on
+  proof of the same sole writer, unused authorization, unchanged inputs
+  and scope, and no partial or uncertain publication. Otherwise stop;
+  reconcile the outcome before seeking fresh direction for remaining work.
 - **FR-007**: Invalidate prior completion proof as soon as a confirmed repair
   is outstanding, before edits. Following repair, require fresh checks of
   changed and dependent outcomes and a full final reassessment on the actual
@@ -161,9 +183,10 @@ disagreeing review histories, then restore each missing prerequisite.
   separately. No repair action may mark ready, enqueue or merge.
 - **FR-008**: The existing PR status and process guidance MUST distinguish
   decision needed, authorized scope, paused or refused work, verified repairs
-  and verification still due. Show the responsible actor, next permitted
-  action, revision, decision and evidence links, remaining blockers and why
-  work stopped. Never report missing or inconsistent history as agreement,
+  and verification still due. Show the actor, permitted action and revision
+  in **Next** and remaining obstacles to completion or merge in a separate
+  **Blockers** row. Put decision and evidence links and reasons for stopping
+  in details. Never report missing or inconsistent history as agreement,
   including when counts match. Keep unaffected PRs on their existing process.
 
 ### Key Entities

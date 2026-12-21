@@ -2,19 +2,17 @@
 feature: 252-authorize-bounded-repairs
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P7ea67936
 revision: 641af4af934de4276d8068f94a84a2f430640171
 ---
 
 # Repair decisions for #252 · P7ea67936
 
-Reply in the live session with `P7ea67936 Q1: <letter>, Q2: <letter>, Q3: <letter>`.
-Name any or all choices; omitted ones stay open. A named `yes` accepts that
-recommendation. In a future PR comment, prefix the reply with `@copilot`.
+Answered by @marvinbuss in the [live session](spec.md#session-2026-12-21).
 These choices define the feature; they authorize no repair or implementation.
 
-## Ready
+## Frozen clarification round 1
 
 ## Q1: How to authorize a repair
 
@@ -76,9 +74,8 @@ None.
 
 ## Settled
 
-None. [Issue #252](https://github.com/PerfectThymeTech/agentic-engineering/issues/252)
-requires explicit human direction, exclusive ownership and visible blockers.
-It does not settle the reply format, layout or interruption policy.
+Q1: A, Q2: A, Q3: A. The [original reply](spec.md#session-2026-12-21)
+addresses all three choices for the specification revision above.
 
 <details>
 <summary>Frozen presentation for this round</summary>
