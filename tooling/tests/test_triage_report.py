@@ -378,6 +378,35 @@ class InlineSelectionTest(unittest.TestCase):
                 self.assertEqual((result.state, result.reason), expected)
                 self.assertIsNone(result.instruction)
 
+    def test_same_login_permission_records_must_agree(self):
+        write = {"permission": "write", "blocked": False}
+        read = {"permission": "read", "blocked": False}
+        blocked = dict(write, blocked=True)
+        unknown = ("reconfirmation_required", "unauthorized")
+        cases = {
+            "read conflicts with write": (write, read, unknown),
+            "block status conflicts": (write, blocked, unknown),
+            "records conflict even when both deny": (read, blocked, unknown),
+            "missing block status": (write, {"permission": "write"}, unknown),
+            "malformed block status": (read, dict(read, blocked=0), unknown),
+            "unknown role": (read, dict(read, permission="unknown"), unknown),
+            "malformed role": (write, dict(write, permission=[]), unknown),
+            "matching write": (write, write, ("proven_fix", "matching_proof")),
+            "matching read": (read, read, ("reasoned_dismissal", "explicit_reason")),
+            "matching blocked": (blocked, blocked, ("reasoned_dismissal", "explicit_reason")),
+        }
+        for name, (first, second, expected) in cases.items():
+            for records in ((first, second), (second, first)):
+                with self.subTest(name=name, records=records):
+                    document = acknowledged([10], grouped=False)
+                    comments = document["history"]["threads"][0]["comments"]
+                    comments.insert(-1, person(20, "triage: reject -- duplicate", "2026-12-02T00:00:00Z"))
+                    comments[-1]["author"]["login"] = "Other"
+                    document["history"]["permissions"][1:] = [
+                        dict(record, login=login) for record, login in zip(records, ("other", "OTHER"))
+                    ]
+                    self.assertEqual(classified(document), [("E10", *expected)])
+
     def test_retained_permissions_and_missing_timestamps_cannot_revive_a_dismissal(self):
         older = person(20, "triage: reject -- duplicate finding", "2026-12-02T00:00:00Z")
         newer = person(21, "triage: apply", "2026-12-03T00:00:00Z", login="reader")

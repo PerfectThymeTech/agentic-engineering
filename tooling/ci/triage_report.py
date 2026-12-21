@@ -26,8 +26,8 @@ from types import MappingProxyType
 from typing import IO, Mapping
 
 import triage_decisions  # tooling/ci, next to this script; pure parsing only
-from triage_sweep import (HistoryIncomplete, _kind, awaited_decision, blocked_fix,
-                          pending_escalation, verified_recheck)
+from triage_sweep import (NON_WRITE_ROLES, WRITE_ROLES, HistoryIncomplete, _kind,
+                          awaited_decision, blocked_fix, pending_escalation, verified_recheck)
 
 SOURCES = ("threads", "timeline", "permissions", "indexes", "reviews", "commits", "runs", "jobs",
            "publications", "findings")
@@ -52,7 +52,7 @@ _TRIAGE_AUTHORS = frozenset({"github-actions", "github-actions[bot]"})
 _ESCALATION = re.compile(r"\s*🙋\s*\*\*Escalated")
 _DECISION = re.compile(r"^[ \t]*triage:(?![ \t]*(?:apply|resolve|reject)[ \t]+(?:E[0-9]+\b|all\b|\*)"
                        r"(?:[^\r\n]*@|[ \t]*(?:[-,;.*]|E[0-9]+\b|\r?$)))[ \t]*(\w*)([^\r\n]*)", re.I | re.M)
-_WRITERS = frozenset({"admin", "maintain", "write"})
+_PERMISSION_ROLES = WRITE_ROLES | NON_WRITE_ROLES
 _INDEX_FIELDS = frozenset({"grouped_completed", "completed_action", "completed_reply", "grouped_handoff", "handoff"})
 
 RECONFIRM = "reconfirmation_required"
@@ -220,15 +220,25 @@ def trusted_reply(comment: dict) -> bool:
 
 
 def decides(snapshot: Snapshot, login: str) -> bool | None:
-    """Recorded write access and block status. Unknown is never a denial."""
+    """Recorded write access and block status must agree across matching rows."""
     if not snapshot.covered("permissions"):
         return None
+    login = login.lower()
+    access: tuple[str, bool] | None = None
     for record in snapshot.history["permissions"]:
-        if isinstance(record.get("login"), str) and record["login"].lower() == login.lower():
-            if not isinstance(record.get("blocked"), bool) or not isinstance(record.get("permission"), str):
-                return None
-            return record["permission"] in _WRITERS and not record["blocked"]
-    return None
+        if _text(record.get("login")).lower() != login:
+            continue
+        permission, blocked = record.get("permission"), record.get("blocked")
+        if (not isinstance(permission, str) or permission not in _PERMISSION_ROLES
+                or not isinstance(blocked, bool)):
+            return None
+        if access is not None and access != (permission, blocked):
+            return None
+        access = permission, blocked
+    if access is None:
+        return None
+    permission, blocked = access
+    return permission in WRITE_ROLES and not blocked
 
 
 def revision_at(snapshot: Snapshot, moment: str) -> str | None:

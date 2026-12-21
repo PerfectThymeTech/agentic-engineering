@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 2
 converge_gap_passes: 1
-review_rounds: 12
+review_rounds: 13
 updated: 2026-12-21
 ---
 
@@ -107,3 +107,4 @@ on the human's behalf.
 - 2026-12-21 — review round 10: 0 applied, 0 rejected, 1 escalated; triage round limit reached
 - 2026-12-21 — review round 11: 0 applied, 0 rejected, 2 escalated; triage round limit reached
 - 2026-12-21 — review round 12: 6 applied, 2 rejected, 1 escalated
+- 2026-12-21 — review round 13: 1 applied, 0 rejected, 0 escalated; offline authority requires agreeing case-insensitive permission records; 294 focused tests passed
