@@ -1150,6 +1150,15 @@ class DraftClassificationTest(unittest.TestCase):
             with self.subTest(overrides=overrides):
                 self.assertEqual(self.classify(**overrides)["advice"], expected)
 
+    def test_advisory_rendering_never_creates_validation_authority(self):
+        focused = self.classify()
+        text = status_block.render_draft_advice(focused)
+        self.assertIn("Advisory draft classification", text)
+        self.assertIn("focused-suggestion", text)
+        self.assertIn("does not select or suppress work", text)
+        for forbidden in ("check created", "validation pass", "authorized"):
+            self.assertNotIn(forbidden, text.lower())
+
     def test_unknown_mapping_and_change_metadata_deletion_symlink_and_modes_fail_closed(self):
         cases = (
             ({"mapping_revision": None}, "unavailable"),

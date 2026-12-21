@@ -148,6 +148,30 @@ def changed_paths(base: str, head: str) -> list[str] | None:
     return [path for path in paths.split("\0") if path]
 
 
+def changed_path_metadata(base: str, head: str, path: str) -> tuple[str | None, str | None, str | None]:
+    """Return trusted raw status and old/new modes for one complete diff path."""
+    if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", base):
+        return None, None, None
+    if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", head):
+        return None, None, None
+    try:
+        raw = subprocess.check_output(
+            ["git", "diff", "--raw", "--no-renames", f"{base}...{head}", "--", path],
+            text=True, encoding="utf-8", errors="replace")
+    except subprocess.CalledProcessError:
+        return None, None, None
+    match = re.fullmatch(
+        r":([0-7]{6}) ([0-7]{6}) [0-9a-f]+ [0-9a-f]+ ([A-Z])\t(.+)\n?",
+        raw.strip("\n"))
+    if not match or match[4] != path:
+        return None, None, None
+    status_code = match[3]
+    status = "modified" if status_code == "M" else {
+        "A": "added", "D": "removed", "R": "renamed", "C": "copied", "T": "changed",
+    }.get(status_code)
+    return status, match[1], match[2]
+
+
 def change_scope(ledger_dir: Path, paths: list[str] | None) -> str:
     if paths is None:
         return "unavailable"
@@ -234,6 +258,25 @@ def classify_draft(
     if old_file_mode != new_file_mode:
         return finish("full-coverage", "mode-change")
     return finish("focused-suggestion", "sole-mapped-path")
+
+
+def render_draft_advice(result: dict[str, object] | None) -> str:
+    """Render display-only draft advice without claiming validation authority."""
+    if not isinstance(result, dict):
+        return ""
+    advice = result.get("advice")
+    reason = result.get("reason")
+    if advice not in ("focused-suggestion", "full-coverage", "unavailable", "not-a-draft"):
+        advice = "unavailable"
+    if not isinstance(reason, str) or not reason:
+        reason = "incomplete-input"
+    reason = html.escape(reason, quote=False)
+    advice = html.escape(str(advice), quote=False)
+    if advice == "not-a-draft":
+        return ""
+    return (f"**Advisory draft classification:** `{advice}` — {reason}. "
+            "This is advice only; it does not select or suppress work and creates no check, "
+            "readiness claim or validation evidence.")
 
 
 def review_action(pr_url: str) -> str:
@@ -402,7 +445,8 @@ def check_evidence(server: str, repo: str, head: str, *, offline: bool = False) 
 
 def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict | None = None,
            paths: list[str] | None = None, note: str = "", pr_url: str = "", evidence: str = "",
-           legacy: bool = False, handoff: notify.Handoff | None = None) -> str:
+           legacy: bool = False, handoff: notify.Handoff | None = None,
+           draft_advice: dict[str, object] | None = None) -> str:
     """The whole block, markers included. Links are absolute: relative links in a
     pull request description resolve against the pull request's page."""
     files = ASSESSMENT_FILES if (ledger_dir / "intake.md").exists() else FEATURE_FILES
@@ -430,6 +474,9 @@ def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict |
         lines += ["", "<details open>", "<summary>Gate details</summary>", "", status_md.strip(), "", "</details>"]
         if evidence:
             lines += ["", evidence]
+        advisory = render_draft_advice(draft_advice)
+        if advisory:
+            lines += ["", advisory]
     else:
         lines.append(status_md.strip())
     if links:
@@ -688,7 +735,8 @@ def move_footer(body: str, issue: str) -> str:
 
 def build_block(ledger_dir: Path, snapshot: dict, repo: str, head_sha: str, base_sha: str, *,
                 number: str = "", legacy: bool = False, offline: bool = False,
-                handoff: notify.Handoff | None = None) -> str:
+                handoff: notify.Handoff | None = None,
+                draft_advice: dict[str, object] | None = None) -> str:
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
     note = continuation_note(repo, number, ledger_dir, head_sha) if number else ""
     status_md = auto_continue.apply_note(gate_status(ledger_dir), note)
@@ -698,7 +746,7 @@ def build_block(ledger_dir: Path, snapshot: dict, repo: str, head_sha: str, base
         evidence = check_evidence(server, repo, head_sha, offline=offline)
     block = render(status_md, ledger_dir, f"{server}/{repo}/blob/{head_sha}", snapshot=snapshot,
                    paths=paths, note=note, pr_url=f"{server}/{repo}/pull/{number}" if number else "",
-                   evidence=evidence, legacy=legacy, handoff=handoff)
+                   evidence=evidence, legacy=legacy, handoff=handoff, draft_advice=draft_advice)
     if not status_region(block) or REFS in block or sdd_gates.closing_issues(block):
         raise ValueError("the generated block contains conflicting metadata")
     return block
@@ -761,8 +809,20 @@ def main(argv: list[str] | None = None) -> int:
         if snapshot["kind"] == "sdd" and (HANDOFF_START in body or HANDOFF_END in body):
             with_handoff(body, None)  # Reject ambiguous ownership before replacing the outer region.
         proposal = move_footer(body, snapshot["issue"]) if managed else body
+        draft_advice = None
+        if snapshot["kind"] == "sdd":
+            paths = changed_paths(pr["base"].get("sha", ""), head_sha)
+            change_status = old_mode = new_mode = None
+            if paths is not None and len(paths) == 1:
+                change_status, old_mode, new_mode = changed_path_metadata(
+                    pr["base"].get("sha", ""), head_sha, paths[0])
+            draft_advice = classify_draft(
+                repo, repo, int(args.number), pr.get("draft"),
+                pr["base"].get("sha", ""), head_sha, paths, paths is not None,
+                DRAFT_MAPPING_REVISION, change_status, old_mode, new_mode)
         block = build_block(ledger_dir, snapshot, repo, head_sha, pr["base"].get("sha", ""),
-                            number=args.number, legacy=not managed, handoff=handoff)
+                            number=args.number, legacy=not managed, handoff=handoff,
+                            draft_advice=draft_advice)
     except ValueError as error:
         print(f"Skipping #{args.number}: {error}.", file=sys.stderr)
         return 0
