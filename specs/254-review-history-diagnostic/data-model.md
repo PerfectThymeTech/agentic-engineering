@@ -38,8 +38,8 @@ comparison result with `equivalence not established`. For gates,
 | Field | Type | Rules |
 | --- | --- | --- |
 | `source` | `rest` \| `graphql` | REST timeline or GraphQL label timeline |
-| `read` | bool | `false` when the stage's reader didn't request it. Review-thread and comment reads never set it (Q50) |
-| `pages` | int ≤ 20 | Counted by the transport, timeline pages only; review-thread and comment pages count only in the request caps (Q50) |
+| `read` | bool | `false` when the stage's reader didn't request it. Review-thread and comment reads and auxiliary reader reads never set it (Q50, Q54) |
+| `pages` | int ≤ 20 | Counted by the transport, timeline pages only; review-thread, comment and auxiliary reader reads count only in the request caps (Q50, Q54) |
 | `complete` | bool | Explicit exhaustion: no next link / `hasNextPage=false`; a missing end cursor is allowed on the last page, a valid, advancing one is required when another page exists (Q34), and a cursor that repeats an earlier one is a `partial` fault even on the last page (Q40) |
 | `faults` | set of `partial`, `duplicate`, `ambiguous`, `invalid` | From the transport and the reader's own `HistoryIncomplete` category |
 | `starts` | list of Start record | Derived from the recorded pages (Q28), ordered as returned |

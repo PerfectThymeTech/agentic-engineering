@@ -18,6 +18,20 @@ implementation re-verifies them against the pinned revision.
 also call `verified_review_history`, but only inside a real lock; they are
 Level 2 and always `unverified`, naming #258 as owner (FR-001).
 
+**Entry-point skips** (Q55 A): the hosted sweep calls the module's own
+`precheck(pr)` before `verified_review_history` (triage_sweep.py:1412,
+defined at :162-172) and reads no history for a closed, draft or fork PR
+or one labeled `sdd:review-triage` or `sdd:re-triage`
+(`auto_continue.TRIAGE_BUSY_LABELS`). Before the sweep stage reads
+history, the diagnostic evaluates that unchanged `precheck(pr)` on a
+`pulls/{pr}` response it reads when the stage binds (a diagnostic read
+during the stage, counted in the caps; unreadable → `stopped`,
+`visibility uncertain`). A non-empty reason is `source skipped` (`not
+read`) in both views, with zero history reads. Gates has no entry-point
+skip: `--count-review-threads` calls `verified_review_history` directly
+(:1392). The pre-check's own early returns run inside its script (R3,
+R5).
+
 **Rationale**: FR-002 requires the stage's own logic from one pinned
 default-branch revision. For gates, a PR that changes `tooling/ci` ran
 candidate code; the diagnostic never runs candidate-PR code (constraint), so
@@ -102,8 +116,11 @@ matches the digest pinned in the diagnostic, then run it in
 globals `actions/github-script` provides and the script uses: `github`
 (`rest.issues.listEventsForTimeline`, `rest.issues.getComment`,
 `rest.pulls.get`, `rest.repos.getCollaboratorPermissionLevel`, `graphql`,
-`paginate.iterator`), `context` (`repo`, `eventName`, `payload` bound to the
-target PR as an `item_number` dispatch input), `core` (`info`, `setOutput`,
+`paginate.iterator`), `context` (`repo`, `eventName` = `workflow_dispatch`,
+`payload` bound to the target PR as an `item_number` dispatch input with no
+`decision_id`, the shape of a sweep-dispatched triage run, so neither the
+grouped-validation return nor the approval-only `decisionsOnly` path
+applies), `core` (`info`, `setOutput`,
 `setFailed`, captured in memory) and `process.env` limited to
 `GITHUB_WORKFLOW_SHA`, `GITHUB_SERVER_URL` and `BLOCKED_USERS`. The Node
 process gets no token and no network use: every client call is a JSON line
@@ -249,6 +266,21 @@ request caps (Q50). A fault while reading them is `graphql inconsistent`
 with its reason, even when the label timeline wasn't read (it takes
 precedence over `source skipped` for the GraphQL view).
 
+**Auxiliary reader reads** (Q54 A) are the reader's own reads outside both
+views: the collaborator-permission read (`collaborators/{user}/permission`,
+all three readers, for `decides`), the grouped-decision IssueComment
+`node(id:)` query (gates and sweep through `with_group_history` →
+`original_response`, triage_sweep.py:861; the pre-check's `graphql` call,
+sdd-review-triage.md:189) and the pre-check's `issues/comments/{id}` read
+(`getComment`, :181). They decide escalation boundaries, so the
+derivation uses their responses. They count only in the request caps and
+never set `View.read`, `pages`, `events`, `locks` or the page cap. A 403
+or 404 on any of them is `access differs`. Other faults: a GraphQL
+auxiliary read → `graphql inconsistent`, the REST `issues/comments/{id}`
+read → `rest incomplete`, a permission read whose body can't be
+classified with no transport fault (`permission unavailable`) →
+`access differs`. Access failures keep their precedence.
+
 The cross-check compares the view and the outcome class (`rest
 incomplete` or `graphql inconsistent`, `observation changed`, `source
 skipped`, `access differs`), never the exact reason, so readers that
@@ -259,7 +291,7 @@ ordinary source fault in the table and over `source skipped` (Q48).
 | Reader category (gates/sweep `HistoryIncomplete`, pre-check `HistoryError`) | The derivation must also show |
 | --- | --- |
 | `missing round start`, `round starts disagree` | a view whose derived starts differ from the reviewed ones (that view's `rest incomplete` or `graphql inconsistent`) |
-| Early return before any history read (pre-check: closed, draft or fork PR) | `source skipped` (`not read`) in both views |
+| Early return before any history read (pre-check: closed, draft or fork PR; sweep: its own `precheck(pr)` reason, R1, Q55) | `source skipped` (`not read`) in both views |
 | `partial review history response` (GraphQL `errors`), `missing triage reply author`, `missing decision author` (a null, hidden or `ghost` author) | `access differs` (FR-002, R4; Q48) |
 | `repeated review history cursor` (even on the last page), `review history cursor did not advance`, `missing review history page`, `invalid review history page`, `missing timeline page` | `partial page` in the source's view |
 | `repeated timeline event` | `duplicate event` in the REST view |
@@ -267,7 +299,8 @@ ordinary source fault in the table and over `source skipped` (Q48).
 | `invalid timeline event`, `invalid label history`, `invalid label event identity`, `missing label identity`, `invalid review history time`, `invalid review thread`, `invalid review comment`, `missing review comments` | `invalid record` in the source's view |
 | `PR head changed`, `missing PR head` | `head changed` (`observation changed`) |
 | A category raised while the other view was still unread (the reader failed closed) | the row above for that category; the unread view isn't `source skipped` (Q52) |
-| `permission unavailable`, `review data unavailable or invalid`, the pre-check's untyped errors | the transport fault that caused it (`access differs`, a cap or `refused request`); with no recorded transport fault, a fault (outcome class) in the source's view (Q49) |
+| `permission unavailable` | `access differs` (an auxiliary reader read, Q54) |
+| `review data unavailable or invalid`, the pre-check's untyped errors | the transport fault that caused it (`access differs`, a cap or `refused request`); with no recorded transport fault, a fault (outcome class) in the source's view, where an auxiliary reader read's view is the one Q54 assigns (Q49) |
 
 The table lists only categories the Level 1 readers can raise inside
 `verified_review_history` or the pre-check script. `invalid grouped
@@ -283,7 +316,8 @@ derivation. A REST omission before a boundary reply therefore stays
 `rest incomplete`. The derivation's tests include boundaries at equal
 times, escalation-specific replies, removing the latest start before a
 boundary reply, the pre-check's early return, the same fault named
-differently by two readers, a null REST label (`review data unavailable
+differently by two readers, a grouped-decision completion with one fault
+per auxiliary reader read, a null REST label (`review data unavailable
 or invalid`), a thread fault with the label timeline unread, and a
 pre-check case where every boundary is ineligible.
 
@@ -362,7 +396,10 @@ non-zero exit. Level 2 lines are `unverified` in every shape.
 FR-005). Report `source skipped` whenever a fail-closed reader leaves the
 other view unread and change the tests to match (Q52 B): rejected; a
 fault in a read the reader made would print as a skipped source, the
-outcome Q50 rejected. Print only the run line for a refused run and only started
+outcome Q50 rejected. Classify every non-access auxiliary-read fault as
+`reader decision differs` (Q54 B): rejected; it hides which view's data
+failed. Leave the sweep's selection skip out of scope (Q55 B): rejected;
+sweep could print `agree` for a PR the hosted sweep would skip. Print only the run line for a refused run and only started
 stages for a stopped run (Q27 B): rejected; it drops the Level 2 lines
 SC-004 requires and makes the log's shape depend on the failure.
 

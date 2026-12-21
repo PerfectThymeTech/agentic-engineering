@@ -27,9 +27,10 @@ diagnostic reads never change the reader's own request sequence.
 | --- | --- | --- | --- |
 | Reader read | `access differs` | hidden or `ghost` actor, `null` node → `access differs`; GraphQL `errors` → `access differs` (R4) | — |
 | Actor enrichment | `access differs` | missing node or actor, unrequested ID, other shape → `graphql inconsistent` (`invalid record`) | — |
+| Auxiliary reader read (collaborator permission, grouped-decision IssueComment `node(id:)`, pre-check `issues/comments/{id}`; research.md R5, Q54) | `access differs` | GraphQL → `graphql inconsistent`; REST `issues/comments/{id}` → `rest incomplete`; unclassifiable permission body → `access differs` | same |
 | Diagnostic read at authorization (`/rate_limit`, run record, approval, permission, listing) | run `refused` with that check's fixed reason (`visibility uncertain` for `/rate_limit`) | same | same (`run values missing` for run values); headroom below the reserve at `/rate_limit` → run `refused` (`rate limit reserve`) |
 | Identity read | `identity unknown` | repository not listed → `identity unknown` | same |
-| Diagnostic read during a stage (head re-read, `pulls/{pr}/files`, rate-limit headers) | stage `stopped` (`visibility uncertain`); `pulls/{pr}/files` → `gates ran PR code` | same | same |
+| Diagnostic read during a stage (head re-read, the sweep stage's `pulls/{pr}` read for its `precheck`, `pulls/{pr}/files`, rate-limit headers) | stage `stopped` (`visibility uncertain`); `pulls/{pr}/files` → `gates ran PR code` | same | same |
 
 Every REST reader response must carry `x-accepted-github-permissions`
 whose every `<permission>=<level>` pair has level `read`; a missing or
@@ -55,7 +56,7 @@ its own read scopes (R9).
 
 | Cap | Limit | On reaching it |
 | --- | --- | --- |
-| Pages per view (timeline pages only; thread and comment pages count in the request caps, Q50) | 20 | stage `stopped` (`page cap`) |
+| Pages per view (timeline pages only; thread, comment and auxiliary reader reads count in the request caps, Q50, Q54) | 20 | stage `stopped` (`page cap`) |
 | Requests per stage | 60 | stage `stopped` (`stage request cap`) |
 | Time per stage | 3 min | stage `stopped` (`stage time cap`) |
 | Requests per run | 200 | run `stopped` (`run request cap`) |

@@ -53,6 +53,9 @@ Expected results:
 | Pre-check where every derived boundary is ineligible | REST `not required` matches; no `reader decision differs` (Q51) |
 | Gates REST duplicate stops the reader before the GraphQL label read | `rest-incomplete` (`duplicate event`), not `source-skipped` (Q52) |
 | Pre-check review-thread fault stops the reader before the REST read | `graphql-inconsistent`, not `source-skipped` (Q52) |
+| Grouped-decision completion in the control (IssueComment source, permission read) | `agree` in every stage; these reads count only in the request caps (Q54) |
+| 403/404 on an auxiliary reader read; GraphQL IssueComment fault; pre-check `issues/comments/{id}` fault; unclassifiable permission body | `equivalence-not-established` (`access differs`); `graphql-inconsistent`; `rest-incomplete`; `equivalence-not-established` (`access differs`) (Q54) |
+| Sweep stage on a closed, draft or fork PR, or one labeled `sdd:review-triage` or `sdd:re-triage` | sweep `source-skipped` (`not read`), zero history reads; gates still reads (Q55) |
 | `GET /rate_limit` unreadable, or headroom already below the reserve | run `refused` (`visibility uncertain` or `rate limit reserve`) before any other read (Q43) |
 | Reference input or digest file rejected | every stage line prints `reference=-` (Q44) |
 | `gh api ... --jq .head.sha` on `pulls/{pr}`; any other `--jq` filter | served as the raw SHA plus a newline; any other filter refused (Q45) |
