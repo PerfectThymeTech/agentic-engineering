@@ -18,6 +18,7 @@ import copy
 import json
 import re
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from types import MappingProxyType
@@ -582,15 +583,20 @@ class Effect:
         return self.state == UNCERTAIN
 
 
+def _attribution(snapshot: Snapshot, entry: str) -> re.Pattern[str]:
+    pr = re.escape(f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}")
+    return re.compile(rf"^Decision {entry}: [^\n]*\({pr}#(issuecomment-|discussion_r)([1-9][0-9]*)\)", re.M)
+
+
 def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruction,
              revision: str) -> tuple[list[tuple[int, int]], bool]:
     """Visible, unedited triage replies after the instruction that attribute it and complete its action,
     with the run their final footer names. A verdict, handoff or another bot's text never counts.
     Also reports whether an untrusted or incomplete comment attributes the instruction: that is never
     evidence of absence."""
-    pr = re.escape(f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}")
     anchor = "issuecomment-" if instruction.grouped else "discussion_r"
-    decision = re.compile(rf"^Decision {entry}: [^\n]*\({pr}#{anchor}{instruction.source}\)", re.M)
+    decision = _attribution(snapshot, entry)
+    source = (anchor, str(instruction.source))
     run = re.compile(rf"\brun:\s*https://github\.com/{re.escape(snapshot.pr.repository)}/actions/runs/([1-9][0-9]*)\b")
     expected = proof(snapshot, entry, instruction) if instruction.action in ("apply", "resolve") else None
     found, doubtful = [], False
@@ -599,7 +605,7 @@ def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruct
         if not isinstance(comment.get("body"), str) or not created:
             doubtful = True  # An unreadable comment could be the reply.
             continue
-        if created <= instruction.created or not decision.search(body):
+        if created <= instruction.created or source not in decision.findall(body):
             continue
         if not trusted_reply(comment) or comment.get("lastEditedAt") or comment.get("isMinimized"):
             doubtful = True
@@ -688,8 +694,7 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
     return effect(ABSENT, seen=count)
 
 
-def _historical_inline(snapshot: Snapshot, source: int, entry: str, revision: str) -> Instruction | None:
-    thread = _thread(snapshot, entry)
+def _historical_inline(snapshot: Snapshot, source: int, thread: dict | None) -> Instruction | None:
     if not thread:
         return None
     comments = thread["comments"]
@@ -700,13 +705,39 @@ def _historical_inline(snapshot: Snapshot, source: int, entry: str, revision: st
     # Reconstruct intent at the original comment, not at the current decision or escalation.
     result = inline(snapshot, dict(thread, comments=comments[:positions[0] + 1]))
     instruction = result.instruction if result else None
-    if instruction and instruction.source == source and instruction.revision == revision:
+    if instruction and instruction.source == source:
         return instruction
     return None
 
 
+def _observed_instructions(snapshot: Snapshot, selections: Mapping[tuple[int, str], Instruction]
+                           ) -> Iterator[tuple[tuple[int, str, str], Instruction]]:
+    for thread in snapshot.history["threads"]:
+        comments = thread.get("comments")
+        if not isinstance(comments, list) or not comments or not isinstance(comments[0], dict):
+            continue
+        root = _number(comments[0].get("databaseId"))
+        if not root:
+            continue
+        entry = f"E{root}"
+        attribution = _attribution(snapshot, entry)
+        for comment in comments[1:]:
+            if not isinstance(comment, dict) or not (body := _text(comment.get("body"))).startswith(_DISPOSITIONS):
+                continue
+            for anchor, source in attribution.findall(body):
+                if anchor == "discussion_r":
+                    instruction = _historical_inline(snapshot, int(source), thread)
+                else:
+                    instruction = selections.get((int(source), entry))
+                    if instruction and not instruction.grouped:
+                        continue
+                created = _time(comment.get("createdAt"))
+                if instruction and instruction.revision and (not created or created > instruction.created):
+                    yield (instruction.source, entry, instruction.revision), instruction
+
+
 def effects(snapshot: Snapshot) -> list[Effect]:
-    """Read both kinds independently for every publishable acknowledgment and every recorded receipt.
+    """Read both kinds independently for publishable acknowledgments, receipts and attributed replies.
     Repeated observations count once; an earlier revision stays history, never current credit."""
     selections = select(snapshot)
     instructions: dict[tuple[int, str], Instruction] = {}
@@ -729,9 +760,17 @@ def effects(snapshot: Snapshot) -> list[Effect]:
             raise ValueError("receipt")  # A receipt without an identity is misshapen input.
         targets[(source, f"E{root}", revision)] = None
         receipts.setdefault((source, f"E{root}", revision, receipt["kind"]), []).append(receipt)
+    observed = dict(_observed_instructions(snapshot, instructions))
+    for target in observed:
+        targets.setdefault(target, None)
     results = []
     for target in targets:
-        instruction = instructions.get(target[:2]) or _historical_inline(snapshot, *target)
+        source, entry, revision = target
+        instruction = observed.get(target) or instructions.get((source, entry))
+        if not instruction:
+            instruction = _historical_inline(snapshot, source, _thread(snapshot, entry))
+        if instruction and instruction.revision != revision:
+            instruction = None
         reply = read(snapshot, (*target, "reply"), receipts.get((*target, "reply"), []), instruction)
         results += [reply, read(snapshot, (*target, "resolution"), receipts.get((*target, "resolution"), []),
                                 instruction, reply.state)]

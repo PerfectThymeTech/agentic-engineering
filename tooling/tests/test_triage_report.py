@@ -819,6 +819,19 @@ class EffectTest(unittest.TestCase):
                                                          reply=15)])
                 self.assertEqual(effects(document)[0][2], expected)
 
+    def test_unproven_inline_apply_keeps_its_visible_reply_effect(self):
+        document = acknowledged((10,), grouped=False)
+        comments = self.comments(document)
+        del comments[2]  # No finding-specific proof verdict.
+        posted = published(15)
+        posted["body"] = posted["body"].replace("#issuecomment-901", "#discussion_r13")
+        comments.append(posted)
+        self.assertEqual(classified(document), [("E10", "outstanding", "edit")])
+        result = report.render(report.load(document))
+        reply = next(e for e in result["effects"] if e["kind"] == "reply")
+        self.assertEqual((reply["state"], reply["blocking"], reply["missing"]), ("uncertain", True, ["observation"]))
+        self.assertTrue(reply["links"]["instruction"].endswith("#discussion_r13"))
+
     def test_mismatched_source_is_its_own_uncertain_effect(self):
         found = self.changed(lambda d: d["history"]["publications"][0].update(source=999))
         self.assertEqual(found, [("E10", "reply", "uncertain", ("receipt",)), ("E10", "resolution", "absent", ()),
@@ -935,6 +948,14 @@ class EffectReportTest(unittest.TestCase):
         self.assertNotIn("item", earlier)
         self.assertEqual(earlier["links"]["instruction"], "https://github.com/octo/repo/pull/14#discussion_r13")
         self.assertEqual(earlier["links"]["reply"], "https://github.com/octo/repo/pull/14#discussion_r15")
+
+        document["history"]["publications"].clear()
+        document["coverage"]["publications"] = "missing_page"
+        result = report.render(report.load(document))
+        earlier = [e for e in result["effects"] if e["revision"] == HEAD]
+        self.assertEqual([(e["kind"], e["state"], e["blocking"], e["current"], e["missing"]) for e in earlier],
+                         [(kind, "uncertain", True, False, ["history"]) for kind in ("reply", "resolution")])
+        self.assertTrue(all(e["links"]["instruction"].endswith("#discussion_r13") for e in earlier))
 
     def test_gaps_or_untrusted_history_block_with_the_missing_observation(self):
         for source in ("threads", "publications", "runs"):
