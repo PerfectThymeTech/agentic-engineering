@@ -17,6 +17,14 @@ The review-history rules come from [#215's reader contract](../215-fix-review-hi
 and [decision model](../215-fix-review-history/data-model.md); this feature
 observes them and changes neither.
 
+#247 merged as `d081219` on 2026-12-21, so its two-level contract is
+human-approved: [#241 FR-007 and SC-002](../241-hosted-lock-history/spec.md#functional-requirements),
+the [incident evidence model](../241-hosted-lock-history/data-model.md) and
+the [incident verification contract](../241-hosted-lock-history/contracts/incident-reference.md).
+This specification is reconciled with it (FR-014). Where they differ,
+#247's contract governs the incident; this feature only adds the
+diagnostic's own controls.
+
 The #185 hold stands. A passing diagnostic does not unblock #185, #237 or
 #224. #185's incident reference stays separate from #237's evidence and from
 the #224 post-claim interval tracked in #253.
@@ -47,6 +55,16 @@ Round 3 (presentation `P254c`, spec revision `190c9a0`), answered by
 @marvinbuss in [one reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7913973897):
 
 - Q11: How should a run establish that its approval is used once and by it alone, given that a run listing can't prove no prior or concurrent use? → A: Option A. The approval also names the diagnostic workflow file and the run number its run will get. The job proceeds only when its own workflow and `GITHUB_RUN_NUMBER` match the approval and `GITHUB_RUN_ATTEMPT` is 1. If another dispatch takes that number first, the maintainer's run stops and needs a new approval. Q10's listing check stays as an extra refusal, never as proof. Covers FR-008, FR-010, FR-012, SC-008.
+
+Reconciliation with #247's merged contract (`d081219`), as Q1 and FR-014
+require, on @marvinbuss's [request](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7917837114).
+These follow from that approved contract; they aren't new answers:
+
+- Level 2: [#241 Q10 and Q11](../241-hosted-lock-history/spec.md#session-2026-12-21) assign the controlled integration procedure to #258. Only a real lock on #185, taken by trusted triage under separate future written authorization naming that run, can qualify. This feature neither writes nor runs that procedure. Its Level 2 lines name #258 as owner. Covers FR-001, US3, SC-004.
+- Reference: each stage compares against "the same verified incident reference" (#241 contract, Hosted identity proof). The reviewed digests may only be computed from a reference version accepted under #241's offline reference acceptance, and they name its approved report and incident head. Covers FR-004, Assumptions.
+- Cross-view identity: the [#241 evidence model](../241-hosted-lock-history/data-model.md) requires equivalent stable IDs across views, and an unprovable mapping isn't a match. Each view's reviewed digests use that view's own IDs from the reference's proven mapping. Covers FR-004.
+- Scope: check repository, PR, head and interval first. An observation is keyed by reader, effective revision, live head and read interval. Covers FR-002.
+- Meaning of `agree`: a stage is verified only if both views pass every comparison. An `agree` from an authorized run after the independent review is that stage's read-only diagnostic evidence under #241 FR-007. Three diagnostic matches aren't five verified readers, and a match is evidence, not permission to resume. Covers FR-005, FR-012.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -133,8 +151,8 @@ whose equivalence can't be demonstrated reports why.
 **Acceptance Scenarios**:
 
 1. **Given** any run, **when** outcomes are reported, **then** the locked
-   snapshot and publication stages are `unverified` and point to the
-   separate controlled integration verification.
+   snapshot and publication stages are `unverified` and name the separate
+   controlled integration verification that #258 owns.
 2. **Given** a stage whose reader revision, identity, effective access or
    scope can't be demonstrated equal to its hosted job, **when** diagnosed,
    **then** it reports `equivalence not established` with a fixed reason
@@ -204,16 +222,19 @@ explicitly checked by the operator.
 - **FR-001**: Define two levels. **Level 1**, this diagnostic, covers only
   the gates, sweep and triage pre-check stages. **Level 2**, controlled
   integration verification, covers the locked snapshot and publication. It
-  needs a real lock and is a separate, independently reviewed procedure
-  that this feature documents but never runs. Report both Level 2 stages as
-  `unverified` in every outcome. Never report a simulated lock, another
+  is a separate, independently reviewed procedure owned by #258. Only a
+  real lock on #185, taken by trusted triage under separate future written
+  authorization naming that run, can qualify. This feature neither writes
+  nor runs that procedure. Report both Level 2 stages as `unverified` in
+  every outcome, naming #258 as owner. Never report a simulated lock, another
   stage's reader or a skipped source as proof for any stage.
 - **FR-002**: For each Level 1 stage, run that stage's own trusted reader
   logic from one pinned default-branch revision; don't reimplement it.
   Demonstrate, for each stage independently, the reader revision, stage
   equivalence (inputs, source order, pagination, validation and boundary
   rules), the identity the reads authenticate as, the observed effective
-  access and the scope (repository, PR and head). Never infer equivalence
+  access and the scope (repository, PR, live head and read interval),
+  checking scope first. Never infer equivalence
   from job names or permission declarations. If any item can't be
   demonstrated, report `equivalence not established` with a fixed reason
   and stop that stage. For the triage pre-check, whose reader is inline
@@ -245,7 +266,13 @@ explicitly checked by the operator.
   never the private source. They live in a versioned file on the default
   branch, added through its own independently reviewed PR and bound to
   the repository, PR, incident and reference version; the job reads it
-  only from its trusted checkout. Reject reviewed digests whose binding or
+  only from its trusted checkout. The reviewed digests may only be
+  computed from a reference version accepted under #241's offline
+  reference acceptance: an approved passing sanitized report. The file
+  names that report and the incident head. Each view's records use that
+  view's own stable IDs from the reference's proven cross-view mapping.
+  An unaccepted reference or an unprovable mapping is a missing
+  prerequisite, not a match. Reject reviewed digests whose binding or
   version doesn't match before any read. Never use the sanitized fixture
   digest as proof of live identities.
 - **FR-005**: Classify each stage's result into exactly one fixed outcome:
@@ -253,7 +280,10 @@ explicitly checked by the operator.
   `observation changed`, `equivalence not established`, `stopped` (with a
   fixed reason) or, for Level 2 only, `unverified`. Label every Level 1
   result as present agreement at its observation time, never as
-  historical reconstruction.
+  historical reconstruction. `agree` requires both views to pass every
+  comparison. From an authorized run after the independent review, it is
+  that one stage's read-only diagnostic evidence under #241 FR-007. Every
+  other outcome leaves the stage unverified.
 - **FR-006**: Bound every run by finite caps: 20 pages per view; 60
   requests and 3 minutes per stage; 200 requests and 10 minutes per run.
   Stop when REST or GraphQL rate-limit headroom falls below 50% of the
@@ -316,7 +346,9 @@ explicitly checked by the operator.
   the FR-008 dispatch input and verified before any read) and a safe
   operator procedure. State that a passing diagnostic doesn't unblock
   #185, #237 or #224 and grants no repair, review, readiness, publication,
-  activation or merge authority.
+  activation or merge authority. Also state that three diagnostic matches
+  aren't five verified readers, and that a match is evidence, not
+  permission to resume.
 - **FR-013**: Preserve every existing mandatory check, trigger, permission
   and runtime trust rule unchanged. No automatic fallback, permission
   expansion, new secret, new infrastructure, new lock, real locked round,
@@ -324,7 +356,8 @@ explicitly checked by the operator.
 - **FR-014**: Reconcile this specification with #247's revised two-level
   contract before implementation. Clarify and plan may continue before
   that contract is recorded; the analyze gate and implementation approval
-  wait until it is human-approved and reconciled here.
+  wait until it is human-approved and reconciled here. Done: #247 merged
+  as `d081219`, and the reconciliation is recorded under Clarifications.
 - **FR-015**: Don't run the hosted diagnostic while developing, testing or
   reviewing this feature.
 
@@ -367,8 +400,8 @@ explicitly checked by the operator.
   outputs.
 - **SC-003**: Across all test outputs, a scan for event IDs, actor IDs,
   logins, comment text, reference contents and credentials finds zero.
-- **SC-004**: The locked snapshot and publication are `unverified` in 100%
-  of outcomes.
+- **SC-004**: The locked snapshot and publication are `unverified`, naming
+  #258 as owner, in 100% of outcomes.
 - **SC-005**: Every cap exhaustion (20 pages per view, 60 requests or
   3 minutes per stage, 200 requests or 10 minutes per run) stops within
   its cap, keeps at least 50% REST and GraphQL headroom and the 2-minute
@@ -388,16 +421,18 @@ explicitly checked by the operator.
 
 ## Assumptions
 
-- The only reference planned is #185's incident. Its approved offline
-  reference from #247 Q7 is sanitized; it isn't the private identity
-  reference and doesn't prove live identities.
+- The only reference planned is #185's incident. Its private identity
+  reference must be accepted under #241's offline reference acceptance
+  before any reviewed digest file exists. That acceptance is a missing
+  prerequisite until a maintainer approves the exact passing report. The
+  sanitized input and fixture don't prove live identities.
 - GitHub run metadata (the run, logs, actor and times) is unavoidable and
   disclosed, not hidden.
-- Level 2 needs a real lock and other prerequisites that a read-only
-  diagnostic can't provide; its procedure is documented, not executed.
+- Level 2 needs a real lock on #185 and other prerequisites that a
+  read-only diagnostic can't provide; #258 owns its procedure.
 - A missing prerequisite stays a blocker, not a reason to relax checks.
 - The run log is the only place outcomes appear; it is part of the
   disclosed run metadata. A successful run conclusion means only that the
   diagnostic ran safely to an outcome for every stage.
-- #247's revised two-level contract may still change this specification;
-  until it is human-approved, analyze and implementation approval wait.
+- #247's two-level contract is merged and reconciled; a later change to
+  it would reopen this specification.
