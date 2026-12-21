@@ -114,3 +114,4 @@ on the human's behalf.
 - 2026-12-21 — resumed: T011 (Phase 7: Convergence)
 - 2026-12-21 — implement session: T011–T013 (Phase 7: Convergence)
 - 2026-12-21 — T011: appended convergence task selected by installed resume and host verification; changed wording or verification lines, removed, reordered, inserted, duplicate, pre-ticked and reversed tasks, unexplained paths and appends outside convergence still stop; 51 ordinary and 118 regression tests passed with the synced copy
+- 2026-12-21 — T012: default host resume, before and save each return the exact stop (maintainer, no task, native host binding unavailable) without calling the installed check or changing refs or the tree; a wrong-actor mutation fails the test; 52 ordinary tests passed with the synced copy

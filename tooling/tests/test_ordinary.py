@@ -1266,6 +1266,22 @@ class OrdinaryResumeTest(unittest.TestCase):
         host.github.assert_not_called()
         host.observations.assert_not_called()
 
+    def test_default_host_allows_inspection_only_for_every_event(self):
+        self.assertEqual(0, self.resume(self.evidence).returncode)
+        refs = self.git("ls-remote", "origin")
+        expected = dict(result="stop", actor="maintainer", task=None,
+                        reason="Native host binding unavailable; inspect only")
+        with chdir(self.work), patch.dict(os.environ, self.env, clear=True), \
+                patch.object(ordinary_host, "installed_resume") as child:
+            results = dict(resume=ordinary_host.resume(FEATURE), before=ordinary_host.before(FEATURE, "T002"),
+                           save=ordinary_host.save(FEATURE, "T002"))
+        child.assert_not_called()
+        for event, result in results.items():
+            with self.subTest(event=event):
+                self.assertEqual(expected, result)
+        self.assertEqual(refs, self.git("ls-remote", "origin"))
+        self.assertEqual("", self.git("status", "--porcelain"))
+
     def test_host_distinguishes_launch_from_a_later_verified_tip(self):
         assignment, github, projection = self.host_reads()
         launch = projection["approval"]["transition"]
