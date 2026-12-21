@@ -21,6 +21,21 @@ The #185 hold stands. A passing diagnostic does not unblock #185, #237 or
 #224. #185's incident reference stays separate from #237's evidence and from
 the #224 post-claim interval tracked in #253.
 
+## Clarifications
+
+### Session 2026-12-21
+
+Round 1 (presentation `P254a`, spec revision `790766f`), answered by
+@marvinbuss in [one reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7909821153):
+
+- Q1: How should this feature proceed while #247's revised two-level contract isn't yet recorded and approved? → A: Option A. Clarify and plan continue now. The analyze gate and implementation approval wait until #247's revised contract is human-approved; then this spec is reconciled with it. Covers FR-014.
+- Q2: How should the diagnostic run the triage pre-check stage, whose reader is inline JavaScript? → A: Option A. Extract the script byte-for-byte from the pinned default-branch workflow, check its digest and run it with a read-only client; if extraction or the digest check fails, report `equivalence not established`. Covers FR-002.
+- Q3: Which token scopes may the diagnostic hold, given that gates and sweep run with pull-request write access? → A: Option A. `GITHUB_TOKEN` with read scopes only. A stage's effective access counts as matching only when the diagnostic demonstrates the same read visibility; otherwise `equivalence not established`. Covers FR-002, FR-009, FR-013.
+- Q4: Where should the private identity reference live during a hosted run? → A: "Compare independently reviewed aggregate digests" (short answer). The private reference itself never enters a hosted run; the run compares aggregate digests of what each view returns with independently reviewed aggregate digests of the reference. Covers FR-004, FR-007.
+- Q5: How should the diagnostic enforce the separate written approval that every hosted run needs? → A: Option B. A dispatch input links the written approval; before any read, the job verifies that a maintainer wrote it for this PR, head and reference version, and that the actor is a maintainer. Covers FR-008, FR-012.
+- Q6: Which caps and reserves should bound one hosted run? → A: Option A. Per view 20 pages; per stage 60 requests and 3 minutes; per run 200 requests and 10 minutes; stop when REST or GraphQL headroom falls below 50% of the hourly limit; 2 minutes reserved for clean exit. Covers FR-006, SC-005.
+- Q7: Where should the outcomes appear, and what should the run's conclusion mean? → A: Option A. Run log only. The run succeeds when every stage reported an outcome, including disagreement, and fails only when the diagnostic itself couldn't run safely. Covers FR-007, FR-009.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Tell an incomplete read from a changed observation (Priority: P1)
@@ -156,6 +171,9 @@ explicitly checked by the operator.
   actor) stops the run with a fixed reason.
 - A request to run on a PR branch, a fork, or code other than the trusted
   default branch is refused.
+- A missing approval link, an approval not written by a maintainer, or
+  one bound to a different PR, head or reference version stops the run
+  before any history read. So does an actor who isn't a maintainer.
 
 ## Requirements *(mandatory)*
 
@@ -176,38 +194,58 @@ explicitly checked by the operator.
   access and the scope (repository, PR and head). Never infer equivalence
   from job names or permission declarations. If any item can't be
   demonstrated, report `equivalence not established` with a fixed reason
-  and stop that stage.
-  [NEEDS CLARIFICATION: Which token scopes may the diagnostic hold, given that gates and sweep run with pull-request write access while the diagnostic must be read-only?]
+  and stop that stage. For the triage pre-check, whose reader is inline
+  JavaScript in `sdd-review-triage.md`, extract the script byte-for-byte
+  from the pinned default-branch workflow, check its digest and run it with
+  a read-only client; if extraction or the digest check fails, report
+  `equivalence not established`. Read with `GITHUB_TOKEN` holding read
+  scopes only. Count a stage's effective access as matching only when the
+  diagnostic demonstrates the same read visibility that stage has;
+  otherwise report `equivalence not established`.
 - **FR-003**: Read the REST timeline and the GraphQL label timeline in full,
   following next links and cursors to explicit exhaustion, within the caps
   of FR-006. Report separately whether the stage's own reader read or
   skipped each source.
 - **FR-004**: Compare each view independently to a separately reviewed,
   versioned, private identity reference bound to one repository, PR and
-  incident. Verify stable event IDs, actor IDs, action, label, UTC time,
-  order, eligibility and the exact thread, instruction, reply and start of
-  every decision boundary. Reject a reference whose binding, version or
-  digest doesn't match before any read. Never use the sanitized fixture
-  digest as proof of live identities.
-  [NEEDS CLARIFICATION: Where does the private identity reference live during a hosted run, given that private evidence must stay off GitHub?]
+  incident. The private reference itself never enters a hosted run.
+  Instead, aggregate digests computed offline from it, and independently
+  reviewed, are the comparison target: the run computes the same aggregate
+  digests from each fully paginated view and compares them. The digests
+  cover stable event IDs, actor IDs, action, label, UTC time, order,
+  eligibility and the exact thread, instruction, reply and start of every
+  decision boundary, so a match verifies all of them. Reject reviewed
+  digests whose binding or version doesn't match before any read. Never
+  use the sanitized fixture digest as proof of live identities.
+  [NEEDS CLARIFICATION: Which aggregate digests are reviewed per view, so the FR-005 outcomes stay distinguishable?]
+  [NEEDS CLARIFICATION: Where do the reviewed aggregate digests live for a hosted run?]
 - **FR-005**: Classify each stage's result into exactly one fixed outcome:
   `agree`, `rest incomplete`, `graphql inconsistent`, `source skipped`,
   `observation changed`, `equivalence not established`, `stopped` (with a
   fixed reason) or, for Level 2 only, `unverified`. Label every Level 1
   result as present agreement at its observation time, never as
   historical reconstruction.
-- **FR-006**: Bound every run by finite caps on pages per view, requests
-  per stage and per run, and elapsed time per stage and per run. Keep a
-  rate-limit reserve for normal automation and a time reserve for clean
-  exit. Stop on exhaustion, uncertain visibility or missing inputs.
+- **FR-006**: Bound every run by finite caps: 20 pages per view; 60
+  requests and 3 minutes per stage; 200 requests and 10 minutes per run.
+  Stop when REST or GraphQL rate-limit headroom falls below 50% of the
+  hourly limit, keeping that reserve for normal automation, and reserve
+  2 minutes of the run for clean exit. Stop on exhaustion, uncertain
+  visibility or missing inputs.
 - **FR-007**: Emit only the fixed per-stage outcomes with validated
-  revisions, counts and UTC times. Never emit raw history, reference
-  contents, event or actor identities, comment text, raw errors or
-  credentials.
+  revisions, counts, reference version and UTC times, and only to the run
+  log. Never emit raw history, reference contents, observed or reference
+  digests, event or actor identities, comment text, raw errors or
+  credentials. The run concludes successfully when every stage reported an
+  outcome, including disagreement, and fails only when the diagnostic
+  itself couldn't run safely; its conclusion is never a verdict on the PR.
 - **FR-008**: Run only from trusted default-branch code, only when a
-  maintainer starts it manually. Keep it separate from normal checks,
-  locks, concurrency and cancellation groups and downstream automation.
-  Never accept instructions or code from the target PR.
+  maintainer starts it manually. Require a dispatch input linking the
+  written approval for the run. Before any history read, verify that the
+  actor is a maintainer and that a maintainer wrote the linked approval
+  for this PR, head and reference version; otherwise stop. Keep it
+  separate from normal checks, locks, concurrency and cancellation groups
+  and downstream automation. Never accept instructions or code from the
+  target PR.
 - **FR-009**: Use a read-only transport that refuses every state-changing
   request before sending it. Produce no PR mutations, label or lock
   changes, comments, reviews, agent starts, workflow dispatches,
@@ -220,7 +258,8 @@ explicitly checked by the operator.
   class: omissions, substitution at equal timestamps, duplicates,
   ambiguous ordering, drift, skipped reads and partial pages, per stage.
 - **FR-012**: Document the independent review of the isolation design, the
-  separate written approval required for each hosted run and a safe
+  separate written approval required for each hosted run (linked through
+  the FR-008 dispatch input and verified before any read) and a safe
   operator procedure. State that a passing diagnostic doesn't unblock
   #185, #237 or #224 and grants no repair, review, readiness, publication,
   activation or merge authority.
@@ -229,8 +268,9 @@ explicitly checked by the operator.
   expansion, new infrastructure, real locked round, integration
   experiment or activation.
 - **FR-014**: Reconcile this specification with #247's revised two-level
-  contract before implementation.
-  [NEEDS CLARIFICATION: #247's revision isn't recorded yet; how should this feature proceed until it is?]
+  contract before implementation. Clarify and plan may continue before
+  that contract is recorded; the analyze gate and implementation approval
+  wait until it is human-approved and reconciled here.
 - **FR-015**: Don't run the hosted diagnostic while developing, testing or
   reviewing this feature.
 
@@ -244,10 +284,15 @@ explicitly checked by the operator.
   read it, with its pagination and coverage.
 - **Identity reference**: The private, versioned, independently reviewed
   record of the expected events, actors, times, order and boundaries for
-  one repository, PR and incident.
+  one repository, PR and incident. It stays off GitHub.
+- **Reviewed aggregate digests**: The independently reviewed digests
+  computed offline from one identity reference version; the only form of
+  the reference a hosted run compares against.
 - **Diagnostic outcome**: One fixed result per stage, with validated
   revision, counts and observation time. Present agreement only.
-- **Run authorization**: The separate written approval of one hosted run.
+- **Run authorization**: The separate written approval of one hosted run,
+  written by a maintainer for one PR, head and reference version and
+  linked through a dispatch input.
 
 ## Success Criteria *(mandatory)*
 
@@ -265,8 +310,10 @@ explicitly checked by the operator.
   logins, comment text, reference contents and credentials finds zero.
 - **SC-004**: The locked snapshot and publication are `unverified` in 100%
   of outcomes.
-- **SC-005**: Every cap exhaustion stops within its cap, leaves the
-  rate-limit and time reserves intact and reports a fixed reason.
+- **SC-005**: Every cap exhaustion (20 pages per view, 60 requests or
+  3 minutes per stage, 200 requests or 10 minutes per run) stops within
+  its cap, keeps at least 50% REST and GraphQL headroom and the 2-minute
+  exit reserve, and reports a fixed reason.
 - **SC-006**: An independent reviewer can verify isolation and stage
   equivalence from the documentation, compiled workflow and offline tests
   alone, with zero hosted runs during development.
@@ -282,3 +329,8 @@ explicitly checked by the operator.
 - Level 2 needs a real lock and other prerequisites that a read-only
   diagnostic can't provide; its procedure is documented, not executed.
 - A missing prerequisite stays a blocker, not a reason to relax checks.
+- The run log is the only place outcomes appear; it is part of the
+  disclosed run metadata. A successful run conclusion means only that the
+  diagnostic ran safely to an outcome for every stage.
+- #247's revised two-level contract may still change this specification;
+  until it is human-approved, analyze and implementation approval wait.

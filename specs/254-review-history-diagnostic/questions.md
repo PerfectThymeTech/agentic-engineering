@@ -2,13 +2,19 @@
 feature: 254-review-history-diagnostic
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P254a
 ---
 
 # Open questions: clarify round 1
 
 **Presentation ID: `P254a`**
+
+Answered: all seven questions were answered by @marvinbuss in
+[one reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7909821153)
+(Q1: A, Q2: A, Q3: A, Q4: short answer "Compare independently reviewed
+aggregate digests", Q5: B, Q6: A, Q7: A) and integrated under
+`## Clarifications` in [spec.md](spec.md).
 
 The agent paused because these decisions need a human. Answer them from any
 device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):

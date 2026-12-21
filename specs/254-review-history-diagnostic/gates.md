@@ -1,9 +1,9 @@
 ---
 feature: 254-review-history-diagnostic
 issue: 254
-awaiting: human
+awaiting: agent
 clarify: in-progress
-clarify_rounds: 0
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -45,3 +45,6 @@ on the human's behalf.
 
 - 2026-12-21 — specified from issue #254
 - 2026-12-21 — clarify round 1: 7 question(s) posted (presentation P254a; decisions.py: 7 ready, 0 blocked)
+- 2026-12-21 — clarify round 1 (P254a, spec 790766f) answered by @marvinbuss: https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7909821153; spec updated (FR-002, FR-004, FR-006, FR-007, FR-008, FR-012, FR-014, SC-005)
+- 2026-12-21 — clarify round 1: 7 answered, 0 deferred
+- 2026-12-21 — Q1: analyze and implementation approval stay blocked until #247's revised two-level contract is human-approved and reconciled in spec.md (FR-014)
