@@ -448,7 +448,7 @@ def grouped(snapshot: Snapshot, selections: Mapping[str, Selection | None]) -> l
     if not latest:
         return everyone(RECONFIRM, UNAUTHORIZED)
     if claim is not None and (claim != latest.get("id") or latest["created_at"] > index["updated_at"]):
-        return everyone(RECONFIRM, UNCLEAR, latest)
+        return everyone(RECONFIRM, UNCLEAR)
     if latest.get("updated_at") != latest.get("created_at") or latest.get("minimized"):
         return everyone(RECONFIRM, STALE, latest)
     winner = triage_decisions.parse(latest)
