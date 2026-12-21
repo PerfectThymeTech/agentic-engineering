@@ -1,13 +1,13 @@
 ---
 feature: 228-verify-preflight-evidence
 issue: 228
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: in-progress
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -52,3 +52,5 @@ on the human's behalf.
 - 2026-12-21 — clarify passed after 1 round; fresh scan of c954b3e found no remaining questions. Reverified both human sources: P228a Q1 retained, Q2 superseded for ordinary capacity only, no reply issues or deferrals. Checklist 15/16; outcomes require implementation. Writer verification remains mandatory, not inferred from resource telemetry.
 - 2026-12-21 — plan created or updated: separate the installed ordinary consistency check from native host authority. No independent subprocess authentication or advanced capacity proof claimed. Source and installed replay only; no activation. Tasks, analysis and fresh implementation approval required.
 - 2026-12-21 — tasks created or updated: 10 open tasks, three story phases, largest two tasks (phases 1–4), no size limits exceeded. T001 red installed recovery regression paired with T002 in the first ordinary phase. No tasks executed.
+- 2026-12-21 — Fresh analysis started at 628ee3a; approval reset, no earlier implementation approval or size handoff.
+- 2026-12-21 — analyze pass 1: 2 HIGH findings posted as questions P228b for 628ee3a: Q3 (A1, cloud writer verification boundary), Q4 (C1, first work-path regression). No accepted risks. All 9 FR and 5 SC mapped to 10 tasks; three story phases, largest two, no size finding. P228a history https://github.com/PerfectThymeTech/agentic-engineering/blob/628ee3a4a4183c2a5c3099ad1a63c01645dedc7d/specs/228-verify-preflight-evidence/questions.md. Await answers, rescan and request approval separately.
