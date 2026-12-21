@@ -11,7 +11,7 @@ analyze_passes: 3
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: done
 converge: pending
 converge_passes: 1
 converge_gap_passes: 0
@@ -89,3 +89,4 @@ on the human's behalf.
 - 2026-12-21 — implementation approval requested (Q7, analyze round 3, design revision ebe52b0)
 - 2026-12-21 — review round 5: 0 applied, 0 rejected, 1 escalated
 - 2026-12-21 — approved for implementation by @marvinbuss (PR #262 comment 7929025698, design revision ebe52b0)
+- 2026-12-21 — implementation complete: T001–T004 already ticked under the ebe52b0 design (plan change was policy/CI text only); convergence rechecks 6de8648
