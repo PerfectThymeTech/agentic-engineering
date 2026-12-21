@@ -27,7 +27,7 @@ Keep #185's patch and rechecks on hold.
 
 ## Phase 2: Foundation — offline comparison
 
-- [ ] T002 Extend the test harness only in `tooling/tests/test_gates.py`.
+- [X] T002 Extend the test harness only in `tooling/tests/test_gates.py`.
   Before comparing replies, validate [data-model.md](data-model.md)
   `Reference.head`, `Reference.starts` and `Reference.boundaries` against
   the approved sanitized input for the #185 incident head, all 19 ordered
