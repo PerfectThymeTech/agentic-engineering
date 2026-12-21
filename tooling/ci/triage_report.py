@@ -185,6 +185,7 @@ class Selection:
     instruction: Instruction | None = None
     state: str = ""
     reason: str = ""
+    grouped_source: int | None = None
 
 
 def _text(value: object) -> str:
@@ -391,9 +392,22 @@ def grouped(snapshot: Snapshot, selections: Mapping[str, Selection | None]) -> l
         return [Selection(None, state=INCOMPLETE, reason=GAP)] if unread else []
     named = tuple(dict.fromkeys(e for body in grouped_bodies for e in _named(body)))
 
-    def everyone(state: str, reason: str) -> list[Selection]:
-        return [Selection(entry, state=state, reason=reason) for entry in named] or [
-            Selection(None, state=state, reason=reason)]
+    def everyone(state: str, reason: str, response: dict | None = None) -> list[Selection]:
+        if response is None and len(attempts) == 1 and not unread:
+            response = attempts[0]
+        source = None
+        source_entries = ()
+        if state == RECONFIRM and response and not response.get("minimized") and not _DECISION.match(response["body"]):
+            user = response.get("user")
+            candidate = _number(response.get("id"))
+            if (isinstance(user, dict) and user.get("type") == "User" and candidate
+                    and sum(e.get("event") == "commented" and _number(e.get("id")) == candidate
+                            for e in snapshot.history["timeline"]) == 1):
+                source = candidate
+                source_entries = _named(response["body"])
+        return [Selection(entry, state=state, reason=reason,
+                          grouped_source=source if entry in source_entries or entry is None else None)
+                for entry in named or (None,)]
 
     indexes = triage_decisions.index_comments(list(snapshot.history["timeline"]))
     records = snapshot.history["indexes"]
@@ -426,7 +440,7 @@ def grouped(snapshot: Snapshot, selections: Mapping[str, Selection | None]) -> l
             return everyone(INCOMPLETE, GAP)
         allowed = decides(snapshot, login)
         if allowed is None:
-            return [_unknown(snapshot, e) for e in named] or [_unknown(snapshot, None)]
+            return everyone(RECONFIRM, UNAUTHORIZED) if snapshot.covered("permissions") else everyone(INCOMPLETE, GAP)
         if allowed:
             if latest:
                 return everyone(RECONFIRM, INVALID)  # A tie between people is never resolved by order.
@@ -434,17 +448,17 @@ def grouped(snapshot: Snapshot, selections: Mapping[str, Selection | None]) -> l
     if not latest:
         return everyone(RECONFIRM, UNAUTHORIZED)
     if claim is not None and (claim != latest.get("id") or latest["created_at"] > index["updated_at"]):
-        return everyone(RECONFIRM, UNCLEAR)
+        return everyone(RECONFIRM, UNCLEAR, latest)
     if latest.get("updated_at") != latest.get("created_at") or latest.get("minimized"):
-        return everyone(RECONFIRM, STALE)
+        return everyone(RECONFIRM, STALE, latest)
     winner = triage_decisions.parse(latest)
     if not winner or winner.code != record["code"]:
-        return everyone(RECONFIRM, INVALID)
+        return everyone(RECONFIRM, INVALID, latest)
     reused = [e for e in attempts if e is not latest and (parsed := triage_decisions.parse(e))
               and parsed.code == winner.code and decides(snapshot, parsed.login) is not False]
     selectable = {e.get("key") for e in record["entries"] if isinstance(e, dict) and e.get("decision") == ""}
     if reused or not selectable.issuperset(winner.ids):
-        return everyone(RECONFIRM, INVALID)
+        return everyone(RECONFIRM, INVALID, latest if not reused else None)
     found = Instruction(winner.id, winner.login, winner.action, winner.reason,
                         revision_at(snapshot, winner.created) or "", winner.ids, winner.created, True)
     if record.get("head") != snapshot.head or record["entries"] != context(snapshot, selections):
@@ -576,13 +590,15 @@ def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | N
 
 
 def _links(snapshot: Snapshot, entry: str | None, instruction: Instruction | None,
-           found: Proof | None) -> dict[str, str]:
+           found: Proof | None, grouped_source: int | None = None) -> dict[str, str]:
     """Only public GitHub links built from validated numbers and hashes; nothing copied from input."""
     pr = f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}"
     links = {}
     if instruction and _number(instruction.source):
         anchor = "issuecomment-" if instruction.grouped else "discussion_r"
         links["instruction"] = f"{pr}#{anchor}{instruction.source}"
+    elif grouped_source:
+        links["instruction"] = f"{pr}#issuecomment-{grouped_source}"
     if entry and re.fullmatch(r"E[1-9][0-9]*", entry):
         links["thread"] = f"{pr}#discussion_r{entry[1:]}"
     if found:
@@ -599,7 +615,8 @@ def judge(snapshot: Snapshot, chosen: Selection) -> Classification:
     via = ("grouped" if instruction.grouped else "inline") if instruction else "unknown"
     revision = (instruction.revision or None) if instruction else None
     if chosen.state:
-        return Classification(entry, chosen.state, chosen.reason, revision, via, _links(snapshot, entry, instruction, None))
+        links = _links(snapshot, entry, instruction, None, chosen.grouped_source)
+        return Classification(entry, chosen.state, chosen.reason, revision, via, links)
     if not all(snapshot.covered(s) for s in ("threads", "permissions", "commits")):
         return Classification(entry, INCOMPLETE, GAP, revision, via, _links(snapshot, entry, instruction, None))
     found = None

@@ -596,6 +596,24 @@ class GroupSelectionTest(unittest.TestCase):
                 self.assertEqual(classified(self.group(command, reply)),
                                  [(entry, "reasoned_dismissal", "explicit_reason") for entry in ("E10", "E30")])
 
+    def test_reconfirmation_links_a_single_public_response_without_credit(self):
+        command = f"triage: resolve E10 @{CODE}"
+        for reason, document, link in (
+            ("invalid_selection", self.group("triage: resolve E10 @ffffffffffff"), True),
+            ("unclear_claim", self.group(command, claim=777), True),
+            ("unclear_claim", self.group(command, comment(902, command, "2026-12-03T01:00:00Z"), claim=777), False),
+        ):
+            with self.subTest(reason=reason, link=link):
+                out, err = io.StringIO(), io.StringIO()
+                self.assertEqual(report.main(io.BytesIO(json.dumps(document).encode()), out, err), 0)
+                result = json.loads(out.getvalue())
+                self.assertEqual(result["effects"], [])
+                [row] = result["items"]
+                self.assertEqual((row["state"], row["reason"], row["revision"]),
+                                 ("reconfirmation_required", reason, None))
+                source = "https://github.com/octo/repo/pull/14#issuecomment-901"
+                self.assertEqual(row["links"].get("instruction"), source if link else None)
+
 
 class ProofTest(unittest.TestCase):
     def test_instruction_and_head_update_in_same_second_do_not_prove_a_fix(self):
