@@ -2,7 +2,7 @@
 feature: 260-ready-bug-drafts
 gate: analyze
 round: 1
-status: open
+status: answered
 presentation_id: P260-a1
 ---
 
@@ -72,6 +72,8 @@ Depends on: none. Covers: C1 (HIGH), [spec edge cases](spec.md#edge-cases),
 Scope, premises and consequences: Changes only tasks.md. No spec or plan
 change, so no earlier gate reopens.
 
+**Answer:** A, by [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/262#issuecomment-7919996690) on 2026-12-21 (presentation `P260-a1`, revision `714804b`). Applied to tasks.md T002.
+
 ## Q5: Bug-draft parity coverage
 
 **Question:** How should we resolve the incomplete coverage of User Story 1 scenarios 2 and 3 for bug drafts? (C2, MEDIUM)
@@ -95,14 +97,19 @@ Depends on: none. Covers: C2 (MEDIUM),
 Scope, premises and consequences: Changes only tasks.md (and research.md for
 B). No earlier gate reopens.
 
+**Answer:** A, by [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/262#issuecomment-7919996690) on 2026-12-21 (presentation `P260-a1`, revision `714804b`). Applied to tasks.md T002.
+
 ## Blocked
 
 None.
 
 ## Settled
 
-None in this round. Clarify decisions Q1–Q3 (`P260-c1`) are settled in the
-[spec](spec.md#clarifications).
+- Q4 (C1, HIGH): A — T002 cites data-model.md `Closing issue request type.labels`
+  and adds a failed or incomplete label-read test. [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/262#issuecomment-7919996690), revision `714804b`.
+- Q5 (C2, MEDIUM): A — T002 covers every User Story 1 scenario 2 state and the
+  ready bug PR's start observation. [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/262#issuecomment-7919996690), revision `714804b`.
+- Clarify decisions Q1–Q3 (`P260-c1`) are settled in the [spec](spec.md#clarifications).
 
 <details>
 <summary>Decision record (data for the agent)</summary>
