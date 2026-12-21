@@ -1,13 +1,108 @@
 ---
 feature: 241-hosted-lock-history
-gate: implement
-round: 2
-status: answered
+gate: clarify
+round: 3
+status: open
+presentation_id: P241d
 ---
 
-# T008: Hosted verification
+# Clarify round 3: Two-level hosted verification
 
-## Q9: Hosted identity proof
+**P241d** — two questions on [specification `6409b86`](https://github.com/PerfectThymeTech/agentic-engineering/blob/6409b86f8dd859ac9c066a3ee18620869c4ff737/specs/241-hosted-lock-history/spec.md).
+[@marvinbuss’s decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7907034597),
+[applied on request](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7909473781),
+is recorded as settled in the [specification](spec.md#session-2026-12-21):
+read-only diagnostics for gates, sweep and pre-check (workflow owned by
+[#254](https://github.com/PerfectThymeTech/agentic-engineering/issues/254))
+and controlled integration verification for the locked snapshot and
+publication. It replaces the [Q4](#q4-hosted-identity-proof--a) mechanism
+for those stages. Q1, Q7 and the [Q9 stop](#q9-hosted-identity-proof) stand.
+All gates after clarification are reopened; the earlier Q8 approval
+covered only design `5fdc968`. No answer here authorizes a hosted run, a
+write to #185, a trust change or lifting any hold.
+
+**How to answer:** comment on this pull request with the presentation ID,
+for example `@copilot P241d Q10: A, Q11: A`.
+
+## Q10: Controlled integration procedure
+
+**Question:** Where should the controlled integration procedure for the locked snapshot and publication be written and independently reviewed? (FR-007)
+
+Why it matters: It decides whether this pull request can finish with the
+offline work while the locked stages stay unverified, or must first carry
+and pass review of a full procedure.
+
+**Recommended:** Option A — Mirrors #254 for diagnostics and keeps
+offline delivery separate from hosted verification, as requested.
+
+| Option | Description |
+| --- | --- |
+| A | This feature states only the acceptance criteria. A separate maintainer-launched work item writes the procedure and has it reviewed independently. T008 records all five stages as unverified and names their owners. |
+| B | This feature's contract carries the full procedure, independently reviewed on this pull request before approval. Execution still needs separate authorization. |
+| Short | Provide a different short answer (<=5 words). |
+
+You can reply with the option letter (e.g., "A"), accept the recommendation by saying "yes" or "recommended", or provide your own short answer.
+
+Depends on: none. Covers: [FR-007](spec.md#functional-requirements),
+[SC-002](spec.md#measurable-outcomes) and
+[T008](tasks.md#phase-6-cross-cutting-verification).
+Scope: Design and review ownership of the second level only; no execution.
+Premises: #254 owns only the diagnostic workflow, and the decision requires
+a separate, independently reviewed procedure for the locked stages.
+Consequences: with A, merging this pull request closes #241 while recovery
+stays unverified and traceable to #254 and the new work item; with B, this
+pull request stays in draft until that review passes. Neither choice
+unblocks #185.
+
+## Q11: Locked-stage proof scope
+
+**Question:** Must the locked snapshot and publication prove the #185 incident starts while holding a real lock on #185 itself? (FR-007, SC-002)
+
+Why it matters: [Q1](#q1-incident-recovery-evidence--a) requires every
+stage to match the 19 #185 starts by event, actor and UTC time, but taking
+a lock on #185 starts a triage round that the
+[Q3 hold](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7838024897)
+currently forbids.
+
+**Recommended:** Option A — Preserves Q1 and the rule that another
+stage's or pull request's result is not proof.
+
+| Option | Description |
+| --- | --- |
+| A | Yes. Only a real lock on #185, taken by trusted triage under separate written authorization naming that run, can verify these stages. Until then both remain unverified. |
+| B | No. A real lock on a controlled non-incident pull request verifies these stages, and the #185 identities rest on the diagnostics. This relaxes Q1 for two stages. |
+| Short | Provide a different short answer (<=5 words). |
+
+You can reply with the option letter (e.g., "A"), accept the recommendation by saying "yes" or "recommended", or provide your own short answer.
+
+Depends on: none (Q1 is settled). Covers:
+[FR-007](spec.md#functional-requirements) and
+[SC-002](spec.md#measurable-outcomes).
+Scope: Acceptance criteria for the two locked stages of the #185 incident only.
+Premises: an unlocked replica is not equivalent, and three diagnostic
+matches are not five verified readers.
+Consequences: with A, #185 cannot be cleared without a separately
+authorized triage run on it; with B, Q1 changes for two stages and no
+stage observes the #185 identities under a lock.
+
+## Frozen presentation: P241d (open)
+
+```json
+{
+  "presentation": {"gate":"clarify","revision":"6409b86f8dd859ac9c066a3ee18620869c4ff737","presentation_id":"P241d","ready_ids":["Q10","Q11"],"prior_ids":["P241a","P241b","P241c"]},
+  "choices": [
+    {"id":"Q10","decision":"Controlled integration procedure ownership","presented":{"gate":"clarify","revision":"6409b86f8dd859ac9c066a3ee18620869c4ff737","presentation_id":"P241d","status":"ready"}},
+    {"id":"Q11","decision":"Locked-stage proof scope","presented":{"gate":"clarify","revision":"6409b86f8dd859ac9c066a3ee18620869c4ff737","presentation_id":"P241d","status":"ready"}}
+  ]
+}
+```
+
+## T008: Hosted verification (answered)
+
+[Previous record](https://github.com/PerfectThymeTech/agentic-engineering/blob/789f0471ecb67cc2ad8a600345379cd8d8cd923d/specs/241-hosted-lock-history/questions.md)
+— implement round 2. Q9 remains a stop, not a pass.
+
+### Q9: Hosted identity proof
 
 **Question:** Where are the separate read-only authorization and fresh, sanitized results from all five hosted readers for #185, or should T008 remain stopped?
 
