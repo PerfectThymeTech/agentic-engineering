@@ -11,7 +11,7 @@ analyze_passes: 5
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -75,3 +75,8 @@ on the human's behalf.
 - 2026-12-21 — analyze passed after 5 pass(es); waiting for approval (clean design revision 68900ddd15bd8bb618f55142772a60cd9972169f; scan pass 5: no findings)
 - 2026-12-21 — approval question Q17 posted for design revision 68900ddd15bd8bb618f55142772a60cd9972169f
 - 2026-12-21 — approved for implementation by @marvinbuss (Q17 A, live session form; design revision 68900ddd15bd8bb618f55142772a60cd9972169f verified unchanged)
+- 2026-12-21 — implement session: T001-T001 (Phase 1: Reproduce)
+- 2026-12-21 — T001 done: test_triage_decisions 53 tests, 2 expected TypeError errors (no lock_events input), 51 others pass; test_sweep_replay 48 OK. Baseline without the new input: hidden post-claim acquisition gets the generic refusal; hidden second acquisition is accepted. T004 restores green.
+- 2026-12-21 — correction to the T001 entry: 53 tests ran; the new test errored in its 2 subtests with the expected TypeError, and the other 52 tests passed
+- 2026-12-21 — merged origin/main d2e215c53fd05ed933bafb19bf29131c0873075f: model and tier wording only; no change to triage jobs, binding step, safe_outputs condition, concurrency or triage modules. After merge: test_triage_decisions 53 tests, only the 2 expected T001 subtest errors; test_sweep_replay 48 OK
+- 2026-12-21 — paused after T001: Phase 1: Reproduce done
