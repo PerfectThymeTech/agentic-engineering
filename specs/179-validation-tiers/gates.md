@@ -11,7 +11,7 @@ analyze_passes: 14
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 4
 converge_gap_passes: 3
@@ -245,3 +245,4 @@ on the human's behalf.
 - 2026-12-21 — paused in converge after pass 4: repair reopened T029 (per-run report for all available cohort runs); this session already implemented T030-T031
 - 2026-12-21 — resumed: T029 redo (per-run report for every cohort CI run)
 - 2026-12-21 — T029 redone: research.md itemizes all 99 ci.yml runs for the fixed 20-ID cohort (collected from 2026-12-21T17:41:35Z, jobs filter=all): 62 success, 9 failure, 28 cancelled, all pull_request attempt 1, no retries; per-run queue delay, elapsed execution and job runner time recomputed by script from run/job timestamps; #6's 8 runs have no job records (unavailable); the 20 final-head rows match the earlier independent audit and spot checks of runs 48444809064 and 47204122727 match the API; eligibility unchanged (0+16+4=20); no comparable pair, no speedup claim
+- 2026-12-21 — implementation complete
