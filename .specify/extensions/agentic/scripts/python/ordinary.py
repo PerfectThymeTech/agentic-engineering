@@ -1,0 +1,345 @@
+"""Read-only ordinary checkpoint consistency checks. Only the host can verify a caller."""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+import gates
+
+
+class Stop(Exception):
+    def __init__(self, reason, actor="maintainer"):
+        super().__init__(reason)
+        self.actor = actor
+
+
+def require(condition, reason, actor="maintainer"):
+    if not condition:
+        raise Stop(reason, actor)
+
+
+def unique(pairs):
+    data = dict(pairs)
+    require(len(data) == len(pairs), "Remove duplicate observation keys")
+    return data
+
+
+def fields(data, names, label):
+    require(isinstance(data, dict) and data.keys() == set(names.split()),
+            f"Refresh missing or unexpected {label} fields")
+
+
+def positive(*values):
+    return all(type(value) is int and value > 0 for value in values)
+
+
+def revision(value):
+    require(isinstance(value, str) and re.fullmatch("[0-9a-f]{40}", value), "Supply a full Git revision")
+    return value
+
+
+def observations():
+    raw = sys.stdin.buffer.read(1_048_577)
+    require(0 < len(raw) <= 1_048_576, "Supply a bounded observation snapshot")
+    data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+    if isinstance(data, dict) and "readings" in data:
+        readings = data.pop("readings")
+        require(isinstance(readings, dict) and readings.keys() <= {"context", "usage", "observed"}
+                and all(type(n) is int and n >= 0 for n in readings.values()), "Invalid advisory readings")
+    fields(data, "version complete approval session action checkpoint advertised policy", "snapshot")
+    require(type(data["version"]) is int and data["version"] == 1 and data["complete"] is True,
+            "Refresh all observation pages using schema 1")
+    return data
+
+
+def git(*args):
+    # Never resolve a supplied endpoint or run a checkout's hooks or filesystem monitor.
+    result = subprocess.run(
+        ["git", "--no-optional-locks", "--no-replace-objects", "-c", "core.fsmonitor=false",
+         "-c", "core.hooksPath=/dev/null", *args],
+        env={"PATH": os.environ["PATH"], "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+             "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"},
+        capture_output=True, check=True, timeout=5)
+    return result.stdout.decode("utf-8").rstrip("\n")
+
+
+def check_writer(session, approval):
+    fields(session, "caller active latest_attempt workflow status scope holds triage takeover", "session")
+    writer = session["caller"]
+    fields(writer, "session run attempt job runner launch repository pr ref start", "caller")
+    identifiers = ("run", "attempt", "job", "runner", "pr", "start")
+    require(isinstance(writer["session"], str) and writer["session"].strip()
+            and positive(*(writer[k] for k in identifiers), session["latest_attempt"])
+            and session["latest_attempt"] == writer["attempt"]
+            and session["workflow"] == "dynamic/copilot-swe-agent/copilot"
+            and session["status"] == "in_progress"
+            and session["active"] == [writer] and positive(*(session["active"][0][k] for k in identifiers))
+            and writer["repository"] == approval["repository"] and writer["pr"] == approval["pr"],
+            "Reconcile the caller with the sole active Copilot job and latest attempt")
+    require(session["holds"] == session["takeover"] == session["triage"] == [],
+            "Resolve holds, takeover or triage before resuming")
+    revision(writer["launch"])
+    return writer
+
+
+def check_timer(writer):
+    start, _ = gates.session_start(os.environ)
+    limit = os.environ.get(gates.SESSION_LIMIT_ENV, str(gates.DEFAULT_SESSION_MINUTES))
+    now = time.time()
+    require(start == str(writer["start"]) and writer["start"] <= now and limit.isdecimal()
+            and 0 < int(limit) <= gates.DEFAULT_SESSION_MINUTES, "Verify the cloud setup timer")
+    budget = gates.session_budget({gates.SESSION_START_ENV: start, gates.SESSION_LIMIT_ENV: limit}, now)
+    require(budget["limited"] and not budget["stop"], "Preserve the shutdown reserve", "agent")
+
+
+def check_refs(action, writer, advertised, checkpoint):
+    fields(action, "event task head base local prerequisites required validation", "action")
+    fields(checkpoint, "tip transitions", "checkpoint")
+    require(action["event"] == "resume", "Match the requested event")
+    head, base = action["head"], action["base"]
+    for tip in (head, base):
+        fields(tip, "repository ref sha", "revision")
+        ref = tip["ref"]
+        require(tip["repository"] == writer["repository"] and isinstance(ref, str)
+                and ref.startswith("refs/heads/"), "Verify both repository branch refs")
+        tracking = "refs/remotes/origin/" + ref.removeprefix("refs/heads/")
+        require(git("show-ref", "--verify", "--hash", tracking) == revision(tip["sha"]),
+                "Refresh the synced remote refs", "agent")
+    require(head["ref"] != base["ref"] and head["ref"] == writer["ref"] == git("symbolic-ref", "HEAD")
+            and advertised == {tip["ref"]: tip["sha"] for tip in (head, base)}
+            and checkpoint["tip"] == head["sha"], "Reconcile the advertised branch and checkpoint tips")
+    require(git("rev-parse", "HEAD") == action["local"] == head["sha"]
+            and not git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"),
+            "Reconcile pending or unfinished work before resuming", "agent")
+    require(git("rev-parse", "--is-shallow-repository") == "false"
+            and git("merge-base", head["sha"], base["sha"]) == base["sha"],
+            "Fetch complete history and integrate the observed base", "agent")
+
+
+def check_validation(action):
+    required, results = action["required"], action["validation"]
+    require(isinstance(required, list) and isinstance(results, list) and 0 < len(required) == len(results),
+            "Refresh all applicable validation results", "agent")
+    seen = set()
+    for expected, result in zip(required, results):
+        names = "origin workflow run attempt job check sha"
+        fields(expected, names, "required check")
+        fields(result, names + " latest_attempt result", "validation")
+        for record in (expected, result):
+            require(positive(*(record[k] for k in ("workflow", "run", "attempt", "job", "check"))),
+                    "Verify validation identifiers")
+        require(expected["origin"] == "github-actions" and expected["check"] not in seen
+                and positive(result["latest_attempt"])
+                and result == dict(expected, latest_attempt=expected["attempt"], result="success"),
+                "Verify each required check and its latest successful attempt")
+        seen.add(expected["check"])
+        tested = revision(expected["sha"])
+        if tested != action["head"]["sha"]:
+            require(git("show", "-s", "--format=%P", tested).split()
+                    == [action["base"]["sha"], action["head"]["sha"]],
+                    "Revalidate the exact head or ordered test merge")
+
+
+def ledger(text):
+    front = gates.FRONT_RE.match(text)
+    require(front, "Restore the gate ledger")
+    data = {}
+    for line in front[1].splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        match = gates.LINE_RE.fullmatch(line)
+        require(match and match[1] not in data, "Resolve ambiguous ledger fields")
+        data[match[1]] = match[2]
+    require(data.get("kind", "sdd") == "sdd" and not gates._validate(data), "Verify the SDD ledger")
+    history = gates.HISTORY_ENTRY_RE.findall(text[front.end():].partition("## History")[2])
+    return data, [entry for entry in history if "approved for implementation" in entry]
+
+
+def tasks(text):
+    states = {}
+    phase = ""
+    for line in text.splitlines():
+        heading = gates.SECTION_RE.match(line)
+        if heading:
+            phase = heading[1]
+        match = gates.TASK_RE.match(line)
+        if match:
+            task = match[2]
+            require(task not in states and phase, "Resolve duplicate or unphased tasks")
+            states[task] = (phase, match[1] != " ")
+    return states
+
+
+def scope(states):
+    opened = [task for task, (_, done) in states.items() if not done]
+    return [task for task in opened if states[task][0] == states[opened[0]][0]][:gates.MAX_SESSION_TASKS]
+
+
+def check_approval(approval, feature):
+    fields(approval, "repository pr feature source author role edited reviewed transition round", "approval")
+    require(approval["feature"] == str(feature) and positive(approval["pr"], approval["round"])
+            and re.fullmatch(r"[\w.-]+/[\w.-]+", approval["repository"])
+            and re.fullmatch(r"[a-zA-Z0-9-]+", approval["author"])
+            and approval["role"] in ("write", "maintain", "admin") and approval["edited"] is False,
+            "Verify the original human approval and access")
+    prefix = f"https://github.com/{approval['repository']}/pull/{approval['pr']}#issuecomment-"
+    require(re.fullmatch(re.escape(prefix) + "[1-9][0-9]*", approval["source"]),
+            "Supply the original approval permalink")
+    reviewed, transition = revision(approval["reviewed"]), revision(approval["transition"])
+    parent = git("rev-parse", transition + "^")
+    prior, rounds = ledger(git("show", f"{parent}:{feature}/gates.md"))
+    require(prior.get("approval") == "pending" and len(rounds) + 1 == approval["round"]
+            and git("merge-base", reviewed, parent) == reviewed,
+            "Locate the actual approval transition after review")
+
+
+def task_intent(text):
+    return re.sub(r"(?m)^([ \t]*- )\[[xX]\] (?=T\d+\b)", r"\1[ ] ", text)
+
+
+def check_advance(feature, sha, parents, base, changed):
+    if len(parents) == 2:
+        require(not changed and git("merge-base", parents[1], base) == parents[1],
+                "Reconcile a merge outside the observed base history")
+        return
+    require(len(parents) == 1, "Reconcile unexpected checkpoint parents")
+    paths = git("diff", "--name-only", "--no-renames", "-z", parents[0], sha, "--").split("\0")[:-1]
+    metadata = {f"{feature}/gates.md", f"{feature}/questions.md"}
+    if changed:
+        require(set(paths) - metadata - {f"{feature}/tasks.md"}, "Verify the work accompanying the task tick")
+    else:
+        require(paths and set(paths) <= metadata, "Reconcile an unexplained branch advance")
+
+
+def history(feature, approval, writer, action, checkpoint, report):
+    """Replay only first-parent ticks, never a merge parent's task state."""
+    transition = approval["transition"]
+    head = action["head"]["sha"]
+    lines = git("rev-list", "--first-parent", "--parents", "--max-count=257", head,
+                "^" + transition + "^").splitlines()
+    commits = [line.split() for line in lines]
+    require(0 < len(commits) <= 256 and commits[-1][0] == transition
+            and any(row[0] == writer["launch"] for row in commits),
+            "Reconcile complete approval and launch history")
+    reviewed = approval["reviewed"]
+    baseline = git("show", f"{reviewed}:{feature}/tasks.md")
+    previous = tasks(baseline)
+    expected = []
+    launch_scope = []
+    for sha, *parents in reversed(commits):
+        require(not git("diff", "--no-ext-diff", "--no-textconv", "--name-only", reviewed, sha, "--",
+                        f"{feature}/spec.md", f"{feature}/plan.md"), "Reapprove changed design artifacts")
+        data, approvals = ledger(git("show", f"{sha}:{feature}/gates.md"))
+        require(data.get("feature") == feature.name and data.get("issue") == str(int(feature.name.split("-")[0]))
+                and data.get("approval") == "approved" and data.get("approved_by", "").lstrip("@") == approval["author"]
+                and len(approvals) == approval["round"] and approval["source"] in approvals[-1].split(),
+                "Reconcile the approved ledger, round and human decision")
+        text = git("show", f"{sha}:{feature}/tasks.md")
+        require(task_intent(text) == task_intent(baseline),
+                "Reconcile changed task wording or verification lines")
+        current = tasks(text)
+        changed = [key for key in previous if current[key] != previous[key]]
+        check_advance(feature, sha, parents, action["base"]["sha"], changed)
+        if changed:
+            require(sha != transition and len(changed) == 1 and changed == scope(previous)[:1]
+                    and current[changed[0]][1],
+                    "Reconcile out-of-order, reversed or batched task ticks")
+            expected.append(dict(task=changed[0], commit=sha, result="success"))
+        if sha == writer["launch"]:
+            launch_scope = scope(current)
+        previous = current
+    require(expected == checkpoint["transitions"], "Verify the tested commit for every task transition")
+    report["confirmed"] = [item["task"] for item in expected]
+    required = dict(clarify="passed", plan="done", tasks="done", analyze="passed",
+                    awaiting="agent", implement="in-progress")
+    require(all(data.get(k) == v for k, v in required.items())
+            and data.get("converge") in ("pending", "in-progress")
+            and int(data["converge_gap_passes"]) < gates.MAX_CONVERGE_GAP_PASSES,
+            "Resolve human gates or the convergence limit")
+    questions = feature / "questions.md"
+    if questions.exists():
+        front = gates.FRONT_RE.match(questions.read_text(encoding="utf-8"))
+        require(front and re.findall(r"^status:\s*(\S+)", front[1], re.M) == ["answered"],
+                "Resolve open human decisions")
+    return current, launch_scope
+
+
+def check_policy(policy, approval, writer):
+    fields(policy, "refusals exhausted relays automatic conflicts", "policy")
+    require(policy["refusals"] == policy["exhausted"] == policy["conflicts"] == [],
+            "Resolve policy refusals, exhausted limits or conflicts")
+    relays = policy["relays"]
+    require(isinstance(relays, list) and len(relays) <= 8 and type(policy["automatic"]) is bool,
+            "Verify automatic requests against the approval limit")
+    seen = set()
+    progress = None
+    for relay in relays:
+        fields(relay, "approval after tasks passes run", "relay")
+        require(positive(relay["approval"], relay["after"], relay["run"])
+                and relay["approval"] == approval["round"] and relay["after"] not in seen
+                and all(type(relay[k]) is int and relay[k] >= 0 for k in ("tasks", "passes"))
+                and (progress is None or relay["tasks"] > progress[0] or relay["passes"] > progress[1]),
+                "Reconcile duplicate requests or stalled progress")
+        seen.add(relay["after"])
+        progress = relay["tasks"], relay["passes"]
+    require(policy["automatic"] == bool(relays and relays[-1]["run"] == writer["run"]),
+            "Verify the current restart request")
+
+
+def resume(directory, report):
+    feature = directory.absolute().relative_to(Path.cwd())
+    require(re.fullmatch(r"specs/[0-9]{3,}-[a-z0-9-]+", str(feature))
+            and feature.resolve() == directory.absolute() and git("rev-parse", "--show-toplevel") == str(Path.cwd()),
+            "Use the repository's feature directory")
+    for name in ("gates.md", "tasks.md", "spec.md", "plan.md", "questions.md"):
+        path = feature / name
+        require(not path.is_symlink() and (path.is_file() or name == "questions.md"),
+                "Restore regular feature files")
+    data = observations()
+    approval, session, action = data["approval"], data["session"], data["action"]
+    check_approval(approval, feature)
+    writer = check_writer(session, approval)
+    check_refs(action, writer, data["advertised"], data["checkpoint"])
+    report.update(head=action["head"]["sha"], base=action["base"]["sha"])
+    states, frozen = history(feature, approval, writer, action, data["checkpoint"], report)
+    check_policy(data["policy"], approval, writer)
+    check_validation(action)
+    remaining = [key for key in frozen if not states[key][1]]
+    require(session["scope"] == frozen and remaining and gates.task_progress(feature)["scope"][:len(remaining)]
+            == remaining and action["task"] == remaining[0], "Refresh the bounded launch scope", "agent")
+    require(action["prerequisites"] == list(states)[:list(states).index(remaining[0])],
+            "Reconcile the preceding task dependencies")
+    check_timer(writer)
+    report.update(result="consistent", task=remaining[0], scope=remaining, actor="agent",
+                  reason="Independent host verification still required")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("event", choices=["resume"])
+    parser.add_argument("--feature-dir", type=Path, required=True)
+    parser.add_argument("--format", choices=["text", "json"], default="text")
+    args = parser.parse_args()
+    report = dict(event=args.event, result="stop", actor="maintainer", task=None, scope=[], confirmed=[],
+                  head=None, base=None)
+    try:
+        resume(args.feature_dir, report)
+    except Stop as exc:
+        report.update(reason=str(exc), actor=exc.actor)
+    except (ValueError, KeyError, TypeError, RecursionError, OSError, subprocess.SubprocessError):
+        report.update(reason="Refresh malformed observations or incomplete Git history")
+    if args.format == "json":
+        print(json.dumps(report))
+    else:
+        print(" ".join(f"{key}={value}" for key, value in report.items()))
+    return 0 if report["result"] == "consistent" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
