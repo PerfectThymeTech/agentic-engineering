@@ -1,13 +1,13 @@
 ---
 feature: 180-verify-review-acknowledgments
 issue: 180
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 2
+analyze: passed
+analyze_passes: 3
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -61,3 +61,6 @@ on the human's behalf.
 - 2026-12-21 — clarify passed after 2 rounds; fresh scan at 3b658f7 found no remaining questions. Requirements checklist 16/16 → 16/16, no regressions. Q10–Q14 define Delivery 1 only.
 - 2026-12-21 — Plan updated for offline Delivery 1 against d2e215c (FR-011–018, SC-005–008). The design at 352f56e is historical, not authorized for implementation. Regenerate tasks and repeat analysis.
 - 2026-12-21 — tasks created or updated: T015–T022 replace superseded T001–T014 for Delivery 1. Analysis and approval remain pending.
+- 2026-12-21 — Analysis pass 3 started at e42a2bd for offline Delivery 1 only; Q9 remains superseded, no prior approval carried forward.
+- 2026-12-21 — analyze passed after 3 passes; waiting for approval. Pass 3 at e42a2bd: no findings or accepted risks; 12/12 active requirements and success criteria mapped, 29/29 field citations, 16/16 checklist items. Eight tasks, two story phases, largest three; no limits exceeded. [Answered clarify round 2](https://github.com/PerfectThymeTech/agentic-engineering/blob/e42a2bdf69fc1e6a8a7d51e4f7b9e98d4cf9d7cc/specs/180-verify-review-acknowledgments/questions.md) preserves [Q10–Q14](https://github.com/PerfectThymeTech/agentic-engineering/pull/250#issuecomment-7910301179) and earlier decisions.
+- 2026-12-21 — Q15 posted separately for implementation approval of offline Delivery 1 at e42a2bdf69fc1e6a8a7d51e4f7b9e98d4cf9d7cc. No live publication or ledger policy change is in scope.
