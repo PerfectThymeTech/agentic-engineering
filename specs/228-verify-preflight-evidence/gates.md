@@ -1,13 +1,13 @@
 ---
 feature: 228-verify-preflight-evidence
 issue: 228
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 2
+analyze: passed
+analyze_passes: 3
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -103,3 +103,6 @@ on the human's behalf.
 - 2026-12-21 — clarify passed: fresh scan after the Q6 consistency corrections found no new question
 - 2026-12-21 — plan reconfirmed: prerequisite wording, T004 recorded-assignment scope and runnable default-host quickstart check
 - 2026-12-21 — tasks reconfirmed: T010 wording unchanged and covers the corrected quickstart
+- 2026-12-21 — analyze reset for pass 3 after the Q6 consistency corrections; prior Q5 approval remains superseded
+- 2026-12-21 — analyze passed after 3 pass(es); waiting for approval
+- 2026-12-21 — analysis scan {"revision":"dac45e6d520b73610dae54a68c8924d06b84fdc2","pass":3,"finding_ids":[]}; independent read-only recheck reported no material findings; approval requested as Q7 (P228d)
