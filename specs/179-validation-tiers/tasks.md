@@ -169,9 +169,9 @@ remaining work and readiness.
 that rendered advice cannot change a check result, create evidence or imply
 readiness.
 
-- [ ] T028 [US2] Add status-rendering and no-authority regressions first in `tooling/tests/test_pr_state.py`, then render only the classifier result as advisory text in the existing PR status in `tooling/ci/status_block.py`. Keep T032's restored coverage summary and expandable check details intact; never create a check, pass, readiness claim or execution directive. Check: `python3 -m unittest tooling.tests.test_pr_state` (quickstart status tests) passes while the read-only evidence display remains unchanged.
-
 - [ ] T033 [US2] Add status-presentation regressions first in `tooling/tests/test_pr_state.py`, then update `tooling/ci/status_block.py` to preserve the check head separately from verified tested revision, environment, tree/base, workflow run and attempt. Mark unknown provenance `unavailable`, render `waiting`, `requested` and `pending` as a pending outcome distinct from unavailable, and label the persisted summary as a UTC snapshot at observation time. Cite `A-FR-003` and keep all advice non-authoritative. Check: `python3 -m unittest tooling.tests.test_pr_state` passes the targeted status, pending-state and snapshot regressions.
+
+- [ ] T028 [US2] Add status-rendering and no-authority regressions first in `tooling/tests/test_pr_state.py`, then render only the classifier result as advisory text in the existing PR status in `tooling/ci/status_block.py`. Keep T032's restored coverage summary and expandable check details intact; never create a check, pass, readiness claim or execution directive. Check: `python3 -m unittest tooling.tests.test_pr_state` (quickstart status tests) passes while the read-only evidence display remains unchanged.
 
 ---
 
@@ -202,18 +202,18 @@ changing required CI behavior.
 
 - **Phase 10 (Foundation)**: T026 must complete before advisory implementation.
 - **Phase 11 (US1)**: T027 depends on T026.
-- **Phase 12 (US2)**: T032 follows T026 and restores baseline evidence presentation; T028 depends on T027 and T032 because it renders advisory text without replacing the evidence display.
+- **Phase 12 (US2)**: T032 follows T026 and restores baseline evidence presentation; T033 depends on T032 and extends that evidence display (P179i Q29–Q31); T028 depends on T027, T032 and T033 because it renders advisory text without replacing the evidence display.
 - **Phase 13 (US3)**: T029 depends on T026 and can proceed independently of T027–T028.
 - **Phase 14 (Polish)**: T030 depends on T026 and can proceed independently of T027–T029; T031 depends on all prior active tasks.
 
 ### Parallel Opportunities
 
 - After T026, T029 (the retrospective audit) and T027 (classification) can proceed independently.
-- T030 (documentation) can proceed independently after T026; T028 follows T027 and T031 is the final integrated verification.
+- T030 (documentation) can proceed independently after T026; T033 and T028 share `tooling/ci/status_block.py` and `tooling/tests/test_pr_state.py`, so T033 runs before T028; T031 is the final integrated verification.
 
 ## Implementation Strategy
 
 1. Restore the branch to the reviewed advisory boundary (T026).
-2. Deliver classification and non-authoritative status as independently tested increments (T027–T028).
+2. Deliver classification and non-authoritative status as independently tested increments (T027, T033, T028).
 3. Audit the fixed real-draft cohort and document the observed limitations (T029–T030).
 4. Run all existing Harness tests and checks; keep implementation blocked until analysis is clean and a human records fresh approval.

@@ -1,17 +1,17 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
-analyze: passed
-analyze_passes: 12
+analyze: in-progress
+analyze_passes: 13
 accepted_risks: 0
 approval: pending
 approved_by:
-implement: in-progress
+implement: pending
 converge: pending
 converge_passes: 3
 converge_gap_passes: 2
@@ -221,3 +221,6 @@ on the human's behalf.
 - 2026-12-21 — review round 15: 0 applied, 0 rejected, 1 escalated (triage round limit reached)
 - 2026-12-21 — P179i reconciled: @marvinbuss resolved Q29=A, Q30=A, Q31=A via https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7909252683; added T033 contract and task coverage for metadata, pending states and UTC snapshots
 - 2026-12-21 — analyze pass 12 clean for unresolved findings after P179i remediation; scan d0b6f371046ce230a1cc09ec41cac23415bf94d3 finding_ids=[SIZE], C1/C2/U1 resolved by contract and T033, continuing Q27 SIZE keep retained, 0 checklist items unchecked; waiting for fresh implementation approval P179j
+- 2026-12-21 — gate reset for design change: c05259775966d9431d4435b15100703e25e8187e edited contracts/validation.md and added T033 (P179i Q29-Q31 A, @marvinbuss https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7909252683, verified) without resetting tasks/analyze/approval/implement/converge; reset now. Correction: the pass 12 entry above cites scan revision d0b6f37, which predates those edits, so pass 12 is not valid analysis evidence. Approval prompt Q32/P179j is superseded unanswered (preserved at https://github.com/PerfectThymeTech/agentic-engineering/blob/c05259775966d9431d4435b15100703e25e8187e/specs/179-validation-tiers/questions.md); no approval carried forward
+- 2026-12-21 — analyze pass 13: scan {"revision":"c05259775966d9431d4435b15100703e25e8187e","pass":13,"finding_ids":["O1","SIZE"]}. O1 (MEDIUM, ordering): approved P179i Q29-Q31 A places T033 in Phase 12 after T032 and before T028, but tasks.md lists T033 after T028 and Dependencies omit it -> apply the approved placement (directed fix, not a new choice). C1/C2/U1 resolved by contract lines 51-61 and T033. SIZE: 29 tasks, 7 story phases (story_phases only), largest 5; compare added=[], continuing Q27 B keep (https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7896458159). 16/16 checklist, 0 accepted risks, no constitution conflicts
+- 2026-12-21 — tasks updated for O1 per approved P179i Q29-Q31 A: T033 moved before T028 in Phase 12; Dependencies and strategy now order T032 -> T033 -> T028. Task wording and IDs unchanged
