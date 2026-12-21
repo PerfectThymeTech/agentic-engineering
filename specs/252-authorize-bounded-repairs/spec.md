@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-21
 
-**Status**: Draft (revision 2: reconciles review on #265; reopened for clarify)
+**Status**: Draft (revision 2: reconciles review on #265; clarify round 2 answered)
 
 **Input**: [Separate permission to repair from completion and merge](https://github.com/PerfectThymeTech/agentic-engineering/issues/252).
 On [#237](https://github.com/PerfectThymeTech/agentic-engineering/pull/237),
@@ -33,6 +33,31 @@ presentation](questions.md#frozen-clarification-round-1) at commit
 - Q3 (FR-004, FR-006, SC-003): Can an interrupted writer resume? A: Only
   the same verified sole writer may resume an unused grant on unchanged
   inputs and scope, with no uncertain or partial publication.
+
+### Session 2026-12-22
+
+Direct live reply from @marvinbuss in this session on 2026-12-22:
+`Pea6a5d4d Q11: A, Q12: A, Q13: A, Q14: A, Q15: A, Q16: A`, to the
+[second presentation](questions.md) on specification revision
+`040fbc14ae5fbb70a3adc7e7e949c7b7bec152fc` (posted at `54dbfed`). The
+coordinator relayed the same choice first; this record rests on the
+direct reply. It grants no implementation approval.
+
+- Q11 (FR-009): Where does the repair verifier run? A: From a snapshot of
+  the default branch's tooling; stop if it lacks the helper.
+- Q12 (FR-004): What proves the original approval? A: An unedited PR
+  comment by a person with write access; live approvals are confirmed on
+  the PR first.
+- Q13 (FR-006): How is a send recorded durably? A: A PR comment by the
+  writer just before the send; stop if it can't be posted.
+- Q14 (FR-005): How are edits and evidence bound to defects? A: Per-defect
+  paths and hosted check; shared paths need every user selected; hosted CI
+  proves the fix.
+- Q15 (FR-003): What counts as an explicit reply? A: Only a comment whose
+  whole trimmed body is one instruction line.
+- Q16 (FR-004): Which open decisions block a repair? A: Every open
+  `questions.md` decision and escalated threads touching the repair;
+  uncertainty blocks; others stay in Blockers.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -183,26 +208,38 @@ disagreeing review histories, then restore each missing prerequisite.
   instructions. A previous approval, label, assignment, thread resolution or
   `continue` alone grants nothing. Require a reply naming the current
   question and selected defects. Even a precise instruction predating the
-  question requires confirmation. What counts as an explicit reply:
-  [NEEDS CLARIFICATION: Q15].
+  question requires confirmation. Only a comment whose entire trimmed body
+  is exactly one instruction line counts; any other comment, however
+  phrased, is not a decision (Q15).
 - **FR-004**: Before the first write (including bookkeeping), on resume and
   before publication, verify the original implementation approval, unchanged
   approved intent and intervening edits, current defect evidence (FR-001),
   the decision and exclusive ownership by one implementing writer, from
   complete reads; an incomplete read stops. Resolve the feature from the
   PR's own changed files with the existing one-feature ownership check; a
-  requested feature that doesn't match stops. Prove the original approval from
-  [NEEDS CLARIFICATION: Q12], not from the ledger alone. Competing or
+  requested feature that doesn't match stops. Prove the original approval
+  from an unedited PR comment, by a person with current write access, that
+  answers the feature's implementation-approval question for the reviewed
+  design revision, not from the ledger alone. An approval given only in a
+  live session must be confirmed that way on the PR before any repair (Q12). Competing or
   pending work, uncertain attribution, an unexpected revision or an
-  applicable human hold MUST block further work. Which open decisions apply
-  to a repair: [NEEDS CLARIFICATION: Q16]. Never clear or overwrite a hold to
+  applicable human hold MUST block further work. Every open `questions.md`
+  decision applies, as does every escalated review thread anchored on a
+  permitted path or naming a selected defect; uncertain applicability counts
+  as applicable. Other escalated threads don't block the repair but stay in
+  **Blockers** (Q16). Never clear or overwrite a hold to
   route a repair; reopen the existing affected gates for design drift; never
   infer approval from lack of activity. Preserve and show every unrelated
   blocker, even during a valid repair.
 - **FR-005**: Limit the actual change to the selected defects: their own
   permitted paths, necessary regressions, outputs of the supported generation
   process for those inputs, and required records. Bind paths to defects as
-  decided in [NEEDS CLARIFICATION: Q14]. Derive each defect's permitted paths
+  follows (Q14). Each defect lists its own permitted paths, regression and
+  failing hosted check; a path shared by several defects may change only
+  when every defect using it is selected, otherwise the writer stops and
+  asks one combined question. Local before-and-after runs are recorded as
+  unverified; only the defect's hosted check passing on the published head
+  proves the fix, during verification (FR-007). Derive each defect's permitted paths
   and checks from the committed approved task list at the approval commit
   and the hosted failure (FR-001); the agent's request may only narrow them,
   and a path outside that evidence stops. Validate the real staged and
@@ -217,8 +254,9 @@ disagreeing review histories, then restore each missing prerequisite.
   grant to one writer run **and attempt**; another attempt or session can't
   use it. Consume each authorization once, only for its named work. Before
   the single send, leave a durable publication record that survives a lost
-  workspace and doesn't move the authorized head
-  ([NEEDS CLARIFICATION: Q13]). Treat any earlier send of the same decision
+  workspace and doesn't move the authorized head: the writer posts a PR
+  comment naming the question, defects, run, attempt, starting head and
+  change digest just before the send, and stops if it can't post it (Q13). Treat any earlier send of the same decision
   as used, reconcile its outcome against the remote branch's actual commit
   and delta, and never retry. Resume after interruption without a new reply
   only on proof of the same writer attempt, unused authorization, unchanged
@@ -230,10 +268,15 @@ disagreeing review histories, then restore each missing prerequisite.
   ordinary full final pass once no applicable hold remains, without another
   repair decision. Following repair, require fresh checks of changed and
   dependent outcomes and a full final reassessment on the actual final
-  inputs. Completion proof records the pass ordinal and type, the approval,
-  the assessed head, base and tree, and the hosted check runs and attempts;
-  the merge check (PR and queue) accepts it only while the merged change
-  differs from the assessed tree in the feature's ledger alone. All tasks,
+  inputs. Completion proof is one canonical, validated full-pass record with
+  the pass ordinal and type, the approval, the assessed head, base and tree,
+  and the hosted check runs and attempts; free-form ledger text never counts.
+  It counts only when it follows the latest transition into
+  `verification-due` and precedes the return to `none`, with no other repair
+  record in between, and only while the merged change differs from the
+  assessed tree in the feature's ledger alone. The merge check (PR and
+  queue), SDD gates and readiness or recovery share this one parser and
+  rule. All tasks,
   applicable mandatory checks and convergence remain required. Apply normal
   readiness rules, independent Copilot and spec reviews, resolution of
   outstanding findings, required checks on their proper targets, applicable
@@ -249,9 +292,10 @@ disagreeing review histories, then restore each missing prerequisite.
   reasons for stopping in details. Never report missing or inconsistent
   history as agreement, including when counts match or a caller omits the
   counts. Keep unaffected PRs on their existing process.
-- **FR-009**: Run the repair verifier and its policy code from
-  [NEEDS CLARIFICATION: Q11], never from the writable PR checkout it
-  checks. If that trusted copy is unavailable, stop before any write.
+- **FR-009**: Run the repair verifier and its policy code from a snapshot of
+  the default branch's tooling, never from the writable PR checkout it
+  checks. If that snapshot lacks the repair helper (for example, before this
+  feature is merged), stop before any write (Q11).
 - **FR-010**: After a rejected, uncertain or invalid publication, push
   nothing from the checkout that holds the repair edits. Reconcile the remote
   branch first; record the stop only on a checkout reset to the observed
@@ -293,8 +337,9 @@ disagreeing review histories, then restore each missing prerequisite.
   duplicate corrections, pushes after an uncertain send or implicit limit
   resets.
 - **SC-004**: No stale-proof, text-only-proof or disputed-history case
-  reports completion or merge eligibility. A clean control follows the
-  ordinary gates without a new repair decision or automatic merge.
+  reports completion, merge eligibility or readiness, on the PR, queue and
+  readiness paths alike. A clean control follows the ordinary gates without
+  a new repair decision or automatic merge.
 - **SC-005**: Hidden instructions (quotes, code, HTML, attributes,
   comments, reference definitions) and unsafe paths (links, escapes) are
   each rejected in an offline regression, and a committed `verification-due`
@@ -314,3 +359,7 @@ disagreeing review histories, then restore each missing prerequisite.
   they remain merge blockers until a maintainer decides.
 - Where a required proof has no trusted source, the repair path stops. This
   revision invents no new trust source.
+- Changed human steps (Q12, Q15): a maintainer who approved implementation
+  in a live session confirms that approval on the PR before any repair, and
+  a repair or decline reply is a comment containing only the instruction.
+  Until this feature is merged, the repair path is unavailable (Q11).

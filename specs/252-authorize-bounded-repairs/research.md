@@ -119,7 +119,7 @@ Residual risks for live validation, all failing closed:
   reproduction; the maintainer checks them through the linked runs.
 ## Review reconciliation (revision 2)
 
-Source: review triage rounds 1-7 on #265 (last at `6300167`), the
+Source: review triage rounds 1-8 on #265 (last at `6300167`), the
 spec-conformance reviews at `e92cd82` and earlier, and five Copilot code
 reviews. Approval `b388885` and convergence pass 2 predate these findings
 and no longer apply. Each finding below changes a requirement or waits on a
@@ -151,6 +151,13 @@ human decision; none is dismissed here.
 | Repair can name another approved feature (E5008955775, round 7) | FR-004 PR feature binding | none |
 | Agent-supplied scope becomes authority (E5008955828, round 7) | FR-005 scope from approved tasks and hosted failure | Q14 (shared paths) |
 | `verification-due` entered without a repair (E5008955865, round 7) | FR-002 transition evidence | none |
+| Proof survives the return to `none`; readiness copies the weak rule (E5009133120, E5009133181, round 8) | FR-007 one shared parser and ordering rule | none |
+| Any `next=eligible` text counts as a pass (E5009133251, round 8) | FR-007 canonical validated pass record | none |
+
+Clarify round 2 (`Pea6a5d4d`) was answered directly by @marvinbuss on
+2026-12-22 with A for Q11-Q16 ([record](spec.md#session-2026-12-22)); every
+"Waits on" entry above is now decided. Review threads on #244 and the
+withheld security threads are not part of this mapping.
 
 Withheld and not assessed: E5005987299, E5005987335, E5006420606,
 E5006420646 and the CodeQL disposition, for the maintainer.

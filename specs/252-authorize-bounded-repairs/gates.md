@@ -1,9 +1,9 @@
 ---
 feature: 252-authorize-bounded-repairs
 issue: 252
-awaiting: human
-clarify: in-progress
-clarify_rounds: 1
+awaiting: agent
+clarify: passed
+clarify_rounds: 2
 plan: pending
 tasks: pending
 analyze: pending
@@ -17,7 +17,7 @@ converge_passes: 2
 converge_gap_passes: 1
 repair: none
 review_rounds: 7
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # Gate ledger: 252-authorize-bounded-repairs
@@ -103,3 +103,5 @@ on the human's behalf.
 - 2026-12-21 — clarify round 2: 6 question(s) posted (Q11-Q16, presentation Pea6a5d4d on specification 040fbc1): trusted tooling source, approval proof, durable send record, defect-bound changes and evidence, explicit reply grammar, applicable open decisions. Checklist 16/16 -> 14/16 (markers open; trust-source requirements ambiguous until answered).
 - 2026-12-21 — review round 6 findings folded into the spec without a new decision: questions bound to their repair episode (FR-002, E5008815751) and omitted review counts never count as agreement (FR-008, E5008815824). Presentation Pea6a5d4d is unchanged.
 - 2026-12-21 — review round 7 findings folded into the spec without a new decision: repair commits keep gates and holds (FR-005, E5008955711), the feature comes from the PR ownership check (FR-004, E5008955775), scope derives from the approved tasks and hosted failure (FR-005, E5008955828; shared paths still wait on Q14), and verification-due needs consumption or disproval evidence (FR-002, E5008955865). Presentation Pea6a5d4d is unchanged.
+- 2026-12-22 — clarify round 2: 6 answered, 0 deferred (direct live reply from @marvinbuss, Pea6a5d4d Q11-Q16: A; the coordinator relay was confirmed in-session). Round 8 proof findings E5009133120, E5009133181 and E5009133251 folded into FR-007 and SC-004 without a new decision. Checklist 14/16 -> 16/16.
+- 2026-12-22 — clarify passed after 2 round(s); fresh scan found no remaining questions

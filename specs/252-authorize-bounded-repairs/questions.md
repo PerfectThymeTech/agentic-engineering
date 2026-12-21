@@ -2,7 +2,7 @@
 feature: 252-authorize-bounded-repairs
 gate: clarify
 round: 2
-status: open
+status: answered
 presentation_id: Pea6a5d4d
 revision: 040fbc14ae5fbb70a3adc7e7e949c7b7bec152fc
 ---
@@ -128,6 +128,13 @@ Why it matters: Blocking on any open decision hides the repair path; ignoring th
 
 Depends on: none. Covers: [FR-004](spec.md#functional-requirements); [E5006099680](https://github.com/PerfectThymeTech/agentic-engineering/pull/265#discussion_r5006099680).
 Scope, premises and consequences: Preflight, convergence step routing and the Blockers row.
+
+## Answers
+
+Direct live reply from @marvinbuss on 2026-12-22 in the implementing session:
+`Pea6a5d4d Q11: A, Q12: A, Q13: A, Q14: A, Q15: A, Q16: A`. Applied in
+[spec.md](spec.md#session-2026-12-22). The coordinator's earlier relay of the
+same choice is context, not the source. No implementation approval.
 
 ## Settled
 
