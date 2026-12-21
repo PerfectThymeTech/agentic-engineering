@@ -1,13 +1,13 @@
 ---
 feature: 179-validation-tiers
 issue: 179
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 13
+analyze: passed
+analyze_passes: 14
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -224,3 +224,6 @@ on the human's behalf.
 - 2026-12-21 — gate reset for design change: c05259775966d9431d4435b15100703e25e8187e edited contracts/validation.md and added T033 (P179i Q29-Q31 A, @marvinbuss https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7909252683, verified) without resetting tasks/analyze/approval/implement/converge; reset now. Correction: the pass 12 entry above cites scan revision d0b6f37, which predates those edits, so pass 12 is not valid analysis evidence. Approval prompt Q32/P179j is superseded unanswered (preserved at https://github.com/PerfectThymeTech/agentic-engineering/blob/c05259775966d9431d4435b15100703e25e8187e/specs/179-validation-tiers/questions.md); no approval carried forward
 - 2026-12-21 — analyze pass 13: scan {"revision":"c05259775966d9431d4435b15100703e25e8187e","pass":13,"finding_ids":["O1","SIZE"]}. O1 (MEDIUM, ordering): approved P179i Q29-Q31 A places T033 in Phase 12 after T032 and before T028, but tasks.md lists T033 after T028 and Dependencies omit it -> apply the approved placement (directed fix, not a new choice). C1/C2/U1 resolved by contract lines 51-61 and T033. SIZE: 29 tasks, 7 story phases (story_phases only), largest 5; compare added=[], continuing Q27 B keep (https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7896458159). 16/16 checklist, 0 accepted risks, no constitution conflicts
 - 2026-12-21 — tasks updated for O1 per approved P179i Q29-Q31 A: T033 moved before T028 in Phase 12; Dependencies and strategy now order T032 -> T033 -> T028. Task wording and IDs unchanged
+- 2026-12-21 — analysis scan {"revision":"68eadf505d3ed8b7f6c61a1eb0bfeebdefedaf86","pass":14,"finding_ids":["SIZE"]}; full fresh scan of spec, plan, data-model, quickstart, contracts, tasks, checklist and constitution at the design revision; O1 resolved (T032 -> T033 -> T028); SIZE settled by Q27 B keep (29 tasks, 7 story phases, largest 5, added none); no unresolved findings
+- 2026-12-21 — analyze passed after 14 pass(es); waiting for approval
+- 2026-12-21 — approval requested P179k Q33 for design revision 68eadf505d3ed8b7f6c61a1eb0bfeebdefedaf86; P179j/Q32 superseded unanswered

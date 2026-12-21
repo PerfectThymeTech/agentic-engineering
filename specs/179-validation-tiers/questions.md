@@ -1,77 +1,63 @@
 ---
 feature: 179-validation-tiers
 gate: analyze
-round: 12
+round: 13
 status: open
-presentation_id: P179j
+presentation_id: P179k
 ---
 
-# Analysis pass 11 · presentation P179i
+# Implementation approval · analysis pass 14 · presentation P179k
 
 Reply on [PR #234](https://github.com/PerfectThymeTech/agentic-engineering/pull/234)
-in one comment that names this presentation, for example
-`@copilot P179i Q29: A, Q30: A, Q31: A`, or answer in a live session. Omitted
-questions stay open. These answers do not approve implementation; a separate
-approval prompt follows a fresh clean pass.
+in one comment that names this presentation: @copilot P179k Q33: A to approve
+design revision `68eadf505d3ed8b7f6c61a1eb0bfeebdefedaf86`, or @copilot P179k Q33: B <changes> to request changes.
+Silence is not approval.
 
 ## Analysis scan
 
-`{"revision":"d0b6f371046ce230a1cc09ec41cac23415bf94d3","pass":11,"finding_ids":["C1","C2","U1","SIZE"]}`
+`{"revision":"68eadf505d3ed8b7f6c61a1eb0bfeebdefedaf86","pass":14,"finding_ids":["SIZE"]}`
 
 Fresh, complete read-only pass of the advisory-only design at
-[`d0b6f371046ce230a1cc09ec41cac23415bf94d3`](https://github.com/PerfectThymeTech/agentic-engineering/blob/d0b6f371046ce230a1cc09ec41cac23415bf94d3/specs/179-validation-tiers) (spec, plan, data model, contract, quickstart and tasks are
-unchanged by the clean `origin/main` merge for #255). It replaces the
-unsubstantiated pass 10
-([E4995575304](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4995575304);
-[maintainer direction 1](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7906707462)).
-Q28 remains superseded and no earlier approval carries forward.
+[`68eadf505d3ed8b7f6c61a1eb0bfeebdefedaf86`](https://github.com/PerfectThymeTech/agentic-engineering/blob/68eadf505d3ed8b7f6c61a1eb0bfeebdefedaf86/specs/179-validation-tiers) (spec, plan, data model,
+contract, quickstart, tasks, requirements checklist and constitution). It
+covers the P179i contract rules and T033 added in `c052597`, and the T033
+ordering fix in `68eadf5`.
 
-| ID | Category | Severity | Location | Summary |
-| --- | --- | --- | --- | --- |
-| C1 | Coverage | HIGH | [contracts/validation.md:43-49](https://github.com/PerfectThymeTech/agentic-engineering/blob/d0b6f371046ce230a1cc09ec41cac23415bf94d3/specs/179-validation-tiers/contracts/validation.md#L43-L49), [T028](https://github.com/PerfectThymeTech/agentic-engineering/blob/d0b6f371046ce230a1cc09ec41cac23415bf94d3/specs/179-validation-tiers/tasks.md#L172) | A-FR-003 requires check outcome, environment, tested revision and tree, run and attempt to stay distinguishable. The contract has no rule for this and no open task covers it; completed T032 shows only the check head SHA ([E4995665817](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4995665817)). |
-| C2 | Coverage | HIGH | [contracts/validation.md:43-49](https://github.com/PerfectThymeTech/agentic-engineering/blob/d0b6f371046ce230a1cc09ec41cac23415bf94d3/specs/179-validation-tiers/contracts/validation.md#L43-L49), [T028](https://github.com/PerfectThymeTech/agentic-engineering/blob/d0b6f371046ce230a1cc09ec41cac23415bf94d3/specs/179-validation-tiers/tasks.md#L172) | A-FR-003 keeps pending work distinct from unavailable work. No contract rule or task covers the `waiting`, `requested` and `pending` check statuses, which T032 renders as unavailable ([E4995665827](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4995665827)). |
-| U1 | Underspecification | MEDIUM | [contracts/validation.md:43-49](https://github.com/PerfectThymeTech/agentic-engineering/blob/d0b6f371046ce230a1cc09ec41cac23415bf94d3/specs/179-validation-tiers/contracts/validation.md#L43-L49) | The persisted check summary has no snapshot label or UTC observation time, so readers can't tell a stale outcome (A-FR-003) from a current one ([E4995665800](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#discussion_r4995665800)). |
-| SIZE | Size | MEDIUM advisory | [tasks.md:45](https://github.com/PerfectThymeTech/agentic-engineering/blob/d0b6f371046ce230a1cc09ec41cac23415bf94d3/specs/179-validation-tiers/tasks.md#L45) | 28 tasks (limit 40), 7 story phases (limit 4, exceeded), largest phase 5 (limit 15). There's no newly exceeded limit compared with Q27, so this is a continuing keep (see Settled). |
-
-**Coverage:**
+- **Pass 13** at `c05259775966d9431d4435b15100703e25e8187e` found O1
+  (ordering, MEDIUM): T033 was listed after T028 and missing from the
+  dependencies, contrary to the approved P179i placement "after T032 and
+  before T028". `68eadf5` moves T033 ahead of T028 with unchanged wording
+  and orders T032 → T033 → T028 in the dependencies.
+- **SIZE** is settled by Q27 B (keep one PR with checkpoints): 29 tasks,
+  7 story phases, largest phase 5 at `tasks.md:45`; only `story_phases` is
+  exceeded and the comparison adds no limit.
+- No unresolved findings remain. The requirements checklist is 16/16.
 
 | Requirement | Tasks | Notes |
 | --- | --- | --- |
 | A-FR-001 | T027 | Sole mapped path; every fixture class. |
-| A-FR-002 | T032, T028 | Advice is separate from evidence. |
-| A-FR-003 | T026, T032, T031 | Gaps C1, C2 and U1. |
+| A-FR-002 | T032, T033, T028 | Advice is separate from evidence. |
+| A-FR-003 | T026, T032, T033, T031 | Evidence display, provenance, pending state, UTC snapshot. |
 | A-FR-004 | T029 | Fixed 20-PR cohort. |
 | A-FR-005 | T029 | Separate timings; no speedup claim. |
 | A-FR-006 | T026, T030, T031 | No execution or activation. |
-| Acceptance 1–4 | T027; T026/T028/T031; T029; T026/T031 | Readiness and queue behavior keep the baseline tests. |
 
-There are no constitution conflicts, no evidence-in-`tasks.md` directions and no `[P]`
-file conflicts (T029 edits `research.md` and T030 edits `docs/`). T031's commands match
-the CI Harness job. The 16/16 requirements checklist is complete. Accepted risks: 0.
+## Settled decisions
 
-## Ready
+- **Q29–Q31 — A:** [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7909252683)
+  on [P179i](https://github.com/PerfectThymeTech/agentic-engineering/blob/4ed904b/specs/179-validation-tiers/questions.md); integrated
+  in [contracts/validation.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/68eadf505d3ed8b7f6c61a1eb0bfeebdefedaf86/specs/179-validation-tiers/contracts/validation.md)
+  and T033. These answers didn't approve implementation.
+- **Q27 — B, keep one PR with checkpoints:** current measurements above.
+- **Q22–Q26:** integrated in the spec clarifications; not reopened.
 
-None. P179i decisions were reconciled and integrated.
+## Q33: Implementation approval
 
-## Blocked
+**Question:** Do you approve the spec, plan, and tasks at `68eadf505d3ed8b7f6c61a1eb0bfeebdefedaf86` for implementation?
 
-None.
+Why it matters: implementation (T033, then T028, T029–T031) starts once you approve.
 
-## Settled
-
-- **Q29 — A:** @marvinbuss answered P179i option A in [PR #234 comment 7909252683](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7909252683). The status presentation keeps the check head separate from verified tested revision, environment, tree/base, run and attempt, with unavailable explicitly marked where metadata is unknown.
-- **Q30 — A:** @marvinbuss answered P179i option A in [PR #234 comment 7909252683](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7909252683). `waiting`, `requested` and `pending` remain pending work, distinct from unavailable.
-- **Q31 — A:** @marvinbuss answered P179i option A in [PR #234 comment 7909252683](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7909252683). The persisted check summary is labelled as a UTC snapshot observation, with no refresh workflow.
-- **Q27 — B, Keep one PR with #176 checkpoints:** [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/234#issuecomment-7896458159), [P179f](https://github.com/PerfectThymeTech/agentic-engineering/blob/8fe1bb20f4e439e425db68bce54299698d57a626/specs/179-validation-tiers/questions.md). Current measurements: 28 tasks, 7 story phases and a largest phase of 5 at `tasks.md:45`. Only `story_phases` is exceeded, which is the answered limit set, and the comparison shows no added limit. This resolves the SIZE advisory only.
-- **Q22–Q26:** [P179e](https://github.com/PerfectThymeTech/agentic-engineering/blob/09cfa419ce6a5262f3c59e6764237e890bcacda5/specs/179-validation-tiers/questions.md) and P179f decisions, verified as integrated in [spec clarifications](https://github.com/PerfectThymeTech/agentic-engineering/blob/d0b6f371046ce230a1cc09ec41cac23415bf94d3/specs/179-validation-tiers/spec.md#clarifications); the pass-9 findings didn't reappear.
-
-## Q32: Implementation approval
-
-**Question:** Do you approve the spec, plan, and tasks for implementation?
-
-Why it matters: implementation starts automatically once you approve.
-
-No implementation has started for T028; T027 and T032 remain completed checkpoints.
+T027 and T032 remain completed checkpoints; T033 and T028 have not started.
 All checklist items are checked.
 
 | Option | Description |
@@ -79,18 +65,19 @@ All checklist items are checked.
 | A | Approve: start implementation |
 | B | Request changes (describe them) |
 
-Reply on [PR #234](https://github.com/PerfectThymeTech/agentic-engineering/pull/234)
-with `@copilot P179j Q32: A` to approve this exact clean design revision, or
-`@copilot P179j Q32: B` with the requested changes.
-
 ## Historical context
 
-- [Q28 / P179h](https://github.com/PerfectThymeTech/agentic-engineering/blob/d0b6f371046ce230a1cc09ec41cac23415bf94d3/specs/179-validation-tiers/questions.md) is a superseded approval prompt for design revision `3abe3a1`. It doesn't authorize implementation, and T028 hasn't started.
+- **P179j / Q32** ([`c052597`](https://github.com/PerfectThymeTech/agentic-engineering/blob/c05259775966d9431d4435b15100703e25e8187e/specs/179-validation-tiers/questions.md))
+  is superseded unanswered. Its "pass 12 clean" ledger entry cited
+  `d0b6f37`, before the contract and T033 edits, so it isn't valid
+  evidence; pass 13 and pass 14 replace it.
+- **Q28 / P179h** ([`d0b6f37`](https://github.com/PerfectThymeTech/agentic-engineering/blob/d0b6f371046ce230a1cc09ec41cac23415bf94d3/specs/179-validation-tiers/questions.md))
+  is superseded and authorizes nothing.
 
-<!-- Frozen presentation P179i. Keep the scan, choices, options, recommendation,
-ready set and revision unchanged until this round is answered or superseded.
-{"feature":"179-validation-tiers","gate":"analyze","revision":"d0b6f371046ce230a1cc09ec41cac23415bf94d3",
- "scan":{"revision":"d0b6f371046ce230a1cc09ec41cac23415bf94d3","pass":11,"finding_ids":["C1","C2","U1","SIZE"]},
- "presentation":{"gate":"analyze","revision":"d0b6f371046ce230a1cc09ec41cac23415bf94d3","presentation_id":"P179i","ready_ids":["Q29","Q30","Q31"],"prior_ids":["P179a","P179b","P179c","P179d","P179e","P179f","P179h"]},
- "dispositions":{"C1":"Q29 ready","C2":"Q30 ready","U1":"Q31 ready","SIZE":"Q27 settled"}}
+<!-- Frozen presentation P179k. Keep the scan, question, options and revision
+unchanged until this round is answered or superseded.
+{"feature":"179-validation-tiers","gate":"analyze","revision":"68eadf505d3ed8b7f6c61a1eb0bfeebdefedaf86",
+ "scan":{"revision":"68eadf505d3ed8b7f6c61a1eb0bfeebdefedaf86","pass":14,"finding_ids":["SIZE"]},
+ "presentation":{"gate":"analyze","revision":"68eadf505d3ed8b7f6c61a1eb0bfeebdefedaf86","presentation_id":"P179k","ready_ids":["Q33"],"prior_ids":["P179a","P179b","P179c","P179d","P179e","P179f","P179h","P179i","P179j"]},
+ "dispositions":{"SIZE":"Q27 settled","O1":"resolved in 68eadf5"}}
 -->
