@@ -15,7 +15,7 @@
 
 ## Requirement Completeness
 
-- [ ] No unresolved clarification markers (three open: token scopes, identity reference location, #247 dependency)
+- [ ] No unresolved clarification markers (one open: how single use and exclusive authorization are established)
 - [x] Testable requirements
 - [x] Measurable success criteria
 - [x] Technology-independent outcomes

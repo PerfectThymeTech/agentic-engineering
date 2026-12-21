@@ -36,6 +36,13 @@ Round 1 (presentation `P254a`, spec revision `790766f`), answered by
 - Q6: Which caps and reserves should bound one hosted run? → A: Option A. Per view 20 pages; per stage 60 requests and 3 minutes; per run 200 requests and 10 minutes; stop when REST or GraphQL headroom falls below 50% of the hourly limit; 2 minutes reserved for clean exit. Covers FR-006, SC-005.
 - Q7: Where should the outcomes appear, and what should the run's conclusion mean? → A: Option A. Run log only. The run succeeds when every stage reported an outcome, including disagreement, and fails only when the diagnostic itself couldn't run safely. Covers FR-007, FR-009.
 
+Round 2 (presentation `P254b`, spec revision `ef78d1f`), answered by
+@marvinbuss in [one reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7910254088):
+
+- Q8: Which independently reviewed aggregate digests should each view be compared with, so the hosted run can still tell the FR-005 outcomes apart without seeing identities? → A: Option A. Per view, reviewed digests over canonical records up to a reviewed cut-off time: one for the ordered start sequence and one for the boundary set (thread, instruction, reply, start), plus the reviewed start and boundary counts. Events after the cut-off count as drift. The same reply adds: use only these independently reviewed digests, counts and cut-off, never the private source. Covers FR-004, FR-005, SC-001.
+- Q9: Where should the reviewed aggregate digests live so a hosted run reads them only from a trusted source? → A: Option A. A versioned file on the default branch, added through its own independently reviewed PR and bound to the repository, PR, incident and reference version; the job reads it only from its trusted checkout. Covers FR-004, FR-008, FR-012.
+- Q10: Which written approvals should the diagnostic accept, and how should it keep each approval to one run? → A: Option A. An issue or PR comment in this repository whose author is a maintainer under the existing rule (listed in `SDD_MAINTAINERS`, else `CODEOWNERS`, and holding admin, maintain or write access), naming the repository, PR, head SHA and reference version. The run name carries the approval's comment ID, and the job refuses if an earlier diagnostic run used it. The same reply adds: prove single use under concurrent attempts, reruns and delayed run visibility, and test these cases; if prior use or exclusive authorization can't be established, stop before the diagnostic, because an absent result doesn't prove no prior use. Reconcile with #247 before analysis. No hosted execution, new secret, permission change, lock, implementation approval or merge. Covers FR-008, FR-010, FR-012, FR-013, FR-014, SC-008.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Tell an incomplete read from a changed observation (Priority: P1)
@@ -174,6 +181,12 @@ explicitly checked by the operator.
 - A missing approval link, an approval not written by a maintainer, or
   one bound to a different PR, head or reference version stops the run
   before any history read. So does an actor who isn't a maintainer.
+- Two runs started with the same approval at nearly the same time, a rerun
+  of an earlier attempt, or an earlier run that a listing doesn't show yet:
+  at most one run proceeds past authorization. Any run that can't establish
+  that the approval is unused and that it alone holds it stops before any
+  history read. An empty or incomplete run listing is never proof of no
+  prior use.
 
 ## Requirements *(mandatory)*
 
@@ -214,11 +227,18 @@ explicitly checked by the operator.
   digests from each fully paginated view and compares them. The digests
   cover stable event IDs, actor IDs, action, label, UTC time, order,
   eligibility and the exact thread, instruction, reply and start of every
-  decision boundary, so a match verifies all of them. Reject reviewed
-  digests whose binding or version doesn't match before any read. Never
-  use the sanitized fixture digest as proof of live identities.
-  [NEEDS CLARIFICATION: Which aggregate digests are reviewed per view, so the FR-005 outcomes stay distinguishable?]
-  [NEEDS CLARIFICATION: Where do the reviewed aggregate digests live for a hosted run?]
+  decision boundary, so a match verifies all of them. For each view, the
+  reviewed digests are: one over the ordered start sequence and one over
+  the boundary set (thread, instruction, reply, start), both over
+  canonical records up to a reviewed cut-off time, plus the reviewed start
+  and boundary counts. Events after the cut-off count as drift. Use only
+  these reviewed digests, counts and cut-off as the comparison target,
+  never the private source. They live in a versioned file on the default
+  branch, added through its own independently reviewed PR and bound to
+  the repository, PR, incident and reference version; the job reads it
+  only from its trusted checkout. Reject reviewed digests whose binding or
+  version doesn't match before any read. Never use the sanitized fixture
+  digest as proof of live identities.
 - **FR-005**: Classify each stage's result into exactly one fixed outcome:
   `agree`, `rest incomplete`, `graphql inconsistent`, `source skipped`,
   `observation changed`, `equivalence not established`, `stopped` (with a
@@ -242,11 +262,22 @@ explicitly checked by the operator.
   maintainer starts it manually. Require a dispatch input linking the
   written approval for the run. Before any history read, verify that the
   actor is a maintainer and that a maintainer wrote the linked approval
-  for this PR, head and reference version; otherwise stop. Keep it
-  separate from normal checks, locks, concurrency and cancellation groups
-  and downstream automation. Never accept instructions or code from the
-  target PR.
-  [NEEDS CLARIFICATION: Which written approvals are accepted, and how is each kept to one run?]
+  for this PR, head and reference version; otherwise stop. Accept as the
+  approval only an issue or PR comment in this repository whose author is
+  a maintainer under the existing rule (listed in `SDD_MAINTAINERS`, else
+  `CODEOWNERS`, and holding admin, maintain or write access) and that
+  names the repository, PR, head SHA and reference version. The run name
+  carries the approval's comment ID; refuse if an earlier diagnostic run
+  used it. Each approval authorizes at most one run: before any history
+  read, establish that no other run or attempt has used or is using the
+  approval, including concurrent attempts, reruns and runs that a listing
+  doesn't show yet. If prior use or exclusive
+  authorization can't be established, stop; never treat an absent result
+  as proof of no prior use. Establish single use with reads only, without
+  a lock, a new secret or a permission change. Keep it separate from
+  normal checks, locks, concurrency and cancellation groups and downstream
+  automation. Never accept instructions or code from the target PR.
+  [NEEDS CLARIFICATION: How does a run establish single use and exclusive authorization, given that a run listing can't prove no prior or concurrent use?]
 - **FR-009**: Use a read-only transport that refuses every state-changing
   request before sending it. Produce no PR mutations, label or lock
   changes, comments, reviews, agent starts, workflow dispatches,
@@ -254,7 +285,9 @@ explicitly checked by the operator.
   Disclose the unavoidable run metadata (the run, its logs, actor, times
   and rate-limit use) rather than claiming zero effects.
 - **FR-010**: Prove FR-008 and FR-009 with negative tests and an
-  inspection of the compiled workflow, without a hosted run.
+  inspection of the compiled workflow, without a hosted run. The tests
+  include single use under concurrent attempts, reruns and delayed run
+  visibility.
 - **FR-011**: Test offline the 19-start, 7-boundary control and each fault
   class: omissions, substitution at equal timestamps, duplicates,
   ambiguous ordering, drift, skipped reads and partial pages, per stage.
@@ -266,8 +299,8 @@ explicitly checked by the operator.
   activation or merge authority.
 - **FR-013**: Preserve every existing mandatory check, trigger, permission
   and runtime trust rule unchanged. No automatic fallback, permission
-  expansion, new infrastructure, real locked round, integration
-  experiment or activation.
+  expansion, new secret, new infrastructure, new lock, real locked round,
+  integration experiment or activation.
 - **FR-014**: Reconcile this specification with #247's revised two-level
   contract before implementation. Clarify and plan may continue before
   that contract is recorded; the analyze gate and implementation approval
@@ -288,12 +321,16 @@ explicitly checked by the operator.
   one repository, PR and incident. It stays off GitHub.
 - **Reviewed aggregate digests**: The independently reviewed digests
   computed offline from one identity reference version; the only form of
-  the reference a hosted run compares against.
+  the reference a hosted run compares against. Per view: a start-sequence
+  digest, a boundary-set digest, start and boundary counts and a cut-off
+  time. Stored in a versioned default-branch file bound to one
+  repository, PR, incident and reference version.
 - **Diagnostic outcome**: One fixed result per stage, with validated
   revision, counts and observation time. Present agreement only.
-- **Run authorization**: The separate written approval of one hosted run,
-  written by a maintainer for one PR, head and reference version and
-  linked through a dispatch input.
+- **Run authorization**: The separate written approval of one hosted run:
+  a maintainer's issue or PR comment naming one repository, PR, head SHA
+  and reference version, linked through a dispatch input and carried in
+  the run name. Usable by at most one run.
 
 ## Success Criteria *(mandatory)*
 
@@ -319,6 +356,10 @@ explicitly checked by the operator.
   equivalence from the documentation, compiled workflow and offline tests
   alone, with zero hosted runs during development.
 - **SC-007**: All existing tests and required checks pass unchanged.
+- **SC-008**: In offline tests of concurrent attempts, reruns and delayed
+  run visibility, at most one run per approval proceeds past
+  authorization, and every case where prior use or exclusive
+  authorization can't be established stops before any history read.
 
 ## Assumptions
 
