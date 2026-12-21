@@ -1,11 +1,31 @@
 ---
 feature: 241-hosted-lock-history
-gate: analyze
-round: 3
-status: answered
+gate: implement
+round: 2
+status: open
 ---
 
-# Revised design: approval
+# T008: Hosted verification
+
+## Q9: Hosted identity proof
+
+**Question:** Where are the separate read-only authorization and fresh, sanitized results from all five hosted readers for #185, or should T008 remain stopped?
+
+[Q7](#q7-verified-incident-reference--stop) and [Q8](#q8-implementation-approval)
+cover offline work only. Neither green CI nor `@copilot continue` authorizes
+a hosted read. [T008](tasks.md#phase-6-cross-cutting-verification) requires
+each reader (gates, sweep, pre-check, locked snapshot and publication) to
+verify both original views independently against the same incident reference:
+19/19 ordered starts and 7/7 boundaries per view. Counts alone do not prove
+[identity or coverage](contracts/incident-reference.md#hosted-identity-proof).
+
+Reply on [PR #247](https://github.com/PerfectThymeTech/agentic-engineering/pull/247)
+with `@copilot Q9: <authorization reference and sanitized results location>`
+or `@copilot Q9: stop` if unavailable. Share only safe coverage results and
+diagnostics, never identities, raw records or private trace links. Do not
+trigger triage for evidence. Neither answer lifts the #185 hold.
+
+## Revised design: approval (answered, analyze round 3)
 
 ### Analysis scan
 
@@ -13,7 +33,7 @@ status: answered
 {"revision":"5fdc96811f261d22e519c51a27ea6617dc5fa044","pass":3,"finding_ids":[]}
 ```
 
-## Q8: Implementation approval
+### Q8: Implementation approval
 
 **Question:** Do you approve the spec, plan, and tasks for implementation?
 

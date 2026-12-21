@@ -1,7 +1,7 @@
 ---
 feature: 241-hosted-lock-history
 issue: 241
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -94,3 +94,7 @@ on the human's behalf.
 - 2026-12-21 — implement session: T007 (Phase 5)
 - 2026-12-21 — T007: manually checked hypothetical histories against FR-004–006 in research.md. Only a proper ordered omission with complete, stable reads and an exact full independent match within bounds could support separate review after both Q2 prerequisites. Reordering, substitutions, wrong scope, ambiguity, partial or changing reads and exhausted limits all stop. Hosted omission, limits of permitted corrections and bounded access remain unproven. Four offline quickstart checks passed. No scan or policy change; #185 stays on hold.
 - 2026-12-21 — paused after T007: Phase 5 done
+- 2026-12-21 — resumed: T008 from 5723811 per [continuation](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7898191384), not authorization for hosted verification
+- 2026-12-21 — implement session: T008 (Phase 6)
+- 2026-12-21 — T008 offline checks at 5723811: [Harness CI passed](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50704396251/job/156460497277). Rechecked the separate Q8 approval and Q7 offline decision; both SHA-256 digests matched with final CRLF, as did 185-replay-v1, the incident head and all four distinct observation keys. All 74 offline triage tests and action pins passed. The offline budget check still rules out an unbounded scan.
+- 2026-12-21 — T008 blocked on [Q9](questions.md#q9-hosted-identity-proof): no separate read-only authorization or fresh proof for both views. Gates: unverified; sweep: unverified; pre-check: unverified; locked snapshot: unverified; publication: unverified. No hosted read, scan or dispatch performed. T008 remains open, recovery unverified and #185 on hold.
