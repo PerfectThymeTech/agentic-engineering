@@ -9,7 +9,7 @@ see the token.
 | Method | Endpoint (relative to `GITHUB_API_URL`) |
 | --- | --- |
 | `GET` | `/repos/{this repo}/...` paths on the allow-list: `issues/{pr}/timeline`, `issues/comments/{id}`, `pulls/{pr}`, `collaborators/{user}/permission`, `actions/runs/{id}`, `actions/workflows/{file}/runs`. No other path, including `contents/...` |
-| `POST` | `/graphql` only, body `{"query", "variables"}` whose document is a single anonymous or named `query` operation; any `mutation` or `subscription` token outside string literals, a second operation, or a non-JSON body refuses |
+| `POST` | `/graphql` only (reader queries and the diagnostic's own reviewed `nodes(ids:)` actor query, research.md R1), body `{"query", "variables"}` whose document is a single anonymous or named `query` operation; any `mutation` or `subscription` token outside string literals, a second operation, or a non-JSON body refuses |
 
 Also refused: any other host, scheme or port; `PUT`, `PATCH`, `DELETE`,
 `POST` elsewhere; request bodies on `GET`; redirects to another host;
@@ -27,8 +27,10 @@ Also refused: any other host, scheme or port; `PUT`, `PATCH`, `DELETE`,
 | Time per run | 10 min (job timeout 12) | run `stopped` (`run time cap`) |
 | Rate-limit headroom | `remaining` ≥ 50% of `limit`, REST and GraphQL separately | stage `stopped` (`rate limit reserve`) |
 
-Caps are checked before each request; a missing rate-limit header counts as
-`visibility uncertain`.
+Caps are checked before each request, including actor queries; a missing
+rate-limit header counts as `visibility uncertain`. A 403 or 404 on an
+endpoint the reader used is returned to the stage as `access differs`,
+not as a stop.
 
 ## Pagination
 

@@ -41,7 +41,9 @@ an extra key in the block refuses.
 3. The comment exists in this repository; its author is a maintainer by
    the same rule; the block parses.
 4. Named repository, PR and reference equal the inputs; named head equals
-   the live PR head.
+   the live PR head. A mismatch refuses the run (`approval mismatch`)
+   before any history read; no stage runs. A head that moves after this
+   check is a stage's `scope mismatch` (research.md R4).
 5. Named workflow equals this run's workflow path from
    `GITHUB_WORKFLOW_REF`; named run number equals `GITHUB_RUN_NUMBER`;
    `GITHUB_RUN_ATTEMPT` is `1`. A missing or unreadable value refuses.

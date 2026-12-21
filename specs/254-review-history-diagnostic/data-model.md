@@ -16,11 +16,11 @@ All entities live in memory for one run, except the reviewed digest file
 
 | Field | Values | Rules |
 | --- | --- | --- |
-| `scope` | demonstrated \| `unknown` | Checked first (#241 Observation). Repository and PR equal the approval's and the reviewed digests'; live head equals the approval's head only, never `incident_head` (Q13); the read interval is recorded |
+| `scope` | demonstrated \| `unknown` | Checked first (#241 Observation). Repository and PR equal the approval's and the reviewed digests'; live head equals the approval's head (Q13). A mismatch at authorization refuses the run; `unknown` here means the head moved after authorization and before this stage binds (Q18), with zero history requests. `incident_head` is no scope gate (Q17). The read interval is recorded |
 | `revision` | 40-hex SHA or `unknown` | Pinned default-branch commit of the reader bytes |
 | `reader_digest` | demonstrated \| `unknown` | SHA-256 of reader bytes equals the hosted stage's source per R1 |
 | `identity` | demonstrated \| `unknown` | Installation token of this repository |
-| `access` | demonstrated \| `unknown` | Same read visibility on every endpoint the reader used |
+| `access` | demonstrated \| `unknown` | Same read visibility on every endpoint the reader used; a 403/404, hidden or `ghost` actor or `null` node → `unknown`, reason `access differs` (Q21) |
 
 Any `unknown` → outcome `equivalence not established` with the reason of the
 first unknown field, in the order above (`scope` mismatch → reason
@@ -43,7 +43,9 @@ comparison result with `equivalence not established`.
 
 ## Canonical records (R5)
 
-- **Start**: `event_id` (string), `actor_id` (string), `action`
+- **Start**: `event_id` (string), `actor_id` (string; in the GraphQL
+  view from the diagnostic's own `nodes(ids:)` actor query, R1, Q16),
+  `action`
   (`labeled`), `label` (`sdd:review-triage`), `utc`
   (`YYYY-MM-DDTHH:MM:SSZ`), `order` (0-based index within the view),
   `eligible` (bool, per the reader's lock rule).
@@ -63,9 +65,12 @@ Bound to `repository`, `pr`, `incident`, `incident_head`,
 `algorithm`, `cutoff`; per view `start_digest`, `boundary_digest`,
 `boundary_id_digest`, `starts`, `boundaries`. Each view's digests and
 counts encode the complete verified incident set in that view's own IDs,
-never the incident-time view with its omissions (Q14). `incident_head` is
-metadata naming the accepted report's head; it is validated (40 hex) but
-never compared with the live head (Q13). `report` is non-empty. Schema in
+never the incident-time view with its omissions (Q14). `incident_head`
+names the accepted report's head; it is validated (40 hex), is neither an
+authorization nor a scope gate, and is compared with the live head only
+to classify an eligibility-only difference (Q13, Q17). `incident` is
+verified by the digest file PR's independent review, not by the run
+(Q20). `report` is non-empty. Schema in
 [contracts/reviewed-digests.md](contracts/reviewed-digests.md). A binding
 or version mismatch stops the run before any history read.
 
@@ -98,7 +103,11 @@ reviewed), observation start and end (UTC), fixed reason, and the literal
 authorized ──► bind ──unknown──► equivalence not established
                  │
                  ▼
-               read (transport) ──cap/rate/refused/visibility/missing──► stopped(reason)
+               read (transport) ──cap/rate/refused/own read uncertain/missing──► stopped(reason)
+                 │
+                 ▼
+               403/404, hidden or ghost actor, null node on a reader endpoint
+               ──► equivalence not established (access differs)
                  │
                  ▼
                head/reference/input changed, or records after cut-off ──► observation changed
@@ -107,9 +116,11 @@ authorized ──► bind ──unknown──► equivalence not established
                a view not read by the reader ──► source skipped
                  │
                  ▼
-               live head ≠ incident_head and a complete, fault-free view
-               differs only in boundary eligibility ──► equivalence not
-               established (eligibility at later head)
+               live head ≠ incident_head and, in a complete, fault-free
+               view, start digest, boundary identity digest and counts
+               match but boundary digest differs ──► equivalence not
+               established (eligibility at later head); wins over a
+               mismatch in the other view
                  │
                  ▼
                REST: incomplete, faulted or digest/count mismatch ──► rest incomplete

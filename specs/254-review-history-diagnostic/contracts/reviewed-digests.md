@@ -36,15 +36,19 @@ non-40-hex `incident_head`, or a missing or empty `report`.
 Each view's digests and counts encode the **complete verified incident
 set** (for #185, 19 starts and 7 boundaries) in that view's own IDs,
 never the view as observed at incident time with its omissions (Q14).
-`incident_head` is metadata: the run validates it but never compares it
-with the live head, which must equal the approval's head (Q13).
+`incident_head` is neither an authorization nor a scope gate: the run
+validates it and compares it with the live head (which must equal the
+approval's head, Q13) only to classify an eligibility-only difference
+(Q17, research.md R6). The run doesn't check `incident`; the reviewing
+PR verifies it (Q20).
 
 ## Provenance (checked by the reviewing PR, not the run)
 
 The digests may only be computed from a reference version accepted under
 [#241's offline reference acceptance](../../241-hosted-lock-history/contracts/incident-reference.md#offline-reference-acceptance):
 an independently reviewed, maintainer-approved passing report naming that
-version, its digest and the incident head. `report` and `incident_head`
+version, its digest and the incident head. The reviewing PR also verifies
+that `incident` names that report's incident. `report` and `incident_head`
 name that acceptance. Each view's records use that view's own stable IDs
 from the reference's proven cross-view mapping
 ([#241 evidence model](../../241-hosted-lock-history/data-model.md), Start).

@@ -1,7 +1,7 @@
 # Research: Diagnose hosted review history without changing PR state
 
-Every decision below traces to the spec (FR/SC) and the clarify answers
-(Q1–Q11). Line references are to the default branch at plan time; the
+Every decision below traces to the spec (FR/SC), the clarify answers
+(Q1–Q11) and the analyze answers (Q12–Q21). Line references are to the default branch at plan time; the
 implementation re-verifies them against the pinned revision.
 
 ## R1. Which code each Level 1 stage runs
@@ -23,6 +23,18 @@ default-branch revision. For gates, a PR that changes `tooling/ci` ran
 candidate code; the diagnostic never runs candidate-PR code (constraint), so
 that stage reports `equivalence not established` (reason: `gates ran PR
 code`) instead of substituting the default-branch reader.
+
+**GraphQL actors** (Q16 A): no Level 1 reader requests a label event's
+actor (`LABELS_QUERY` in `triage_sweep.py` and the pre-check's labels
+query return only `id`, `createdAt` and `label`). After a stage's reader
+finishes, the diagnostic sends its own reviewed, read-only query
+`query($ids: [ID!]!) { nodes(ids: $ids) { ... on LabeledEvent { id actor
+{ ... on Node { id } } } } }` for the event IDs that reader's GraphQL view
+returned, in batches of at most 100 IDs, through the same transport and
+caps. It never changes the reader's request or response. A missing node,
+a missing or `null` actor, an ID not returned by the reader or a response
+of another shape makes that GraphQL view `graphql inconsistent` (`invalid
+record`). If the reader didn't read GraphQL, no actor query is sent.
 
 **Alternatives considered**: Treat gates and sweep as one stage because they
 share `verified_review_history`: rejected; they differ in head binding and
@@ -91,15 +103,23 @@ offline test path; rejected). Python port (reimplementation; rejected).
   same installation identity as the stages' `github.token`; demonstrated by
   a read that only that installation token can perform for this repository,
   never by the workflow name or permission block.
-- **Effective access**: Q3 A. The diagnostic requests only the endpoints
-  the stage's reader requests and checks each succeeds with the same
-  visibility (no 403/404, no hidden or `ghost` actor, no `null` nodes). Any
-  difference is `equivalence not established`.
+- **Effective access**: Q3 A, Q21 A. The diagnostic requests only the
+  endpoints the stage's reader requests and checks each succeeds with the
+  same visibility. A 403 or 404, a hidden or `ghost` actor or a `null`
+  node on any of them is `equivalence not established` (`access differs`).
+  `stopped` (`visibility uncertain`) is kept for the diagnostic's own
+  completeness and binding reads (authorization, run values, rate-limit
+  headers) that it can't make.
 - **Scope** (checked first): repository and PR number equal the
   approval's and the reviewed digests' binding; the live head equals the
-  head the approval names, and is re-read after the stage. The reviewed
-  digests' `incident_head` is metadata, never compared with the live head
-  (Q13 B), because #185's head has moved past the incident head.
+  head the approval names, and is re-read after the stage. A mismatch at
+  authorization refuses the run (`approval mismatch`, R7); a stage
+  reports `scope mismatch`, with zero history requests, only when the
+  live head moved after authorization and before that stage binds
+  (Q18 A). The reviewed digests' `incident_head` is neither an
+  authorization nor a scope gate (Q13 B, Q17 A): #185's head has moved
+  past the incident head. It is compared with the live head only to
+  classify an eligibility-only difference (R6).
 
 **Rationale**: FR-002 forbids inferring any of these. Where the
 implementation can't demonstrate one, the stage stops with a fixed reason.
@@ -133,15 +153,23 @@ rejected). Per-record digests (more data in the file, no gain; rejected).
 ## R6. Outcome precedence
 
 **Decision**: Per stage, the first that applies: `stopped` (cap, rate
-limit, refused request, uncertain visibility, missing input) →
-`equivalence not established` → `observation changed` (head change, drift
-after cut-off, reference or input changed during the stage) → `source
-skipped` (the reader didn't read a view) → `equivalence not established`
-(`eligibility at later head`: live head ≠ `incident_head` and a complete,
-fault-free view's start digest, boundary identity digest and counts
-match while its boundary digest doesn't) → `rest incomplete` (REST view
-incomplete, partial, duplicated, ambiguous or mismatched) → `graphql
-inconsistent` (GraphQL view the same) → `agree`. See the state machine in
+limit, refused request, `visibility uncertain` on the diagnostic's own
+completeness or binding reads, missing input) → `equivalence not
+established` (binding unknown, `scope mismatch`, `access differs`) →
+`observation changed` (head change, drift after cut-off, reference or
+input changed during the stage) → `source skipped` (the reader didn't
+read a view) → `equivalence not established` (`eligibility at later
+head`: live head ≠ `incident_head`, and in at least one view that is
+complete and fault-free the start digest, boundary identity digest and
+counts match while the boundary digest doesn't) → `rest incomplete`
+(REST view incomplete, partial, duplicated, ambiguous or mismatched) →
+`graphql inconsistent` (GraphQL view the same) → `agree`.
+
+Precedence for the eligibility rule (Q17 A): drift and a head change
+win; a start-digest or count mismatch, or any fault, in the same view
+prevents it (that view's own mismatch outcome applies); when one view
+qualifies and the other view has a mismatch, the eligibility outcome
+wins. The same predicate is stated in FR-005 and the state machine. See the state machine in
 [data-model.md](data-model.md).
 
 **Rationale**: FR-005 needs exactly one outcome; the order puts safety and

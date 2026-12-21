@@ -17,7 +17,7 @@ Expected results:
 
 | Scenario | Expected |
 | --- | --- |
-| Synthetic 19-start/7-boundary control, every Level 1 stage | `agree`, 19/19 starts, 7/7 boundaries (SC-001) |
+| Synthetic 19-start/7-boundary control, every Level 1 stage (gates, sweep, precheck) | `agree`, 19/19 starts, 7/7 boundaries in both views (SC-001) |
 | Omission in REST only | `rest-incomplete` |
 | Substitution at an equal UTC second (GraphQL) | `graphql-inconsistent`, counts equal |
 | Duplicate event | non-agreeing (`rest-incomplete` or `graphql-inconsistent` by view) |
@@ -27,7 +27,11 @@ Expected results:
 | Partial page / repeated cursor / empty middle page | non-agreeing (`partial page`) |
 | Head changes between reads | `observation-changed` (`head changed`) |
 | Live head other than the incident head, one boundary's eligibility flipped | `equivalence-not-established` (`eligibility at later head`), never `agree` |
-| Repository, PR or approval head differs from the live scope | `equivalence-not-established` (`scope mismatch`) before any history read |
+| Approval's repository, PR or head differs from the live scope at authorization | run `refused` (`approval mismatch`), no stage reads history |
+| Live head moves after authorization, before a stage binds | that stage `equivalence-not-established` (`scope mismatch`), no history read |
+| Pre-check reads GraphQL but not REST | precheck `source-skipped` (`not read`) |
+| GraphQL actor can't be established for a returned event | `graphql-inconsistent` (`invalid record`) |
+| 403/404, hidden or `ghost` actor, `null` node on a reader endpoint | `equivalence-not-established` (`access differs`) |
 | Every state-changing request type (`PUT`, `PATCH`, `DELETE`, REST `POST`, GraphQL mutation, other host) | refused before sending (SC-002) |
 | Each cap and the rate-limit reserve | `stopped` with its fixed reason, within the cap (SC-005) |
 | Concurrent dispatches, rerun (attempt 2), lagging listing, wrong run number or workflow, run created before approval, approval edited after run, missing run values | refused before any history read (SC-008) |
