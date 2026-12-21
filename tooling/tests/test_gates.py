@@ -3130,9 +3130,11 @@ esac
             return log.read_text(encoding="utf-8").splitlines()
 
     def test_history_failure_preserves_cleanup_without_retriage_advice(self):
-        calls = "\n".join(self.finish(current_head=None, safe_outputs="failure"))
-        self.assertIn("--remove-label sdd:review-triage", calls)
-        self.assertNotIn("sdd:re-triage", calls)
+        for head in (None, "b" * 40):
+            with self.subTest(head=head):
+                calls = "\n".join(self.finish(current_head=head, safe_outputs="failure"))
+                self.assertEqual(calls.count("--remove-label sdd:review-triage"), 1)
+                self.assertNotIn("sdd:re-triage", calls)
         self.assertIn("if: always() && needs.lock.result != 'skipped'", self.WORKFLOW)
 
     def test_finish_reruns_failed_gates_but_stops_when_the_head_moves(self):
@@ -3465,7 +3467,7 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
         pre = self.precheck("pull_request_review", {"pull_request": {"number": 14}}, threads, **args)
         self.assertEqual(status, int(failure), output)
         if failure:
-            self.assertNotIn("unresolved=", output)
+            self.assertNotRegex(output, r"(?m)^(unresolved|escalated|escalated_ids)=")
             self.assertNotIn("needs_triage", pre)
             with self.assertRaisesRegex(SystemExit, "Review history incomplete") as caught:
                 self.snapshot(threads, **args)
@@ -3628,6 +3630,92 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
             with self.subTest(change=change), patch.dict(record, change):
                 for report in self.history_reports(*args, source=source, failure=True):
                     self.assertEqual(report["reason"], "missing round start")
+
+    def test_history_rechecks_each_stage_before_acting(self):
+        events, threads, _ = self.long_review_history()
+        # T1's instruction arrived inside the round. T2 is an independent open blocker.
+        shifted_time = events[23]["created_at"]
+        events = [dict(events[23], created_at=events[21]["created_at"]), events[47]]
+        labels = self.label_events(events)
+        threads = threads[:2]
+        threads[0]["comments"]["nodes"][1]["url"] = "https://github.com/octo/repo/pull/14#discussion_r11"
+        threads[1]["isResolved"] = False
+        threads[1]["comments"]["nodes"].pop(1)
+        evidence = {"head": decisions.HEAD, "branch": "feature", "checks": []}
+        self.snapshot(threads, events=events, labels=labels, evidence=evidence)
+        guards = self.outputs["inline_guards"]
+        self.assertEqual([(g["thread"], g["source"]) for g in json.loads(guards)],
+                         [("T1", threads[0]["comments"]["nodes"][1]["url"])])
+        self.assertEqual(self.snapshot_reads, [0, "rest"])
+        pre = self.precheck("pull_request_review", {"pull_request": {"number": 14}}, threads,
+                            events=events, labels=labels)
+        self.assertEqual((pre["pending"], pre["reads"]), ([["T1", 11]], self.snapshot_reads))
+        reads = []
+        status, output = self.count_history(events, threads, {}, labels, reads=reads)
+        self.assertEqual((status, reads), (0, [None]))
+        self.assertIn("unresolved=2\nescalated=0\n", output)
+
+        # Reuse the good snapshot, never its verdict. Each guard must read the live history again.
+        locked = dict(decisions.PR, labels=[{"name": triage_sweep.LOCK_LABEL}])
+        answer = {"type": "reply_to_pull_request_review_comment", "comment_id": 10,
+                  "body": decisions.blocked(root=10, decision="discussion_r11")}
+        shifted = [dict(labels[0], createdAt=shifted_time), labels[1]]
+        for reason, timeline, additions in [
+            ("", events, labels),
+            ("PR head changed", events, labels),
+            ("review history out of order", events[::-1], labels),
+            ("review history out of order", events, labels[::-1]),
+            ("repeated timeline event", events + events[-1:], labels),
+            ("missing round start", events[1:], labels),
+            ("missing round start", events, labels[1:]),
+            ("round starts disagree", events, shifted),
+        ]:
+            moved = reason == "PR head changed"
+            if reason:
+                with self.subTest(reason=reason, stage="gates, precheck, snapshot"):
+                    for report in self.history_reports(timeline, threads, {}, additions, failure=True, change_head=moved):
+                        self.assertEqual(report["reason"], reason)
+            for mode, group in [("--sweep-one", ""), ("--prepare-group", "401"),
+                                ("--verify-decisions", "401"), ("--verify-decisions", "")]:
+                if group and not reason:
+                    continue  # No grouped response in this inline control.
+                sweeping = mode == "--sweep-one"
+                env = {"GITHUB_REPOSITORY": decisions.REPO, "PR": "14", "DRY_RUN": "true",
+                       "DECISION_ID": group, "GITHUB_RUN_ATTEMPT": "1", "INLINE_GUARDS": "" if group else guards,
+                       "THREADS_JSON": "snapshot.json", "GH_AW_AGENT_OUTPUT": "detected.json"}
+                reads = []
+                with self.subTest(reason=reason, mode=mode, group=group), \
+                        self.history_api(timeline, threads, {}, additions, reads=reads) as api, \
+                        patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["sweep", mode]), \
+                        patch.object(triage_sweep, "select_prs", return_value=[decisions.PR if sweeping else locked]), \
+                        patch.object(triage_sweep, "_review_head", return_value="b" * 40 if moved else decisions.HEAD), \
+                        patch.object(triage_sweep, "plan", wraps=triage_sweep.plan) as plan, \
+                        patch.object(triage_sweep, "run_gh") as run, patch.object(Path, "write_text") as write, \
+                        patch.object(Path, "read_text", return_value=json.dumps({"items": [answer]})) as read, \
+                        redirect_stdout(StringIO()) as out:
+                    self.assertEqual(triage_sweep.main(), int(bool(reason)), out.getvalue())
+                    log = out.getvalue()
+                    self.assertNotRegex(log, r"discussion_r|triage: apply|owner|private detail")
+                    report = json.loads(log.split("Review history: ")[1].splitlines()[0])
+                    self.assertEqual(report["reader"], {"--sweep-one": "sweep", "--prepare-group": "prepare",
+                                                        "--verify-decisions": "publish"}[mode])
+                    self.assertEqual(report["reason"], reason)
+                    self.assertEqual(report["coverage"], "incomplete" if reason else "complete")
+                    run.assert_not_called()
+                    write.assert_not_called()
+                    if reason:
+                        self.assertIn("Review history incomplete", log)
+                        self.assertNotRegex(log, "skip:|re-triage")
+                        plan.assert_not_called()
+                        read.assert_not_called()
+                    else:
+                        self.assertEqual(reads, [None])
+                        self.assertEqual(sum("--paginate" in call.args[0] for call in api.call_args_list), 1)
+                        if sweeping:
+                            plan.assert_called_once()
+                            self.assertIn("a triage round already started", log)
+                        else:
+                            read.assert_called_once()
 
     def test_sweep_verifies_history_before_dispatch_or_no_work(self):
         events, threads, more = self.long_review_history()

@@ -64,7 +64,7 @@ Keep #185's patch and rechecks on hold.
 
 ## Phase 4: US2 — preserve stop conditions (P1)
 
-- [ ] T005 [US2] Add parity cases in `tooling/tests/test_gates.py` for
+- [X] T005 [US2] Add parity cases in `tooling/tests/test_gates.py` for
   all five stages in [the contract](contracts/incident-reference.md),
   including grouped preparation and live publication guards (FR-002/003).
   Check: repeat T001's command; a changed head, disputed ordering, missing
