@@ -538,8 +538,11 @@ def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruct
     run = re.compile(rf"\brun:\s*https://github\.com/{re.escape(snapshot.pr.repository)}/actions/runs/([1-9][0-9]*)\b")
     found, doubtful = [], False
     for comment in thread["comments"][1:]:
-        body = _text(comment.get("body"))
-        if _text(comment.get("createdAt")) <= instruction.created or not decision.search(body):
+        body, created = _text(comment.get("body")), _text(comment.get("createdAt"))
+        if not isinstance(comment.get("body"), str) or not created:
+            doubtful = True  # An unreadable comment could be the reply.
+            continue
+        if created <= instruction.created or not decision.search(body):
             continue
         if not trusted_reply(comment) or comment.get("lastEditedAt") or comment.get("isMinimized"):
             doubtful = True

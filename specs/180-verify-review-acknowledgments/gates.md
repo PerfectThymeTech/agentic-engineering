@@ -92,3 +92,4 @@ on the human's behalf.
 - 2026-12-21 — implement session: T020–T020 (Phase 4: User Story 2 - Read earlier effects (P1)), converge repair for FR-013
 - 2026-12-21 — T020 repair (FR-013): an attributed reply that is untrusted, edited, minimized, author-less, or lacks a run origin or id now reads uncertain(observation) without receipts, never absent; trusted verdicts and handoffs stay absent. 51 report tests, 209 focused tests pass; six.json and interrupted.json outputs unchanged and replay-identical; full suite 1346 run, only the 2 CI-tooling test_supply_chain tests fail locally
 - 2026-12-21 — implementation complete
+- 2026-12-21 — T020 repair (FR-013) completed before pass 2: an attributed reply with no readable timestamp or body also reads uncertain(observation), never absent. 51 report tests, 209 focused tests pass; fixture outputs unchanged

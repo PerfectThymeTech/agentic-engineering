@@ -760,6 +760,8 @@ class EffectTest(unittest.TestCase):
                 body=re.sub(r"run: \S+", "", self.comments(d)[-1]["body"])),
             "edited": lambda d: self.comments(d)[-1].update(lastEditedAt="2026-12-03T01:00:00Z"),
             "minimized": lambda d: self.comments(d)[-1].update(isMinimized=True),
+            "no timestamp": lambda d: self.comments(d)[-1].pop("createdAt"),
+            "unreadable body": lambda d: self.comments(d)[-1].update(body=None),
         }
         for name, change in changes.items():
             with self.subTest(name):
