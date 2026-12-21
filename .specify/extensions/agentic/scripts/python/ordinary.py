@@ -165,10 +165,20 @@ def ledger(text):
     return data, [entry for entry in history if "approved for implementation" in entry]
 
 
+LINE_BREAKS = re.compile(r"[\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")
+
+
+def task_lines(text):
+    """LF or CRLF lines only: a boundary that str.splitlines() alone sees would hide a task from other parsers."""
+    body = text.replace("\r\n", "\n").rstrip("\r\n")
+    require(not LINE_BREAKS.search(body), "Use only LF or CRLF line breaks in tasks.md")
+    return body.split("\n")
+
+
 def tasks(text):
     states = {}
     phase = ""
-    for line in text.splitlines():
+    for line in task_lines(text):
         heading = gates.SECTION_RE.match(line)
         if heading:
             phase = heading[1]
@@ -213,7 +223,7 @@ def task_intent(text):
 def blocks(text):
     """Each task's unticked line with its indented lines, and the other non-blank lines (sdd_gates rule)."""
     found, other, current = {}, [], None
-    for line in task_intent(text).replace("\r\n", "\n").split("\n"):
+    for line in task_lines(task_intent(text)):
         line = line.rstrip()
         task = gates.TASK_RE.match(line)
         if task:
@@ -231,7 +241,7 @@ def blocks(text):
 
 def appended(earlier, text):
     """Earlier lines stay exact apart from ticks; only new convergence phases of tasks may follow them."""
-    old, new = (task_intent(body).replace("\r\n", "\n").rstrip("\n").split("\n") for body in (earlier, text))
+    old, new = (task_lines(task_intent(body)) for body in (earlier, text))
     tail = [line.rstrip() for line in new[len(old):] if line.strip()]
     found, other = blocks("\n".join(tail))
     phases = [i for i, line in enumerate(tail) if CONVERGENCE_RE.fullmatch(line)]
