@@ -79,6 +79,8 @@ acquisition or a release since the claim breaks the argument and is refused.
 
 ## R3. Binding the run and proving that publication never started
 
+> Superseded in part by [R10](#pr-266-review-findings): the binding step shows only that a run received *some* locator. It is not a binding to this claim.
+
 **Decision**: For every #N triage run created at or after the claim time,
 list the jobs of every attempt (`/actions/runs/{id}/attempts/{n}/jobs`).
 A run is *grouped* when a job's step "Bind the original grouped response
@@ -154,3 +156,51 @@ listings use `per_page=100` and must match `total_count`.
 | #180 / #250 | Owns publication recovery. #253 stops at any possible publication |
 | #181 / #249 | Escalation and budgets; no shared change |
 | #252 | Repair authority; no shared change |
+
+## R10. PR #266 review findings
+
+<a id="pr-266-review-findings"></a>
+
+Nine review threads on #266 were escalated by the review triage at head
+`c0823e7` (rounds 1–5). This table maps each one to the revised
+requirement and the artifact that will carry the change. Plan, contracts,
+data model, quickstart and tasks change only after Q18–Q20 are answered.
+Until then, the implementation on the branch is not the approved design.
+
+| ID | Thread root | Finding (sanitized) | Revised requirement | Artifacts to change |
+| --- | --- | --- | --- | --- |
+| E1 | 5005803594 | Retirement rereads only the index; a triage round can start meanwhile (separate concurrency groups) | FR-005 exclusive control through the final check and write; Q18 | spec (done), plan, recovery-rules, tasks |
+| E2 | 5005803702 | An unclassifiable run whose publisher *succeeded* does not block rotation | FR-005 publication proof for runs of unknown kind; FR-006; Q19 | spec (done), recovery-rules, data-model, tasks |
+| E3 | 5005803759 | The binding step proves some `decision_id`, not this locator; a stale dispatch qualifies | FR-002 binding definition; FR-005; Q18 | spec (done), R3 note (done), plan, recovery-rules, data-model, tasks |
+| E4 | 5005833167 | Recheck for competing writers at the write boundary; the sweep slot excludes no event-triggered triage | FR-005; Q18 (same decision as E1) | as E1 |
+| E5 | 5005833178 | No lock event is tied to the grouped run; an inline round's pair can stand in | FR-002 run, attempt and lock pair binding; Q18 | spec (done), lock-sequence, recovery-rules, tasks |
+| E6 | 5006591144 | An unreadable final index reread leaves no status | FR-004 one line per stopped decision; FR-006 unreadable versus verified replacement | spec (done), grouped-status, recovery-rules, tasks |
+| E7 | 5006591160 | The pager fetches page 11 before the ten-page cap trips | FR-002 bounded read before request 11 | spec (done), lock-sequence, R8, tasks |
+| E8 | 5006591167 | The original-response lookup runs before the claim branch; failures abort recovery or escape at selection | FR-005 spent claims on recovery evidence alone; FR-003 unreadable original at selection; Q20 | spec (done), grouped-status, plan, tasks |
+| E9 | 5006825525 | Same as E3 (round 5) | FR-002, FR-005; Q18 | as E3 |
+
+**Verified facts (read-only, at `c0823e7`)**:
+
+- The triage `run-name` is `SDD review triage: PR #N`. The REST run record
+  has no dispatch inputs. No existing trusted field names the locator a run
+  checked.
+- Triage serializes per PR (`sdd-review-triage-<N>`, no cancel in progress).
+  The sweep's per-PR job uses `sdd-triage-sweep-pr-<N>`. Triage's opening
+  step adds the lock label with no check that it is free, so the label is
+  not a mutex the sweep could share.
+- The live-decision check runs inside `safe_outputs`, before publication,
+  and refuses a locator that differs from the live claim. A grouped run
+  created after the claim, with `safe_outputs` successful and the index
+  unchanged since the claim, is therefore bound to this claim. This keeps
+  completed-round rotation provable. A failed run before publication has no
+  equivalent proof.
+- Repository rules require any `.github/` change to land in a dedicated pull
+  request, not in this feature.
+
+**Consequence**: Under the current contract, automatic retirement of a
+failed-before-publication claim cannot meet FR-005. Either the claim is
+retained with the manual reset (Q18 A), or a separate coordination and
+binding design lands first (Q18 B). The alternatives R3 rejected (logs,
+timing and recording the run in the index) remain rejected as proof on
+their own. Recording the dispatched run in the index binds the run but not
+its lock pair, and gives no exclusive control.

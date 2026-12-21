@@ -21,6 +21,15 @@ actionable without repeating effects. Preserve [#215's resolved-thread
 checks](../215-fix-review-history/spec.md#functional-requirements); these
 do not by themselves establish the history of a grouped claim.
 
+**Design revision (PR #266 review)**: Nine escalated review findings (E1–E9,
+mapped in [research.md](research.md#pr-266-review-findings)) showed that the
+implemented recovery treated evidence as proof that FR-002 and FR-005 did not
+allow. A failed run was not tied to the exact claim, the lock pair was not
+tied to that run, unclassified runs could hide publication, and the sweep had
+no exclusive writer control at the final check and write. This revision
+states those obligations explicitly and retains the claim whenever any of
+them is unproven.
+
 ## Clarifications
 
 ### Session 2026-12-21
@@ -90,11 +99,15 @@ missing and conflicting evidence. Repeat each event and deliver it late.
 
 **Acceptance Scenarios**:
 
-1. **Given** an expired claim, a uniquely bound failed round that stopped
-   before publication, complete proof of no effects and no competing writer,
-   **when** recovery is eligible, **then** refresh the same index once with
-   a new code and current outstanding findings. Only a new authorized
-   response can request work. No previous response becomes valid again.
+1. **Given** an expired claim, a failed round that stopped before
+   publication and whose run, attempt and lock pair are proven to belong to
+   this exact claim, complete proof of no effects and proven exclusive
+   writer control through the final check and write, **when** recovery is
+   eligible, **then** refresh the same index once with a new code and current
+   outstanding findings. Only a new authorized response can request work. No
+   previous response becomes valid again. [NEEDS CLARIFICATION: Q18, whether
+   automatic retirement stays in this feature when the current contract
+   cannot prove the binding or exclusive control]
 2. **Given** an unexpired claim, a live or unaccounted attempt, missing
    release, or uncertain effects, **when** recovery is considered, **then**
    preserve the claim and all blockers. Changes by others after the
@@ -118,6 +131,17 @@ missing and conflicting evidence. Repeat each event and deliver it late.
   withheld permissions, repeated attempts, later locks and delayed releases.
 - A skipped publisher alone, empty replies, elapsed time, a failure result,
   or an absent lock alone does not prove no effects or exclusive ownership.
+- A run that reached the grouped binding step proves only that it received
+  some locator, not this claim's: a delayed dispatch for an older claim
+  fails the same way. A visible acquire and release pair may belong to an
+  unrelated inline round.
+- A run whose kind (grouped or inline) cannot be determined may still have
+  published. A triage round can start while the sweep collects evidence.
+- The final index reread can fail, return malformed data, or show a
+  verified replacement; these are different outcomes.
+- A spent claim's original response can be edited, hidden or unreadable;
+  that neither blocks nor enables recovery. An unreadable original during
+  a new selection must not be claimed.
 
 ## Requirements *(mandatory)*
 
@@ -134,9 +158,14 @@ missing and conflicting evidence. Repeat each event and deliver it late.
   matching acquisition since the claim, still owned by the original round.
   At recovery prove the same acquisition and its release by the bound
   round, with no other acquisition between them and none still held.
-  Include events at the boundary; block
+  Binding means trusted evidence ties the exact claim locator, the run, the
+  attempt and the lock acquire and release pair to each other. A run, an
+  attempt or a lock pair not proven to belong to this claim proves nothing
+  about it. Include events at the boundary; block
   ambiguous ordering. Recheck before writes. Do not weaken routine checks
-  or require unrelated historical totals to match.
+  or require unrelated historical totals to match. The grouped lock-history
+  read never issues a request beyond its ten-page limit: when the last
+  allowed page reports more, the history is incomplete.
 - **FR-003**: Fail closed on missing, contradictory, stale or unbounded
   evidence. Distinguish routine coverage from grouped evidence. Report
   stable, separate reasons for missing or changed selection, claim mismatch,
@@ -144,27 +173,46 @@ missing and conflicting evidence. Repeat each event and deliver it late.
   missing, repeated or wrong-owner lock, unverifiable original, changed
   checkout or threads, invalid outputs and unavailable authority.
   Preserve the actual cause even when selection itself checks the claim.
+  At selection, an original response that cannot be read is not claimed and
+  is reported separately from a verified edited or hidden one. At recovery,
+  also report unbound or unclassified runs and an unreadable final index.
 - **FR-004**: Show the stage, first proven reason, next actor and corrective
   step on one line in the PR's existing sweep summary row and in the
   failing step's error. Distinguish waiting, unverifiable run, possible
   publication and fresh choice. Expose no private identifiers, raw history,
   submitted content, codes in diagnostics or credentials. Do not update the
-  claim's age or authority merely to report failure.
-- **FR-005**: Require expiry of the existing three-hour protection window,
-  one proven corresponding terminal failed run that took and released the
-  claim's lock, all attempts accounted for, proof publication never began
-  and complete confirmation of zero effects from this claim (including
-  pushes, replies, handoffs and resolutions). Changes by others after the
-  failure do not block recovery. Reconfirm no active, queued or competing
-  writer under existing exclusive control. Never unlock work.
-  The next eligible routine or targeted sweep for the PR performs recovery.
+  claim's age or authority merely to report failure. Every stopped grouped
+  decision the sweep evaluates gets exactly one line, including a failed
+  lookup that would otherwise leave no status.
+- **FR-005**: Retire a failed claim only with all of the following:
+  expiry of the existing three-hour protection window; one terminal failed
+  run whose claim locator, attempt and lock acquire and release pair are
+  proven bound to this claim (FR-002); every attempt of every #N triage
+  run since the claim accounted for and classified; proof that publication
+  never began, including by any run whose kind cannot be determined; complete
+  confirmation of zero effects from this claim (including pushes, replies,
+  handoffs and resolutions); and exclusive writer control proven through
+  the final evidence check and the write, so no active, queued or competing
+  writer can start in between. Retain the claim whenever any of these is
+  unproven. Evaluate a spent claim on recovery evidence alone: the original
+  response's current state or lookup neither blocks nor enables recovery.
+  Changes by others after the failure do not block recovery. Never unlock
+  work. The next eligible routine or targeted sweep for the PR performs
+  recovery. [NEEDS CLARIFICATION: Q18, how this feature proceeds when the
+  current contract cannot prove the binding or exclusive control]
 - **FR-006**: Only on full proof, retire once in the existing index and
   require a fresh decision. Do not dispatch, retry, publish outcomes, change
-  findings or clear gates on that basis. Keep attempted publication and
-  unknown or partial effects blocked for separate verified reconciliation;
-  their status names the manual reset: after confirming the round ended
-  without publishing, a maintainer deletes the decision index and the next
-  sweep posts a fresh one. Preserve normal completed-round handling.
+  findings or clear gates on that basis. Immediately before any write that
+  retires a claim, reread the live index: a readable, changed index is a
+  verified replacement and is skipped without a write or status; an
+  unreadable or malformed reread retains the claim and reports why. Keep
+  attempted publication, unknown or partial effects and unproven bindings
+  blocked for separate verified reconciliation; their status names the
+  manual reset: after confirming the round ended without publishing, a
+  maintainer deletes the decision index and the next sweep posts a fresh
+  one. Preserve normal completed-round handling, except that a run whose
+  kind cannot be determined is handled as Q19 decides. [NEEDS
+  CLARIFICATION: Q19]
 - **FR-007**: Document the operator steps for waiting, restoring evidence,
   confirming possible effects, the manual reset and answering a newly
   issued selection. Replies already posted to threads remain the record of
@@ -187,7 +235,9 @@ missing and conflicting evidence. Repeat each event and deliver it late.
   existing behavior, including one and 30 entries.
 - **SC-002**: Each isolated refusal yields its distinct reason, stage,
   responsible actor and safe next action, with zero sensitive disclosures.
-- **SC-003**: The first eligible recovery produces one fresh selection.
+- **SC-003**: The first eligible recovery produces one fresh selection, and
+  every claim whose binding, no-publication proof or exclusive control is
+  unproven is retained with its status.
   Repeated, delayed, overlapping or uncertain cases produce zero duplicate
   writes, replays, false resolutions or automatic unlocks.
 - **SC-004**: A maintainer following the operator guidance can distinguish
@@ -205,3 +255,14 @@ missing and conflicting evidence. Repeat each event and deliver it late.
 - While the hosted histories disagree about a claim's lock events (#241),
   the claim stays blocked with that reason. This change neither works
   around nor resolves the disagreement.
+- Limits of the current contract (verified at revision `c0823e7`): this
+  feature changes no workflow, and repository rules put any `.github/`
+  change in a dedicated pull request. Within that contract, no existing
+  trusted record names the claim locator a triage run checked (the run
+  name carries only the PR number), and the sweep and event-triggered
+  triage use separate concurrency groups with no shared mutex (triage
+  adds its lock label without checking it). So a failed run cannot be
+  bound to the exact claim, and the sweep cannot prove exclusive writer
+  control. A grouped run whose publication succeeded is different: publication
+  validates the live claim, so it proves the binding for completed-round
+  handling. Any new trust source or coordination is a human choice (Q18).

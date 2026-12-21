@@ -2,17 +2,17 @@
 feature: 253-recover-grouped-claims
 issue: 253
 awaiting: agent
-clarify: passed
+clarify: pending
 clarify_rounds: 2
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 5
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 1
 converge_gap_passes: 0
 review_rounds: 5
@@ -117,3 +117,4 @@ on the human's behalf.
 - 2026-12-21 — review round 3: 3 applied, 0 rejected, 0 escalated; grouped-decision tests passed (87). Full harness: 1335 tests, two CI prerequisite failures (pinned dependency-review action and PSScriptAnalyzer 1.24.0).
 - 2026-12-21 — review round 4: 0 applied, 0 rejected, 3 escalated
 - 2026-12-21 — review round 5: 0 applied, 0 rejected, 1 escalated
+- 2026-12-21 — design revision for PR #266 review: 9 escalated findings (E1-E9, threads at head c0823e7) mapped in research.md R10; spec FR-002 to FR-006, SC-003, US3/AC1, edge cases and assumptions revised; Q17 approval at 68900dd no longer covers the design; clarify and all later gates reopened; branch implementation is not the approved design and is not changed in this session
