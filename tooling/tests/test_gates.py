@@ -3912,6 +3912,54 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
         self.assertEqual(expected["T03", "D03", "R03"], ("L12", "L19"))
         return starts, omitted, complete, labels, threads, aliases, expected, control
 
+    def observe_185(self, events, labels, threads, aliases, **pages):
+        def observed_starts(events, field):
+            times = triage_sweep._label_locks(iter(events), field)
+            locks = [e for e in events if e["label"]["name"] == triage_sweep.LOCK_LABEL]
+            return [(e["id"], (e.get("actor") or {}).get("id"), time) for e, time in zip(locks, times, strict=True)]
+
+        # Only the offline comparison collects all discrepancies. The runtime reader still stops at one.
+        repo, number = "octo/repo", 14
+        with self.history_api(events, threads, {}, labels, permission="write", **pages), \
+                patch.dict(os.environ, {"BLOCKED_USERS": ""}):
+            decides = triage_sweep.decision_checker(repo)
+            head = triage_sweep._review_head(repo, number)
+            timeline = triage_sweep.fetch_timeline(repo, number, verify=True)
+            fetched = triage_sweep.fetch_threads(repo, number, head=head)
+            checked = triage_sweep.with_group_history(repo, number, fetched, timeline, decides)
+            additions = list(triage_sweep._pr_nodes(repo, number, triage_sweep.LABELS_QUERY, "timelineItems", head))
+            views = (observed_starts([e for e in timeline if e["event"] == "labeled"], "created_at"),
+                     observed_starts(additions, "createdAt"))
+            pairs = {}
+            pending = ({}, {})
+            escalation_starts = {"T01": "L01", "T02": "L01", "T03": "L09", "T04": "L09",
+                                 "T05": "L10", "T06": "L09", "T07": "L09"}
+            for thread in checked:
+                decision = triage_sweep.awaited_decision(thread, decides, [""])
+                self.assertIsNotNone(decision)
+                reply = thread["comments"][-1]
+                self.assertTrue(triage_sweep.is_triage_reply(reply))
+                key = (thread["id"], aliases[decision["databaseId"]], aliases[reply["databaseId"]])
+                selected = []
+                for view, waiting in zip(views, pending):
+                    times = [time for _, _, time in view]
+                    boundaries = triage_sweep.decisive_boundaries([thread], decides, times)
+                    self.assertEqual(boundaries, {reply["createdAt"]})
+                    latest = max(i for i, t in enumerate(times) if t <= reply["createdAt"])
+                    selected.append(view[latest][0])
+                    instruction = triage_sweep.awaited_decision(thread, decides, times)
+                    if instruction:
+                        waiting[thread["id"]] = aliases[instruction["databaseId"]]
+                    # The escalation predates the instruction; the final reply's cutoff would hide it.
+                    escalation = thread["comments"][1]
+                    self.assertTrue(triage_sweep.ESCALATION.match(escalation["body"]))
+                    earlier = max(i for i, t in enumerate(times) if t <= escalation["createdAt"])
+                    self.assertEqual(view[earlier][0], escalation_starts[thread["id"]])
+                    self.assertIsNone(triage_sweep.pending_escalation(thread, decides, times))
+                pairs[key] = tuple(selected)
+            self.assertEqual(triage_sweep._review_head(repo, number), head)
+            return views, pairs, pending
+
     def test_offline_replay_185_reports_all_seven_boundary_pairs(self):
         starts, omitted, complete, labels, threads, aliases, expected, control = self.replay_185_histories()
         ids = list(starts)
@@ -3920,55 +3968,11 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
                           for stamp in sorted({c["createdAt"] for c in instructions})],
                          [["D01", "D02"], ["D03", "D04", "D06", "D07"], ["D05"]])
 
-        def checked_starts(events, field, ids):
-            times = triage_sweep._label_locks(iter(events), field)
-            locks = [e for e in events if e["label"]["name"] == triage_sweep.LOCK_LABEL]
-            self.assertEqual([(e["id"], e["actor"]["id"]) for e in locks],
-                             [(k, starts[k]["actor"]["id"]) for k in ids])
-            self.assertEqual(times, [starts[k]["created_at"] for k in ids])
-            return times, [e["id"] for e in locks]
-
-        # Only the offline comparison collects all discrepancies. The runtime reader still stops at one.
         def offline_pairs(events, timeline_ids, **pages):
-            repo, number = "octo/repo", 14
-            with self.history_api(events, threads, {}, labels, permission="write", **pages), \
-                    patch.dict(os.environ, {"BLOCKED_USERS": ""}):
-                decides = triage_sweep.decision_checker(repo)
-                head = triage_sweep._review_head(repo, number)
-                timeline = triage_sweep.fetch_timeline(repo, number, verify=True)
-                fetched = triage_sweep.fetch_threads(repo, number, head=head)
-                checked = triage_sweep.with_group_history(repo, number, fetched, timeline, decides)
-                additions = list(triage_sweep._pr_nodes(repo, number, triage_sweep.LABELS_QUERY, "timelineItems", head))
-                views = (checked_starts([e for e in timeline if e["event"] == "labeled"], "created_at", timeline_ids),
-                         checked_starts(additions, "createdAt", ids))
-                pairs = {}
-                pending = ({}, {})
-                escalation_starts = {"T01": "L01", "T02": "L01", "T03": "L09", "T04": "L09",
-                                     "T05": "L10", "T06": "L09", "T07": "L09"}
-                for thread in checked:
-                    decision = triage_sweep.awaited_decision(thread, decides, [""])
-                    self.assertIsNotNone(decision)
-                    reply = thread["comments"][-1]
-                    self.assertTrue(triage_sweep.is_triage_reply(reply))
-                    key = (thread["id"], aliases[decision["databaseId"]], aliases[reply["databaseId"]])
-                    selected = []
-                    for (times, event_ids), waiting in zip(views, pending):
-                        boundaries = triage_sweep.decisive_boundaries([thread], decides, times)
-                        self.assertEqual(boundaries, {reply["createdAt"]})
-                        latest = max(i for i, t in enumerate(times) if t <= reply["createdAt"])
-                        selected.append(event_ids[latest])
-                        instruction = triage_sweep.awaited_decision(thread, decides, times)
-                        if instruction:
-                            waiting[thread["id"]] = aliases[instruction["databaseId"]]
-                        # The escalation predates the instruction; the final reply's cutoff would hide it.
-                        escalation = thread["comments"][1]
-                        self.assertTrue(triage_sweep.ESCALATION.match(escalation["body"]))
-                        earlier = max(i for i, t in enumerate(times) if t <= escalation["createdAt"])
-                        self.assertEqual(event_ids[earlier], escalation_starts[thread["id"]])
-                        self.assertIsNone(triage_sweep.pending_escalation(thread, decides, times))
-                    pairs[key] = tuple(selected)
-                self.assertEqual(triage_sweep._review_head(repo, number), head)
-                return pairs, pending
+            views, pairs, pending = self.observe_185(events, labels, threads, aliases, **pages)
+            for view, visible in zip(views, (timeline_ids, ids)):
+                self.assertEqual(view, [(k, starts[k]["actor"]["id"], starts[k]["created_at"]) for k in visible])
+            return pairs, pending
 
         # Split REST inside the acquisitions and GraphQL immediately after L12, independently.
         for size in (100, 92):
@@ -3999,6 +4003,72 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
         # Synthetic visibility control, not a third observation: L10 precedes all five later instructions.
         _, pending = offline_pairs(omitted[:-2], ids[:10])
         self.assertEqual(pending, ({"T03": "D03", "T04": "D04", "T05": "D05", "T06": "D06", "T07": "D07"}, {}))
+
+    def test_offline_replay_185_requires_exact_starts_and_boundaries_at_every_stage(self):
+        starts, _, complete, labels, threads, aliases, _, control = self.replay_185_histories()
+        expected = [(k, e["actor"]["id"], e["created_at"]) for k, e in starts.items()]
+        self.assertEqual((len(expected), len(control)), (19, 7))
+        stages = ("gates", "sweep", "precheck", "snapshot", "publish")
+
+        # Synthetic independent controls, not mappings for the archived hosted summaries.
+        def observe(stage, timeline, additions, replies):
+            # Routine readers confirm applicable times only. Complete coverage is not identity proof.
+            if stage == "precheck":
+                pre = self.precheck("pull_request_review", {"pull_request": {"number": 14}}, replies,
+                                    events=timeline, labels=additions)
+                self.assertNotIn("error", pre)
+                log = "\n".join(pre["info"])
+            elif stage == "snapshot":
+                self.snapshot(replies, events=timeline, labels=additions)
+                log = self.snapshot_log.getvalue()
+            else:
+                mode = {"gates": "--count-review-threads", "sweep": "--sweep-one", "publish": "--verify-decisions"}
+                with self.history_api(timeline, replies, {}, additions), patch.dict(os.environ, {"BLOCKED_USERS": ""}), \
+                        patch.object(sys, "argv", ["sweep", mode[stage]]), redirect_stdout(StringIO()) as out:
+                    decides = triage_sweep.decision_checker(decisions.REPO)
+                    triage_sweep.verified_review_history(decisions.REPO, 14, decides,
+                                                         head=None if stage == "gates" else decisions.HEAD)
+                log = out.getvalue()
+            report = json.loads(log.split("Review history: ")[1].splitlines()[0])
+            self.assertEqual((report["reader"], report["coverage"]), (stage, "complete"))
+            self.assertNotRegex(log, r"A0[12]|L02|discussion_r|triage: apply")
+            views, pairs, _ = self.observe_185(timeline, additions, replies, aliases)
+            return views == (expected, expected), pairs == control
+
+        def verified(results):
+            return all(results.get(stage) == (True, True) for stage in stages)
+
+        results = {stage: observe(stage, complete, labels, threads) for stage in stages}
+        self.assertTrue(verified(results))
+        for stage in stages:
+            with self.subTest(stage=stage, missing="observation"):
+                self.assertFalse(verified({k: v for k, v in results.items() if k != stage}))
+            with self.subTest(stage=stage, missing="boundary"):
+                partial = observe(stage, complete, labels, threads[:-1])
+                self.assertEqual(partial, (True, False))
+                self.assertFalse(verified({**results, stage: partial}))
+            reply = threads[-1]["comments"]["nodes"][-1]
+            with self.subTest(stage=stage, changed="boundary"), patch.dict(reply, createdAt=starts["L18"]["created_at"]):
+                shifted = observe(stage, complete, labels, threads)
+                self.assertEqual(shifted, (True, False))
+                self.assertFalse(verified({**results, stage: shifted}))
+            for source, events, field in [("timeline", complete, "created_at"), ("labels", labels, "createdAt")]:
+                # L02 selects no reply or escalation. Even a different event at its exact time must fail.
+                index = next(i for i, event in enumerate(events) if event["id"] == "L02")
+                start = events[index]
+                for case, replacement in [
+                    ("omitted", []),
+                    ("event", [dict(start, id="other-start")]),
+                    ("actor", [dict(start, actor={"id": "A02"})]),
+                    ("unknown actor", [dict(start, actor=None)]),
+                    ("time", [dict(start, **{field: "2000-01-01T00:35:07Z"})]),
+                ]:
+                    with self.subTest(stage=stage, source=source, case=case):
+                        changed = events[:index] + replacement + events[index + 1:]
+                        result = (observe(stage, changed, labels, threads) if source == "timeline"
+                                  else observe(stage, complete, changed, threads))
+                        self.assertEqual(result, (False, True))
+                        self.assertFalse(verified({**results, stage: result}))
 
     def test_offline_replay_185_rejects_broken_pages_on_complete_control(self):
         _, _, complete, labels, threads, *_ = self.replay_185_histories()

@@ -71,7 +71,7 @@ Keep #185's patch and rechecks on hold.
   start or contradictory history at any stage stops before action with
   cleanup intact. Agreement preserves decisions, independent blockers,
   diagnostic redaction and routine read counts.
-- [ ] T006 [US2] Test incident-only verification in `tooling/tests/test_gates.py`
+- [X] T006 [US2] Test incident-only verification in `tooling/tests/test_gates.py`
   against the T002 reference (FR-007). Check: repeat T001's command;
   suppress one non-decisive event or substitute an actor in one reader
   and require failure despite seven matching boundaries. Require 19/19
