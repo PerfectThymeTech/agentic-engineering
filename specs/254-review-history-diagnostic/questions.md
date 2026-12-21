@@ -164,6 +164,22 @@ Scope, premises and consequences: spec change, so clarify, plan, tasks and analy
 
 None.
 
+## Live reply to P254h
+
+@marvinbuss answered presentation `P254h` (questions at `3e3f3d5`) in a
+live agent session on 2026-12-21: the GitHub Copilot app Project
+conversation that coordinates this PR's local follow-up session relayed
+the choice Q46 A, Q47 B, Q48 A, Q49 A, Q50 A, Q51 A. As an answer line:
+
+```text
+P254h Q46: A, Q47: B, Q48: A, Q49: A, Q50: A, Q51: A
+```
+
+The coordinator's integration guidance: keep the implicit `metadata:
+read` distinct from any new permission grant; include offline permission
+parity; keep access failures ahead of ordinary source errors and `source
+skipped`.
+
 ## Live reply to P254g
 
 @marvinbuss answered presentation `P254g` in a live agent session (the
