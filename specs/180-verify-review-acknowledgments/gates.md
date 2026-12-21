@@ -68,3 +68,6 @@ on the human's behalf.
 - 2026-12-21 — implement session: T015–T015 (Phase 1: Setup)
 - 2026-12-21 — T015 baseline at main d2e215c: 209 focused tests green (test_triage_decisions, TriageWorkflowTest, TriageSweepTest, StatusBlockTest); PR diff is feature artifacts only; planned offline paths (tooling/ci/triage_report.py, tooling/tests/test_triage_report.py, tooling/tests/fixtures/triage_report/) absent; reuse points triage_decisions.parse, View.choose and triage_sweep.is_triage_reply present; no live changes needed
 - 2026-12-21 — paused after T015: Phase 1: Setup done
+- 2026-12-21 — resumed: T016 (Phase 2: Foundational prerequisites)
+- 2026-12-21 — implement session: T016–T016 (Phase 2: Foundational prerequisites)
+- 2026-12-21 — T016: offline snapshot reader in tooling/ci/triage_report.py; 10 tests in tooling/tests/test_triage_report.py green (duplicate keys, NaN, bad UTF-8, deep nesting and envelope errors exit 2 with fixed diagnostics and no echo; timeout/missing_page/rate_limit/read_failure/untrusted/unrecorded sources are gaps, not empty; input not mutated; 0 network, subprocess, model or write requests under instrumented boundaries; no live caller). 209 focused baseline tests green; full harness 1305 tests with only the 2 pre-existing environment failures in test_supply_chain (also failing without this change)

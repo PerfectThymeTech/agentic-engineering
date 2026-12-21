@@ -16,7 +16,7 @@ All focused checks below come from the [quickstart](quickstart.md).
 
 ## Phase 2: Foundational prerequisites
 
-- [ ] T016 Test snapshot ingestion and isolation in `tooling/tests/test_triage_report.py`, then implement the pure reader in `tooling/ci/triage_report.py` (FR-014–015).
+- [X] T016 Test snapshot ingestion and isolation in `tooling/tests/test_triage_report.py`, then implement the pure reader in `tooling/ci/triage_report.py` (FR-014–015).
   Validate [data-model.md](data-model.md) `Snapshot.pr`, `Snapshot.head`, `Snapshot.coverage`, `Snapshot.history`. Instrument network, subprocess, model and write boundaries for reuse across both stories.
   Check: `python3 -m unittest -v tooling.tests.test_triage_report` rejects duplicate keys and malformed input without echo, distinguishes empty from incomplete sources (timeout, missing page, rate limit) and observes no calls or mutations.
 
