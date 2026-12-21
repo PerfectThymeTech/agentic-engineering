@@ -44,7 +44,23 @@ separately from fixture outcomes. If only public correlations or replay
 are available, report **host binding unavailable**, not cloud success.
 Without a provider (the shipped default), host `resume`, `before` and
 `save` must each return `stop`, a reason, the maintainer and no task
-(SC-006). Live host integration is a separate activation prerequisite.
+(SC-006). Live host integration waits for verified native publisher
+identity, an [activation prerequisite](research.md#activation-prerequisites).
+
+```sh
+python3 - <<'EOF'
+import sys
+from pathlib import Path
+sys.path.insert(0, "tooling/ci")
+import ordinary_host
+feature = Path("specs/228-verify-preflight-evidence")
+for result in (ordinary_host.resume(feature), ordinary_host.before(feature, "T010"),
+               ordinary_host.save(feature, "T010")):
+    assert (result["result"], result["actor"], result["task"]) == ("stop", "maintainer", None), result
+    assert result["reason"] == "Native host binding unavailable; inspect only", result
+print("inspection only")
+EOF
+```
 
 1. Verify `resume` then `before` for an approved task without context or
    credit data. Expect exit 0, ordinary `consistent` only. Repeat with

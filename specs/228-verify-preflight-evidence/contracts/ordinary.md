@@ -55,8 +55,8 @@ for authoritative comparisons.
 
 **Scope ([Q6](../spec.md#session-2026-12-21)).** #228 ships this procedure
 without a native assignment provider, so the default host always takes
-step 4. Supplying and verifying that provider is a separate
-[activation prerequisite](../research.md#activation-prerequisites).
+step 4. Supplying that provider depends on verified native publisher
+identity, one of the [activation prerequisites](../research.md#activation-prerequisites).
 Recorded bindings exercise steps 1–3 in tests only.
 
 ## Results

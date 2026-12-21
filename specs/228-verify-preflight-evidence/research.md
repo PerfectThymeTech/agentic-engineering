@@ -92,8 +92,9 @@ or cloud acceptance. Activation, including #244, requires separate review of:
 2. **Advanced capacity evidence.** The [missing contract](#missing-contract)
    still applies to capacity-based continuation, independently of identity.
 
-Until both are verified and separately approved, the host remains
-inspection-only by default and advanced continuation remains disabled.
+Until item 1 is verified and separately approved, the host remains
+inspection-only by default. Until item 2 is too, advanced continuation
+remains disabled. Ordinary recovery never requires item 2.
 Every mandatory check, human decision, review and limit is unchanged.
 
 ## Original investigation: Can the installed command prove cloud capacity?

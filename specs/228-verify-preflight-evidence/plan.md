@@ -18,8 +18,9 @@ One unfinished task can be lost; a confirmed task must not be repeated.
 Local sessions are unsupported. [Research](research.md) distinguishes
 the proposed host trust boundary from the still [missing capacity
 contract](research.md#missing-contract). Neither replay nor ordinary
-success enables advanced continuation. The host ships inspection-only:
-live integration and verified native publisher identity are separate
+success enables advanced continuation. The host ships inspection-only;
+live integration waits for verified native publisher identity, and advanced
+continuation also needs capacity evidence. Both are
 [activation prerequisites](research.md#activation-prerequisites).
 
 ## Technical Context
@@ -92,8 +93,9 @@ a verified revision and its results to #244 for separate rollout review.
    keep the host inspection-only, record the missing contract and stop
    short of claiming cloud acceptance. This is not a capacity requirement.
    Per Q6 none was substantiated, so the shipped default always refuses
-   with inspection only. A native assignment provider and its wiring are
-   out of scope (FR-010).
+   with inspection only. Completed T004 exercises recorded assignments
+   only; a native assignment provider and its wiring are out of scope
+   (FR-010).
 4. **Reconcile (US2).** Follow the [state transitions](data-model.md)
    using exact advertised refs, immutable Git objects and one checked task
    delta. The current authorized publisher alone can attempt a normal

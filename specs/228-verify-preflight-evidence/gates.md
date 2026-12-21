@@ -6,7 +6,7 @@ clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: in-progress
+analyze: pending
 analyze_passes: 2
 accepted_risks: 0
 approval: pending
@@ -99,3 +99,7 @@ on the human's behalf.
 - 2026-12-21 — clarify passed after 1 round; fresh scan of the FR-002/FR-010 normalization found no remaining questions; checklist unchanged at 15/16.
 - 2026-12-21 — plan rechecked against d013e4c: FR-002 wording and FR-010 order need no plan change.
 - 2026-12-21 — tasks rechecked against d013e4c: T010 already covers FR-001-010 and SC-006; no task change.
+- 2026-12-21 — self-review of the Q6 edits before recording analysis pass 3 found drafting errors in applying Q6: spec and plan named live host integration as an activation prerequisite while research lists native publisher identity and capacity evidence; the Q6 bullet read as disabling checks; plan step 3 did not say T004 used recorded assignments only; the quickstart lacked a runnable provider-free before check. Reopened clarify to correct them; no requirement meaning changed. 'Automatic restarts' kept: established #176 term, and FR-009 already separates requests.
+- 2026-12-21 — clarify passed: fresh scan after the Q6 consistency corrections found no new question
+- 2026-12-21 — plan reconfirmed: prerequisite wording, T004 recorded-assignment scope and runnable default-host quickstart check
+- 2026-12-21 — tasks reconfirmed: T010 wording unchanged and covers the corrected quickstart

@@ -24,8 +24,9 @@ resume. Do not retry or patch #221. The [native evidence gap](research.md#missin
 remains open for advanced continuation and [#244](https://github.com/PerfectThymeTech/agentic-engineering/issues/244)
 remains a separate reviewed activation decision. Per [Q6](#session-2026-12-21),
 this feature ends at installed ordinary recovery with inspection-only host
-checks. Live host integration and verified native publisher identity are
-[separate activation prerequisites](research.md#activation-prerequisites).
+checks. Live host integration is out of scope and waits for verified
+native publisher identity; advanced continuation also needs native capacity
+evidence. Both are [activation prerequisites](research.md#activation-prerequisites).
 
 ## Clarifications
 
@@ -40,7 +41,7 @@ on `022844a` · [Answers from @marvinbuss](https://github.com/PerfectThymeTech/a
 ### Session 2026-12-21
 
 - Q1 retained; Q2 revised (FR-001–009, SC-001–005): [@marvinbuss on `f816f79`](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7897262109) removed the native capacity prerequisite **only for ordinary checkpoint reliability**. Cloud first; advisory readings grant no authority. Advanced continuation still requires native proof. This changes the premise, not the available evidence, and is not implementation approval.
-- Q6 (FR-001, FR-002, FR-008, FR-010, SC-006): Which existing GitHub-native source lets the publisher verify its own Copilot task and session against the current run, attempt and job? → [@marvinbuss on `f4b9ab5`](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7909383776) cited no source and reopened the design. Separate the completed ordinary recovery and inspection-only host behavior from live host integration. Track verified native publisher identity as a separate activation prerequisite. Keep all mandatory checks and activation disabled. This records a scope decision, not evidence of a binding or implementation approval.
+- Q6 (FR-001, FR-002, FR-008, FR-010, SC-006): Which existing GitHub-native source lets the publisher verify its own Copilot task and session against the current run, attempt and job? → [@marvinbuss on `f4b9ab5`](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7909383776) cited no source and reopened the design. Separate the completed ordinary recovery and inspection-only host behavior from live host integration. Track verified native publisher identity as a separate activation prerequisite. Preserve all mandatory checks and keep activation disabled. This records a scope decision, not evidence of a binding or implementation approval.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -217,7 +218,8 @@ interruption using recorded or synthetic timestamps marked as such.
   resume, before-action and save check allows inspection only, with a
   reason and next actor. Zero tasks started, saves recommended,
   publications or activations; status stays readable. The handoff lists
-  both open activation prerequisites.
+  both open activation prerequisites: verified native publisher identity
+  and advanced capacity evidence.
 
 ## Assumptions
 
