@@ -1,0 +1,2218 @@
+{
+ "_comment": "Synthetic control for specs/254-review-history-diagnostic (T001). Every repository, login, ID and time is invented; none is a live identity.",
+ "repository": "octo/repo",
+ "pr": 14,
+ "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+ "lock_label": "sdd:review-triage",
+ "expected": {
+  "starts": 19,
+  "boundaries": 7
+ },
+ "pull": {
+  "number": 14,
+  "state": "open",
+  "draft": false,
+  "head": {
+   "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "ref": "feature",
+   "repo": {
+    "full_name": "octo/repo"
+   }
+  },
+  "base": {
+   "repo": {
+    "full_name": "octo/repo"
+   }
+  },
+  "labels": []
+ },
+ "rest_timeline_pages": [
+  [
+   {
+    "id": 6001,
+    "node_id": "LE_S01",
+    "event": "labeled",
+    "created_at": "2000-01-03T00:00:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 8001,
+    "node_id": "UE_S01",
+    "event": "unlabeled",
+    "created_at": "2000-01-03T00:20:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6002,
+    "node_id": "LE_S02",
+    "event": "labeled",
+    "created_at": "2000-01-03T00:30:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 8002,
+    "node_id": "UE_S02",
+    "event": "unlabeled",
+    "created_at": "2000-01-03T00:50:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6003,
+    "node_id": "LE_S03",
+    "event": "labeled",
+    "created_at": "2000-01-03T01:00:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6501,
+    "node_id": "LE_O01",
+    "event": "labeled",
+    "created_at": "2000-01-03T01:05:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:implement",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 8003,
+    "node_id": "UE_S03",
+    "event": "unlabeled",
+    "created_at": "2000-01-03T01:20:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6004,
+    "node_id": "LE_S04",
+    "event": "labeled",
+    "created_at": "2000-01-03T01:30:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 8004,
+    "node_id": "UE_S04",
+    "event": "unlabeled",
+    "created_at": "2000-01-03T01:50:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6005,
+    "node_id": "LE_S05",
+    "event": "labeled",
+    "created_at": "2000-01-03T02:00:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 8005,
+    "node_id": "UE_S05",
+    "event": "unlabeled",
+    "created_at": "2000-01-03T02:20:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6006,
+    "node_id": "LE_S06",
+    "event": "labeled",
+    "created_at": "2000-01-03T02:30:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6502,
+    "node_id": "LE_O02",
+    "event": "labeled",
+    "created_at": "2000-01-03T02:35:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:implement",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 8006,
+    "node_id": "UE_S06",
+    "event": "unlabeled",
+    "created_at": "2000-01-03T02:50:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6007,
+    "node_id": "LE_S07",
+    "event": "labeled",
+    "created_at": "2000-01-03T03:00:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 8007,
+    "node_id": "UE_S07",
+    "event": "unlabeled",
+    "created_at": "2000-01-03T03:20:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6008,
+    "node_id": "LE_S08",
+    "event": "labeled",
+    "created_at": "2000-01-03T03:30:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 8008,
+    "node_id": "UE_S08",
+    "event": "unlabeled",
+    "created_at": "2000-01-03T03:50:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6009,
+    "node_id": "LE_S09",
+    "event": "labeled",
+    "created_at": "2000-01-03T04:00:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6503,
+    "node_id": "LE_O03",
+    "event": "labeled",
+    "created_at": "2000-01-03T04:05:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:implement",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 8009,
+    "node_id": "UE_S09",
+    "event": "unlabeled",
+    "created_at": "2000-01-03T04:20:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6010,
+    "node_id": "LE_S10",
+    "event": "labeled",
+    "created_at": "2000-01-03T04:30:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 9401,
+    "node_id": "IC_9401",
+    "event": "commented",
+    "created_at": "2000-01-03T04:34:00Z",
+    "updated_at": "2000-01-03T04:34:00Z",
+    "body": "triage: apply E801 @0123456789ab",
+    "html_url": "https://github.com/octo/repo/pull/14#issuecomment-9401",
+    "user": {
+     "login": "maintainer-a",
+     "type": "User"
+    },
+    "author_association": "OWNER"
+   },
+   {
+    "id": 8010,
+    "node_id": "UE_S10",
+    "event": "unlabeled",
+    "created_at": "2000-01-03T04:50:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6011,
+    "node_id": "LE_S11",
+    "event": "labeled",
+    "created_at": "2000-01-03T05:00:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 8011,
+    "node_id": "UE_S11",
+    "event": "unlabeled",
+    "created_at": "2000-01-03T05:20:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6012,
+    "node_id": "LE_S12",
+    "event": "labeled",
+    "created_at": "2000-01-03T05:30:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6504,
+    "node_id": "LE_O04",
+    "event": "labeled",
+    "created_at": "2000-01-03T05:35:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:implement",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 8012,
+    "node_id": "UE_S12",
+    "event": "unlabeled",
+    "created_at": "2000-01-03T05:50:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6013,
+    "node_id": "LE_S13",
+    "event": "labeled",
+    "created_at": "2000-01-03T06:00:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 8013,
+    "node_id": "UE_S13",
+    "event": "unlabeled",
+    "created_at": "2000-01-03T06:20:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6014,
+    "node_id": "LE_S14",
+    "event": "labeled",
+    "created_at": "2000-01-03T06:30:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 8014,
+    "node_id": "UE_S14",
+    "event": "unlabeled",
+    "created_at": "2000-01-03T06:50:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6015,
+    "node_id": "LE_S15",
+    "event": "labeled",
+    "created_at": "2000-01-03T07:00:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6505,
+    "node_id": "LE_O05",
+    "event": "labeled",
+    "created_at": "2000-01-03T07:05:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:implement",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 8015,
+    "node_id": "UE_S15",
+    "event": "unlabeled",
+    "created_at": "2000-01-03T07:20:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6016,
+    "node_id": "LE_S16",
+    "event": "labeled",
+    "created_at": "2000-01-03T07:30:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 8016,
+    "node_id": "UE_S16",
+    "event": "unlabeled",
+    "created_at": "2000-01-03T07:50:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6017,
+    "node_id": "LE_S17",
+    "event": "labeled",
+    "created_at": "2000-01-03T08:00:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 8017,
+    "node_id": "UE_S17",
+    "event": "unlabeled",
+    "created_at": "2000-01-03T08:20:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6018,
+    "node_id": "LE_S18",
+    "event": "labeled",
+    "created_at": "2000-01-03T08:30:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6506,
+    "node_id": "LE_O06",
+    "event": "labeled",
+    "created_at": "2000-01-03T08:35:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:implement",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 8018,
+    "node_id": "UE_S18",
+    "event": "unlabeled",
+    "created_at": "2000-01-03T08:50:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 6019,
+    "node_id": "LE_S19",
+    "event": "labeled",
+    "created_at": "2000-01-03T09:00:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 8019,
+    "node_id": "UE_S19",
+    "event": "unlabeled",
+    "created_at": "2000-01-03T09:20:00Z",
+    "actor": {
+     "login": "synthetic-triage[bot]",
+     "id": 7000001,
+     "type": "Bot"
+    },
+    "label": {
+     "name": "sdd:review-triage",
+     "color": "ededed"
+    }
+   },
+   {
+    "id": 9900,
+    "node_id": "SE_000",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:00:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9901,
+    "node_id": "SE_001",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:01:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9902,
+    "node_id": "SE_002",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:02:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9903,
+    "node_id": "SE_003",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:03:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9904,
+    "node_id": "SE_004",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:04:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9905,
+    "node_id": "SE_005",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:05:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9906,
+    "node_id": "SE_006",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:06:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9907,
+    "node_id": "SE_007",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:07:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9908,
+    "node_id": "SE_008",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:08:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9909,
+    "node_id": "SE_009",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:09:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9910,
+    "node_id": "SE_010",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:10:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9911,
+    "node_id": "SE_011",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:11:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9912,
+    "node_id": "SE_012",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:12:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9913,
+    "node_id": "SE_013",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:13:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9914,
+    "node_id": "SE_014",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:14:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9915,
+    "node_id": "SE_015",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:15:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9916,
+    "node_id": "SE_016",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:16:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9917,
+    "node_id": "SE_017",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:17:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9918,
+    "node_id": "SE_018",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:18:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9919,
+    "node_id": "SE_019",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:19:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9920,
+    "node_id": "SE_020",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:20:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9921,
+    "node_id": "SE_021",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:21:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9922,
+    "node_id": "SE_022",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:22:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9923,
+    "node_id": "SE_023",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:23:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9924,
+    "node_id": "SE_024",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:24:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9925,
+    "node_id": "SE_025",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:25:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9926,
+    "node_id": "SE_026",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:26:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9927,
+    "node_id": "SE_027",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:27:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9928,
+    "node_id": "SE_028",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:28:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9929,
+    "node_id": "SE_029",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:29:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9930,
+    "node_id": "SE_030",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:30:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9931,
+    "node_id": "SE_031",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:31:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9932,
+    "node_id": "SE_032",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:32:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9933,
+    "node_id": "SE_033",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:33:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9934,
+    "node_id": "SE_034",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:34:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9935,
+    "node_id": "SE_035",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:35:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9936,
+    "node_id": "SE_036",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:36:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9937,
+    "node_id": "SE_037",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:37:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9938,
+    "node_id": "SE_038",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:38:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9939,
+    "node_id": "SE_039",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:39:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9940,
+    "node_id": "SE_040",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:40:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9941,
+    "node_id": "SE_041",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:41:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9942,
+    "node_id": "SE_042",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:42:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9943,
+    "node_id": "SE_043",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:43:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9944,
+    "node_id": "SE_044",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:44:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9945,
+    "node_id": "SE_045",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:45:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9946,
+    "node_id": "SE_046",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:46:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9947,
+    "node_id": "SE_047",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:47:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9948,
+    "node_id": "SE_048",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:48:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9949,
+    "node_id": "SE_049",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:49:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9950,
+    "node_id": "SE_050",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:50:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9951,
+    "node_id": "SE_051",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:51:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9952,
+    "node_id": "SE_052",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:52:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9953,
+    "node_id": "SE_053",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:53:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9954,
+    "node_id": "SE_054",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:54:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   }
+  ],
+  [
+   {
+    "id": 9955,
+    "node_id": "SE_055",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:55:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9956,
+    "node_id": "SE_056",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:56:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9957,
+    "node_id": "SE_057",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:57:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9958,
+    "node_id": "SE_058",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:58:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9959,
+    "node_id": "SE_059",
+    "event": "subscribed",
+    "created_at": "2000-01-03T10:59:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9960,
+    "node_id": "SE_060",
+    "event": "subscribed",
+    "created_at": "2000-01-03T11:00:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9961,
+    "node_id": "SE_061",
+    "event": "subscribed",
+    "created_at": "2000-01-03T11:01:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9962,
+    "node_id": "SE_062",
+    "event": "subscribed",
+    "created_at": "2000-01-03T11:02:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9963,
+    "node_id": "SE_063",
+    "event": "subscribed",
+    "created_at": "2000-01-03T11:03:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9964,
+    "node_id": "SE_064",
+    "event": "subscribed",
+    "created_at": "2000-01-03T11:04:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9965,
+    "node_id": "SE_065",
+    "event": "subscribed",
+    "created_at": "2000-01-03T11:05:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9966,
+    "node_id": "SE_066",
+    "event": "subscribed",
+    "created_at": "2000-01-03T11:06:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9967,
+    "node_id": "SE_067",
+    "event": "subscribed",
+    "created_at": "2000-01-03T11:07:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9968,
+    "node_id": "SE_068",
+    "event": "subscribed",
+    "created_at": "2000-01-03T11:08:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   },
+   {
+    "id": 9969,
+    "node_id": "SE_069",
+    "event": "subscribed",
+    "created_at": "2000-01-03T11:09:00Z",
+    "actor": {
+     "login": "watcher-b",
+     "id": 7000002,
+     "type": "User"
+    }
+   }
+  ]
+ ],
+ "graphql_label_pages": [
+  {
+   "nodes": [
+    {
+     "id": "LE_S01",
+     "createdAt": "2000-01-03T00:00:00Z",
+     "label": {
+      "name": "sdd:review-triage"
+     }
+    },
+    {
+     "id": "LE_S02",
+     "createdAt": "2000-01-03T00:30:00Z",
+     "label": {
+      "name": "sdd:review-triage"
+     }
+    },
+    {
+     "id": "LE_S03",
+     "createdAt": "2000-01-03T01:00:00Z",
+     "label": {
+      "name": "sdd:review-triage"
+     }
+    },
+    {
+     "id": "LE_O01",
+     "createdAt": "2000-01-03T01:05:00Z",
+     "label": {
+      "name": "sdd:implement"
+     }
+    },
+    {
+     "id": "LE_S04",
+     "createdAt": "2000-01-03T01:30:00Z",
+     "label": {
+      "name": "sdd:review-triage"
+     }
+    },
+    {
+     "id": "LE_S05",
+     "createdAt": "2000-01-03T02:00:00Z",
+     "label": {
+      "name": "sdd:review-triage"
+     }
+    },
+    {
+     "id": "LE_S06",
+     "createdAt": "2000-01-03T02:30:00Z",
+     "label": {
+      "name": "sdd:review-triage"
+     }
+    },
+    {
+     "id": "LE_O02",
+     "createdAt": "2000-01-03T02:35:00Z",
+     "label": {
+      "name": "sdd:implement"
+     }
+    },
+    {
+     "id": "LE_S07",
+     "createdAt": "2000-01-03T03:00:00Z",
+     "label": {
+      "name": "sdd:review-triage"
+     }
+    },
+    {
+     "id": "LE_S08",
+     "createdAt": "2000-01-03T03:30:00Z",
+     "label": {
+      "name": "sdd:review-triage"
+     }
+    },
+    {
+     "id": "LE_S09",
+     "createdAt": "2000-01-03T04:00:00Z",
+     "label": {
+      "name": "sdd:review-triage"
+     }
+    },
+    {
+     "id": "LE_O03",
+     "createdAt": "2000-01-03T04:05:00Z",
+     "label": {
+      "name": "sdd:implement"
+     }
+    },
+    {
+     "id": "LE_S10",
+     "createdAt": "2000-01-03T04:30:00Z",
+     "label": {
+      "name": "sdd:review-triage"
+     }
+    },
+    {
+     "id": "LE_S11",
+     "createdAt": "2000-01-03T05:00:00Z",
+     "label": {
+      "name": "sdd:review-triage"
+     }
+    },
+    {
+     "id": "LE_S12",
+     "createdAt": "2000-01-03T05:30:00Z",
+     "label": {
+      "name": "sdd:review-triage"
+     }
+    },
+    {
+     "id": "LE_O04",
+     "createdAt": "2000-01-03T05:35:00Z",
+     "label": {
+      "name": "sdd:implement"
+     }
+    },
+    {
+     "id": "LE_S13",
+     "createdAt": "2000-01-03T06:00:00Z",
+     "label": {
+      "name": "sdd:review-triage"
+     }
+    },
+    {
+     "id": "LE_S14",
+     "createdAt": "2000-01-03T06:30:00Z",
+     "label": {
+      "name": "sdd:review-triage"
+     }
+    },
+    {
+     "id": "LE_S15",
+     "createdAt": "2000-01-03T07:00:00Z",
+     "label": {
+      "name": "sdd:review-triage"
+     }
+    },
+    {
+     "id": "LE_O05",
+     "createdAt": "2000-01-03T07:05:00Z",
+     "label": {
+      "name": "sdd:implement"
+     }
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": true,
+    "endCursor": "L20"
+   }
+  },
+  {
+   "nodes": [
+    {
+     "id": "LE_S16",
+     "createdAt": "2000-01-03T07:30:00Z",
+     "label": {
+      "name": "sdd:review-triage"
+     }
+    },
+    {
+     "id": "LE_S17",
+     "createdAt": "2000-01-03T08:00:00Z",
+     "label": {
+      "name": "sdd:review-triage"
+     }
+    },
+    {
+     "id": "LE_S18",
+     "createdAt": "2000-01-03T08:30:00Z",
+     "label": {
+      "name": "sdd:review-triage"
+     }
+    },
+    {
+     "id": "LE_O06",
+     "createdAt": "2000-01-03T08:35:00Z",
+     "label": {
+      "name": "sdd:implement"
+     }
+    },
+    {
+     "id": "LE_S19",
+     "createdAt": "2000-01-03T09:00:00Z",
+     "label": {
+      "name": "sdd:review-triage"
+     }
+    }
+   ],
+   "pageInfo": {
+    "hasNextPage": false,
+    "endCursor": "L25"
+   }
+  }
+ ],
+ "review_threads": [
+  {
+   "id": "PRRT_T01",
+   "path": "src/app.py",
+   "isResolved": true,
+   "isOutdated": false,
+   "resolvedBy": {
+    "login": "maintainer-a"
+   },
+   "comments": {
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": "PRRT_T01-c1"
+    },
+    "nodes": [
+     {
+      "databaseId": "101",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r101",
+      "createdAt": "2000-01-03T00:00:30Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "Possible bug.",
+      "author": {
+       "__typename": "Bot",
+       "login": "copilot-pull-request-reviewer"
+      }
+     },
+     {
+      "databaseId": "102",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r102",
+      "createdAt": "2000-01-03T00:02:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "\ud83d\ude4b **Escalated:** choose a fix.\n\n<!-- gh-aw-agentic-workflow: SDD review triage, engine: copilot, id: 1, workflow_id: sdd-review-triage, run: https://example.test/run -->",
+      "author": {
+       "__typename": "Bot",
+       "login": "github-actions"
+      }
+     },
+     {
+      "databaseId": "103",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r103",
+      "createdAt": "2000-01-03T00:25:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "triage: apply D01",
+      "author": {
+       "__typename": "User",
+       "login": "maintainer-a"
+      }
+     },
+     {
+      "databaseId": "104",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r104",
+      "createdAt": "2000-01-03T00:32:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "Applied in `fix-01`.\n\n<!-- gh-aw-agentic-workflow: SDD review triage, engine: copilot, id: 1, workflow_id: sdd-review-triage, run: https://example.test/run -->",
+      "author": {
+       "__typename": "Bot",
+       "login": "github-actions"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "PRRT_T02",
+   "path": "src/app.py",
+   "isResolved": true,
+   "isOutdated": false,
+   "resolvedBy": {
+    "login": "maintainer-a"
+   },
+   "comments": {
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": "PRRT_T02-c1"
+    },
+    "nodes": [
+     {
+      "databaseId": "201",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r201",
+      "createdAt": "2000-01-03T00:59:30Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "Possible bug.",
+      "author": {
+       "__typename": "Bot",
+       "login": "copilot-pull-request-reviewer"
+      }
+     },
+     {
+      "databaseId": "202",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r202",
+      "createdAt": "2000-01-03T01:02:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "\ud83d\ude4b **Escalated:** choose a fix.\n\n<!-- gh-aw-agentic-workflow: SDD review triage, engine: copilot, id: 1, workflow_id: sdd-review-triage, run: https://example.test/run -->",
+      "author": {
+       "__typename": "Bot",
+       "login": "github-actions"
+      }
+     },
+     {
+      "databaseId": "203",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r203",
+      "createdAt": "2000-01-03T01:25:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "triage: apply D02",
+      "author": {
+       "__typename": "User",
+       "login": "maintainer-a"
+      }
+     },
+     {
+      "databaseId": "204",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r204",
+      "createdAt": "2000-01-03T01:32:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "Applied in `fix-02`.\n\n<!-- gh-aw-agentic-workflow: SDD review triage, engine: copilot, id: 1, workflow_id: sdd-review-triage, run: https://example.test/run -->",
+      "author": {
+       "__typename": "Bot",
+       "login": "github-actions"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "PRRT_T03",
+   "path": "src/app.py",
+   "isResolved": true,
+   "isOutdated": false,
+   "resolvedBy": {
+    "login": "maintainer-a"
+   },
+   "comments": {
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": "PRRT_T03-c1"
+    },
+    "nodes": [
+     {
+      "databaseId": "301",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r301",
+      "createdAt": "2000-01-03T01:59:30Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "Possible bug.",
+      "author": {
+       "__typename": "Bot",
+       "login": "copilot-pull-request-reviewer"
+      }
+     },
+     {
+      "databaseId": "302",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r302",
+      "createdAt": "2000-01-03T02:02:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "\ud83d\ude4b **Escalated:** choose a fix.\n\n<!-- gh-aw-agentic-workflow: SDD review triage, engine: copilot, id: 1, workflow_id: sdd-review-triage, run: https://example.test/run -->",
+      "author": {
+       "__typename": "Bot",
+       "login": "github-actions"
+      }
+     },
+     {
+      "databaseId": "303",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r303",
+      "createdAt": "2000-01-03T02:25:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "triage: apply D03",
+      "author": {
+       "__typename": "User",
+       "login": "maintainer-a"
+      }
+     },
+     {
+      "databaseId": "304",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r304",
+      "createdAt": "2000-01-03T02:32:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "Applied in `fix-03`.\n\n<!-- gh-aw-agentic-workflow: SDD review triage, engine: copilot, id: 1, workflow_id: sdd-review-triage, run: https://example.test/run -->",
+      "author": {
+       "__typename": "Bot",
+       "login": "github-actions"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "PRRT_T04",
+   "path": "src/app.py",
+   "isResolved": true,
+   "isOutdated": false,
+   "resolvedBy": {
+    "login": "maintainer-a"
+   },
+   "comments": {
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": "PRRT_T04-c1"
+    },
+    "nodes": [
+     {
+      "databaseId": "401",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r401",
+      "createdAt": "2000-01-03T03:29:30Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "Possible bug.",
+      "author": {
+       "__typename": "Bot",
+       "login": "copilot-pull-request-reviewer"
+      }
+     },
+     {
+      "databaseId": "402",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r402",
+      "createdAt": "2000-01-03T03:32:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "\ud83d\ude4b **Escalated:** choose a fix.\n\n<!-- gh-aw-agentic-workflow: SDD review triage, engine: copilot, id: 1, workflow_id: sdd-review-triage, run: https://example.test/run -->",
+      "author": {
+       "__typename": "Bot",
+       "login": "github-actions"
+      }
+     },
+     {
+      "databaseId": "403",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r403",
+      "createdAt": "2000-01-03T03:55:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "triage: apply D04",
+      "author": {
+       "__typename": "User",
+       "login": "maintainer-a"
+      }
+     },
+     {
+      "databaseId": "404",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r404",
+      "createdAt": "2000-01-03T04:02:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "Applied in `fix-04`.\n\n<!-- gh-aw-agentic-workflow: SDD review triage, engine: copilot, id: 1, workflow_id: sdd-review-triage, run: https://example.test/run -->",
+      "author": {
+       "__typename": "Bot",
+       "login": "github-actions"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "PRRT_T05",
+   "path": "src/app.py",
+   "isResolved": true,
+   "isOutdated": false,
+   "resolvedBy": {
+    "login": "maintainer-a"
+   },
+   "comments": {
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": "PRRT_T05-c1"
+    },
+    "nodes": [
+     {
+      "databaseId": "501",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r501",
+      "createdAt": "2000-01-03T04:59:30Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "Possible bug.",
+      "author": {
+       "__typename": "Bot",
+       "login": "copilot-pull-request-reviewer"
+      }
+     },
+     {
+      "databaseId": "502",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r502",
+      "createdAt": "2000-01-03T05:02:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "\ud83d\ude4b **Escalated:** choose a fix.\n\n<!-- gh-aw-agentic-workflow: SDD review triage, engine: copilot, id: 1, workflow_id: sdd-review-triage, run: https://example.test/run -->",
+      "author": {
+       "__typename": "Bot",
+       "login": "github-actions"
+      }
+     },
+     {
+      "databaseId": "503",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r503",
+      "createdAt": "2000-01-03T05:25:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "triage: apply D05",
+      "author": {
+       "__typename": "User",
+       "login": "maintainer-a"
+      }
+     },
+     {
+      "databaseId": "504",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r504",
+      "createdAt": "2000-01-03T05:32:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "Applied in `fix-05`.\n\n<!-- gh-aw-agentic-workflow: SDD review triage, engine: copilot, id: 1, workflow_id: sdd-review-triage, run: https://example.test/run -->",
+      "author": {
+       "__typename": "Bot",
+       "login": "github-actions"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "PRRT_T06",
+   "path": "src/app.py",
+   "isResolved": true,
+   "isOutdated": false,
+   "resolvedBy": {
+    "login": "maintainer-a"
+   },
+   "comments": {
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": "PRRT_T06-c1"
+    },
+    "nodes": [
+     {
+      "databaseId": "601",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r601",
+      "createdAt": "2000-01-03T06:29:30Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "Possible bug.",
+      "author": {
+       "__typename": "Bot",
+       "login": "copilot-pull-request-reviewer"
+      }
+     },
+     {
+      "databaseId": "602",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r602",
+      "createdAt": "2000-01-03T06:32:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "\ud83d\ude4b **Escalated:** choose a fix.\n\n<!-- gh-aw-agentic-workflow: SDD review triage, engine: copilot, id: 1, workflow_id: sdd-review-triage, run: https://example.test/run -->",
+      "author": {
+       "__typename": "Bot",
+       "login": "github-actions"
+      }
+     },
+     {
+      "databaseId": "603",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r603",
+      "createdAt": "2000-01-03T06:55:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "triage: apply D06",
+      "author": {
+       "__typename": "User",
+       "login": "maintainer-a"
+      }
+     },
+     {
+      "databaseId": "604",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r604",
+      "createdAt": "2000-01-03T07:02:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "Applied in `fix-06`.\n\n<!-- gh-aw-agentic-workflow: SDD review triage, engine: copilot, id: 1, workflow_id: sdd-review-triage, run: https://example.test/run -->",
+      "author": {
+       "__typename": "Bot",
+       "login": "github-actions"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "PRRT_T07",
+   "path": "src/app.py",
+   "isResolved": true,
+   "isOutdated": false,
+   "resolvedBy": {
+    "login": "maintainer-a"
+   },
+   "comments": {
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": "PRRT_T07-c1"
+    },
+    "nodes": [
+     {
+      "databaseId": "701",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r701",
+      "createdAt": "2000-01-03T07:59:30Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "Possible bug.",
+      "author": {
+       "__typename": "Bot",
+       "login": "copilot-pull-request-reviewer"
+      }
+     },
+     {
+      "databaseId": "702",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r702",
+      "createdAt": "2000-01-03T08:02:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "\ud83d\ude4b **Escalated:** choose a fix.\n\n<!-- gh-aw-agentic-workflow: SDD review triage, engine: copilot, id: 1, workflow_id: sdd-review-triage, run: https://example.test/run -->",
+      "author": {
+       "__typename": "Bot",
+       "login": "github-actions"
+      }
+     },
+     {
+      "databaseId": "703",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r703",
+      "createdAt": "2000-01-03T08:25:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "triage: apply D07",
+      "author": {
+       "__typename": "User",
+       "login": "maintainer-a"
+      }
+     },
+     {
+      "databaseId": "704",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r704",
+      "createdAt": "2000-01-03T08:32:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "Applied in `fix-07`.\n\n<!-- gh-aw-agentic-workflow: SDD review triage, engine: copilot, id: 1, workflow_id: sdd-review-triage, run: https://example.test/run -->",
+      "author": {
+       "__typename": "Bot",
+       "login": "github-actions"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "PRRT_T08",
+   "path": "src/app.py",
+   "isResolved": true,
+   "isOutdated": false,
+   "resolvedBy": {
+    "login": "maintainer-a"
+   },
+   "comments": {
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": "PRRT_T08-c1"
+    },
+    "nodes": [
+     {
+      "databaseId": "801",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r801",
+      "createdAt": "2000-01-03T04:30:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "Possible bug.",
+      "author": {
+       "__typename": "Bot",
+       "login": "copilot-pull-request-reviewer"
+      }
+     },
+     {
+      "databaseId": "802",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r802",
+      "createdAt": "2000-01-03T04:31:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "triage: reject",
+      "author": {
+       "__typename": "User",
+       "login": "maintainer-a"
+      }
+     },
+     {
+      "databaseId": "803",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r803",
+      "createdAt": "2000-01-03T04:32:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "\ud83d\ude4b **Escalated:** choose.\n\n<!-- gh-aw-agentic-workflow: SDD review triage, engine: copilot, id: 1, workflow_id: sdd-review-triage, run: https://example.test/run -->",
+      "author": {
+       "__typename": "Bot",
+       "login": "github-actions"
+      }
+     },
+     {
+      "databaseId": "804",
+      "url": "https://github.com/octo/repo/pull/14#discussion_r804",
+      "createdAt": "2000-01-03T04:38:00Z",
+      "lastEditedAt": null,
+      "isMinimized": false,
+      "body": "Applied in `fix`.\nDecision E801: apply by `maintainer-a` ([source](https://github.com/octo/repo/pull/14#issuecomment-9401))\nEvidence: passed at `aaaaaaaaaaaa`: regression.\n\n<!-- gh-aw-agentic-workflow: SDD review triage, engine: copilot, id: 1, workflow_id: sdd-review-triage, run: https://example.test/run -->",
+      "author": {
+       "__typename": "Bot",
+       "login": "github-actions"
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "issue_comment_nodes": {
+  "IC_9401": {
+   "databaseId": "9401",
+   "createdAt": "2000-01-03T04:34:00Z",
+   "lastEditedAt": null,
+   "isMinimized": false,
+   "body": "triage: apply E801 @0123456789ab",
+   "author": {
+    "__typename": "User",
+    "login": "maintainer-a"
+   }
+  }
+ },
+ "collaborator_permissions": {
+  "maintainer-a": {
+   "permission": "admin",
+   "role_name": "admin",
+   "user": {
+    "login": "maintainer-a",
+    "id": 7000003,
+    "type": "User"
+   }
+  }
+ }
+}

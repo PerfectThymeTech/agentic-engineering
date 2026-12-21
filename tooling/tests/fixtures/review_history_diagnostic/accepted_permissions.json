@@ -1,0 +1,12 @@
+{
+ "_comment": "GitHub's documented X-Accepted-GitHub-Permissions sets for the endpoints the review-history diagnostic's fake transport serves (specs/254-review-history-diagnostic, Q41, Q46). Each value uses the header's format: permissions within one set are comma-separated, alternative sets are separated by semicolons. Source: https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps",
+ "endpoints": [
+  {"method": "GET", "path": "/repos/{owner}/{repo}/issues/{issue_number}/timeline", "accepted": "issues=read; pull_requests=read"},
+  {"method": "GET", "path": "/repos/{owner}/{repo}/issues/comments/{comment_id}", "accepted": "issues=read; pull_requests=read"},
+  {"method": "GET", "path": "/repos/{owner}/{repo}/pulls/{pull_number}", "accepted": "contents=read; pull_requests=read"},
+  {"method": "GET", "path": "/repos/{owner}/{repo}/pulls/{pull_number}/files", "accepted": "pull_requests=read"},
+  {"method": "GET", "path": "/repos/{owner}/{repo}/collaborators/{username}/permission", "accepted": "metadata=read"},
+  {"method": "GET", "path": "/repos/{owner}/{repo}/actions/runs/{run_id}", "accepted": "actions=read"},
+  {"method": "GET", "path": "/repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs", "accepted": "actions=read"}
+ ]
+}
