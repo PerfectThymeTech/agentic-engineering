@@ -1039,7 +1039,7 @@ class IsolationTest(unittest.TestCase):
     def test_no_live_client_or_caller(self):
         source = (ROOT / "tooling" / "ci" / "triage_report.py").read_text(encoding="utf-8")
         for module in ("subprocess", "socket", "urllib", "http", "requests", "notify", "readiness_github"):
-            self.assertNotRegex(source, rf"^\s*(import|from)\s+{module}\b", module)
+            self.assertNotRegex(source, re.compile(rf"^\s*(import|from)\s+{module}\b", re.MULTILINE), module)
         callers = [path for folder in ("tooling/ci", ".github/workflows", ".github/actions")
                    for path in (ROOT / folder).rglob("*")
                    if path.is_file() and path.suffix in {".py", ".sh", ".yml", ".yaml", ".md", ".json"}
