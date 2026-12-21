@@ -19,6 +19,7 @@ import json
 import re
 import sys
 from dataclasses import dataclass
+from datetime import datetime
 from types import MappingProxyType
 from typing import IO, Mapping
 
@@ -37,6 +38,7 @@ DIAGNOSTICS = (NOT_JSON, DUPLICATE, ENVELOPE)
 
 _HEAD = re.compile(r"[0-9a-f]{40}")
 _REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
+_UTC_SECOND = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 
 
 # Adapted from triage_sweep (which runs live clients) so recorded history uses the same rules.
@@ -143,7 +145,7 @@ def load(document: object) -> Snapshot:
     collections: dict[str, tuple[dict, ...]] = {}
     for source in SOURCES:
         state = coverage.get(source, UNRECORDED)
-        if state != UNRECORDED and state != COMPLETE and state not in GAPS:
+        if not isinstance(state, str) or (state != UNRECORDED and state != COMPLETE and state not in GAPS):
             raise InvalidSnapshot(ENVELOPE)
         items = history.get(source)
         if items is None:
@@ -188,6 +190,16 @@ def _number(value: object) -> int | None:
     return value if type(value) is int and value > 0 else None
 
 
+def _time(value: object) -> str:
+    if not isinstance(value, str) or not _UTC_SECOND.fullmatch(value):
+        return ""
+    try:
+        datetime.fromisoformat(value[:-1] + "+00:00")
+    except ValueError:
+        return ""
+    return value
+
+
 def trusted_reply(comment: dict) -> bool:
     """Visible triage output: github-actions[bot] whose last gh-aw footer names sdd-review-triage."""
     footers = _FOOTER.findall(_text(comment.get("body")))
@@ -198,6 +210,8 @@ def trusted_reply(comment: dict) -> bool:
 
 def decides(snapshot: Snapshot, login: str) -> bool | None:
     """Recorded write access and block status. Unknown is never a denial."""
+    if not snapshot.covered("permissions"):
+        return None
     for record in snapshot.history["permissions"]:
         if isinstance(record.get("login"), str) and record["login"].lower() == login.lower():
             if not isinstance(record.get("blocked"), bool) or not isinstance(record.get("permission"), str):
@@ -208,9 +222,11 @@ def decides(snapshot: Snapshot, login: str) -> bool | None:
 
 def revision_at(snapshot: Snapshot, moment: str) -> str | None:
     """The PR head when a comment was written, from recorded head history; never the latest head."""
+    if not snapshot.covered("commits") or not _time(moment):
+        return None
     found = None
     for commit in snapshot.history["commits"]:
-        sha, pushed = commit.get("sha"), _text(commit.get("pushed_at"))
+        sha, pushed = commit.get("sha"), _time(commit.get("pushed_at"))
         if not isinstance(sha, str) or not _HEAD.fullmatch(sha) or not pushed:
             return None
         if pushed <= moment:
@@ -245,13 +261,13 @@ def inline(snapshot: Snapshot, thread: dict) -> Selection | None:
         return Selection(None, state=INCOMPLETE, reason=GAP)
     entry = f"E{root}"
     escalation = _escalation(comments)
-    since = _text(escalation.get("createdAt")) if escalation else ""
+    since = _time(escalation.get("createdAt")) if escalation else ""
     for comment in reversed(comments[1:]):
         if not isinstance(comment, dict):
             return Selection(entry, state=INCOMPLETE, reason=GAP)
-        created, body = _text(comment.get("createdAt")), _text(comment.get("body"))
+        created, body = _time(comment.get("createdAt")), _text(comment.get("body"))
         match = _DECISION.search(body)
-        if created <= since or not match:
+        if not match or created and created <= since:
             continue
         author = comment.get("author") if isinstance(comment.get("author"), dict) else {}
         if not author.get("__typename") or not isinstance(author.get("login"), str) or not author["login"]:
@@ -264,7 +280,7 @@ def inline(snapshot: Snapshot, thread: dict) -> Selection | None:
         if not allowed:
             continue  # Only a confirmed denial lets an older decision count.
         source = _number(comment.get("databaseId"))
-        if not source:
+        if not source or not created or (escalation and not since):
             return Selection(entry, state=INCOMPLETE, reason=GAP)
         if comment.get("lastEditedAt") or comment.get("isMinimized"):
             return Selection(entry, state=RECONFIRM, reason=STALE)
@@ -327,14 +343,21 @@ def grouped(snapshot: Snapshot, selections: Mapping[str, Selection | None]) -> l
     if (len(indexes) != 1 or len(records) != 1 or record.get("comment") != index.get("id") or index.get("minimized")
             or (claim is not None and not _number(claim))
             or not re.fullmatch(r"[0-9a-f]{12}", _text(record.get("code")))
-            or not _text(record.get("issued")) or not isinstance(record.get("entries"), list)):
+            or not _time(record.get("issued")) or not isinstance(record.get("entries"), list)):
         return everyone(RECONFIRM, UNCLEAR)
     if not snapshot.covered("timeline") or not snapshot.covered("indexes"):
         return everyone(INCOMPLETE, GAP)
     issued = record["issued"]
+    for event in attempts:
+        if _time(event.get("created_at")):
+            continue
+        user = event.get("user") if isinstance(event.get("user"), dict) else {}
+        login = user.get("login")
+        if user.get("type") != "User" or not isinstance(login, str) or not login or decides(snapshot, login) is not False:
+            return everyone(INCOMPLETE, GAP)
     latest: dict | None = None
-    for event in sorted((e for e in attempts if _text(e.get("created_at")) > issued),
-                        key=lambda e: _text(e.get("created_at")), reverse=True):
+    for event in sorted((e for e in attempts if _time(e.get("created_at")) > issued),
+                        key=lambda e: e["created_at"], reverse=True):
         if latest and event["created_at"] < latest["created_at"]:
             break
         login = (event.get("user") or {}).get("login")
@@ -485,6 +508,8 @@ def judge(snapshot: Snapshot, chosen: Selection) -> Classification:
     revision = instruction.revision if instruction and instruction.revision else snapshot.head
     if chosen.state:
         return Classification(entry, chosen.state, chosen.reason, revision, via, _links(snapshot, entry, instruction, None))
+    if not all(snapshot.covered(s) for s in ("threads", "permissions", "commits")):
+        return Classification(entry, INCOMPLETE, GAP, revision, via, _links(snapshot, entry, instruction, None))
     found = None
     if instruction.action == "reject":
         state, reason = (DISMISSED, "explicit_reason") if instruction.reason.strip() else (OUTSTANDING, "missing_reason")

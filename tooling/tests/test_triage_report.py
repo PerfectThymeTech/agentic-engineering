@@ -353,6 +353,20 @@ class InlineSelectionTest(unittest.TestCase):
                 self.assertEqual((result.state, result.reason), expected)
                 self.assertIsNone(result.instruction)
 
+    def test_retained_permissions_and_missing_timestamps_cannot_revive_a_dismissal(self):
+        older = person(20, "triage: reject -- duplicate finding", "2026-12-02T00:00:00Z")
+        newer = person(21, "triage: apply", "2026-12-03T00:00:00Z", login="reader")
+        for source in ("permissions", "threads", "commits"):
+            with self.subTest(source=source):
+                document = history([thread(10, older, newer)])
+                document["coverage"][source] = "untrusted"
+                self.assertEqual(classified(document), [("E10", "incomplete", "history_gap")])
+        for value in (None, "not a timestamp"):
+            with self.subTest(value=value):
+                document = history([thread(10, older, dict(newer, createdAt=value,
+                                                            author={"__typename": "User", "login": "other"}))])
+                self.assertEqual(classified(document), [("E10", "incomplete", "history_gap")])
+
     def test_explanations_and_earlier_rounds_are_not_decisions(self):
         before = person(20, "triage: apply", "2026-12-01T00:30:00Z")
         question = person(21, "triage: explain why", "2026-12-03T00:00:00Z")
@@ -458,6 +472,11 @@ class GroupSelectionTest(unittest.TestCase):
         document["coverage"]["timeline"] = "timeout"
         self.assertEqual(self.results(document), [("E10", "incomplete", "history_gap")])
 
+    def test_competing_group_decision_with_unknown_time_blocks_older_selection(self):
+        rival = comment(902, f"triage: resolve E10 @{CODE}", None, login="other")
+        document = self.group(f"triage: resolve E10 @{CODE}", rival)
+        self.assertEqual(self.results(document), [("E10", "incomplete", "history_gap")])
+
 
 class ProofTest(unittest.TestCase):
     def test_fixture_matches_the_builder(self):
@@ -528,7 +547,7 @@ class ProofTest(unittest.TestCase):
                                                 ("E30", "reasoned_dismissal", "explicit_reason")])
 
     def test_unread_evidence_is_incomplete_not_missing(self):
-        for source in ("runs", "jobs", "commits"):
+        for source in ("runs", "jobs", "commits", "threads", "permissions"):
             with self.subTest(source):
                 document = six()
                 document["coverage"][source] = "missing_page"
@@ -624,6 +643,10 @@ class RenderTest(unittest.TestCase):
                 self.assertRegex(link, f"^{self.LINK.pattern}$")
 
     def test_invalid_input_exits_2_without_leaks(self):
+        for state in ([], {"unexpected": SECRET}):
+            document = snapshot(coverage={"threads": state})
+            self.assertEqual(self.run_script(json.dumps(document).encode()),
+                             (2, "", f"triage_report: {report.ENVELOPE}\n"))
         for data in (b"{", json.dumps(snapshot(pr={"repository": SECRET, "number": 1, "branch": "x"})).encode(),
                      b'{"pr": 1, "pr": 2}'):
             with self.subTest(data=data[:8]):
