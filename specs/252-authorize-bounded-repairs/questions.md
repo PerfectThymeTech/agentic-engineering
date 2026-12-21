@@ -2,7 +2,7 @@
 feature: 252-authorize-bounded-repairs
 gate: analyze
 round: 4
-status: open
+status: answered
 presentation_id: P7833cd77
 revision: c11e912879318cd4e7c525fb6004b468c9fa7d9e
 ---
@@ -77,6 +77,13 @@ Why it matters: A reordered session could build the Blockers row before the clas
 
 Depends on: none. Covers: D1 (LOW, tasks.md (Dependencies and implementation strategy)).
 Scope, premises and consequences: T019 uses T016's hold classification, but the dependency note names only T015. Remediation edits tasks.md dependency note.
+
+## Answers
+
+Direct live reply from @marvinbuss on 2026-12-22 in the implementing session to
+`P7833cd77`: Q17: A, Q18: A, Q19: A. Applied in [spec.md](spec.md#session-2026-12-22),
+[contract](contracts/repair.md), [data model](data-model.md) and [tasks](tasks.md). No
+implementation approval.
 
 ## Settled
 

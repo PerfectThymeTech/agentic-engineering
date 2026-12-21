@@ -6,7 +6,7 @@ clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: in-progress
+analyze: pending
 analyze_passes: 4
 accepted_risks: 0
 approval: pending
@@ -109,3 +109,8 @@ on the human's behalf.
 - 2026-12-22 — tasks updated for revision 2: T012-T022 appended inside the existing phases (T001-T011 unchanged and ticked); 22 tasks, 3 story phases, largest phase 5.
 - 2026-12-22 — analyze reset for revision 2 at c11e912; the superseded Q10 approval does not carry over
 - 2026-12-22 — analyze pass 4 on c11e912: 3 finding(s) (U1 MEDIUM approval receipt forms, U2 MEDIUM change digest, D1 LOW T019 dependency); full FR-001..FR-012 and SC-001..SC-005 coverage; size 22 tasks, 3 story phases, largest 5, no SIZE; presented as P7833cd77 Q17-Q19
+- 2026-12-22 — analyze pass 4 answered: direct live reply from @marvinbuss to P7833cd77, Q17: A (approval receipt forms bound to the approved revision), Q18: A (change digest over sorted path and blob IDs), Q19: A (T019 follows T015 and T016). Spec FR-004/FR-006, contract, data model and tasks updated; clarify, plan and tasks reset for a fresh scan.
+- 2026-12-22 — clarify fresh scan after analyze remediation: Q17 and Q18 refine FR-004 and FR-006 with recorded human answers; no new ambiguity, marker or unchecked checklist item
+- 2026-12-22 — clarify passed after 2 round(s); fresh scan found no remaining questions
+- 2026-12-22 — plan created or updated: contract and data model carry the Q17 approval receipt and Q18 change digest; plan items 6 and 8 unchanged in scope
+- 2026-12-22 — tasks updated: T016 cites the Approval receipt record; T019 depends on T015 and T016

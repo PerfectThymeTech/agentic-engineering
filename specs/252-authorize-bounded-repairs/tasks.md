@@ -117,7 +117,8 @@ with zero, one and two authorized defects.
   survives the interruption control.
 - [ ] T016 [US2] Test `tooling/tests/test_repair.py` first, then require the PR approval receipt and apply the applicable-hold rule in `tooling/ci/repair.py` preflight, and bind grants to the writer's run and attempt (FR-004, FR-006).
   The receipt is an unedited write-access comment answering the approval
-  question for the approved design revision. Open `questions.md` decisions
+  question for the approved design revision, in the forms and order of
+  [data-model.md](data-model.md) `Approval receipt`. Open `questions.md` decisions
   and escalated threads on a permitted path or naming a selected defect
   block; uncertainty blocks. Check: `python3 -m unittest tooling.tests.test_repair -v`
   (quickstart 5) stops on a missing or live-only approval, an applicable or
@@ -199,7 +200,7 @@ decision increment. T006 then T007 require those decisions. T008 and T009
 use the completed safeguards; both precede T010, then T011. No parallel
 writers: the shared fixture, generated outputs and one-owner contract
 require serialized changes. Revision 2: T012 and T013 precede T014-T019;
-T014 precedes T015-T018; T016-T018 run in that order; T019 follows T015;
+T014 precedes T015-T018; T016-T018 run in that order; T019 follows T015 and T016;
 T020 follows T012-T019, then T021, then T022. Independent read-only checks can compare
 refusal versus selection (US1), scope versus ownership (US2), and status
 versus queue outcomes (US3). No increment is permission to ship alone.

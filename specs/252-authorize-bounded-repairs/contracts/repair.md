@@ -72,9 +72,11 @@ uncertain, stop before editing and report the missing proof:
 
 - **Original approval (Q12):** an unedited PR comment by a person with
   current write access answering the feature's implementation-approval
-  question for the reviewed design revision. An approval given only in a
-  live session must be confirmed that way first. The ledger alone is not
-  proof.
+  question for the reviewed design revision: only `@copilot approve` or
+  `@copilot <presentation-id> Qn: A`, posted after the prompt for the
+  approved revision reached the PR and before the ledger's approval commit
+  (Q17). An approval given only in a live session must be confirmed that way
+  first. The ledger alone is not proof.
 - **Applicable holds (Q16):** every open `questions.md` decision, and every
   escalated review thread anchored on a permitted path or naming a selected
   defect, blocks. Uncertain applicability blocks. Other escalated threads
@@ -112,11 +114,14 @@ continuing; edits that precede a verified grant stop the repair.
 
 Immediately before the single send, post a PR comment as the writer naming
 the question, selected defects, run, attempt, starting head and change
-digest (Q13). If it cannot be posted, stop. Then publish only through the
+digest (Q13). The change digest is SHA-256 over the sorted list of each sent
+path with its Git blob ID, or a deletion marker (Q18). If the comment cannot
+be posted, stop. Then publish only through the
 proven route, with the starting head as its expected head and no overwrite.
 
 Any earlier publication record for the decision means the grant is used.
-Reconcile its outcome against the remote branch's actual commit and delta;
+Reconcile its outcome against the remote branch's actual commit, recomputing
+the digest from that commit's diff against the starting head;
 never retry. After a rejected, uncertain or invalid publication, push
 nothing from the checkout holding the repair edits: reset to the observed
 remote head and record the stop through the ordinary ledger path. A new

@@ -59,6 +59,16 @@ direct reply. It grants no implementation approval.
   `questions.md` decision and escalated threads touching the repair;
   uncertainty blocks; others stay in Blockers.
 
+Analysis pass 4 answers, direct live reply from @marvinbuss in this session
+on 2026-12-22 to presentation `P7833cd77` (design revision `c11e912`):
+Q17: A, Q18: A, Q19: A. No implementation approval.
+
+- Q: Which PR comment proves the original implementation approval? → A:
+  `@copilot approve` or `@copilot <presentation-id> Qn: A`, after the
+  approved revision's prompt reached the PR and before the approval commit.
+- Q: How is the change digest defined? → A: SHA-256 over the sorted path and
+  blob ID (or deletion) list, recomputed from the remote diff.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Decide what may be repaired (Priority: P1)
@@ -220,7 +230,10 @@ disagreeing review histories, then restore each missing prerequisite.
   requested feature that doesn't match stops. Prove the original approval
   from an unedited PR comment, by a person with current write access, that
   answers the feature's implementation-approval question for the reviewed
-  design revision, not from the ledger alone. An approval given only in a
+  design revision, not from the ledger alone. Only `@copilot approve` or
+  `@copilot <presentation-id> Qn: A` for that approval question counts,
+  posted after the prompt for the approved revision reached the PR and
+  before the ledger's approval commit (Q17). An approval given only in a
   live session must be confirmed that way on the PR before any repair (Q12). Competing or
   pending work, uncertain attribution, an unexpected revision or an
   applicable human hold MUST block further work. Every open `questions.md`
@@ -256,7 +269,10 @@ disagreeing review histories, then restore each missing prerequisite.
   the single send, leave a durable publication record that survives a lost
   workspace and doesn't move the authorized head: the writer posts a PR
   comment naming the question, defects, run, attempt, starting head and
-  change digest just before the send, and stops if it can't post it (Q13). Treat any earlier send of the same decision
+  change digest just before the send, and stops if it can't post it (Q13).
+  The change digest is SHA-256 over the sorted list of each sent path with
+  its Git blob ID or deletion; reconciliation recomputes it from the remote
+  commit's diff against the starting head (Q18). Treat any earlier send of the same decision
   as used, reconcile its outcome against the remote branch's actual commit
   and delta, and never retry. Resume after interruption without a new reply
   only on proof of the same writer attempt, unused authorization, unchanged
