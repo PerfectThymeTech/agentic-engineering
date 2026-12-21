@@ -1,12 +1,56 @@
 ---
 feature: 253-recover-grouped-claims
-gate: clarify
-round: 3
-status: answered
-presentation_id: P794f0d69
+gate: analyze
+round: 6
+status: open
+presentation_id: Pcc01498d
 ---
 
-# Clarify round 3 (presentation P794f0d69): answered
+# Open questions: analyze round 6 (presentation Pcc01498d)
+
+Answer from any device: on the pull request, comment
+`@copilot Pcc01498d Q21: A`, or answer in a live agent session with the
+presentation ID. Omitted items stay open. `accept Qn: <reason>` accepts a
+LOW or MEDIUM finding as a known risk; F1 is HIGH and must be fixed.
+
+### Analysis scan
+
+```json
+{"revision": "e8a1e949a1cd26afae6dbab04858816900fa73f0", "pass": 6, "finding_ids": ["F1"]}
+```
+
+## Ready
+
+## Q21: Order of removing the `recovered` status
+
+**Question:** How should we resolve T010 removing the `recovered` status while the automatic-retirement path still emits it until T013, so T010's own check would fail at its push? (F1, HIGH)
+
+Why it matters: Every task is pushed on its own; T010's check (`test_triage_decisions` passes) cannot pass while `grouped_decision` still calls `group_status("recovery", "recovered")`.
+
+**Recommended:** Option A: It keeps the tasks small and every push green.
+
+| Option | Description |
+| --- | --- |
+| A | In tasks.md, move removing `recovered` (and its "rejected as unknown" test) from T010 to T013, which removes the path that emits it |
+| B | Merge T010 into T013 as one task |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: F1 (HIGH), [tasks.md Phase 7](tasks.md) at `e8a1e94`, pass 6.
+Scope, premises and consequences: Size check clean (14 tasks, 3 story phases, largest phase 5). Coverage: FR-001–FR-007 and SC-001–SC-004 each have tasks; no constitution conflict; every task has a check; no evidence directed into tasks.md.
+
+## Frozen presentation Pcc01498d
+
+```json
+{
+  "presentation": {"gate":"analyze","revision":"e8a1e949a1cd26afae6dbab04858816900fa73f0","presentation_id":"Pcc01498d","ready_ids":["Q21"],"prior_ids":["P5250f46e","P5b00fdcb","P484a5108","Pffdd2b72","Pc96b2fc6","P9f935044","P794f0d69"]}
+}
+```
+
+Reconciliation (decisions.py): ready Q21; disposition F1 → Q21; no reply issues.
+
+## Earlier rounds
+
+### Clarify round 3 (presentation P794f0d69): answered
 
 The PR #266 review escalated nine findings (E1-E9). The design revision at
 `aa214ec` maps them in [research.md R10](research.md#pr-266-review-findings)
