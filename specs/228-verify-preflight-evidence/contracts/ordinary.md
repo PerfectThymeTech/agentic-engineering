@@ -53,6 +53,12 @@ for authoritative comparisons.
    can attempt a non-forced fast-forward to the intended branch; confirm
    inclusion independently afterward.
 
+**Scope ([Q6](../spec.md#session-2026-12-21)).** #228 ships this procedure
+without a native assignment provider, so the default host always takes
+step 4. Supplying and verifying that provider is a separate
+[activation prerequisite](../research.md#activation-prerequisites).
+Recorded bindings exercise steps 1–3 in tests only.
+
 ## Results
 
 Return event, `result`, reason, next actor, observed revisions, bounded

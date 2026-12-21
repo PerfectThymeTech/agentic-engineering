@@ -5,7 +5,9 @@
 **Proposed, not approved.** [Revised Q2](spec.md#session-2026-12-21) supersedes
 the original Phase 0 stop for ordinary reliability only. The former
 [blocked plan](https://github.com/PerfectThymeTech/agentic-engineering/blob/f816f79dbb008c37077fa01af18b9635d37575c8/specs/228-verify-preflight-evidence/plan.md)
-is not authorization to implement.
+is not authorization to implement. [Q6](spec.md#session-2026-12-21)
+reopened this plan to separate live host integration from the completed
+ordinary recovery; earlier approval covered `0b6f065` only.
 
 ## Summary
 
@@ -16,7 +18,9 @@ One unfinished task can be lost; a confirmed task must not be repeated.
 Local sessions are unsupported. [Research](research.md) distinguishes
 the proposed host trust boundary from the still [missing capacity
 contract](research.md#missing-contract). Neither replay nor ordinary
-success enables advanced continuation.
+success enables advanced continuation. The host ships inspection-only:
+live integration and verified native publisher identity are separate
+[activation prerequisites](research.md#activation-prerequisites).
 
 ## Technical Context
 
@@ -87,6 +91,9 @@ a verified revision and its results to #244 for separate rollout review.
    check is insufficient. If no existing native binding can be substantiated,
    keep the host inspection-only, record the missing contract and stop
    short of claiming cloud acceptance. This is not a capacity requirement.
+   Per Q6 none was substantiated, so the shipped default always refuses
+   with inspection only. A native assignment provider and its wiring are
+   out of scope (FR-010).
 4. **Reconcile (US2).** Follow the [state transitions](data-model.md)
    using exact advertised refs, immutable Git objects and one checked task
    delta. The current authorized publisher alone can attempt a normal
@@ -95,6 +102,12 @@ a verified revision and its results to #244 for separate rollout review.
    using the [measurement rules](data-model.md#comparison). Report
    workload, coverage and evidence class alongside results. Do not
    change the #176 baseline or estimate credits from elapsed time.
+6. **Verify and hand off (FR-010, SC-006).** On a fresh install rerun the
+   quickstart suites and the harness. Confirm that host `resume`, `before`
+   and `save` without a provider return `stop`, a reason, the maintainer
+   and no task. Record revision, parity, evidence class, comparison and
+   both activation prerequisites in [research](research.md). This
+   completes #228 without cloud acceptance; no live probe or wiring.
 
 ## Alternatives and handoff
 
@@ -109,4 +122,6 @@ a verified revision and its results to #244 for separate rollout review.
   source parity, [validation matrix](quickstart.md), confirmed task trace,
   unavailable observations and remaining identity/capacity limitations on
   #251. Reference that evidence from #244 for separate review, not rollout.
+  #244 also needs both [activation prerequisites](research.md#activation-prerequisites)
+  verified and separately approved.
   No change here to agent routing, hooks, workflows or live execution.

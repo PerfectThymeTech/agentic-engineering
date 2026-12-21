@@ -4,7 +4,7 @@ issue: 228
 awaiting: agent
 clarify: passed
 clarify_rounds: 1
-plan: pending
+plan: done
 tasks: pending
 analyze: pending
 analyze_passes: 2
@@ -92,3 +92,4 @@ on the human's behalf.
 - 2026-12-21 — Blocked at T010 (Q6): run 50776668913 attempt 1 and job 156692417383 corroborate launch but do not authenticate the calling publisher. Without an independent native assignment, resume, before and save returned inspection only. Awaiting a documented native source with existing access; no cloud acceptance, convergence, #221 retry or #244 activation.
 - 2026-12-21 — Design reopened at f4b9ab5 by @marvinbuss Q6 https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7909383776. No native publisher identity source cited. Separate the completed ordinary recovery implementation and inspection-only host behavior from live host integration; track verified native publisher identity as a separate activation prerequisite. Keep all mandatory checks and activation disabled. Reset clarify and all later gates; T001-T009 stay ticked; fresh analysis and separate implementation approval required.
 - 2026-12-21 — clarify passed after 1 round; fresh scan of d90c0e7 found no remaining questions. Q6 from @marvinbuss (issuecomment-7909383776) is recorded as FR-010 and SC-006; P228a Q1 retained and Q2 revision unchanged. decisions.py reported no ready, blocked or reply issues. Checklist 15/16; outcomes still require implementation evidence. Not an implementation approval.
+- 2026-12-21 — plan revised for Q6: host ships inspection-only by default; live host integration (native assignment provider and wiring) and verified native publisher identity are separate activation prerequisites; added verification and handoff step 6 (FR-010, SC-006). Contract and quickstart aligned. No code change planned for T001-T009.

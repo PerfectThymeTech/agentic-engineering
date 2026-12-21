@@ -42,6 +42,9 @@ Check the positive control with matching observations and no side effects.
 Record the native source contract and independently verifiable provenance
 separately from fixture outcomes. If only public correlations or replay
 are available, report **host binding unavailable**, not cloud success.
+Without a provider (the shipped default), host `resume`, `before` and
+`save` must each return `stop`, a reason, the maintainer and no task
+(SC-006). Live host integration is a separate activation prerequisite.
 
 1. Verify `resume` then `before` for an approved task without context or
    credit data. Expect exit 0, ordinary `consistent` only. Repeat with
