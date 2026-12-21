@@ -657,7 +657,7 @@ def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruct
     expected = proof(snapshot, entry, instruction) if instruction.action in ("apply", "resolve") else None
     found, doubtful = [], False
     for comment in thread["comments"][1:]:
-        body, created = _text(comment.get("body")), _text(comment.get("createdAt"))
+        body, created = _text(comment.get("body")), _time(comment.get("createdAt"))
         if not isinstance(comment.get("body"), str) or not created:
             doubtful = True  # An unreadable comment could be the reply.
             continue
@@ -684,7 +684,7 @@ def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruct
             found.append((comment["databaseId"], int(origin[1])))
         else:
             doubtful = True
-    return found, doubtful
+    return list(dict.fromkeys(found)), doubtful
 
 
 def _receipt(snapshot: Snapshot, receipt: dict, instruction: Instruction | None, thread: dict | None) -> bool:
@@ -727,15 +727,22 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
             return effect(UNCERTAIN, "transition", seen=0)  # A closed conversation alone proves nothing.
         seen, origins, doubtful = [], set(), False
     count = len(seen) if kind == "reply" else int(present)
-    if any(r["outcome"] == "success" and r["readback"] == ABSENT for r in receipts):
-        return effect(UNCERTAIN, "readback", seen=count)  # The receipt contradicts itself.
+    readbacks: dict[tuple[int, int], set[str]] = {}
+    for r in receipts:
+        readbacks.setdefault((r["run"], r["attempt"]), set()).add(r["readback"])
+    if (any(r["readback"] == "lost" or (r["outcome"] == "success" and r["readback"] == ABSENT) for r in receipts)
+            or any(len(states) > 1 for states in readbacks.values())):
+        return effect(UNCERTAIN, "readback", seen=count)
     if doubtful:
         return effect(UNCERTAIN, "observation", seen=count)
     claimed = [r for r in receipts if r["outcome"] == "success" or r["readback"] == CONFIRMED]
     if present:
-        backing = [r for r in claimed if kind == "resolution" or r["run"] in origins]
+        backing = [r for r in claimed if r["readback"] == CONFIRMED and (kind == "resolution" or r["run"] in origins)]
         if not backing:
             return effect(UNCERTAIN, "receipt", seen=count)
+        for r in backing:
+            if any(run == r["run"] and attempt != r["attempt"] for run, attempt in readbacks):
+                return effect(UNCERTAIN, "attempt", seen=count)  # The observation only identifies the run.
         if any(r.get("reply") is not None and (r["reply"], r["run"]) not in seen for r in receipts):
             return effect(UNCERTAIN, "readback", seen=count)  # A copied receipt names another reply.
         if kind == "resolution" and reply != CONFIRMED:
@@ -748,8 +755,6 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
         return effect(CONFIRMED, seen=count)
     if claimed:
         return effect(UNCERTAIN, "observation", seen=count)
-    if any(r["readback"] == "lost" for r in receipts):
-        return effect(UNCERTAIN, "readback", seen=count)
     return effect(ABSENT, seen=count)
 
 

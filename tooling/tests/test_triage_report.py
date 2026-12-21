@@ -878,16 +878,40 @@ class EffectTest(unittest.TestCase):
     def test_repeated_observations_count_once(self):
         document = interrupted()
         document["history"]["publications"] *= 3
+        self.comments(document).append(copy.deepcopy(self.comments(document)[-1]))
         found = report.effects(report.load(document))
         self.assertEqual([(e.state, dict(e.observations)) for e in found],
                          [("confirmed", {"receipts": 1, "readbacks": 1}), ("absent", {"receipts": 1, "readbacks": 0})])
 
+    def test_conflicting_readbacks_from_the_same_attempt_are_uncertain(self):
+        document = interrupted()
+        document["history"]["publications"].append(receipt("reply", outcome="failure", readback="absent"))
+        self.assertEqual(effects(document)[0], ("E10", "reply", "uncertain", ("readback",)))
+
+    def test_receipts_from_multiple_attempts_cannot_supply_attribution(self):
+        for i, kind in enumerate(("reply", "resolution")):
+            with self.subTest(kind=kind):
+                document = interrupted()
+                history = document["history"]
+                history["threads"][0].update(isResolved=True, resolvedBy=dict(BOT))
+                history["runs"].append(dict(history["runs"][-1], attempt=2))
+                history["publications"][1] = receipt("resolution")
+                history["publications"].append(dict(history["publications"][i], attempt=2))
+                self.assertEqual(effects(document)[i], ("E10", kind, "uncertain", ("attempt",)))
+
     def test_lost_readback_never_confirms(self):
-        def lost(document):
-            document["history"]["publications"][0].update(outcome="lost", readback="lost")
-        self.assertEqual(self.changed(lost)[0], ("E10", "reply", "uncertain", ("receipt",)))
+        def lost(document, i=0):
+            document["history"]["threads"][0].update(isResolved=True, resolvedBy=dict(BOT))
+            document["history"]["publications"][i].update(outcome="success", readback="lost")
+        for i, kind in enumerate(("reply", "resolution")):
+            with self.subTest(kind=kind):
+                self.assertEqual(self.changed(lambda d: lost(d, i))[i], ("E10", kind, "uncertain", ("readback",)))
         self.assertEqual(self.changed(lambda d: (lost(d), self.comments(d).pop()))[0],
                          ("E10", "reply", "uncertain", ("readback",)))
+
+    def test_invalid_reply_timestamp_is_uncertain(self):
+        self.assertEqual(self.changed(lambda d: self.comments(d)[-1].update(createdAt="2026-12-03T99:00:00Z"))[0],
+                         ("E10", "reply", "uncertain", ("observation",)))
 
     def test_copied_or_mismatched_receipts_never_confirm(self):
         changes = {
