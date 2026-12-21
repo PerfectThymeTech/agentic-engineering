@@ -1,13 +1,13 @@
 ---
 feature: 254-review-history-diagnostic
 issue: 254
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 2
+analyze: in-progress
+analyze_passes: 3
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -77,3 +77,5 @@ on the human's behalf.
 - 2026-12-21 — clarify passed after a fresh scan of the analyze pass 2 spec changes (no new questions)
 - 2026-12-21 — plan updated for P254e answers (Q16 A actor nodes query, Q17 A incident_head classifier only, Q18 A approval mismatch vs scope mismatch, Q20 B, Q21 A access differs)
 - 2026-12-21 — tasks updated for P254e answers (T004-T010, T013 reworded; IDs stable; size 15/4/4, nothing exceeded)
+- 2026-12-21 — analyze pass 3 started on b3ac773 after applying P254e
+- 2026-12-21 — analyze pass 3: 18 finding(s) posted as questions (P254f, Q22-Q38; K1 CRITICAL constitution)
