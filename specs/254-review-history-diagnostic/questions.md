@@ -2,7 +2,7 @@
 feature: 254-review-history-diagnostic
 gate: analyze
 round: 7
-status: open
+status: answered
 presentation_id: P254j
 ---
 
@@ -50,41 +50,9 @@ Shared cause: none; Q54 and Q55 are independent.
 
 ## Ready
 
-### Group 1 of 1 (Q54–Q55)
-
-## Q54: Reader reads outside both views
-
-**Question:** How should faults on reader reads that belong to neither view be classified? (C1, MEDIUM)
-
-Why it matters: Inside the Level 1 read, gates and sweep run `with_group_history` (triage_sweep.py:1196), which sends a GraphQL IssueComment `node(id:)` query through `original_response` (:861), and the collaborator-permission read, which raises `permission unavailable` without a transport fault (:1258,:1264). The pre-check makes `getComment` and IssueComment node reads and decides escalation boundaries with `groupCompleted` (sdd-review-triage.lock.yml:4075,4083,4182). The views are only the REST timeline and the GraphQL label timeline (data-model.md:40), so Q49's "a fault in the source's view" has no view for these reads, and the T001 control has no grouped decision to exercise them.
-
-**Recommended:** Option A: every auxiliary read gets one fixed outcome, the counts and read flags stay tied to the reviewed views, and the tests exercise the reads that decide escalation boundaries.
-
-| Option | Description |
-| --- | --- |
-| A | research.md R5 (Q50 paragraph and Q49 row), data-model View and transport.md Recording: name these "auxiliary reader reads" (grouped-decision source reads, IssueComment node queries, collaborator permission). They count only in the request caps and never set `View.read` or `pages`; 403/404 stays `access differs`; a non-access fault on a GraphQL auxiliary read → `graphql inconsistent`, on REST `issues/comments/{id}` → `rest incomplete`, a permission fault with no transport fault → `access differs`. Add a grouped-completion case to the T001 control and one fault per auxiliary read in T004, T006 and T008. |
-| B | Classify every non-access fault on an auxiliary read as `equivalence not established` (`reader decision differs`), and record in R5 that these reads are outside both views; same control and tests. |
-| Short | Your own resolution (10 words or fewer) |
-
-Depends on: none. Covers: [research.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/246a8a6741ecabbef9008de06ecffee3457e330e/specs/254-review-history-diagnostic/research.md), [data-model.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/246a8a6741ecabbef9008de06ecffee3457e330e/specs/254-review-history-diagnostic/data-model.md); C1.
-Scope, premises and consequences: design change (plan, data model or contracts), so tasks and analyze rerun
-
-## Q55: The sweep's own skip before it reads
-
-**Question:** Should the sweep stage apply the sweep's own skip check before reading history? (C2, MEDIUM)
-
-Why it matters: Hosted `--sweep-one` calls `precheck(pr)` (triage_sweep.py:1412, defined :162-172) and reads no history for a closed, draft or fork PR or one labeled `sdd:review-triage` or `sdd:re-triage`. The diagnostic binds sweep directly at `verified_review_history` (research.md R1), so it could print sweep `agree` for a PR the sweep would skip, while the pre-check's equivalent early return is `source skipped` (Q40). #185 currently has none of these labels and is open and not a draft.
-
-**Recommended:** Option A: it runs the sweep's own unchanged check on data the diagnostic already reads, so sweep and pre-check treat an early return the same way.
-
-| Option | Description |
-| --- | --- |
-| A | research.md R1 and the R5 early-return row: before the sweep stage reads history, evaluate the module's own `precheck(pr)` on the bound `pulls/{pr}` response; a non-empty reason → `source skipped` (`not read`) in both views, with zero history reads. Add a T006 test (closed, draft, fork, lock label, re-triage label) and a quickstart row. |
-| B | Record in R1 that the sweep's selection skip is out of scope, with the reason, and have the T014 document state that a sweep `agree` doesn't mean the sweep would currently select the PR. |
-| Short | Your own resolution (10 words or fewer) |
-
-Depends on: none. Covers: [research.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/246a8a6741ecabbef9008de06ecffee3457e330e/specs/254-review-history-diagnostic/research.md); C2.
-Scope, premises and consequences: design change (plan, data model or contracts), so tasks and analyze rerun
+None. Both decisions were answered in one live reply (below) and applied;
+the presented options are preserved at
+[9918fd9](https://github.com/PerfectThymeTech/agentic-engineering/blob/9918fd9e196850ebbab17d3484cde81fde2aea83/specs/254-review-history-diagnostic/questions.md).
 
 ## Blocked
 
@@ -165,6 +133,16 @@ P254f Q22: A, Q23: A, Q24: A, Q25: A, Q26: A, Q27: A, Q28: A; pre-check cross-ch
 
 ## Settled
 
+Q54 and Q55 were answered by @marvinbuss in a live agent session (the
+GitHub Copilot app Project conversation, relayed by its coordinator) to
+presentation `P254j` at design revision `246a8a6`, recorded in
+[Live reply to P254j](https://github.com/PerfectThymeTech/agentic-engineering/blob/5206644/specs/254-review-history-diagnostic/questions.md#live-reply-to-p254j).
+`decisions.py` verified the presentation and settled both (2/2 findings
+dispositioned, no reply issues). Applied to the design (`b0d21ea`) and
+tasks (`46b67d2`); analyze reruns on the updated artifacts.
+
+- Q54 (reader reads outside both views, C1): A. Auxiliary reader reads have fixed outcomes and count only in the request caps. Covers: [research.md R5](research.md), [transport.md](contracts/transport.md), [data-model.md](data-model.md).
+- Q55 (sweep's own skip, C2): A. The sweep stage evaluates the module's own `precheck(pr)` before reading history; gates has no entry-point skip. Covers: [research.md R1](research.md).
 Q52 and Q53 were answered by @marvinbuss in a live agent session (the
 GitHub Copilot app Project conversation, relayed by its coordinator) to
 presentation `P254i` at design revision `86a9412`, recorded in

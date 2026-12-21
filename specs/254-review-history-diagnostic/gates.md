@@ -6,7 +6,7 @@ clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
-analyze: pending
+analyze: in-progress
 analyze_passes: 7
 accepted_risks: 0
 approval: pending
@@ -16,7 +16,7 @@ converge: pending
 converge_passes: 0
 converge_gap_passes: 0
 review_rounds: 0
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # Gate ledger: 254-review-history-diagnostic
@@ -110,3 +110,4 @@ on the human's behalf.
 - 2026-12-21 — P254j reconciled with decisions.py (presentation P254j at 246a8a6 verified; 2 settled, 2/2 findings dispositioned, no reply issues); design-only changes: plan, tasks, analyze and approval reset (clarify unaffected)
 - 2026-12-21 — plan updated for P254j answers: Q54 auxiliary reader reads (permission, IssueComment node, pre-check getComment) with fixed outcomes outside the timeline views and counts; Q55 sweep's own precheck before history reads, gates has no entry-point skip; related: pre-check bound context (workflow_dispatch, item_number, no decision_id), permission unavailable row now access differs
 - 2026-12-21 — tasks updated for P254j answers (IDs stable; T001 grouped-decision completion; T002 auxiliary purpose tag; T004 derivation uses auxiliary reads; T006 sweep precheck and auxiliary faults; T008 bound context and auxiliary faults; size 15/4/4)
+- 2026-12-22 — P254j round closed (questions.md status answered, Q54-Q55 settled); analyze pass 8 started
