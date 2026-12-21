@@ -1,7 +1,7 @@
 ---
 feature: 254-review-history-diagnostic
 issue: 254
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 3
 plan: done
@@ -58,3 +58,4 @@ on the human's behalf.
 - 2026-12-21 — clarify passed after 3 round(s); fresh scan found no remaining questions (decisions.py: 0 ready, 11 settled)
 - 2026-12-21 — plan created or updated
 - 2026-12-21 — tasks created or updated
+- 2026-12-21 — blocked before analyze: #247's revised two-level contract is not yet human-approved (PR #247 open in review, spec changes requested); per Q1/FR-014 analyze and implementation approval wait until it is approved and reconciled in spec.md
