@@ -1,0 +1,148 @@
+# Tasks: Controlled verification of the two locked review stages on #185
+
+**Input**: Design documents from `specs/258-locked-stage-verification/`
+
+**Prerequisites**: [plan.md](plan.md), [spec.md](spec.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/](contracts/), [quickstart.md](quickstart.md)
+
+**Design only.** These tasks write documents in this directory. None of
+them runs, locks, dispatches, retries, reads #185's private data, changes
+#185 or its hold, changes settings, marks the pull request ready or merges.
+Completing them verifies no stage. Implementation starts only after
+`approval: approved` in [gates.md](gates.md).
+
+**Tests**: No code, so no executable tests (plan, Complexity Tracking).
+Each task names a [quickstart](quickstart.md) check or a manual check.
+Record observed results in ledger history (`gates.py log`) or the pull
+request, never in this file.
+
+**Already delivered by the plan**: US2 (disjoint sets) in
+[data-model.md](data-model.md) and [contracts/procedure.md](contracts/procedure.md);
+US4 (refusals) in [contracts/fixtures.md](contracts/fixtures.md), executed
+by the verification-round feature. The independent review checks both
+(R2, R3).
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel (different files, no dependencies)
+- **[Story]**: User story from spec.md (US1, US3)
+
+---
+
+## Phase 1: User Story 1 - Assess a future run before deciding on the hold (Priority: P1) 🎯 MVP
+
+**Goal**: The maintainer sees every open blocker with its owner and every
+separate approval a future run needs (FR-017).
+
+**Independent Test**: Reading `blockers.md` alone, the maintainer names
+each FR-017 approval once, sees that none implies another, and finds an
+owner for every blocker.
+
+- [ ] T001 [US1] Create `specs/258-locked-stage-verification/blockers.md`
+  with two tables. Approvals: each FR-017 item as its own row (design
+  approval; review-report approval; the verification-round feature with
+  its own issue, gates and merge; #257 merge, implementation and digest
+  file; each Level 1 run; written authorization for exactly one Level 2
+  run; that run's report approval; any decision to resume #185), each with
+  owner, state `open` and "implies no other approval". Blockers: #257 not
+  approved or merged; verification-round feature not opened; independent
+  review pending after #257; the publication-reader verdict (R4, FR-002);
+  the unmeasured 250 step-request estimate (Cap accounting); Level 1
+  ordering (Q3); each with owner and the task or feature that clears it.
+  Link it from the Output section of `contracts/procedure.md`. Check:
+  manual comparison against FR-017 in spec.md shows every item exactly
+  once; quickstart §6 (non-claims) shows only negations or conditions.
+
+**Checkpoint**: US1 deliverable complete; the design can be judged without
+a review.
+
+---
+
+## Phase 2: Review packet (blocks US3)
+
+**Purpose**: Fix what the independent reviewers receive.
+
+- [ ] T002 Create `specs/258-locked-stage-verification/review/packet.md`:
+  the files under review (spec.md, plan.md, research.md, data-model.md,
+  quickstart.md, blockers.md and every file in contracts/), the reused
+  #257 parts listed in [contracts/review.md](contracts/review.md), the
+  reviewer requirements (different model family from the author's
+  Anthropic Claude family, plus the spec-conformance reviewer), a report
+  skeleton with one empty row for each of R1–R9, and the statement "This
+  report reviews a design. It verifies no stage and authorizes no run."
+  Depends on T001. Check: quickstart §2 prints `no long IDs` and
+  `no credentials`; manual check shows each of R1–R9 exactly once in the
+  skeleton.
+
+**Checkpoint**: Packet ready; US3 waits for #257's merge.
+
+---
+
+## Phase 3: User Story 3 - Independent review of the procedure (Priority: P2)
+
+**Goal**: A sanitized, revision-bound review report approved by a
+maintainer (FR-014, SC-004).
+
+**Independent Test**: quickstart §5 on `review/report.md`.
+
+**⚠️ Blocked until #257 is approved and merged (Q9).** If it isn't, pause
+the session cleanly; do nothing else.
+
+- [ ] T003 [US3] Confirm #257 is merged and compare its reused parts at
+  the merge commit with the cited `1bd0d58`. Check:
+  `gh pr view 257 --json state,mergeCommit` shows `MERGED`;
+  `git diff 1bd0d58 <merge commit> -- specs/254-review-history-diagnostic/contracts/`
+  shows whether a reused part changed. Record the merge commit and the
+  result with `gates.py log`. If a change affects this design, stop: the
+  spec changes and its gates reopen.
+- [ ] T004 [US3] After the maintainer starts the reviewers with
+  `review/packet.md` at a fixed design commit, save their sanitized
+  combined report unchanged as
+  `specs/258-locked-stage-verification/review/report.md`, per
+  [data-model.md](data-model.md) `Review report.design revision`,
+  `Review report.#257 revision`, `Review report.reviewers`,
+  `Review report.verdicts`, `Review report.blockers` and
+  `Review report.state` (`submitted`). Never edit verdicts or review it
+  yourself. Update `blockers.md` with the report's open blockers and
+  owners. Check: quickstart §5 (both commits, both model families, R1–R9
+  each with a verdict) and quickstart §2 (`no long IDs`, `no credentials`).
+- [ ] T005 [US3] Present the report for maintainer approval in the pull
+  request and wait. Record only an approval comment that names
+  `review/report.md` and the full design commit, with `gates.py log`.
+  Check: manual check that the comment's commit equals the report's
+  design commit and that no file in this directory changed after it
+  (`git diff <design commit> -- specs/258-locked-stage-verification/`
+  shows only `review/`, `blockers.md` and `gates.md`). A returned or stale
+  report goes back to T004.
+
+**Checkpoint**: Review report approved. Nothing is verified and no run is
+authorized.
+
+---
+
+## Phase 4: Polish & Cross-Cutting Concerns
+
+- [ ] T006 Run quickstart §1–§6 on the final commit of this directory.
+  Check: §1 `no markers`, §2 `no long IDs` and `no credentials`, §3
+  identical effects lists, §4 `caps consistent`, §5 complete report, §6
+  only negations or conditions. Record the results with `gates.py log`.
+
+---
+
+## Dependencies & Execution Order
+
+- T001 → T002 → T003 → T004 → T005 → T006.
+- T003–T005 wait for #257's merge (external) and for maintainer actions;
+  pause cleanly while waiting.
+- No task depends on the verification-round feature, and no task starts
+  it, a Level 1 run or a Level 2 run.
+
+## Parallel Opportunities
+
+None. Each task builds on the previous one, and T001 and T002 both touch
+the review inputs.
+
+## Implementation Strategy
+
+1. MVP: T001 (US1). The maintainer can judge the design and its blockers.
+2. T002 prepares the review.
+3. After #257 merges: T003–T005, then T006.
