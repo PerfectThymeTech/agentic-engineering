@@ -818,6 +818,26 @@ class DecisionTest(unittest.TestCase):
                 self.assertEqual(view.status, expected)
                 self.assertNotIn("owner", view.status)
 
+    def test_recovery_preserves_claim_when_attempt_job_inventory_is_unverifiable(self):
+        events, locks = self.failed_round()
+        lock, agent, publisher = attempt_jobs()[0]["jobs"]
+        first = {"total_count": 3, "jobs": [lock, agent]}
+        unnamed = {key: value for key, value in publisher.items() if key != "name"}
+        cases = {
+            "duplicate job instead of publisher": [first, {"total_count": 3, "jobs": [agent]}],
+            "page totals disagree": [first, {"total_count": 4, "jobs": [publisher]}],
+            "publisher name missing": [first, {"total_count": 3, "jobs": [unnamed]}],
+            "publisher identity missing": [first, {"total_count": 3, "jobs": [dict(publisher, id=None)]}],
+            "binding conclusion missing": [dict(first, jobs=[lock, dict(agent, steps=[
+                {"name": sweep.GROUP_BINDING_STEP}])]), {"total_count": 3, "jobs": [publisher]}],
+        }
+        for name, listing in cases.items():
+            with self.subTest(name):
+                view, write = self.recover(events, locks, jobs={(50, 1): listing})
+                write.assert_not_called()
+                self.assertEqual(view.claim, 401)
+                self.assertEqual(view.status, sweep.group_status("recovery", "run_unverifiable"))
+
     def test_recovery_rechecks_the_live_index_before_its_one_write(self):
         events, locks = self.failed_round()
         for name, live in (("refreshed meanwhile", dict(events[0], updated_at=at(8))),
@@ -1740,10 +1760,10 @@ def triage_run(run_id, second=5, status="completed", conclusion="failure", attem
 
 def attempt_jobs(bind="failure", publish="skipped", total=None):
     """One attempt's job listing: the agent job holds the grouped binding step; safe_outputs publishes."""
-    agent = {"name": "agent", "conclusion": "failure" if bind == "failure" else "success",
+    agent = {"id": 2, "name": "agent", "conclusion": "failure" if bind == "failure" else "success",
              "steps": [{"name": sweep.GROUP_BINDING_STEP, "conclusion": bind}] if bind else []}
-    jobs = [{"name": "lock", "conclusion": "success", "steps": []}, agent,
-            {"name": "safe_outputs", "conclusion": publish, "steps": []}]
+    jobs = [{"id": 1, "name": "lock", "conclusion": "success", "steps": []}, agent,
+            {"id": 3, "name": "safe_outputs", "conclusion": publish, "steps": []}]
     return [{"total_count": len(jobs) if total is None else total, "jobs": jobs}]
 
 
@@ -1776,6 +1796,8 @@ class RunEvidenceTest(unittest.TestCase):
                 (4, 1): attempt_jobs("success", "failure"), (4, 2): attempt_jobs("success", "success"),
                 (5, 1): attempt_jobs(None, "skipped"),
                 (6, 1): attempt_jobs(None, "success")}
+        page = jobs[(3, 1)][0]
+        jobs[(3, 1)] = [dict(page, jobs=page["jobs"][:2]), dict(page, jobs=page["jobs"][2:])]
         found, _ = self.evidence(runs, jobs)
         expected = {1: (True, "none"), 2: (False, "succeeded"), 3: (True, "succeeded"), 4: (True, "started"),
                     5: (None, "none"), 6: (None, "succeeded")}

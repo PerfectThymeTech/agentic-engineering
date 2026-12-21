@@ -1518,28 +1518,46 @@ def run_evidence(repo: str, number: int, claimed_at: str, runs: list[dict]) -> l
         item.update(grouped=None, publication="none", complete=False)
         evidence.append(item)
         attempts = item["run_attempt"]
-        if type(item["id"]) is not int or type(attempts) is not int or attempts < 1:
+        if type(item["id"]) is not int or item["id"] < 1 or type(attempts) is not int or attempts < 1:
             continue
         bound = skipped = succeeded = started = False
         try:
             for attempt in range(1, attempts + 1):
                 pages = fetch_attempt_jobs(repo, item["id"], attempt)
+                if not isinstance(pages, list) or not pages or any(
+                        not isinstance(page, dict) or type(page.get("total_count")) is not int
+                        or not isinstance(page.get("jobs"), list) for page in pages):
+                    raise ValueError("invalid job listing")
                 jobs = [job for page in pages for job in page["jobs"]]
-                if not pages or any(page["total_count"] != len(jobs) for page in pages[:1]):
+                if any(page["total_count"] != len(jobs) for page in pages):
                     raise ValueError("incomplete job listing")
+                seen = set()
                 for job in jobs:
-                    for step in job.get("steps") or []:
-                        if step.get("name") == GROUP_BINDING_STEP:
-                            if step.get("conclusion") == "skipped":
-                                skipped = True
-                            else:
-                                bound = True
-                    if job.get("name") == PUBLISH_JOB and job.get("conclusion") != "skipped":
-                        if job.get("conclusion") == "success":
-                            succeeded = True
-                        else:
-                            started = True
-        except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError, AttributeError):
+                    if not isinstance(job, dict):
+                        raise ValueError("invalid job record")
+                    job_id, name, steps = (job.get(key) for key in ("id", "name", "steps"))
+                    if (type(job_id) is not int or job_id < 1 or job_id in seen
+                            or not isinstance(name, str) or not name.strip() or not isinstance(steps, list)):
+                        raise ValueError("invalid job metadata")
+                    seen.add(job_id)
+                    for step in steps:
+                        step_name = step.get("name") if isinstance(step, dict) else None
+                        if not isinstance(step_name, str) or not step_name.strip():
+                            raise ValueError("invalid job step name")
+                        if step_name == GROUP_BINDING_STEP:
+                            conclusion = step.get("conclusion")
+                            if not isinstance(conclusion, str) or not conclusion.strip():
+                                raise ValueError("invalid binding step conclusion")
+                            skipped |= conclusion == "skipped"
+                            bound |= conclusion != "skipped"
+                    if name == PUBLISH_JOB:
+                        conclusion = job.get("conclusion")
+                        if "conclusion" not in job or (conclusion is not None
+                                                       and (not isinstance(conclusion, str) or not conclusion.strip())):
+                            raise ValueError("invalid publisher conclusion")
+                        succeeded |= conclusion == "success"
+                        started |= conclusion not in ("success", "skipped")
+        except (subprocess.SubprocessError, OSError, ValueError):
             continue
         item.update(grouped=True if bound else False if skipped else None,
                     publication="started" if started else "succeeded" if succeeded else "none", complete=True)
