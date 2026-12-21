@@ -405,6 +405,23 @@ class InlineSelectionTest(unittest.TestCase):
         self.assertEqual(selected(history([thread(10, person(19, "triage: apply", "2026-12-02T00:00:00Z"),
                                                    question)])), [])
 
+    def test_decision_between_lock_and_escalation_is_eligible(self):
+        decision = person(20, "triage: reject -- already covered", "2026-12-01T00:45:00Z")
+        t = thread(10, decision)
+        t["comments"][1:] = [decision, t["comments"][1]]
+        lock = {"event": "labeled", "label": {"name": "sdd:review-triage"}, "created_at": "2026-12-01T00:30:00Z"}
+        document = history([t], [lock], commits=[{"sha": HEAD, "pushed_at": "2026-11-30T00:00:00Z"}])
+        self.assertEqual(classified(document), [("E10", "reasoned_dismissal", "explicit_reason")])
+        document["history"]["timeline"].clear()
+        self.assertEqual(classified(document), [])
+        document["coverage"]["timeline"] = "missing_page"
+        self.assertEqual(classified(document), [("E10", "incomplete", "history_gap")])
+
+    def test_malformed_escalation_cannot_establish_an_inline_window(self):
+        t = thread(10, person(20, "triage: reject -- duplicate", "2026-12-03T00:00:00Z"))
+        t["comments"].append(triage(22, "🙋 **Escalated:** newer boundary", "2026-12-03T99:00:00Z"))
+        self.assertEqual(classified(history([t])), [("E10", "incomplete", "history_gap")])
+
     def test_instruction_revision_comes_from_head_history(self):
         t = thread(10, person(20, "triage: apply", "2026-12-01T06:00:00Z"))
         t["comments"][1]["createdAt"] = "2026-12-01T05:00:00Z"
@@ -575,6 +592,25 @@ class ProofTest(unittest.TestCase):
                 document = acknowledged((10,), grouped=grouped)
                 document["history"]["commits"][-1]["pushed_at"] = "2026-12-03T00:00:00Z"
                 self.assertEqual(classified(document), [("E10", "incomplete", "history_gap")])
+                result = report.render(report.load(document))
+                self.assertEqual(result["head"], HEAD)
+                self.assertIsNone(result["items"][0]["revision"])
+
+    def test_malformed_later_verdict_blocks_older_proof(self):
+        document = acknowledged((10,), grouped=False)
+        document["history"]["threads"][0]["comments"].insert(3, verdict(15, at="2026-12-01T99:00:00Z"))
+        self.assertEqual(classified(document), [("E10", "outstanding", "edit")])
+
+    def test_malformed_escalation_blocks_current_and_historical_proof(self):
+        malformed = triage(19, "🙋 **Escalated:** newer boundary", "2026-12-01T99:00:00Z")
+        document = acknowledged((10,))
+        comments = document["history"]["threads"][0]["comments"]
+        comments.append(malformed)
+        self.assertNotIn("proven_fix", [state for _, state, _ in classified(document)])
+
+        document = interrupted()
+        document["history"]["threads"][0]["comments"].append(malformed)
+        self.assertEqual(effects(document)[0], ("E10", "reply", "uncertain", ("observation",)))
 
     def test_fixture_matches_the_builder(self):
         self.assertEqual(json.loads((FIXTURES / "six.json").read_text(encoding="utf-8")), six())

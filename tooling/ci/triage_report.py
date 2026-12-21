@@ -236,10 +236,9 @@ def revision_at(snapshot: Snapshot, moment: str) -> str | None:
     return found
 
 
-def _escalation(comments: list, before: str = "") -> dict | None:
-    return next((c for c in reversed(comments[1:]) if isinstance(c, dict) and trusted_reply(c)
-                 and _ESCALATION.match(_text(c.get("body")))
-                 and (not before or "" < _time(c.get("createdAt")) < before)), None)
+def _escalations(comments: list) -> Iterator[dict]:
+    return (c for c in reversed(comments[1:]) if isinstance(c, dict) and trusted_reply(c)
+            and _ESCALATION.match(_text(c.get("body"))))
 
 
 def _unknown(snapshot: Snapshot, entry: str | None) -> Selection:
@@ -250,7 +249,7 @@ def _unknown(snapshot: Snapshot, entry: str | None) -> Selection:
 
 def _revision(snapshot: Snapshot, entry: str | None, instruction: Instruction) -> Selection:
     if not instruction.revision:
-        return Selection(entry, state=INCOMPLETE, reason=GAP)
+        return Selection(entry, instruction, INCOMPLETE, GAP)
     if instruction.revision != snapshot.head:
         return Selection(entry, instruction, RECONFIRM, STALE)
     return Selection(entry, instruction)
@@ -263,15 +262,23 @@ def inline(snapshot: Snapshot, thread: dict) -> Selection | None:
     if not root:
         return Selection(None, state=INCOMPLETE, reason=GAP)
     entry = f"E{root}"
-    escalation = _escalation(comments)
-    since = _time(escalation.get("createdAt")) if escalation else ""
+    escalations = list(_escalations(comments))
+    escalated_at = _time(escalations[0].get("createdAt")) if escalations else ""
+    unknown_boundary = any(not _time(c.get("createdAt")) for c in escalations)
+    locks = [_time(event.get("created_at")) for event in snapshot.history["timeline"]
+             if event.get("event") == "labeled" and isinstance(event.get("label"), dict)
+             and event["label"].get("name") == "sdd:review-triage"] if escalated_at else []
+    since = max((lock for lock in locks if "" < lock <= escalated_at), default=escalated_at)
     for comment in reversed(comments[1:]):
         if not isinstance(comment, dict):
             return Selection(entry, state=INCOMPLETE, reason=GAP)
         created, body = _time(comment.get("createdAt")), comment.get("body")
         readable = isinstance(body, str)
         match = _DECISION.search(body) if readable else None
-        if (readable and not match) or (created and (created < since or (created == since and readable))):
+        missing_lock = bool(escalated_at and created < escalated_at
+                            and (not snapshot.covered("timeline") or "" in locks))
+        if (readable and not match) or (not unknown_boundary and not missing_lock and created
+                                       and (created < since or (created == since and readable))):
             continue
         author = comment.get("author") if isinstance(comment.get("author"), dict) else {}
         if not author.get("__typename") or not isinstance(author.get("login"), str) or not author["login"]:
@@ -281,12 +288,12 @@ def inline(snapshot: Snapshot, thread: dict) -> Selection | None:
         allowed = decides(snapshot, author["login"])
         if allowed is False:
             continue  # Only a confirmed denial lets an older decision count.
-        if not match:
+        if not match or unknown_boundary or missing_lock:
             return Selection(entry, state=INCOMPLETE, reason=GAP)
         if allowed is None:
             return _unknown(snapshot, entry)
         source = _number(comment.get("databaseId"))
-        if not source or not created or (escalation and not since):
+        if not source or not created:
             return Selection(entry, state=INCOMPLETE, reason=GAP)
         if comment.get("lastEditedAt") or comment.get("isMinimized"):
             return Selection(entry, state=RECONFIRM, reason=STALE)
@@ -307,7 +314,7 @@ def context(snapshot: Snapshot, selections: Mapping[str, Selection | None]) -> l
     for thread in snapshot.history["threads"]:
         comments = thread.get("comments") if isinstance(thread.get("comments"), list) else []
         root = _number(comments[0].get("databaseId")) if comments and isinstance(comments[0], dict) else None
-        escalation = _escalation(comments) if root else None
+        escalation = next(_escalations(comments), None) if root else None
         if escalation:
             chosen = selections.get(f"E{root}")
             decision = chosen.instruction.action if chosen and chosen.instruction else ("blocked" if chosen else "")
@@ -341,7 +348,7 @@ def _bound_index(snapshot: Snapshot, index: dict, record: dict) -> bool:
                        or not _time(c.get("createdAt")) or not isinstance(c.get("body"), str) for c in comments)
                 or key != f"E{comments[0]['databaseId']}"):
             return False
-        escalation = _escalation(comments)
+        escalation = next(_escalations(comments), None)
         if not escalation or escalation["databaseId"] != entry.get("escalation"):
             return False
         states[key] = (state, escalation, decision)
@@ -467,7 +474,7 @@ class Classification:
     entry: str | None
     state: str
     reason: str
-    revision: str
+    revision: str | None
     via: str
     links: Mapping[str, str]
 
@@ -532,11 +539,13 @@ def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | N
     if not thread or not isinstance(thread.get("id"), str):
         return None
     comments = thread["comments"]
-    escalation = _escalation(comments, instruction.created)
-    since = _text(escalation.get("createdAt")) if escalation else ""
-    verdicts = [c for c in comments[1:] if isinstance(c, dict) and trusted_reply(c)
-                and since < _text(c.get("createdAt")) < instruction.created
-                and _text(c.get("body")).startswith("Applied in ")]
+    escalations = [_time(c.get("createdAt")) for c in _escalations(comments)]
+    timed_verdicts = [(c, _time(c.get("createdAt"))) for c in comments[1:] if isinstance(c, dict)
+                      and trusted_reply(c) and _text(c.get("body")).startswith("Applied in ")]
+    if "" in escalations or any(not created for _, created in timed_verdicts):
+        return None
+    since = next((created for created in escalations if created < instruction.created), "")
+    verdicts = [c for c, created in timed_verdicts if since < created < instruction.created]
     if not verdicts:
         return None
     verdict = verdicts[-1]
@@ -583,7 +592,7 @@ def judge(snapshot: Snapshot, chosen: Selection) -> Classification:
     """Within a valid selection, judge one target: an explicit reason or exact-head proof, or why not."""
     instruction, entry = chosen.instruction, chosen.entry
     via = ("grouped" if instruction.grouped else "inline") if instruction else "unknown"
-    revision = instruction.revision if instruction and instruction.revision else snapshot.head
+    revision = (instruction.revision or None) if instruction else None
     if chosen.state:
         return Classification(entry, chosen.state, chosen.reason, revision, via, _links(snapshot, entry, instruction, None))
     if not all(snapshot.covered(s) for s in ("threads", "permissions", "commits")):
@@ -847,7 +856,7 @@ def effects(snapshot: Snapshot) -> list[Effect]:
     return results
 
 
-def _row(kind: str, state: str, reason: str, revision: str, links: Mapping[str, str], **extra: str) -> dict:
+def _row(kind: str, state: str, reason: str, revision: str | None, links: Mapping[str, str], **extra: str) -> dict:
     actor, step = STEPS[(state, reason)]
     return {"kind": kind, "state": state, "reason": reason, "actor": actor, "step": step,
             "revision": revision, "links": dict(links), **extra}
