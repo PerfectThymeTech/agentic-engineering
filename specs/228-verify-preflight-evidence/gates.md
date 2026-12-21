@@ -11,7 +11,7 @@ analyze_passes: 3
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 2
 converge_gap_passes: 2
@@ -123,3 +123,4 @@ on the human's behalf.
 - 2026-12-21 — paused in converge after pass 2: T011 reopened (F4-F6); repair waits for a fresh session
 - 2026-12-21 — resumed: T011 repair (converge pass 2 F4-F6)
 - 2026-12-21 — implement session: T011–T011 (Phase 7: Convergence)
+- 2026-12-21 — implementation complete
