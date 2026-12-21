@@ -11,7 +11,7 @@ analyze_passes: 5
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -107,3 +107,5 @@ on the human's behalf.
 - 2026-12-21 — implement session: T009-T009 (Phase 6: Polish)
 - 2026-12-21 — T009 done: docs/process.md grouped-decision status and manual reset guidance; every status code maps to a documented action and the contract link resolves
 - 2026-12-21 — full suite 1329 tests: 16 test_checkpoint_replay failures, 1 test_doctor error and 1 test_readiness error; the same tests fail identically on main d081219 in a clean worktree (pre-existing, not caused by this branch); temporary baseline worktree removed
+- 2026-12-21 — merged main 8e65ebe (#263, workflow config and docs only); test_triage_decisions 81 OK, test_sweep_replay 48 OK
+- 2026-12-21 — implementation complete: T001-T009 done, local and unpushed; converge not run
