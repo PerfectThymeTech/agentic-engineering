@@ -15,7 +15,7 @@ implement: done
 converge: pending
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 7
+review_rounds: 8
 updated: 2026-12-22
 ---
 
@@ -131,6 +131,7 @@ on the human's behalf.
 - 2026-12-22 — analyze passed after 7 pass(es); waiting for approval
 - 2026-12-22 — approval prompt Q22 posted for design revision c9f09f037c293a3994b665957816ebe7f2b4481d; awaiting human
 - 2026-12-21 — review round 7: 0 applied, 0 rejected, 4 escalated
+- 2026-12-21 — review round 8: 0 applied, 0 rejected, 2 escalated
 - 2026-12-22 — approved for implementation by @marvinbuss (Q22 A, live session form, design revision c9f09f037c293a3994b665957816ebe7f2b4481d); an earlier coordinator-supplied answer was not counted
 - 2026-12-22 — review round 7 escalations (8 threads, roots 5008885717-5009437154) are code gaps covered by approved T010-T014; no design change
 - 2026-12-22 — implement session: T010-T014 (Phase 7: Cross-cutting review revision)
@@ -140,3 +141,4 @@ on the human's behalf.
 - 2026-12-22 — T013 done: rotate_recovered and the recovered status removed; expired failed claim is reset_required with no write; unknown-kind run whose publisher ran blocks every rotation (row 4); completed rotation rereads the live index (unchanged rotates, replacement skipped, unreadable or malformed is index_unreadable); existing tests updated for the reread and Q18; test_triage_decisions 92 OK, test_sweep_replay 48 OK
 - 2026-12-22 — T014 done: docs/process.md drops the Recovered guidance, documents reset_required, index_unreadable, original_unverified at selection, unknown-kind runs and #267; manual check: all 24 contract codes map to documented guidance; full harness verified on hosted CI for the pushed head
 - 2026-12-22 — implementation complete: T010-T014 done (14/14 tasks)
+- 2026-12-22 — review round 8 escalations (roots 5009437120, 5009437154: unknown-kind publisher success, failed-claim rotation) are implemented by T013; no design change
