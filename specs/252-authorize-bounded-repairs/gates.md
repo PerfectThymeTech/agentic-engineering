@@ -16,7 +16,7 @@ converge: converged
 converge_passes: 2
 converge_gap_passes: 1
 repair: none
-review_rounds: 0
+review_rounds: 1
 updated: 2026-12-21
 ---
 
@@ -92,3 +92,4 @@ on the human's behalf.
 - 2026-12-21 — maintainer chose (relayed by the coordinator): push the branch and open a draft PR so hosted CI supplies the missing pass 1 evidence; resuming converge for pass 2 on the hosted results
 - 2026-12-21 — Pass 2: full (no impact baseline after pass 1), 51 obligations checked, 0 omitted, no gaps, no open tasks; next=eligible, eligible. Snapshot head e3ec3c5a665f11b7501419bdf40dc194beef0b3e, base 8e65ebe, approval b388885, no drift. Hosted evidence: CI run 50861220164 attempt 1 on merge 41fa9a9 (Harness checks job 156983304128: unittest discover 1,344 tests OK including all 71 checkpoint replay cases, ShellCheck, PSScriptAnalyzer, action pins, actionlint, gh-aw lock check; Project checks 156983304798; Dependency review 156983304774), SDD gates run 50861220237 (job 156983304324) and Spec Kit sync run 50861137721 on the head, all success; git diff --check clean. Resolves the pass 1 evidence gap.
 - 2026-12-21 — converged after 2 pass(es); tests green
+- 2026-12-21 — review round 1: 8 applied, 0 rejected, 11 escalated
