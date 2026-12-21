@@ -1140,3 +1140,111 @@ class GroupStatusTest(unittest.TestCase):
                 redirect_stdout(StringIO()) as out:
             self.assertEqual(sweep.main(), 1)
         self.assertEqual(out.getvalue(), "::error::" + sweep.group_status("preparation", "lock_missing") + "\n")
+
+class LockSequenceTest(unittest.TestCase):
+    """The claim's own lock history from both sources (specs/253-recover-grouped-claims/contracts/lock-sequence.md)."""
+
+    CLAIM = at(5)
+
+    def check(self, stage, rest, independent, claimed_at=CLAIM):
+        return sweep.claim_lock_check(stage, list(rest), list(independent), claimed_at)
+
+    @staticmethod
+    def history(*changes):
+        """(acquire, when, node) changes as (REST timeline, independent nodes)."""
+        pairs = [lock_event(acquire, when, node) for acquire, when, node in changes]
+        return [rest for rest, _ in pairs], [independent for _, independent in pairs]
+
+    def test_each_stage_accepts_only_its_expected_claim_sequence(self):
+        old = [(True, "2026-12-15T00:10:00Z", 1), (False, "2026-12-15T00:10:30Z", 2)]
+        start, release, restart, finish = (True, at(6), 10), (False, at(7), 11), (True, at(8), 12), (False, at(9), 13)
+        cases = [
+            ("selection", [], ""), ("selection", old, ""), ("selection", [*old, start], "lock_held"),
+            ("preparation", [*old, start], ""), ("publication", [*old, start], ""),
+            ("preparation", old, "lock_missing"), ("publication", [*old, start, release], "lock_released"),
+            ("preparation", [*old, start, release, restart], "lock_multiple"),
+            ("recovery", [*old, start, release], ""), ("recovery", [*old, start, release, restart, finish], ""),
+            ("recovery", [*old, start], "lock_held"), ("recovery", old, "lock_missing"),
+            ("recovery", [*old, release], "lock_incomplete"),
+        ]
+        for stage, changes, expected in cases:
+            with self.subTest(stage=stage, changes=changes):
+                self.assertEqual(self.check(stage, *self.history(*changes)), expected)
+        with self.assertRaises(ValueError):
+            self.check("review", [], [])
+
+    def test_sources_must_agree_since_the_claim_but_not_before_it(self):
+        old = [change for minute in range(10)
+               for change in ((True, f"2026-12-15T00:{minute:02d}:00Z", 2 * minute),
+                              (False, f"2026-12-15T00:{minute:02d}:30Z", 2 * minute + 1))]
+        start = (True, at(6), 100)
+        rest, _ = self.history(*old[:4], start)
+        _, complete = self.history(*old, start)
+        for stage in ("preparation", "publication"):
+            with self.subTest(stage=stage, older="omitted"):
+                self.assertEqual(self.check(stage, rest, complete), "")
+        hidden = self.history(*old, start)
+        for stage, rest_side in (("preparation", hidden[0][:-1]), ("recovery", hidden[0][:-1]),
+                                 ("selection", hidden[0][:-1])):
+            with self.subTest(stage=stage, hidden="post-claim acquisition"):
+                self.assertEqual(self.check(stage, rest_side, hidden[1]), "lock_disagrees")
+        moved = [dict(event, createdAt=at(7)) if event["createdAt"] == at(6) else event for event in hidden[1]]
+        self.assertEqual(self.check("preparation", hidden[0], moved), "lock_disagrees")
+        renamed = [dict(event, id="LE_other") if event["createdAt"] == at(6) else event for event in hidden[1]]
+        self.assertEqual(self.check("preparation", hidden[0], renamed), "lock_disagrees")
+
+    def test_an_event_at_the_claim_time_belongs_to_the_claim(self):
+        rest, independent = self.history((True, self.CLAIM, 1))
+        self.assertEqual(self.check("preparation", rest, independent), "")
+        self.assertEqual(self.check("recovery", rest, independent), "lock_held")
+
+    def test_hostile_or_ambiguous_history_is_incomplete(self):
+        rest, independent = self.history((True, at(6), 1), (False, at(7), 2))
+        other = {"event": "labeled", "id": 9, "node_id": "LE_9", "label": {"name": "sdd:needs-input"}, "created_at": at(6)}
+        self.assertEqual(self.check("recovery", [rest[0], other, rest[1]], independent), "", "other labels are ignored")
+        broken = {
+            "repeated identity": ([rest[0], dict(rest[1], node_id=rest[0]["node_id"])], independent),
+            "missing identity": ([rest[0], dict(rest[1], node_id=None)], independent),
+            "missing label": ([rest[0], dict(rest[1], label=None)], independent),
+            "same second": ([rest[0], dict(rest[1], created_at=at(6))], independent),
+            "reordered": (list(reversed(rest)), independent),
+            "invalid time": ([rest[0], dict(rest[1], created_at="yesterday")], independent),
+            "unknown independent type": (rest, [independent[0], dict(independent[1], __typename="LabelEvent")]),
+            "independent same second": (rest, [independent[0], dict(independent[1], createdAt=at(6))]),
+            "invalid claim time": (rest, independent),
+        }
+        for name, (rest_side, independent_side) in broken.items():
+            claimed = "not a time" if name == "invalid claim time" else self.CLAIM
+            for stage in ("selection", "preparation", "recovery"):
+                if stage == "selection" and name == "invalid claim time":
+                    continue
+                with self.subTest(name=name, stage=stage):
+                    self.assertEqual(self.check(stage, rest_side, independent_side, claimed), "lock_incomplete")
+
+    def page(self, nodes, cursor, more):
+        return {"repository": {"pullRequest": {"headRefOid": HEAD, "timelineItems": {
+            "nodes": nodes, "pageInfo": {"hasNextPage": more, "endCursor": cursor}}}}}
+
+    def test_independent_lock_history_is_bounded_and_bound_to_the_head(self):
+        self.assertIn("UNLABELED_EVENT", sweep.LOCK_EVENTS_QUERY)
+        self.assertIn("LABELED_EVENT", sweep.LOCK_EVENTS_QUERY)
+        _, independent = self.history(*[(i % 2 == 0, f"2026-12-15T00:{i:02d}:00Z", i) for i in range(12)])
+
+        def pages(count):
+            def load(query, args, after):
+                index = int(after[1:]) + 1 if after else 0
+                return self.page([independent[index]], f"c{index}", index < count - 1)
+            return load
+
+        with patch.object(sweep, "_review_query", side_effect=pages(sweep.LOCK_EVENT_PAGES)):
+            self.assertEqual(sweep.fetch_lock_events(REPO, 14, HEAD), independent[:sweep.LOCK_EVENT_PAGES])
+        with patch.object(sweep, "_review_query", side_effect=pages(sweep.LOCK_EVENT_PAGES + 1)), \
+                self.assertRaisesRegex(sweep.HistoryIncomplete, "page limit"):
+            sweep.fetch_lock_events(REPO, 14, HEAD)
+        moved = self.page(independent[:1], "c0", False)
+        moved["repository"]["pullRequest"]["headRefOid"] = "b" * 40
+        for failure in (moved, subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502"), {"repository": None}):
+            with self.subTest(failure=type(failure).__name__), \
+                    patch.object(sweep, "_review_query", side_effect=[failure]), \
+                    self.assertRaises(sweep.HistoryIncomplete):
+                sweep.fetch_lock_events(REPO, 14, HEAD)

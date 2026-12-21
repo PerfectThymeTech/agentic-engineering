@@ -188,6 +188,16 @@ LABELS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: Stri
     headRefOid
     timelineItems(itemTypes: [LABELED_EVENT], first: 100, after: $after) { pageInfo { hasNextPage endCursor }
       nodes { ... on LabeledEvent { id createdAt label { name } } } } } } }"""
+# A grouped claim's own lock history, independent of the REST timeline (lock-sequence contract).
+LOCK_EVENTS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: String) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
+    headRefOid
+    timelineItems(itemTypes: [LABELED_EVENT, UNLABELED_EVENT], first: 100, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes { __typename ... on LabeledEvent { id createdAt label { name } }
+              ... on UnlabeledEvent { id createdAt label { name } } } } } } }"""
+LOCK_EVENT_PAGES = 10
+LOCK_STAGES = ("selection", "preparation", "publication", "recovery")
 
 
 def _login(user: dict | None) -> str:
@@ -1203,6 +1213,85 @@ def _label_locks(events: Iterator[dict], time_field: str) -> list[str]:
         if name == LOCK_LABEL:
             locks.append(previous)
     return locks
+
+
+def fetch_lock_events(repo: str, number: int, head: str) -> list[dict]:
+    """The independent lock history: bounded, bound to `head`, and never a partial read."""
+    stats = {}
+    events = []
+    try:
+        for node in _pr_nodes(repo, number, LOCK_EVENTS_QUERY, "timelineItems", head, stats):
+            if stats["pages"] > LOCK_EVENT_PAGES:
+                raise HistoryIncomplete("lock history exceeds the page limit")
+            events.append(node)
+    except HistoryIncomplete:
+        raise
+    except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError) as err:
+        raise HistoryIncomplete("lock history unavailable") from err
+    return events
+
+
+def _lock_sequence(events: list[dict], rest: bool) -> list[tuple[str, str, str]]:
+    """Ordered (kind, identity, UTC second) lock changes. Unprovable identity or order is incomplete."""
+    kinds = ({"labeled": "acquire", "unlabeled": "release"} if rest
+             else {"LabeledEvent": "acquire", "UnlabeledEvent": "release"})
+    sequence, seen, previous = [], set(), ""
+    for event in events:
+        kind = kinds.get(event.get("event" if rest else "__typename"))
+        if not kind:
+            if rest:
+                continue
+            raise HistoryIncomplete("invalid lock event")
+        label = event.get("label")
+        name = label.get("name") if isinstance(label, dict) else None
+        if not isinstance(name, str) or not name:
+            raise HistoryIncomplete("missing label identity")
+        if name != LOCK_LABEL:
+            continue
+        node, when = (event.get("node_id"), event.get("created_at")) if rest else (event.get("id"), event.get("createdAt"))
+        if not isinstance(node, str) or not node or node in seen or not isinstance(when, str):
+            raise HistoryIncomplete("invalid lock event identity")
+        seen.add(node)
+        at = _ordered_time(when, previous)
+        if at == previous:
+            raise HistoryIncomplete("ambiguous lock event order")
+        previous = at
+        sequence.append((kind, node, at))
+    return sequence
+
+
+def claim_lock_check(stage: str, timeline: list[dict], lock_events: list[dict], claimed_at: str = "") -> str:
+    """The lock code that stops `stage` for this claim, or "" (lock-sequence contract).
+
+    Compares the REST timeline with the independent history one for one: kind, identity and second.
+    Selection compares the latest lock change; later stages compare everything from `claimed_at` on.
+    """
+    if stage not in LOCK_STAGES:
+        raise ValueError(f"unknown lock stage: {stage}")
+    try:
+        rest, independent = _lock_sequence(timeline, True), _lock_sequence(lock_events, False)
+        since = _ordered_time(claimed_at, "") if stage != "selection" else ""
+    except (HistoryIncomplete, TypeError):
+        return "lock_incomplete"
+    if stage == "selection":
+        if rest[-1:] != independent[-1:]:
+            return "lock_disagrees"
+        return "lock_held" if rest and rest[-1][0] == "acquire" else ""
+    rest = [event for event in rest if event[2] >= since]
+    if rest != [event for event in independent if event[2] >= since]:
+        return "lock_disagrees"
+    kinds = [kind for kind, _, _ in rest]
+    if stage in ("preparation", "publication"):
+        if "acquire" not in kinds:
+            return "lock_missing"
+        if kinds.count("acquire") > 1:
+            return "lock_multiple"
+        return "" if kinds == ["acquire"] else "lock_released"
+    if not kinds:
+        return "lock_missing"
+    if kinds[0] != "acquire" or any(a == b for a, b in zip(kinds, kinds[1:])):
+        return "lock_incomplete"
+    return "lock_held" if kinds[-1] == "acquire" else ""
 
 
 def _review_head(repo: str, number: int) -> str:
