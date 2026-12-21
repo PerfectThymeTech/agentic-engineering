@@ -118,7 +118,7 @@ missing observations without reporting false savings.
 
 ## Phase 6: Verification and handoff
 
-- [ ] T010 Validate [quickstart.md](quickstart.md) on a fresh actual Spec Kit install and record revision, parity, evidence class, comparison, inspection-only host results and both [activation prerequisites](research.md#activation-prerequisites) in `specs/228-verify-preflight-evidence/research.md` (FR-001–010, SC-006).
+- [X] T010 Validate [quickstart.md](quickstart.md) on a fresh actual Spec Kit install and record revision, parity, evidence class, comparison, inspection-only host results and both [activation prerequisites](research.md#activation-prerequisites) in `specs/228-verify-preflight-evidence/research.md` (FR-001–010, SC-006).
   Check: run both quickstart `unittest` commands after its installation
   step, exercising the installed copy directly, plus
   `python3 -m unittest discover -s tooling/tests -v` (Harness checks).

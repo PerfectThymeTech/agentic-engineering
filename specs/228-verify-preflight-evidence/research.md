@@ -21,41 +21,56 @@ process. No new secret, permission or service is proposed.
 
 ## T010 verification
 
-**Host binding unavailable.** On 2026-12-21, [run 50776668913](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50776668913)
-identified PR #251, `copilot/fix-preflight-dependency`, launch
-[`b645421`](https://github.com/PerfectThymeTech/agentic-engineering/commit/b645421582f1f732e4f97494109f14af5f77cafa)
-and attempt 1. The [Copilot job](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50776668913/job/156692417383)
-matched that attempt and identified its runner. These reads describe a job,
-not the caller. No verified source supplied the publisher's own task and
-session assignment for [independent comparison](contracts/ordinary.md#host-verification).
-Without a provider, `resume`, `before` and `save` each returned `stop`,
-no task and `Native host binding unavailable; inspect only` to the maintainer.
+**Revision and parity.** On 2026-12-21, after the [Q7 approval](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7909881326),
+a clean detached worktree at
+[`5afe136`](https://github.com/PerfectThymeTech/agentic-engineering/commit/5afe13692d595fd7bf3b0998a0fa1d436a88c08f)
+ran `specify extension add --dev tooling/speckit/extensions/agentic --force`
+with Specify CLI 1.4.7 (agentic 1.4.0). All five installed Python modules
+matched their sources and the committed installation byte for byte.
+Outside this feature directory the tree equals the earlier verified
+`b645421`. The install changed only the registry timestamp and skill
+links; the tests wrote nothing else.
 
-**Installed checks.** In a clean detached worktree at that revision,
-`specify extension add --dev tooling/speckit/extensions/agentic --force`
-installed all five Python modules byte-for-byte identical to source and
-the committed installation. The [quickstart](quickstart.md) passed 49
-ordinary tests and 118 regressions, including selector rejection and
-offline refusal. After a lost acknowledgement and checkout loss, installed
+**Evidence class.** Recorded host and GitHub reads and synthetic
+bare-remote fixtures only. No provider, live probe, dispatch, publication
+or cloud acceptance.
+
+**Installed checks.** The [quickstart](quickstart.md) passed 49 ordinary
+tests and 118 regressions, including selector rejection and offline
+refusal. After a lost acknowledgement and checkout loss, installed
 `resume` confirmed T001 and selected only T002 without optional telemetry.
 Unlike the [historical refusal](gates.md#history), this is an ordinary
 consistency result, not advanced `next=work`.
 
-`python3 -m unittest discover -s tooling/tests -v` passed 1,343 of 1,344
-tests locally. Only `test_lint_step_on_fixture_scripts` failed: the runner
-had PSScriptAnalyzer 1.25.0, not the required 1.24.0, and PowerShell Gallery
-was unreachable. [Harness checks](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50776446895/job/156691703671)
-installed the pinned version and passed on `b645421`.
+`python3 -m unittest discover -s tooling/tests -v` passed 1,342 of 1,344
+tests locally. Both failures need inputs that only CI provisions: the
+pinned dependency-review action (`DEPENDENCY_REVIEW_ACTION`) and
+PSScriptAnalyzer 1.24.0. [Harness checks](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50784504966/job/156719044438)
+provisioned both and passed on `d453e75`, whose tree outside `specs/`
+equals `5afe136`.
 
-**Recorded host controls.** Separately, `python3 -m unittest -v
+**Inspection-only host (SC-006).** Without a provider, the quickstart's
+default-host check returned `stop`, no task and `Native host binding
+unavailable; inspect only` to the maintainer for `resume`, `before` and
+`save`. Separately, `python3 -m unittest -v
 tooling.tests.test_ordinary.OrdinaryResumeTest -k test_host_` passed all 13
-cases (a subset of the 49). Matching reads around the installed child
-allowed consistency or preservation only. Missing binding, takeover and
-changes to assignment, attempt, approval, checks or tips stopped action
-even with valid child input. These fixtures cannot prove cloud ownership.
+recorded host controls (a subset of the 49). Matching reads around the
+installed child allowed consistency or preservation only. Missing binding,
+takeover and changes to assignment, attempt, approval, checks or tips
+stopped action even with valid child input. These fixtures cannot prove
+cloud ownership.
 
-**Synthetic comparison.** Both bare-remote runs confirmed 18 distinct
-tasks without repeats. Restarts count actual starts after the first.
+**Host binding unavailable.** [Run 50785992410](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50785992410)
+identified PR #251, `copilot/fix-preflight-dependency`, launch `d453e75`
+and attempt 1. Its [Copilot job](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50785992410/job/156724101837)
+identified the runner. As with [run 50776668913](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50776668913)
+at `b645421`, these reads describe a job, not the caller. No verified
+source supplied the publisher's own task and session assignment for
+[independent comparison](contracts/ordinary.md#host-verification).
+
+**Synthetic comparison.** The ordinary tests reproduced both bare-remote
+runs on this revision: 18 distinct tasks confirmed without repeats.
+Restarts count actual starts after the first.
 
 | Scenario | Starts | Restarts | Requests | Elapsed seconds | Runner-seconds | Jobs observed |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -66,13 +81,13 @@ The simulated 15-second handoff adds elapsed time, not runner time.
 Incomplete observations report unavailable, not zero. No live savings
 were measured.
 
-**Handoff.** [Q6](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7909383776)
-cited no native source and moved live host integration out of this feature.
-These results remain evidence for the revised T010 after fresh analysis and
-approval, not cloud acceptance. Do not retry #221: its merged candidate is
-offline only. [#244](https://github.com/PerfectThymeTech/agentic-engineering/issues/244)
-requires separate review and both [activation prerequisites](#activation-prerequisites);
-neither replay nor ordinary recovery enables it.
+**Handoff.** This completes ordinary recovery and the inspection-only
+host, not cloud acceptance. Live host integration still needs verified
+native publisher identity, and advanced continuation still needs advanced
+capacity evidence: both [activation prerequisites](#activation-prerequisites)
+remain open. [#244](https://github.com/PerfectThymeTech/agentic-engineering/issues/244) requires separate review of both;
+neither replay nor ordinary recovery enables it. Do not retry #221: its
+merged candidate is offline only.
 
 ## Activation prerequisites
 
