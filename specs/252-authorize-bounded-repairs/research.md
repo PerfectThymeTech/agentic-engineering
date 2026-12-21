@@ -117,3 +117,42 @@ Residual risks for live validation, all failing closed:
   and `GITHUB_RUN_ATTEMPT`. Without them it stops.
 - The cited run, attempt and job IDs in a question come from the agent's
   reproduction; the maintainer checks them through the linked runs.
+## Review reconciliation (revision 2)
+
+Source: review triage rounds 1-5 on #265 (last at `86eae2c`), the
+spec-conformance reviews at `e92cd82` and earlier, and five Copilot code
+reviews. Approval `b388885` and convergence pass 2 predate these findings
+and no longer apply. Each finding below changes a requirement or waits on a
+human decision; none is dismissed here.
+
+| Finding (thread) | Revised requirement | Waits on |
+| --- | --- | --- |
+| Failed CI comes from the request, not GitHub (E5005760535, E5005770682) | FR-001 hosted read at every step | none |
+| Disproved defect only stops (E5006099657) | FR-002 retire without a grant; edge case | none |
+| Approval is a ledger transition (E5005760559, E5005771147) | FR-004 | Q12 |
+| Applicable versus unrelated open decisions (E5006099680) | FR-004, FR-008 | Q16 |
+| Implement handoff clears the human hold (E5006040953) | FR-004 never clear a hold | none |
+| Grant allows question-wide paths; results are self-reported (E5005760515, E5007012348) | FR-005 | Q14 |
+| Run ID without attempt; local-only send marker (E5005760599, E5007012262) | FR-006 | Q13 |
+| Dirty resume after an authorized edit (E5005771624) | FR-006 validated resume | Q13 |
+| `verification-due` has no resume path (E5006099667) | FR-007 | none |
+| Text-only completion proof (E5005760575) | FR-007 bound proof | none |
+| Pass 2 predates triage changes (E5006099687) | FR-007; a fresh full pass after re-implementation | none |
+| Stop hidden behind a current grant (E5005760591) | FR-008 | none |
+| Verifier runs from the PR checkout (E5005760549, E5007012435) | FR-009 | Q11 |
+| Push after a rejected or uncertain send (E5006379233) | FR-010 | none |
+| Hidden instructions in HTML attributes and references (E5006778069, E5006778137) | FR-003 | Q15 |
+| Symlinks followed when reading changes (E5006778190) | FR-011 | none |
+| Partial grant switches to `verification-due` (E5005771944) | FR-002, FR-005 keep `repair-required` | none |
+| Generated copies drift from sources (several fixes) | FR-012 | none |
+
+Withheld and not assessed: E5005987299, E5005987335, E5006420606,
+E5006420646 and the CodeQL disposition, for the maintainer.
+
+Trust sources already in this repository, reused rather than invented: the
+GitHub Actions runs and jobs API (`ci_recovery_github`), PR comments by
+people with write access (`auto_continue` trust rule and triage blocklist),
+and default-branch tooling extraction (`sdd-gates.yml`, "Pick the gate
+scripts"). The approval receipt, the durable publication record and the
+trusted helper's source each need a human choice (Q11-Q13); without one the
+repair path stops.

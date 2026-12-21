@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Draft (revision 2: reconciles review on #265; reopened for clarify)
 
 **Input**: [Separate permission to repair from completion and merge](https://github.com/PerfectThymeTech/agentic-engineering/issues/252).
 On [#237](https://github.com/PerfectThymeTech/agentic-engineering/pull/237),
@@ -126,6 +126,27 @@ disagreeing review histories, then restore each missing prerequisite.
   outputs. Stop, explain the difference and request the applicable decision.
 - A fifth unsuccessful pass, exhausted recovery allowance or time limit still
   stops work. A repair reply is not a request for another set of passes.
+- A later attempt of the cited check passes on the same head and base. That
+  defect is disproved: retire it and its stale question with the superseding
+  evidence and no grant, keep every other confirmed defect outstanding, and
+  enter `verification-due` only when none remain.
+- A maintainer authorizes one of two defects that share a file. Without a
+  decision covering both, the shared file can't change.
+- A comment hides an instruction in a quote, code, HTML (including attributes
+  and comments), a link reference definition or any other content that isn't
+  a visible reply. It is not a decision.
+- A changed path is a symbolic link, leaves the checkout, or names a
+  generated file the supported generator didn't produce. Stop before reading
+  or publishing it.
+- A session ends after a repair lands but before verification. The next
+  session resumes at verification, not at authorization, and requests no
+  second grant.
+- Publication is rejected or uncertain while the checkout holds the repair
+  edits. Nothing from that checkout is pushed; the outcome is reconciled
+  from the remote branch first.
+- A rerun of the writer's session keeps the run ID but changes the attempt,
+  or a fresh workspace lacks local records of an earlier send. Neither can
+  use or reuse the grant.
 
 ## Requirements *(mandatory)*
 
@@ -133,61 +154,102 @@ disagreeing review histories, then restore each missing prerequisite.
 
 - **FR-001**: For an approved SDD feature stopped during convergence, the
   process MUST distinguish a confirmed, in-scope CI defect from missing
-  evidence, an unresolved review and a transient failure. Require the exact
-  current tested inputs, latest applicable run, attempt, failed job, expected
-  outcome and an independent failing reproduction. Missing facts call for
+  evidence, an unresolved review and a transient failure. Read the failed
+  check from GitHub itself, never from the caller's description: the
+  effective run, its latest attempt, the failed job and step, and the tested
+  head, base and merge revision. Repeat that read when asking, before the
+  first edit and before publication. A later successful attempt on the same
+  inputs disproves the defect. An independent local reproduction supports
+  the defect but never replaces the hosted result. Missing facts call for
   investigation, not permission to change code.
 - **FR-002**: Record `repair-required` durably as an outstanding obligation,
   never a grant. Where human direction is needed, present a convergence
   question with a unique reference, PR, exact head and tested revision,
-  approved scope, defect IDs, supporting evidence, permitted changes,
-  acceptance checks, remaining blockers and instructions to authorize named
+  approved scope, defect IDs, each defect's own permitted paths, regression
+  and failing check, remaining blockers and instructions to authorize named
   repairs or decline. Reuse an unchanged question; replace stale questions
   without losing previous answers or overwriting other open decisions.
+  Retire a disproved defect and its stale question with the superseding
+  evidence, without a grant, and keep other defects outstanding.
 - **FR-003**: Accept only explicit, attributable direction from a currently
   authorized human maintainer on that PR for those defects and revision.
-  Verify the original decision, actor, authority, timing and any supersession.
-  Reject ambiguous, stale, missing, edited without reconfirmation, withdrawn,
-  quoted or automated instructions. A previous approval, label, assignment,
-  thread resolution or `continue` alone grants nothing. Require a reply
-  naming the current question and selected defects. Even a precise
-  instruction predating the question requires confirmation.
-- **FR-004**: Before writing, on resume and before publication, verify the
-  original approval, unchanged approved intent and intervening edits, current
-  defect evidence, decision and exclusive ownership by one implementing
-  writer. Competing or pending work, uncertain attribution, an unexpected
-  revision or an applicable human stop MUST block further work. Reopen the
-  existing affected gates for design drift; never infer approval from lack
-  of activity. Preserve every unrelated blocker, even during a valid repair.
-- **FR-005**: Limit work to the authorized outcomes, necessary regressions,
-  consistent outputs from the supported generation process and required
-  records. Preserve task identity, wording, check strength and all limits.
-  Show matching failure then success per defect and verify the complete
-  change against the decision. Do not publish unverified changes or include
+  Verify the original decision, actor, authority, timing and any supersession
+  from a fresh read before every use. Reject ambiguous, stale, missing,
+  edited without reconfirmation, withdrawn, quoted, hidden or automated
+  instructions. A previous approval, label, assignment, thread resolution or
+  `continue` alone grants nothing. Require a reply naming the current
+  question and selected defects. Even a precise instruction predating the
+  question requires confirmation. What counts as an explicit reply:
+  [NEEDS CLARIFICATION: Q15].
+- **FR-004**: Before the first write (including bookkeeping), on resume and
+  before publication, verify the original implementation approval, unchanged
+  approved intent and intervening edits, current defect evidence (FR-001),
+  the decision and exclusive ownership by one implementing writer, from
+  complete reads; an incomplete read stops. Prove the original approval from
+  [NEEDS CLARIFICATION: Q12], not from the ledger alone. Competing or
+  pending work, uncertain attribution, an unexpected revision or an
+  applicable human hold MUST block further work. Which open decisions apply
+  to a repair: [NEEDS CLARIFICATION: Q16]. Never clear or overwrite a hold to
+  route a repair; reopen the existing affected gates for design drift; never
+  infer approval from lack of activity. Preserve and show every unrelated
+  blocker, even during a valid repair.
+- **FR-005**: Limit the actual change to the selected defects: their own
+  permitted paths, necessary regressions, outputs of the supported generation
+  process for those inputs, and required records. Bind paths to defects as
+  decided in [NEEDS CLARIFICATION: Q14]. Validate the real staged and
+  unstaged change, not a description of it. Preserve task identity, wording,
+  check strength and all limits. Do not publish unverified changes or
   incidental fixes. Record safe links to evidence, not private logs.
 - **FR-006**: Keep prior decisions, pass counts, spending limits, ownership,
-  evidence and results traceable across sessions. Consume each authorization
-  only for its named work. Reconcile partial or uncertain results before any
-  retry. Do not replay a decision on a new head or silently transfer it to
-  another writer. Resume after interruption without a new reply only on
-  proof of the same sole writer, unused authorization, unchanged inputs
-  and scope, and no partial or uncertain publication. Otherwise stop;
-  reconcile the outcome before seeking fresh direction for remaining work.
+  evidence and results traceable across sessions and workspaces. Bind each
+  grant to one writer run **and attempt**; another attempt or session can't
+  use it. Consume each authorization once, only for its named work. Before
+  the single send, leave a durable publication record that survives a lost
+  workspace and doesn't move the authorized head
+  ([NEEDS CLARIFICATION: Q13]). Treat any earlier send of the same decision
+  as used, reconcile its outcome against the remote branch's actual commit
+  and delta, and never retry. Resume after interruption without a new reply
+  only on proof of the same writer attempt, unused authorization, unchanged
+  inputs and scope, and no earlier send; validate any existing local edits
+  against the grant before continuing. Otherwise stop and reconcile before
+  seeking fresh direction for remaining work.
 - **FR-007**: Invalidate prior completion proof as soon as a confirmed repair
-  is outstanding, before edits. Following repair, require fresh checks of
-  changed and dependent outcomes and a full final reassessment on the actual
-  final inputs. All tasks, applicable mandatory checks and convergence remain
-  required for completion. Apply normal readiness rules, independent Copilot
-  and spec reviews, resolution of outstanding findings, required checks on
-  their proper targets, applicable queue validation and human merge authority
-  separately. No repair action may mark ready, enqueue or merge.
+  is outstanding, before edits. A ledger in `verification-due` resumes at the
+  ordinary full final pass once no applicable hold remains, without another
+  repair decision. Following repair, require fresh checks of changed and
+  dependent outcomes and a full final reassessment on the actual final
+  inputs. Completion proof records the pass ordinal and type, the approval,
+  the assessed head, base and tree, and the hosted check runs and attempts;
+  the merge check (PR and queue) accepts it only while the merged change
+  differs from the assessed tree in the feature's ledger alone. All tasks,
+  applicable mandatory checks and convergence remain required. Apply normal
+  readiness rules, independent Copilot and spec reviews, resolution of
+  outstanding findings, required checks on their proper targets, applicable
+  queue validation and human merge authority separately. No repair action may
+  mark ready, enqueue or merge.
 - **FR-008**: The existing PR status and process guidance MUST distinguish
-  decision needed, authorized scope, paused or refused work, verified repairs
-  and verification still due. Show the actor, permitted action and revision
-  in **Next** and remaining obstacles to completion or merge in a separate
-  **Blockers** row. Put decision and evidence links and reasons for stopping
-  in details. Never report missing or inconsistent history as agreement,
-  including when counts match. Keep unaffected PRs on their existing process.
+  decision needed, authorized scope, paused, stopped or refused work,
+  disproved defects, verified repairs and verification still due. Show the
+  actor, permitted action and revision in **Next** and remaining obstacles
+  to completion or merge in a separate **Blockers** row. A recorded stop or
+  unreconciled publication outranks a still-current grant, and superseded
+  CI evidence shows as unverified. Put decision and evidence links and
+  reasons for stopping in details. Never report missing or inconsistent
+  history as agreement, including when counts match. Keep unaffected PRs on
+  their existing process.
+- **FR-009**: Run the repair verifier and its policy code from
+  [NEEDS CLARIFICATION: Q11], never from the writable PR checkout it
+  checks. If that trusted copy is unavailable, stop before any write.
+- **FR-010**: After a rejected, uncertain or invalid publication, push
+  nothing from the checkout that holds the repair edits. Reconcile the remote
+  branch first; record the stop only on a checkout reset to the observed
+  remote head, through the ordinary ledger path.
+- **FR-011**: Read only regular files inside the checkout. Reject symbolic
+  links, paths leaving the checkout, `.`/`..` segments and case or
+  separator variants of protected paths before reading content.
+- **FR-012**: Keep each command source, its installed copy, its rendered
+  skill and their manifest digests consistent through the supported Spec Kit
+  generation; a source change without matching generated output fails.
 
 ### Key Entities
 
@@ -197,6 +259,10 @@ disagreeing review histories, then restore each missing prerequisite.
   question, selected obligations, source, revision and verified writer.
 - **Repair evidence**: What failed, what changed and what passed for each
   selected obligation, separate from the full feature's completion evidence.
+- **Publication record**: A durable record of the single send for one
+  decision, written before the send and checked by every later session.
+- **Completion proof**: A full final pass bound to its ordinal, approval,
+  assessed revisions and hosted check attempts.
 
 ## Success Criteria *(mandatory)*
 
@@ -206,14 +272,21 @@ disagreeing review histories, then restore each missing prerequisite.
   the unexplained wait. A maintainer can identify the revision, allowed
   action and remaining blockers from the PR status alone.
 - **SC-002**: Authorizing zero, one or both example repairs yields exactly
-  that set of verified corrections and zero unrelated changes. Each
-  published correction has matching before-and-after evidence.
+  that set of verified corrections and zero unrelated changes, including
+  when the two defects share a file. Each published correction has matching
+  before-and-after evidence bound to its own paths and hosted check.
 - **SC-003**: Across duplicate, interrupted, superseded, changed-input,
-  missing-authority, competing-writer and drift cases, there are zero
-  unauthorized writes, duplicate corrections or implicit limit resets.
-- **SC-004**: No stale-proof or disputed-history case reports completion or
-  merge eligibility. A clean control follows the ordinary gates without a
-  new repair decision or automatic merge.
+  changed-upstream-result, missing-authority, competing-writer, new-attempt,
+  fresh-workspace and drift cases, there are zero unauthorized writes,
+  duplicate corrections, pushes after an uncertain send or implicit limit
+  resets.
+- **SC-004**: No stale-proof, text-only-proof or disputed-history case
+  reports completion or merge eligibility. A clean control follows the
+  ordinary gates without a new repair decision or automatic merge.
+- **SC-005**: Hidden instructions (quotes, code, HTML, attributes,
+  comments, reference definitions) and unsafe paths (links, escapes) are
+  each rejected in an offline regression, and a committed `verification-due`
+  ledger reaches the full final pass without a second decision.
 
 ## Assumptions
 
@@ -223,3 +296,9 @@ disagreeing review histories, then restore each missing prerequisite.
   [convergence](../183-focused-convergence/spec.md) safeguards still apply.
 - This feature neither repairs #237 nor changes how #185 or #247 establish
   review evidence. Its examples confer no live authority.
+- The four withheld security review threads on #265 (E5005987299,
+  E5005987335, E5006420606, E5006420646) and the CodeQL disposition belong
+  to the maintainer. This revision neither investigates nor resolves them;
+  they remain merge blockers until a maintainer decides.
+- Where a required proof has no trusted source, the repair path stops. This
+  revision invents no new trust source.
