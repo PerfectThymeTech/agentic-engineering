@@ -1,7 +1,7 @@
 ---
 feature: 260-ready-bug-drafts
 issue: 260
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 3
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 1
@@ -88,3 +88,4 @@ on the human's behalf.
 - 2026-12-21 — analyze passed after 3 pass(es); waiting for approval
 - 2026-12-21 — implementation approval requested (Q7, analyze round 3, design revision ebe52b0)
 - 2026-12-21 — review round 5: 0 applied, 0 rejected, 1 escalated
+- 2026-12-21 — approved for implementation by @marvinbuss (PR #262 comment 7929025698, design revision ebe52b0)
