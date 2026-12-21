@@ -950,7 +950,8 @@ def fetch_index_comment(repo: str, comment_id: int) -> dict:
 def _cites_claim(view: triage_decisions.View) -> bool:
     """A trusted triage reply anywhere that links the claimed response may be a published effect of it."""
     source = f"{view.url}#issuecomment-{view.claim}"
-    return any(is_triage_reply(c) and source in (c.get("body") or "")
+    citation = re.compile(re.escape(source) + r"(?![0-9])")
+    return any(is_triage_reply(c) and citation.search(c.get("body") or "")
                for thread in getattr(view, "threads", None) or () for c in thread["comments"][1:])
 
 

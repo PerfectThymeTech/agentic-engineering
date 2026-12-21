@@ -827,6 +827,14 @@ class DecisionTest(unittest.TestCase):
                 write.assert_not_called()
                 self.assertEqual(view.claim, 401)
 
+    def test_recovery_ignores_reply_citing_a_different_claim_with_the_same_prefix(self):
+        events, locks = self.failed_round()
+        self.threads[0]["comments"].append(reply(198, "Decision E11: apply by `owner` ([source]("
+                                                "https://github.com/octo/repo/pull/14#issuecomment-4010))" + FOOTER, 8))
+        view, write = self.recover(events, locks)
+        write.assert_called_once()
+        self.assertEqual(view.status, sweep.group_status("recovery", "recovered"))
+
     def test_completed_round_still_rotates_at_once(self):
         """Quickstart scenario 12: the existing completed-round handling is unchanged."""
         events, locks = self.failed_round()
