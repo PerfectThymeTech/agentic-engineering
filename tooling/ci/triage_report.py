@@ -234,9 +234,10 @@ def revision_at(snapshot: Snapshot, moment: str) -> str | None:
     return found
 
 
-def _escalation(comments: list) -> dict | None:
+def _escalation(comments: list, before: str = "") -> dict | None:
     return next((c for c in reversed(comments[1:]) if isinstance(c, dict) and trusted_reply(c)
-                 and _ESCALATION.match(_text(c.get("body")))), None)
+                 and _ESCALATION.match(_text(c.get("body")))
+                 and (not before or "" < _time(c.get("createdAt")) < before)), None)
 
 
 def _unknown(snapshot: Snapshot, entry: str | None) -> Selection:
@@ -460,15 +461,30 @@ def _contains_commit(snapshot: Snapshot, revision: str, fix: str) -> bool:
     return False
 
 
+def _proof_reference(snapshot: Snapshot, body: str, revision: str) -> tuple[str, tuple[int, int]] | None:
+    if not triage_decisions.completed(body, "resolve", revision):
+        return None
+    commit = re.match(r"Applied in [^\n]*?\b([0-9a-f]{40})\b", body)
+    server = re.escape(f"https://github.com/{snapshot.pr.repository}/actions/runs/")
+    evidence = re.findall(rf"^Evidence: passed at `{revision[:12]}`: [^\n]*?\({server}([1-9][0-9]*)/attempts/([1-9][0-9]*)\)",
+                          body, re.M)
+    if not commit or len(evidence) != 1:
+        return None
+    run, attempt = evidence[0]
+    return commit[1], (int(run), int(attempt))
+
+
 def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | None:
     """A trusted, unedited triage verdict in the same thread, after its escalation and before the
-    instruction, naming a landed commit and a successful latest run attempt at the exact current head.
+    instruction, naming a landed commit and a successful latest run attempt at the instruction's revision.
     A green check, a closed thread, a handoff or a person's word alone is never proof (FR-003)."""
+    if not instruction.revision or not all(snapshot.covered(s) for s in _PROOF_SOURCES):
+        return None
     thread = _thread(snapshot, entry)
     if not thread or not isinstance(thread.get("id"), str):
         return None
     comments = thread["comments"]
-    escalation = _escalation(comments)
+    escalation = _escalation(comments, instruction.created)
     since = _text(escalation.get("createdAt")) if escalation else ""
     verdicts = [c for c in comments[1:] if isinstance(c, dict) and trusted_reply(c)
                 and since < _text(c.get("createdAt")) < instruction.created
@@ -479,28 +495,21 @@ def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | N
     body = _text(verdict.get("body"))
     if verdict.get("lastEditedAt") or verdict.get("isMinimized") or not _number(verdict.get("databaseId")):
         return None
-    if not triage_decisions.completed(body, "resolve", snapshot.head):
+    reference = _proof_reference(snapshot, body, instruction.revision)
+    if not reference or not _contains_commit(snapshot, instruction.revision, reference[0]):
         return None
-    commit = re.match(r"Applied in [^\n]*?\b([0-9a-f]{40})\b", body)
-    if not commit or not _contains_commit(snapshot, snapshot.head, commit[1]):
-        return None
-    server = re.escape(f"https://github.com/{snapshot.pr.repository}/actions/runs/")
-    evidence = re.search(rf"^Evidence: passed at `[0-9a-f]{{12}}`: [^\n]*?\({server}([1-9][0-9]*)/attempts/([1-9][0-9]*)\)",
-                         body, re.M)
-    if not evidence:
-        return None
-    run, attempt = int(evidence[1]), int(evidence[2])
+    commit, (run, attempt) = reference
     attempts = [r for r in snapshot.history["runs"] if r.get("id") == run]
     current = [r for r in attempts if r.get("attempt") == attempt]
     if (len(current) != 1 or any(type(r.get("attempt")) is not int or r["attempt"] > attempt for r in attempts)
-            or current[0].get("head_sha") != snapshot.head
+            or current[0].get("head_sha") != instruction.revision
             or current[0].get("ref") != f"refs/heads/{snapshot.pr.branch}"
             or current[0].get("status") != "completed" or current[0].get("conclusion") != "success"):
         return None
     jobs = [j for j in snapshot.history["jobs"] if j.get("run") == run and j.get("attempt") == attempt]
     if not jobs or any(j.get("conclusion") != "success" for j in jobs):
         return None
-    return Proof(thread["id"], verdict["databaseId"], commit[1], (run, attempt))
+    return Proof(thread["id"], verdict["databaseId"], commit, (run, attempt))
 
 
 def _links(snapshot: Snapshot, entry: str | None, instruction: Instruction | None,
@@ -535,7 +544,7 @@ def judge(snapshot: Snapshot, chosen: Selection) -> Classification:
         state, reason = (DISMISSED, "explicit_reason") if instruction.reason.strip() else (OUTSTANDING, "missing_reason")
     elif instruction.action == "instructions":
         state, reason = OUTSTANDING, "judgment"
-    elif (found := proof(snapshot, entry, instruction)) and all(snapshot.covered(s) for s in _PROOF_SOURCES):
+    elif (found := proof(snapshot, entry, instruction)):
         state, reason = PROVEN, "matching_proof"
     elif not all(snapshot.covered(s) for s in _PROOF_SOURCES):
         state, reason, found = "incomplete", GAP, None
@@ -581,6 +590,7 @@ def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruct
     anchor = "issuecomment-" if instruction.grouped else "discussion_r"
     decision = re.compile(rf"^Decision {entry}: [^\n]*\({pr}#{anchor}{instruction.source}\)", re.M)
     run = re.compile(rf"\brun:\s*https://github\.com/{re.escape(snapshot.pr.repository)}/actions/runs/([1-9][0-9]*)\b")
+    expected = proof(snapshot, entry, instruction) if instruction.action in ("apply", "resolve") else None
     found, doubtful = [], False
     for comment in thread["comments"][1:]:
         body, created = _text(comment.get("body")), _text(comment.get("createdAt"))
@@ -594,6 +604,13 @@ def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruct
             continue
         if not triage_decisions.completed(body, instruction.action, revision):
             continue  # A trusted verdict or handoff at this revision: the action did not complete.
+        if instruction.action == "reject":
+            matches = bool(instruction.reason and body.splitlines()[0] == f"Not applied: {instruction.reason}")
+        else:
+            matches = bool(expected and _proof_reference(snapshot, body, revision) == (expected.commit, expected.checks))
+        if not matches:
+            doubtful = True
+            continue
         origin = run.search(_FOOTER.findall(body)[-1] + " ")
         if origin and _number(comment.get("databaseId")):
             found.append((comment["databaseId"], int(origin[1])))
@@ -644,6 +661,8 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
     count = len(seen) if kind == "reply" else int(present)
     if any(r["outcome"] == "success" and r["readback"] == ABSENT for r in receipts):
         return effect(UNCERTAIN, "readback", seen=count)  # The receipt contradicts itself.
+    if doubtful:
+        return effect(UNCERTAIN, "observation", seen=count)
     claimed = [r for r in receipts if r["outcome"] == "success" or r["readback"] == CONFIRMED]
     if present:
         backing = [r for r in claimed if kind == "resolution" or r["run"] in origins]
@@ -663,9 +682,24 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
         return effect(UNCERTAIN, "observation", seen=count)
     if any(r["readback"] == "lost" for r in receipts):
         return effect(UNCERTAIN, "readback", seen=count)
-    if doubtful:
-        return effect(UNCERTAIN, "observation", seen=count)  # Untrusted or incomplete, never absent.
     return effect(ABSENT, seen=count)
+
+
+def _historical_inline(snapshot: Snapshot, source: int, entry: str, revision: str) -> Instruction | None:
+    thread = _thread(snapshot, entry)
+    if not thread:
+        return None
+    comments = thread["comments"]
+    positions = [pos for pos, comment in enumerate(comments[1:], 1) if isinstance(comment, dict)
+                 and comment.get("databaseId") == source]
+    if len(positions) != 1:
+        return None
+    # Reconstruct intent at the original comment, not at the current decision or escalation.
+    result = inline(snapshot, dict(thread, comments=comments[:positions[0] + 1]))
+    instruction = result.instruction if result else None
+    if instruction and instruction.source == source and instruction.revision == revision:
+        return instruction
+    return None
 
 
 def effects(snapshot: Snapshot) -> list[Effect]:
@@ -694,9 +728,10 @@ def effects(snapshot: Snapshot) -> list[Effect]:
         receipts.setdefault((source, f"E{root}", revision, receipt["kind"]), []).append(receipt)
     results = []
     for target in targets:
-        reply = read(snapshot, (*target, "reply"), receipts.get((*target, "reply"), []), instructions.get(target[:2]))
+        instruction = instructions.get(target[:2]) or _historical_inline(snapshot, *target)
+        reply = read(snapshot, (*target, "reply"), receipts.get((*target, "reply"), []), instruction)
         results += [reply, read(snapshot, (*target, "resolution"), receipts.get((*target, "resolution"), []),
-                                instructions.get(target[:2]), reply.state)]
+                                instruction, reply.state)]
     return results
 
 

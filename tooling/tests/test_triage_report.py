@@ -759,6 +759,31 @@ class EffectTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.changed(change)[0], ("E10", "reply", "uncertain", (missing,)))
 
+    def test_published_fix_and_checks_must_match_the_prior_verdict(self):
+        for original, replacement in ((FIX, OLD), ("/runs/7/attempts/1", "/runs/8/attempts/2")):
+            with self.subTest(original=original):
+                def mismatch(document):
+                    comment = self.comments(document)[-1]
+                    comment["body"] = comment["body"].replace(original, replacement)
+                self.assertEqual(self.changed(mismatch)[0], ("E10", "reply", "uncertain", ("observation",)))
+
+        def conflicting_reply(document):
+            reply = published(16)
+            reply["body"] = reply["body"].replace(FIX, OLD)
+            self.comments(document).append(reply)
+        self.assertEqual(self.changed(conflicting_reply)[0], ("E10", "reply", "uncertain", ("observation",)))
+
+    def test_published_dismissal_must_match_the_original_reason(self):
+        source = person(13, "triage: reject -- already covered", "2026-12-03T00:00:00Z")
+        link = "Decision E10: [decision](https://github.com/octo/repo/pull/14#discussion_r13)"
+        for reason, expected in (("already covered", "confirmed"), ("no longer relevant", "uncertain")):
+            with self.subTest(reason=reason):
+                posted = triage(15, f"Not applied: {reason}\n{link}", "2026-12-03T00:05:00Z", footer=footer())
+                document = history([thread(10, source, posted)], runs=[{"id": RUN, "attempt": 1, "head_sha": HEAD}],
+                                   publications=[receipt("reply", source=13, action="reject", reason="already covered",
+                                                         reply=15)])
+                self.assertEqual(effects(document)[0][2], expected)
+
     def test_mismatched_source_is_its_own_uncertain_effect(self):
         found = self.changed(lambda d: d["history"]["publications"][0].update(source=999))
         self.assertEqual(found, [("E10", "reply", "uncertain", ("receipt",)), ("E10", "resolution", "absent", ()),
@@ -858,6 +883,23 @@ class EffectReportTest(unittest.TestCase):
         self.assertEqual({(e["state"], e["revision"], e["current"]) for e in six_moved["effects"]},
                          {("absent", HEAD, False)})
         self.assertEqual(len(six_moved["effects"]), 12)
+
+    def test_newer_inline_decision_does_not_replace_an_earlier_effect_source(self):
+        old = person(13, "triage: reject -- already covered", "2026-12-03T00:00:00Z")
+        posted = triage(15, "Not applied: already covered\n"
+                        "Decision E10: [decision](https://github.com/octo/repo/pull/14#discussion_r13)",
+                        "2026-12-03T00:05:00Z", footer=footer())
+        new = person(17, "triage: reject -- another reason", "2026-12-05T00:00:00Z")
+        document = history([thread(10, old, posted, new)], runs=[{"id": RUN, "attempt": 1, "head_sha": HEAD}],
+                           publications=[receipt("reply", source=13, action="reject", reason="already covered", reply=15)])
+        result = self.moved(document)
+        self.assertEqual(len(result["items"]), 1)
+        self.assertTrue(result["items"][0]["links"]["instruction"].endswith("#discussion_r17"))
+        earlier = next(e for e in result["effects"] if e["kind"] == "reply" and e["revision"] == HEAD)
+        self.assertEqual((earlier["state"], earlier["current"]), ("confirmed", False))
+        self.assertNotIn("item", earlier)
+        self.assertEqual(earlier["links"]["instruction"], "https://github.com/octo/repo/pull/14#discussion_r13")
+        self.assertEqual(earlier["links"]["reply"], "https://github.com/octo/repo/pull/14#discussion_r15")
 
     def test_gaps_or_untrusted_history_block_with_the_missing_observation(self):
         for source in ("threads", "publications", "runs"):
