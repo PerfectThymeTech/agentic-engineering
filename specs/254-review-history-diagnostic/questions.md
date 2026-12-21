@@ -1,58 +1,90 @@
 ---
 feature: 254-review-history-diagnostic
 gate: analyze
-round: 6
-status: answered
-presentation_id: P254i
+round: 7
+status: open
+presentation_id: P254j
 ---
 
-# Open questions: analyze round 6
+# Open questions: analyze round 7
 
-**Presentation ID: `P254i`**
+**Presentation ID: `P254j`**
 
 The agent paused because these decisions need a human. Answer them from any
 device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
 
 - **On the pull request**, add one comment that starts with `@copilot` and
   names the presentation ID, for example:
-  `@copilot P254i Q52: A, Q53: A`.
+  `@copilot P254j Q54: A, Q55: A`.
 - **In a live agent session**, answer in chat with the same ID.
 
-Name any or all ready IDs in one reply. Omitted items stay open. `Q52: yes`
-or `Q52: recommended` accepts that recommendation. A short answer allows ten
-words. Write `accept Q52: <reason>` (likewise Q53) to accept that
+Name any or all ready IDs in one reply. Omitted items stay open. `Q54: yes`
+or `Q54: recommended` accepts that recommendation. A short answer allows ten
+words. Write `accept Q54: <reason>` (likewise Q55) to accept that
 MEDIUM or LOW finding as a known risk.
 
-Revision: spec, plan and tasks at commit `86a9412`, after applying the
-`P254h` answers. Pass 6 (an independent read-only review) found 2
+Revision: spec, plan and tasks at commit `246a8a6`, after applying the
+`P254i` answers. Pass 7 (an independent read-only review) found 2
 findings in 2 decisions, both ready; none is blocked and none is CRITICAL.
-None reappeared after a remediation; B1 comes from applying Q50 and B2 from
-the Q48 table. The review size is within limits (15 tasks, 4 story phases,
-largest phase 4), so there's no `SIZE` item. Implementation approval is asked separately after a clean pass.
+None reappeared after a remediation; both concern reader behavior no
+earlier pass examined. The review size is within limits (15 tasks, 4
+story phases, largest phase 4), so there's no `SIZE` item. Implementation approval is asked separately after a clean pass.
 
 ### Analysis scan
 
 ```json
-{"revision": "86a9412", "pass": 6, "finding_ids": ["B1", "B2"]}
+{"revision": "246a8a6", "pass": 7, "finding_ids": ["C1", "C2"]}
 ```
 
 | ID | Category | Severity | Location | Summary |
 | --- | --- | --- | --- | --- |
-| B1 | Inconsistency | MEDIUM | research.md:315-316; data-model.md:130; research.md:246-250; tasks.md:74,76,80; quickstart.md:25,52 | R6 ranks source skipped ahead of faults that leave the other view unread |
-| B2 | Inconsistency | LOW | research.md:266; spec.md:382-383; tooling/ci/triage_sweep.py:793-815,1448 | Grouped-response categories listed though Level 1 readers never raise them |
+| C1 | Underspecification | MEDIUM | research.md:243-250,270; data-model.md:40-41; contracts/transport.md:91; tasks.md:43,74,78 | Reader reads outside both views have no fault assignment or test coverage |
+| C2 | Coverage | MEDIUM | research.md:14,262; tasks.md:74; spec.md:243; tooling/ci/triage_sweep.py:162-172,1412 | Sweep stage ignores the sweep's own skip before reading history |
 
-Checked and not raised: every P254h answer (Q46–Q51) and each of the three integration guidance points is reflected
+Checked and not raised: every P254i answer (Q52–Q53) and its integration guidance is reflected
 in the spec, design and tasks; every task has a `Check:`; no evidence is directed
 into `tasks.md`; tests come first within each task; no `[P]` misuse; every
 FR and SC maps to a task; no constitution conflict.
 
-Shared cause: none; Q52 and Q53 are independent.
+Shared cause: none; Q54 and Q55 are independent.
 
 ## Ready
 
-None. Both decisions were answered in one live reply (below) and applied;
-the presented options are preserved at
-[e7fa580](https://github.com/PerfectThymeTech/agentic-engineering/blob/e7fa580cfa7df23b8e8cf0a3466f1d9ac1a664f7/specs/254-review-history-diagnostic/questions.md).
+### Group 1 of 1 (Q54–Q55)
+
+## Q54: Reader reads outside both views
+
+**Question:** How should faults on reader reads that belong to neither view be classified? (C1, MEDIUM)
+
+Why it matters: Inside the Level 1 read, gates and sweep run `with_group_history` (triage_sweep.py:1196), which sends a GraphQL IssueComment `node(id:)` query through `original_response` (:861), and the collaborator-permission read, which raises `permission unavailable` without a transport fault (:1258,:1264). The pre-check makes `getComment` and IssueComment node reads and decides escalation boundaries with `groupCompleted` (sdd-review-triage.lock.yml:4075,4083,4182). The views are only the REST timeline and the GraphQL label timeline (data-model.md:40), so Q49's "a fault in the source's view" has no view for these reads, and the T001 control has no grouped decision to exercise them.
+
+**Recommended:** Option A: every auxiliary read gets one fixed outcome, the counts and read flags stay tied to the reviewed views, and the tests exercise the reads that decide escalation boundaries.
+
+| Option | Description |
+| --- | --- |
+| A | research.md R5 (Q50 paragraph and Q49 row), data-model View and transport.md Recording: name these "auxiliary reader reads" (grouped-decision source reads, IssueComment node queries, collaborator permission). They count only in the request caps and never set `View.read` or `pages`; 403/404 stays `access differs`; a non-access fault on a GraphQL auxiliary read → `graphql inconsistent`, on REST `issues/comments/{id}` → `rest incomplete`, a permission fault with no transport fault → `access differs`. Add a grouped-completion case to the T001 control and one fault per auxiliary read in T004, T006 and T008. |
+| B | Classify every non-access fault on an auxiliary read as `equivalence not established` (`reader decision differs`), and record in R5 that these reads are outside both views; same control and tests. |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [research.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/246a8a6741ecabbef9008de06ecffee3457e330e/specs/254-review-history-diagnostic/research.md), [data-model.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/246a8a6741ecabbef9008de06ecffee3457e330e/specs/254-review-history-diagnostic/data-model.md); C1.
+Scope, premises and consequences: design change (plan, data model or contracts), so tasks and analyze rerun
+
+## Q55: The sweep's own skip before it reads
+
+**Question:** Should the sweep stage apply the sweep's own skip check before reading history? (C2, MEDIUM)
+
+Why it matters: Hosted `--sweep-one` calls `precheck(pr)` (triage_sweep.py:1412, defined :162-172) and reads no history for a closed, draft or fork PR or one labeled `sdd:review-triage` or `sdd:re-triage`. The diagnostic binds sweep directly at `verified_review_history` (research.md R1), so it could print sweep `agree` for a PR the sweep would skip, while the pre-check's equivalent early return is `source skipped` (Q40). #185 currently has none of these labels and is open and not a draft.
+
+**Recommended:** Option A: it runs the sweep's own unchanged check on data the diagnostic already reads, so sweep and pre-check treat an early return the same way.
+
+| Option | Description |
+| --- | --- |
+| A | research.md R1 and the R5 early-return row: before the sweep stage reads history, evaluate the module's own `precheck(pr)` on the bound `pulls/{pr}` response; a non-empty reason → `source skipped` (`not read`) in both views, with zero history reads. Add a T006 test (closed, draft, fork, lock label, re-triage label) and a quickstart row. |
+| B | Record in R1 that the sweep's selection skip is out of scope, with the reason, and have the T014 document state that a sweep `agree` doesn't mean the sweep would currently select the PR. |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [research.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/246a8a6741ecabbef9008de06ecffee3457e330e/specs/254-review-history-diagnostic/research.md); C2.
+Scope, premises and consequences: design change (plan, data model or contracts), so tasks and analyze rerun
 
 ## Blocked
 

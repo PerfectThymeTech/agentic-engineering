@@ -1,13 +1,13 @@
 ---
 feature: 254-review-history-diagnostic
 issue: 254
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 6
+analyze_passes: 7
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -105,3 +105,4 @@ on the human's behalf.
 - 2026-12-21 — plan updated for P254i answers: Q52 source skipped only for intentional non-reads, fail-closed unread views keep the R5 fault outcome (R6, state machine, R5 table, quickstart); Q53 grouped-response categories removed from R5 with a note
 - 2026-12-21 — tasks updated for P254i answers (IDs stable; T007 REST duplicate keeps rest incomplete; T009 thread fault before REST keeps graphql inconsistent; size 15/4/4)
 - 2026-12-21 — P254i round closed (questions.md status answered, Q52-Q53 settled); analyze pass 7 started
+- 2026-12-21 — analyze pass 7 (independent read-only review at 246a8a6): 2 finding(s) posted as questions (P254j, Q54-Q55; 2 MEDIUM; decisions.py: 2 ready, 0 blocked, 2/2 dispositioned; size 15/4/4)
