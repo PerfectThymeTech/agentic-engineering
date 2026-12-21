@@ -11,14 +11,22 @@
 **Input**: [Bug #253](https://github.com/PerfectThymeTech/agentic-engineering/issues/253).
 On #224 a 30-item request stopped in locked preparation. The refusal did
 not identify the failed check. A later refresh retired the claim, not the
-findings. Neither the historical failure reason nor the cause of the
-different history counts is known.
+findings. Archived counts indicate that one hosted history never showed
+the round's lock events, but no log records the failed check. The cause of
+the omission is the subject of #241.
 
 Restores [FR-003, FR-004 and FR-008 of #154](../154-review-evidence-decisions/spec.md#functional-requirements):
 show the next action, reject stale or replayed decisions, and make uncertainty
 actionable without repeating effects. Preserve [#215's resolved-thread
 checks](../215-fix-review-history/spec.md#functional-requirements); these
 do not by themselves establish the history of a grouped claim.
+
+## Clarifications
+
+### Session 2026-12-21
+
+- Q: Once every safety check passes for an expired failed request, which sweep may offer a fresh decision? → A: [Q1 A](questions.md#answers-p5250f46e). The next eligible routine or targeted sweep for the PR; no separate maintainer request.
+- Q: How should the existing run summary show a blocked grouped decision at a glance? → A: [Q2 A](questions.md#answers-p5250f46e). One line: stage, reason, next actor and action.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -130,17 +138,18 @@ missing and conflicting evidence. Repeat each event and deliver it late.
   checkout or threads, invalid outputs and unavailable authority.
   Preserve the actual cause even when selection itself checks the claim.
 - **FR-004**: Show the stage, first proven reason, next actor and corrective
-  step using existing status surfaces. Distinguish waiting, unverifiable
-  run, possible publication and fresh choice. Expose no private identifiers,
-  raw history, submitted content, codes in diagnostics or credentials. Do
-  not update the claim's age or authority merely to report failure.
+  step on one line in the PR's existing sweep summary row and in the
+  failing step's error. Distinguish waiting, unverifiable run, possible
+  publication and fresh choice. Expose no private identifiers, raw history,
+  submitted content, codes in diagnostics or credentials. Do not update the
+  claim's age or authority merely to report failure.
 - **FR-005**: Require expiry of the existing three-hour protection window,
   unchanged original decision and ownership, one proven corresponding
   terminal failed run, all attempts accounted for, proof publication never
   began and complete confirmation of zero associated effects (including
   pushes, replies, handoffs and resolutions). Reconfirm no active, queued
   or competing writer under existing exclusive control. Never unlock work.
-  [NEEDS CLARIFICATION: Which eligible sweep may retire the claim?]
+  The next eligible routine or targeted sweep for the PR performs recovery.
 - **FR-006**: Only on full proof, retire once in the existing index and
   require a fresh decision. Do not dispatch, retry, publish outcomes, change
   findings or clear gates on that basis. Keep attempted publication and
@@ -181,3 +190,6 @@ missing and conflicting evidence. Repeat each event and deliver it late.
   verification, #181 escalation and #252 repair authority. This change
   neither implements nor depends on those proposals. It does not establish
   the cause of another incident or authorize work on #224.
+- While the hosted histories disagree about a claim's lock events (#241),
+  the claim stays blocked with that reason. This change neither works
+  around nor resolves the disagreement.

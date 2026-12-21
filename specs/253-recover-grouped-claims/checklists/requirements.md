@@ -13,8 +13,8 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
-- [ ] Requirements are testable and unambiguous
+- [x] No [NEEDS CLARIFICATION] markers remain
+- [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic
 - [x] All acceptance scenarios are defined
@@ -26,11 +26,10 @@
 
 - [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
-- [ ] Feature meets measurable outcomes defined in Success Criteria
+- [x] Feature meets measurable outcomes defined in Success Criteria
 - [x] No implementation details leak into specification
 
 ## Notes
 
-FR-005 asks "Which eligible sweep may retire the claim?" The human choice
-defines the trigger for SC-003. Recheck after clarification; the scenarios
-are proposed acceptance tests, not evidence of a deployed fix.
+Round 1 (P5250f46e) set the recovery trigger and the one-line status.
+The scenarios are proposed acceptance tests, not evidence of a deployed fix.

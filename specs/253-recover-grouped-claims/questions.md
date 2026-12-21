@@ -2,7 +2,7 @@
 feature: 253-recover-grouped-claims
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P5250f46e
 ---
 
@@ -57,9 +57,18 @@ None.
 
 ## Settled
 
-None. [Issue #253](https://github.com/PerfectThymeTech/agentic-engineering/issues/253)
-describes the bug, not a human answer. No prior presentations, findings
-or answer evidence.
+### Answers P5250f46e
+
+Live session reply by `marvinbuss` on 2026-12-21 at 09:53 CET, verbatim:
+`P5250f46e Q1: A, Q2: A`. It matches the frozen presentation below
+(revision `f38b8dc`, ready Q1 and Q2). Reconciliation settled both with no
+reply issues.
+
+- Q1: A. The next eligible routine or targeted sweep. Covers FR-005, FR-006, SC-003.
+- Q2: A. One line: stage, reason, next actor and action. Covers FR-003, FR-004, SC-002.
+
+[Issue #253](https://github.com/PerfectThymeTech/agentic-engineering/issues/253)
+describes the bug, not a human answer.
 
 ### Frozen presentation
 
