@@ -72,8 +72,12 @@ def index(cid=900, at="2026-12-02T00:00:00Z", body="<!-- sdd-review-decisions:v1
             "created_at": at, "updated_at": at, "body": body}
 
 
-def record(threads, head=HEAD, claim=None):
-    entries = {f"E{t['comments'][0]['databaseId']}": (copy.deepcopy(t), t["comments"][1], "") for t in threads}
+def record(threads, head=HEAD, claim=None, decisions=None):
+    entries = {}
+    for t in threads:
+        key = f"E{t['comments'][0]['databaseId']}"
+        escalation = next(c for c in reversed(t["comments"]) if c["body"].startswith("🙋 **Escalated:"))
+        entries[key] = (copy.deepcopy(t), escalation, (decisions or {}).get(key, ""))
     nonce = "0123456789abcdef"
     context = json.dumps(["octo/repo", 14, head, "feature", entries], sort_keys=True, separators=(",", ":"))
     digest = hashlib.sha256(context.encode()).hexdigest()
@@ -561,6 +565,41 @@ class GroupSelectionTest(unittest.TestCase):
                 document = self.group(f"triage: resolve E10 @{CODE}")
                 change(document["history"]["threads"][-1])
                 self.assertEqual(self.results(document), [("E10", "reconfirmation_required", "stale")])
+
+    def test_completed_rejection_is_not_a_member_of_the_live_index(self):
+        document = six()
+        done = thread(130, person(132, "triage: reject -- duplicate", "2026-12-01T14:00:00Z"),
+                      triage(133, "Not applied: duplicate", "2026-12-01T15:00:00Z"), resolved=True)
+        document["history"]["threads"].append(done)
+        self.assertEqual([entry for entry, state, _ in classified(document) if state == "proven_fix"],
+                         [f"E{root}" for root in ROOTS])
+        done["comments"].append(person(134, "triage: apply", "2026-12-02T00:05:00Z"))
+        self.assertFalse(any(state == "proven_fix" for _, state, _ in classified(document)))
+
+    def test_grouped_reply_pending_resolution_still_counts_in_the_index(self):
+        date = "2026-12-01T14:00:00Z"
+        completed = thread(30, published(32, root=30, source=899, at="2026-12-01T15:00:00Z"))
+        issued = dict(completed, grouped_completed=date, completed_action="resolve", completed_reply=32)
+        previous = comment(899, "triage: resolve E30 @abcdef123456", date)
+        document = self.group(f"triage: resolve E10 @{CODE}", previous, threads=[thread(10), issued],
+                              decisions={"E30": "resolution pending"})
+        document["history"]["threads"][-1] = completed
+        self.assertEqual(self.results(document), [("E10", "", "")])
+        completed["isResolved"] = True
+        self.assertEqual(self.results(document)[0], ("E10", "reconfirmation_required", "stale"))
+
+    def test_handoff_still_counts_as_an_unselectable_member(self):
+        url = "https://github.com/octo/repo/pull/14#discussion_r32"
+        handoff = thread(30, person(32, "triage: apply", "2026-12-01T14:00:00Z", login="other", url=url),
+                         triage(33, f"🙋 **Escalated:** blocked\nHandoff E30: [decision]({url}) on `feature` at `{HEAD}`",
+                                "2026-12-01T15:00:00Z"))
+        issued = dict(handoff, handoff=["E30", url, "feature", HEAD])
+        document = self.group(f"triage: resolve E10 @{CODE}", threads=[thread(10), issued],
+                              decisions={"E30": "handoff"})
+        document["history"]["threads"][-1] = handoff
+        self.assertEqual(self.results(document), [("E10", "", "")])
+        del document["history"]["permissions"][1]
+        self.assertEqual(self.results(document)[-1], ("E10", "incomplete", "history_gap"))
 
     def test_only_confirmed_denial_ignores_a_reused_code(self):
         for login, expected in (("unknown", ("reconfirmation_required", "invalid_selection")), ("reader", ("", ""))):

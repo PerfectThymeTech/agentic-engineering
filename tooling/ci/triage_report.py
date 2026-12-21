@@ -19,13 +19,15 @@ import hashlib
 import json
 import re
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from types import MappingProxyType
 from typing import IO, Mapping
 
 import triage_decisions  # tooling/ci, next to this script; pure parsing only
+from triage_sweep import (HistoryIncomplete, _kind, awaited_decision, blocked_fix,
+                          pending_escalation, verified_recheck)
 
 SOURCES = ("threads", "timeline", "permissions", "indexes", "reviews", "commits", "runs", "jobs",
            "publications", "findings")
@@ -51,6 +53,7 @@ _ESCALATION = re.compile(r"\s*🙋\s*\*\*Escalated")
 _DECISION = re.compile(r"^[ \t]*triage:(?![ \t]*(?:apply|resolve|reject)[ \t]+(?:E[0-9]+\b|all\b|\*)"
                        r"(?:[^\r\n]*@|[ \t]*(?:[-,;.*]|E[0-9]+\b|\r?$)))[ \t]*(\w*)([^\r\n]*)", re.I | re.M)
 _WRITERS = frozenset({"admin", "maintain", "write"})
+_INDEX_FIELDS = frozenset({"grouped_completed", "completed_action", "completed_reply", "grouped_handoff", "handoff"})
 
 RECONFIRM = "reconfirmation_required"
 INCOMPLETE = "incomplete"
@@ -314,18 +317,107 @@ def inline(snapshot: Snapshot, thread: dict) -> Selection | None:
     return None
 
 
-def context(snapshot: Snapshot, selections: Mapping[str, Selection | None]) -> list[dict]:
-    """The decision index entries the recorded threads imply now, including unselected ones."""
-    entries = []
+def _raw_thread(thread: dict) -> dict:
+    return {key: value for key, value in thread.items() if key not in _INDEX_FIELDS}
+
+
+def _group_thread(snapshot: Snapshot, thread: dict, key: str, allows: Callable[[str], bool]) -> dict:
+    """Rebuild the sweep's grouped completion and handoff fields from recorded source and reply."""
+    pr = f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}"
+    projected = _raw_thread(thread)
+    escalation = None
+    for reply in thread["comments"][1:]:
+        if not trusted_reply(reply):
+            continue
+        body = reply["body"]
+        if _ESCALATION.match(body):
+            escalation = reply
+            receipt = triage_decisions.handoff(reply)
+            if not receipt or receipt.entry != key or not receipt.source.startswith(f"{pr}#issuecomment-"):
+                continue
+            references = [receipt.source.rsplit("-", 1)[1]]
+        elif escalation and not reply.get("lastEditedAt") and not reply.get("isMinimized"):
+            references = [cid for anchor, cid in _attribution(snapshot, key).findall(body) if anchor == "issuecomment-"]
+            receipt = None
+        else:
+            continue
+        if not references:
+            continue
+        events = [event for event in snapshot.history["timeline"] if event.get("event") == "commented"
+                  and str(_number(event.get("id"))) in references]
+        if len(references) != 1 or len(events) != 1:
+            raise HistoryIncomplete("ambiguous grouped history")
+        if not isinstance(events[0].get("body"), str) or not _time(events[0].get("created_at")):
+            raise HistoryIncomplete("incomplete grouped history")
+        source = triage_decisions.parse(events[0])
+        if (not source or events[0].get("last_edited_at") or key not in source.ids
+                or not source.created < reply["createdAt"] or not allows(source.login)
+                or triage_decisions.audit_line(pr, key, source) not in body.splitlines()):
+            continue
+        if receipt and source.action in ("apply", "resolve"):
+            projected["grouped_handoff"] = reply["databaseId"]
+        elif not receipt and escalation["createdAt"] < source.created and triage_decisions.completed(body, source.action):
+            projected.update(grouped_completed=source.created, completed_action=source.action,
+                             completed_reply=reply["databaseId"])
+    return projected
+
+
+def context(snapshot: Snapshot) -> dict[str, dict] | None:
+    """Project decision_view membership without opening a client or creating an index."""
+    if not snapshot.covered("threads"):
+        return None
+    locks = [_time(e.get("created_at")) for e in snapshot.history["timeline"] if e.get("event") == "labeled"
+             and isinstance(e.get("label"), dict) and e["label"].get("name") == "sdd:review-triage"]
+    if "" in locks:
+        return None
+
+    def allows(login: str) -> bool:
+        allowed = decides(snapshot, login) if isinstance(login, str) and login else None
+        if allowed is None:
+            raise HistoryIncomplete("unknown decision authority")
+        return allowed
+
+    entries, roots, nodes = {}, set(), set()
     for thread in snapshot.history["threads"]:
-        comments = thread.get("comments") if isinstance(thread.get("comments"), list) else []
-        root = _number(comments[0].get("databaseId")) if comments and isinstance(comments[0], dict) else None
-        escalation = next(_escalations(comments), None) if root else None
-        if escalation:
-            chosen = selections.get(f"E{root}")
-            decision = chosen.instruction.action if chosen and chosen.instruction else ("blocked" if chosen else "")
-            entries.append({"key": f"E{root}", "thread": thread.get("id"),
-                            "escalation": escalation.get("databaseId"), "decision": decision, "state": thread})
+        comments = thread.get("comments")
+        if (not isinstance(comments, list) or not comments or not _text(thread.get("id"))
+                or type(thread.get("isResolved")) is not bool
+                or any(not isinstance(c, dict) or not _number(c.get("databaseId")) or not _time(c.get("createdAt"))
+                       or not isinstance(c.get("body"), str) for c in comments)):
+            return None
+        key = f"E{comments[0]['databaseId']}"
+        if key in roots or thread["id"] in nodes:
+            return None
+        roots.add(key)
+        nodes.add(thread["id"])
+        escalation = next(_escalations(comments), None)
+        if not escalation:
+            continue
+        try:
+            thread = _group_thread(snapshot, thread, key, allows)
+            pending = awaited_decision(thread, allows, locks)
+            waiting = pending_escalation(thread, allows, locks)
+            receipt = blocked_fix(thread, escalation, allows)
+            if waiting and receipt and not pending:
+                thread, decision = dict(thread, handoff=list(receipt)), "handoff"
+            elif pending or waiting:
+                decision = _kind(pending) if pending else ""
+            elif not thread["isResolved"] and thread.get("grouped_completed", "") > escalation["createdAt"]:
+                decision = "resolution pending"
+            elif not thread["isResolved"] and receipt:
+                source = next((c for c in reversed(comments) if c["createdAt"] > escalation["createdAt"]
+                               and _DECISION.search(c["body"]) and isinstance(c.get("author"), dict)
+                               and c["author"].get("__typename") == "User" and allows(c["author"].get("login", ""))), None)
+                if not source or not (reply := verified_recheck(comments, source)):
+                    continue
+                thread = dict(thread, completed_action="apply", completed_reply=reply["databaseId"])
+                decision = "resolution pending"
+            else:
+                continue
+        except HistoryIncomplete:
+            return None
+        entries[key] = {"key": key, "thread": thread["id"], "escalation": escalation["databaseId"],
+                        "decision": decision, "state": thread}
     return entries
 
 
@@ -371,7 +463,7 @@ def _named(body: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(found[1].split())) if found else ()
 
 
-def grouped(snapshot: Snapshot, selections: Mapping[str, Selection | None]) -> list[Selection]:
+def grouped(snapshot: Snapshot) -> list[Selection]:
     """Validate the whole grouped selection before any member counts (FR-002, Q4, Q14)."""
     attempts, unread = [], []
     for event in snapshot.history["timeline"]:
@@ -396,7 +488,7 @@ def grouped(snapshot: Snapshot, selections: Mapping[str, Selection | None]) -> l
         if response is None and len(attempts) == 1 and not unread:
             response = attempts[0]
         source = None
-        source_entries = ()
+        source_entries: tuple[str, ...] = ()
         if state == RECONFIRM and response and not response.get("minimized") and not _DECISION.match(response["body"]):
             user = response.get("user")
             candidate = _number(response.get("id"))
@@ -461,7 +553,15 @@ def grouped(snapshot: Snapshot, selections: Mapping[str, Selection | None]) -> l
         return everyone(RECONFIRM, INVALID, latest if not reused else None)
     found = Instruction(winner.id, winner.login, winner.action, winner.reason,
                         revision_at(snapshot, winner.created) or "", winner.ids, winner.created, True)
-    if record.get("head") != snapshot.head or record["entries"] != context(snapshot, selections):
+    issued_entries = {e["key"]: e for e in record["entries"]}
+    observed_threads = {_text(t.get("id")): _raw_thread(t) for t in snapshot.history["threads"]}
+    changed = record["head"] != snapshot.head or any(
+        e["thread"] in observed_threads and _raw_thread(e["state"]) != observed_threads[e["thread"]]
+        for e in issued_entries.values())
+    current = {} if changed else context(snapshot)
+    if current is None:
+        return everyone(INCOMPLETE, GAP)
+    if changed or issued_entries != current:
         # Keep the original decision attached so its earlier effects stay readable as history, never as credit.
         return [Selection(entry, found if entry in winner.ids else None, RECONFIRM, STALE) for entry in named]
     return [_revision(snapshot, entry, found) for entry in winner.ids]
@@ -469,15 +569,7 @@ def grouped(snapshot: Snapshot, selections: Mapping[str, Selection | None]) -> l
 
 def select(snapshot: Snapshot) -> list[Selection]:
     """Inline decisions per thread, then the grouped selection, in recorded order. Nothing is consumed."""
-    selections: dict[str, Selection | None] = {}
-    results = []
-    for thread in snapshot.history["threads"]:
-        chosen = inline(snapshot, thread)
-        if chosen and chosen.entry:
-            selections[chosen.entry] = chosen
-        if chosen:
-            results.append(chosen)
-    return results + grouped(snapshot, selections)
+    return [chosen for thread in snapshot.history["threads"] if (chosen := inline(snapshot, thread))] + grouped(snapshot)
 
 
 @dataclass(frozen=True)
