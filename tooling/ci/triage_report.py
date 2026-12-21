@@ -502,6 +502,144 @@ def classify(snapshot: Snapshot) -> list[Classification]:
     return [judge(snapshot, chosen) for chosen in select(snapshot)]
 
 
+CONFIRMED, ABSENT, UNCERTAIN = "confirmed", "absent", "uncertain"
+KINDS = ("reply", "resolution")
+OUTCOMES, READBACKS = ("success", "failure", "lost"), (CONFIRMED, ABSENT, "lost")
+_EFFECT_SOURCES = ("threads", "publications", "runs")
+
+
+@dataclass(frozen=True)
+class Effect:
+    """One reply or resolution, keyed by instruction source, thread root, revision and kind (data-model.md)."""
+    source: int
+    entry: str
+    revision: str
+    kind: str
+    observations: Mapping[str, int | None]
+    state: str
+    missing: tuple[str, ...]
+    links: Mapping[str, str]
+
+    @property
+    def blocking(self) -> bool:
+        return self.state == UNCERTAIN
+
+
+def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruction, revision: str) -> list[tuple[int, int]]:
+    """Visible, unedited triage replies after the instruction that attribute it and complete its action,
+    with the run their final footer names. A verdict, handoff or another bot's text never counts."""
+    pr = re.escape(f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}")
+    anchor = "issuecomment-" if instruction.grouped else "discussion_r"
+    decision = re.compile(rf"^Decision {entry}: [^\n]*\({pr}#{anchor}{instruction.source}\)", re.M)
+    run = re.compile(rf"\brun:\s*https://github\.com/{re.escape(snapshot.pr.repository)}/actions/runs/([1-9][0-9]*)\b")
+    found = []
+    for comment in thread["comments"][1:]:
+        body = _text(comment.get("body"))
+        if (not trusted_reply(comment) or comment.get("lastEditedAt") or comment.get("isMinimized")
+                or _text(comment.get("createdAt")) <= instruction.created or not decision.search(body)
+                or not triage_decisions.completed(body, instruction.action, revision)):
+            continue
+        origin = run.search(_FOOTER.findall(body)[-1] + " ")
+        if origin and _number(comment.get("databaseId")):
+            found.append((comment["databaseId"], int(origin[1])))
+    return found
+
+
+def _receipt(snapshot: Snapshot, receipt: dict, instruction: Instruction | None, thread: dict | None) -> bool:
+    """A receipt belongs to its instruction only if every recorded field matches the original records."""
+    run, attempt = _number(receipt.get("run")), _number(receipt.get("attempt"))
+    runs = [r for r in snapshot.history["runs"] if r.get("id") == run and r.get("attempt") == attempt]
+    return bool(instruction and thread and run and attempt and len(runs) == 1
+                and receipt.get("thread") == thread.get("id") and receipt.get("revision") == instruction.revision
+                and runs[0].get("head_sha") == instruction.revision and receipt.get("action") == instruction.action
+                and _text(receipt.get("reason")) == instruction.reason
+                and receipt.get("outcome") in OUTCOMES and receipt.get("readback") in READBACKS
+                and (receipt.get("reply") is None or _number(receipt.get("reply"))))
+
+
+def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict],
+         instruction: Instruction | None, reply: str = "") -> Effect:
+    """Confirmed only with a matching receipt and an independent observation; absent only with complete,
+    trustworthy evidence of absence; otherwise uncertain, naming the missing observation (FR-013)."""
+    source, entry, revision, kind = key
+    thread = _thread(snapshot, entry)
+    links = _links(snapshot, entry, instruction, None)
+
+    def effect(state: str, *missing: str, seen: int | None = None) -> Effect:
+        known = all(snapshot.covered(s) for s in _EFFECT_SOURCES)
+        counts = {"receipts": len(receipts) if known else None, "readbacks": seen if known else None}
+        return Effect(source, entry, revision, kind, counts, state, missing, links)
+
+    if not all(snapshot.covered(s) for s in _EFFECT_SOURCES):
+        return effect(UNCERTAIN, "history")
+    if not instruction or not thread or not all(_receipt(snapshot, r, instruction, thread) for r in receipts):
+        return effect(UNCERTAIN, "receipt")
+    if kind == "reply":
+        seen = _replies(snapshot, thread, entry, instruction, revision)
+        present, origins = bool(seen), {origin for _, origin in seen}
+    else:
+        closer = thread.get("resolvedBy") if isinstance(thread.get("resolvedBy"), dict) else {}
+        present = thread.get("isResolved") is True and closer.get("__typename") == "Bot" \
+            and closer.get("login") in _TRIAGE_AUTHORS
+        if thread.get("isResolved") is not False and not present:
+            return effect(UNCERTAIN, "transition", seen=0)  # A closed conversation alone proves nothing.
+        seen, origins = [], set()
+    count = len(seen) if kind == "reply" else int(present)
+    if any(r["outcome"] == "success" and r["readback"] == ABSENT for r in receipts):
+        return effect(UNCERTAIN, "readback", seen=count)  # The receipt contradicts itself.
+    claimed = [r for r in receipts if r["outcome"] == "success" or r["readback"] == CONFIRMED]
+    if present:
+        backing = [r for r in claimed if kind == "resolution" or r["run"] in origins]
+        named = {r["reply"] for r in receipts if r.get("reply") is not None}
+        if not backing:
+            return effect(UNCERTAIN, "receipt", seen=count)
+        if not named <= {comment for comment, _ in seen}:
+            return effect(UNCERTAIN, "readback", seen=count)  # A copied receipt names another reply.
+        if kind == "resolution" and reply != CONFIRMED:
+            return effect(UNCERTAIN, "reply", seen=count)  # Resolve only after a confirmed reply.
+        if kind == "reply":
+            pr = f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}"
+            first = next(comment for comment, origin in seen if origin in {r["run"] for r in backing})
+            links = {**links, "reply": f"{pr}#discussion_r{first}"}
+        return effect(CONFIRMED, seen=count)
+    if claimed:
+        return effect(UNCERTAIN, "observation", seen=count)
+    if any(r["readback"] == "lost" for r in receipts):
+        return effect(UNCERTAIN, "readback", seen=count)
+    return effect(ABSENT, seen=count)
+
+
+def effects(snapshot: Snapshot) -> list[Effect]:
+    """Read both kinds independently for every publishable acknowledgment and every recorded receipt.
+    Repeated observations count once; an earlier revision stays history, never current credit."""
+    selections = select(snapshot)
+    instructions: dict[tuple[int, str], Instruction] = {}
+    targets: dict[tuple[int, str, str], None] = {}
+    for chosen in selections:
+        instruction = chosen.instruction
+        if not instruction:
+            continue
+        for entry in instruction.targets:
+            instructions.setdefault((instruction.source, entry), instruction)
+        if not chosen.state and judge(snapshot, chosen).state in (PROVEN, DISMISSED):
+            targets[(instruction.source, chosen.entry, instruction.revision)] = None
+    receipts: dict[tuple[int, str, str, str], list[dict]] = {}
+    for text in dict.fromkeys(json.dumps(r, sort_keys=True) for r in snapshot.history["publications"]):
+        receipt = json.loads(text)
+        source, root, revision = _number(receipt.get("source")), _number(receipt.get("root")), receipt.get("revision")
+        if not source or not root or not isinstance(revision, str) or not _HEAD.fullmatch(revision) \
+                or receipt.get("kind") not in KINDS:
+            raise ValueError("receipt")  # A receipt without an identity is misshapen input.
+        targets[(source, f"E{root}", revision)] = None
+        receipts.setdefault((source, f"E{root}", revision, receipt["kind"]), []).append(receipt)
+    results = []
+    for target in targets:
+        reply = read(snapshot, (*target, "reply"), receipts.get((*target, "reply"), []), instructions.get(target[:2]))
+        results += [reply, read(snapshot, (*target, "resolution"), receipts.get((*target, "resolution"), []),
+                                instructions.get(target[:2]), reply.state)]
+    return results
+
+
 def _row(kind: str, state: str, reason: str, revision: str, links: Mapping[str, str], **extra: str) -> dict:
     actor, step = STEPS[(state, reason)]
     return {"kind": kind, "state": state, "reason": reason, "actor": actor, "step": step,

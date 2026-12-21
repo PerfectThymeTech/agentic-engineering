@@ -78,3 +78,6 @@ on the human's behalf.
 - 2026-12-21 — T018: six.json fixture and exact-head proof; six inline and six grouped fixes proven with 0 boundary requests, five with one missing verdict, 13 lookalike variants earn no credit; 27 tests green
 - 2026-12-21 — T019: CLI renders fixed state/reason/actor/step, validated public links, finding and history-gap rows; six.json gives six linked proven_fix items; hostile and misshapen input do not leak; 34 report tests and 209 focused baseline tests green
 - 2026-12-21 — paused after T019: Phase 3: User Story 1 - Classify acknowledgments (P1, MVP) done
+- 2026-12-21 — resumed: T020 (Phase 4)
+- 2026-12-21 — implement session: T020–T021 (Phase 4: User Story 2 - Read earlier effects)
+- 2026-12-21 — T020: interrupted.json reads reply confirmed and resolution absent; effect cases separate interruption before reply, failed or lost resolution and confirmed transition; duplicate receipts count once; lost readback, copied receipts, mismatched thread, source, attempt, action or reason, self-contradicting receipts, untrusted or edited replies and closure alone stay uncertain; 45 report tests and 209 focused baseline tests green, zero requests

@@ -108,8 +108,12 @@ def verdict(cid, at="2026-12-01T13:00:00Z", commit=FIX, head=HEAD, run=7, attemp
 
 def six(grouped=True):
     """Six escalated findings, each with a verified fix at the current head; one maintainer acknowledges all."""
-    threads = [thread(root, verdict(root + 2)) for root in ROOTS]
-    ids = " ".join(f"E{root}" for root in ROOTS)
+    return acknowledged(ROOTS, grouped)
+
+
+def acknowledged(roots, grouped=True):
+    threads = [thread(root, verdict(root + 2)) for root in roots]
+    ids = " ".join(f"E{root}" for root in roots)
     timeline, indexes = [], []
     if grouped:
         timeline = [index(), comment(901, f"triage: resolve {ids} @{CODE}", "2026-12-03T00:00:00Z")]
@@ -129,6 +133,46 @@ def six(grouped=True):
 
 def classified(document):
     return [(c.entry, c.state, c.reason) for c in report.classify(report.load(document))]
+
+
+RUN = 40
+
+
+def footer(run=RUN, workflow="sdd-review-triage"):
+    return (f"\n\n<!-- gh-aw-agentic-workflow: SDD review triage, workflow_id: {workflow}, "
+            f"run: https://github.com/octo/repo/actions/runs/{run} -->")
+
+
+def published(cid, root=10, source=901, run=RUN, at="2026-12-03T00:05:00Z", **changes):
+    """The triage reply a publisher posts: the verified fix, then the attributed human decision."""
+    reply = triage(cid, f"Applied in `{FIX}`.\nEvidence: passed at `{HEAD[:12]}`: "
+                        f"[checks](https://github.com/octo/repo/actions/runs/7/attempts/1)\n\n"
+                        f"Decision E{root}: resolve by `maintainer` "
+                        f"([source](https://github.com/octo/repo/pull/14#issuecomment-{source}))", at, footer=footer(run))
+    reply.update(changes)
+    return reply
+
+
+def receipt(kind, root=10, **changes):
+    value = {"kind": kind, "source": 901, "root": root, "thread": f"PRRT_{root}", "revision": HEAD,
+             "action": "resolve", "run": RUN, "attempt": 1, "outcome": "success", "readback": "confirmed"}
+    value.update(changes)
+    return value
+
+
+def interrupted():
+    """One acknowledged fix whose triage run posted the reply, then failed to resolve the thread."""
+    document = acknowledged((10,))
+    document["history"]["threads"][0]["comments"].append(published(15))
+    document["history"]["runs"].append({"id": RUN, "attempt": 1, "head_sha": HEAD, "ref": "refs/heads/feature",
+                                        "status": "completed", "conclusion": "failure"})
+    document["history"]["publications"] = [receipt("reply", reply=15),
+                                           receipt("resolution", outcome="failure", readback="absent")]
+    return document
+
+
+def effects(document):
+    return [(e.entry, e.kind, e.state, e.missing) for e in report.effects(report.load(document))]
 
 
 class Boundaries:
@@ -606,6 +650,115 @@ class RenderTest(unittest.TestCase):
         self.assertFalse(result["complete"])
         self.assertEqual([(i["kind"], i["source"], i["coverage"]) for i in result["items"]],
                          [("history", "threads", "missing_page")])
+
+
+class EffectTest(unittest.TestCase):
+    CONFIRMED = ("E10", "reply", "confirmed", ())
+
+    def changed(self, change):
+        document = interrupted()
+        change(document)
+        return effects(document)
+
+    @staticmethod
+    def comments(document):
+        return document["history"]["threads"][0]["comments"]
+
+    def test_fixture_reads_a_confirmed_reply_and_an_absent_resolution(self):
+        self.assertEqual(json.loads((FIXTURES / "interrupted.json").read_text(encoding="utf-8")), interrupted())
+        with Boundaries() as seen:
+            found = report.effects(report.load(interrupted()))
+        self.assertEqual(seen.total, 0)
+        self.assertEqual([(e.entry, e.kind, e.state, e.blocking) for e in found],
+                         [("E10", "reply", "confirmed", False), ("E10", "resolution", "absent", False)])
+        self.assertEqual(found[0].links["reply"], "https://github.com/octo/repo/pull/14#discussion_r15")
+        self.assertNotIn("reply", found[1].links)
+        self.assertEqual(report.classify(report.load(interrupted())), report.classify(report.load(acknowledged((10,)))))
+
+    def test_interruption_before_the_reply_reads_both_absent(self):
+        def before(document):
+            self.comments(document).pop()
+            document["history"]["publications"] = [receipt("reply", outcome="failure", readback="absent")]
+        absent = [("E10", "reply", "absent", ()), ("E10", "resolution", "absent", ())]
+        self.assertEqual(effects(acknowledged((10,))), absent)
+        self.assertEqual(self.changed(before), absent)
+
+    def test_failed_resolution_without_readback_stays_uncertain(self):
+        def lost(document):
+            document["history"]["publications"][1].update(outcome="lost", readback="lost")
+        self.assertEqual(self.changed(lost), [self.CONFIRMED, ("E10", "resolution", "uncertain", ("readback",))])
+
+    def test_confirmed_transition(self):
+        def resolved(document):
+            document["history"]["threads"][0].update(isResolved=True, resolvedBy=dict(BOT))
+            document["history"]["publications"][1].update(outcome="success", readback="confirmed")
+        self.assertEqual(self.changed(resolved), [self.CONFIRMED, ("E10", "resolution", "confirmed", ())])
+
+    def test_repeated_observations_count_once(self):
+        document = interrupted()
+        document["history"]["publications"] *= 3
+        found = report.effects(report.load(document))
+        self.assertEqual([(e.state, dict(e.observations)) for e in found],
+                         [("confirmed", {"receipts": 1, "readbacks": 1}), ("absent", {"receipts": 1, "readbacks": 0})])
+
+    def test_lost_readback_never_confirms(self):
+        def lost(document):
+            document["history"]["publications"][0].update(outcome="lost", readback="lost")
+        self.assertEqual(self.changed(lost)[0], ("E10", "reply", "uncertain", ("receipt",)))
+        self.assertEqual(self.changed(lambda d: (lost(d), self.comments(d).pop()))[0],
+                         ("E10", "reply", "uncertain", ("readback",)))
+
+    def test_copied_or_mismatched_receipts_never_confirm(self):
+        changes = {
+            "copied reply": (lambda d: d["history"]["publications"][0].update(reply=12), "readback"),
+            "other thread": (lambda d: d["history"]["publications"][0].update(thread="PRRT_30"), "receipt"),
+            "attempt": (lambda d: d["history"]["publications"][0].update(attempt=2), "receipt"),
+            "reason": (lambda d: d["history"]["publications"][0].update(reason="because"), "receipt"),
+            "action": (lambda d: d["history"]["publications"][0].update(action="reject"), "receipt"),
+            "conflict": (lambda d: d["history"]["publications"][0].update(readback="absent"), "readback"),
+            "other run": (lambda d: self.comments(d)[-1].update(body=published(15, run=41)["body"]), "receipt"),
+        }
+        for name, (change, missing) in changes.items():
+            with self.subTest(name):
+                self.assertEqual(self.changed(change)[0], ("E10", "reply", "uncertain", (missing,)))
+
+    def test_mismatched_source_is_its_own_uncertain_effect(self):
+        found = self.changed(lambda d: d["history"]["publications"][0].update(source=999))
+        self.assertEqual(found, [("E10", "reply", "uncertain", ("receipt",)), ("E10", "resolution", "absent", ()),
+                                 ("E10", "reply", "uncertain", ("receipt",)),
+                                 ("E10", "resolution", "uncertain", ("receipt",))])
+
+    def test_untrusted_replies_are_not_observations(self):
+        changes = {
+            "wrong bot": lambda d: self.comments(d)[-1].update(author={"__typename": "Bot", "login": "other[bot]"}),
+            "forged footer": lambda d: self.comments(d)[-1].update(
+                body=self.comments(d)[-1]["body"].replace("sdd-review-triage", "sdd-spec-review")),
+            "edited": lambda d: self.comments(d)[-1].update(lastEditedAt="2026-12-03T01:00:00Z"),
+            "minimized": lambda d: self.comments(d)[-1].update(isMinimized=True),
+            "before instruction": lambda d: self.comments(d)[-1].update(createdAt="2026-12-02T23:00:00Z"),
+            "unattributed": lambda d: self.comments(d)[-1].update(
+                body=self.comments(d)[-1]["body"].replace("issuecomment-901", "issuecomment-902")),
+        }
+        for name, change in changes.items():
+            with self.subTest(name):
+                self.assertEqual(self.changed(change)[0], ("E10", "reply", "uncertain", ("observation",)))
+
+    def test_closure_alone_never_confirms_resolution(self):
+        def closed(by):
+            return lambda d: d["history"]["threads"][0].update(isResolved=True, resolvedBy=by)
+        self.assertEqual(self.changed(closed({"__typename": "User", "login": "maintainer"}))[1],
+                         ("E10", "resolution", "uncertain", ("transition",)))
+        self.assertEqual(self.changed(closed(None))[1], ("E10", "resolution", "uncertain", ("transition",)))
+        self.assertEqual(self.changed(lambda d: (closed(dict(BOT))(d), d["history"]["publications"].pop()))[1],
+                         ("E10", "resolution", "uncertain", ("receipt",)))
+
+    def test_resolution_waits_for_a_confirmed_reply(self):
+        def unreplied(document):
+            self.comments(document).pop()
+            document["history"]["threads"][0].update(isResolved=True, resolvedBy=dict(BOT))
+            document["history"]["publications"][1].update(outcome="success", readback="confirmed")
+        self.assertEqual(self.changed(unreplied), [("E10", "reply", "uncertain", ("observation",)),
+                                                   ("E10", "resolution", "uncertain", ("reply",))])
 
 
 class CommandTest(unittest.TestCase):

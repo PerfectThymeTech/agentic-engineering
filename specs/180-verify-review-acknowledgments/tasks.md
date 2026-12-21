@@ -38,7 +38,7 @@ All focused checks below come from the [quickstart](quickstart.md).
 
 **Independent test:** Compare reply and resolution readings to recorded outcomes for each interruption (quickstart step 2).
 
-- [ ] T020 [US2] Add `tooling/tests/fixtures/triage_report/interrupted.json` and independent effect cases in `tooling/tests/test_triage_report.py`, then read both kinds in `tooling/ci/triage_report.py` (FR-013–015, SC-007).
+- [X] T020 [US2] Add `tooling/tests/fixtures/triage_report/interrupted.json` and independent effect cases in `tooling/tests/test_triage_report.py`, then read both kinds in `tooling/ci/triage_report.py` (FR-013–015, SC-007).
   Match [data-model.md](data-model.md) `Effect.source`, `Effect.thread`, `Effect.revision`, `Effect.kind`, `Effect.observations`, `Effect.state` using the [effect rules](contracts/publication.md#effect-readings).
   Check: `python3 -m unittest -v tooling.tests.test_triage_report` distinguishes interruption before reply, confirmed reply with absent or failed resolution, and confirmed transition. Deduplicate observations; lost readback, copied receipts, mismatched source, attempt or reason, conflicting evidence or closure alone cannot confirm an effect.
 - [ ] T021 [US2] Test replay and changes of head in `tooling/tests/test_triage_report.py`, then integrate effect readings into the offline report in `tooling/ci/triage_report.py` (FR-013–015, SC-006–007).
