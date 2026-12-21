@@ -2,7 +2,7 @@
 feature: 253-recover-grouped-claims
 gate: analyze
 round: 3
-status: open
+status: answered
 presentation_id: Pc96b2fc6
 ---
 
@@ -53,6 +53,13 @@ None.
 }
 ```
 ## Settled
+
+### Answers Pc96b2fc6
+
+Live session structured reply by `marvinbuss` on 2026-12-21 to the form
+titled "Analyze round 3 · presentation Pc96b2fc6 (design revision f51bb8e)":
+`q14=A`. No risk was accepted. Reconciliation settled Q14 with no reply
+issues. Applied to tasks T004 and T005.
 
 ### Frozen presentation Pffdd2b72
 

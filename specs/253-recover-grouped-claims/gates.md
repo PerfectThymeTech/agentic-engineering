@@ -1,7 +1,7 @@
 ---
 feature: 253-recover-grouped-claims
 issue: 253
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -63,3 +63,7 @@ on the human's behalf.
 - 2026-12-21 — tasks created or updated: T006 reports refused authorized responses at selection; size unchanged (9 tasks)
 - 2026-12-21 — analyze cycle resumed for pass 3 after remediation; approval remains pending
 - 2026-12-21 — analyze pass 3: 1 finding posted as a question (Pc96b2fc6, Q14; MEDIUM C6) at f51bb8e13270a40f3fa81ed9ca1cdfd4600fd39d; Q13 fix verified
+- 2026-12-21 — analyze pass 3 answered: Pc96b2fc6 Q14 A by marvinbuss (live session form; questions.md#answers-pc96b2fc6); no risk accepted
+- 2026-12-21 — tasks T004 and T005 updated from analyze pass 3 answer; tasks and analyze reopened
+- 2026-12-21 — tasks created or updated: T004 and T005 name existing main() test companions; size unchanged (9 tasks)
+- 2026-12-21 — analyze cycle resumed for pass 4 after remediation; approval remains pending
