@@ -80,7 +80,6 @@ def check_writer(session, approval):
             and session["latest_attempt"] == writer["attempt"]
             and session["workflow"] == "dynamic/copilot-swe-agent/copilot"
             and session["status"] == "in_progress"
-            and session["active"] == [writer] and positive(*(session["active"][0][k] for k in identifiers))
             and writer["repository"] == approval["repository"] and writer["pr"] == approval["pr"],
             "Reconcile the caller with the sole active Copilot job and latest attempt")
     revision(writer["launch"])
@@ -208,7 +207,7 @@ def task_intent(text):
     return re.sub(r"(?m)^([ \t]*- )\[[xX]\] (?=T\d+\b)", r"\1[ ] ", text)
 
 
-def check_advance(feature, sha, parents, base, changed):
+def check_advance(feature, sha, parents, base, changed, reopened=False):
     if len(parents) == 2:
         require(not changed and git("merge-base", parents[1], base) == parents[1],
                 "Reconcile a merge outside the observed base history")
@@ -216,7 +215,10 @@ def check_advance(feature, sha, parents, base, changed):
     require(len(parents) == 1, "Reconcile unexpected checkpoint parents")
     paths = git("diff", "--name-only", "--no-renames", "-z", parents[0], sha, "--").split("\0")[:-1]
     metadata = {f"{feature}/gates.md", f"{feature}/questions.md"}
-    if changed:
+    if reopened:
+        require(set(paths) == {f"{feature}/gates.md", f"{feature}/tasks.md"},
+                "Verify a separate task reopening and ledger entry")
+    elif changed:
         require(set(paths) - metadata - {f"{feature}/tasks.md"}, "Verify the work accompanying the task tick")
     else:
         require(paths and set(paths) <= metadata, "Reconcile an unexplained branch advance")
@@ -273,12 +275,15 @@ def history(feature, approval, writer, action, checkpoint, report):
     baseline = git("show", f"{reviewed}:{feature}/tasks.md")
     previous = tasks(baseline)
     expected = []
-    launch_scope = []
+    closed = {}
+    launch_scope = None
     progress = []
+    last_ledger = ""
     for sha, *parents in reversed(commits):
         require(not git("diff", "--no-ext-diff", "--no-textconv", "--name-only", reviewed, sha, "--",
                         f"{feature}/spec.md", f"{feature}/plan.md"), "Reapprove changed design artifacts")
-        data, approvals = ledger(git("show", f"{sha}:{feature}/gates.md"))
+        record = git("show", f"{sha}:{feature}/gates.md")
+        data, approvals = ledger(record)
         require(data.get("feature") == feature.name and data.get("issue") == str(int(feature.name.split("-")[0]))
                 and data.get("approval") == "approved" and data.get("approved_by", "").lstrip("@") == approval["author"]
                 and len(approvals) == approval["round"] and approval["source"] in approvals[-1].split(),
@@ -288,19 +293,33 @@ def history(feature, approval, writer, action, checkpoint, report):
                 "Reconcile changed task wording or verification lines")
         current = tasks(text)
         changed = [key for key in previous if current[key] != previous[key]]
-        check_advance(feature, sha, parents, action["base"]["sha"], changed)
-        if changed:
-            require(sha != transition and len(changed) == 1 and changed == scope(previous)[:1]
-                    and current[changed[0]][1],
-                    "Reconcile out-of-order, reversed or batched task ticks")
+        reopened = [key for key in changed if not current[key][1]]
+        check_advance(feature, sha, parents, action["base"]["sha"], changed, bool(reopened))
+        if reopened:
+            old = last_ledger.partition("## History")[2]
+            new = record.partition("## History")[2]
+            require(reopened == changed and data.get("converge") == "in-progress" and new.startswith(old + "\n"),
+                    "Reconcile unexplained task reversals")
+            entries = gates.HISTORY_ENTRY_RE.findall(new[len(old):])
+            for task in reopened:
+                require(task in closed and any(re.match(rf"(?:convergence: )?reopened {task}: \S", entry)
+                                              for entry in entries),
+                        "Verify the explicit reopening and unmet outcome")
+                del closed[task]
+                expected.append(dict(task=task, commit=sha, result="reopened"))
+        elif changed:
+            require(sha != transition and len(changed) == 1 and changed == scope(previous)[:1],
+                    "Reconcile out-of-order or batched task ticks")
+            closed[changed[0]] = sha
             expected.append(dict(task=changed[0], commit=sha, result="success"))
-        if not launch_scope:
+        if launch_scope is None:
             progress.append((sum(done for _, done in current.values()), int(data.get("converge_passes", "0"))))
         if sha == writer["launch"]:
             launch_scope = scope(current)
         previous = current
+        last_ledger = record
     require(expected == checkpoint["transitions"], "Verify the tested commit for every task transition")
-    report["confirmed"] = [item["task"] for item in expected]
+    report["confirmed"] = [task for task in current if task in closed]
     required = dict(clarify="passed", plan="done", tasks="done", analyze="passed",
                     awaiting="agent", implement="in-progress")
     require(all(data.get(k) == v for k, v in required.items())
@@ -312,7 +331,7 @@ def history(feature, approval, writer, action, checkpoint, report):
         front = gates.FRONT_RE.match(questions.read_text(encoding="utf-8"))
         require(front and re.findall(r"^status:\s*(\S+)", front[1], re.M) == ["answered"],
                 "Resolve open human decisions")
-    return current, launch_scope, progress
+    return current, launch_scope, progress, closed
 
 
 def check_policy(policy, approval, writer, history_progress):
@@ -358,7 +377,7 @@ def feature_path(directory):
     return feature
 
 
-def inspect(feature, report, requested):
+def inspect(feature, report, requested, commit):
     require(git("rev-parse", "--show-toplevel") == str(Path.cwd()), "Run from the repository root")
     report["local"] = revision(git("rev-parse", "HEAD"))
     report["unfinished"] = bool(git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"))
@@ -372,18 +391,38 @@ def inspect(feature, report, requested):
     writer = check_writer(session, approval)
     check_refs(action, writer, data["advertised"], data["checkpoint"], report)
     report.update(head=action["head"]["sha"], base=action["base"]["sha"])
-    states, frozen, progress = history(feature, approval, writer, action, data["checkpoint"], report)
+    states, frozen, progress, closed = history(feature, approval, writer, action, data["checkpoint"], report)
     remaining = [key for key in frozen if not states[key][1]]
+    confirming = report["event"] == "confirm"
     if report["local"] == report["head"]:
+        report["pending"] = []
+    elif confirming and git("merge-base", report["local"], report["head"]) == report["local"]:
         report["pending"] = []
     elif not report["unfinished"]:
         require(remaining and remaining[0] == scope(states)[0], "Reconcile pending work with the launch scope")
         report["pending"] = [pending_commit(feature, action, states, remaining[0])]
     saving = report["event"] == "save"
+    require(session["active"] == [writer]
+            and positive(*(session["active"][0][k] for k in ("run", "attempt", "job", "runner", "pr", "start"))),
+            "Reconcile the sole active writer before acting")
     require(session["holds"] == session["takeover"] == session["triage"] == [],
             "Resolve holds, takeover or triage before acting")
     require(not report["unfinished"], "Reconcile unfinished work before acting", "agent")
     check_policy(data["policy"], approval, writer, progress)
+    if confirming:
+        require(closed.get(action["task"]) == commit,
+                "Reconcile the requested commit and task with the remote before any retry")
+        require(not report["pending"] and session["scope"] == frozen
+                and action["prerequisites"] == list(states)[:list(states).index(action["task"])],
+                "Reconcile scope, dependencies and pending work before continuing")
+        # Inclusion is not a work decision. Post-push checks still gate the next resume.
+        if action["required"] != [] or action["validation"] != []:
+            check_validation(action)
+        advanced = report["head"] != commit or report["local"] != report["head"]
+        report.update(result="confirmed", actor="maintainer" if advanced else "agent",
+                      reason="Reconcile the advanced tip before further work" if advanced
+                      else "Remote task inclusion verified; refresh before further work")
+        return
     check_validation(action)
     if report["event"] == "status":
         report.update(reason="Inspection only; no work or publication authorized", actor="agent")
@@ -405,8 +444,9 @@ def inspect(feature, report, requested):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("event", choices=["resume", "before", "save", "status"])
+    parser.add_argument("event", choices=["resume", "before", "save", "confirm", "status"])
     parser.add_argument("--task", action="append")
+    parser.add_argument("--commit", action="append")
     parser.add_argument("--feature-dir", type=Path, required=True)
     parser.add_argument("--format", choices=["text", "json"], default="text")
     args = parser.parse_args()
@@ -415,13 +455,18 @@ def main():
             parser.error(f"{args.event} requires one --task Tnnn")
     elif args.task:
         parser.error("--task is only valid for before or save")
+    if args.event == "confirm":
+        if not args.commit or len(args.commit) != 1 or not re.fullmatch("[0-9a-f]{40}", args.commit[0]):
+            parser.error("confirm requires one --commit full SHA")
+    elif args.commit:
+        parser.error("--commit is only valid for confirm")
     report = dict(event=args.event, result="stop", actor="maintainer", task=None, scope=[],
                   confirmed=None, pending=None, unfinished=None, local=None, head=None, base=None)
     try:
         feature = feature_path(args.feature_dir)
         if args.event == "status":
             report["result"] = "report"
-        inspect(feature, report, args.task[0] if args.task else None)
+        inspect(feature, report, args.task[0] if args.task else None, args.commit[0] if args.commit else None)
     except Stop as exc:
         report.update(reason=str(exc), actor=exc.actor)
     except (ValueError, KeyError, TypeError, RuntimeError, OSError, subprocess.SubprocessError):
