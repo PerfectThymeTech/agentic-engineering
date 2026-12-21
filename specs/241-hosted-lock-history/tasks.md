@@ -93,17 +93,16 @@ Keep #185's patch and rechecks on hold.
 ## Phase 6: Cross-cutting verification
 
 - [ ] T008 Follow `specs/241-hosted-lock-history/quickstart.md`. Recheck
-  T001's evidence binding. Neither report approval nor offline results
-  establish hosted recovery or authorize a hosted read. Require
-  green Harness CI and separate authorization for read-only
-  [hosted identity proof](contracts/incident-reference.md#hosted-identity-proof).
-  Manually verify a fresh match result from each of the five actual readers:
-  both original views must independently match 19/19 starts by event ID,
-  trusted actor ID and UTC time in memory, plus 7/7 boundaries (FR-007).
-  Record only safe per-stage results in ledger history, never identities.
-  If authorization or proof is missing, only counts are available or any
-  comparison fails, leave this task open and recovery unverified.
-  Never resume #185 on the strength of this check.
+  T001's evidence binding and require green Harness CI. Record the
+  [hosted stage status](contracts/incident-reference.md#hosted-identity-proof)
+  in ledger history: all five stages unverified, each with its owner and
+  missing proof. Gates, sweep and pre-check await read-only diagnostics
+  (#254 / #257). The locked snapshot and publication await the controlled
+  integration procedure (#258) and a real lock on #185, taken by trusted
+  triage under separate future written authorization naming that run
+  (FR-007, SC-002). Run nothing hosted, take no lock and record no
+  identities. Report approval, offline results and this record establish
+  no hosted recovery and never resume #185.
 
 ## Dependencies and delivery
 

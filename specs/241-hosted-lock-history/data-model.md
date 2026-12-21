@@ -35,6 +35,11 @@ with matching sanitized input → offline reference accepted. Missing, ambiguous
 or contradictory evidence stops the transition. Any change to evidence,
 reference or report resets verification and approval, even at equal totals.
 
-Only separate authorization permits hosted verification. **Each** stage
-must match 19/19 starts and 7/7 boundaries. Failure at any step keeps the
-incident blocked. A hosted match is evidence, not permission to resume.
+Hosted stages start unverified. Gates, sweep and pre-check can become
+verified only through read-only diagnostics (#254 / #257); the locked
+snapshot and publication only through controlled integration under a
+real lock on #185 (#258). Each requires its own separate authorization,
+and **each** stage must match 19/19 starts and 7/7 boundaries in its own
+observation. A controlled run's own lock is a new event, not one of the
+19. Failure at any step keeps the incident blocked. A hosted match is
+evidence, not permission to resume.

@@ -33,10 +33,13 @@ These tests do **not** reproduce #185 or prove hosted recovery.
    pages, changed head and equal totals with substituted events. Confirm
    no action on incomplete evidence and no leaked lock. Check budget refusal
    offline; do not start a repository scan.
-4. Offline results are not runtime proof. Require separate authorization
-   for [in-memory proof in all five hosted readers](contracts/incident-reference.md#hosted-identity-proof).
-   If any stage lacks proof, leave #185 on hold. Record sanitized outcomes
-   in ledger history, not in the task list. Never trigger triage as a test.
+4. Offline results are not runtime proof. Record the
+   [hosted stage status](contracts/incident-reference.md#hosted-identity-proof)
+   in ledger history, not in the task list: all five stages unverified,
+   with gates, sweep and pre-check owned by #254 / #257 and the locked
+   snapshot and publication by #258. Run no diagnostic, lock or triage
+   here; each level needs its own separate authorization. If any stage
+   lacks proof, leave #185 on hold.
 
 [Harness CI](../../.github/workflows/ci.yml) uses `python3 -m unittest discover -s tooling/tests -v`
 with its dependency-review fixture, `python3 tooling/ci/check_action_pins.py`,

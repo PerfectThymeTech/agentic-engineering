@@ -82,6 +82,14 @@ If unavailable, report unverified. Never add raw identity fields to logs.
 Counts or invented timestamps cannot reproduce which instruction belongs
 to which round. A third reader is not a repair under the current contract.
 
+**Decision (P241d):** proof comes at two levels owned outside this
+feature. Read-only diagnostics (#254 / #257) can cover gates, sweep and
+pre-check. The locked snapshot and publication only run under a real
+lock, so they need the controlled integration procedure (#258) and a real
+lock on #185 under separate future written authorization naming that run.
+**Alternatives rejected:** one no-write procedure for all five stages, an
+unlocked replica, and a lock on another pull request.
+
 ## When could corroboration be considered?
 
 **Blocked for #185.** [Q2](spec.md#session-2026-12-18) requires both a

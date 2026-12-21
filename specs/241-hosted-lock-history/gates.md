@@ -4,8 +4,8 @@ issue: 241
 awaiting: agent
 clarify: passed
 clarify_rounds: 3
-plan: pending
-tasks: pending
+plan: done
+tasks: done
 analyze: pending
 analyze_passes: 3
 accepted_risks: 0
@@ -103,3 +103,5 @@ on the human's behalf.
 - 2026-12-21 — clarify round 3: 2 question(s) posted (P241d: Q10, Q11)
 - 2026-12-21 — clarify round 3: 2 answered, 0 deferred (P241d Q10: A, Q11: A; owners #254/#257 and #258)
 - 2026-12-21 — clarify passed after 3 round(s); fresh scan found no remaining questions (checklist 16/16)
+- 2026-12-21 — plan revised for P241d: offline delivery only; hosted levels owned by #254/#257 and #258
+- 2026-12-21 — T008 reworded for P241d: record all five stages unverified with owners (#254/#257, #258); no hosted run

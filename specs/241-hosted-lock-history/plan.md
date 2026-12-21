@@ -11,6 +11,10 @@ Reproduce the omission offline, locate the first demonstrable difference
 and prefer restoring the existing two reads. Do not prescribe a runtime
 patch before establishing which input is wrong. If restoration is not
 possible, stop with a documented limitation, not a third-source fallback.
+This feature delivers the offline work and the hosted acceptance criteria
+only. Hosted verification has two separately owned levels: read-only
+diagnostics for gates, sweep and pre-check (#254 / #257) and a controlled
+integration procedure for the locked snapshot and publication (#258).
 
 ## Technical Context
 
@@ -25,8 +29,8 @@ possible, stop with a documented limitation, not a third-source fallback.
 
 ## Constitution Check
 
-Before and after design: I–III, [three human decisions](spec.md#clarifications)
-and failing regression first, no implementation approval. IV–V, only #241
+Before and after design: I–III, [human decisions](spec.md#clarifications)
+and failing regression first; implementation waits for fresh approval. IV–V, only #241
 artifacts here; independent reviews, existing blockers and human authority
 remain mandatory. VI–VII, least privilege, sanitized comparisons, no new
 trusted source. No exceptions.
@@ -71,12 +75,15 @@ renewed comparison, independent review and sign-off.
    difference with a failing test. Bring a specific fix back for review
    in a dedicated change. A missing observation or unknown cause alone
    cannot establish that restoration is impossible.
-4. Only with separate authorization, perform the [incident check](contracts/incident-reference.md#hosted-identity-proof)
-   inside each actual hosted reader, without side effects. Request stable
-   actor IDs alongside event IDs in the incident-only GraphQL selection
-   and retain the corresponding REST identities in memory before reducing
-   events to times. Leave routine queries and permissions unchanged.
-   Only a maintainer can lift the hold.
+4. Record the [hosted stage status](contracts/incident-reference.md#hosted-identity-proof)
+   without running anything hosted: all five stages stay unverified, each
+   naming its owner and the missing proof. Gates, sweep and pre-check
+   belong to the read-only diagnostics (#254 / #257); the locked snapshot
+   and publication belong to the controlled integration procedure (#258),
+   which only a real lock on #185, taken by trusted triage under separate
+   future written authorization naming that run, can satisfy. This
+   feature writes no workflow, diagnostic or procedure, changes no routine
+   query or permission and cannot lift the hold.
 
 ## Alternatives
 
@@ -86,7 +93,10 @@ renewed comparison, independent review and sign-off.
 - Reject local replay as hosted proof and reconstruction as runtime input:
   neither establishes hosted visibility. Reject raw logging for privacy.
 - Existing reports cannot prove actor identity. Check it at the reader,
-  not downstream. Keep reference validation in T002 so the first passing
+  not downstream. Reject one no-write procedure for all five stages: the
+  locked stages need a real lock. Reject an unlocked replica, simulated
+  lock or a lock on another PR as proof for them, and reject carrying the
+  controlled procedure in this feature; #258 writes and reviews it. Keep reference validation in T002 so the first passing
   replay already rejects incomplete inputs.
 - Reject unions, majority votes and automatic corroboration: contradictions
   must block. An unbounded repository scan or elevated token violates the

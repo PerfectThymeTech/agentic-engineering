@@ -43,20 +43,34 @@ This is a private prerequisite, not a request to run the comparison here.
 
 ## Hosted identity proof
 
-Only with separate authorization, each actual reader above compares both
-complete original views in memory against the same verified incident
-reference. Check repository, PR, head and interval first. For each view,
-match all 19 ordered starts one-to-one by original event ID, trusted actor
-ID, action, label and UTC time. Verify all seven reply-to-start boundaries.
-Use equivalent stable IDs across APIs, never display names or timestamps
-as identity. Do not borrow a result from another stage.
+This feature runs no hosted check. Each stage needs its own proof at its
+level; until then it is recorded as unverified with its owner and the
+missing proof.
 
-Report a match to T008 only if both views pass every comparison. Missing
-or ambiguous IDs, skipped or partial reads, changed evidence, exceeded
-limits or any mismatch leave the stage unverified. Discard the comparison
-inputs; hand off only the result as a fixed coverage category with #215
-diagnostics for that observation. Never log identities, raw events or
-replies. Preserve routine skips, independent review and all other blockers.
+| Stage | Level | Owner | Qualifying proof | Status here |
+| --- | --- | --- | --- | --- |
+| Gates, sweep, pre-check | Read-only diagnostics | #254 / #257 | Reviewed, separately authorized run of that stage's pinned trusted reader | Unverified |
+| Locked snapshot, publication | Controlled integration | #258 | Real lock on #185, taken by trusted triage under separate future written authorization naming that run | Unverified |
+
+At either level each stage compares both complete original views in
+memory against the same verified incident reference. Check repository,
+PR, head and interval first. For each view, match all 19 ordered starts
+one-to-one by original event ID, trusted actor ID, action, label and UTC
+time, and verify all seven reply-to-start boundaries. Use equivalent stable
+IDs across APIs, never display names or timestamps as identity. A
+controlled run accounts for its own lock start and release separately from
+the 19 pinned starts; the original observations stay unchanged.
+
+A stage is verified only if both views pass every comparison. Missing or
+ambiguous IDs, skipped or partial reads, changed evidence, exceeded limits
+or any mismatch leave it unverified. An unlocked replica, simulated lock,
+different PR or another stage's result is not proof, and three diagnostic
+matches are not five verified readers. Discard the comparison inputs;
+report only a fixed coverage category with #215 diagnostics for that
+observation. Never log identities, raw events or replies. Preserve routine
+skips, independent review and all other blockers. Neither this contract,
+#254 nor #258 authorizes a run, a lock or triage on #185, and verification
+alone never lifts the hold.
 
 ## Separate assessment only
 
