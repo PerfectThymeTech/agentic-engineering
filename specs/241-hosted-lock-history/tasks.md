@@ -48,7 +48,7 @@ Keep #185's patch and rechecks on hold.
 
 ## Phase 3: US1 — locate the difference (P1, first deliverable)
 
-- [ ] T003 [US1] In `tooling/tests/test_gates.py`, vary page breaks and
+- [X] T003 [US1] In `tooling/tests/test_gates.py`, vary page breaks and
   reader visibility independently for the T002 replay. Compare pending
   instructions by thread, including escalation-specific boundaries and
   tied times (FR-001/002). Check: repeat T001's command; repagination alone

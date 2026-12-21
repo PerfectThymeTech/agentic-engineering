@@ -3302,12 +3302,14 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
                 for e in events if e["event"] == "labeled"]
 
     def history_api(self, events, threads, more, labels, *, reads=None, change_head=False, partial=False,
-                    permission="admin", source=None):
+                    permission="admin", source=None, timeline_pages=None, label_page_size=100, partial_labels=False):
         head_reads = 0
 
         def gh_text(args, **kwargs):
             nonlocal head_reads
             if args == ["api", "--paginate", "--slurp", "repos/octo/repo/issues/14/timeline?per_page=100"]:
+                if timeline_pages is not None:
+                    return json.dumps(timeline_pages)
                 return json.dumps([events[i:i + 100] for i in range(0, len(events), 100)] or [[]])
             if args == ["api", "repos/octo/repo/collaborators/owner/permission"]:
                 return json.dumps({"permission": permission})
@@ -3336,11 +3338,11 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
                 if isinstance(labels, Exception):
                     raise labels
                 start = int(after or 0)
-                end = start + 100
+                end = start + label_page_size
                 pr["timelineItems"] = {"nodes": labels[start:end],
                                        "pageInfo": {"hasNextPage": end < len(labels), "endCursor": str(end)}}
             response = {"data": {"repository": {"pullRequest": pr}}}
-            if partial:
+            if partial or (partial_labels and "timelineItems" in pr and fields.get("after")):
                 response["errors"] = [{"message": "private detail"}]
             return json.dumps(response)
         return patch.object(triage_sweep, "gh_text", side_effect=gh_text)
@@ -3779,7 +3781,7 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
             with self.subTest(reason=reason, old=old), self.assertRaisesRegex(ValueError, reason):
                 self.checked_replay_185(raw.replace(old, new, 1), approval, review)
 
-    def test_offline_replay_185_reports_all_seven_boundary_pairs(self):
+    def replay_185_histories(self):
         data = self.checked_replay_185(self.replay_185_bytes(), self.Q7_185, self.REVIEW_185)
         replay, reference = data["original_replay"], data["reference"]
 
@@ -3820,13 +3822,15 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
             control[key] = (restored, restored)
         self.assertEqual(len(expected), 7)
         self.assertEqual(expected["T03", "D03", "R03"], ("L12", "L19"))
+        return starts, omitted, complete, labels, threads, aliases, expected, control
 
-        status, output = self.count_history(complete, threads, {}, labels)
-        self.assertEqual(status, 0, output)
-        status, output = self.count_history(omitted, threads, {}, labels)
-        self.assertNotEqual(status, 0, output)
-        self.assertIn("round starts disagree", output)
-        self.assertNotIn("unresolved=", output)
+    def test_offline_replay_185_reports_all_seven_boundary_pairs(self):
+        starts, omitted, complete, labels, threads, aliases, expected, control = self.replay_185_histories()
+        ids = list(starts)
+        instructions = [thread["comments"]["nodes"][2] for thread in threads]
+        self.assertEqual([[aliases[c["databaseId"]] for c in instructions if c["createdAt"] == stamp]
+                          for stamp in sorted({c["createdAt"] for c in instructions})],
+                         [["D01", "D02"], ["D03", "D04", "D06", "D07"], ["D05"]])
 
         def checked_starts(events, field, ids):
             times = triage_sweep._label_locks(iter(events), field)
@@ -3836,10 +3840,10 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
             self.assertEqual(times, [starts[k]["created_at"] for k in ids])
             return times, [e["id"] for e in locks]
 
-        # Only this offline comparison collects all discrepancies. The runtime check above stops at one.
-        def offline_pairs(events, timeline_ids):
+        # Only the offline comparison collects all discrepancies. The runtime reader still stops at one.
+        def offline_pairs(events, timeline_ids, **pages):
             repo, number = "octo/repo", 14
-            with self.history_api(events, threads, {}, labels, permission="write"), \
+            with self.history_api(events, threads, {}, labels, permission="write", **pages), \
                     patch.dict(os.environ, {"BLOCKED_USERS": ""}):
                 decides = triage_sweep.decision_checker(repo)
                 head = triage_sweep._review_head(repo, number)
@@ -3848,8 +3852,11 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
                 checked = triage_sweep.with_group_history(repo, number, fetched, timeline, decides)
                 additions = list(triage_sweep._pr_nodes(repo, number, triage_sweep.LABELS_QUERY, "timelineItems", head))
                 views = (checked_starts([e for e in timeline if e["event"] == "labeled"], "created_at", timeline_ids),
-                         checked_starts(additions, "createdAt", graphql["starts"]))
+                         checked_starts(additions, "createdAt", ids))
                 pairs = {}
+                pending = ({}, {})
+                escalation_starts = {"T01": "L01", "T02": "L01", "T03": "L09", "T04": "L09",
+                                     "T05": "L10", "T06": "L09", "T07": "L09"}
                 for thread in checked:
                     decision = triage_sweep.awaited_decision(thread, decides, [""])
                     self.assertIsNotNone(decision)
@@ -3857,20 +3864,68 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
                     self.assertTrue(triage_sweep.is_triage_reply(reply))
                     key = (thread["id"], aliases[decision["databaseId"]], aliases[reply["databaseId"]])
                     selected = []
-                    for times, event_ids in views:
+                    for (times, event_ids), waiting in zip(views, pending):
                         boundaries = triage_sweep.decisive_boundaries([thread], decides, times)
                         self.assertEqual(boundaries, {reply["createdAt"]})
                         latest = max(i for i, t in enumerate(times) if t <= reply["createdAt"])
                         selected.append(event_ids[latest])
+                        instruction = triage_sweep.awaited_decision(thread, decides, times)
+                        if instruction:
+                            waiting[thread["id"]] = aliases[instruction["databaseId"]]
+                        # The escalation predates the instruction; the final reply's cutoff would hide it.
+                        escalation = thread["comments"][1]
+                        self.assertTrue(triage_sweep.ESCALATION.match(escalation["body"]))
+                        earlier = max(i for i, t in enumerate(times) if t <= escalation["createdAt"])
+                        self.assertEqual(event_ids[earlier], escalation_starts[thread["id"]])
+                        self.assertIsNone(triage_sweep.pending_escalation(thread, decides, times))
                     pairs[key] = tuple(selected)
                 self.assertEqual(triage_sweep._review_head(repo, number), head)
-                return pairs
+                return pairs, pending
 
-        self.assertEqual(offline_pairs(complete, list(starts)), control)
-        pairs = offline_pairs(omitted, rest["starts"])
-        self.assertEqual(pairs, expected)
-        self.assertEqual([key[2] for key, (left, right) in pairs.items() if left != right],
-                         ["R03", "R04", "R05", "R06", "R07"])
+        # Split REST inside the acquisitions and GraphQL immediately after L12, independently.
+        for size in (100, 92):
+            for label_size in (100, 60):
+                for events, visible, target in [(complete, ids, control), (omitted, ids[:12], expected)]:
+                    with self.subTest(rest=size, graphql=label_size, visible=len(visible)):
+                        pages = [events[i:i + size] for i in range(0, len(events), size)]
+                        options = dict(timeline_pages=pages, label_page_size=label_size)
+                        pairs, pending = offline_pairs(events, visible, **options)
+                        self.assertEqual(pairs, target)
+                        self.assertEqual(pending, ({}, {}))
+                        reads = []
+                        status, output = self.count_history(events, threads, {}, labels, reads=reads, **options)
+                        self.assertEqual(reads, [None] if label_size == 100 else [None, "60"])
+                        report = json.loads(output.split("Review history: ")[1].splitlines()[0])
+                        self.assertEqual(report["timeline"], {"pages": len(pages), "events": len(events),
+                                                              "locks": len(visible)})
+                        self.assertEqual(report["labels"], {"pages": len(reads), "events": len(labels), "locks": 19})
+                        if events is complete:
+                            self.assertEqual(status, 0, output)
+                        else:
+                            self.assertEqual([key[2] for key, (left, right) in pairs.items() if left != right],
+                                             ["R03", "R04", "R05", "R06", "R07"])
+                            self.assertNotEqual(status, 0, output)
+                            self.assertIn("round starts disagree", output)
+                            self.assertNotIn("unresolved=", output)
+
+        # Synthetic visibility control, not a third observation: L10 precedes all five later instructions.
+        _, pending = offline_pairs(omitted[:-2], ids[:10])
+        self.assertEqual(pending, ({"T03": "D03", "T04": "D04", "T05": "D05", "T06": "D06", "T07": "D07"}, {}))
+
+    def test_offline_replay_185_rejects_broken_pages_on_complete_control(self):
+        _, _, complete, labels, threads, *_ = self.replay_185_histories()
+        pages = [complete[i:i + 100] for i in range(0, len(complete), 100)]
+        for reason, additions, options in [
+            ("missing timeline page", labels, {"timeline_pages": [*pages[:-1], [], pages[-1]]}),
+            ("repeated timeline event", labels, {"timeline_pages": [*pages, pages[-1]]}),
+            ("partial review history response", labels, {"label_page_size": 60, "partial_labels": True}),
+            ("invalid label event identity", labels[:60] + labels[48:], {"label_page_size": 12}),
+        ]:
+            with self.subTest(reason=reason):
+                status, output = self.count_history(complete, threads, {}, additions, **options)
+                self.assertNotEqual(status, 0, output)
+                self.assertIn(f"Review history incomplete: {reason}", output)
+                self.assertNotRegex(output, r"private detail|unresolved=|escalated=")
 
     def test_count_skips_independent_history_for_invariant_results(self):
         events, threads, _ = self.long_review_history()
