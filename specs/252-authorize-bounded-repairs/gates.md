@@ -1,13 +1,13 @@
 ---
 feature: 252-authorize-bounded-repairs
 issue: 252
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 1
+analyze: in-progress
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -53,3 +53,4 @@ on the human's behalf.
 - 2026-12-21 — analyze pass 1: 2 HIGH findings posted as local questions Pcf96016d Q4 (U1) and Q5 (I1) against 9de69a25cf1982c653600fbcf8fa5acb12cd1762. No accepted risks, remediation or implementation approval. Prior clarification evidence remains in spec.md#session-2026-12-21.
 - 2026-12-21 — analyze round 1 answered: Pcf96016d Q4: A (U1), Q5: A (I1) by @marvinbuss (research.md#analysis-decisions) on 9de69a25cf1982c653600fbcf8fa5acb12cd1762. Applied to contracts/repair.md, data-model.md, plan.md and quickstart.md; plan changed, so tasks, analyze and approval reset to pending.
 - 2026-12-21 — tasks updated after the plan change: T005 (conflict replacement), T006 (pre-edit capability check), T007 (race test), T010 and T011 (integration and docs) reworded; IDs stable, no tasks added or removed.
+- 2026-12-21 — analyze pass 2 on 79ba530dbe74c5b9b0e2c5ec8578ff978276787e: U1 and I1 resolved. 4 findings posted as Pc2755219: Q6 (C1 CRITICAL, constitution VI hostile-input tests for T004/T009), Q7 (G1 MEDIUM, CHANGELOG entry), Q8 (U2 MEDIUM, T008 file paths), Q9 (I2 LOW, task header expected failures). Answered round 1 preserved in questions.md at 79ba530. No accepted risks or approval.

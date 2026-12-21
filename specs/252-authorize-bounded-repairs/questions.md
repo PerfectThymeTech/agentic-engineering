@@ -1,72 +1,119 @@
 ---
 feature: 252-authorize-bounded-repairs
 gate: analyze
-round: 1
-status: answered
-presentation_id: Pcf96016d
-revision: 9de69a25cf1982c653600fbcf8fa5acb12cd1762
+round: 2
+status: open
+presentation_id: Pc2755219
+revision: 79ba530dbe74c5b9b0e2c5ec8578ff978276787e
 ---
 
-# Repair design review for #252 · Pcf96016d
+# Repair design review for #252 · Pc2755219
 
-Answered by @marvinbuss in the [live session](research.md#analysis-decisions):
-`Pcf96016d Q4: A, Q5: A`. Both fixes are applied in the design; a fresh
-analysis pass verifies them. This is not implementation approval.
+Reply in the live session with
+`Pc2755219 Q6: <letter>, Q7: <letter>, Q8: <letter>, Q9: <letter>`.
+Name any or all choices; omitted ones stay open. A named `yes` accepts that
+recommendation. Q6 is CRITICAL and must be fixed. For Q7-Q9 you can instead
+write `accept Qn: <reason>` to accept that finding as a known risk.
+This is not implementation approval.
 
 ### Analysis scan
 
 ```json
-{"revision":"9de69a25cf1982c653600fbcf8fa5acb12cd1762","pass":1,"finding_ids":["U1","I1"]}
+{"revision":"79ba530dbe74c5b9b0e2c5ec8578ff978276787e","pass":2,"finding_ids":["C1","G1","U2","I2"]}
 ```
 
-## Frozen analysis round 1
+## Ready
 
-## Q4: Proving the writer can safely publish
+## Q6: Hostile pull request content
 
-**Question:** How should the agent prove it can publish only to the authorized revision before it edits anything? (U1, HIGH)
+**Question:** How should the tasks test invalid and hostile input where repair code reads or renders pull request content? (C1, CRITICAL)
 
-Why it matters: A last-minute read cannot prevent another push between the read and publication.
+Why it matters: The constitution requires these tests; otherwise a forged question or crafted text could mislead a maintainer or inject mentions and links into the status.
 
-**Recommended:** Option A - Prove the existing route works before editing; never rely on an unverified write guarantee.
-
-| Option | Description |
-| --- | --- |
-| A | Add an early capability check to the plan, contract and T006-T007. Require evidence of native writer identity and rejection of a changed head, including a race test. Stop before edits if either is missing. |
-| B | Require a separate read-only capability study before finalizing the plan. Keep repair writes disabled until a supported path is demonstrated. |
-| Short | Give another safe resolution in ten words or fewer. |
-
-Scope: T006, T007 and T010. Premise: Cloud publication uses `report_progress`; its expected-head behavior is not established by the repository.
-Consequence: Determines when and how to prove a usable, race-safe publication path.
-Depends on: none. Covers: [FR-004, FR-005 and FR-006](spec.md#functional-requirements).
-
-U1 (HIGH, underspecification), [contract lines 53-73](contracts/repair.md#recheck-before-every-write-on-resume-and-immediately-before-publication):
-the contract requires an expected-head guard at publication but the plan
-does not establish a supported native path before work starts. The
-[cloud push rule](../../.github/copilot-instructions.md) specifies the
-channel, not this guarantee. A simulated success alone cannot establish it.
-
-## Q5: Replacing conflicting decisions
-
-**Question:** When two replies conflict, where must the maintainer identify the decisions being replaced? (I1, HIGH)
-
-Why it matters: Neither allowed reply format currently has a place to name a prior decision.
-
-**Recommended:** Option A - Keep the normal reply short and bind it to a new question listing every conflicting decision.
+**Recommended:** Option A - Keeps each test with the code it protects, as the task rules require.
 
 | Option | Description |
 | --- | --- |
-| A | Update the contract and T005 so a fresh question names every conflicting reply and explicitly states that answering replaces them. Require a new named answer to that question. |
-| B | Update the contract and T005 to require a fresh question and a reply with an explicit supersedes list naming every conflicting reply ID. |
-| Short | Give another safe resolution in ten words or fewer. |
+| A | Add hostile-input checks to T004 (forged or impersonated questions, crafted evidence, run and job names) and T009 (rendered repair fields cannot add mentions, links, HTML, commands or table cells). |
+| B | Add one task after T009 that tests hostile input across T004-T009. |
+| Short | Give another fix in ten words or fewer. |
 
-Scope: T004, T005 and T010. Premise: A conflict blocks repair; the newest reply cannot win by timing alone.
-Consequence: Determines the exact replacement syntax and its rejection tests.
-Depends on: none. Covers: [FR-002, FR-003 and FR-006](spec.md#functional-requirements).
+Scope: T004 and T009. Premise: T005 and T006 already test hostile replies and ownership; the status block escapes question text today.
+Consequence: Decides where hostile-input tests live and what they must reject.
+Depends on: none. Covers: [FR-001, FR-002 and FR-008](spec.md#functional-requirements).
 
-I1 (HIGH, inconsistency), [contract lines 30-43](contracts/repair.md#decide-on-the-current-pr):
-the replacement rule needs a prior decision reference but the grammar
-accepts only a question and selected defects or a refusal. Both options
-require rejecting partial references, stale questions and new conflicts.
+C1 (CRITICAL, constitution VI), [T004 and T009](tasks.md#phase-3-user-story-1---decide-what-may-be-repaired-p1):
+T004 reads PR comments and run evidence and T009 renders repair records
+into the PR body, but neither plans invalid or hostile input tests.
+
+## Q7: Record the change for adopters
+
+**Question:** How should the task list record this change for repositories created from the template? (G1, MEDIUM)
+
+Why it matters: Recent harness features (#103, #165, #170, #199) add a changelog entry, and the versioning policy treats a new or changed human step as a major change.
+
+**Recommended:** Option A - Gives the maintainer an accurate entry for choosing the release bump.
+
+| Option | Description |
+| --- | --- |
+| A | Extend T011 to add a `CHANGELOG.md` Unreleased entry that names the new maintainer repair decision as a changed human step under `docs/versioning.md`. |
+| B | Extend T011 to add a plain `CHANGELOG.md` Unreleased entry and leave the classification to release time. |
+| C | Accept as a known risk (MEDIUM). |
+| Short | Give another fix in ten words or fewer. |
+
+Scope: T011. Premise: A maintainer still decides the version when tagging a release.
+Consequence: Decides whether the entry states the release impact.
+Depends on: none. Covers: [FR-008](spec.md#functional-requirements).
+
+G1 (MEDIUM, coverage), [T011](tasks.md#phase-6-integration-and-validation):
+no task updates `CHANGELOG.md`, although [the policy](../../docs/versioning.md)
+lists a new or changed human gate as a major change.
+
+## Q8: Files T008 changes
+
+**Question:** Which files should T008 change to enforce the repair-to-verification boundary? (U2, MEDIUM)
+
+Why it matters: "The existing ledger checks" names no file, and a change to Spec Kit sources must ship its generated copies in the same commit.
+
+**Recommended:** Option A - The plan keeps convergence gap matching unchanged, so its tests only confirm that.
+
+| Option | Description |
+| --- | --- |
+| A | Name `tooling/speckit/extensions/agentic/scripts/python/gates.py` with its generated copies, and state that `convergence.py` stays unchanged while its tests pin the behavior. |
+| B | Name both `gates.py` and `convergence.py` as change targets, each with generated copies. |
+| C | Accept as a known risk (MEDIUM). |
+| Short | Give another fix in ten words or fewer. |
+
+Scope: T008. Premise: Plan item 1 preserves convergence.py gap matching.
+Consequence: Decides T008's change set and required generated files.
+Depends on: none. Covers: [FR-007](spec.md#functional-requirements).
+
+U2 (MEDIUM, underspecification), [T008](tasks.md#phase-5-user-story-3---distinguish-repair-from-completion-p1):
+the task names `sdd_gates.py` and "the existing ledger checks" but its
+`test_convergence.py` tests may need Spec Kit source changes it doesn't name.
+
+## Q9: Tasks without an expected failure
+
+**Question:** How should the task list describe tasks that have no expected failure? (I2, LOW)
+
+Why it matters: Forcing T001 to fail to match the header would push a failing commit.
+
+**Recommended:** Option A - Keeps the header true for every task.
+
+| Option | Description |
+| --- | --- |
+| A | Reword the `tasks.md` header: T002-T010 write failing regressions first; T001 adds passing characterization tests; T011 documents and validates. |
+| B | Keep the header and state in T001 that its assertions pass on the current code. |
+| C | Accept as a known risk (LOW). |
+| Short | Give another fix in ten words or fewer. |
+
+Scope: tasks.md header, T001 and T011. Premise: T001's refusals already hold on the baseline.
+Consequence: Decides how each task's expected first result is stated.
+Depends on: none. Covers: [SC-001](spec.md#measurable-outcomes).
+
+I2 (LOW, inconsistency), [tasks.md header](tasks.md#tasks-authorize-bounded-ci-repairs):
+the header requires every task to observe an expected failure, but T001's
+assertions pass on today's code and T011 only documents and validates.
 
 ## Blocked
 
@@ -75,19 +122,17 @@ None.
 ## Settled
 
 - Q4: A (U1) and Q5: A (I1), @marvinbuss, [live reply](research.md#analysis-decisions)
-  on design revision `9de69a25cf1982c653600fbcf8fa5acb12cd1762`. Applied to
-  [the contract](contracts/repair.md), [data model](data-model.md), [plan](plan.md),
-  [quickstart](quickstart.md) and the affected tasks.
+  on `9de69a25cf1982c653600fbcf8fa5acb12cd1762`; applied in
+  `03d6681eaf469ed99d7d4386b0b1dddedf3cfac5` and `79ba530dbe74c5b9b0e2c5ec8578ff978276787e`.
+  This pass found both resolved. The answered round is in `questions.md`
+  at `79ba530`.
 
 ### Frozen clarification round 1
 
-The [original live reply](spec.md#session-2026-12-21) from @marvinbuss
-answered `P7ea67936 Q1: A, Q2: A, Q3: A` for specification
-`641af4af934de4276d8068f94a84a2f430640171`. The initial options and
-answered record are in `questions.md` at `1e3c3fdd076b9c2241b096d6a258c606e7e582b2`
-and `a3fed6babdab40a603769d16777c6771b008d00d`, respectively. Named
-replies, separate status rows and revalidation of an unused grant still
-apply. They do not determine the publication capability or conflict syntax.
+Q1-Q3: A, @marvinbuss, [live reply](spec.md#session-2026-12-21) to
+`P7ea67936` on specification `641af4af934de4276d8068f94a84a2f430640171`.
+The original options are in `questions.md` at
+`1e3c3fdd076b9c2241b096d6a258c606e7e582b2`. Still applies.
 
 <details>
 <summary>Analysis coverage and frozen presentation</summary>
@@ -107,21 +152,17 @@ apply. They do not determine the publication capability or conflict syntax.
 | SC-003 | T003, T005-T007, T010, T011 |
 | SC-004 | T002, T008, T010, T011 |
 
-All 12 requirements and outcomes mapped. All 11 [logical fields](data-model.md#contract-fields)
-are cited by T002 (ledger), T004 (obligation and question), T005 (decision),
-T006 (writer) and T007 (result), without conflicting constraints. No
-unmapped tasks, duplicate requirements, constitutional conflicts or critical
-findings. One underspecified capability and one inconsistent reply rule.
-11 tasks, 3 story phases, largest 2 tasks (phases 2-6); no size limit exceeded.
+All 12 requirements and outcomes mapped. All 12 [logical fields](data-model.md#contract-fields)
+are cited, without conflicting constraints. No unmapped tasks or duplicate
+requirements. 11 tasks, 3 story phases, largest 2 tasks; no size limit exceeded.
 
 ```json
-{"gate":"analyze","revision":"9de69a25cf1982c653600fbcf8fa5acb12cd1762","presentation_id":"Pcf96016d","ready_ids":["Q4","Q5"],"prior_ids":["P7ea67936"]}
+{"gate":"analyze","revision":"79ba530dbe74c5b9b0e2c5ec8578ff978276787e","presentation_id":"Pc2755219","ready_ids":["Q6","Q7","Q8","Q9"],"prior_ids":["P7ea67936","Pcf96016d"]}
 ```
 
-The two ready sections above are the frozen options and recommendations.
+The four ready sections above are the frozen options and recommendations.
 Each uses its heading as the decision label, the shared feature, gate,
 revision and presentation ID, status `ready`, and no prior evidence or
-prerequisites. Each finding uses the stated location and source at the
-scan revision. No prior reply resolved either finding.
+prerequisites. Each finding uses the stated location at the scan revision.
 
 </details>
