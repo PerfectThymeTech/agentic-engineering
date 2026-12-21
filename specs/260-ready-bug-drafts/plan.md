@@ -25,6 +25,8 @@ status and tracking notice) instead of silence.
 
 **Testing**: `unittest` in `tooling/tests/test_readiness.py` (offline GitHub fixtures `DraftFixture` and `SweepFixture`)
 
+**Lint/Format and CI commands**: No dedicated Python linter or formatter is configured for this change; use `git diff --check` locally. `Harness checks` in `.github/workflows/ci.yml` runs `python3 -m unittest discover -s tooling/tests -v` and `python3 tooling/ci/check_action_pins.py`, plus ShellCheck, PSScriptAnalyzer, actionlint and `gh aw compile --validate --no-check-update`, which this change doesn't touch. `Project checks` is a placeholder
+
 **Target Platform**: GitHub Actions, the `SDD triage sweep` workflow on the default branch
 
 **Project Type**: Repository automation scripts (CI tooling)

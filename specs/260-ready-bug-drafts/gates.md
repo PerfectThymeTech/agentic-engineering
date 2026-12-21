@@ -5,14 +5,14 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
-tasks: done
-analyze: passed
+tasks: pending
+analyze: pending
 analyze_passes: 2
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 1
 converge_gap_passes: 0
 review_rounds: 4
@@ -78,3 +78,5 @@ on the human's behalf.
 - 2026-12-21 — review round 2: 1 applied, 0 rejected, 1 escalated; fixed the ineligible-issue handoff after a manual ready transition (T003), and left the approved plan unchanged pending a maintainer decision. Readiness: 166/166 passed; action pins passed. Harness: 1309/1311 passed; the pinned dependency-review action and PSScriptAnalyzer 1.24.0 test prerequisites were unavailable.
 - 2026-12-21 — review round 3: 1 applied, 0 rejected, 0 escalated; suppressed the ineligible-issue fallback when a publication read sees a ready PR (T003). Readiness: 166/166 passed; PR state: 100/100 passed; action pins passed. Harness: 1309/1311 passed; the pinned dependency-review action and PSScriptAnalyzer 1.24.0 test prerequisites were unavailable.
 - 2026-12-21 — review round 4: 0 applied, 0 rejected, 1 escalated
+- 2026-12-21 — review fix (maintainer request, PR #262 comment 7928439663, E5007528195, T003): publish_handoff suppresses the fallback on the original issue kind, so a returned or held rendering of an ineligible draft made ready during publication prints nothing; disputed and uncertain unchanged. Regression failed before the fix (Held summary), passes after; test_readiness 166/166, test_pr_state 100/100 (6de8648)
+- 2026-12-21 — plan.md updated (maintainer request, PR #262 comment 7928439663, E5006867660): Technical Context names lint/format (none configured; git diff --check) and the Harness CI commands per constitution Technology Constraints; tasks, analyze, approval, implement and converge reset to pending
