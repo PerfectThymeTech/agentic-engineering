@@ -235,6 +235,7 @@ def history(feature, approval, writer, action, checkpoint, report):
     previous = tasks(baseline)
     expected = []
     launch_scope = []
+    progress = []
     for sha, *parents in reversed(commits):
         require(not git("diff", "--no-ext-diff", "--no-textconv", "--name-only", reviewed, sha, "--",
                         f"{feature}/spec.md", f"{feature}/plan.md"), "Reapprove changed design artifacts")
@@ -254,6 +255,8 @@ def history(feature, approval, writer, action, checkpoint, report):
                     and current[changed[0]][1],
                     "Reconcile out-of-order, reversed or batched task ticks")
             expected.append(dict(task=changed[0], commit=sha, result="success"))
+        if not launch_scope:
+            progress.append((sum(done for _, done in current.values()), int(data.get("converge_passes", "0"))))
         if sha == writer["launch"]:
             launch_scope = scope(current)
         previous = current
@@ -270,28 +273,37 @@ def history(feature, approval, writer, action, checkpoint, report):
         front = gates.FRONT_RE.match(questions.read_text(encoding="utf-8"))
         require(front and re.findall(r"^status:\s*(\S+)", front[1], re.M) == ["answered"],
                 "Resolve open human decisions")
-    return current, launch_scope
+    return current, launch_scope, progress
 
 
-def check_policy(policy, approval, writer):
+def check_policy(policy, approval, writer, history_progress):
     fields(policy, "refusals exhausted relays automatic conflicts", "policy")
     require(policy["refusals"] == policy["exhausted"] == policy["conflicts"] == [],
             "Resolve policy refusals, exhausted limits or conflicts")
     relays = policy["relays"]
     require(isinstance(relays, list) and len(relays) <= 8 and type(policy["automatic"]) is bool,
             "Verify automatic requests against the approval limit")
-    seen = set()
+    seen, starts = set(), set()
     progress = None
+    cursor = 0
     for relay in relays:
         fields(relay, "approval after tasks passes run", "relay")
-        require(positive(relay["approval"], relay["after"], relay["run"])
+        run = relay["run"]
+        require(positive(relay["approval"], relay["after"])
+                and (run is None or (positive(run) and run not in starts and run != relay["after"]))
                 and relay["approval"] == approval["round"] and relay["after"] not in seen
                 and all(type(relay[k]) is int and relay[k] >= 0 for k in ("tasks", "passes"))
                 and (progress is None or relay["tasks"] > progress[0] or relay["passes"] > progress[1]),
                 "Reconcile duplicate requests or stalled progress")
         seen.add(relay["after"])
+        if run is not None:
+            starts.add(run)
         progress = relay["tasks"], relay["passes"]
-    require(policy["automatic"] == bool(relays and relays[-1]["run"] == writer["run"]),
+        require(progress in history_progress[cursor:], "Verify relay progress against the approval history")
+        cursor = history_progress.index(progress, cursor) + 1
+    require(policy["automatic"] == (writer["run"] in starts)
+            and (not policy["automatic"] or (relays[-1]["run"] == writer["run"]
+                                             and progress == history_progress[-1])),
             "Verify the current restart request")
 
 
@@ -307,7 +319,7 @@ def feature_path(directory):
     return feature
 
 
-def inspect(feature, report):
+def inspect(feature, report, requested):
     require(git("rev-parse", "--show-toplevel") == str(Path.cwd()), "Run from the repository root")
     report["local"] = revision(git("rev-parse", "HEAD"))
     report["unfinished"] = bool(git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"))
@@ -321,19 +333,20 @@ def inspect(feature, report):
     writer = check_writer(session, approval)
     check_refs(action, writer, data["advertised"], data["checkpoint"], report)
     report.update(head=action["head"]["sha"], base=action["base"]["sha"])
-    states, frozen = history(feature, approval, writer, action, data["checkpoint"], report)
+    states, frozen, progress = history(feature, approval, writer, action, data["checkpoint"], report)
     if report["local"] == report["head"]:
         report["pending"] = []
     require(session["holds"] == session["takeover"] == session["triage"] == [],
             "Resolve holds, takeover or triage before resuming")
     require(not report["unfinished"] and report["local"] == report["head"],
             "Reconcile pending or unfinished work before resuming", "agent")
-    check_policy(data["policy"], approval, writer)
+    check_policy(data["policy"], approval, writer, progress)
     check_validation(action)
     if report["event"] == "status":
         report.update(reason="Inspection only; no work or publication authorized", actor="agent")
         return
     remaining = [key for key in frozen if not states[key][1]]
+    require(requested is None or requested == action["task"], "Recheck the requested task")
     require(session["scope"] == frozen and remaining and gates.task_progress(feature)["scope"][:len(remaining)]
             == remaining and action["task"] == remaining[0], "Refresh the bounded launch scope", "agent")
     require(action["prerequisites"] == list(states)[:list(states).index(remaining[0])],
@@ -345,17 +358,23 @@ def inspect(feature, report):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("event", choices=["resume", "status"])
+    parser.add_argument("event", choices=["resume", "before", "status"])
+    parser.add_argument("--task", action="append")
     parser.add_argument("--feature-dir", type=Path, required=True)
     parser.add_argument("--format", choices=["text", "json"], default="text")
     args = parser.parse_args()
+    if args.event == "before":
+        if not args.task or len(args.task) != 1 or not re.fullmatch(r"T[0-9]+", args.task[0]):
+            parser.error("before requires one --task Tnnn")
+    elif args.task:
+        parser.error("--task is only valid for before")
     report = dict(event=args.event, result="stop", actor="maintainer", task=None, scope=[],
                   confirmed=None, pending=None, unfinished=None, local=None, head=None, base=None)
     try:
         feature = feature_path(args.feature_dir)
         if args.event == "status":
             report["result"] = "report"
-        inspect(feature, report)
+        inspect(feature, report, args.task[0] if args.task else None)
     except Stop as exc:
         report.update(reason=str(exc), actor=exc.actor)
     except (ValueError, KeyError, TypeError, RuntimeError, OSError, subprocess.SubprocessError):
