@@ -18,6 +18,31 @@ recorded or synthetic native response shapes and the real local Git
 history. No network, dispatch, publication to GitHub or live experiment.
 Do not count replay as native authentication.
 
+## First regression
+
+Start with two approved, ordered tasks in the same phase. Publish the
+tested first task and its tick to the fixture remote, drop the response
+and discard the checkout. With a fresh synced checkout, a valid ordinary
+timer and mandatory observations but **no optional telemetry**, run the
+installed `resume` subprocess. Expect exit 0, `consistent`, only the
+first ID confirmed and only the second ID in scope and next. Assert no
+repeat work or publication. A successful `status` alone cannot pass.
+
+## Host and installed checks
+
+Exercise the [host procedure](contracts/ordinary.md#host-verification)
+with separate recorded host and GitHub reads around the installed child.
+Assert two independent reads for each eligible resume, before and save.
+Keep the child input valid while removing the host binding, replaying a
+different assignment or changing ownership, attempt, approval, checks
+or a tip on the final read. Even a consistent child must not permit work
+or preservation. Require inspection only, a reason and the next actor.
+Check the positive control with matching observations and no side effects.
+
+Record the native source contract and independently verifiable provenance
+separately from fixture outcomes. If only public correlations or replay
+are available, report **host binding unavailable**, not cloud success.
+
 1. Verify `resume` then `before` for an approved task without context or
    credit data. Expect exit 0, ordinary `consistent` only. Repeat with
    stale and favorable readings. Change one mandatory fact between

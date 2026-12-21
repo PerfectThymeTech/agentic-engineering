@@ -61,20 +61,32 @@ a verified revision and its results to #244 for separate rollout review.
    rules throughout #228. Neither a new check nor the red regression is
    a prerequisite for starting its own fix. Only the named first bug test
    may be red until the paired fix; no waiver of a mandatory check.
-2. **Installed boundary (US1).** Add `ordinary.py` alongside `gates.py`
+2. **Installed resume first (US1, US2).** [P228b Q4 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7897668091)
+   requires the first regression to lose a push acknowledgement and
+   resume on a fresh checkout without optional telemetry. Assert the next
+   open task, not just a status count: the historical refusal left status
+   readable. Restore that exact check in the next push. Add `ordinary.py` alongside `gates.py`
    in the extension source. Reuse its ledger, progress, timer and
    convergence logic. Keep `budget`, the hook and the advanced selector
    rejection unchanged. Install via the [existing sync recipe](../../.github/workflows/speckit-sync.yml#L99-L102)
    in disposable tests, not via edits to generated files. Test the
    installed entry point with `tooling/tests/test_ordinary.py`.
-3. **Compare facts, not permissions (US1).** Use the [contract](contracts/ordinary.md)
+3. **Independent host check (P228b Q3 A, US1 and US2).** Implement the
+   [host procedure](contracts/ordinary.md#host-verification) in
+   `tooling/ci/ordinary_host.py` for the existing cloud publisher, separate
+   from the installed command. Exercise it with a read-only native source
+   and the real installed subprocess in `tooling/tests/test_ordinary.py`,
+   substituting recorded host reads in tests only. No live wiring.
+   Use the [contract](contracts/ordinary.md)
    at each boundary. Reuse the ordinary `tooling/ci/sdd_gates.py` approval
    history and `tooling/ci/auto_continue.py` relay rules from the same
    trusted revision. Keep API collection with the host; no subprocess
    token. Require fresh native corroboration outside the subprocess before
    acting. The test harness supplies recorded observations, never a live
-   proof. If native caller binding is uncertain, stop and identify the
-   missing contract; do not switch policy.
+   proof. The child cannot authenticate its own input, so a child-only
+   check is insufficient. If no existing native binding can be substantiated,
+   keep the host inspection-only, record the missing contract and stop
+   short of claiming cloud acceptance. This is not a capacity requirement.
 4. **Reconcile (US2).** Follow the [state transitions](data-model.md)
    using exact advertised refs, immutable Git objects and one checked task
    delta. The current authorized publisher alone can attempt a normal

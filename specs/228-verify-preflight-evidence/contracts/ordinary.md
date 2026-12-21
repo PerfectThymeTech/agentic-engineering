@@ -25,16 +25,39 @@ for authoritative comparisons.
 | Validation | Derive applicable checks from trusted policy and the task. Match actual result, origin, workflow/run, latest attempt, job and check IDs and tested revision (ordered base/head parents for test merges). Reject missing, pending, stale or failed required results. Verify pre-save tests on the exact local change. Do not require a post-push job before it can exist or waive it at its own gate. |
 | Limits | Require the real cloud timer, including setup; below 12 minutes permit shutdown only. Respect the fixed launch scope, eight automatic requests per approval, progress and duplicate-relay controls, five-pass convergence stop and enforced workflow/platform refusals. No balance or prediction required. Ignore favorable, absent or stale optional metrics; never ignore known exhaustion. |
 
-Immediately before acting the host must re-read and compare writer, approval,
-policy, latest validation and both tips; invalidate changed observations.
-Only the existing publisher can attempt a non-forced fast-forward on the
-intended branch. If exclusive ownership or safe publication cannot be
-verified, **stop**. A consistent projection cannot authenticate itself.
+### Host verification
+
+1. **Identify the caller first.** The existing publisher must obtain its
+   own current Copilot task/session assignment from the trusted host
+   invocation, outside the checkout and child process. Require native
+   provenance tying that session to this repository, PR, branch, launch
+   revision, run and attempt. Do not infer the binding from environment
+   variables, stdin, a session ID supplied for lookup or a public job.
+   [No such binding has yet been verified](../research.md#ordinary-recovery-decisions-2026-12-21).
+2. **Corroborate independently.** Using the host's existing GitHub reads,
+   compare the assignment with the PR, branch runs, exact run and latest
+   attempt's jobs. Require one matching active Copilot writer and job;
+   check other unfinished attempts and trusted takeover requests too.
+   Compare launch with launch and reconcile subsequent commits to the
+   current tip. The Copilot job identifier is not the Actions job ID.
+3. **Check twice.** On each resume, before-action and save, collect the
+   table above, run the installed consistency check and compare its event,
+   scope, task and revisions with the request. Immediately before use,
+   independently refresh the assignment and all mandatory observations.
+   A change, incomplete read, child refusal or mismatch invalidates the
+   result. No cache or transfer to another action, even during shutdown.
+4. **Refuse safely.** Without both checks, return `stop`, name the missing
+   fact and next actor, and allow inspection only. In particular an absent
+   native binding requires maintainer review even if the child exits 0.
+   Never start a task or save on that basis. Only the existing publisher
+   can attempt a non-forced fast-forward to the intended branch; confirm
+   inclusion independently afterward.
 
 ## Results
 
 Return event, `result`, reason, next actor, observed revisions, bounded
-scope, confirmed IDs and pending/unfinished/unknown facts separately.
+scope, first eligible open task (if any), confirmed IDs and
+pending/unfinished/unknown facts separately.
 No advanced `next=work`, publication, dispatch or state writes.
 
 | Event | Exit 0 | Exit 1 |

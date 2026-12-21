@@ -1,12 +1,12 @@
 ---
 feature: 228-verify-preflight-evidence
 issue: 228
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
-tasks: done
-analyze: in-progress
+tasks: pending
+analyze: pending
 analyze_passes: 1
 accepted_risks: 0
 approval: pending
@@ -54,3 +54,5 @@ on the human's behalf.
 - 2026-12-21 — tasks created or updated: 10 open tasks, three story phases, largest two tasks (phases 1–4), no size limits exceeded. T001 red installed recovery regression paired with T002 in the first ordinary phase. No tasks executed.
 - 2026-12-21 — Fresh analysis started at 628ee3a; approval reset, no earlier implementation approval or size handoff.
 - 2026-12-21 — analyze pass 1: 2 HIGH findings posted as questions P228b for 628ee3a: Q3 (A1, cloud writer verification boundary), Q4 (C1, first work-path regression). No accepted risks. All 9 FR and 5 SC mapped to 10 tasks; three story phases, largest two, no size finding. P228a history https://github.com/PerfectThymeTech/agentic-engineering/blob/628ee3a4a4183c2a5c3099ad1a63c01645dedc7d/specs/228-verify-preflight-evidence/questions.md. Await answers, rescan and request approval separately.
+- 2026-12-21 — Resumed analysis; no prior approval. @marvinbuss answered P228b Q3 A (A1) and Q4 A (C1) https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7897668091 for 628ee3a. Frozen scan, options and earlier decisions: https://github.com/PerfectThymeTech/agentic-engineering/blob/57f86eb2c505b392acdc26f774beaf24511420fc/specs/228-verify-preflight-evidence/questions.md. Require independent cloud host verification alongside installed consistency checks and reproduce next-task resume after lost acknowledgement without optional telemetry first. Reopen tasks, analysis and approval for the plan revision; no implementation approval.
+- 2026-12-21 — plan created or updated: independent native host checks before and after the installed check, inspection only without binding. First regression now targets fresh resume after remote acceptance. Regenerate tasks before analysis pass 2.

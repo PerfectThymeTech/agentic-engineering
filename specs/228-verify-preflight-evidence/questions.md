@@ -2,16 +2,16 @@
 feature: 228-verify-preflight-evidence
 gate: analyze
 round: 1
-status: open
+status: answered
 presentation_id: P228b
 revision: 628ee3a4a4183c2a5c3099ad1a63c01645dedc7d
 ---
 
 # Analysis pass 1 · P228b
 
-Reply on [PR #251](https://github.com/PerfectThymeTech/agentic-engineering/pull/251)
-with `@copilot P228b Q3: <answer>, Q4: <answer>`. Both decisions are
-ready. Either can be answered independently. Neither approves implementation.
+[@marvinbuss answered Q3 A and Q4 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7897668091)
+for `628ee3a` on 2026-12-21. The [original presentation](https://github.com/PerfectThymeTech/agentic-engineering/blob/57f86eb2c505b392acdc26f774beaf24511420fc/specs/228-verify-preflight-evidence/questions.md)
+is preserved below. Neither answer approves implementation.
 
 ### Analysis scan
 
@@ -19,9 +19,9 @@ ready. Either can be answered independently. Neither approves implementation.
 {"revision":"628ee3a4a4183c2a5c3099ad1a63c01645dedc7d","pass":1,"finding_ids":["A1","C1"]}
 ```
 
-## Ready
+## Settled
 
-## Q3: Cloud writer proof boundary
+### Q3: Cloud writer proof boundary — A
 
 **Question:** Where must the identity of the only permitted writer be verified? (A1, HIGH)
 
@@ -49,7 +49,7 @@ to the subprocess before designing its positive path. Under either choice,
 require evidence of the binding before claiming success; if unavailable,
 inspect only. No new access, live experiment or telemetry prerequisite.
 
-## Q4: First failing regression
+### Q4: First failing regression — A
 
 **Question:** Which ordinary recovery failure should the first test expose before any fix? (C1, HIGH)
 
