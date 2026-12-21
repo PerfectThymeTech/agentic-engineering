@@ -203,6 +203,9 @@ def check_approval(approval, feature):
             "Locate the actual approval transition after review")
 
 
+CONVERGENCE_RE = re.compile(r"## Phase [1-9][0-9]*: Convergence")
+
+
 def task_intent(text):
     return re.sub(r"(?m)^([ \t]*- )\[[xX]\] (?=T\d+\b)", r"\1[ ] ", text)
 
@@ -227,13 +230,16 @@ def blocks(text):
 
 
 def appended(earlier, text):
-    """Earlier tasks keep wording, verification lines and order; new tasks may only follow them."""
-    old, old_other = blocks(earlier)
-    new, new_other = blocks(text)
-    require(list(new)[:len(old)] == list(old) and all(new[task] == old[task] for task in old)
-            and all(line in new_other for line in old_other),
+    """Earlier lines stay exact apart from ticks; only new convergence phases of tasks may follow them."""
+    old, new = (task_intent(body).replace("\r\n", "\n").rstrip("\n").split("\n") for body in (earlier, text))
+    tail = [line.rstrip() for line in new[len(old):] if line.strip()]
+    found, other = blocks("\n".join(tail))
+    phases = [i for i, line in enumerate(tail) if CONVERGENCE_RE.fullmatch(line)]
+    require(new[:len(old)] == old and len(other) == len(phases) and (not tail or phases[:1] == [0])
+            and all(i + 1 < len(tail) and gates.TASK_RE.match(tail[i + 1]) for i in phases),
             "Reconcile changed task wording or verification lines")
-    return list(new)[len(old):]
+    require(not set(found) & set(blocks(earlier)[0]), "Resolve duplicate or unphased tasks")
+    return list(found)
 
 
 def check_advance(feature, sha, parents, base, changed, reopened=False, added=False):
@@ -323,6 +329,7 @@ def history(feature, approval, writer, action, checkpoint, report):
                 "Reconcile the approved ledger, round and human decision")
         text = git("show", f"{sha}:{feature}/tasks.md")
         added = appended(earlier, text)
+        require(not added or sha != transition, "Reapprove tasks added before approval was recorded")
         current = tasks(text)
         require(all(current[key][0] == previous[key][0] for key in previous)
                 and not any(current[key][1] for key in added),

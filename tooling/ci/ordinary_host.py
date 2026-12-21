@@ -162,15 +162,24 @@ def applicable_checks(feature, pr, evidence, rules, gate="published"):
     reviewed = evidence["approval"]["reviewed"]
     require(re.fullmatch("[0-9a-f]{40}", reviewed) and git("merge-base", head, base) == base,
             "Integrate the observed base before relying on checks")
-    approved, _ = sdd_gates._task_blocks(git("show", f"{reviewed}:{feature}/tasks.md"))
+    approved, approved_other = sdd_gates._task_blocks(git("show", f"{reviewed}:{feature}/tasks.md"))
     current = git("show", f"{head}:{feature}/tasks.md")
     tasks = re.findall(r"^\s*- \[([ xX])\] (T[0-9]+)\b", current, re.M)
     ids = [task for _, task in tasks]
     first_open = next((i for i, (mark, _) in enumerate(tasks) if mark == " "), None)
-    # Converge may append new tasks after the approved ones; approval_drift rejects other task edits.
     require(ids[:len(approved)] == list(approved) and len(set(ids)) == len(ids) and first_open is not None
             and ids[:first_open] == action["prerequisites"]
             and tasks[first_open][1] == action["task"], "Reconcile approved task order and prerequisite ticks")
+    # Converge may only append tasks under new Convergence phases after approval; approval_drift is
+    # membership-based, so reject unreviewed tasks and any other added or changed line here too.
+    transition = git("show", f"{evidence['approval']['transition']}:{feature}/tasks.md")
+    require(sdd_gates._task_blocks(transition) == (approved, approved_other),
+            "Reapprove tasks added before approval was recorded")
+    found, other = sdd_gates._task_blocks(current)
+    require(all(found[task] == approved[task] for task in approved)
+            and other[:len(approved_other)] == approved_other
+            and all(re.fullmatch(r"## Phase [1-9][0-9]*: Convergence", line) for line in other[len(approved_other):]),
+            "Reconcile changed task wording or verification lines")
 
     # Include both sides of renames, even when the integration resolved a change back to the reviewed version.
     if gate == "pre-save":

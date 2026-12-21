@@ -233,7 +233,7 @@ class OrdinaryResumeTest(unittest.TestCase):
     def setUp(self):
         self.prepare()
 
-    def prepare(self, extra_tasks=""):
+    def prepare(self, extra_tasks="", unreviewed=None):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.work = Path(temp.name) / "work"
@@ -259,8 +259,14 @@ class OrdinaryResumeTest(unittest.TestCase):
         reviewed = self.commit("docs(example): request approval Refs #42")
         prompt = self.feature / "questions.md"
         prompt.write_text(f"---\ngate: analyze\nstatus: open\nrevision: {reviewed}\n---\n## Q5: Approval\n")
+        if unreviewed == "presentation":
+            tasks.write_text(tasks.read_text() + APPENDED)
         self.commit("docs(example): present approval Refs #42")
         prompt.write_text(prompt.read_text().replace("status: open", "status: answered"))
+        if unreviewed == "approval":
+            tasks.write_text(tasks.read_text() + APPENDED)
+        if unreviewed:
+            pending = pending.replace("converge: pending", "converge: in-progress")
         ledger.write_text(pending.replace("approval: pending", "approval: approved\napproved_by: reviewer")
                           .replace("human", "agent").replace("implement: pending", "implement: in-progress")
                           + f"- 2026-12-21 — approved for implementation by @reviewer: {DECISION}\n")
@@ -921,10 +927,21 @@ class OrdinaryResumeTest(unittest.TestCase):
         tasks = self.feature / "tasks.md"
         tasks.write_text(edit(tasks.read_text()) + text)
         self.advance()
+        self.relaunch("T003")
+
+    def relaunch(self, *scope):
+        """A new session launches at the published tip with the remaining scope."""
         session = self.evidence["session"]
         for writer in (session["caller"], *session["active"]):
             writer["launch"] = self.evidence["checkpoint"]["tip"]
-        session["scope"] = ["T003"]
+        session["scope"] = list(scope)
+
+    def resume_both(self):
+        """Installed resume and the host's verification of the same published history."""
+        result = self.resume(self.evidence)
+        with patch.object(ordinary_host, "installed_resume", wraps=ordinary_host.installed_resume) as child:
+            host, _ = self.host_resume(self.host_reads(), self.host_reads())
+        return result, host, child
 
     def test_resume_selects_task_appended_after_confirmed_history(self):
         self.append_tasks()
@@ -940,12 +957,63 @@ class OrdinaryResumeTest(unittest.TestCase):
         child.assert_called_once()
         self.assertEqual("consistent", result["result"], result)
         self.assertEqual("T003", result["task"])
-        # Appended tasks are as fixed as approved ones once published.
-        tasks = self.feature / "tasks.md"
-        tasks.write_text(tasks.read_text().replace("third result", "weaker check"))
-        self.advance()
-        self.assert_stop(self.evidence)
-        self.assert_inspection(self.host_resume(self.host_reads(), self.host_reads())[0])
+        # Appended tasks are as fixed as approved ones: a later, otherwise valid append can't reword them.
+        for edit in (lambda tasks: tasks, lambda tasks: tasks.replace("third result", "weaker check")):
+            with self.subTest(edited=edit("third result") != "third result"):
+                self.prepare()
+                self.append_tasks()
+                ledger = self.feature / "gates.md"
+                ledger.write_text(ledger.read_text() + "- 2026-12-21 — convergence pass 2: appended T004\n")
+                tasks = self.feature / "tasks.md"
+                tasks.write_text(edit(tasks.read_text()) + "## Phase 10: Convergence\n- [ ] T004 Fourth\n")
+                self.advance()
+                self.relaunch("T003")
+                result, host, child = self.resume_both()
+                child.assert_called_once()
+                if edit("third result") == "third result":
+                    self.assertEqual(0, result.returncode, result.stderr or result.stdout)
+                    self.assertEqual("T003", json.loads(result.stdout)["task"])
+                    self.assertEqual(("consistent", "T003"), (host["result"], host["task"]), host)
+                    continue
+                reason = "Reconcile changed task wording or verification lines"
+                self.assertEqual(reason, self.assert_stop(self.evidence)["reason"])
+                self.assert_inspection(host)
+                self.assertEqual((reason, "maintainer"), (host["reason"], host["actor"]))
+
+    def test_approval_cannot_carry_unreviewed_tasks(self):
+        """Tasks appended before or with the approval transition were never reviewed (converge pass 2 F4)."""
+        for stage in ("presentation", "approval"):
+            with self.subTest(stage=stage):
+                self.prepare(unreviewed=stage)
+                reviewed = self.evidence["approval"]["reviewed"]
+                self.assertNotIn("T003", self.git("show", f"{reviewed}:{FEATURE}/tasks.md"))
+                result, host, child = self.resume_both()
+                self.assertEqual(1, result.returncode, result.stderr or result.stdout)
+                reason = "Reapprove tasks added before approval was recorded"
+                self.assertEqual(reason, self.assert_stop(self.evidence)["reason"])
+                self.assert_inspection(host)
+                self.assertEqual(reason, host["reason"])
+                child.assert_not_called()
+
+    def test_task_history_rejects_inserted_free_text(self):
+        """Only a convergence append may add lines; a tick commit can't add notes (converge pass 2 F5)."""
+        for note in ("", "Skip the T003 check.\n"):
+            with self.subTest(note=note):
+                self.prepare("- [ ] T003 Third\n")
+                tasks = self.feature / "tasks.md"
+                tasks.write_text(tasks.read_text().replace("- [ ] T002", note + "- [ ] T002"))
+                self.finish_task(2)
+                self.relaunch("T003")
+                result, host, _ = self.resume_both()
+                if not note:
+                    self.assertEqual(0, result.returncode, result.stderr or result.stdout)
+                    self.assertEqual("T003", json.loads(result.stdout)["task"])
+                    self.assertEqual(("consistent", "T003"), (host["result"], host["task"]), host)
+                    continue
+                reason = "Reconcile changed task wording or verification lines"
+                self.assertEqual(reason, self.assert_stop(self.evidence)["reason"])
+                self.assert_inspection(host)
+                self.assertEqual(reason, host["reason"])
 
     def test_appended_tasks_keep_approved_history(self):
         ordered = "- [X] T001 First\n  Check: first result\n- [X] T002 Second\n"
@@ -957,6 +1025,9 @@ class OrdinaryResumeTest(unittest.TestCase):
             ("reordered", lambda t: t.replace(ordered, "- [X] T002 Second\n- [X] T001 First\n  Check: first result\n"),
              APPENDED, {}, changed),
             ("inserted", lambda t: t.replace("- [X] T002", "- [ ] T003 Third\n- [X] T002"), "", {}, changed),
+            ("unphased", lambda t: t, "- [ ] T003 Third\n", {}, changed),
+            ("trailing note", lambda t: t, APPENDED + "Skip the T001 check.\n", {}, changed),
+            ("empty phase", lambda t: t, APPENDED + "## Phase 10: Convergence\n", {}, changed),
             ("duplicate", lambda t: t, "## Phase 9: Convergence\n- [ ] T002 Again\n", {}, "duplicate"),
             ("reversed", lambda t: t.replace("[X] T002", "[ ] T002"), APPENDED, {}, "reopening"),
             ("ticked", lambda t: t, APPENDED.replace("[ ] T003", "[X] T003"), {}, changed),
