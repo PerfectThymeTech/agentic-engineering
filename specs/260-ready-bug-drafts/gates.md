@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 2
 converge_gap_passes: 0
-review_rounds: 5
+review_rounds: 6
 updated: 2026-12-21
 ---
 
@@ -92,3 +92,4 @@ on the human's behalf.
 - 2026-12-21 — implementation complete: T001–T004 already ticked under the ebe52b0 design (plan change was policy/CI text only); convergence rechecks 6de8648
 - 2026-12-21 — converge pass 2 (full, after re-approval) at 7fbdbf2 (tree 559a110, base 8e65ebe, approval c14f5b5 for design ebe52b0): 47/47 keys checked (FR-001–009, US1/AC1–3, US2/AC1–3, SC-001–004, 4 plan incl. lint-ci-policy, T001–T004, constitution I–VII, 13 regression tests incl. 6de8648 ready-during-sweep and uncertain-survives), 0 gaps, 0 open tasks; checks: local test_readiness 166/166, check_action_pins OK, git diff --check clean; CI run 50917513190 attempt 1 (Harness, Project, Dependency review) success. SDD gates not counted: it checks this ledger's merge state and 3 escalated review threads awaiting human triage; next=eligible
 - 2026-12-21 — converged after 2 pass(es); tests green
+- 2026-12-21 — review round 6: 2 applied, 0 rejected, 2 escalated; verified existing fixes d75bf75 and 6de8648; no plan or behavior change
