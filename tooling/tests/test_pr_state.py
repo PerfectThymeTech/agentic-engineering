@@ -1834,6 +1834,21 @@ and record lower-severity findings as risks.
                 self.assertIn(run["html_url"], line)
                 self.assertNotIn(old["html_url"], line)
 
+    def test_evidence_uses_only_the_selected_checks_provenance(self):
+        sha = self.CHECKED_OUT_SHA
+        base = "https://github.com/o/r"
+        older = {"name": "Project checks", "head_sha": sha, "id": 20, "status": "completed",
+                 "conclusion": "success", "html_url": f"{base}/actions/runs/100/job/20", "attempt": 1}
+        newer = {**older, "id": 21, "conclusion": "failure", "attempt": 2,
+                 "html_url": f"{base}/actions/runs/200/job/21"}
+        for runs in ([newer, older], [older, newer]):
+            with self.subTest(first=runs[0]["id"]), patch.object(status_block, "gh", return_value=json.dumps(
+                    {"total_count": 2, "check_runs": runs})):
+                evidence = status_block.check_evidence("https://github.com", "o/r", sha)
+                self.assertIn(f"[Project checks]({newer['html_url']}) (failure)", evidence)
+                self.assertIn("| run 200 | 2 | completed | failure | #21 |", evidence)
+                self.assertNotIn("run 100", evidence)
+
     def test_assessments_keep_their_own_status_and_issue_reference(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp) / ".specify" / "assessments" / "003-x"

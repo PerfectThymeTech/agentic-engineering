@@ -418,9 +418,9 @@ def check_evidence(server: str, repo: str, head: str, *, offline: bool = False) 
             outcome = "pending"
         else:
             outcome = "unavailable"
-        candidate = (identifier, url, status, outcome)
-        if name not in links or candidate[0] > links[name][0]:
-            links[name] = candidate
+        if name in links and identifier <= links[name][0]:
+            continue
+        links[name] = (identifier, url, status, outcome)
         check_head = run.get("head_sha")
         check_head = check_head if isinstance(check_head, str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", check_head) else "unavailable"
         tested_revision = run.get("tested_revision")
