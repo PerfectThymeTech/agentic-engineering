@@ -54,6 +54,15 @@ def blocked(root=11, decision="discussion_r77", branch="feature", sha=HEAD):
             "Maintainer: reply `triage: apply` here after it lands.")
 
 
+def lock_event(acquire, when, node):
+    """One lock change as the REST timeline and the independent GraphQL history report it."""
+    rest = {"event": "labeled" if acquire else "unlabeled", "id": node, "node_id": f"LE_{node}",
+            "label": {"name": sweep.LOCK_LABEL}, "created_at": when}
+    independent = {"__typename": "LabeledEvent" if acquire else "UnlabeledEvent", "id": f"LE_{node}",
+                   "createdAt": when, "label": {"name": sweep.LOCK_LABEL}}
+    return rest, independent
+
+
 class DecisionTest(unittest.TestCase):
     def setUp(self):
         self.threads = [thread(11), thread(22), thread(33)]
@@ -652,6 +661,48 @@ class DecisionTest(unittest.TestCase):
         events.append(dict(events[-1], created_at=at(7)))
         with patch.object(sweep, "original_response", return_value=True), self.assertRaises(ValueError):
             sweep.validate_group(self.view(events), events, self.writer, 401)
+
+    def thirty_entry_claim(self):
+        """A claimed 30-entry verification request (#253) with 52 completed earlier rounds."""
+        self.threads = [thread(number) for number in range(11, 41)]
+        view = self.view()
+        ids = " ".join(f"E{number}" for number in range(11, 41))
+        index, source = comment(view.render()), comment(f"triage: resolve {ids} @{view.code}", 401, 4, "owner", "User")
+        claim = self.view([index, source])
+        with patch.object(sweep, "original_response", return_value=True), \
+                patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), patch.object(sweep, "run_gh"):
+            self.assertEqual(len(sweep.grouped_decision(claim, [index, source], self.writer, False).ids), 30)
+        index.update(body=claim.render(), updated_at=at(5))
+        earlier = [(minute, *lock_event(not released, f"2026-12-15T00:{minute:02d}:{30 * released:02d}Z",
+                                        2 * minute + released))
+                   for minute in range(52) for released in (0, 1)]
+        snapshot = {"evidence": {"head": HEAD}, "resolved_threads": [], "unresolved_threads": [
+            {"thread_id": t["id"], "reply_to_comment_id": t["comments"][0]["databaseId"], "needs_action": False,
+             "comments": [{"comment_id": c["databaseId"], "body": c["body"], "readable": True} for c in t["comments"]]}
+            for t in self.threads]}
+        return [index, source], earlier, snapshot
+
+    def test_unproven_post_claim_lock_history_is_refused_as_disagreement(self):
+        """Reproduces #253: equal routine results, but the REST view misses a post-claim acquisition."""
+        claimed, earlier, snapshot = self.thirty_entry_claim()
+        start, release, restart = (lock_event(True, at(6), 900), lock_event(False, at(7), 901),
+                                   lock_event(True, at(8), 902))
+        # The REST view keeps only 24 of the 52 earlier acquisitions, as on #224; the independent view has all.
+        rest_earlier = [rest for minute, rest, _ in earlier if minute < 24 or rest["event"] == "unlabeled"]
+        independent_earlier = [independent for _, _, independent in earlier]
+        cases = {
+            "acquisition hidden from REST": ([], [start]),
+            "second acquisition hidden from REST": ([start], [start, release, restart]),
+        }
+        for name, (rest_since, independent_since) in cases.items():
+            timeline = [*rest_earlier, *claimed, *(rest for rest, _ in rest_since)]
+            lock_events = independent_earlier + [independent for _, independent in independent_since]
+            with self.subTest(name), patch.object(sweep, "original_response", return_value=True):
+                with self.assertRaises(ValueError) as refused:
+                    sweep.validate_group(self.view(timeline), timeline, self.writer, 401,
+                                         json.loads(json.dumps(snapshot)), lock_events=lock_events)
+                self.assertTrue(str(refused.exception).startswith("Grouped decision preparation: lock_disagrees"),
+                                str(refused.exception))
 
     def reviewed_outputs(self, action="apply"):
         items = []
