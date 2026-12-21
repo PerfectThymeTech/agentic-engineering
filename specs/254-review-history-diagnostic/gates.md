@@ -1,13 +1,13 @@
 ---
 feature: 254-review-history-diagnostic
 issue: 254
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 1
+analyze: in-progress
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -71,3 +71,5 @@ on the human's behalf.
 - 2026-12-21 — plan created or updated: analyze pass 1 answers (Boundary.eligible, scope first with approval head, eligibility-free boundary digest, complete verified set)
 - 2026-12-21 — tasks created or updated: T004 (Boundary.eligible, incident_head, report), T006/T008 scope mismatch, T007/T009 eligibility at later head
 - 2026-12-21 — tasks created or updated: T004 cites Reviewed digest set.boundary_id_digest (Q13 eligibility-free digest)
+- 2026-12-21 — analyze pass 2 started on the P254d remediation
+- 2026-12-21 — analyze pass 2: 7 finding(s) posted as questions (P254e, Q16-Q21)

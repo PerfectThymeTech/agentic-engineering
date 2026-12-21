@@ -1,34 +1,183 @@
 ---
 feature: 254-review-history-diagnostic
 gate: analyze
-round: 1
-status: answered
-presentation_id: P254d
+round: 2
+status: open
+presentation_id: P254e
 ---
 
-# Answered: analyze round 1
+# Open questions: analyze round 2
 
-All four pass 1 findings (`P254d`) are answered and applied. The next
-analyze pass runs on the updated spec, design and tasks.
+**Presentation ID: `P254e`**
+
+The agent paused because these decisions need a human. Answer them from any
+device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
+
+- **On the pull request**, add one comment that starts with `@copilot` and
+  names the presentation ID, for example:
+  `@copilot P254e Q16: A, Q17: A, Q18: A, Q19: A, Q20: B, Q21: A`.
+- **In a live agent session**, answer in chat with the same ID.
+
+Name any or all ready IDs in one reply. Omitted items stay open. `Q16: yes`
+or `Q16: recommended` accepts that recommendation. A short answer allows ten
+words. Write `accept Q19: <reason>` or `accept Q21: <reason>` to accept that
+MEDIUM finding as a known risk.
+
+Revision: spec, plan and tasks at commit `47cd946`, after applying the
+`P254d` answers. Pass 2 found seven findings in six decisions, all ready;
+none is blocked. I3 and I4 come from applying Q13 (new wording, not a
+reappearance). U2, I5, C2, U3 and I6 were present before and missed by
+pass 1. The review size is within limits (15 tasks, 4 story phases,
+largest phase 4), so there's no `SIZE` item. Implementation approval is
+asked separately after a clean pass.
 
 ### Analysis scan
 
 ```json
-{"revision": "cf365e3", "pass": 1, "finding_ids": ["I1", "I2", "U1", "C1"]}
+{"revision": "47cd946", "pass": 2, "finding_ids": ["U2", "I3", "I4", "I5", "C2", "U3", "I6"]}
 ```
 
 | ID | Category | Severity | Location | Summary |
 | --- | --- | --- | --- | --- |
-| I1 | Inconsistency | HIGH | data-model.md:51-52; contracts/reviewed-digests.md:53; tasks.md:58 | The Boundary record omits the eligibility that FR-004 and #241 require |
-| I2 | Inconsistency | MEDIUM | data-model.md:17-30; research.md:98-99; tasks.md:74 | Scope order and head binding differ between FR-002, R4 and Stage binding; no scope test |
-| U1 | Underspecification | MEDIUM | spec.md:252-277; contracts/reviewed-digests.md:20-30 | Unstated whether per-view digests encode the complete verified set |
-| C1 | Coverage | MEDIUM | tasks.md:58; contracts/reviewed-digests.md:31-34 | T004 has no citation or test for `incident_head` and `report` |
+| U2 | Underspecification | HIGH | spec.md:265-270; research.md R5; tooling/ci/triage_sweep.py:147-150 | The GraphQL readers request no actor, so `Start.actor_id` has no GraphQL source |
+| I3 | Inconsistency | HIGH | spec.md:247-250; contracts/reviewed-digests.md:36-41; data-model.md:17; research.md:135-138 | `incident_head` is "never compared", yet R6 compares it with the live head |
+| I4 | Inconsistency | HIGH | spec.md:300-305; data-model.md:100-103; research.md:135-138; tasks.md:76,80 | FR-005 and R6 use different eligibility-only predicates; precedence untested |
+| I5 | Inconsistency | HIGH | contracts/dispatch-and-approval.md:43-44; spec.md:417-424; quickstart.md:30 | A scope mismatch is both a run refusal and a stage outcome |
+| C2 | Coverage | MEDIUM | tasks.md:78,80; .github/workflows/sdd-review-triage.md:232,292 | Pre-check tests lack exact 19/7 counts and a skipped-REST case |
+| U3 | Underspecification | MEDIUM | spec.md:206-208; contracts/reviewed-digests.md:30-34 | Rejecting a different incident has no trusted comparison target |
+| I6 | Inconsistency | MEDIUM | spec.md:209-211; research.md:94-97,131; tasks.md:113 | Visibility faults are both `equivalence not established` and `stopped` |
 
-Checked and not raised: drift after the cut-off is settled by Q8 and stays
-consistent with #241 (it declines present agreement and never redefines
-the incident set); every FR and SC maps to at least one task; no
-constitution conflict; no evidence is directed into `tasks.md`; tests come
-first within each task.
+Checked and not raised: the Q12, Q14 and Q15 remediations are consistent
+across spec, design and tasks; every FR and SC maps to at least one task;
+no constitution conflict; no evidence is directed into `tasks.md`; tests
+come first within each task.
+
+## Ready
+
+### Group 1 of 1 (Q16–Q21)
+
+## Q16: GraphQL actor identity
+
+**Question:** How should the GraphQL view establish each start's actor ID, which the unchanged readers never request? (U2, HIGH)
+
+Why it matters: FR-004 verifies actor IDs in both views, but the GraphQL
+labels query in `triage_sweep.py` and in the pre-check returns only `id`,
+`createdAt` and `label`. FR-002 forbids changing the reader, so the GraphQL
+start digest can't be computed from what the reader returns.
+
+**Recommended:** Option A: it keeps the actor check in both views without touching the reader's request or response.
+
+| Option | Description |
+| --- | --- |
+| A | After the stage's reader finishes, the diagnostic makes one separately reviewed, bounded read-only GraphQL `nodes(ids:)` query for the actor of each labeled event the reader returned, keyed by event ID. It counts against the caps, never alters the reader's request or response, and fails closed (`graphql inconsistent`, `invalid record`) if any actor can't be established. Update FR-004, R1/R5, transport contract and T004/T006/T008 tests with the real response shape. |
+| B | GraphQL start records omit `actor_id`; actor identity is verified only in the REST view. Update FR-004, the canonical records and the contract. |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [FR-004](https://github.com/PerfectThymeTech/agentic-engineering/blob/47cd946/specs/254-review-history-diagnostic/spec.md#functional-requirements); U2.
+Scope, premises and consequences: either option changes the spec, so clarify, plan, tasks and analyze rerun.
+
+## Q17: One statement of the eligibility-at-later-head rule
+
+**Question:** How should the eligibility-at-later-head rule be stated consistently? (I3, I4, HIGH)
+
+Why it matters: FR-002, the digest contract and Stage binding say
+`incident_head` is never compared with the live head, while R6 compares
+them to classify. FR-005 checks only that boundaries differ in eligibility;
+R6 also requires the same view's start digest and counts to match. Mixed
+mismatches have no tested precedence.
+
+**Recommended:** Option A: it keeps your Q13 rule and removes the contradiction.
+
+| Option | Description |
+| --- | --- |
+| A | State everywhere that `incident_head` is neither an authorization nor a scope gate and is compared with the live head only to classify an eligibility-only difference. Copy R6's full predicate (same view complete and fault-free; start digest, boundary-ID digest and counts match; boundary digest differs) into FR-005 and the state machine. T007/T009 test that drift and head change win, a start mismatch in the same view prevents the special result, and it wins over a mismatch in the other view. |
+| B | Drop the eligibility-free digest: at a live head other than `incident_head`, any boundary-digest mismatch in a complete view yields `equivalence not established`. |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [FR-002, FR-005](https://github.com/PerfectThymeTech/agentic-engineering/blob/47cd946/specs/254-review-history-diagnostic/spec.md#functional-requirements); I3, I4.
+Scope, premises and consequences: A rewords FR-002 and FR-005, so clarify, plan, tasks and analyze rerun.
+
+## Q18: Scope mismatch outcome
+
+**Question:** Which outcome does a scope mismatch produce: run refusal or a stage's `equivalence not established`? (I5, HIGH)
+
+Why it matters: dispatch check 4 refuses the run when the approval's head
+differs from the live head, before any stage runs. SC-001 and the
+quickstart promise `equivalence not established` for the same condition.
+
+**Recommended:** Option A: the approval binding stays a run-level stop; a head that moves later is a stage fact.
+
+| Option | Description |
+| --- | --- |
+| A | At authorization, a repository, PR or head unequal to the approval refuses the run (`approval mismatch`). A stage's `scope mismatch` applies only when, after authorization, the live head no longer equals the approval's before that stage binds. Reword SC-001 and quickstart; T006/T008/T010 test both with zero history requests. |
+| B | Remove the head comparison from dispatch check 4; every scope mismatch is a stage outcome. |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [SC-001](https://github.com/PerfectThymeTech/agentic-engineering/blob/47cd946/specs/254-review-history-diagnostic/spec.md#measurable-outcomes), [FR-002](https://github.com/PerfectThymeTech/agentic-engineering/blob/47cd946/specs/254-review-history-diagnostic/spec.md#functional-requirements); I5.
+Scope, premises and consequences: either option changes SC-001, so clarify, plan, tasks and analyze rerun.
+
+## Q19: Pre-check control tests
+
+**Question:** How should the pre-check stage's SC-001 tests be specified? (C2, MEDIUM)
+
+Why it matters: the pre-check reads GraphQL first and REST only when a
+boundary needs it. T008/T009 don't assert 19/19 and 7/7, and T007's
+skipped-GraphQL case doesn't fit the pre-check.
+
+**Recommended:** Option A: SC-001 names exact counts for every Level 1 stage.
+
+| Option | Description |
+| --- | --- |
+| A | T008 asserts 19/19 starts and 7/7 boundaries in both views for the pre-check; T009 adds a pre-check case where REST isn't read → `source skipped`; add the row to the quickstart. |
+| C | Accept as a known risk (with a reason) |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [SC-001](https://github.com/PerfectThymeTech/agentic-engineering/blob/47cd946/specs/254-review-history-diagnostic/spec.md#measurable-outcomes), [tasks.md T008, T009](https://github.com/PerfectThymeTech/agentic-engineering/blob/47cd946/specs/254-review-history-diagnostic/tasks.md); C2.
+Scope, premises and consequences: A rewords T008 and T009, so analyze reruns.
+
+## Q20: Rejecting a different incident
+
+**Question:** How should a reference for a different incident be rejected? (U3, MEDIUM)
+
+Why it matters: an edge case rejects a reference for a different incident
+before any read, but the run has no trusted expected incident to compare
+the digest file's `incident` with, so the rule can't be tested.
+
+**Recommended:** Option B: the PR binding already keeps #185's reference off other PRs, without another approval field.
+
+| Option | Description |
+| --- | --- |
+| A | The approval also names the incident; the loader compares it with the file; T004 adds a wrong-incident test. |
+| B | The independently reviewed digest PR verifies the incident (provenance); the run checks repository, PR and reference version. Reword the edge case. |
+| C | Accept as a known risk (with a reason) |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [Edge cases](https://github.com/PerfectThymeTech/agentic-engineering/blob/47cd946/specs/254-review-history-diagnostic/spec.md#edge-cases); U3.
+Scope, premises and consequences: A or B changes the spec, so clarify, plan, tasks and analyze rerun.
+
+## Q21: Visibility faults
+
+**Question:** Which visibility faults are access-equivalence failures and which stop the run? (I6, MEDIUM)
+
+Why it matters: R4 and T013 classify a 403/404, a hidden or `ghost`
+actor and a `null` node as `equivalence not established`; the spec edge
+case and R6 put uncertain visibility under `stopped`.
+
+**Recommended:** Option A: Q3 A defines effective access as demonstrated equal read visibility.
+
+| Option | Description |
+| --- | --- |
+| A | On an endpoint the reader used, a 403/404, hidden or `ghost` actor or `null` node → `equivalence not established` (`access differs`). `stopped` (`visibility uncertain`) only when the diagnostic can't read completeness or its own binding reads (authorization, rate limit) fail. Reword the edge case and R6; T005 and T013 test each with distinct reasons. |
+| B | Every visibility fault → `stopped` (`visibility uncertain`); remove it from R4's access check. |
+| C | Accept as a known risk (with a reason) |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [FR-002](https://github.com/PerfectThymeTech/agentic-engineering/blob/47cd946/specs/254-review-history-diagnostic/spec.md#functional-requirements), [Edge cases](https://github.com/PerfectThymeTech/agentic-engineering/blob/47cd946/specs/254-review-history-diagnostic/spec.md#edge-cases); I6.
+Scope, premises and consequences: A or B changes the spec, so clarify, plan, tasks and analyze rerun.
+
+## Blocked
+
+None.
 
 ## Settled
 
