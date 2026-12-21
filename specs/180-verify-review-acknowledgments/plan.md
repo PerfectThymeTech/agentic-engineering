@@ -4,6 +4,11 @@
 
 **Input**: [Clarified requirements](spec.md#functional-requirements) and [decisions Q1–Q5](spec.md#clarifications).
 
+> **Superseded (2026-12-21):** This plan, its research, data model,
+> contract, quickstart and tasks describe the deferred integration
+> (FR-001–FR-010) analyzed at `352f56e`. They are not approved. A new plan
+> for Delivery 1 follows clarify round 2; keep these files as design input.
+
 ## Summary
 
 Separate the original instruction, prior verification and actual publication

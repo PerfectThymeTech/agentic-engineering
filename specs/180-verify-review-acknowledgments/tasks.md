@@ -5,6 +5,10 @@ Paths are repository-relative. Each task is one push. For each behavior
 change write its failing test first, then restore green in the same task.
 Record results in ledger history or the PR, not here.
 
+> **Superseded (2026-12-21):** These tasks cover the deferred integration
+> analyzed at `352f56e` and are not approved. Do not start them. Delivery 1
+> tasks follow its plan after clarify round 2.
+
 **Workflow check** for every task editing `.github/workflows/sdd-review-triage.md`:
 include `.github/workflows/sdd-review-triage.lock.yml` in that commit using
 `gh aw compile --validate --no-check-update` and run

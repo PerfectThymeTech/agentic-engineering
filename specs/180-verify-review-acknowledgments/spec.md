@@ -6,13 +6,28 @@
 
 **Created**: 2026-12-20
 
-**Status**: Draft
+**Status**: Draft — scope revised 2026-12-21, awaiting clarify round 2
 
 **Input**: A maintainer should be able to acknowledge six already verified
 fixes without asking a model to review them again or changing the branch.
 Keep what the person asked for distinct from what triage proved and published.
 
+**Scope revision (2026-12-21):** The design analyzed at
+[`352f56e`](https://github.com/PerfectThymeTech/agentic-engineering/blob/352f56e04763efdcd5dfceaa9d357cb3d49e2250/specs/180-verify-review-acknowledgments/spec.md)
+was never approved and its implementation stays deferred until
+[#185](https://github.com/PerfectThymeTech/agentic-engineering/pull/185)
+lands. This revision splits #180 into **Delivery 1**, a read-only slice
+that can be built against current `main`, and a **deferred integration**
+that keeps FR-001–FR-010 and SC-001–SC-004 unchanged for a later spec
+revision and a separate approval. The split itself needs human answers
+([clarify round 2](questions.md)); nothing here is approved.
+
 ## Clarifications
+
+Answers Q1–Q5 below remain binding. Q6–Q8 (analysis of the earlier design)
+are preserved in [ledger history](gates.md) and govern the deferred
+integration. Q9 (implementation approval) was never answered and is
+superseded by this revision.
 
 ### Session 2026-12-20
 
@@ -27,102 +42,149 @@ selected A for Q1–Q5 in [P57057207](https://github.com/PerfectThymeTech/agenti
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Acknowledge fixes together (Priority: P1)
+Delivery 1 stories are read-only. They neither publish nor change who may
+decide; they make the outcome of the deferred publisher predictable and
+testable before any write path exists.
 
-As a maintainer, I want one pass to confirm fixes already proven on this
-revision and tell me which findings still need work.
+### User Story 1 - See which acknowledgments are already proven (Priority: P1)
 
-**Why this priority**: Rechecking settled work costs model calls and a new
-commit invalidates the very selection I made.
+As a maintainer, I want to know, for the current revision, which of my
+acknowledgments triage could confirm without a model and which still need
+work, before anything is published.
 
-**Independent Test**: Present six open threads with six previously verified
-fixes at one head. Exercise one grouped `resolve` and, separately, six
-eligible inline `apply` rechecks. Observe actual requests and publications.
+**Why this priority**: It is the decision the deferred publisher depends
+on. Getting it wrong would publish an unsupported outcome.
+
+**Independent Test**: Replay recorded review histories with six open
+threads at one head through the classification alone. Observe its result
+and every request it makes.
 
 **Acceptance Scenarios**:
 
-1. **Given** a current authorized selection, **when** each fix and its
-   checks are verifiable, **then** triage replies once per original thread,
-   credits the maintainer, links the decision and proof, and resolves each
-   thread after its reply. No model is called and the branch does not move.
-2. **Given** a request needing an edit or judgment about proof, **when**
-   triage checks it, **then** normal triage receives the outstanding work,
-   not an assertion that the fix was verified.
-3. **Given** a dismissal without a reason or a request for explanation,
-   **when** triage reads it, **then** neither closes the finding. A valid
-   unambiguous dismissal retains its author's reason without a model call
-   and never counts as a fix.
-4. **Given** a valid six-thread group with five proven fixes, **when**
-   the sixth needs judgment, **then** the five receive their outcomes
-   before normal triage sees only the sixth, which continues to block.
+1. **Given** six authorized acknowledgments whose fixes each have proof
+   at the current head, **when** classification runs, **then** all six are
+   reported as proven fixes, with links to the instruction and proof, and
+   no model request or write of any kind occurs.
+2. **Given** a valid six-thread group where one fix lacks proof, **when**
+   classification runs, **then** five are proven and the sixth is reported
+   as outstanding with its missing step.
+3. **Given** a group with one unauthorized, edited, stale or changed
+   entry, **when** classification runs, **then** no member is proven and
+   the whole selection is reported as requiring reconfirmation.
+4. **Given** an authorized dismissal with an explicit reason, **when**
+   classification runs, **then** it is reported as a dismissal, never as
+   a verified fix. Without a reason it remains outstanding.
 
 ---
 
-### User Story 2 - Recover without losing a decision (Priority: P1)
+### User Story 2 - Read what earlier triage actually published (Priority: P1)
 
-As a maintainer, I want to see what landed after an interruption, what
-triage can safely finish and which decisions I need to confirm again.
+As a maintainer, I want to know whether each earlier triage reply or
+resolution is confirmed, absent or uncertain, so a later recovery step
+never repeats or invents an effect.
 
-**Why this priority**: A posted reply is not proof of resolution. A closed
-conversation is not proof that my instructions were followed.
+**Why this priority**: A posted reply is not proof of resolution and a
+missing read is not proof of absence.
 
-**Independent Test**: Interrupt a batch after one complete thread and the
-next reply. Replay on the same head, then repeat with a competing response
-or a new head between publications.
-
-**Acceptance Scenarios**:
-
-1. **Given** a confirmed reply and a failed resolution, **when** the same
-   work resumes at the next eligible automated check or manual retry
-   with unchanged authority and proof, **then** only the
-   resolution is retried for that thread. Completed threads get no writes;
-   untouched threads still get their own replies and resolutions.
-2. **Given** a lost reply confirmation, **when** triage cannot establish
-   whether the reply landed, **then** it reports publication pending and
-   neither repeats the reply blindly nor resolves the thread.
-3. **Given** a changed head or competing manual decision, **when** triage
-   is about to publish the next reply or resolution, **then** it stops the
-   affected stale work, retains links to prior effects on their original
-   revision and shows what requires reconfirmation. Pending work still blocks.
-
----
-
-### User Story 3 - Keep operational updates off the branch (Priority: P1)
-
-As an author, I can update the feature ledger without a competing commit
-from triage just to record a round.
-
-**Why this priority**: In [#216](https://github.com/PerfectThymeTech/agentic-engineering/issues/216)
-a round-three ledger commit conflicted and canceled later publications.
-
-**Independent Test**: Reproduce the competing ledger edits from
-[the failed job](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50036283945/job/154254686832)
-in a fixture. Compare the old collision with acknowledgment on the same
-event sequence, including the author's push.
+**Independent Test**: Replay recorded histories interrupted before a
+reply, after a reply, with a lost confirmation and at resolution.
 
 **Acceptance Scenarios**:
 
-1. **Given** the author advances the ledger during triage, **when** the
-   round has no material change, **then** triage attempts no branch write,
-   preserves the author's update and reports any stale decision.
-2. **Given** a real fix requiring a ledger update, **when** triage commits
-   the fix, **then** the required entry travels with it and prior approvals
-   and history remain auditable. Repeated refreshes count the round once.
+1. **Given** a confirmed reply and no resolution, **when** effects are
+   read, **then** the reply is confirmed and the resolution absent.
+2. **Given** incomplete or untrusted history, **when** effects are read,
+   **then** the effect is uncertain, never absent or confirmed, and the
+   item stays blocking.
+3. **Given** an effect from an earlier revision, **when** effects are read
+   at a new head, **then** it is kept as history and never counted as
+   current success.
 
 ### Edge Cases
 
-- An unselected entry changes, a competing author's access is unknown, or
-  two eligible grouped responses tie. Do not act on a convenient subset.
-- A copied receipt, edited command, hidden source, incomplete history, or
-  passing check for a different patch cannot establish success.
-- A reviewer closes a thread before the reply lands. Preserve outstanding
-  instructions without trying to close an already closed thread again.
-- A full 30-item group and another inline instruction arrive together.
-  Reserve the group and report the pending overflow without losing it.
+- Forged footers, copied receipts, edited replies, wrong bots, handoffs,
+  a green check alone, merge-ref checks or another patch never establish
+  proof or an effect.
+- Body-only review findings are not threads (see [deferred integration](#deferred-integration-not-in-delivery-1)).
+- A grouped claim whose state or code cannot be established is reported,
+  not retired or re-presented; recovery belongs to #253.
+- An unreadable page, rate limit or timeout yields an incomplete result,
+  not an empty one.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
+
+Delivery 1 builds only FR-011–FR-018. FR-001–FR-010 are
+[deferred](#deferred-integration-not-in-delivery-1).
+
+- **FR-011**: Classify each eligible inline or grouped instruction at the
+  exact current head into one of: proven fix, reasoned dismissal,
+  outstanding (edit, judgment or missing proof), reconfirmation required
+  (unauthorized, changed, stale, ambiguous or tied), or incomplete
+  (history unavailable). Apply the existing decision rules of FR-002 and
+  validate a whole group before partitioning it (Q4).
+- **FR-012**: Treat a fix as proven only under the proof rule of FR-003
+  (Q1). Never reuse proof across revisions. A dismissal needs an explicit
+  reason (Q3) and never counts as a fix.
+- **FR-013**: For every earlier triage reply and resolution tied to an
+  instruction, read its state from authenticated history as confirmed,
+  absent or uncertain, per thread and kind. Uncertain is never reported as
+  absent; unknown counts are never reported as zero.
+- **FR-014**: For each item report its state, affected revision, next
+  actor and missing step using fixed reason codes. Escape all untrusted
+  text and expose no raw history or private identifiers.
+- **FR-015**: Classification and effect reading make no model request and
+  no write: no reply, resolution, index refresh, label, ledger change,
+  branch push, claim consumption or code rotation.
+- **FR-016**: Delivery 1 leaves live behavior unchanged: existing triage
+  routing, model activation, review authority, merge blockers, decision
+  index, permissions and ledger instructions behave exactly as before.
+- **FR-017**: Body-only findings and any finding identity introduced by
+  #185 are outside Delivery 1. They are never classified as proven or
+  dismissed and are reported as awaiting integration.
+- **FR-018**: Before any deferred requirement is built, a new spec revision
+  must record the integration checks in
+  [Dependencies](#dependencies-and-later-integration-checks) and obtain fresh
+  clarify, analyze and approval answers.
+
+### Key Entities
+
+- **Instruction**: The original human response, actor, action, reason when
+  required, selected threads and decision context at a revision.
+- **Proof**: An authenticated review record for one thread, landed fix and
+  relevant passing checks on the current revision.
+- **Publication receipt**: Trusted history tying an observed effect to the
+  instruction, thread and revision. A reply and a resolution are separate effects.
+- **Classification**: One instruction's state at a revision with reason
+  code, next actor, missing step and links. Read-only; not a decision.
+- **Effect reading**: Confirmed, absent or uncertain state of one reply or
+  resolution, keyed by instruction, thread and kind.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-005**: For the six-fix histories, classification reports six proven
+  fixes with zero model requests and zero write requests of any kind.
+- **SC-006**: Across mixed, stale, unauthorized, forged, tied, incomplete
+  and over-limit histories, zero items are reported as proven or
+  dismissed without supporting evidence, and every remaining item names
+  its next actor and missing step.
+- **SC-007**: Across interrupted histories, effect readings match the
+  recorded ground truth; zero uncertain effects are reported as confirmed
+  or absent.
+- **SC-008**: Existing triage, sweep and status behavior is unchanged:
+  every existing test passes without modification and no workflow trigger,
+  permission or write path differs.
+
+## Deferred integration (not in Delivery 1)
+
+Kept verbatim from the [design analyzed at 352f56e](https://github.com/PerfectThymeTech/agentic-engineering/blob/352f56e04763efdcd5dfceaa9d357cb3d49e2250/specs/180-verify-review-acknowledgments/spec.md),
+including its three user stories, for a later spec revision. Do not build
+them under Delivery 1's approval.
+
+### Deferred functional requirements
 
 - **FR-001**: Before any model request, check eligible inline and grouped
   instructions together. Complete proven fixes and unambiguous authorized
@@ -185,18 +247,7 @@ event sequence, including the author's push.
   publications and dismissals from verified fixes. Workflow starts are
   not evidence of any of these effects.
 
-### Key Entities
-
-- **Instruction**: The original human response, actor, action, reason when
-  required, selected threads and decision context at a revision.
-- **Proof**: An authenticated review record for one thread, landed fix and
-  relevant passing checks on the current revision.
-- **Publication receipt**: Trusted history tying an observed effect to the
-  instruction, thread and revision. A reply and a resolution are separate effects.
-
-## Success Criteria *(mandatory)*
-
-### Measurable Outcomes
+### Deferred success criteria
 
 - **SC-001**: Each six-fix case in story 1 yields six linked, attributed
   replies, six resolutions and six verified outcomes in one pass with
@@ -212,11 +263,24 @@ event sequence, including the author's push.
   operational-only round changes the head; a material round needing a
   ledger entry adds zero extra commits for that entry.
 
+## Dependencies and later integration checks
+
+| Dependency | Status on 2026-12-21 | Owns | Check before the deferred integration |
+| --- | --- | --- | --- |
+| [#185](https://github.com/PerfectThymeTech/agentic-engineering/pull/185) | Open, conflicting, 53/54 tasks | Body-only finding identity, receipts and merge blockers | Merged finding, receipt and blocker contracts versus FR-003, FR-006 and FR-017; no duplicate mirror outcome or lost body-only blocker. |
+| [#253](https://github.com/PerfectThymeTech/agentic-engineering/issues/253) | Open issue, no design | Recovering failed grouped claims, retiring stale claims, reason codes | Its claim lifecycle before FR-004 and FR-006 writes; Delivery 1 reason codes stay compatible or are revised. |
+| [#249](https://github.com/PerfectThymeTech/agentic-engineering/pull/249) (#181) | Draft, approval pending | Per-finding escalation, retry accounting and notifications | Its retry and round accounting before FR-007, FR-009 and FR-010 change counters or ledger use. |
+| #165, #206 | Existing boundaries | Writer exclusion, refresh scheduling | Writer and refresh ordering before any publisher. |
+
+Delivery 1 depends on none of these; each row blocks only the deferred
+requirements named in it.
+
 ## Assumptions
 
 - The current scope of #180 supersedes the earlier cross-revision recovery
   proposal. Extend #154's decisions without a new command, lock service,
   credentials, permissions or CI repair system. #191 owns escalation guidance.
-- Integrate after #185 without bypassing its finding checks. Sequence
-  shared triage edits with #181 and coordinate writer and refresh behavior
-  with #165 and #206; do not redesign their policies here.
+- Delivery 1 is useful on its own as tested, read-only contracts; it does
+  not reduce model calls or ledger commits until the deferred integration.
+- Do not consume another pull request's unmerged code or redesign the
+  policies of #185, #249 or #253 here.
