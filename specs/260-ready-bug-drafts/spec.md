@@ -16,6 +16,17 @@ Restores [FR-001 and FR-005 of #182](../182-promote-cloud-drafts/spec.md#functio
 an eligible cloud SDD draft is marked ready automatically, and an ineligible
 draft shows its state, reason and next actor instead of waiting silently.
 
+## Clarifications
+
+### Session 2026-12-21
+
+[Round 1 answers on PR #262](https://github.com/PerfectThymeTech/agentic-engineering/pull/262#issuecomment-7917709408)
+(presentation `P260-c1`) at `2f0720b`:
+
+- Q1: Which closing-issue labels make a converged draft eligible? → A: `sdd:feature` or `bug`, never together with `assess:idea`.
+- Q2: Which skipped converged drafts must show a reason? → A: Drafts skipped for an ineligible closing-issue type, including an SDD ledger that closes an idea issue.
+- Q3: What should the ineligible-issue notice ask for? → A: **Manual action required**: the maintainer corrects the closing issue's request-type label so the next sweep rechecks, or verifies prerequisites and selects **Ready for review**.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Ready a converged bug fix (Priority: P1)
@@ -86,7 +97,8 @@ promoted.
 - A closing issue with both the feature and bug labels is eligible once,
   not twice.
 - A closing issue labelled as an idea assessment is never promoted, whatever
-  its other labels.
+  its other labels. An approved, converged SDD ledger that closes such an
+  issue gets the ineligible-issue notice instead of silence.
 - Real assessment pull requests change only assessment files and have no
   SDD ledger, so they never reach the issue-type check and stay unchanged.
 - Bug issues keep `sdd:triage` when intake hasn't run, so phase labels
@@ -105,10 +117,9 @@ promoted.
 ### Functional Requirements
 
 - **FR-001**: Treat a closing issue as an eligible SDD request when it has
-  the feature or bug request-type label set by the repository's issue forms
-  and doesn't have the idea-assessment label.
-  [NEEDS CLARIFICATION: Is the `bug` label alone enough, or must a bug issue
-  also carry an `sdd:*` phase label?]
+  the `sdd:feature` or `bug` request-type label set by the repository's
+  issue forms and doesn't have the `assess:idea` label. Phase labels
+  (`sdd:*`) play no part in eligibility.
 - **FR-002**: Apply the same eligibility to the candidate check before
   reservation and to the sweep before publication, so the two can't
   disagree about the same issue.
@@ -120,22 +131,28 @@ promoted.
   approved and converged ledger but isn't promoted because its closing
   issue type is ineligible, write the reason and the next actor to the
   sweep summary and publish the same notice in the pull request status
-  through the existing handoff.
-  [NEEDS CLARIFICATION: Which other skipped converged drafts, if any, must
-  also show a reason?]
+  through the existing handoff. This includes a closing issue labelled
+  `assess:idea`. Other skips, such as invalid issue linkage, are out of
+  scope and keep their current behavior.
 - **FR-005**: The ineligible-issue notice uses the existing **Manual action
-  required** state with the current revision and names who acts next and
-  how. [NEEDS CLARIFICATION: Should the maintainer fix the issue type and
-  let the sweep retry, or verify and select Ready for review?]
+  required** state with the current revision and names the maintainer as
+  the next actor. It asks the maintainer to give the closing issue the
+  `sdd:feature` or `bug` label without `assess:idea`, so the next sweep
+  rechecks every prerequisite, or to verify all prerequisites and holds and
+  select **Ready for review**. It states that the closing issue isn't an
+  eligible SDD request type.
 - **FR-006**: Keep every existing silent exclusion unchanged: closed pull
   requests, local branches, `sdd:exempt`, pull requests without an SDD
-  ledger, assessment pull requests and unconverged work.
+  ledger, assessment pull requests (which have no SDD ledger) and
+  unconverged work.
 - **FR-007**: Don't widen runtime trust, change workflow permissions or
   tokens, or change the human merge decision. Never promote an idea
   assessment.
 - **FR-008**: Add regression coverage for a bug-labelled feature directory
-  that is promoted when eligible and gets a visible reason when skipped,
-  and update the existing coverage that expects a bug issue to be rejected.
+  that is promoted when eligible and gets a visible reason when skipped.
+  Update the existing coverage that expects a bug issue to be rejected, and
+  the coverage that expects silence for a converged ledger closing an
+  `assess:idea` issue, which now expects the notice.
 - **FR-009**: Update the maintainer documentation that describes automatic
   readiness so it names both eligible issue types and the new notice.
 
@@ -159,7 +176,8 @@ promoted.
   sweep summary and the pull request status.
 - **SC-003**: Zero assessment, local, exempt, closed or unconverged pull
   requests change behavior; their existing regression cases pass
-  unchanged.
+  unchanged, apart from the converged ledger closing an `assess:idea` issue,
+  which now gets the notice and is still never promoted.
 - **SC-004**: Zero changes to workflow permissions, tokens, trusted events
   or merge controls.
 

@@ -2,7 +2,7 @@
 feature: 260-ready-bug-drafts
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P260-c1
 ---
 
@@ -57,6 +57,8 @@ alike. Request-type labels follow the [Labels table](../../docs/process.md#label
 Ledger approval, convergence, holds and checks stay required. Decides the
 labels of the regression fixtures.
 
+**Answer:** A, by [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/262#issuecomment-7917709408) on 2026-12-21 (presentation `P260-c1`, revision `2f0720b`).
+
 ## Q2: Which skipped drafts show a reason
 
 **Question:** Which converged drafts that the sweep doesn't promote must show a reason in the sweep summary and the pull request status? (FR-004)
@@ -81,6 +83,8 @@ Scope, premises and consequences: Closed, local, exempt, non-SDD and
 unconverged pull requests stay silent under every option. Option A changes the
 existing regression that expects silence for an idea-labelled closing issue.
 
+**Answer:** A, by [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/262#issuecomment-7917709408) on 2026-12-21 (presentation `P260-c1`, revision `2f0720b`).
+
 ## Q3: What the notice asks for
 
 **Question:** What should the notice for a converged draft with an ineligible closing issue ask the maintainer to do? (FR-005)
@@ -103,10 +107,15 @@ Scope, premises and consequences: The same notice appears in the sweep summary
 and at the front of the pull request status. An idea issue is never promoted,
 whatever the answer.
 
+**Answer:** A, by [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/262#issuecomment-7917709408) on 2026-12-21 (presentation `P260-c1`, revision `2f0720b`).
+
 ## Blocked
 
 None.
 
 ## Settled
 
-None.
+- Q1, Q2 and Q3: Option A each, answered by [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/262#issuecomment-7917709408) on
+  2026-12-21 for presentation `P260-c1` at revision `2f0720b`. Integrated
+  in [spec.md](spec.md#clarifications) (FR-001, FR-004, FR-005, FR-006,
+  FR-008, SC-003 and edge cases).

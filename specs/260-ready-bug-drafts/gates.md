@@ -1,9 +1,9 @@
 ---
 feature: 260-ready-bug-drafts
 issue: 260
-awaiting: human
-clarify: in-progress
-clarify_rounds: 0
+awaiting: agent
+clarify: passed
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -44,3 +44,5 @@ on the human's behalf.
 ## History
 
 - 2026-12-21 — clarify round 1: 3 question(s) posted (presentation P260-c1)
+- 2026-12-21 — clarify round 1: 3 answered, 0 deferred (P260-c1, https://github.com/PerfectThymeTech/agentic-engineering/pull/262#issuecomment-7917709408); spec updated, later gates stay pending
+- 2026-12-21 — clarify passed after 1 round(s); fresh scan found no remaining questions
