@@ -120,7 +120,9 @@ def parse(data: bytes) -> Snapshot:
         document = json.loads(data.decode("utf-8"), object_pairs_hook=_unique, parse_constant=_constant)
     except InvalidSnapshot:
         raise
-    except (UnicodeDecodeError, ValueError, RecursionError):
+    except RecursionError:
+        raise InvalidSnapshot(ENVELOPE) from None
+    except (UnicodeDecodeError, ValueError):
         raise InvalidSnapshot(NOT_JSON) from None
     return load(document)
 
