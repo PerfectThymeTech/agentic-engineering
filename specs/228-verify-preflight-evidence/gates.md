@@ -1,8 +1,8 @@
 ---
 feature: 228-verify-preflight-evidence
 issue: 228
-awaiting: human
-clarify: passed
+awaiting: agent
+clarify: in-progress
 clarify_rounds: 1
 plan: pending
 tasks: pending
@@ -16,7 +16,7 @@ converge: pending
 converge_passes: 0
 converge_gap_passes: 0
 review_rounds: 0
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # Gate ledger: 228-verify-preflight-evidence
@@ -48,3 +48,4 @@ on the human's behalf.
 - 2026-12-20 — clarify round 1: 2 answered, 0 deferred. @marvinbuss answered P228a Q1 A and Q2 A at https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7896777826 for 022844a (presented at 0045500). Updated SC-001 and FR-008 to require cloud proof and stop before implementation without a verified source. Later gates remain pending.
 - 2026-12-20 — clarify passed after 1 round; fresh scan of cbe73d5 and verified P228a reply settled Q1 and Q2, no remaining questions. Checklist 15/16; native proof remains unverified, not an implementation approval.
 - 2026-12-20 — Planning blocked in Phase 0 (P228a Q2 A): no verified native binding of cloud session context, remaining credits and action demand to the current writer/run/attempt, or independently verifiable approved fallback. See research.md#missing-contract. Maintainer: link a source on #251 to resume planning. #228 stays open; no implementation or #244 enablement.
+- 2026-12-21 — Design reopened at f816f79 by @marvinbuss https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7897262109. Retain P228a Q1 A. Supersedes https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7896777826 Q2 A only for ordinary checkpoint reliability. Missing native telemetry still blocks advanced admission, not ordinary design. Reset clarify and all later gates; no approval to implement, activate or experiment.

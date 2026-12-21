@@ -1,7 +1,14 @@
-# Phase 0: Can the installed command prove cloud capacity?
+# Cloud checkpoint evidence
+
+**2026-12-21 decision:** [The maintainer](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7897262109)
+separated ordinary checkpoint reliability from capacity optimization.
+The stop below is historical for ordinary work and still applies to
+advanced admission. No missing reading has been found.
+
+## Original investigation: Can the installed command prove cloud capacity?
 
 **Decision (2026-12-20): Stop before implementation.** No reviewed source
-below establishes all of [FR-002 and FR-004](spec.md#functional-requirements)
+below establishes all of [the original FR-002 and FR-004](https://github.com/PerfectThymeTech/agentic-engineering/blob/f816f79dbb008c37077fa01af18b9635d37575c8/specs/228-verify-preflight-evidence/spec.md#functional-requirements)
 for the active Copilot cloud agent. This is a gap in the evidence available
 to the subprocess, not a finding that the account is out of credits.
 [P228a Q2](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7896777826)
@@ -19,9 +26,9 @@ rules out substituting a diagnostics-only change.
 
 ## Missing contract
 
-To resume, identify a documented, read-only GitHub-native source or
+For future advanced admission, identify a documented, read-only GitHub-native source or
 combination of sources available to the installed command **without new
-access**. Verify all of the following before completing design:
+access**. Verify all of the following before considering advanced enablement:
 
 1. Bind the caller, sole active writer, session, run and attempt to the
    same approved scope, repository, PR and exact revisions. Detect a change
@@ -34,5 +41,5 @@ access**. Verify all of the following before completing design:
    units, and how outstanding reservations are counted once. A workflow
    ceiling or restart count is not usage. Never replace exhaustion with a bound.
 
-Until verified, there is no positive installed result to hand to #244.
+Until verified, there is no positive advanced result to hand to #244.
 Do not dispatch a session to collect proof, change budgets or retry #221.

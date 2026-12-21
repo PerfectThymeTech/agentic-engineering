@@ -13,6 +13,12 @@ revision: 022844ad8ca025814eb493247562b6855e3f761f
 on 2026-12-20 for `022844a`. Both answers are [recorded in the spec](spec.md#clarifications).
 Neither authorizes implementation or activation.
 
+**2026-12-21 update:** [Maintainer redesign on `f816f79`](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7897262109)
+retains Q1 A and supersedes Q2 A only for ordinary checkpoint reliability.
+Missing optional telemetry no longer blocks that work. The advanced
+evidence gap remains. The original choices below are historical, not
+a new prompt or a selection of Q2 B.
+
 ## Settled
 
 ### Q1: Required environments — A

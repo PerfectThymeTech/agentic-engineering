@@ -1,4 +1,4 @@
-# Specification Quality Checklist: Verify checkpoint preflight evidence
+# Specification Quality Checklist: Ordinary cloud checkpoint recovery
 
 **Purpose**: Validate specification completeness and quality before planning
 
@@ -33,7 +33,7 @@
 
 ## Notes
 
-SC-001 requires a “fully verified eligible observation” for each supported
-environment. The historical refusal is reproduced; neither that refusal
-nor the offline candidate proves a positive native result. Confirm the
-target environment and evidence contract before planning.
+SC-001–005 require installed ordinary recovery and measurement evidence.
+The historical refusal and offline candidate do not prove those outcomes.
+The [revised scope](../spec.md#session-2026-12-21) leaves advanced
+admission disabled; native capacity proof remains unavailable.

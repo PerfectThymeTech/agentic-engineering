@@ -2,8 +2,10 @@
 
 **Branch**: `copilot/fix-preflight-dependency` | **Date**: 2026-12-20 | **Spec**: [#228](spec.md)
 
-**Status: Blocked in Phase 0.** [P228a Q2](spec.md#clarifications) requires
-native proof, not a diagnostics-only change. No implementation is authorized.
+**Status: Reopened.** [Revised Q2](spec.md#session-2026-12-21) supersedes
+the original Phase 0 stop for ordinary reliability only. The former
+[blocked plan](https://github.com/PerfectThymeTech/agentic-engineering/blob/f816f79dbb008c37077fa01af18b9635d37575c8/specs/228-verify-preflight-evidence/plan.md)
+is not authorization to implement.
 
 ## Summary
 
@@ -12,20 +14,18 @@ on resume and before each action. [Research](research.md) found no verified
 way to bind fresh context, credit and action demand to that writer and run
 attempt using current access. Local sessions are unsupported.
 
-**To resume planning:** Link an existing GitHub-native interface that meets
-the [missing contract](research.md#missing-contract) on PR #251. Do not
-provide credentials or raw session data. Recheck that source before
-designing the integration. Keep #228 open and #244 blocked in the meantime.
+The [missing contract](research.md#missing-contract) remains necessary for
+advanced continuation, not ordinary checkpoints.
 
 ## Technical Context
 
 - Keep the existing Python 3 standard-library CLI, Git and GitHub-hosted
   Linux runner. Use the existing ledger and Git history, not a service,
   stored authorization or new credentials. A decision covers one action.
-- If unblocked and approved, start with a failing `unittest` regression
+- If approved, start with a failing `unittest` regression
   driving the installed subprocesses on a clean synced copy. Compare with
-  the [original refusal](gates.md#history). Require native cloud proof for
-  SC-001; a fixture can test rejection but cannot prove cloud support.
+  the [original refusal](gates.md#history). Test ordinary decisions without
+  treating fixture inputs as native capacity evidence.
 - [CI](../../.github/workflows/ci.yml) runs `python3 -m unittest discover -s tooling/tests -v`,
   `shellcheck tooling/speckit/extensions/agentic/scripts/bash/*.sh tooling/repo/*.sh`,
   PSScriptAnalyzer, `python3 tooling/ci/check_action_pins.py`, actionlint and
@@ -33,10 +33,9 @@ designing the integration. Keep #228 open and #244 blocked in the meantime.
 
 ## Constitution Check
 
-Research only (I–VII): issue-scoped artifacts, human decisions recorded,
-test first, independent review, no new access. Phase 1 and its constitution
-recheck must wait for FR-004 evidence. Tasks, analysis and explicit approval
-must still precede implementation. No change to ordinary SDD or its limits.
+Design only (I–VII): issue-scoped artifacts, human decisions recorded,
+test first, independent review, no new access. Tasks, analysis and explicit
+approval must still precede implementation. No change to ordinary limits.
 
 ## Project Structure
 
