@@ -958,6 +958,7 @@ class EffectTest(unittest.TestCase):
             ("already closed", lambda h: h["timeline"][-1].update(before=True)),
             ("conflicting", lambda h: h["timeline"].append(dict(h["timeline"][-1], before=True))),
             ("failed write", lambda h: h["publications"][1].update(outcome="failure")),
+            ("thread still open", lambda h: h["threads"][0].update(isResolved=False)),
         ):
             with self.subTest(name=name):
                 document = interrupted()

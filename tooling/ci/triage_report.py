@@ -890,6 +890,8 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
                          if any(r["run"] == origin and r.get("reply") in (None, comment) for r in backing))
             links = {**links, "reply": f"{pr}#discussion_r{first}"}
         return effect(CONFIRMED, seen=count)
+    if kind == "resolution" and count:
+        return effect(UNCERTAIN, "transition", seen=count)
     if claimed:
         return effect(UNCERTAIN, "observation", seen=count)
     return effect(ABSENT, seen=count)
