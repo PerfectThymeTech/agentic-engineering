@@ -1,6 +1,29 @@
 # Research: same-revision acknowledgments
 
-## Where can the model be skipped?
+## Delivery 1: what can be checked offline?
+
+**Decision:** Replay recorded evidence in a separate, non-publishing command
+against `main` at `d2e215c`. Treat findings as conditional on the snapshot,
+not authenticated claims about GitHub today. Keep the output out of live gates.
+
+**Why:** [The parser and selection rules](../../tooling/ci/triage_decisions.py#L255-L286)
+can use recorded access and an existing index. In contrast, the
+[sweep dispatcher](../../tooling/ci/triage_sweep.py#L818-L851) can read
+runs and rotate failed claims. The [reply check](../../tooling/ci/triage_sweep.py#L296-L305)
+requires bot identity and the last footer, but [completion text](../../tooling/ci/triage_decisions.py#L87-L101)
+alone cannot establish full checkout identity or resolution. Use explicit
+recorded run and job observations instead.
+
+**Rejected:** A workflow summary changes live behavior (Q11). Inferring
+thread identity from review prose could suppress valid independent results
+(Q13). Mutating ambiguous claims conflicts with #253 (Q14).
+
+## Historical research: deferred integration only
+
+The remaining notes describe the earlier publisher proposal. They are not
+Delivery 1 instructions or prerequisites.
+
+### Where can the model be skipped?
 
 **Decision:** Use the existing triage lock and its inline Python snapshot
 on the default-branch workflow. Keep the sweep as a dispatcher and index
@@ -19,7 +42,7 @@ the lock races event triage. Downloading Python from the PR is untrusted;
 fetching private repository files in the lock would need new permissions.
 Do not import code from a gate run or its artifacts.
 
-## What establishes proof or completion?
+### What establishes proof or completion?
 
 **Decision:** Join an authenticated finding-specific triage review record
 to re-read passing jobs for the exact tested head. Keep this distinct from
@@ -38,7 +61,7 @@ short SHA, copied text, unverified index or closed thread alone cannot
 establish the link. Issuing a new command on retry or ignoring changed
 unselected entries would defeat the single-use rule.
 
-## Which changes belong in Git?
+### Which changes belong in Git?
 
 **Decision:** Reconstruct round history from authenticated summaries and
 receipts; keep design records in Git. Enforce the restriction on actual
@@ -55,7 +78,7 @@ runs after detection. Preserve its ordering and existing tokens.
 Trusting only a prompt or a claimed file list does not constrain the patch.
 Counting workflow starts double-counts retries and includes skipped jobs.
 
-## Integration baseline
+### Integration baseline
 
 Plan against `7f46fc7`. [#185](https://github.com/PerfectThymeTech/agentic-engineering/pull/185)
 is still open: recheck its merged finding identity, receipt and blocker

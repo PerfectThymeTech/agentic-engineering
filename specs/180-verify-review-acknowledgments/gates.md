@@ -4,7 +4,7 @@ issue: 180
 awaiting: agent
 clarify: passed
 clarify_rounds: 2
-plan: pending
+plan: done
 tasks: pending
 analyze: pending
 analyze_passes: 2
@@ -59,3 +59,4 @@ on the human's behalf.
 - 2026-12-21 — clarify round 2: 5 questions posted (P5c5d4a3c, Q10-Q14, spec 52b48c6): delivery split, result surface, ledger restriction timing, body-only findings, unclear grouped claims. decisions.py: 5 ready, 0 blocked, 0 reply issues. Q1-Q8 settled and preserved; Q9 superseded.
 - 2026-12-21 — clarify round 2: 5 answered, 0 deferred. [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/250#issuecomment-7910301179) chose A for Q10–Q14 on [P5c5d4a3c](https://github.com/PerfectThymeTech/agentic-engineering/blob/056fe2a348d8f031b73cc72b5a0cf0b705c213ea/specs/180-verify-review-acknowledgments/questions.md) at 52b48c6. Narrow to offline Delivery 1; regenerate design and tasks, then repeat analysis and request separate approval.
 - 2026-12-21 — clarify passed after 2 rounds; fresh scan at 3b658f7 found no remaining questions. Requirements checklist 16/16 → 16/16, no regressions. Q10–Q14 define Delivery 1 only.
+- 2026-12-21 — Plan updated for offline Delivery 1 against d2e215c (FR-011–018, SC-005–008). The design at 352f56e is historical, not authorized for implementation. Regenerate tasks and repeat analysis.
