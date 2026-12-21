@@ -937,8 +937,15 @@ def run(request: dict, api, *, server: str, environ: dict) -> dict:
     run_id, attempt = environ.get("GITHUB_RUN_ID", ""), environ.get("GITHUB_RUN_ATTEMPT", "")
     caller = {"run": int(run_id), "attempt": int(attempt)} if run_id.isdecimal() and attempt.isdecimal() else None
     observation = observe(api, number)
-    grant = preflight(ob, target, decision, writer(observation, caller, request.get("route")), observation, ledger,
-                      approved=approved, drift=drift)
+    fresh_comments = list(observation.comments)
+    fresh_author = _author(fresh_comments)
+    fresh_chain, _, _ = (question_chain(fresh_comments, ob, target, fresh_author, server=server)
+                         if fresh_author else ([], (), ()))
+    fresh_decision = decide(fresh_chain, fresh_comments, target, api.can_write, server=server)
+    if (fresh_author, fresh_chain, fresh_decision) != (author, chain, decision):
+        raise Stop("the repair decision changed during verification: recheck the original comments and permissions")
+    grant = preflight(ob, target, fresh_decision, writer(observation, caller, request.get("route")), observation,
+                      ledger, approved=approved, drift=drift)
     result = {"task": ob.task, "selection": list(grant.selection), "paths": list(ob.paths),
               "checks": list(ob.checks), "consumption": consumption(grant)}
     if operation == "preflight":

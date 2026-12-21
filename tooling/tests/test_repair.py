@@ -17,6 +17,7 @@ from contextlib import chdir, redirect_stdout
 from copy import deepcopy
 from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tooling/ci"))
@@ -753,6 +754,24 @@ class RepairEndToEndTest(unittest.TestCase):
             with self.subTest(operation=operation), self.assertRaisesRegex(repair.Stop, "never retry"):
                 self.cli(operation, **request)
         self.assertEqual(len(self.api.payloads), 1)
+
+    def test_preflight_and_publication_stop_if_fresh_comments_no_longer_grant(self):
+        self.record_obligation()
+        grant = self.ask_and_grant()
+        first = list(self.api.comments)
+        fresh = first[:1]
+        pages = self.api.pages
+
+        def recheck(operation, **fields):
+            reads = iter((first, fresh))
+            with patch.object(self.api, "pages", side_effect=lambda path, key="":
+                              next(reads) if path == f"issues/{NUMBER}/comments" else pages(path, key)):
+                with self.assertRaisesRegex(repair.Stop, "decision changed"):
+                    self.cli(operation, **fields)
+
+        recheck("preflight")
+        recheck("publish", **self.fix(grant))
+        self.assertEqual(self.api.payloads, [])
 
     def test_landed_repair_still_needs_a_fresh_full_pass_and_human_merge(self):
         self.record_obligation()
