@@ -106,7 +106,7 @@ disputed locks, followed by clean current evidence on the correct targets.
   previous inputs. Check: `python3 -m unittest tooling.tests.test_convergence tooling.tests.test_gates -v`
   (quickstart) rejects stale, focused-only and disputed-history evidence
   on PR and queue paths without blocking an unaffected clean control.
-- [ ] T009 [US3] Test `tooling/tests/test_pr_state.py` first and render the repair decision, Next and Blockers rows and linked evidence in `tooling/ci/status_block.py` (FR-002, FR-008).
+- [X] T009 [US3] Test `tooling/tests/test_pr_state.py` first and render the repair decision, Next and Blockers rows and linked evidence in `tooling/ci/status_block.py` (FR-002, FR-008).
   Check: `python3 -m unittest tooling.tests.test_pr_state.StatusBlockTest -v`
   (quickstart) distinguishes each contract state including stale observations,
   shows both rows before details and preserves unrelated authored text.

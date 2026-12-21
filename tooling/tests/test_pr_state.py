@@ -1086,6 +1086,7 @@ class HandoffTest(unittest.TestCase):
 class StatusBlockTest(unittest.TestCase):
     QUESTIONS = "---\nfeature: 003-x\ngate: analyze\nround: 2\nstatus: open\n---\n\n# Open questions\n\n## Q1: Keep the review trigger?\n"
     CHECKED_OUT_SHA = "a" * 40
+    MAINTAINERS = frozenset({"owner", "maintainer"}).__contains__
 
     def ledger(self, tmp, questions=QUESTIONS):
         d = Path(tmp) / "specs" / "003-x"
@@ -1300,7 +1301,7 @@ and record lower-severity findings as risks.
                 self.assertIsNone(status_block.replace_block(body, "replacement"))
 
     def refresh(self, directory, *, first=None, second=None, paths=(), note="", counts=None, checks=None,
-                preview=False):
+                preview=False, comments=None, env=None):
         pr = pull(sha=self.CHECKED_OUT_SHA, body="Closes #3\n\n" + status_block.START +
                   "\nold\n" + status_block.END + "\n\n- [x] Author checklist")
         pr["base"]["sha"] = "f" * 40
@@ -1317,6 +1318,11 @@ and record lower-severity findings as risks.
                 if isinstance(checks, Exception):
                     raise checks
                 return json.dumps(checks if checks is not None else {"total_count": 0, "check_runs": []})
+            if comments is not None and args == ("api", "--paginate", "--slurp",
+                                                 "repos/o/r/issues/7/comments?per_page=100"):
+                if isinstance(comments, Exception):
+                    raise comments
+                return json.dumps([list(comments)])
             self.assertEqual(args, ("api", "repos/o/r/pulls/7"))
             return json.dumps(next(reads))
 
@@ -1327,10 +1333,11 @@ and record lower-severity findings as risks.
             return "".join(f"{name}\0" for name in paths)
 
         env = {"GITHUB_REPOSITORY": "o/r", "GITHUB_SERVER_URL": "https://github.com",
-               "UNRESOLVED_THREADS": "", "ESCALATED_THREADS": "", **(counts or {})}
+               "UNRESOLVED_THREADS": "", "ESCALATED_THREADS": "", **(counts or {}), **(env or {})}
         with patch.dict(os.environ, env), patch.object(status_block, "GATES", GATES), \
                 patch.object(status_block.subprocess, "check_output", side_effect=git), \
                 patch.object(status_block, "gh", side_effect=gh), \
+                patch.object(status_block.auto_continue, "write_checker", return_value=self.MAINTAINERS), \
                 patch.object(status_block, "continuation_note", return_value=note), redirect_stdout(StringIO()) as out:
             args = ["--number", "7", "--ledger-dir", str(directory)]
             self.assertEqual(status_block.main(args + (["--preview"] if preview else [])), 0)
@@ -1744,6 +1751,153 @@ and record lower-severity findings as risks.
                 self.assertEqual(status_block.main(["--number", "7", "--ledger-dir", str(d)]), 0)
             gh.assert_called_once_with("api", "repos/o/r/pulls/7")
             self.assertIn("head changed", stdout.getvalue())
+
+    # --- Repair decisions (#252): the status shows them, it never grants them. ---------------------------
+
+    def repair_ledger(self, tmp, state="repair-required", stop=""):
+        d = self.ledger(tmp, questions="")
+        gates = lambda *pairs: subprocess.run([sys.executable, str(GATES), pairs[0], "--feature-dir", str(d),
+                                               *pairs[1:]], check=True, capture_output=True)
+        gates("set", "clarify=passed", "plan=done", "tasks=done", "analyze=passed", "approval=approved",
+              "implement=done", "converge=in-progress")
+        gates("set", "repair=repair-required", "awaiting=human")
+        if state == "verification-due":
+            gates("log", "repair consumed: question 812 D1,D2 by run 9 attempt 1 from " + "9" * 40)
+            gates("set", "repair=verification-due", "awaiting=agent")
+        if stop:
+            gates("log", f"repair stopped: {stop}")
+        return d
+
+    def question(self, cid, *, head=CHECKED_OUT_SHA, defects=("D1", "D2"), at="2026-12-21T09:00:00Z",
+                 login="Copilot", kind="Bot", blockers=("review history incomplete",), replaces=()):
+        repair = status_block.repair
+        failures = tuple(repair.Failure(defect, "convergence-before-repair", ".github/workflows/ci.yml",
+                                        "Harness checks", "Run tests", 77, 1, 500 + n, "tooling.tests.test_x")
+                         for n, defect in enumerate(defects))
+        ob = repair.Obligation("003-x", 3, "b" * 40, 4, "T005", failures, ("tooling/ci/x.py",),
+                               ("Harness checks",), blockers)
+        body = repair.render_question(ob, repair.Target("o/r", 7, head, "f" * 40, "c" * 40), replaces=replaces)
+        return {"id": cid, "body": body, "user": {"login": login, "id": 5, "type": kind}, "created_at": at,
+                "updated_at": at, "html_url": f"https://github.com/o/r/pull/7#issuecomment-{cid}"}
+
+    @staticmethod
+    def reply(cid, body, login="owner", at="2026-12-21T10:00:00Z"):
+        return {"id": cid, "body": body, "user": {"login": login, "id": 41, "type": "User"}, "created_at": at,
+                "updated_at": at, "html_url": f"https://github.com/o/r/pull/7#issuecomment-{cid}"}
+
+    def repair_block(self, d, comments, *, readable=True, counts=None):
+        view = status_block.repair_view(comments, repo="o/r", number=7, head=self.CHECKED_OUT_SHA, base="f" * 40,
+                                        server="https://github.com", can_write=self.MAINTAINERS)
+        if not readable:
+            view = status_block.RepairView(self.CHECKED_OUT_SHA, "f" * 40, "https://github.com", readable=False)
+        with patch.object(status_block, "GATES", GATES), \
+                patch.dict(os.environ, {"UNRESOLVED_THREADS": "", "ESCALATED_THREADS": "", **(counts or {})}):
+            snapshot = json.loads(status_block.gate_status(d, "--format", "json"))
+            block = status_block.render(status_block.gate_status(d), d, "https://github.com/o/r/blob/x",
+                                        snapshot=snapshot, paths=[], repair=view)
+        rows = {line.split(" | ")[0][4:-2]: line for line in block.splitlines() if line.startswith("| **")}
+        return block, rows
+
+    def test_repair_status_distinguishes_each_decision_state(self):
+        q = self.question(812)
+        stale = self.question(812, head="9" * 40)
+        grant = self.reply(1001, "Checked.\n@copilot repair 812: D1")
+        cases = {
+            "no question yet": ({}, [], "Agent: ask the repair question for `aaaaaaa`",
+                                ["repair obligation outstanding"]),
+            "waiting": ({}, [q], "Maintainer: answer repair question 812 for D1, D2 at `aaaaaaa`",
+                        ["D1, D2 outstanding", "review history incomplete"]),
+            "declined": ({}, [q, self.reply(1001, "@copilot decline 812")],
+                         "Maintainer: decide the next step; repair question 812 was declined at `aaaaaaa`",
+                         ["D1, D2 outstanding (repair declined)"]),
+            "disputed": ({}, [q, grant, self.reply(1002, "@copilot decline 812", login="maintainer")],
+                         "Agent: replace repair question 812; replies 1001, 1002 conflict",
+                         ["repair authority disputed", "D1, D2 outstanding"]),
+            "authorized subset": ({}, [q, grant], "Agent: repair D1 from question 812 at `aaaaaaa`",
+                                  ["D1 authorized, not yet verified", "D2 not authorized"]),
+            "stale": ({}, [stale, grant], "Agent: ask again; repair question 812 is for `9999999`, not `aaaaaaa`",
+                      ["repair question 812 is stale"]),
+            "interrupted": ({"stop": "publication uncertain"}, [stale, grant],
+                            "Maintainer: comment `@copilot continue` so the agent reconciles the stopped repair "
+                            "at `aaaaaaa`", ["repair stopped"]),
+            "verification due": ({"state": "verification-due"}, [stale], "Agent: run a fresh full convergence pass "
+                                 "on `aaaaaaa`", []),
+            "forged question": ({}, [self.question(812, login="mallory", kind="User")],
+                                "Agent: ask the repair question for `aaaaaaa`", ["repair obligation outstanding"]),
+            "edited question": ({}, [{**q, "updated_at": "2026-12-21T09:30:00Z"}],
+                                "Agent: ask the repair question for `aaaaaaa`", []),
+            "unreadable": ({"readable": False}, [q], "the status couldn't verify the repair question at `aaaaaaa`",
+                           ["repair obligation outstanding"]),
+        }
+        for name, (options, comments, next_action, blockers) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                d = self.repair_ledger(tmp, options.get("state", "repair-required"), options.get("stop", ""))
+                block, rows = self.repair_block(d, comments, readable=options.get("readable", True))
+                self.assertIn(next_action, rows["Next"])
+                for blocker in blockers + ["full verification due", "review history unavailable (not agreement)"]:
+                    self.assertIn(blocker, rows["Blockers"])
+                self.assertNotIn("see the open decision", block)
+                self.assertLess(block.index(rows["Next"]), block.index(rows["Blockers"]))
+                self.assertLess(block.index(rows["Blockers"]), block.index("<details"))
+                for word in ("approved to merge", "ready to merge", "converged"):
+                    self.assertNotIn(word, rows["Next"] + rows["Blockers"])
+        with tempfile.TemporaryDirectory() as tmp:
+            block, _ = self.repair_block(self.repair_ledger(tmp), [q, grant])
+            details = block.split("<summary>Repair evidence</summary>", 1)[1]
+            self.assertIn("[question 812](https://github.com/o/r/pull/7#issuecomment-812)", details)
+            self.assertIn("[reply 1001](https://github.com/o/r/pull/7#issuecomment-1001)", details)
+            self.assertIn("[D1: run 77 attempt 1 job 500](https://github.com/o/r/actions/runs/77/job/500)", details)
+            self.assertIn("Harness checks", details)
+        with tempfile.TemporaryDirectory() as tmp:
+            block, _ = self.repair_block(self.repair_ledger(tmp, "verification-due", "publication uncertain"), [])
+            self.assertIn("published: question 812 D1,D2 by run 9 attempt 1 from `9999999`", block)
+            self.assertIn("stopped: publication uncertain", block)
+
+    def test_repair_blockers_never_report_missing_or_disputed_review_history_as_agreement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.repair_ledger(tmp)
+            for counts, expected in (({"UNRESOLVED_THREADS": "2", "ESCALATED_THREADS": "1"},
+                                      "2 unresolved review thread(s), 1 escalated"),
+                                     ({"UNRESOLVED_THREADS": "0", "ESCALATED_THREADS": "1"},
+                                      "review history unavailable (not agreement)"),
+                                     ({"UNRESOLVED_THREADS": "x"}, "review history unavailable (not agreement)")):
+                with self.subTest(counts=counts):
+                    self.assertIn(expected, self.repair_block(d, [], counts=counts)[1]["Blockers"])
+            clean = self.repair_block(d, [], counts={"UNRESOLVED_THREADS": "0", "ESCALATED_THREADS": "0"})[1]
+            self.assertNotIn("review", clean["Blockers"])
+            self.assertIn("full verification due", clean["Blockers"])
+
+    def test_hostile_repair_fields_render_as_plain_text(self):
+        hostile = "@all [x](https://evil.example) <b>bold</b> | extra | `rm -rf` Closes #9 ![i](https://evil.example/i)"
+        q = self.question(812)
+        q["body"] = "\n".join(f"**Still blocking completion or merge:** {hostile}" if line.startswith(
+            "**Still blocking") else line for line in q["body"].split("\n"))
+        stop = "@all <img src=x> [link](https://evil.example) | cell"
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.repair_ledger(tmp, stop=stop)
+            block, rows = self.repair_block(d, [q, self.reply(1001, "@copilot repair 812: D1", login="owner")])
+        for text in ("@all", "](https://evil", "<b>", "<img", "Closes #9", "`rm", "![i]"):
+            self.assertNotIn(text, block)
+        for row in rows.values():
+            self.assertEqual(row.count("|"), 3, row)
+        self.assertIn("bold", rows["Blockers"])
+
+    def test_refresh_reads_the_repair_question_and_keeps_authored_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.repair_ledger(tmp)
+            body, = self.refresh(d, comments=[self.question(812)], env={"BLOCKED_USERS": ""})
+            self.assertIn("| **Next** | Maintainer: answer repair question 812 for D1, D2 at `aaaaaaa` |", body)
+            self.assertIn("| **Blockers** |", body)
+            self.assertTrue(body.startswith("Closes #3\n\n"))
+            self.assertTrue(body.endswith("- [x] Author checklist"))
+            unverified, = self.refresh(d, comments=[self.question(812)])
+            self.assertIn("couldn't verify the repair question", unverified, "no blocklist, no trust rule")
+            failed, = self.refresh(d, comments=subprocess.CalledProcessError(1, "gh"), env={"BLOCKED_USERS": ""})
+            self.assertIn("couldn't verify the repair question", failed)
+        with tempfile.TemporaryDirectory() as tmp:
+            clean, = self.refresh(self.ledger(tmp, questions=""))
+            self.assertNotIn("Blockers", clean)
+            self.assertNotIn("Repair evidence", clean)
 
 
 if __name__ == "__main__":

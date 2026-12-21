@@ -6,9 +6,13 @@ in the pull request description, and it's what people read on GitHub Mobile.
 Agents refresh it with /speckit-agentic-pr, but a cloud agent session can end
 without doing so. Older descriptions only grant ownership of that block.
 New feature PRs also mark a final issue reference so it can follow a suffix.
+While the ledger has an outstanding repair (tooling/ci/repair.py), the block
+reads the current repair questions without treating them as authority and
+adds a Blockers row and repair evidence.
 
 Usage: status_block.py --ledger-dir DIR (--number N [--preview] | --new feat|fix [--offline])
-Environment: GH_TOKEN, GITHUB_REPOSITORY, optional GITHUB_SERVER_URL.
+Environment: GH_TOKEN, GITHUB_REPOSITORY, optional GITHUB_SERVER_URL, UNRESOLVED_THREADS,
+ESCALATED_THREADS and BLOCKED_USERS (without it, repair decisions show as unverified).
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ import os
 import re
 import subprocess
 import sys
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, TextIO
@@ -28,6 +33,7 @@ from urllib.parse import quote
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import auto_continue  # noqa: E402  (tooling/ci, next to this script)
 import notify  # noqa: E402
+import repair  # noqa: E402
 import sdd_gates  # noqa: E402
 
 if TYPE_CHECKING:
@@ -52,6 +58,216 @@ MAX_CHECK_LINKS = 4
 FEATURE_FILES = ["spec.md", "plan.md", "tasks.md", "gates.md", "questions.md"]
 ASSESSMENT_FILES = ["intake.md", "research.md", "problem.md", "concept.md", "decision.md", "gates.md",
                     "questions.md"]
+# Repair questions (tooling/ci/repair.py) come from the implementing Copilot agent. The status shows them and
+# their replies; it never grants a repair. The repair path rechecks the original comments before any write.
+AGENT_LOGINS = frozenset({"Copilot", "copilot-swe-agent[bot]"})
+REPAIR_TITLE_RE = re.compile(r"^### Repair decision for (T[0-9]{3,4}) on #([0-9]{1,15})$", re.M)
+REPAIR_TARGET_RE = re.compile(r"^Head `([0-9a-f]{40})` · base `([0-9a-f]{40})` · tested `([0-9a-f]{40})`$", re.M)
+REPAIR_ROW_RE = re.compile(r"^\| (D[1-9][0-9]{0,3}) \| `[^`|\n]*` \| [^|\n]* \| ([0-9]{1,15}) · ([0-9]{1,15}) · "
+                           r"([0-9]{1,15}) \| `[^`|\n]*` \|$", re.M)
+REPAIR_FIELD_RE = re.compile(r"^\*\*(Required checks|Still blocking completion or merge):\*\* (.*)$", re.M)
+REPAIR_START_RE = re.compile(r"repair: \S+ → repair-required")
+REPAIR_STOPPED = "repair stopped: "
+
+
+@dataclass(frozen=True)
+class RepairEntry:
+    """A task's newest question from the implementing agent and the maintainers' decision on it."""
+    question: repair.Question
+    decision: repair.Decision
+    runs: tuple[tuple[str, int, int, int], ...]  # defect, run, attempt, job
+    checks: str
+    blockers: str
+
+
+@dataclass(frozen=True)
+class RepairView:
+    """What the status can show about repair questions at `head` and `base`; `readable` is False when it couldn't
+    read or verify them."""
+    head: str
+    base: str
+    server: str
+    entries: tuple[RepairEntry, ...] = ()
+    readable: bool = True
+
+
+def plain(text: str) -> str:
+    """Untrusted text as one inert line: no mentions, links, HTML, code, commands or table cells."""
+    return html.escape(" ".join(html.unescape(text).split()), quote=False).translate(repair.ESCAPES)
+
+
+def _ids(text: str) -> tuple[int, ...] | None:
+    parts = text.split(",") if text else []
+    if not all(part.isdecimal() and not part.startswith("0") for part in parts):
+        return None
+    ids = tuple(int(part) for part in parts)
+    return ids if list(ids) == sorted(set(ids)) else None
+
+
+def _repair_question(comment: object, repo: str, number: int, server: str) -> RepairEntry | None:
+    """A question as the implementing agent posted it, unedited, on this pull request; otherwise None."""
+    body = comment.get("body") if isinstance(comment, dict) else None
+    marker = repair.MARKER_RE.match(body.replace("\r\n", "\n")) if isinstance(body, str) else None
+    if not marker:
+        return None
+    text = body.replace("\r\n", "\n")
+    cid, user, created = comment.get("id"), comment.get("user"), comment.get("created_at")
+    try:
+        dated = isinstance(created, str) and bool(datetime.strptime(created, repair.TIME_FORMAT))
+    except ValueError:
+        dated = False
+    if (type(cid) is not int or cid <= 0 or not isinstance(user, dict) or user.get("type") != "Bot"
+            or user.get("login") not in AGENT_LOGINS or not dated or comment.get("updated_at") != created
+            or comment.get("html_url") != f"{server}/{repo}/pull/{number}#issuecomment-{cid}"):
+        return None
+    title, target = REPAIR_TITLE_RE.search(text), REPAIR_TARGET_RE.search(text)
+    supersedes, replaces = _ids(marker[2]), _ids(marker[3])
+    rows = REPAIR_ROW_RE.findall(text)
+    defects = tuple(row[0] for row in rows)
+    if (not title or not target or title[1] != marker[1] or int(title[2]) != number or supersedes is None
+            or replaces is None or not defects or len(set(defects)) != len(defects)):
+        return None
+    fields = dict(REPAIR_FIELD_RE.findall(text))
+    question = repair.Question(cid, comment["html_url"], created, marker[1], defects,
+                               repair.Target(repo, number, *target.groups()), supersedes, replaces)
+    return RepairEntry(question, repair.Decision("waiting", cid),
+                       tuple((d, int(run), int(attempt), int(job)) for d, run, attempt, job in rows),
+                       fields.get("Required checks", ""), fields.get("Still blocking completion or merge", ""))
+
+
+def repair_view(comments: list, *, repo: str, number: int, head: str, base: str, server: str,
+                can_write: Callable[[str], bool]) -> RepairView:
+    """Each task's newest question and its decision, with repair.decide's rules for replies."""
+    found = [entry for entry in (_repair_question(c, repo, number, server) for c in comments) if entry]
+    entries = []
+    for task in sorted({entry.question.task for entry in found}):
+        mine = sorted((e for e in found if e.question.task == task), key=lambda e: (e.question.created_at,
+                                                                                    e.question.id))
+        current = mine[-1].question
+        # Like repair.question_chain: only questions identical to the newest one carry its answers.
+        chain = [e.question for e in mine if (e.question.target, e.question.defects) == (current.target,
+                                                                                         current.defects)]
+        decision = repair.decide(chain, comments, current.target, can_write, server=server)
+        entries.append(RepairEntry(current, decision, mine[-1].runs, mine[-1].checks, mine[-1].blockers))
+    return RepairView(head, base, server, tuple(entries))
+
+
+def read_repair(repo: str, number: str, head: str, base: str, server: str) -> RepairView:
+    """Read the repair questions live. Without the blocklist, trust can't match the triage sweep's."""
+    unreadable = RepairView(head, base, server, readable=False)
+    if "BLOCKED_USERS" not in os.environ:
+        return unreadable
+    try:
+        pages = json.loads(gh("api", "--paginate", "--slurp", f"repos/{repo}/issues/{number}/comments?per_page=100")
+                           or "[]")
+        comments = [comment for page in pages for comment in page]
+        can_write = auto_continue.write_checker(repo, os.environ["BLOCKED_USERS"], strict=True)
+        return repair_view(comments, repo=repo, number=int(number), head=head, base=base, server=server,
+                           can_write=can_write)
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError, KeyError) as error:
+        print(f"Repair question unavailable: {type(error).__name__}.", file=sys.stderr)
+        return unreadable
+
+
+def repair_summary(ledger_dir: Path, snapshot: dict, view: RepairView | None,
+                   question_count: int = 0) -> tuple[str, str, list[str]]:
+    """The Next and Blockers cells and the evidence lines for a ledger with an outstanding repair."""
+    view = view or RepairView("", "", "", readable=False)
+    revision = f"`{view.head[:7]}`" if repair.SHA_RE.fullmatch(view.head) else "the current revision"
+    gates = ledger_dir / "gates.md"
+    history = auto_continue.parse_ledger(gates.read_text(encoding="utf-8") if gates.exists() else "")["history"]
+    starts = [i for i, entry in enumerate(history) if REPAIR_START_RE.fullmatch(entry)]
+    episode = history[starts[-1]:] if starts else history
+    stops = [i for i, entry in enumerate(episode) if entry.startswith(REPAIR_STOPPED)]
+    used = [i for i, entry in enumerate(episode) if repair.CONSUMED_RE.fullmatch(entry)]
+    stopped = bool(stops) and (not used or stops[-1] > used[-1])
+    idle = "; comment `@copilot continue` if no session runs"
+
+    actions, blockers = [], []
+    current = [entry for entry in view.entries
+               if (entry.question.target.head, entry.question.target.base) == (view.head, view.base)]
+    if snapshot.get("repair") == "verification-due":
+        actions.append(f"Agent: run a fresh full convergence pass on {revision}")
+    elif not view.readable:
+        actions.append("Maintainer: read the newest repair question on this pull request; the status couldn't "
+                       f"verify the repair question at {revision}")
+        blockers.append("repair obligation outstanding")
+    elif current:
+        for entry in current:
+            question, decision = entry.question, entry.decision
+            defects = ", ".join(question.defects)
+            if decision.state == "granted":
+                omitted = [d for d in question.defects if d not in decision.selection]
+                chosen = ", ".join(decision.selection)
+                actions.append(f"Agent: repair {chosen} from question {question.id} at {revision}")
+                blockers.append(f"{chosen} authorized, not yet verified")
+                if omitted:
+                    blockers.append(f"{', '.join(omitted)} not authorized")
+            elif decision.state == "declined":
+                actions.append(f"Maintainer: decide the next step; repair question {question.id} was declined "
+                               f"at {revision}")
+                blockers.append(f"{defects} outstanding (repair declined)")
+            elif decision.state == "conflict":
+                replies = ", ".join(map(str, decision.replaces))
+                actions.append(f"Agent: replace repair question {question.id}; replies {replies} conflict")
+                blockers += ["repair authority disputed", f"{defects} outstanding"]
+            else:
+                actions.append(f"Maintainer: answer repair question {question.id} for {defects} at {revision}")
+                blockers.append(f"{defects} outstanding")
+            if entry.blockers and entry.blockers != "none recorded":
+                blockers.append(plain(entry.blockers))
+    elif stopped:
+        actions.append(f"Maintainer: comment `@copilot continue` so the agent reconciles the stopped repair "
+                       f"at {revision}")
+        blockers.append("repair stopped")
+    elif view.entries:
+        for entry in view.entries:
+            question = entry.question
+            actions.append(f"Agent: ask again; repair question {question.id} is for "
+                           f"`{question.target.head[:7]}`, not {revision}")
+            blockers.append(f"repair question {question.id} is stale")
+        actions[-1] += idle
+    else:
+        actions.append(f"Agent: ask the repair question for {revision}{idle}")
+        blockers.append("repair obligation outstanding")
+    blockers.append("full verification due")
+    unresolved = sdd_gates.thread_count("UNRESOLVED_THREADS")
+    escalated = sdd_gates.thread_count("ESCALATED_THREADS")
+    if unresolved is None or escalated is None or escalated > unresolved:
+        blockers.append("review history unavailable (not agreement)")
+    elif unresolved:
+        blockers.append(f"{unresolved} unresolved review thread(s), {escalated} escalated")
+    if question_count:
+        blockers.append(f"{question_count} open question(s)")
+
+    details = []
+    for entry in view.entries:
+        question, decision = entry.question, entry.decision
+        target = question.target
+        details.append(f"- [question {question.id}]({question.url}) for {question.task} "
+                       f"({', '.join(question.defects)}) at `{target.head[:7]}`: {decision.state}")
+        for reply in decision.sources:
+            selection = ", ".join(reply.selection)
+            details.append(f"  - [reply {reply.id}]({reply.url}) by {plain(reply.login)}: {reply.action} {selection}"
+                           .rstrip())
+        for cid in decision.replaces:
+            details.append(f"  - conflicting [reply {cid}]({view.server}/{target.repo}/pull/{target.number}"
+                           f"#issuecomment-{cid})")
+        for cid, reason in decision.issues:
+            details.append(f"  - ignored comment {cid}: {plain(reason)}")
+        for defect, run, attempt, job in entry.runs:
+            details.append(f"  - [{defect}: run {run} attempt {attempt} job {job}]"
+                           f"({view.server}/{target.repo}/actions/runs/{run}/job/{job})")
+        if entry.checks:
+            details.append(f"  - required checks: {plain(entry.checks.replace('`', ''))}")
+    for entry in episode:
+        used = repair.CONSUMED_RE.fullmatch(entry)
+        if used:
+            details.append(f"- published: question {used[1]} {used[2]} by run {used[3]} attempt {used[4]} "
+                           f"from `{used[5][:7]}`")
+        elif entry.startswith(REPAIR_STOPPED):
+            details.append(f"- stopped: {plain(entry[len(REPAIR_STOPPED):])}")
+    return " · ".join(actions), "; ".join(blockers), details or ["No verified repair question or result."]
 
 
 def open_questions(ledger_dir: Path) -> tuple[dict[str, str], list[tuple[str, str]]]:
@@ -173,7 +389,8 @@ def review_action(pr_url: str) -> str:
 
 
 def feature_summary(ledger_dir: Path, snapshot: dict, paths: list[str] | None, note: str, pr_url: str,
-                    *, metadata: dict[str, str] | None = None, question_count: int = 0) -> str:
+                    *, metadata: dict[str, str] | None = None, question_count: int = 0,
+                    repair_rows: tuple[str, str] | None = None) -> str:
     phase = snapshot["phase"]
     if phase == "implement" and snapshot.get("implement") == "done":
         phase = "converge"
@@ -196,6 +413,8 @@ def feature_summary(ledger_dir: Path, snapshot: dict, paths: list[str] | None, n
         action = f"Answer {question_count} open question" + ("s" if question_count != 1 else "")
     elif phase == "approval" and not (metadata and metadata.get("blocked")):
         action = "Maintainer: approve or request changes"
+    elif repair_rows:
+        action = repair_rows[0]
     elif snapshot.get("awaiting") == "human":
         action = "Maintainer: see the open decision"
     elif phase == "review":
@@ -208,6 +427,8 @@ def feature_summary(ledger_dir: Path, snapshot: dict, paths: list[str] | None, n
         action = "Agent continues the current stage"
 
     rows = [("Stage", stage), ("Tasks", progress), ("Next", action), ("Changes", change_scope(ledger_dir, paths))]
+    if repair_rows:
+        rows.insert(3, ("Blockers", repair_rows[1]))
     lines = ["| Field | Status |", "| --- | --- |"]
     for label, value in rows:
         # Keep literal separators in the cell without escaping links or inline commands.
@@ -264,7 +485,7 @@ def check_evidence(server: str, repo: str, head: str, *, offline: bool = False) 
 
 def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict | None = None,
            paths: list[str] | None = None, note: str = "", pr_url: str = "", evidence: str = "",
-           legacy: bool = False, handoff: notify.Handoff | None = None) -> str:
+           legacy: bool = False, handoff: notify.Handoff | None = None, repair: RepairView | None = None) -> str:
     """The whole block, markers included. Links are absolute: relative links in a
     pull request description resolve against the pull request's page."""
     files = ASSESSMENT_FILES if (ledger_dir / "intake.md").exists() else FEATURE_FILES
@@ -287,9 +508,14 @@ def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict |
             notice = re.search(r"^❓ \*\*(\d+) open question\(s\)\*\* .*$", status_md, re.M)
             if notice and notice[1] != str(count):
                 status_md = status_md.replace(notice[0], "")
-        lines.append(feature_summary(ledger_dir, snapshot, paths, note, pr_url,
-                                     metadata=metadata, question_count=count))
+        repairing = snapshot.get("repair", "none") != "none"
+        action, blockers, repair_details = repair_summary(ledger_dir, snapshot, repair, count) if repairing \
+            else ("", "", [])
+        lines.append(feature_summary(ledger_dir, snapshot, paths, note, pr_url, metadata=metadata,
+                                     question_count=count, repair_rows=(action, blockers) if repairing else None))
         lines += ["", "<details open>", "<summary>Gate details</summary>", "", status_md.strip(), "", "</details>"]
+        if repairing:
+            lines += ["", "<details>", "<summary>Repair evidence</summary>", "", *repair_details, "", "</details>"]
         if evidence:
             lines += ["", evidence]
     else:
@@ -554,13 +780,16 @@ def build_block(ledger_dir: Path, snapshot: dict, repo: str, head_sha: str, base
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
     note = continuation_note(repo, number, ledger_dir, head_sha) if number else ""
     status_md = auto_continue.apply_note(gate_status(ledger_dir), note)
-    paths, evidence = None, ""
+    paths, evidence, view = None, "", None
     if snapshot["kind"] == "sdd":
         paths = changed_paths(base_sha, head_sha)
         evidence = check_evidence(server, repo, head_sha, offline=offline)
+        if snapshot.get("repair", "none") != "none":
+            view = (read_repair(repo, number, head_sha, base_sha, server) if number
+                    else RepairView(head_sha, base_sha, server, readable=False))
     block = render(status_md, ledger_dir, f"{server}/{repo}/blob/{head_sha}", snapshot=snapshot,
                    paths=paths, note=note, pr_url=f"{server}/{repo}/pull/{number}" if number else "",
-                   evidence=evidence, legacy=legacy, handoff=handoff)
+                   evidence=evidence, legacy=legacy, handoff=handoff, repair=view)
     if not status_region(block) or REFS in block or sdd_gates.closing_issues(block):
         raise ValueError("the generated block contains conflicting metadata")
     return block
