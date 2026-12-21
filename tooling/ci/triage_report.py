@@ -606,7 +606,10 @@ def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruct
         if not isinstance(comment.get("body"), str) or not created:
             doubtful = True  # An unreadable comment could be the reply.
             continue
-        if created <= instruction.created or source not in decision.findall(body):
+        if created < instruction.created or source not in decision.findall(body):
+            continue
+        if created == instruction.created:
+            doubtful |= body.startswith(_DISPOSITIONS)
             continue
         if not trusted_reply(comment) or comment.get("lastEditedAt") or comment.get("isMinimized"):
             doubtful = True
@@ -733,7 +736,7 @@ def _observed_instructions(snapshot: Snapshot, selections: Mapping[tuple[int, st
                     if instruction and not instruction.grouped:
                         continue
                 created = _time(comment.get("createdAt"))
-                if instruction and instruction.revision and (not created or created > instruction.created):
+                if instruction and instruction.revision and (not created or created >= instruction.created):
                     yield (instruction.source, entry, instruction.revision), instruction
 
 

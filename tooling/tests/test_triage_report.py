@@ -892,6 +892,17 @@ class EffectTest(unittest.TestCase):
                 self.assertEqual(self.changed(unreceipted(change)),
                                  [("E10", "reply", "absent", ()), ("E10", "resolution", "absent", ())])
 
+    def test_attributed_reply_tied_with_instruction_is_uncertain(self):
+        document = interrupted()
+        self.comments(document)[-1]["createdAt"] = document["history"]["timeline"][1]["created_at"]
+        self.assertEqual(effects(document)[0], ("E10", "reply", "uncertain", ("observation",)))
+
+        document["history"]["publications"].clear()
+        self.assertEqual(effects(document)[0], ("E10", "reply", "uncertain", ("observation",)))
+        del self.comments(document)[2]  # No proof to create an effect independently of the visible reply.
+        self.assertEqual(classified(document), [("E10", "outstanding", "missing_proof")])
+        self.assertEqual(effects(document)[0], ("E10", "reply", "uncertain", ("observation",)))
+
     def test_closure_alone_never_confirms_resolution(self):
         def closed(by):
             return lambda d: d["history"]["threads"][0].update(isResolved=True, resolvedBy=by)
