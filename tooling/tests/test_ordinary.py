@@ -26,6 +26,7 @@ FEATURE = Path("specs/042-example")
 REPO = "example/project"
 DECISION = f"https://github.com/{REPO}/pull/43#issuecomment-101"
 BRANCH = "copilot/example"
+APPENDED = "## Phase 9: Convergence\n- [ ] T003 Third\n  Check: third result\n"
 
 
 def comparison_report(*, states, starts, requests, jobs, last_confirmed, expected):
@@ -906,6 +907,73 @@ class OrdinaryResumeTest(unittest.TestCase):
         self.evidence["session"]["scope"] = ["T001", "T002"]
         self.evidence["action"].update(task="T001", prerequisites=[])
         self.assert_stop(self.evidence)
+
+    def append_tasks(self, text=APPENDED, edit=lambda tasks: tasks, *, converge=True, extra=None):
+        """Converge appends a phase after confirmed history, with its ledger and research record."""
+        self.finish_task(2)
+        ledger = self.feature / "gates.md"
+        state = "converge: in-progress" if converge else "converge: pending"
+        ledger.write_text(ledger.read_text().replace("converge: pending", state)
+                          + "- 2026-12-21 — convergence pass 1: appended T003\n")
+        (self.feature / "research.md").write_text("## Converge pass 1\n")
+        if extra:
+            (self.work / extra).write_text("unexplained\n")
+        tasks = self.feature / "tasks.md"
+        tasks.write_text(edit(tasks.read_text()) + text)
+        self.advance()
+        session = self.evidence["session"]
+        for writer in (session["caller"], *session["active"]):
+            writer["launch"] = self.evidence["checkpoint"]["tip"]
+        session["scope"] = ["T003"]
+
+    def test_resume_selects_task_appended_after_confirmed_history(self):
+        self.append_tasks()
+        result = self.resume(self.evidence)
+        self.assertEqual(0, result.returncode, result.stderr or result.stdout)
+        report = json.loads(result.stdout)
+        self.assertEqual("consistent", report["result"])
+        self.assertEqual(["T001", "T002"], report["confirmed"])
+        self.assertEqual(["T003"], report["scope"])
+        self.assertEqual("T003", report["task"])
+        with patch.object(ordinary_host, "installed_resume", wraps=ordinary_host.installed_resume) as child:
+            result, _ = self.host_resume(self.host_reads(), self.host_reads())
+        child.assert_called_once()
+        self.assertEqual("consistent", result["result"], result)
+        self.assertEqual("T003", result["task"])
+        # Appended tasks are as fixed as approved ones once published.
+        tasks = self.feature / "tasks.md"
+        tasks.write_text(tasks.read_text().replace("third result", "weaker check"))
+        self.advance()
+        self.assert_stop(self.evidence)
+        self.assert_inspection(self.host_resume(self.host_reads(), self.host_reads())[0])
+
+    def test_appended_tasks_keep_approved_history(self):
+        ordered = "- [X] T001 First\n  Check: first result\n- [X] T002 Second\n"
+        changed, order = "changed task wording", "Reconcile approved task order"
+        for case, edit, text, options, reason in (
+            ("wording", lambda t: t.replace("T002 Second", "T002 Later"), APPENDED, {}, changed),
+            ("verification", lambda t: t.replace("first result", "weaker check"), APPENDED, {}, changed),
+            ("removed", lambda t: t.replace("- [X] T002 Second\n", ""), APPENDED, {}, changed),
+            ("reordered", lambda t: t.replace(ordered, "- [X] T002 Second\n- [X] T001 First\n  Check: first result\n"),
+             APPENDED, {}, changed),
+            ("inserted", lambda t: t.replace("- [X] T002", "- [ ] T003 Third\n- [X] T002"), "", {}, changed),
+            ("duplicate", lambda t: t, "## Phase 9: Convergence\n- [ ] T002 Again\n", {}, "duplicate"),
+            ("reversed", lambda t: t.replace("[X] T002", "[ ] T002"), APPENDED, {}, "reopening"),
+            ("ticked", lambda t: t, APPENDED.replace("[ ] T003", "[X] T003"), {}, changed),
+            ("unexplained", lambda t: t, APPENDED, dict(extra="input.txt"), "convergence record"),
+            ("not converging", lambda t: t, APPENDED, dict(converge=False), "appended by convergence"),
+        ):
+            with self.subTest(case=case):
+                self.prepare()
+                self.append_tasks(text, edit, **options)
+                self.assertIn(reason, self.assert_stop(self.evidence)["reason"])
+                with patch.object(ordinary_host, "installed_resume", wraps=ordinary_host.installed_resume) as child:
+                    result, _ = self.host_resume(self.host_reads(), self.host_reads())
+                self.assert_inspection(result)
+                if case in ("reordered", "inserted"):
+                    # approval_drift accepts moved blocks, so the host checks approved order itself.
+                    self.assertIn(order, result["reason"])
+                    child.assert_not_called()
 
     def host_reads(self):
         """Separate host assignment, GitHub reads and installed-check projection."""

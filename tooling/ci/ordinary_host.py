@@ -163,9 +163,11 @@ def applicable_checks(feature, pr, evidence, rules, gate="published"):
     approved, _ = sdd_gates._task_blocks(git("show", f"{reviewed}:{feature}/tasks.md"))
     current = git("show", f"{head}:{feature}/tasks.md")
     tasks = re.findall(r"^\s*- \[([ xX])\] (T[0-9]+)\b", current, re.M)
+    ids = [task for _, task in tasks]
     first_open = next((i for i, (mark, _) in enumerate(tasks) if mark == " "), None)
-    require([task for _, task in tasks] == list(approved) and first_open is not None
-            and list(approved)[:first_open] == action["prerequisites"]
+    # Converge may append new tasks after the approved ones; approval_drift rejects other task edits.
+    require(ids[:len(approved)] == list(approved) and len(set(ids)) == len(ids) and first_open is not None
+            and ids[:first_open] == action["prerequisites"]
             and tasks[first_open][1] == action["task"], "Reconcile approved task order and prerequisite ticks")
 
     # Include both sides of renames, even when the integration resolved a change back to the reviewed version.

@@ -111,3 +111,6 @@ on the human's behalf.
 - 2026-12-21 — implementation complete
 - 2026-12-21 — converge pass 1 (full, initial): head 605698e, approval 5afe136 (no drift); 51/51 keys; local 49 ordinary + 118 regressions + default host OK; CI run 50787050718 attempt 1 and SDD gates 50787050544 attempt 1 success; gaps FR-005 HIGH (appended tasks rejected), SC-006 LOW (default before untested), plan:host-check LOW (child actor dropped); next=repair, appended T011-T013; details in research.md#converge-pass-1
 - 2026-12-21 — paused in converge after pass 1: repairs wait for a fresh session
+- 2026-12-21 — resumed: T011 (Phase 7: Convergence)
+- 2026-12-21 — implement session: T011–T013 (Phase 7: Convergence)
+- 2026-12-21 — T011: appended convergence task selected by installed resume and host verification; changed wording or verification lines, removed, reordered, inserted, duplicate, pre-ticked and reversed tasks, unexplained paths and appends outside convergence still stop; 51 ordinary and 118 regression tests passed with the synced copy
