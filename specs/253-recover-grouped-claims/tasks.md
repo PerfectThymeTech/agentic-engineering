@@ -26,8 +26,8 @@ Repository automation: `tooling/ci/` (code), `tooling/tests/` (tests),
 
 **Purpose**: Pin the demonstrated defect offline before changing behavior (FR-007).
 
-- [ ] T001 [US1] Add a failing reproducer to tooling/tests/test_triage_decisions.py: a 30-entry claim where the REST timeline lacks the post-claim acquisition that the independent history shows (incident shape, quickstart scenario 2), and one where REST lacks a second post-claim acquisition (scenario 4). Assert that `validate_group(..., lock_events=...)` raises a refusal whose text starts with `Grouped decision preparation: lock_disagrees` in both cases.
-  Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py`. Expected failure: the new tests error with `TypeError` (no `lock_events` input) and the second case is accepted today. T004 restores green with the same command.
+- [ ] T001 Add a failing reproducer to tooling/tests/test_triage_decisions.py: a 30-entry claim where the REST timeline lacks the post-claim acquisition that the independent history shows (incident shape, quickstart scenario 2), and one where REST lacks a second post-claim acquisition (scenario 4, accepted by today's start count). Assert that `validate_group(..., lock_events=...)` raises a refusal whose text starts with `Grouped decision preparation: lock_disagrees` in both cases.
+  Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py`. Expected failure: both new tests error with `TypeError` because `validate_group` has no `lock_events` input; all other tests pass. T004 restores green with the same command.
 
 ## Phase 2: Foundational
 

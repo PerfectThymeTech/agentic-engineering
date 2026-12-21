@@ -50,3 +50,4 @@ on the human's behalf.
 - 2026-12-21 — clarify passed after 2 round(s); fresh scan found no remaining questions
 - 2026-12-21 — plan created or updated
 - 2026-12-21 — tasks created or updated
+- 2026-12-21 — tasks created or updated: T001 moved to a shared phase after size.py rejected the story label; expected failure clarified (TypeError). size: 9 tasks, 3 story phases, largest 2, none exceeded
