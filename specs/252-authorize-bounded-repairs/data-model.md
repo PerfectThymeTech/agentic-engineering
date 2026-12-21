@@ -12,6 +12,15 @@ rewriting a failed pass or storing raw logs.
 | Decision | Original reply ID and link, actor ID and login, time, question ID, exact selected IDs or refusal, supersession link where applicable | Human authority verified at use. Record immutable references, not reusable permission. |
 | Writer and result | PR-bound implementing identity, native run and attempt, starting head, task, permitted delta, before/after evidence, publication outcome and resulting revision | Compare with independently observed ownership, actual diff and remote history. Store the resulting head in subsequent evidence, never inside its own commit. |
 
+## Contract fields
+
+`Ledger.repair` takes only the states below. The obligation row defines
+`Obligation.identity`, `Obligation.failures` and `Obligation.scope`.
+The question row defines `Question.id` and `Question.target`; the decision
+row defines `Decision.source` and `Decision.selection`. The writer and result
+row defines `Writer.identity`, `Result.delta` and `Result.publication`.
+These are logical fields, not a second persistence format.
+
 ## Transitions
 
 | From | Event | Result |
