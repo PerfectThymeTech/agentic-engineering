@@ -1,12 +1,80 @@
 ---
 feature: 258-locked-stage-verification
-gate: analyze
-round: 1
-status: answered
-presentation_id: P258c
+gate: clarify
+round: 3
+status: open
+presentation_id: P258d
 ---
 
-# Questions: analyze round 1 (presentation P258c, answered)
+# Open questions: clarify round 3 (presentation P258d)
+
+Design only. Answering this question authorizes no run, lock, dispatch,
+retry, private read, change to #185 or its hold, setting change, readiness
+or merge. The procedure stays **unverified**.
+
+The P258c answers changed the specification (Q10, Q11, Q15, Q16), so
+clarify reopened. A fresh scan of the updated specification at `c4f4dc3`
+found one decision that needs a human. The agent paused here. Answer from
+any device:
+
+- **On the pull request**, one comment that starts with `@copilot`, for
+  example: `@copilot P258d Q19: A`.
+- **In a live agent session**, answer in chat with the presentation ID
+  `P258d`.
+
+`Q19: yes` or `Q19: recommended` accepts the recommendation. A short
+answer allows five words. Implementation approval is asked separately,
+only after a clean analysis.
+
+## Ready
+
+One group (Q19).
+
+## Q19: SDD gates writes during the run
+
+**Question:** May the SDD gates runs that the run starts change #185's labels, description or comments without stopping the run? ([FR-009](spec.md#functional-requirements))
+
+Why it matters: the unchanged lock step dispatches SDD gates on #185 inside
+the run window. That workflow syncs the phase and `sdd:needs-input`
+labels, rewrites the description's status block when the observed check
+runs change (the new gates run is such a change), and can post a
+notification comment. It writes with the same bot token as the lock step.
+Under the Q10 precedence each of these writes is an `unexpected write`, so
+as written almost every run would stop before it produces evidence. The
+answer decides which effects a run authorization lists and which stop
+conditions the fixtures test.
+
+**Recommended:** Option A: it keeps the unchanged lock step (FR-001) able
+to finish a run. It permits only the gates run's routine updates, which
+publish nothing new. A new comment on the held pull request still stops
+the run.
+
+| Option | Description |
+| --- | --- |
+| A | FR-009 adds the SDD gates runs' label sync (phase labels and `sdd:needs-input`) and status-block refresh on #185, made by the unchanged `sdd-gates.yml`; reported as a separate count, never in P, H or R; any comment, including a notification, is `unexpected write` |
+| B | As A, and also the notification comments `notify.py` posts with its marker |
+| C | Keep FR-009 strict: any such write is `unexpected write` and stops the run; the verification-round feature measures how often that happens and owns it as a feasibility blocker |
+| Short | Provide a different short answer (5 words) |
+
+Depends on: none. Covers: [FR-009](spec.md#functional-requirements), [FR-011](spec.md#functional-requirements), [US1 AC1](spec.md#user-story-1---assess-a-future-controlled-run-before-deciding-on-the-hold-priority-p1).
+Scope, premises and consequences: permitted effects of the SDD gates runs
+that a run starts. Premises: Q4 A allowed one SDD gates dispatch from the
+lock step and at most one SDD gates rerun or dispatch at release but
+didn't list that workflow's own writes; Q10 A classifies a bot change
+outside FR-009 as `unexpected write`; the lock step and SDD gates both
+write with `github.token`. Consequence: sets FR-009, the authorization's
+effects line, the fixture catalog and review criterion R5.
+
+## Blocked
+
+None.
+
+## Settled
+
+Analyze round 1 (P258c, Q10-Q18) and clarify rounds 1-2 (P258a Q1-Q5,
+P258b Q6, Q7, Q9) are settled below. Q8 is withdrawn.
+
+## Analyze record (round 1, presentation P258c, answered)
 
 Design only. These answers authorize no run, lock, dispatch, retry,
 private read, change to #185 or its hold, setting change, readiness or
@@ -16,7 +84,7 @@ merge. The procedure stays **unverified**.
 this round is open. See [Live reply to P258c](#live-reply-to-p258c). The
 frozen list below is kept as presented at `407fb39` (scan at `7eda4dc`).
 
-### Analysis scan
+#### Analysis scan
 
 ```json
 {"revision": "7eda4dc", "pass": 1, "finding_ids": ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9"]}
@@ -34,11 +102,11 @@ frozen list below is kept as presented at `407fb39` (scan at `7eda4dc`).
 | <a id="a8"></a>A8 | MEDIUM | research.md headings; plan.md Summary and Rejected alternatives | R1-R8 research labels collide with R1-R9 review criteria and set R | Q17 |
 | <a id="a9"></a>A9 | LOW | research.md R2 V1; spec.md Cap accounting V1 | V1 derivation sums to 6, allowance 7 | Q18 |
 
-## Ready
+### Ready
 
 None. As presented, one group (Q10-Q18), now settled.
 
-## Q10: Foreign event outcome
+### Q10: Foreign event outcome
 
 **Question:** Which outcome applies to an event on #185 that is not one of the run's own two events? (A1, HIGH)
 
@@ -55,7 +123,7 @@ Why it matters: One fixture or run can't expect two different stop reasons, so o
 Depends on: none. Covers: spec.md#functional-requirements, spec.md#user-story-2---keep-the-incident-history-and-the-runs-own-events-apart-priority-p1; [A1](#a1) (HIGH).
 Scope, premises and consequences: stop reasons for foreign events; US2 AC3, FR-009 and US4 AC2 name different outcomes; Changes US2 AC3, FR-009, FR-011 and fixture F13; reopens clarify.
 
-## Q11: Authorization location and binding
+### Q11: Authorization location and binding
 
 **Question:** Where does the run authorization live and how is it bound to one run? (A2, HIGH)
 
@@ -72,7 +140,7 @@ Why it matters: Without a fixed location and binding, the run can't validate its
 Depends on: none. Covers: spec.md#functional-requirements; [A2](#a2) (HIGH).
 Scope, premises and consequences: FR-013 location and binding; FR-013 names neither location nor how a run number is known before dispatch; Changes FR-013; reopens clarify.
 
-## Q12: Runtime field coverage
+### Q12: Runtime field coverage
 
 **Question:** How should the runtime entities in data-model.md be covered when no task here implements them? (A3, HIGH)
 
@@ -89,7 +157,7 @@ Why it matters: The constrained-field rule requires each field to have an implem
 Depends on: none. Covers: data-model.md, tasks.md; [A3](#a3) (HIGH).
 Scope, premises and consequences: constrained-field coverage; Own start, Own release, Stage observation, Run authorization and Request ledger fields have no implementing task; Changes data-model.md and T002.
 
-## Q13: Blockers after review
+### Q13: Blockers after review
 
 **Question:** How should blockers.md be handled after the reviewed commit? (A4, HIGH)
 
@@ -106,7 +174,7 @@ Why it matters: FR-014 makes the report stale after any design change, so T005's
 Depends on: none. Covers: spec.md#functional-requirements, tasks.md; [A4](#a4) (HIGH).
 Scope, premises and consequences: report staleness; FR-014 makes any later design change stale; T004 edits blockers.md after the review; Changes T004 and T005.
 
-## Q14: Fixture catalog gaps
+### Q14: Fixture catalog gaps
 
 **Question:** Should the fixture catalog cover the four FR-015 cases it lacks? (A5, MEDIUM)
 
@@ -124,7 +192,7 @@ Why it matters: Four refusal paths would reach the review and the verification-r
 Depends on: none. Covers: spec.md#functional-requirements, contracts/fixtures.md; [A5](#a5) (MEDIUM).
 Scope, premises and consequences: fixture coverage; US4 needs a fixture per FR-015 case; Changes contracts/fixtures.md.
 
-## Q15: Fixture execution ownership
+### Q15: Fixture execution ownership
 
 **Question:** Do you confirm that the fixtures run only in the verification-round feature? (A6, MEDIUM)
 
@@ -142,7 +210,7 @@ Why it matters: SC-002's 100 % result and US2/US4's independent tests can't be m
 Depends on: none. Covers: spec.md#success-criteria-mandatory, spec.md#clarifications; [A6](#a6) (MEDIUM).
 Scope, premises and consequences: acceptance ownership; Q1 puts production code in a separate feature; design only; Changes T001 and T006.
 
-## Q16: Rate-limit feasibility
+### Q16: Rate-limit feasibility
 
 **Question:** How should the possibly infeasible rate-limit pre-funding be handled? (A7, MEDIUM)
 
@@ -160,7 +228,7 @@ Why it matters: At a 1,000-request hourly limit the run refuses unless 870 remai
 Depends on: none. Covers: spec.md#cap-accounting-q6; [A7](#a7) (MEDIUM).
 Scope, premises and consequences: rate-limit precondition; At 1,000 per hour the run needs 870 remaining; repository use unmeasured; Changes T001 or the spec.
 
-## Q17: R label overload
+### Q17: R label overload
 
 **Question:** How should the overloaded R labels be disambiguated? (A8, MEDIUM)
 
@@ -178,7 +246,7 @@ Why it matters: Reviewers could cite the wrong R item, weakening the R1-R9 verdi
 Depends on: none. Covers: research.md, plan.md; [A8](#a8) (MEDIUM).
 Scope, premises and consequences: terminology; R is the own-events set, R1-R9 the review criteria and R1-R8 the research decisions; Changes research.md and plan.md.
 
-## Q18: V1 allowance
+### Q18: V1 allowance
 
 **Question:** How should the V1 allowance mismatch be resolved? (A9, LOW)
 
@@ -196,11 +264,11 @@ Why it matters: Reviewers checking R6 find a sum that doesn't match its allowanc
 Depends on: none. Covers: research.md, spec.md#cap-accounting-q6; [A9](#a9) (LOW).
 Scope, premises and consequences: cap arithmetic; Listed V1 reads sum to six; allowance is seven; Changes research.md or spec.
 
-## Blocked
+### Blocked
 
 None.
 
-## Settled
+### Settled
 
 All by @marvinbuss, [live reply to P258c](#live-reply-to-p258c);
 `decisions.py` settled each with no reply issues and one disposition per
@@ -224,7 +292,7 @@ finding (A1-A9).
 
 Clarify decisions Q1-Q7 and Q9 are settled below; Q8 is withdrawn.
 
-### Live reply to P258c
+#### Live reply to P258c
 
 @marvinbuss answered presentation `P258c` on 2026-12-21 for #268, relayed
 live by the GitHub Copilot app Project conversation that coordinates this
