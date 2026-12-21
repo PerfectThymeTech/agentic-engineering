@@ -2,7 +2,7 @@
 feature: 241-hosted-lock-history
 gate: implement
 round: 2
-status: open
+status: answered
 ---
 
 # T008: Hosted verification
@@ -19,11 +19,10 @@ verify both original views independently against the same incident reference:
 19/19 ordered starts and 7/7 boundaries per view. Counts alone do not prove
 [identity or coverage](contracts/incident-reference.md#hosted-identity-proof).
 
-Reply on [PR #247](https://github.com/PerfectThymeTech/agentic-engineering/pull/247)
-with `@copilot Q9: <authorization reference and sanitized results location>`
-or `@copilot Q9: stop` if unavailable. Share only safe coverage results and
-diagnostics, never identities, raw records or private trace links. Do not
-trigger triage for evidence. Neither answer lifts the #185 hold.
+**Answer:** [@marvinbuss chose stop](https://github.com/PerfectThymeTech/agentic-engineering/pull/247#issuecomment-7906706153)
+on 2026-12-21. T008 remains unchecked. No hosted verification was authorized
+or performed, so recovery remains unverified. The #185 gate stays blocked,
+the local patch unpublished and review rechecks on hold.
 
 ## Revised design: approval (answered, analyze round 3)
 
