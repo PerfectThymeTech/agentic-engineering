@@ -207,9 +207,38 @@ def task_intent(text):
     return re.sub(r"(?m)^([ \t]*- )\[[xX]\] (?=T\d+\b)", r"\1[ ] ", text)
 
 
-def check_advance(feature, sha, parents, base, changed, reopened=False):
+def blocks(text):
+    """Each task's unticked line with its indented lines, and the other non-blank lines (sdd_gates rule)."""
+    found, other, current = {}, [], None
+    for line in task_intent(text).replace("\r\n", "\n").split("\n"):
+        line = line.rstrip()
+        task = gates.TASK_RE.match(line)
+        if task:
+            require(task[2] not in found, "Resolve duplicate or unphased tasks")
+            current = found[task[2]] = [line]
+        elif not line:
+            continue
+        elif current is not None and line[0].isspace():
+            current.append(line)
+        else:
+            current = None
+            other.append(line)
+    return found, other
+
+
+def appended(earlier, text):
+    """Earlier tasks keep wording, verification lines and order; new tasks may only follow them."""
+    old, old_other = blocks(earlier)
+    new, new_other = blocks(text)
+    require(list(new)[:len(old)] == list(old) and all(new[task] == old[task] for task in old)
+            and all(line in new_other for line in old_other),
+            "Reconcile changed task wording or verification lines")
+    return list(new)[len(old):]
+
+
+def check_advance(feature, sha, parents, base, changed, reopened=False, added=False):
     if len(parents) == 2:
-        require(not changed and git("merge-base", parents[1], base) == parents[1],
+        require(not changed and not added and git("merge-base", parents[1], base) == parents[1],
                 "Reconcile a merge outside the observed base history")
         return
     require(len(parents) == 1, "Reconcile unexpected checkpoint parents")
@@ -220,6 +249,10 @@ def check_advance(feature, sha, parents, base, changed, reopened=False):
                 "Verify a separate task reopening and ledger entry")
     elif changed:
         require(set(paths) - metadata - {f"{feature}/tasks.md"}, "Verify the work accompanying the task tick")
+    elif added:
+        require(f"{feature}/tasks.md" in paths
+                and set(paths) <= metadata | {f"{feature}/tasks.md", f"{feature}/research.md"},
+                "Verify appended tasks with only their convergence record")
     else:
         require(paths and set(paths) <= metadata, "Reconcile an unexplained branch advance")
 
@@ -272,8 +305,8 @@ def history(feature, approval, writer, action, checkpoint, report):
             and any(row[0] == writer["launch"] for row in commits),
             "Reconcile complete approval and launch history")
     reviewed = approval["reviewed"]
-    baseline = git("show", f"{reviewed}:{feature}/tasks.md")
-    previous = tasks(baseline)
+    earlier = git("show", f"{reviewed}:{feature}/tasks.md")
+    previous = tasks(earlier)
     expected = []
     closed = {}
     launch_scope = None
@@ -289,12 +322,16 @@ def history(feature, approval, writer, action, checkpoint, report):
                 and len(approvals) == approval["round"] and approval["source"] in approvals[-1].split(),
                 "Reconcile the approved ledger, round and human decision")
         text = git("show", f"{sha}:{feature}/tasks.md")
-        require(task_intent(text) == task_intent(baseline),
-                "Reconcile changed task wording or verification lines")
+        added = appended(earlier, text)
         current = tasks(text)
+        require(all(current[key][0] == previous[key][0] for key in previous)
+                and not any(current[key][1] for key in added),
+                "Reconcile changed task wording or verification lines")
         changed = [key for key in previous if current[key] != previous[key]]
         reopened = [key for key in changed if not current[key][1]]
-        check_advance(feature, sha, parents, action["base"]["sha"], changed, bool(reopened))
+        require(not added or (data.get("converge") == "in-progress" and (reopened or not changed)),
+                "Verify open tasks appended by convergence")
+        check_advance(feature, sha, parents, action["base"]["sha"], changed, bool(reopened), bool(added))
         if reopened:
             old = last_ledger.partition("## History")[2]
             new = record.partition("## History")[2]
@@ -317,6 +354,7 @@ def history(feature, approval, writer, action, checkpoint, report):
         if sha == writer["launch"]:
             launch_scope = scope(current)
         previous = current
+        earlier = text
         last_ledger = record
     require(expected == checkpoint["transitions"], "Verify the tested commit for every task transition")
     report["confirmed"] = [task for task in current if task in closed]
