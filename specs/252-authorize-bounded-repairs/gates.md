@@ -16,7 +16,7 @@ converge: pending
 converge_passes: 2
 converge_gap_passes: 1
 repair: none
-review_rounds: 5
+review_rounds: 6
 updated: 2026-12-21
 ---
 
@@ -97,5 +97,6 @@ on the human's behalf.
 - 2026-12-21 — review round 3: 2 applied, 0 rejected, 7 escalated
 - 2026-12-21 — review round 4: 0 applied, 0 rejected, 3 escalated
 - 2026-12-21 — review round 5: 0 applied, 0 rejected, 3 escalated
+- 2026-12-21 — review round 6: 0 applied, 0 rejected, 2 escalated
 - 2026-12-21 — design revision selected by the maintainer (relayed by the coordinator; not implementation approval): reconcile review rounds 1-5 and the spec-conformance reviews on #265 with the design. Triage run 50911335761 finished at 86eae2c with no other active writer. Spec changes reopen clarify and every later gate; approval b388885 and convergence pass 2 stay in history but no longer apply. The four withheld security threads (E5005987299, E5005987335, E5006420606, E5006420646) and the CodeQL disposition stay with the maintainer.
 - 2026-12-21 — clarify round 2: 6 question(s) posted (Q11-Q16, presentation Pea6a5d4d on specification 040fbc1): trusted tooling source, approval proof, durable send record, defect-bound changes and evidence, explicit reply grammar, applicable open decisions. Checklist 16/16 -> 14/16 (markers open; trust-source requirements ambiguous until answered).
