@@ -14,9 +14,15 @@ Rules:
     plan.md changed, or a task in tasks.md was removed or reworded, since the
     commit that recorded the approval (git history of gates.md). Such changes
     reopen analyze and approval; ticking or adding tasks doesn't count.
+  * Repair records in the ledger's history (``repair: X → Y`` and
+    ``repair consumed: ...``) are append-only: a feature fails when a commit
+    in its history recorded one that the ledger no longer has. After a
+    repair, the merge check needs a fresh full convergence pass
+    (``gates.py check --require merge``).
   * Ready pull requests (exempt ones included) need every review thread
     resolved and no review triage in progress. The SDD review triage resolves
     the threads it applies or rejects; escalated threads wait for a human.
+    Missing or inconsistent thread counts fail: they aren't agreement.
   * An idea assessment pull request owns exactly one directory under
     .specify/assessments/ and contains evidence only: no feature specs and no
     behavior changes. An existing assessment can only be continued by a PR
@@ -39,6 +45,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -224,6 +231,29 @@ def approval_drift(feature_dir: str, history: str = "HEAD") -> list[str]:
             "converge the changed design."]
 
 
+REPAIR_LINE_RE = re.compile(r"^- \d{4}-\d{2}-\d{2} — (?:repair: \S+ → \S+|repair consumed: .+)$", re.MULTILINE)
+
+
+def repair_audit(feature_dir: str, history: str = "HEAD") -> list[str]:
+    """Repair records committed in `history` (the pull request's head in the merge queue) that the ledger no
+    longer has. History is append-only, so a rewritten ledger can't hide a repair and pass as a clean control."""
+    current = Path(feature_dir) / "gates.md"
+    now = Counter(REPAIR_LINE_RE.findall(current.read_text(encoding="utf-8"))) if current.exists() else Counter()
+    for sha in (_git("log", "--format=%H", history, "--", f"{feature_dir}/gates.md") or "").split():
+        lost = Counter(REPAIR_LINE_RE.findall(_git("show", f"{sha}:{feature_dir}/gates.md") or "")) - now
+        if lost:
+            return [f"`{feature_dir}/gates.md` lost repair history recorded in `{sha[:7]}` "
+                    f"(`{next(iter(lost))}`). History is append-only: restore the records, then verify the "
+                    "repair with a fresh full convergence pass."]
+    return []
+
+
+def thread_count(name: str) -> Optional[int]:
+    """A review thread count from the environment, or None when it's missing or not a count."""
+    value = os.environ.get(name, "").strip()
+    return int(value) if value.isdigit() else None
+
+
 def waiting_round(ledger_dir: Path, label: str, ledger: dict[str, str]) -> str:
     """Identifies the question round a ledger waits on, so each new round notifies once:
     the phase, the ledger's round counters, and questions.md's gate and round."""
@@ -242,7 +272,8 @@ def waiting_round(ledger_dir: Path, label: str, ledger: dict[str, str]) -> str:
     return "|".join(parts)
 
 
-def review_problems(draft: bool, unresolved: int, escalated: int, triage_running: bool) -> list[str]:
+def review_problems(draft: bool, unresolved: Optional[int], escalated: Optional[int],
+                    triage_running: bool) -> list[str]:
     if draft:
         return []
     problems = []
@@ -251,6 +282,14 @@ def review_problems(draft: bool, unresolved: int, escalated: int, triage_running
             "Review triage is in progress (`sdd:review-triage` label). If no triage run is active, "
             "remove the label and add `sdd:re-triage`."
         )
+    # Escalated threads are a subset of the unresolved ones (triage_sweep.review_thread_counts).
+    if unresolved is None or escalated is None or unresolved < 0 or not 0 <= escalated <= unresolved:
+        problems.append(
+            f"Review thread counts are missing or inconsistent ({unresolved if unresolved is not None else 'none'} "
+            f"unresolved, {escalated if escalated is not None else 'none'} escalated): missing or inconsistent "
+            "review history isn't agreement. Rerun SDD gates."
+        )
+        return problems
     if unresolved:
         waiting = unresolved - escalated
         parts = []
@@ -266,11 +305,11 @@ def review_problems(draft: bool, unresolved: int, escalated: int, triage_running
 def evaluate(paths: list[str], draft: bool, exempt: bool,
              closes: Optional[set[int]] = None,
              existed_before: Optional[Callable[[str], bool]] = None,
-             unresolved: int = 0, escalated: int = 0, triage_running: bool = False,
+             unresolved: Optional[int] = 0, escalated: Optional[int] = 0, triage_running: bool = False,
              references: Optional[set[int]] = None, approval_history: str = "HEAD") -> dict:
     result = {"ok": True, "messages": [], "features": [], "assessments": [], "phase": "", "label": "",
-              "phase_labels": [], "needs_input": escalated > 0, "awaiting_human": False, "waiting_round": "",
-              "issue": "", "status_md": "", "ledger_dir": ""}
+              "phase_labels": [], "needs_input": bool(escalated and escalated > 0), "awaiting_human": False,
+              "waiting_round": "", "issue": "", "status_md": "", "ledger_dir": ""}
     behavioral = [p for p in paths if is_behavioral(p)]
     dirs = feature_dirs(paths)
     assessments = assessment_dirs(paths)
@@ -325,7 +364,7 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
         if code != 0:
             result["ok"] = False
         if kind == "feature":
-            for problem in approval_drift(d, approval_history):
+            for problem in approval_drift(d, approval_history) + repair_audit(d, approval_history):
                 fail(problem)
         if (Path(d) / "gates.md").exists():
             result["ledger_dir"] = result["ledger_dir"] or d
@@ -375,8 +414,8 @@ def main() -> int:
     listed = os.environ.get("CHANGED_FILES", "")
     paths = listed_files(listed) if listed else changed_files(base, head)
     result = evaluate(paths, draft, exempt, closes, existed_at(base),
-                      unresolved=int(os.environ.get("UNRESOLVED_THREADS") or 0),
-                      escalated=int(os.environ.get("ESCALATED_THREADS") or 0),
+                      unresolved=thread_count("UNRESOLVED_THREADS"),
+                      escalated=thread_count("ESCALATED_THREADS"),
                       triage_running=os.environ.get("TRIAGE_RUNNING", "false").lower() == "true",
                       references=referenced_issues(os.environ.get("PR_BODY", "")),
                       approval_history=os.environ.get("APPROVAL_HISTORY") or "HEAD")

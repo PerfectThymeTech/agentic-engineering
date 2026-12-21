@@ -56,6 +56,29 @@ def run(*argv):
     return code, out.getvalue()
 
 
+CONSUMED = "repair consumed: question 812 D1,D2 by run 9 attempt 1 from " + "a" * 40
+
+
+def repaired_ledger(feature, *steps, proof=True):
+    """A converged feature that then needed a repair. `steps` are the `next` results of the passes logged after
+    the repair; `proof` adds the `converged after` record that normally follows an eligible pass."""
+    (Path(feature) / "tasks.md").write_text("- [x] T001 done\n", encoding="utf-8")
+    run("set", "--feature-dir", str(feature), *PASSED)
+    run("log", "--feature-dir", str(feature), "Pass 1: full, next=eligible")
+    run("log", "--feature-dir", str(feature), "converged after 1 pass(es); tests green")
+    run("set", "--feature-dir", str(feature), "repair=repair-required", "converge=in-progress",
+        "implement=in-progress", "awaiting=agent")
+    run("log", "--feature-dir", str(feature), CONSUMED)
+    run("set", "--feature-dir", str(feature), "repair=verification-due")
+    for ordinal, step in enumerate(steps, 2):
+        run("log", "--feature-dir", str(feature), f"Pass {ordinal}: next={step}")
+    run("set", "--feature-dir", str(feature), "repair=none", "converge=converged", "implement=done",
+        "awaiting=none", f"converge_passes={len(steps) + 1}")
+    if proof:
+        run("log", "--feature-dir", str(feature), f"converged after {len(steps) + 1} pass(es); tests green")
+    return run("check", "--feature-dir", str(feature), "--require", "merge")
+
+
 def write_breadcrumbs(runtime_dir, worker, rounds, barrier):
     with patch.object(gates, "RUNTIME_DIR", runtime_dir):
         for step in range(rounds):
@@ -185,6 +208,34 @@ class GatesLedgerTest(unittest.TestCase):
         ledger.write_text(re.sub(r"^repair: repair-required$", "repair: none", ledger.read_text(encoding="utf-8"),
                                  flags=re.M), encoding="utf-8")
         self.assertEqual(run("check", "--feature-dir", str(self.dir))[0], 1)
+
+    def test_merge_after_a_repair_needs_a_fresh_eligible_pass_and_convergence_record(self):
+        cases = {
+            "stale proof from before the repair": ((), False, "no convergence pass since the last repair"),
+            "convergence claimed without a pass": ((), True, "no convergence pass since the last repair"),
+            "focused pass only": (("final",), True, "`next=final`"),
+            "pass on previous inputs": (("restart",), True, "`next=restart`"),
+            "eligible pass superseded by a focused one": (("eligible", "final"), True, "`next=final`"),
+            "eligible pass without convergence": (("eligible",), False, "no `converged after` record"),
+        }
+        for name, (steps, proof, reason) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                feature = Path(tmp) / "specs" / "042-photo-albums"
+                feature.mkdir(parents=True)
+                (feature / "spec.md").write_text("# Spec\n", encoding="utf-8")
+                run("init", "--feature-dir", str(feature))
+                code, output = repaired_ledger(feature, *steps, proof=proof)
+                self.assertEqual(code, 1, output)
+                self.assertIn(reason, output)
+                self.assertEqual(run("check", "--feature-dir", str(feature))[0], 0, "only merge needs the proof")
+        code, output = repaired_ledger(self.dir, "final", "eligible")
+        self.assertEqual(code, 0, output)
+
+    def test_clean_control_without_repair_history_needs_no_pass_record(self):
+        (self.dir / "tasks.md").write_text("- [x] T001 done\n", encoding="utf-8")
+        run("set", "--feature-dir", str(self.dir), *PASSED)
+        run("log", "--feature-dir", str(self.dir), "converged after 1 pass(es); tests green")
+        self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 0)
 
     def write_tasks(self, open_in_phase_two=13):
         lines = ["# Tasks", "", "## Format: `[ID] [P?] [Story] Description`", "", "## Phase 1: Setup", "",
@@ -557,6 +608,94 @@ class SddGatesTest(unittest.TestCase):
         self.assertTrue(blocked["needs_input"])
         self.assertFalse(sdd_gates.evaluate(docs_only, draft=False, exempt=True, triage_running=True)["ok"])
         self.assertTrue(sdd_gates.evaluate(docs_only, draft=False, exempt=True)["ok"])
+
+    def queue(self, **env):
+        """The merge queue path: the pull request's own files, its head's history and the live thread counts.
+        A `None` value removes the variable."""
+        Path("pr-files.txt").write_text("src/app.py\nspecs/007-login/gates.md\n", encoding="utf-8")
+        values = {"BASE_SHA": "no-such-base", "HEAD_SHA": "no-such-head", "IS_DRAFT": "false", "EXEMPT": "false",
+                  "PR_BODY": "Closes #7", "CHANGED_FILES": "pr-files.txt", "UNRESOLVED_THREADS": "0",
+                  "ESCALATED_THREADS": "0", "APPROVAL_HISTORY": None, "GITHUB_OUTPUT": None,
+                  "GITHUB_STEP_SUMMARY": None, **env}
+        out = StringIO()
+        with patch.dict(os.environ, {k: v for k, v in values.items() if v is not None}), redirect_stdout(out):
+            for name in [k for k, v in values.items() if v is None]:
+                os.environ.pop(name, None)
+            return sdd_gates.main(), out.getvalue()
+
+    def test_repaired_feature_needs_fresh_full_proof_on_pr_and_queue_paths(self):
+        paths = ["src/app.py", "specs/007-login/gates.md"]
+        repaired_ledger(self.feature, "final")
+        focused = sdd_gates.evaluate(paths, draft=False, exempt=False, closes={7})
+        self.assertFalse(focused["ok"])
+        self.assertIn("`next=final`", "\n".join(focused["messages"]))
+        self.assertEqual(self.queue()[0], 1)
+        self.assertTrue(sdd_gates.evaluate(paths, draft=True, exempt=False, closes={7})["ok"],
+                        "a draft only needs a valid ledger")
+
+        (self.feature / "gates.md").unlink()
+        run("init", "--feature-dir", str(self.feature))
+        repaired_ledger(self.feature, "final", "eligible")
+        self.assertTrue(sdd_gates.evaluate(paths, draft=False, exempt=False, closes={7})["ok"])
+        self.assertEqual(self.queue()[0], 0)
+
+    def test_disputed_or_missing_review_history_is_never_agreement_after_a_repair(self):
+        paths = ["src/app.py", "specs/007-login/gates.md"]
+        repaired_ledger(self.feature, "eligible")
+        self.assertTrue(sdd_gates.evaluate(paths, draft=False, exempt=False, closes={7})["ok"])
+        for unresolved, escalated in ((1, 1), (2, 0), (0, 1), (1, 2), (-1, 0)):
+            with self.subTest(unresolved=unresolved, escalated=escalated):
+                self.assertFalse(sdd_gates.evaluate(paths, draft=False, exempt=False, closes={7},
+                                                    unresolved=unresolved, escalated=escalated)["ok"])
+        for counts in ({"UNRESOLVED_THREADS": None}, {"ESCALATED_THREADS": ""}, {"UNRESOLVED_THREADS": "x"},
+                       {"UNRESOLVED_THREADS": "0", "ESCALATED_THREADS": "1"}):
+            with self.subTest(counts=counts):
+                code, output = self.queue(**counts)
+                self.assertEqual(code, 1)
+                self.assertIn("isn't agreement", output)
+        self.assertEqual(self.queue(IS_DRAFT="true", UNRESOLVED_THREADS=None, ESCALATED_THREADS=None)[0], 0)
+
+    def git(self, *args):
+        return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout.strip()
+
+    def test_erased_repair_history_cannot_pass_as_a_clean_control(self):
+        self.git("init", "-q")
+        for key, value in (("user.email", "t@example.com"), ("user.name", "T"), ("commit.gpgsign", "false")):
+            self.git("config", key, value)
+        paths = ["src/app.py", "specs/007-login/gates.md"]
+        ledger = self.feature / "gates.md"
+        clean = ledger.read_text(encoding="utf-8")
+        repaired_ledger(self.feature, "final")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "repair")
+        self.assertEqual(sdd_gates.repair_audit(self.feature.as_posix()), [])
+
+        ledger.write_text(clean, encoding="utf-8")
+        (self.feature / "tasks.md").write_text("- [x] T001 done\n", encoding="utf-8")
+        run("set", "--feature-dir", str(self.feature), *PASSED)
+        run("log", "--feature-dir", str(self.feature), "converged after 1 pass(es); tests green")
+        self.assertEqual(run("check", "--feature-dir", str(self.feature), "--require", "merge")[0], 0,
+                         "the current ledger alone looks clean")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "rewrite the ledger")
+        result = sdd_gates.evaluate(paths, draft=True, exempt=False, closes={7})
+        self.assertFalse(result["ok"])
+        self.assertIn("repair history", "\n".join(result["messages"]))
+
+        head = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "--orphan", "queue")
+        self.git("commit", "-q", "-m", "squashed queue entry")
+        self.assertEqual(sdd_gates.repair_audit(self.feature.as_posix()), [], "a squash has no history")
+        self.assertTrue(sdd_gates.repair_audit(self.feature.as_posix(), head))
+        self.assertEqual(self.queue(APPROVAL_HISTORY=head)[0], 1)
+
+    def test_clean_control_is_unaffected(self):
+        paths = ["src/app.py", "specs/007-login/gates.md"]
+        (self.feature / "tasks.md").write_text("- [x] T001 done\n", encoding="utf-8")
+        run("set", "--feature-dir", str(self.feature), *PASSED)
+        self.assertTrue(sdd_gates.evaluate(paths, draft=False, exempt=False, closes={7})["ok"])
+        self.assertEqual(sdd_gates.repair_audit(self.feature.as_posix()), [])
+        self.assertEqual(self.queue()[0], 0)
 
     def make_assessment(self, name="042-offline-sync"):
         target = Path(".specify/extensions/agentic/scripts/python/gates.py")

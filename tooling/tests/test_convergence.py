@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from tooling.ci import sdd_gates
 from tooling.speckit.extensions.agentic.scripts.python import convergence, gates
-from tooling.tests.test_gates import run as run_gate
+from tooling.tests.test_gates import repaired_ledger, run as run_gate
 from tooling.tests.test_validator_tasks import wrapper
 
 
@@ -843,3 +843,26 @@ class ConvergenceBaselineTest(unittest.TestCase):
             tasks.write_text(TASKS, encoding="utf-8")
             progress = gates.task_progress(feature)
             self.assertEqual((progress["done"], progress["scope"]), (3, []))
+
+
+class RepairVerificationTest(unittest.TestCase):
+    """After a repair, completion reuses the ordinary full assessment: convergence.py itself is unchanged."""
+
+    def test_only_a_full_pass_on_the_repaired_inputs_completes_a_repair(self):
+        previous_inputs = final_assessment()
+        previous_inputs["current"].update(head="9" * 40, tree="7" * 40)
+        focused = intermediate_request()
+        focused["impact"]["affected"] = list(OBLIGATIONS)
+        focused["inventory"]["T001"]["checks"] = ["lint"]
+        steps = [convergence.assess(previous_inputs)["next"],
+                 convergence.assess(assessment(focused, OBLIGATIONS, focused["checks"], "full"))["next"],
+                 convergence.assess(final_assessment())["next"]]
+        self.assertEqual(steps, ["restart", "final", "eligible"])
+        for count in range(1, len(steps) + 1):
+            with self.subTest(steps=steps[:count]), tempfile.TemporaryDirectory() as tmp:
+                feature = Path(tmp) / "specs" / "042-exports"
+                feature.mkdir(parents=True)
+                (feature / "spec.md").write_text("# Spec\n", encoding="utf-8")
+                run_gate("init", "--feature-dir", str(feature))
+                code, output = repaired_ledger(feature, *steps[:count])
+                self.assertEqual(code, 0 if steps[count - 1] == "eligible" else 1, output)

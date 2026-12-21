@@ -98,7 +98,7 @@ with zero, one and two authorized defects.
 **Independent test:** Feed the status and gate readers stale successes and
 disputed locks, followed by clean current evidence on the correct targets.
 
-- [ ] T008 [US3] Test `tooling/tests/test_convergence.py` and `tooling/tests/test_gates.py` first, then enforce the repair-to-verification boundary in `tooling/ci/sdd_gates.py` and the merge check in `tooling/speckit/extensions/agentic/scripts/python/gates.py` with its generated copies (FR-007).
+- [X] T008 [US3] Test `tooling/tests/test_convergence.py` and `tooling/tests/test_gates.py` first, then enforce the repair-to-verification boundary in `tooling/ci/sdd_gates.py` and the merge check in `tooling/speckit/extensions/agentic/scripts/python/gates.py` with its generated copies (FR-007).
   `tooling/speckit/extensions/agentic/scripts/python/convergence.py` stays
   unchanged; its tests pin the existing full-assessment behavior. Reuse
   ordinary full assessment, audit intervening repair transitions,

@@ -167,6 +167,10 @@ REPAIR_TRANSITIONS = {
     "verification-due": {"repair-required", "none"},
 }
 REPAIR_RECORD_RE = re.compile(r"^- \d{4}-\d{2}-\d{2} — repair: (\S+) → (\S+)$", re.MULTILINE)
+# After a repair, only a fresh full pass proves completion: the last pass logged since the repair must say
+# `next=eligible` (convergence.py, also as JSON), followed by the `converged after` record.
+PASS_STEP_RE = re.compile(r"(?:\bnext=|\"next\":\s*\")([a-z_]+)")
+REPAIR_ANCHOR_RE = re.compile(r"^(?:repair: \S+ → (?:repair-required|verification-due)|repair consumed: )")
 
 # A bounded implement session takes the open tasks of one tasks.md phase, at most this many.
 MAX_SESSION_TASKS = 10
@@ -264,6 +268,26 @@ def repair_history_problems(data: dict[str, str], body: str) -> list[str]:
     return []
 
 
+def repair_proof_problems(body: str) -> list[str]:
+    """Completion proof after the last repair: earlier passes and convergence records describe other inputs."""
+    entries = HISTORY_ENTRY_RE.findall(body.split("## History", 1)[-1]) if "## History" in body else []
+    anchors = [i for i, entry in enumerate(entries) if REPAIR_ANCHOR_RE.match(entry)]
+    if not anchors:
+        return []
+    passes = [(i, steps[-1]) for i, entry in enumerate(entries)
+              if i > anchors[-1] and (steps := PASS_STEP_RE.findall(entry))]
+    if not passes:
+        return ["no convergence pass since the last repair: run a fresh full pass on the repaired inputs "
+                "(`next=eligible`)"]
+    last, step = passes[-1]
+    if step != "eligible":
+        return [f"the last convergence pass since the repair says `next={step}`: only a fresh full pass with "
+                "`next=eligible` proves completion"]
+    if not any(i > last and entry.startswith("converged after ") for i, entry in enumerate(entries)):
+        return ["no `converged after` record follows the eligible pass since the repair"]
+    return []
+
+
 def _append_history(body: str, message: str) -> tuple[str, str]:
     entry = f"- {_today()} — {message.strip()}\n"
     if "## History" in body:
@@ -350,7 +374,7 @@ def _assess_merge_problems(feature_dir: Path, data: dict[str, str]) -> list[str]
     return problems
 
 
-def merge_problems(feature_dir: Path, data: dict[str, str]) -> list[str]:
+def merge_problems(feature_dir: Path, data: dict[str, str], body: str = "") -> list[str]:
     if kind_of(data) == "assess":
         problems = _assess_merge_problems(feature_dir, data)
     else:
@@ -369,6 +393,8 @@ def merge_problems(feature_dir: Path, data: dict[str, str]) -> list[str]:
                 problems.append(f"gate `{key}` is `{data.get(key)}` (needs `{expected}`)")
         if data.get("repair", "none") != "none":
             problems.append(f"`repair` is `{data.get('repair')}` (needs `none`)")
+        else:
+            problems += repair_proof_problems(body)
         spec = feature_dir / "spec.md"
         if spec.exists() and "[NEEDS CLARIFICATION" in spec.read_text(encoding="utf-8"):
             problems.append("spec.md still contains [NEEDS CLARIFICATION] markers")
@@ -806,7 +832,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     if kind_of(data) == "sdd" and not (feature_dir / "spec.md").exists():
         problems.append("spec.md is missing")
     if args.require == "merge":
-        problems += merge_problems(feature_dir, data)
+        problems += merge_problems(feature_dir, data, body)
     if problems:
         print(f"FAIL {feature_dir.as_posix()}:")
         for p in problems:
