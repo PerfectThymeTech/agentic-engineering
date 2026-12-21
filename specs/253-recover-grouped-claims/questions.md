@@ -2,7 +2,7 @@
 feature: 253-recover-grouped-claims
 gate: analyze
 round: 2
-status: open
+status: answered
 presentation_id: Pffdd2b72
 ---
 
@@ -53,6 +53,15 @@ None.
 }
 ```
 ## Settled
+
+### Answers Pffdd2b72
+
+Live session structured reply by `marvinbuss` on 2026-12-21 to the form
+titled "Analyze round 2 · presentation Pffdd2b72 (design revision 9776125)":
+`q13=A`. No risk was accepted. Reconciliation settled Q13 with no reply
+issues. Applied to the status contract (stage notes; `history_incomplete`
+and `authority_unavailable` limited to preparation and publication) and
+task T006.
 
 ### Answers P484a5108
 
