@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 3
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 2
 accepted_risks: 0
@@ -76,3 +76,4 @@ on the human's behalf.
 - 2026-12-21 — P254e answers applied from https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7921094228 (Q16 A, Q17 A, Q18 A, Q19 A, Q20 B, Q21 A; presentation P254e at 47cd946 verified); spec changed: clarify, plan, tasks, analyze, approval reset
 - 2026-12-21 — clarify passed after a fresh scan of the analyze pass 2 spec changes (no new questions)
 - 2026-12-21 — plan updated for P254e answers (Q16 A actor nodes query, Q17 A incident_head classifier only, Q18 A approval mismatch vs scope mismatch, Q20 B, Q21 A access differs)
+- 2026-12-21 — tasks updated for P254e answers (T004-T010, T013 reworded; IDs stable; size 15/4/4, nothing exceeded)
