@@ -130,7 +130,9 @@ authorized ──► bind ──unknown──► equivalence not established
                a view the reader intentionally didn't read (its own rule
                found no decisive or eligible boundary, or an early return)
                ──► source skipped; a view left unread because the reader
-               failed closed keeps the fault's outcome below (Q52)
+               failed closed keeps the fault's outcome below (Q52); a
+               review-thread fault or a non-access auxiliary reader fault
+               in a view outranks source skipped for that view (Q50, Q54)
                  │
                  ▼
                live head ≠ incident_head and, in a complete, fault-free

@@ -7,7 +7,7 @@ clarify_rounds: 3
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 9
+analyze_passes: 10
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -113,3 +113,4 @@ on the human's behalf.
 - 2026-12-22 — P254j round closed (questions.md status answered, Q54-Q55 settled); analyze pass 8 started
 - 2026-12-22 — analyze pass 8 (independent read-only review at 1c5a935): 2 findings, both fixes directed by settled answers, applied without a new question: D1 (HIGH) auxiliary GraphQL errors/null node restored to access differs per Q54 A's non-access wording, Q21 A and Q48 A; D2 (MEDIUM) test for an unreadable or malformed sweep precheck pulls/{pr} read, behavior already set by Q24 A and Q55 A (constitution VI hostile-input tests); size 15/4/4
 - 2026-12-22 — analyze pass 9 (independent read-only review at 1fa50cf): 1 finding (E1 LOW), fix directed by Q54 A's own text (one fault per auxiliary read in T004, T006 and T008), applied to T004 without a new question; D1 and D2 remediation verified; size 15/4/4
+- 2026-12-22 — analyze pass 10 (independent read-only review at 6559075): 1 finding (F1 MEDIUM), fix directed by Q54 A's fixed auxiliary outcomes and Q50 A's precedence over source skipped, applied to R5, R6, state machine, transport.md, quickstart, T006 and T008 without a new question; plan.md Constitution row cites Q12-Q55; size 15/4/4

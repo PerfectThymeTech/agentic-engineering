@@ -56,6 +56,8 @@ Expected results:
 | Grouped-decision completion in the control (IssueComment source, permission read) | `agree` in every stage; these reads count only in the request caps (Q54) |
 | 403/404, GraphQL `errors` or a `null` node on an auxiliary reader read | `equivalence-not-established` (`access differs`) in every stage (Q54, Q48) |
 | Malformed IssueComment body; malformed pre-check `issues/comments/{id}` body; unclassifiable permission body | `graphql-inconsistent`; `rest-incomplete`; `equivalence-not-established` (`access differs`) (Q54) |
+| Gates open-thread grouped completion whose IssueComment body is passed over, no decisive boundary (GraphQL `not required`) | `graphql-inconsistent`, not `source-skipped` (Q50, Q54) |
+| Pre-check passes over a malformed `getComment` source, then a valid completion, REST `not required` | `rest-incomplete`, not `source-skipped` (Q50, Q54) |
 | Sweep's `pulls/{pr}` read for its `precheck` returns 403/404, non-JSON or a malformed body (`labels: [null]`) | sweep `stopped` (`visibility uncertain`), zero history reads, `run=complete` (Q24, Q55) |
 | Sweep stage on a closed, draft or fork PR, or one labeled `sdd:review-triage` or `sdd:re-triage` | sweep `source-skipped` (`not read`), zero history reads; gates still reads (Q55) |
 | `GET /rate_limit` unreadable, or headroom already below the reserve | run `refused` (`visibility uncertain` or `rate limit reserve`) before any other read (Q43) |

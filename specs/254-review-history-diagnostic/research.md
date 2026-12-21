@@ -287,7 +287,11 @@ take the auxiliary outcome: a GraphQL auxiliary read → `graphql
 inconsistent`, the REST `issues/comments/{id}` read → `rest incomplete`,
 and a permission read whose body can't be classified with no transport
 fault (`permission unavailable`) → `access differs`. Access failures keep
-their precedence. The same fault therefore gives the same outcome in
+their precedence. Like a review-thread fault (Q50), a non-access
+auxiliary fault takes precedence over `source skipped` for its view, even
+when the reader chose not to read that view (Q50, Q54): for example, a
+gates open-thread grouped completion whose IssueComment body the reader
+passes over, with no decisive boundary, is `graphql inconsistent`. The same fault therefore gives the same outcome in
 every stage: gates and sweep raise `partial review history response` for
 IssueComment `errors` (triage_sweep.py:861,1011-1012), the pre-check
 throws an untyped error, and both reach `access differs` through the
@@ -382,8 +386,10 @@ or on a review-thread read, isn't skipped (Q52): the stage keeps the
 fault outcome R5 assigns to the reader's category (for example, a gates
 REST duplicate that stops the reader before the GraphQL label read is
 `rest incomplete`; a pre-check thread fault that stops it before the
-REST read is `graphql inconsistent`). Access failures keep their
-precedence over both.
+REST read is `graphql inconsistent`). A review-thread fault (Q50) or a
+non-access auxiliary reader fault (Q54) also outranks `source skipped`
+for its view when the reader chose not to read that view. Access
+failures keep their precedence over all of these.
 
 Precedence for the eligibility rule (Q17 A): drift and a head change
 win; a start-digest or count mismatch, or any fault, in the same view
