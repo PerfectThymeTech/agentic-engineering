@@ -10,12 +10,13 @@ see the token.
 | --- | --- |
 | `GET` | `/repos/{this repo}/...` paths on the allow-list: `issues/{pr}/timeline`, `issues/comments/{id}`, `pulls/{pr}`, `pulls/{pr}/files` (gates' code selection, research.md R1), `collaborators/{user}/permission`, `actions/runs/{id}`, `actions/workflows/{file}/runs`. No other path, including `contents/...` |
 | `GET` | `/installation/repositories` (identity, research.md R4) |
+| `GET` | `/rate_limit` (the run's first request; counts in the request caps, not against the rate limit, Q43) |
 | `POST` | `/graphql` only (reader queries and the diagnostic's own reviewed `nodes(ids:)` actor query, research.md R1), body `{"query", "variables"}` whose document is a single anonymous or named `query` operation; any `mutation` or `subscription` token outside string literals, a second operation, or a non-JSON body refuses. The actor query is one reviewed document, sent once per batch of at most 100 event IDs |
 
 Also refused: any other host, scheme or port; `PUT`, `PATCH`, `DELETE`,
 `POST` elsewhere; request bodies on `GET`; redirects to another host;
 `gh` subcommands other than `api`; `gh api` with `-X`/`--method` other than
-`GET`, `--input`, `-f`/`-F` on a REST path, or `--hostname`.
+`GET`, `--input`, `-f`/`-F` on a REST path, `--hostname`, or any `--jq` filter other than `.head.sha` on `repos/{this repo}/pulls/{pr}`. That one filter, which the readers' `_review_head` uses, is served as the raw head SHA plus a newline (Q45).
 
 ## Request purposes and faults (Q24)
 
@@ -26,13 +27,13 @@ diagnostic reads never change the reader's own request sequence.
 | --- | --- | --- | --- |
 | Reader read | `access differs` | hidden or `ghost` actor, `null` node → `access differs`; GraphQL `errors` → `access differs` (R4) | — |
 | Actor enrichment | `access differs` | missing node or actor, unrequested ID, other shape → `graphql inconsistent` (`invalid record`) | — |
-| Diagnostic read at authorization | run `refused` with that check's fixed reason | same | same (`run values missing` for run values) |
+| Diagnostic read at authorization (`/rate_limit`, run record, approval, permission, listing) | run `refused` with that check's fixed reason (`visibility uncertain` for `/rate_limit`) | same | same (`run values missing` for run values); headroom below the reserve at `/rate_limit` → run `refused` (`rate limit reserve`) |
 | Identity read | `identity unknown` | repository not listed → `identity unknown` | same |
 | Diagnostic read during a stage (head re-read, `pulls/{pr}/files`, rate-limit headers) | stage `stopped` (`visibility uncertain`); `pulls/{pr}/files` → `gates ran PR code` | same | same |
 
 Every REST reader response must carry `x-accepted-github-permissions`
 whose every `<permission>=<level>` pair has level `read`; a missing or
-non-read header is `access differs` (R4). GraphQL has no such header;
+non-read header is `access differs` (R4). At least one accepted permission set must also fit within the stage job's compiled `permissions` (for the pre-check, `pull-requests: read`), read from the digest-checked workflow or lock bytes; otherwise `access differs` (Q41). GraphQL has no such header;
 error-free success is its evidence.
 
 ## Caps and timeouts (FR-006)
@@ -45,6 +46,8 @@ error-free success is its evidence.
 | Requests per run | 200 | run `stopped` (`run request cap`) |
 | Time per run | 10 min from the run's `created_at` (job timeout 12) | run `stopped` (`run time cap`) |
 | Rate-limit headroom | last observed `remaining` minus one request's cost ≥ 50% of `limit`, REST and GraphQL separately | stage `stopped` (`rate limit reserve`) |
+
+The run's first request is `GET /rate_limit`, which gives REST (`resources.core`) and GraphQL (`resources.graphql`) headroom; the second is the run record, which gives `created_at` and so the run deadline. No other request is sent before both (Q43).
 
 Caps are checked before each request, including actor queries and
 diagnostic reads. Each request, and the pre-check's Node child, has a
@@ -66,7 +69,7 @@ list of pages (the `gh api --paginate --slurp` shape). A repeated `next`
 URL, a non-list page, or an empty page followed by another page is a
 partial page. GraphQL: one request per reader-supplied cursor; the reader's
 own cursor checks apply. A page with `hasNextPage=false` ends the view
-whatever its `endCursor` (both readers accept that); a valid, advancing
+whatever its `endCursor`, if that cursor doesn't repeat an earlier one (both readers reject a repeated cursor even on the last page: `partial page`, Q40); a valid, advancing
 cursor is required only when another page exists (Q34).
 ## Recording
 

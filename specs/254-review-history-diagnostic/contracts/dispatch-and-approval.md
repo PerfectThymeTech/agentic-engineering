@@ -34,6 +34,13 @@ an extra key in the block refuses.
 
 ## Checks before any history read (in order; first failure stops)
 
+Read order (Q43): check 1 needs no API read and runs first, as before any
+API call. Then `GET /rate_limit` (headroom; unreadable →
+`visibility uncertain`, below the reserve → `rate limit reserve`), then the
+run record (`GET /actions/runs/{GITHUB_RUN_ID}`) so the run deadline is
+known, then the reads of checks 2–7. The run record's values are still
+compared at check 6.
+
 1. Inputs match their formats; the job runs on the default branch.
 2. `github.actor` is a maintainer: listed in `SDD_MAINTAINERS`, else an
    individual `@user` in `CODEOWNERS` from the trusted checkout, and holding

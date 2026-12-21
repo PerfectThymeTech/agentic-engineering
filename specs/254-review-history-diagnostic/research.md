@@ -55,8 +55,9 @@ Decide gates' code selection with `git diff` in the trusted checkout
 (Q30 B): rejected; the checkout is the default branch only, without the
 PR's commits or credentials, so gates could never be evaluated.
 Classify every actor-query fault, including 403 or 404, as `invalid
-record` (Q24 B): rejected; the transport classifies HTTP 403/404 the same
-way for every request, so only body-level faults depend on purpose.
+record` (Q24 B): rejected; a 403 or 404 on the actor query hits the same
+`/graphql` endpoint as the reader's reads, so it means the same access
+difference; only body faults are specific to enrichment (Q42).
 
 ## R2. Python readers: transport replacement, not reimplementation
 
@@ -64,6 +65,9 @@ way for every request, so only body-level faults depend on purpose.
 only its `gh_text` subprocess boundary with the diagnostic's read-only
 transport. `gh api --paginate --slurp` is served by the transport following
 `Link: rel="next"` to exhaustion and returning the list-of-pages shape; `gh
+api repos/{repo}/pulls/{n} --jq .head.sha` (the readers' `_review_head`)
+is served as the raw head SHA plus a newline, and every other `--jq`
+filter is refused (Q45); `gh
 api graphql` is served as one POST per page, cursors still driven by the
 reader's own `_pr_nodes`/`_review_nodes`. The reader's stdout (its `Review
 history:` report) is captured in memory and discarded; only its fixed
@@ -108,9 +112,10 @@ method or environment read makes the stage `equivalence not established`.
 `process.env.BLOCKED_USERS` carries the same `GH_AW_GITHUB_BLOCKED_USERS`
 variable the hosted step receives (R9). The Node child runs under a
 timeout equal to the remaining stage or run budget (R8). For the Q28
-cross-check (R5), the parent keeps the script's `needs_triage` output and
-the per-view `pages`, `events` and `locks` counts of its captured
-`Review history:` line in memory; none of it is printed.
+cross-check (R5, Q39), the parent keeps the per-view `pages`, `events`
+and `locks` counts of the script's captured `Review history:` line and
+whether its `timeline` field says `not required`, in memory; none of it
+is printed. `needs_triage` is kept in memory but not compared.
 
 **Rationale**: Q2 A. The script runs unchanged; its client can't send a
 state-changing request because the only route out is the read-only
@@ -140,14 +145,20 @@ offline test path; rejected). Python port (reimplementation; rejected).
   reader request succeeds without `errors`. GitHub defines that header
   for REST endpoints only, so GraphQL rests on error-free success. A
   missing or non-read header is `equivalence not established` (`access
-  differs`); success alone never yields `agree`.
+  differs`); success alone never yields `agree`. The diagnostic job holds
+  more read scopes than some stage jobs (the pre-check's `pre_activation`
+  job has `pull-requests: read` only), so each REST reader response must
+  also have at least one accepted permission set that fits within that
+  stage job's compiled `permissions`, read from the digest-checked
+  workflow or lock bytes the stage loads (R1); otherwise `access differs`
+  (Q41).
 - **Fault classes by request purpose** (Q24 A):
 
   | Purpose | Requests | 403 / 404 | Body faults | Unreadable value |
   | --- | --- | --- | --- | --- |
   | Reader read | Every request the stage's reader makes | `access differs` | hidden or `ghost` actor, `null` node → `access differs` | — |
   | Actor enrichment | The R1 `nodes(ids:)` batches | `access differs` | missing node or actor, other shape → `graphql inconsistent` (`invalid record`) | — |
-  | Diagnostic read, at authorization | Approval comment, collaborator permission, run record, run listing | run `refused` with that check's fixed reason (R7) | run `refused` with that check's fixed reason | run `refused` (`run values missing` for run values) |
+  | Diagnostic read, at authorization | `GET /rate_limit` (first), run record (second), approval comment, collaborator permission, run listing | run `refused` with that check's fixed reason (R7); `/rate_limit` → `visibility uncertain` | run `refused` with that check's fixed reason | run `refused` (`run values missing` for run values; `visibility uncertain` for `/rate_limit`); headroom already below the reserve → run `refused` (`rate limit reserve`) |
   | Identity read | `GET /installation/repositories` | every Level 1 stage `equivalence not established` (`identity unknown`) | repository not listed → same | same |
   | Diagnostic read, during a stage | Head re-read, `pulls/{pr}/files`, rate-limit headers | stage `stopped` (`visibility uncertain`), except `pulls/{pr}/files` → `gates ran PR code` (R1) | same | stage `stopped` (`visibility uncertain`) |
 
@@ -197,17 +208,38 @@ when the reader's start rule accepts the event (an `sdd:review-triage`
 `labeled` event the reader counts as a lock start). The derivation is then
 cross-checked against the reader's own decision:
 
-- gates and sweep: the set of boundary reply times the derived eligible
-  boundaries give equals the reader's reply-time set (R2), and a reader
-  that raised `HistoryIncomplete` agrees with a derived fault in the same
-  view;
-- pre-check: `needs_triage` and the per-view `pages`, `events` and
+- gates and sweep, when the reader succeeds: the set of boundary reply
+  times the derived eligible boundaries give equals the reader's
+  reply-time set (R2);
+- pre-check, when the reader succeeds: the per-view `pages`, `events` and
   `locks` counts in its `Review history:` report (R3) equal the
-  derivation's.
+  derivation's, and its `timeline` field is `not required` exactly when
+  the derived boundaries are empty (Q39). `needs_triage` isn't compared.
+
+When the reader fails closed or returns before reading history, the
+cross-check expects the outcome this table assigns to its category (Q40).
+The source is the one the transport was serving when the reader stopped:
+the REST timeline is the REST view; the GraphQL label timeline and the
+review threads and comments are the GraphQL view.
+
+| Reader category (gates/sweep `HistoryIncomplete`, pre-check `HistoryError`) | The derivation must also show |
+| --- | --- |
+| `missing round start`, `round starts disagree` | a view whose derived starts differ from the reviewed ones (that view's `rest incomplete` or `graphql inconsistent`) |
+| Early return before any history read (pre-check: closed, draft or fork PR) | `source skipped` (`not read`) in both views |
+| `repeated review history cursor` (even on the last page), `review history cursor did not advance`, `missing review history page`, `invalid review history page`, `missing timeline page`, `partial review history response` | `partial page` in the source's view |
+| `repeated timeline event` | `duplicate event` in the REST view |
+| `review history out of order` | `ambiguous order` in the source's view |
+| `invalid timeline event`, `invalid label history`, `invalid label event identity`, `missing label identity`, `invalid review history time`, `invalid review thread`, `invalid review comment`, `missing review comments`, `missing triage reply author`, `missing decision author`, `invalid grouped response time`, `missing grouped response author` | `invalid record` in the source's view |
+| `PR head changed`, `missing PR head` | `head changed` (`observation changed`) |
+| `permission unavailable`, `review data unavailable or invalid` | the transport fault that caused it (`access differs`, a cap or `refused request`) |
 
 Any disagreement makes the stage `equivalence not established` (`reader
-decision differs`). The derivation's tests include boundaries at equal
-times and escalation-specific replies.
+decision differs`); it applies only when the reader's decision and the
+derivation don't match. When they match, the outcome follows R6 from the
+derivation. A REST omission before a boundary reply therefore stays
+`rest incomplete`. The derivation's tests include boundaries at equal
+times, escalation-specific replies, removing the latest start before a
+boundary reply, and the pre-check's early return.
 
 **Rationale**: Q4, Q8 A. A match covers every field FR-004 lists; a
 substitution at an equal timestamp changes the digest even with equal counts
@@ -219,6 +251,12 @@ or substituted boundary (Q13 B).
 
 **Alternatives considered**: Counts only (can't see substitution;
 rejected). Per-record digests (more data in the file, no gain; rejected).
+Derive the pre-check's `needs_triage` with #215's "pending triage" rule
+and compare it (Q39 A): rejected; it re-implements the pre-check's
+pending logic, and any small difference would fail every run. When the
+reader fails closed, skip the cross-check and use the derivation alone
+(Q40 B): rejected; it drops the cross-check on exactly the incident
+path.
 Compare only what the reader returns and report boundary digests from an
 unchecked derivation (Q28 B): rejected; an independent selector could
 build different boundaries and still reach `agree`.
@@ -285,7 +323,11 @@ refuses (Q10), but an empty or lagging listing never counts as proof.
 The maintainer rule reads `SDD_MAINTAINERS` and `BLOCKED_USERS` from the
 same repository variables the existing workflows pass (R9). Any value
 these checks can't read refuses the run with that check's fixed reason
-(Q24 A); the run never treats it as a stage-level stop.
+(Q24 A); the run never treats it as a stage-level stop. The run record
+(`GET /actions/runs/{GITHUB_RUN_ID}`) is read right after `GET
+/rate_limit` and before every other authorization read, so the run
+deadline (R8) bounds them too (Q43); its comparisons are still made in
+check order.
 
 **Rationale**: Q10, Q11 A. GitHub assigns run numbers once per workflow and
 keeps them on rerun, so the number and attempt prove single use without a
@@ -300,10 +342,15 @@ with values the run already reads.
 
 ## R8. Caps and rate limits
 
-**Decision**: The transport counts requests per stage and per run and pages
+**Decision**: The run's first request is `GET /rate_limit` (it counts in
+the request caps but not against the rate limit), which gives the REST
+(`resources.core`) and GraphQL (`resources.graphql`) headroom before
+anything else is sent; the second is the run record, which gives
+`created_at` (Q43). Until both are read, only the job timeout bounds
+time, and no other request is sent. The transport counts requests per stage and per run and pages
 per view, and checks before each request that a page or request cap
 isn't reached and that the stage and run deadlines haven't passed. The
-run budget starts at the run's `created_at` (already read in R7): the
+run budget starts at the run's `created_at` (read second, R7): the
 job's `timeout-minutes: 12` is the run budget, and after the 2-minute
 exit reserve the run deadline is `created_at` + 10 minutes; each stage's
 deadline is its start + 3 minutes. Each request, and the pre-check's Node
@@ -327,7 +374,9 @@ before the next send (`rate limit reserve`).
 **Alternatives considered**: Keep the check-before-send rule only and
 restate SC-005 as "never starts a request past a cap" (Q26 B): rejected;
 a slow request could overrun the stage or run cap, weakening a
-fail-closed bound.
+fail-closed bound. Send each API's first request without a headroom
+check and the authorization reads under the job timeout only (Q43 B):
+rejected; SC-005's guarantee would be empty for exactly those requests.
 
 ## R9. Workflow isolation
 

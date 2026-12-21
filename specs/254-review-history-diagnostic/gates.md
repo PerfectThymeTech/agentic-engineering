@@ -4,7 +4,7 @@ issue: 254
 awaiting: agent
 clarify: passed
 clarify_rounds: 3
-plan: pending
+plan: done
 tasks: pending
 analyze: pending
 analyze_passes: 4
@@ -89,3 +89,4 @@ on the human's behalf.
 - 2026-12-21 — analyze pass 4 answers (P254g) from @marvinbuss in a live session (Copilot app Project conversation): Q39 B, Q40-Q45 A; reply recorded verbatim in questions.md (Live reply to P254g)
 - 2026-12-21 — P254g reconciled with decisions.py (presentation P254g at 4d69f68 verified; 7 settled, 7/7 findings dispositioned, no reply issues); spec changed by Q39, Q40, Q43: clarify, plan, tasks, analyze and approval reset
 - 2026-12-21 — clarify passed after a fresh scan of the analyze pass 4 spec changes at a6234c5 (no new questions; decisions.py: 0 ready, 0 blocked)
+- 2026-12-21 — plan updated for P254g answers: Q39 pre-check counts and REST read (needs_triage uncompared), Q40 reader-category table in R5, Q41 stage-job permission fit, Q42 corrected rejection reason, Q43 rate_limit and run record read first, Q44 reference=-, Q45 --jq .head.sha; contracts, data-model, quickstart and plan alternatives updated

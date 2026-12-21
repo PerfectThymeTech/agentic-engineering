@@ -8,7 +8,7 @@ other than the final `::error::` below, files, artifacts or caches.
 ## Per stage (exactly one line per stage, five lines in every run)
 
 ```text
-review-history-diagnostic stage=<stage> level=<1|2> outcome=<outcome> reason=<reason> revision=<7 hex|unknown> reference=<version> rest=<observed>/<reviewed> starts,<observed>/<reviewed> boundaries graphql=<...> observed=<UTC start>..<UTC end>|- scope=present-agreement-only
+review-history-diagnostic stage=<stage> level=<1|2> outcome=<outcome> reason=<reason> revision=<7 hex|unknown> reference=<version>|- rest=<observed>/<reviewed> starts,<observed>/<reviewed> boundaries graphql=<...> observed=<UTC start>..<UTC end>|- scope=present-agreement-only
 ```
 
 - `stage`: `gates`, `sweep`, `precheck`, `snapshot`, `publication`.
@@ -19,7 +19,8 @@ review-history-diagnostic stage=<stage> level=<1|2> outcome=<outcome> reason=<re
 - `reason`: one fixed token from the list below, or `none`. Reasons are
   printed exactly as listed and parsed only against that list.
 - Counts are integers, or `-` when a view wasn't read or the stage didn't
-  run. `observed` is `-` when the stage didn't run.
+  run. `observed` is `-` when the stage didn't run. `reference` is `-`
+  whenever the reference input or digest file is rejected (Q44).
 
 ## Line shapes by run (Q27)
 

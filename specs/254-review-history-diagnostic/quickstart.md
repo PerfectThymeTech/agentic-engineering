@@ -38,7 +38,15 @@ Expected results:
 | 403/404, hidden or `ghost` actor, `null` node on a reader request | `equivalence-not-established` (`access differs`) |
 | REST reader response without a read-only `x-accepted-github-permissions` header, or a GraphQL reader response with `errors` | `equivalence-not-established` (`access differs`), never `agree` |
 | `GET /installation/repositories` fails or doesn't list the repository | every Level 1 stage `equivalence-not-established` (`identity unknown`) |
-| Derived boundaries or counts differ from the reader's own decision (reply-time set; pre-check `needs_triage` and report counts) | `equivalence-not-established` (`reader decision differs`) |
+| Derived boundaries or counts differ from the reader's own decision (reply-time set; pre-check per-view report counts or REST read vs `not required`) | `equivalence-not-established` (`reader decision differs`) |
+| Pre-check `needs_triage` differs from anything derived | not compared; no effect on the outcome (Q39) |
+| Latest start removed before a boundary reply (reader raises `missing round start` or `round starts disagree`) | `rest-incomplete` or `graphql-inconsistent` for the view whose starts differ, not `reader decision differs` (Q40) |
+| Pre-check on a closed, draft or fork PR (early return) | precheck `source-skipped` (`not read`) in both views (Q40) |
+| Cursor that repeats an earlier one on the last page | `partial page` in that view (Q40) |
+| REST reader response accepts only a scope the stage job lacks (pre-check: anything but `pull_requests=read`) | `equivalence-not-established` (`access differs`) (Q41) |
+| `GET /rate_limit` unreadable, or headroom already below the reserve | run `refused` (`visibility uncertain` or `rate limit reserve`) before any other read (Q43) |
+| Reference input or digest file rejected | every stage line prints `reference=-` (Q44) |
+| `gh api ... --jq .head.sha` on `pulls/{pr}`; any other `--jq` filter | served as the raw SHA plus a newline; any other filter refused (Q45) |
 | Empty single GraphQL page with `hasNextPage=false` and no cursor | complete view (a count mismatch, not `partial page`) |
 | Digest file or input changes during a stage | `observation-changed` (`input changed`) |
 | Every state-changing request type (`PUT`, `PATCH`, `DELETE`, REST `POST`, GraphQL mutation, other host) | refused before sending (SC-002) |

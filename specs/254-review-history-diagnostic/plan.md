@@ -73,7 +73,8 @@ only, default branch only.
 
 **Constraints**: Read-only transport; `GITHUB_TOKEN` read scopes only;
 ≥50% REST and GraphQL rate-limit headroom kept before every send;
-per-request and Node-child timeouts ending at the stage or run deadline;
+`GET /rate_limit` and the run record read first, then per-request and
+Node-child timeouts ending at the stage or run deadline;
 run budget counted from the run's `created_at`, with a 2-minute exit
 reserve (job `timeout-minutes: 12`); trust inputs from the existing
 `SDD_MAINTAINERS` and `GH_AW_GITHUB_BLOCKED_USERS` repository variables;
@@ -157,14 +158,13 @@ workflow must satisfy it as-is rather than the test being changed.
 ## Rejected alternatives
 
 Every alternative considered in [research.md](research.md) R1–R10, with
-the reason it was rejected (constitution VII). R8 lists Q26 B; R10 has
-none.
+the reason it was rejected (constitution VII). R10 has none.
 
 | Research | Rejected alternative | Reason |
 | --- | --- | --- |
 | R1 | Treat gates and sweep as one stage because they share `verified_review_history` | They differ in head binding and code source; FR-002 forbids inferring equivalence from shared names. |
 | R1 | Decide gates' code selection with `git diff` in the trusted checkout (Q30 B) | The checkout holds only the default branch, without the PR's commits or credentials, so gates could never be evaluated. |
-| R1 | Classify every actor-query fault, including 403/404, as `invalid record` (Q24 B) | The transport classifies HTTP 403/404 the same way for every request; only body-level faults depend on purpose. |
+| R1 | Classify every actor-query fault, including 403/404, as `invalid record` (Q24 B) | A 403/404 on the actor query hits the same `/graphql` endpoint as the reader's reads, so it means the same access difference; only body faults are specific to enrichment (Q42). |
 | R2 | Run the readers through the real `gh` CLI | `--paginate` can send pages past the cap, and there's no per-request refusal point. |
 | R2 | Put a `gh` wrapper on `PATH` | It still reimplements pagination, plus argument parsing. |
 | R2 | Fork the reader | Reimplementation, forbidden by FR-002. |
@@ -176,10 +176,13 @@ none.
 | R5 | Compare counts only | Can't see substitution at equal counts (US1-6). |
 | R5 | Per-record digests | More data in the reviewed file, no gain. |
 | R5 | Report boundary digests from an unchecked derivation (Q28 B) | An independent selector could build different boundaries and still reach `agree`. |
+| R5 | Derive the pre-check's `needs_triage` with #215's pending-triage rule and compare it (Q39 A) | Re-implements the pre-check's pending logic; any small difference would fail every run. |
+| R5 | Skip the cross-check when the reader fails closed and use the derivation alone (Q40 B) | Drops the cross-check on exactly the incident path. |
 | R6 | Report several outcomes per stage | Violates FR-005 (exactly one outcome). |
 | R6 | Refused run prints only the run line; stopped run prints only started stages (Q27 B) | Drops the Level 2 lines SC-004 requires and makes the log shape depend on the failure. |
 | R7 | Prove single use from the run listing only | A listing can't prove absence; rejected by the maintainer (Q10, Q11). |
 | R7 | A second confirmation comment (Q11 B) | Not chosen; the run number and attempt prove single use without it. |
 | R7 | Read the approval's edit history (`userContentEdits`) and refuse only if an earlier version named another run number (Q23 B) | Adds a query and a parse surface to prove what refusing any edit proves with values the run already reads. |
 | R8 | Keep check-before-send only and restate SC-005 as "never starts a request past a cap" (Q26 B) | A slow request could overrun the stage or run cap, weakening a fail-closed bound. |
+| R8 | Send each API's first request without a headroom check and the authorization reads under the job timeout only (Q43 B) | SC-005's guarantee would be empty for exactly those requests. |
 | R9 | An agentic (gh-aw) workflow | Adds an agent and safe outputs to a read-only diagnostic. |
