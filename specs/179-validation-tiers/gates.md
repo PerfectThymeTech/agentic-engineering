@@ -11,7 +11,7 @@ analyze_passes: 14
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 5
 converge_gap_passes: 4
@@ -250,3 +250,4 @@ on the human's behalf.
 - 2026-12-21 — paused in converge after pass 5: repair reopened T028 (PR-refresh regression for focused draft advice); this session already implemented T029
 - 2026-12-21 — resumed: T028 redo (PR-refresh regression for focused draft advice) in a local session at dc19991
 - 2026-12-21 — T028 redone: StatusBlockTest.test_refresh_shows_focused_draft_advice_beside_evidence_until_the_pr_is_ready drives status_block.main through the PR refresh; the fixture's git mock now answers the --raw call with trusted regular-file metadata (r5004989299). Draft PR with the sole mapped path shows focused-suggestion once, after the check evidence and its Check details; a 100644->100755 change shows full-coverage mode-change; the ready refresh drops the advice and keeps the evidence. Mutations (draft_advice dropped from build_block, old NUL-name --raw mock) both fail the test. python -m unittest tooling.tests.test_pr_state: 109 tests OK; git diff --check clean
+- 2026-12-21 — implementation complete
