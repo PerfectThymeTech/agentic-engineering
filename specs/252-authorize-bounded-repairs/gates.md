@@ -2,7 +2,7 @@
 feature: 252-authorize-bounded-repairs
 issue: 252
 awaiting: agent
-clarify: in-progress
+clarify: passed
 clarify_rounds: 1
 plan: pending
 tasks: pending
@@ -46,3 +46,4 @@ on the human's behalf.
 - 2026-12-21 — Offline baseline 7f46fc7: synthetic approved feature, 2/2 tasks, pass 4 in progress, awaiting human, last analysis answered. An unmapped failed check returned investigate; two mapped defects returned repair for T001/T002, not eligibility. With zero open questions, status still directed the maintainer to an open decision; relay and CI recovery both stopped. No live PR changed.
 - 2026-12-21 — clarify round 1: 3 questions posted locally (P7ea67936; spec 641af4af934de4276d8068f94a84a2f430640171); no answers. Local-only handoff, no push or PR.
 - 2026-12-21 — clarify round 1: 3 answered, 0 deferred. Direct live reply from @marvinbuss P7ea67936 Q1: A, Q2: A, Q3: A (spec.md#session-2026-12-21); frozen list 1e3c3fdd076b9c2241b096d6a258c606e7e582b2, design 641af4af934de4276d8068f94a84a2f430640171. Refined FR-003, FR-006 and FR-008; downstream gates pending.
+- 2026-12-21 — clarify passed after 1 round; fresh scan found no remaining questions. At a3fed6babdab40a603769d16777c6771b008d00d all three live answers matched; quality checklist 16/16. Answered questions.md and spec.md#session-2026-12-21 preserved at that revision.
