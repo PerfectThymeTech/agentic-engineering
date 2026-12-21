@@ -267,9 +267,10 @@ def inline(snapshot: Snapshot, thread: dict) -> Selection | None:
     for comment in reversed(comments[1:]):
         if not isinstance(comment, dict):
             return Selection(entry, state=INCOMPLETE, reason=GAP)
-        created, body = _time(comment.get("createdAt")), _text(comment.get("body"))
-        match = _DECISION.search(body)
-        if not match or created and created <= since:
+        created, body = _time(comment.get("createdAt")), comment.get("body")
+        readable = isinstance(body, str)
+        match = _DECISION.search(body) if readable else None
+        if (readable and not match) or (created and (created < since or (created == since and readable))):
             continue
         author = comment.get("author") if isinstance(comment.get("author"), dict) else {}
         if not author.get("__typename") or not isinstance(author.get("login"), str) or not author["login"]:
@@ -277,10 +278,12 @@ def inline(snapshot: Snapshot, thread: dict) -> Selection | None:
         if author["__typename"] != "User":
             continue
         allowed = decides(snapshot, author["login"])
+        if allowed is False:
+            continue  # Only a confirmed denial lets an older decision count.
+        if not match:
+            return Selection(entry, state=INCOMPLETE, reason=GAP)
         if allowed is None:
             return _unknown(snapshot, entry)
-        if not allowed:
-            continue  # Only a confirmed denial lets an older decision count.
         source = _number(comment.get("databaseId"))
         if not source or not created or (escalation and not since):
             return Selection(entry, state=INCOMPLETE, reason=GAP)
@@ -320,18 +323,23 @@ def _named(body: str) -> tuple[str, ...]:
 
 def grouped(snapshot: Snapshot, selections: Mapping[str, Selection | None]) -> list[Selection]:
     """Validate the whole grouped selection before any member counts (FR-002, Q4, Q14)."""
-    attempts = []
+    attempts, unread = [], []
     for event in snapshot.history["timeline"]:
-        body = _text(event.get("body"))
-        if event.get("event") != "commented" or not body.startswith("triage:"):
+        if event.get("event") != "commented":
             continue
         user = event.get("user") if isinstance(event.get("user"), dict) else {}
         if user.get("type") == "Bot":
             continue
-        attempts.append(event)
-    grouped_bodies = [body for event in attempts if not _DECISION.match(body := _text(event.get("body")))]
+        body = event.get("body")
+        if not isinstance(body, str):
+            login = user.get("login")
+            if user.get("type") != "User" or not isinstance(login, str) or decides(snapshot, login) is not False:
+                unread.append(event)
+        elif body.startswith("triage:"):
+            attempts.append(event)
+    grouped_bodies = [event["body"] for event in attempts if not _DECISION.match(event["body"])]
     if not grouped_bodies:
-        return []
+        return [Selection(None, state=INCOMPLETE, reason=GAP)] if unread else []
     named = tuple(dict.fromkeys(e for body in grouped_bodies for e in _named(body)))
 
     def everyone(state: str, reason: str) -> list[Selection]:
@@ -351,6 +359,8 @@ def grouped(snapshot: Snapshot, selections: Mapping[str, Selection | None]) -> l
     if not snapshot.covered("timeline") or not snapshot.covered("indexes"):
         return everyone(INCOMPLETE, GAP)
     issued = record["issued"]
+    if any(not _time(event.get("created_at")) for event in unread):
+        return everyone(INCOMPLETE, GAP)
     for event in attempts:
         if _time(event.get("created_at")):
             continue
@@ -359,10 +369,13 @@ def grouped(snapshot: Snapshot, selections: Mapping[str, Selection | None]) -> l
         if user.get("type") != "User" or not isinstance(login, str) or not login or decides(snapshot, login) is not False:
             return everyone(INCOMPLETE, GAP)
     latest: dict | None = None
-    for event in sorted((e for e in attempts if _time(e.get("created_at")) > issued),
-                        key=lambda e: e["created_at"], reverse=True):
+    eligible = [e for e in attempts if _time(e.get("created_at")) > issued]
+    eligible.extend(e for e in unread if e["created_at"] >= issued)
+    for event in sorted(eligible, key=lambda e: e["created_at"], reverse=True):
         if latest and event["created_at"] < latest["created_at"]:
             break
+        if not isinstance(event.get("body"), str):
+            return everyone(INCOMPLETE, GAP)
         login = (event.get("user") or {}).get("login")
         if not isinstance(login, str) or not login or (event.get("user") or {}).get("type") != "User":
             return everyone(INCOMPLETE, GAP)

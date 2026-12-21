@@ -366,6 +366,15 @@ class InlineSelectionTest(unittest.TestCase):
                 document = history([thread(10, older, dict(newer, createdAt=value,
                                                             author={"__typename": "User", "login": "other"}))])
                 self.assertEqual(classified(document), [("E10", "incomplete", "history_gap")])
+    def test_unreadable_newer_inline_text_blocks_only_potential_decisions(self):
+        older = person(20, "triage: reject -- duplicate finding", "2026-12-02T00:00:00Z")
+        newer = person(21, None, "2026-12-03T00:00:00Z", login="other")
+        self.assertEqual(classified(history([thread(10, older, newer)])), [("E10", "incomplete", "history_gap")])
+        denied = dict(newer, author={"__typename": "User", "login": "reader"})
+        for reply in (denied, dict(newer, body=""), dict(newer, body="Thanks")):
+            with self.subTest(reply=reply):
+                self.assertEqual(classified(history([thread(10, older, reply)])),
+                                 [("E10", "reasoned_dismissal", "explicit_reason")])
 
     def test_explanations_and_earlier_rounds_are_not_decisions(self):
         before = person(20, "triage: apply", "2026-12-01T00:30:00Z")
@@ -486,6 +495,18 @@ class GroupSelectionTest(unittest.TestCase):
                     (entry, "reconfirmation_required", "invalid_selection") for entry in ("E10", "E30")])
                 rival["user"]["login"] = "reader"
                 self.assertEqual(self.results(document), [("E10", "", ""), ("E30", "", "")])
+
+    def test_unreadable_newer_top_level_text_blocks_the_group(self):
+        newer = comment(902, None, "2026-12-03T01:00:00Z", login="other")
+        command = f"triage: reject E10 E30 @{CODE} -- duplicate findings"
+        self.assertEqual(classified(self.group(command, newer)),
+                         [(entry, "incomplete", "history_gap") for entry in ("E10", "E30")])
+        denied = dict(newer, user={"type": "User", "login": "reader"})
+        older = dict(newer, created_at="2026-12-02T23:00:00Z")
+        for reply in (denied, older, dict(newer, body=""), dict(newer, body="Thanks")):
+            with self.subTest(reply=reply):
+                self.assertEqual(classified(self.group(command, reply)),
+                                 [(entry, "reasoned_dismissal", "explicit_reason") for entry in ("E10", "E30")])
 
 
 class ProofTest(unittest.TestCase):
