@@ -1522,3 +1522,63 @@ class LockSequenceTest(unittest.TestCase):
                     patch.object(sweep, "_review_query", side_effect=[failure]), \
                     self.assertRaises(sweep.HistoryIncomplete):
                 sweep.fetch_lock_events(REPO, 14, HEAD)
+
+def triage_run(run_id, second=5, status="completed", conclusion="failure", attempts=1, pr=14):
+    return {"id": run_id, "display_title": f"SDD review triage: PR #{pr}", "status": status,
+            "conclusion": conclusion, "run_attempt": attempts, "created_at": at(second)}
+
+
+def attempt_jobs(bind="failure", publish="skipped", total=None):
+    """One attempt's job listing: the agent job holds the grouped binding step; safe_outputs publishes."""
+    agent = {"name": "agent", "conclusion": "failure" if bind == "failure" else "success",
+             "steps": [{"name": sweep.GROUP_BINDING_STEP, "conclusion": bind}] if bind else []}
+    jobs = [{"name": "lock", "conclusion": "success", "steps": []}, agent,
+            {"name": "safe_outputs", "conclusion": publish, "steps": []}]
+    return [{"total_count": len(jobs) if total is None else total, "jobs": jobs}]
+
+
+class RunEvidenceTest(unittest.TestCase):
+    """Which triage runs since a claim could have acted on it (research R3, data-model RunEvidence)."""
+
+    def evidence(self, runs, jobs, claimed_at=at(5)):
+        def load(repo, run_id, attempt):
+            value = jobs[(run_id, attempt)]
+            if isinstance(value, Exception):
+                raise value
+            return value
+        with patch.object(sweep, "fetch_attempt_jobs", side_effect=load) as read:
+            result = sweep.run_evidence(REPO, 14, claimed_at, runs)
+        return {item["id"]: item for item in result}, read
+
+    def test_runs_are_classified_by_binding_step_and_publication_in_every_attempt(self):
+        runs = [triage_run(1), triage_run(2, conclusion="success"), triage_run(3, conclusion="success"),
+                triage_run(4, attempts=2), triage_run(5, conclusion="cancelled"), triage_run(6, conclusion="success")]
+        jobs = {(1, 1): attempt_jobs("failure", "skipped"),
+                (2, 1): attempt_jobs("skipped", "success"),
+                (3, 1): attempt_jobs("success", "success"),
+                (4, 1): attempt_jobs("success", "failure"), (4, 2): attempt_jobs("success", "success"),
+                (5, 1): attempt_jobs(None, "skipped"),
+                (6, 1): attempt_jobs(None, "success")}
+        found, _ = self.evidence(runs, jobs)
+        expected = {1: (True, "none"), 2: (False, "succeeded"), 3: (True, "succeeded"), 4: (True, "started"),
+                    5: (None, "none"), 6: (None, "succeeded")}
+        self.assertEqual({key: (item["grouped"], item["publication"]) for key, item in found.items()}, expected)
+        self.assertTrue(all(item["complete"] for item in found.values()))
+        self.assertEqual({k: found[1][k] for k in ("id", "status", "conclusion", "run_attempt", "created_at")},
+                         {"id": 1, "status": "completed", "conclusion": "failure", "run_attempt": 1, "created_at": at(5)})
+
+    def test_runs_before_the_claim_or_for_another_pull_request_are_excluded(self):
+        runs = [triage_run(1, second=4), triage_run(2, pr=15), triage_run(3, second=5)]
+        found, read = self.evidence(runs, {(3, 1): attempt_jobs()})
+        self.assertEqual(list(found), [3])
+        read.assert_called_once_with(REPO, 3, 1)
+
+    def test_incomplete_job_listings_are_never_complete(self):
+        runs = [triage_run(1), triage_run(2), triage_run(3, attempts=2), dict(triage_run(4), run_attempt="1"),
+                dict(triage_run(5), id=None)]
+        jobs = {(1, 1): attempt_jobs(total=9),
+                (2, 1): subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502"),
+                (3, 1): attempt_jobs(), (3, 2): [{"jobs": "not a list"}]}
+        found, _ = self.evidence(runs, jobs)
+        self.assertEqual(len(found), 5)
+        self.assertFalse(any(item["complete"] for item in found.values()))

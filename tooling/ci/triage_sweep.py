@@ -1416,6 +1416,55 @@ def fetch_recent_triage_runs(repo: str, since: str) -> list[dict]:
     return [run for page in pages for run in page.get("workflow_runs", [])]
 
 
+# Only a round dispatched with a grouped decision runs this step (sdd-review-triage.md); safe_outputs publishes.
+GROUP_BINDING_STEP = "Bind the original grouped response to the locked threads"
+PUBLISH_JOB = "safe_outputs"
+
+
+def fetch_attempt_jobs(repo: str, run_id: int, attempt: int) -> list:
+    return gh_pages(f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")
+
+
+def run_evidence(repo: str, number: int, claimed_at: str, runs: list[dict]) -> list[dict]:
+    """What each #N triage run created since the claim did, from every attempt's jobs (data-model RunEvidence).
+    `grouped` is None when no attempt shows the binding step; `complete` is False on any missing listing."""
+    evidence = []
+    for run in _runs_for(runs, number):
+        created = run.get("created_at")
+        if not isinstance(created, str) or created < claimed_at:
+            continue
+        item = {key: run.get(key) for key in ("id", "status", "conclusion", "run_attempt", "created_at")}
+        item.update(grouped=None, publication="none", complete=False)
+        evidence.append(item)
+        attempts = item["run_attempt"]
+        if type(item["id"]) is not int or type(attempts) is not int or attempts < 1:
+            continue
+        bound = skipped = succeeded = started = False
+        try:
+            for attempt in range(1, attempts + 1):
+                pages = fetch_attempt_jobs(repo, item["id"], attempt)
+                jobs = [job for page in pages for job in page["jobs"]]
+                if not pages or any(page["total_count"] != len(jobs) for page in pages[:1]):
+                    raise ValueError("incomplete job listing")
+                for job in jobs:
+                    for step in job.get("steps") or []:
+                        if step.get("name") == GROUP_BINDING_STEP:
+                            if step.get("conclusion") == "skipped":
+                                skipped = True
+                            else:
+                                bound = True
+                    if job.get("name") == PUBLISH_JOB and job.get("conclusion") != "skipped":
+                        if job.get("conclusion") == "success":
+                            succeeded = True
+                        else:
+                            started = True
+        except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+        item.update(grouped=True if bound else False if skipped else None,
+                    publication="started" if started else "succeeded" if succeeded else "none", complete=True)
+    return evidence
+
+
 def fetch_dispatched_triage_runs(repo: str, since: str) -> list[dict]:
     """Dispatched triage runs created at or after `since`, from the list the next sweep's dedupe reads."""
     pages = gh_pages(f"repos/{repo}/actions/workflows/{TRIAGE_WORKFLOW}/runs"
