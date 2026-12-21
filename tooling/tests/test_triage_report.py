@@ -92,11 +92,23 @@ def record(threads, head=HEAD, claim=None, decisions=None):
     else:
         lines.extend([f"Code `@{code}` · Comment once, naming each ID: `triage: apply {min(entries)} @{code}`",
                       "Use `resolve` for a verified fix, or `reject` with ` -- reason` after the code."])
-    for key, (_, escalation, _) in sorted(entries.items()):
+    order = sorted(entries, key=lambda key: (bool(claim and key == "E10"), key))
+    for key in order:
+        t, escalation, decision = entries[key]
+        link = f"{pr}#discussion_r{escalation['databaseId']}"
         state = "resolve requested · Next: triage" if claim and key == "E10" else "undecided · Next: maintainer"
+        if decision == "resolution pending":
+            state = (f"[{t['completed_action']} recorded]({pr}#discussion_r{t['completed_reply']}), "
+                     "resolution pending · Next: maintainer")
+        if decision == "handoff":
+            _, source, branch, revision = t["handoff"]
+            state = (f"[handoff]({link}) · [decision]({source}) blocked on "
+                     f"`{branch}` at `{revision[:7]}` · Next: maintainer")
         lines.extend(["", f"**[{key}]({pr}#discussion_r{key[1:]})** · {state}",
                       "- Recommended: see linked escalation",
-                      f"- Evidence: see linked escalation ([escalation]({pr}#discussion_r{escalation['databaseId']}))"])
+                      f"- Evidence: see linked escalation ([escalation]({link}))"])
+        if decision == "handoff":
+            lines.append("- After the fix lands, reply `triage: apply` in the original thread.")
     return {"comment": 900, "code": code, "issued": issued, "head": head, "claim": claim,
             "rendered": "\n".join(lines),
             "entries": [{"key": key, "thread": t["id"], "escalation": e["databaseId"], "decision": d, "state": t}
@@ -572,6 +584,20 @@ class GroupSelectionTest(unittest.TestCase):
         self.assertEqual(self.results(document), [("E10", "", "")])
         document["coverage"]["timeline"] = "timeout"
         self.assertEqual(self.results(document), [("E10", "incomplete", "history_gap")])
+
+    def test_claimed_index_must_render_the_recorded_targets_actions_and_context(self):
+        threads = [thread(10, verdict(12)), thread(30)]
+        for before, after in (("**[E10]", "**[E99]"), ("resolve requested", "apply requested"),
+                              ("**[E30]", "**[E31]")):
+            with self.subTest(field=before):
+                document = self.group(f"triage: resolve E10 @{CODE}", claim=901, threads=threads)
+                issued = document["history"]["indexes"][0]
+                issued["rendered"] = issued["rendered"].replace(before, after)
+                document["history"]["timeline"][0]["body"] = issued["rendered"]
+                with Boundaries() as seen:
+                    result = self.results(document)
+                self.assertEqual(seen.total, 0)
+                self.assertEqual(result, [("E10", "reconfirmation_required", "unclear_claim")])
 
     def test_group_requires_matching_original_index_and_issued_state(self):
         cases = {

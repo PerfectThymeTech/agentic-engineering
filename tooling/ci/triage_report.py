@@ -433,8 +433,20 @@ def context(snapshot: Snapshot) -> dict[str, dict] | None:
     return entries
 
 
+class _IssuedView(triage_decisions.View):
+    def __init__(self, pr: PullRequest, head: str, issued: str, header: re.Match[str], entries: dict):
+        # Reuse the canonical renderer without the live constructor's environment or nonce lookup.
+        self.repo, self.number, self.head, self.issued = pr.repository, pr.number, head, issued
+        self.url = f"https://github.com/{pr.repository}/pull/{pr.number}"
+        self.nonce, self.claim, self.notice = header[1], int(header[2]) if header[2] else None, bool(header[4])
+        self.entries, self.response, self.complete = entries, None, True
+        self.selectable = {key for key, (_, _, decision) in entries.items() if not decision}
+        data = [pr.repository, pr.number, head, pr.branch, entries]
+        self.digest = hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
 def _bound_index(snapshot: Snapshot, index: dict, record: dict) -> bool:
-    body, head, issued = index.get("body"), _text(record.get("head")), _time(record.get("issued"))
+    body, head, issued = _text(index.get("body")), _text(record.get("head")), _time(record.get("issued"))
     claim, entries, code = record.get("claim"), record.get("entries"), _text(record.get("code"))
     if (index.get("id") != _number(record.get("comment")) or not _number(record.get("comment"))
             or index.get("minimized") or body != record.get("rendered") or not issued
@@ -461,12 +473,35 @@ def _bound_index(snapshot: Snapshot, index: dict, record: dict) -> bool:
         escalation = next(_escalations(comments), None)
         if not escalation or escalation["databaseId"] != entry.get("escalation"):
             return False
+        if decision == "handoff":
+            handoff = triage_decisions.handoff(escalation)
+            if not handoff or handoff.entry != key or state.get("handoff") != list(handoff):
+                return False
+            state = dict(state, handoff=handoff)
+        if decision == "resolution pending" and (state.get("completed_action") not in ("apply", "resolve", "reject")
+                                                 or not _number(state.get("completed_reply"))):
+            return False
         states[key] = (state, escalation, decision)
-    # Match the live View's code without instantiating or mutating it.
-    data = [snapshot.pr.repository, snapshot.pr.number, head, snapshot.pr.branch, states]
-    digest = hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    expected = hashlib.sha256((header[1] + digest).encode()).hexdigest()[:12]
-    return expected == code and (claim is not None or f"\nCode `@{code}` ·" in body)
+    view = _IssuedView(snapshot.pr, head, issued, header, states)
+    if view.code != code or not view.selectable:
+        return False
+    try:
+        if len(view.render().encode()) > triage_decisions.LIMIT:
+            return False
+    except UnicodeEncodeError:
+        return False
+    if claim is not None:
+        candidates = [event for event in snapshot.history["timeline"]
+                      if event.get("event") == "commented" and _number(event.get("id")) == claim]
+        if (len(candidates) != 1 or not isinstance(candidates[0].get("body"), str)
+                or not isinstance(candidates[0].get("user"), dict)):
+            return False
+        response = triage_decisions.parse(candidates[0])
+        if (not response or response.code != code or not view.selectable.issuperset(response.ids)
+                or not issued < _time(response.created) <= updated):
+            return False
+        view.response = response
+    return view.render() == body
 
 
 def _named(body: str) -> tuple[str, ...]:
