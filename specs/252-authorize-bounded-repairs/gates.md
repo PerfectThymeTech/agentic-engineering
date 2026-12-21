@@ -1,7 +1,7 @@
 ---
 feature: 252-authorize-bounded-repairs
 issue: 252
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -89,3 +89,4 @@ on the human's behalf.
 - 2026-12-21 — implementation complete
 - 2026-12-21 — Pass 1: full (initial), 51 obligations checked, 0 omitted, no gaps, no open tasks; next=collect_evidence, not eligible. Snapshot head 269465d41b2916d2691859dd58c392c1d6442e9c, base 8e65ebe, approval b388885. Checks: harness modules, action pins, diff check and Spec Kit sync succeeded; checkpoint replay and hosted linters unavailable locally (research.md#convergence-pass-1).
 - 2026-12-21 — blocked after pass 1: the missing evidence needs hosted CI on the pushed branch (or a Linux environment with git 2.38+ and the hosted linters); this session may not push. Waiting for a human decision.
+- 2026-12-21 — maintainer chose (relayed by the coordinator): push the branch and open a draft PR so hosted CI supplies the missing pass 1 evidence; resuming converge for pass 2 on the hosted results
