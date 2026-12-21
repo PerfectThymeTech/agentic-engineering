@@ -1,25 +1,23 @@
 ---
 feature: 252-authorize-bounded-repairs
 gate: analyze
-round: 5
-status: superseded
-revision: 89139399cb04ed5c641050f28a128190a5b62c93
+round: 6
+status: open
+revision: ac38d9b7a107dc0c7e7c119a22f32b168ba5428a
 ---
 
 # Implementation approval for #252 (revision 2)
 
-**Design revision:** `89139399cb04ed5c641050f28a128190a5b62c93` ·
+**Design revision:** `ac38d9b7a107dc0c7e7c119a22f32b168ba5428a` ·
 [Spec](spec.md) · [Plan](plan.md) · [Tasks](tasks.md) ·
 [Contract](contracts/repair.md)
 
-Analysis pass 5 on this revision found no remaining findings. FR-001 to
+Analysis pass 6 on this revision found no remaining findings. FR-001 to
 FR-012 and SC-001 to SC-005 map to tasks T012-T022; T001-T011 stay done. No
-risk was accepted. All 16 checklist items are complete.
+risk was accepted. All 16 checklist items are complete. This replaces the
+unanswered Q20 prompt for `8913939`, superseded by review round 9.
 
-## Q20: Implementation approval (superseded)
-
-Superseded before any answer: review round 9 changed the data model, contract
-and tasks after this prompt was written.
+## Q21: Implementation approval
 
 **Question:** Do you approve the spec, plan, and tasks for implementation?
 
@@ -32,8 +30,9 @@ CodeQL disposition remain yours.
 | --- | --- |
 | A | Approve: start implementation |
 | B | Request changes (describe them) |
-
 ## Settled
+
+- Q20 (approval of `8913939`): superseded unanswered by review round 9.
 
 - Q17-Q19: A, @marvinbuss, direct live reply to `P7833cd77` on `c11e912`;
   applied in `8913939` and verified by pass 5.

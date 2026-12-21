@@ -6,8 +6,8 @@ clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 5
+analyze: passed
+analyze_passes: 6
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -120,3 +120,5 @@ on the human's behalf.
 - 2026-12-22 — review round 9 findings folded without a new decision: repair records count only inside ## History (data model, contract, T013; E5009387445) and a question is current only when head, base and tested revision match (contract, T019; E5009387511). Approval prompt Q20 for 8913939 superseded unanswered; plan-level design and tasks updated.
 - 2026-12-22 — plan created or updated: data model and contract carry the History-only record rule and the tested-revision freshness key
 - 2026-12-22 — tasks updated: T013 parses History only; T019 includes the tested revision in status freshness
+- 2026-12-22 — analyze pass 6 on ac38d9b: no findings (round 9 rules traced to T013 and T019; FR-001..FR-012 and SC-001..SC-005 covered; 22 tasks, 3 story phases, largest 5; checklist 16/16)
+- 2026-12-22 — analyze passed after 6 pass(es); waiting for approval
