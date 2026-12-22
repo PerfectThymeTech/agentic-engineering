@@ -84,3 +84,4 @@ on the human's behalf.
 - 2026-12-22 — converge pass 2: T014 to T018 closed; one gap (extended-length Windows paths) appended as T019
 - 2026-12-22 — T019: T019 done: extended-length and share paths compare as equal; 11 start confirmation tests pass
 - 2026-12-22 — converge pass 3: T019 closed; 383 tests pass; one Low gap in the confirmation file check appended as T020
+- 2026-12-22 — T020: T020 done: a confirmation file inside the record is refused in both path forms; start confirmation tests pass

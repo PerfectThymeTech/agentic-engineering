@@ -771,6 +771,14 @@ class StartConfirmation(ProjectCase):
                 wb.write_json(self.synced / wb.MANIFEST, manifest)
                 self.refused(lambda: self.start(proof=False, ok=False))
         self.confirm()
+        if os.name == "nt":
+            private, inside = self.proof, self.synced.resolve() / "confirmation.json"
+            shutil.copy2(private, inside)
+            for self.proof in (inside, Path("\\\\?\\" + str(inside))):
+                with self.subTest(proof=self.proof):
+                    self.refused(lambda: self.start(ok=False))
+            inside.unlink()
+            self.proof = private
         self.start()
         review_and_pack(wb.Project(self.work))
         self.assertEqual(wb.commit_cycle(wb.Project(self.synced, self.proof), wb.Project(self.work),

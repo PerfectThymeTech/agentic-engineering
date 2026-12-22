@@ -5148,7 +5148,8 @@ def _mapping_access(project: Project, manifest: dict, *, user: str | None = None
         proof = project.mapping_evidence
         if ((not test and manifest["locations"].get("backend") not in ("sharepoint", "onedrive-sync"))
                 or project.exists(WORK_MARKER) or not proof or proof.is_symlink()
-                or proof.resolve().is_relative_to(project.root.resolve()) or _in_sync_folder(proof.resolve())
+                or _short_form(proof.resolve()).is_relative_to(_short_form(project.root.resolve()))
+                or _in_sync_folder(proof.resolve())
                 or not proof.is_file() or proof.stat().st_nlink != 1):
             raise WorkbenchError(error, EXIT_ONBOARDING)
         evidence = read_json(proof)
