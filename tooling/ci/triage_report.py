@@ -473,6 +473,11 @@ class _IssuedView(triage_decisions.View):
         self.digest = hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def _timeline_comments(snapshot: Snapshot, source: int) -> list[dict]:
+    return [event for event in snapshot.history["timeline"]
+            if event.get("event") == "commented" and _number(event.get("id")) == source]
+
+
 def _bound_index(snapshot: Snapshot, index: dict, record: dict) -> bool:
     body, head, issued = _text(index.get("body")), _text(record.get("head")), _time(record.get("issued"))
     claim, entries, code = record.get("claim"), record.get("entries"), _text(record.get("code"))
@@ -519,8 +524,7 @@ def _bound_index(snapshot: Snapshot, index: dict, record: dict) -> bool:
     except UnicodeEncodeError:
         return False
     if claim is not None:
-        candidates = [event for event in snapshot.history["timeline"]
-                      if event.get("event") == "commented" and _number(event.get("id")) == claim]
+        candidates = _timeline_comments(snapshot, claim)
         if (len(candidates) != 1 or not isinstance(candidates[0].get("body"), str)
                 or not isinstance(candidates[0].get("user"), dict)):
             return False
@@ -568,8 +572,7 @@ def grouped(snapshot: Snapshot) -> list[Selection]:
             user = response.get("user")
             candidate = _number(response.get("id"))
             if (isinstance(user, dict) and user.get("type") == "User" and candidate
-                    and sum(e.get("event") == "commented" and _number(e.get("id")) == candidate
-                            for e in snapshot.history["timeline"]) == 1):
+                    and len(_timeline_comments(snapshot, candidate)) == 1):
                 source = candidate
                 source_entries = _named(response["body"])
         return [Selection(entry, state=state, reason=reason,
@@ -615,7 +618,7 @@ def grouped(snapshot: Snapshot) -> list[Selection]:
     if not latest:
         return everyone(RECONFIRM, UNAUTHORIZED)
     source = _number(latest.get("id"))
-    if source is None:
+    if source is None or len(_timeline_comments(snapshot, source)) != 1:
         return everyone(RECONFIRM, INVALID, latest)
     if claim is not None and (claim != source or latest["created_at"] > index["updated_at"]):
         return everyone(RECONFIRM, UNCLEAR)
@@ -1019,8 +1022,7 @@ def _historical_inline(snapshot: Snapshot, source: int, thread: dict | None) -> 
 
 
 def _historical_grouped(snapshot: Snapshot, source: int, entry: str) -> Instruction | None:
-    events = [event for event in snapshot.history["timeline"]
-              if event.get("event") == "commented" and _number(event.get("id")) == source]
+    events = _timeline_comments(snapshot, source)
     if len(events) != 1 or not isinstance(events[0].get("body"), str):
         return None
     response = triage_decisions.parse(events[0])

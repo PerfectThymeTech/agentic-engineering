@@ -562,6 +562,20 @@ class GroupSelectionTest(unittest.TestCase):
                 self.assertNotIn("instruction", item["links"])
                 self.assertEqual(result["effects"], [])
 
+    def test_unclaimed_index_requires_one_original_response_across_all_comments(self):
+        for action in ("resolve", "reject"):
+            with self.subTest(action=action):
+                document = acknowledged((10, 30))
+                timeline = document["history"]["timeline"]
+                if action == "reject":
+                    timeline[1]["body"] = timeline[1]["body"].replace("resolve", "reject") + " -- duplicate"
+                timeline.append(dict(timeline[1], body="A non-command record for the same comment"))
+                result = report.render(report.load(document))
+                self.assertEqual([(i["entry"], i["state"], i["reason"]) for i in result["items"]],
+                                 [(entry, "reconfirmation_required", "invalid_selection") for entry in ("E10", "E30")])
+                self.assertTrue(all("instruction" not in i["links"] for i in result["items"]))
+                self.assertEqual(result["effects"], [])
+
     def test_shared_reason_for_grouped_rejection(self):
         [first, _] = selected(self.group(f"triage: reject E10 E30 @{CODE} -- covered by #12"))
         self.assertEqual((first.instruction.action, first.instruction.reason), ("reject", "covered by #12"))
