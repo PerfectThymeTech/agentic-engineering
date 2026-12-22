@@ -484,7 +484,8 @@ resolution runs in a daemon thread that gets only the host name; the
 opener waits for it no later than the deadline and, when it's late,
 stops with the cap before any connection opens, so no request byte or
 credential is sent and a late result is discarded. The connection then
-goes to the resolved address with the same certificate and host-name
+tries the resolved addresses in order, all within the same deadline,
+with the same certificate and host-name
 verification for the API host, no proxy and no redirect following (the
 transport still routes every hop). A per-request watchdog timer shuts
 down the TCP socket under TLS at the deadline, so a phase blocked in

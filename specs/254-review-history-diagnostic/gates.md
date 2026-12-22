@@ -1,13 +1,13 @@
 ---
 feature: 254-review-history-diagnostic
 issue: 254
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
 analyze: pending
-analyze_passes: 11
+analyze_passes: 12
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -155,3 +155,4 @@ on the human's behalf.
 - 2026-12-22 — review round 3: 5 applied, 0 rejected, 2 escalated
 - 2026-12-22 — design revised for maintainer decisions on review escalations E5015883375 (end-to-end request deadline with in-process cancellation, R8, contracts/transport.md) and E5016249898 (per-run rate-limit contract kept; one-run-at-a-time operator precaution) in PR #257 comment 7950059751; plan change reopens tasks, analyze, approval, implement and converge; spec unchanged, clarify stays passed
 - 2026-12-22 — tasks: Phase 8 added (T016 deadline opener, T017 operator precaution, T018 validation); 15/18 done
+- 2026-12-22 — analyze pass 12 at 4eb3747: 1 finding (G1, MEDIUM, DNS lookup abandoned not cancelled); Q57 published as P254k; awaiting human

@@ -1,14 +1,85 @@
 ---
 feature: 254-review-history-diagnostic
 gate: analyze
-round: 8
-status: answered
-revision: 1bd0d58cfd7ff0ea067b347e67ffb557fdac3a82
+round: 9
+status: open
+presentation_id: P254k
 ---
 
-# Implementation approval
+# Open questions: analyze round 9
 
-## Q56: Implementation approval
+**Presentation ID: `P254k`**
+
+The agent paused because this decision needs a human. Answer it from any
+device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
+
+- **On the pull request**, add one comment that starts with `@copilot` and
+  names the presentation ID, for example: `@copilot P254k Q57: A`.
+- **In a live agent session**, answer in chat with the same ID.
+
+`Q57: yes` or `Q57: recommended` accepts the recommendation. A short answer
+allows ten words. Write `accept Q57: <reason>` to accept this MEDIUM
+finding as a known risk.
+
+Revision: design at commit `4eb3747`, which applies the maintainer's
+decisions on review escalations E5015883375 and E5016249898
+([PR #257 comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7950059751)):
+an end-to-end request deadline with in-process cancellation
+([research.md R8](research.md#r8-caps-and-rate-limits),
+[contracts/transport.md](contracts/transport.md#caps-and-timeouts-fr-006)),
+the per-run rate-limit contract kept with a one-run-at-a-time operator
+precaution ([quickstart.md §3](quickstart.md#3-operator-procedure-only-after-section-2)),
+and Phase 8 (T016–T018) in [tasks.md](tasks.md). The spec didn't change.
+Pass 12 found 1 finding, ready; none is CRITICAL or blocked.
+Implementation approval is asked separately after a clean pass.
+
+### Analysis scan
+
+```json
+{"revision": "4eb3747", "pass": 12, "finding_ids": ["G1"]}
+```
+
+| ID | Category | Severity | Location | Summary |
+| --- | --- | --- | --- | --- |
+| G1 | Underspecification | MEDIUM | research.md R8; contracts/transport.md Caps and timeouts; tasks.md T016 | Name resolution is abandoned at the deadline, not cancelled |
+
+Checked and not raised: connect, TLS handshake, send, header wait and
+slow-progress body reads are cancelled by the socket watchdog and proved
+offline against loopback peers (T016); the token stays in the existing
+process and never reaches the lookup or watchdog thread; the read-only
+route, method and GraphQL checks run before resolution; no workflow file
+changes (the precaution is documentation, T017); FR-006 and SC-005 still
+map to tasks; every new task has a `Check:` or a stated outcome; tests
+come first in T016; no constitution conflict. Size: 18 tasks, largest
+phase 4, so there's no `SIZE` item.
+
+## Ready
+
+### Q57: How should a name lookup still running at the request deadline end?
+
+**Finding G1 (MEDIUM).** CPython can't interrupt a running `getaddrinfo`
+in-process. In the design the request still ends at its deadline with its
+cap, opens no connection and sends no byte or credential; only the lookup
+thread, which holds just the host name, is left to finish on its own.
+That's the precise trade-off of keeping everything in the existing Python
+process.
+
+| Option | Description |
+| --- | --- |
+| A | **Recommended.** Abandon the late lookup in a token-free daemon thread, as designed. One process; no request or credential outlives a cap; a lookup may. |
+| B | Resolve in a terminable child process given only the host name, killed at the deadline. The lookup is cancelled too, but this adds a token-free child process beyond "the existing Python process". |
+
+Covers: [FR-006](spec.md#functional-requirements),
+[SC-005](spec.md#measurable-outcomes), [tasks.md T016](tasks.md).
+
+## Blocked
+
+None.
+
+## Earlier rounds
+
+
+## Q56: Implementation approval (design `1bd0d58`, superseded by the Phase 8 design change)
 
 **Question:** Do you approve the spec, plan, and tasks for implementation?
 
