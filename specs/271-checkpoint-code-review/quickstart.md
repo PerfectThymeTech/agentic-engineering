@@ -17,6 +17,12 @@ gh aw compile --validate --no-check-update   # gh-aw v1.4.8; then: git diff --ex
 | Failed or dismissed Copilot review | Not coverage |
 | Fourth automatic checkpoint | No request, one notice; a person's request still works |
 | Clean review after red or cancelled SDD gates runs | Each such run rerun once, one per sweep, no push |
+| Older clean review, newer Copilot change request | SDD gates fails until a Copilot approval or a dismissal |
+| Later error review after a clean one | The clean one still covers an unchanged head |
+| Ledger-only triage round on an uncovered head | `bookkeeping`; no request; SDD gates still fails |
+| Push by someone else before triage requests | `moved`; no request |
+| Triage finish and CI recovery at the same time | One at a time in `sdd-code-review-pr-<N>`; at most one request or notice |
+| Clean review on a ready fork pull request | Its failed SDD gates run reruns; no triage, wait or recovery |
 
 The live proof is a separate, authorized step: see
 [Rollout and revert](plan.md#rollout-and-revert).

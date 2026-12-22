@@ -67,6 +67,29 @@ clarification choices, not approval to implement or roll out.
   `review_on_push: true`; the one-line switch, its proof and its revert are
   documented for a separately authorized change (FR-010).
 
+### Session 2026-12-22 (review round 1 escalations)
+
+Decisions by @marvinbuss on the four escalated review threads of pull
+request #273, in [one comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/273#issuecomment-7951744368).
+The [answer record](questions.md#clarify-round-2) has the provenance. They
+change the design, so implementing them needs a fresh approval.
+
+- E5017235565: Does a newer unsuccessful Copilot review invalidate an older
+  qualifying one? → A later technical error doesn't erase valid coverage of
+  the same material revision and never counts as coverage. Earlier coverage
+  never overrides an outstanding change request: it blocks until a valid
+  approval supersedes it or it is dismissed. Dismissed approvals never count.
+  Ancestry and current-evidence checks stay (FR-005).
+- E5017285032: What makes a triage round a material repair? → Its own
+  before and after revisions prove a material change; a nonempty pushed SHA
+  alone doesn't (FR-003).
+- E5017285065: How do the two automatic requesters avoid duplicate or lost
+  requests? → Coordinate them per pull request with existing GitHub controls,
+  and refresh the evidence before requesting (FR-003, FR-006).
+- E5017285043: Do ready fork pull requests get the refresh after a clean
+  review? → Yes, from trusted check-only logic that admits forks to no write,
+  triage or CI-recovery path and adds no permission (FR-005, US3.4).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - One review per completed increment (Priority: P1)
@@ -148,7 +171,11 @@ change after it yields "covered".
    still run and are evaluated on the current head.
 4. **Given** SDD gates failed only because the review was outstanding, **When**
    a completed review with no findings arrives, **Then** the check is
-   refreshed without a person or a push.
+   refreshed without a person or a push, also on a pull request from a fork.
+5. **Given** an outstanding Copilot review that requests changes, **When** a
+   ready pull request is evaluated, **Then** it is "review required" even if an
+   earlier review covers the head, until a later Copilot approval supersedes
+   the change request or it is dismissed.
 
 ---
 
@@ -187,7 +214,21 @@ one decision notice is produced; a person's request is never suppressed.
 - A Copilot review completes with no findings: triage doesn't run, but the
   coverage result must still update.
 - The latest Copilot review says it failed with an error and reviewed nothing:
-  it is not a completed review.
+  it is not a completed review, and it doesn't erase an earlier completed
+  review, which still covers the head if nothing material changed since.
+- A Copilot review requests changes after an earlier clean review: the change
+  request blocks until a later Copilot approval or a dismissal; a later
+  comment-only review doesn't supersede it.
+- A triage round pushes only bookkeeping while the head already lacks
+  coverage for an earlier material edit: the round requests nothing; SDD gates
+  still shows "review required".
+- Someone pushes after a triage round's push and before its request: the
+  round requests nothing for the newer head; SDD gates evaluates it.
+- Triage's finish step and CI recovery reach the same pull request at the
+  same time: one acts at a time, and each re-reads the evidence first.
+- A ready pull request from a fork: the refresh after a clean review only
+  reruns its existing SDD gates run; triage, CI recovery and every write path
+  stay closed to it.
 - GitHub dismisses an earlier Copilot approval when a new Copilot review is
   requested: the dismissed review no longer covers anything, so an unneeded
   request would remove coverage. Requests are skipped when the head is covered.
@@ -221,7 +262,14 @@ one decision notice is produced; a person's request is never suppressed.
   at most one Copilot re-review for the resulting head, and none when one is
   already pending or a completed one covers the head. The triage round's
   finish step and the existing CI-recovery request are the only requesters. Duplicate events MUST NOT create
-  additional requests.
+  additional requests. A triage round counts as material only when FR-004's
+  comparison between the round's own starting head and the commit it pushed
+  says so, and it requests only while that pushed commit is still the head.
+  Without the starting head, the round requests nothing: a pushed commit
+  alone doesn't prove a material change.
+  The two requesters MUST act one at a time per pull request, using existing
+  GitHub controls, and MUST re-read the head, pending requests, reviews and
+  budget evidence immediately before requesting or posting the notice.
 - **FR-004**: A revision MUST count as bookkeeping-only relative to the last
   reviewed revision only when a content comparison proves it: the revision
   equals the reviewed revision combined with a clean merge of its base, or
@@ -235,8 +283,13 @@ one decision notice is produced; a person's request is never suppressed.
   completed Copilot code review covers the final material revision, and MUST
   show the last reviewed revision and the next step. Dismissed reviews,
   reviews that request changes and reviews that report an error are not
-  completed coverage. The check MUST refresh after a review without findings,
-  and MUST apply in the merge queue to the pull request's own head.
+  completed coverage; an error doesn't erase an earlier completed review.
+  An outstanding Copilot change request MUST block coverage until a later
+  Copilot approval supersedes it or it is dismissed. The reviewed commit MUST
+  be an ancestor of the head. The check MUST refresh after a review without
+  findings, also for a ready pull request from a fork through check-only
+  logic that grants forks no write, triage or CI-recovery path and no added
+  permission, and MUST apply in the merge queue to the pull request's own head.
 - **FR-006**: Automatic Copilot review requests MUST stop after three for the
   increment, counted since the pull request last became ready for review. The
   request made at readiness counts as one. At the limit

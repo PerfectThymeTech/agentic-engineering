@@ -92,3 +92,23 @@ changed.
 
 - Verified: draft promotion needs the gates run to have executed, not passed,
   and evaluates the draft, where coverage doesn't apply.
+
+## R9. Review round 1 decisions
+
+- **Change requests** (E5017235565): GitHub keeps a reviewer's change request
+  until that reviewer approves or someone dismisses it; a later comment doesn't
+  clear it. `missing_review` in `tooling/ci/ci_recovery.py` already reads
+  reviews this way, so coverage reuses that rule for Copilot.
+- **Round evidence** (E5017285032): the lock job's `evidence` output records
+  the round's starting head (`.github/workflows/sdd-review-triage.md`, lock
+  job outputs and `evidence_note`), and `PUSHED_SHA` names its push.
+- **Serialization** (E5017285065): the sweep's per-PR triage job already uses
+  `concurrency` with `queue: max` (`.github/workflows/sdd-triage-sweep.yml`),
+  so queued callers wait instead of replacing each other. Sharing one group
+  needs no new permission or state.
+- **Forks** (E5017285043): `precheck` and discovery in
+  `tooling/ci/triage_sweep.py` exclude forks, so the review refresh never
+  reaches them. `refresh_gates` only reruns an existing run, which needs the
+  sweep's existing `actions: write` and runs no fork code in the sweep.
+  Not proven live: whether GitHub holds such a rerun for approval.
+

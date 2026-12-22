@@ -5,20 +5,27 @@ Types and rules are in [data-model.md](../data-model.md).
 ## Command
 
 ```text
-python3 tooling/ci/code_review.py request --number <PR>
+python3 tooling/ci/code_review.py request --number <PR> [--before <SHA> --after <SHA>]
 ```
+
+- Triage's `request_review` job passes the round's starting head and pushed
+  commit; CI recovery passes neither. Both run in the Actions concurrency
+  group `sdd-code-review-pr-<PR>` (`cancel-in-progress: false`, `queue: max`).
 
 - Needs `GH_TOKEN` (the workflow token), `GITHUB_REPOSITORY` and full Git
   history with file contents. The budget notice mentions the people in
   `SDD_MAINTAINERS`, or else in `.github/CODEOWNERS`, as `notify.py` does.
 - Reads the live pull request, reviews and timeline, and prints one line with
   the `RequestOutcome`.
-- Re-reads the head immediately before requesting; if it moved, it stops and
-  leaves the new head to the coverage check.
+- Re-reads the pull request, timeline, requested reviewers and reviews
+  immediately before posting the notice or requesting, and follows the fresh
+  outcome; if the head moved, it stops and leaves the new head to the
+  coverage check.
 - Requests once with the GraphQL mutation in
   [research R4](../research.md#r4-how-to-request). An uncertain response is
   never retried in the same run.
-- Exits 0 for every outcome except `failed`. The triage step reports `failed`
+- Exits 0 for every outcome except `failed` (`moved`, `unproven` and
+  `bookkeeping` included). The triage step reports `failed`
   as a warning, so it never blocks the rest of the finish job.
 
 SDD gates and CI recovery import the same functions.
@@ -37,7 +44,9 @@ SDD gates, not covered:
 > `<paths>` changed since. Re-request a review from Copilot unless one is
 > already running; this check refreshes when it finishes.
 
-With no completed review, the first part is "no completed Copilot review". The
+With no completed review, the first part is "no completed Copilot review".
+With an outstanding change request, it is "a Copilot review requests changes;
+it blocks until Copilot approves or a person dismisses it". The
 message is the same while a review is running, because SDD gates doesn't read
 review requests.
 

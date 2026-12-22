@@ -13,18 +13,30 @@ The latest Copilot review by `submitted_at` that meets every rule.
 | `body` | Doesn't report that Copilot encountered an error and was unable to review |
 | `commit_id` | A full commit SHA |
 
+A later review that fails any rule, such as an error, doesn't replace an
+earlier `CompletedReview`.
+
+## ChangeRequest
+
+Copilot's latest review by `submitted_at` whose state is `APPROVED` or
+`CHANGES_REQUESTED` (comments, errors, `DISMISSED` and `PENDING` are skipped).
+If it is `CHANGES_REQUESTED`, the change request is outstanding and the result
+is `review required`, whatever `CompletedReview` covers. A dismissed review
+has state `DISMISSED`, so a dismissed change request or approval never counts.
+
 ## Coverage
 
 | Field | Rule |
 | --- | --- |
 | `head` | The pull request's own head, also in the merge queue |
 | `base` | The fetched tip of the base branch |
-| `result` | `covered` or `review required`; any missing input, conflict or Git error is `review required` |
+| `result` | `covered` or `review required`; any missing input, conflict, Git error, unproven ancestry or outstanding `ChangeRequest` is `review required` |
 | `reviewed` | `CompletedReview.commit_id`, or empty |
 | `reason` | First differing paths, or why the comparison failed |
 
-`covered` needs the head's tree to equal the clean merge of `reviewed` and the
-merge base of `base` and `head`, except for `LedgerChange`. The spec's
+`covered` needs `reviewed` to be an ancestor of `head`, no outstanding
+`ChangeRequest`, and the head's tree to equal the clean merge of `reviewed`
+and the merge base of `base` and `head`, except for `LedgerChange`. The spec's
 *pending* result is `review required` with a pending request; it still fails.
 
 ## LedgerChange
@@ -47,7 +59,20 @@ An added, deleted, renamed or mode-changed ledger is material.
 | `count` | Copilot `review_requested` events after `since` by `github-actions[bot]`, plus 1 for the readiness request if the first Copilot request after `since` is by another account and the pull request has no `convert_to_draft` event |
 | `limit` | 3 |
 
+## RoundChange
+
+Only for a triage round (`--before` and `--after` given).
+
+| Field | Rule |
+| --- | --- |
+| `before` | The round's starting head; missing means `unproven` |
+| `after` | The commit the round pushed; must equal the live head, or `moved` |
+| `material` | FR-004's comparison of `after` against `before` and `base` finds a path, or fails |
+
 ## RequestOutcome
 
-One of `draft`, `pending`, `covered`, `exhausted`, `requested`, `failed`,
-checked in that order. `exhausted` posts one notice per `RequestBudget.since`.
+One of `moved`, `unproven`, `draft`, `bookkeeping`, `pending`, `covered`,
+`exhausted`, `requested`, `failed`, checked in that order (`moved`,
+`unproven` and `bookkeeping` only with `RoundChange`). Before `exhausted`
+posts its notice and before `requested`, the evidence is read again and the
+order rechecked. `exhausted` posts one notice per `RequestBudget.since`.

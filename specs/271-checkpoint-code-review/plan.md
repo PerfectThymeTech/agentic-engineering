@@ -2,7 +2,8 @@
 
 **Branch**: `marvinbuss-checkpoint-copilot-reviews` | **Date**: 2026-12-22 | **Spec**: [spec.md](spec.md)
 
-**Input**: [spec.md](spec.md) and the [answers to P271-c1](questions.md#answers)
+**Input**: [spec.md](spec.md), the [answers to P271-c1](questions.md#answers) and
+the [review round 1 decisions](questions.md#clarify-round-2)
 
 ## Summary
 
@@ -85,6 +86,41 @@ Both requesting jobs need file contents for the comparison. A sparse
 `actions/checkout` skips them, so those two checkouts become full
 (`fetch-depth: 0`, no `sparse-checkout`).
 
+### Revision 2: review round 1 decisions
+
+7. **Change requests block** (FR-005). Coverage still starts from the latest
+   completed Copilot review, so a later error review changes nothing. Then
+   Copilot's latest decisive review (`APPROVED` or `CHANGES_REQUESTED`;
+   comments, errors, dismissed and pending reviews are skipped) must not be
+   `CHANGES_REQUESTED`. This is the per-reviewer rule CI recovery's
+   `missing_review` already applies. The ancestry check stays.
+8. **The round proves its own change** (FR-003). The finish step passes the
+   round's starting head (`head` of the lock job's `evidence` output) and the
+   pushed commit to `code_review.py request --before --after`. The request
+   stops with `moved` if the live head isn't `--after`, and with
+   `bookkeeping` if FR-004's comparison of `--after` against `--before` and
+   the base finds no material path. A failed comparison counts as material
+   (FR-004). A missing `--before` stops with `unproven`: a nonempty pushed
+   SHA alone proves nothing. CI recovery calls the request without these
+   options: it requests only after a verified repair.
+9. **One writer at a time** (FR-003, FR-006). Triage's request moves out of
+   the finish job into a small `request_review` job that needs it and holds
+   only the finish job's `contents: read`, `issues: write` and
+   `pull-requests: write`, so no permission is added. That job
+   and the sweep's `recover` job share the Actions concurrency group
+   `sdd-code-review-pr-<N>` with `cancel-in-progress: false` and `queue: max`,
+   as the sweep's per-PR triage job already does, so no caller is cancelled
+   or dropped. Inside the group, `request` re-reads the pull request, its
+   timeline, requested reviewers and reviews immediately before posting the
+   notice or requesting, and follows the fresh outcome.
+10. **Fork refresh, check only** (FR-005, US3.4). The sweep lists ready pull
+    requests from forks separately from its candidates. For each one with a
+    completed Copilot review it calls the existing `refresh_gates` selection,
+    which only reruns an existing failed or cancelled SDD gates run on the
+    current head that started before that review. Forks never enter the
+    triage, wait or recovery matrices; no dispatch, checkout of fork code or
+    permission is added. A rerun that still needs an approval stays held.
+
 ## Rollout and revert
 
 Merging this change turns on the coverage check and the two requesters. It
@@ -107,14 +143,14 @@ To revert everything, revert the pull request. No data needs migrating.
 ## Project Structure
 
 ```text
-tooling/ci/code_review.py              new: coverage, budget, request, notice
+tooling/ci/code_review.py              new: coverage, change requests, budget, round-bound request, notice
 tooling/ci/sdd_gates.py                coverage check on ready SDD pull requests
-tooling/ci/triage_sweep.py             gates refresh after a completed review
+tooling/ci/triage_sweep.py             gates refresh after a completed review, also for forks (check only)
 tooling/ci/ci_recovery.py              shared completed-review rule
 tooling/ci/ci_recovery_github.py       check order, shared request, budget
 .github/workflows/sdd-gates.yml        load the reviews
-.github/workflows/sdd-review-triage.md one finish step (and its .lock.yml)
-.github/workflows/sdd-triage-sweep.yml full checkout in the recover job
+.github/workflows/sdd-review-triage.md request_review job in the shared group (and its .lock.yml)
+.github/workflows/sdd-triage-sweep.yml full checkout and the shared group in the recover job
 tooling/tests/                         test_code_review.py (new) and existing suites
 docs/process.md, docs/setup.md, docs/versioning.md
 CHANGELOG.md                           entry under Unreleased
@@ -137,6 +173,10 @@ don't change.
 | Count requests by requester alone | Native requests show a person's account, so the readiness request would never count |
 | `gh pr edit --add-reviewer @copilot` with the workflow token | Untested with that token; the gh-aw mutation already works here |
 | Extra automation for a second ready cycle | Q3 limits requesters; the check names the human step |
+| Let a later comment-only review clear a change request | E5017235565: only an approval or a dismissal supersedes it |
+| Re-read evidence without serializing the writers | Narrows the race but both writers can still act on one state (E5017285065) |
+| A lock label or new state for the writers | Actions concurrency with `queue: max` already serializes per pull request |
+| Send forks through the sweep's candidate matrix | Would admit forks to triage and recovery paths (E5017285043) |
 
 ## Complexity Tracking
 

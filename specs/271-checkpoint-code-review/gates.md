@@ -1,18 +1,18 @@
 ---
 feature: 271-checkpoint-code-review
 issue: 271
-awaiting: agent
+awaiting: human
 clarify: passed
-clarify_rounds: 1
+clarify_rounds: 2
 plan: done
 tasks: done
 analyze: passed
-analyze_passes: 3
+analyze_passes: 4
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 1
 converge_gap_passes: 0
 review_rounds: 1
@@ -76,3 +76,11 @@ on the human's behalf.
 - 2026-12-22 — converged after 1 pass(es); tests green
 - 2026-12-22 — correction: @marvinbuss authorized pushing and opening a pull request; opening it as a draft is this repository's default, not part of that decision
 - 2026-12-22 — review round 1: 3 applied, 1 rejected, 4 escalated
+- 2026-12-22 — spec updated for review round 1 escalations E5017235565, E5017285032, E5017285065, E5017285043 (decided by @marvinbuss in PR #273 comment 7951744368); clarify and every later gate reopened
+- 2026-12-22 — clarify round 2: 4 review escalations decided by @marvinbuss (PR #273 comment 7951744368), integrated into FR-003, FR-005, US3.4-3.5 and edge cases
+- 2026-12-22 — clarify passed after 2 round(s); fresh scan found no remaining questions
+- 2026-12-22 — plan updated: revision 2 (change requests, round-bound request, shared concurrency group, fork check-only refresh); data model, contract, research R9 and quickstart
+- 2026-12-22 — tasks updated: Phase 7 adds T010-T014; T001-T009 unchanged
+- 2026-12-22 — analyze pass 4 (design revision 2): spec FR-003/FR-005, plan items 7-10, data model, contract, quickstart and T010-T014 cross-checked; 0 findings
+- 2026-12-22 — analyze passed after 4 pass(es); waiting for approval
+- 2026-12-22 — implementation approval asked (Q12) for T010-T014; Q11 no longer covers the changed design

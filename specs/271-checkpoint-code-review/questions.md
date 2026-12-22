@@ -1,49 +1,57 @@
 ---
 feature: 271-checkpoint-code-review
 gate: analyze
-round: 3
-status: answered
+round: 4
+status: open
 ---
 
-# Approval question: answered
+# Approval question: open
 
-Analyze pass 3 at design revision `58b8793` found nothing left to resolve
-(`{"revision": "58b8793", "pass": 3, "finding_ids": []}`). Answer from any
-device:
+Review round 1 escalated four threads, and @marvinbuss decided them. Those
+decisions changed the spec, plan and tasks (Phase 7, T010-T014), so the
+earlier approval (Q11) no longer covers the design. Analyze pass 4 at the
+design revision named in the pull request status found nothing left to
+resolve (`{"pass": 4, "finding_ids": []}`). Answer from any device:
 
 - **On the pull request**, comment `@copilot approve`.
 - **In a live agent session**, answer `approve`, or describe the changes.
 
-## Q11: Implementation approval
+## Q12: Implementation approval for review round 1 decisions
 
-**Question:** Do you approve the spec, plan, and tasks for implementation?
+**Question:** Do you approve the updated spec, plan, and tasks (T010-T014)
+for implementation?
 
-Why it matters: implementation starts automatically once you approve. The
-approval covers `spec.md`, `plan.md` and `tasks.md` at `58b8793`. It doesn't
-authorize publishing, merging or the ruleset switch.
+Why it matters: implementation of T010-T014 starts once you approve. The
+approval covers `spec.md`, `plan.md`, `data-model.md`,
+`contracts/code-review.md` and `tasks.md` at this design revision. It doesn't
+authorize merging, a live experiment or the ruleset switch.
 
 | Option | Description |
 | --- | --- |
-| A | Approve: start implementation |
+| A | Approve: implement T010-T014 |
 | B | Request changes (describe them) |
 
 What to know before you approve:
 
-- **Blocking after merge**: every ready SDD pull request then waits for a
-  completed Copilot review that covers its final material revision.
-- **No savings yet**: `review_on_push` stays on, so the number of reviews drops
-  only after the separately authorized ruleset switch.
-- **Readiness request**: the first Copilot request after a pull request first
-  becomes ready counts toward the budget, even if a person made it, because
-  GitHub shows native requests under a person's account.
-- **Back to draft and ready again**: automation doesn't request a review; the
-  check asks a person to.
-- **CI recovery**: it may request a review while SDD gates is red for another
-  reason, within the budget of three.
-- **Unproven until rollout**: that a second Copilot request made with the
-  workflow token starts a review, and that the runner has Git 2.38 or later.
-  If either fails, the check stays red. A failed request needs a manual
-  re-request; an older Git needs a fix.
+- **Change requests** (E5017235565): "a valid approval" is read as a later
+  Copilot `APPROVED` review, GitHub's per-reviewer rule that CI recovery
+  already uses. A later comment-only Copilot review doesn't clear a change
+  request; a person clears it by dismissing it. A change request blocks even
+  when it is older than the covering review, because nothing superseded it.
+- **Round evidence** (E5017285032): without the round's starting head (the
+  lock job's evidence is missing), triage requests nothing (`unproven`) and
+  SDD gates shows whether a person must request. A comparison that fails with
+  both revisions present counts as material, as FR-004 says.
+- **One writer at a time** (E5017285065): the sweep's `recover` job changes
+  its concurrency group from `sdd-ci-recovery-pr-<N>` to the shared
+  `sdd-code-review-pr-<N>` with `queue: max`, so recovery may wait briefly
+  behind triage's request. If gh-aw doesn't carry `queue: max` into the
+  compiled `request_review` job, implementation stops and asks.
+- **Forks** (E5017285043): the sweep reruns a fork's existing SDD gates run
+  with its existing `actions: write`. Not proven live: whether GitHub holds
+  that rerun for approval; if it does, it stays held for a person.
+- **Implemented so far stays**: the three fixes applied in round 1 (ancestry,
+  Python 3.10 fixtures, pending review before the budget notice) remain.
 
 ## Answers
 
@@ -106,3 +114,30 @@ Reply to Q11 (design revision `58b8793eb8575b529cd7de8cd160e708a813a40e`):
   after a return to draft.
 - It doesn't cover a push, pull request, merge, live experiment or ruleset
   switch.
+
+### Clarify round 2
+
+Decisions on the four review threads escalated in review round 1, from
+@marvinbuss in [PR #273 comment 7951744368](https://github.com/PerfectThymeTech/agentic-engineering/pull/273#issuecomment-7951744368)
+on 2026-12-22. They answer the escalations' questions, not a clarify
+presentation, so there is no presentation ID and `decisions.py` wasn't used.
+
+- E5017235565 ([thread](https://github.com/PerfectThymeTech/agentic-engineering/pull/273#discussion_r5017235565)):
+  a later technical review error doesn't erase valid independent coverage for
+  the same material revision and isn't coverage; earlier coverage never
+  overrides a newer outstanding change request, which blocks until superseded
+  by a valid approval or legitimately dismissed; dismissed approvals never
+  count; keep the ancestry and current-evidence checks.
+- E5017285032 ([thread](https://github.com/PerfectThymeTech/agentic-engineering/pull/273#discussion_r5017285032)):
+  prove the round's material change from its actual before and after
+  revisions, not a nonempty SHA.
+- E5017285065 ([thread](https://github.com/PerfectThymeTech/agentic-engineering/pull/273#discussion_r5017285065)):
+  coordinate the two request paths per pull request with existing GitHub
+  controls, and refresh evidence before requesting, avoiding duplicate or
+  lost requests.
+- E5017285043 ([thread](https://github.com/PerfectThymeTech/agentic-engineering/pull/273#discussion_r5017285043)):
+  refresh required checks on fork pull requests from trusted check-only
+  logic, without admitting forks to any write, triage or CI-recovery path or
+  expanding permissions.
+- The same comment asks for a fresh approval before any changed approved
+  design is implemented (Q12).

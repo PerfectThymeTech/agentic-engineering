@@ -122,9 +122,63 @@ change passes.
   and FR-011's seven scenarios map to named tests, recorded with
   `gates.py log`.
 
+## Phase 7: Review round 1 decisions
+
+**Independent test**: each escalated case from review round 1 has a failing
+replay first, then passes.
+
+- [ ] T010 [US3] Block coverage on an outstanding Copilot change request in
+  `tooling/ci/code_review.py`, with the SDD gates message from
+  [the contract](contracts/code-review.md#messages) (FR-005), following
+  [data-model.md](data-model.md) `ChangeRequest`. Extend
+  `tooling/tests/test_code_review.py` and `tooling/tests/test_gates.py`.
+  Check: an older clean review with a newer change request is "review
+  required"; a later Copilot approval or a dismissal clears it; a later
+  comment-only review doesn't; a later error review keeps the older coverage;
+  a dismissed approval never counts; a reviewed commit that isn't an ancestor
+  still fails.
+- [ ] T011 [US2] Bind triage's request to its round in
+  `tooling/ci/code_review.py` (`--before`, `--after`) and pass the lock job's
+  starting head and `PUSHED_SHA` from `.github/workflows/sdd-review-triage.md`,
+  then recompile `.github/workflows/sdd-review-triage.lock.yml` with gh-aw
+  v1.4.8 (FR-003), following [data-model.md](data-model.md) `RoundChange` and
+  the `RequestOutcome` order. Extend `tooling/tests/test_code_review.py`,
+  `tooling/tests/test_sweep_replay.py` and `tooling/tests/test_gates.py`.
+  Check: a ledger-only round on a head that already lacks coverage gives
+  `bookkeeping` and no request; a push by someone else before the first read
+  gives `moved`; a missing starting head gives `unproven`; a material round
+  requests once; a failed comparison counts as material.
+- [ ] T012 [US1] Serialize the two requesters per pull request: move triage's
+  request into a `request_review` job and put it and the sweep's `recover` job
+  in the concurrency group `sdd-code-review-pr-<N>` with
+  `cancel-in-progress: false` and `queue: max` in
+  `.github/workflows/sdd-review-triage.md` (recompiled lock) and
+  `.github/workflows/sdd-triage-sweep.yml`; make `request` re-read its
+  evidence before the notice and the request (FR-003, FR-006, FR-007). Extend
+  `tooling/tests/test_code_review.py`, `tooling/tests/test_ci_recovery_github.py`
+  and `tooling/tests/test_gates.py`. Check: a review or request that lands
+  between the first read and the write prevents the request; two exhausted
+  callers in turn post one notice; the readiness fallback with the native
+  request already present gives `pending`; both workflows name the same group
+  and neither gains a permission.
+- [ ] T013 [US3] Refresh SDD gates for ready fork pull requests after a
+  completed Copilot review through check-only logic in
+  `tooling/ci/triage_sweep.py` and, if needed, `.github/workflows/sdd-triage-sweep.yml`
+  (FR-005, US3.4). Extend `tooling/tests/test_sweep_replay.py`. Check: a fork
+  with a clean review reruns only its existing failed SDD gates run and
+  dispatches no triage, wait or recovery; a fork with no eligible run, a
+  draft fork and a moved head cause nothing; same-repository behavior is
+  unchanged.
+- [ ] T014 Update `docs/process.md`, `docs/setup.md` and the **Unreleased**
+  entry in `CHANGELOG.md` for change requests, round-bound requests, the shared
+  group and fork refresh, then follow [quickstart.md](quickstart.md). Check:
+  its commands pass, and the new cases are added to FR-011's mapping with
+  `gates.py log`.
+
 ## Dependencies and delivery
 
-T001 → T002 → T003 → T004 → T005 → T006 → T007 → T008 → T009. T006 needs only
+T001 → T002 → T003 → T004 → T005 → T006 → T007 → T008 → T009. Phase 7 runs
+T010 → T011 → T012 → T013 → T014 after them. T006 needs only
 T001 and T007 only T001, but shared test files and documents make parallel
 pushes unhelpful, so no task is marked `[P]`. The whole set ships in one pull
 request: the blocking check (T006) without the recovery fix (T005) would
