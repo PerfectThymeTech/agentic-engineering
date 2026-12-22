@@ -39,3 +39,26 @@ threads. This file covers only the design choices.
 - **Rationale:** These describe current behavior.
 - **Alternatives considered:** Also rewriting `docs/versioning.md` and older
   `CHANGELOG.md` entries. They record past releases, so they stay.
+
+## Size boundary
+
+- **Decision:** When the marker pushes the full render over the existing
+  60,000-byte limit, shorten only the marked entries' Recommended and
+  Evidence excerpts to the largest common length that fits. If even empty
+  excerpts don't fit, render the text from before this fix
+  ([contract](contracts/decision-index.md#size-boundary)).
+- **Rationale:** The excerpts are summaries; the escalation link keeps the
+  full text. Each marked entry adds 38 bytes, so an index that fit before
+  could cross the limit and lose every entry and reply option to the
+  inline-only fallback
+  ([review](https://github.com/PerfectThymeTech/agentic-engineering/pull/272#discussion_r5016062948)).
+  A common length cut by characters and measured in UTF-8 bytes is
+  deterministic, never splits a character and needs no stored state.
+- **Trade-off:** Room isn't guaranteed: an entry may quote one-word excerpts
+  that free fewer than 38 bytes. Then the plan keeps every entry and reply
+  option but shows no marker, which FR-001 doesn't allow. The gates and the
+  🔔 notice still flag those threads. This needs a human decision (analyze
+  pass 2).
+- **Alternatives considered:** Raising the limit, shortening every entry,
+  dropping markers first and storing the length; see the
+  [plan](plan.md#rejected-alternatives).

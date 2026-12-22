@@ -6,13 +6,13 @@ clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: passed
+analyze: pending
 analyze_passes: 1
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 1
 converge_gap_passes: 0
 review_rounds: 2
@@ -62,3 +62,5 @@ on the human's behalf.
 - 2026-12-22 — converged after 1 pass(es); tests green
 - 2026-12-22 — review round 1: 0 applied, 0 rejected, 1 escalated
 - 2026-12-22 — review round 2: 0 applied, 0 rejected, 4 escalated
+- 2026-12-22 — design revision 2 (plan, tasks, research, quickstart; new data-model.md and contracts/decision-index.md) for review threads E5016009692 and E5016062985 (missing artifacts, one correction) and E5016062948 (size boundary), per maintainer direction https://github.com/PerfectThymeTech/agentic-engineering/pull/272#issuecomment-7948622314; spec unchanged, clarify stays passed; plan change reopens tasks, analyze, approval, implement and converge; earlier approval of f521555 does not cover this revision
+- 2026-12-22 — tasks updated: T004 (near-limit regression) and T005 (size boundary) added in Phase 4

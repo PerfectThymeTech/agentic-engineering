@@ -9,7 +9,10 @@ is offline.
    python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py -v
    ```
 
-   Expected: all pass. Without the fix, only the new test fails.
+   Expected: all pass. Without the fix, only the new test fails. The
+   near-limit test checks the
+   [size boundary](contracts/decision-index.md#size-boundary): an index
+   that fit before the marker keeps every entry within 60,000 UTF-8 bytes.
 
 2. **Full harness** (FR-003, SC-003), as in CI:
 
