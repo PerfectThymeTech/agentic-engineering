@@ -11,8 +11,8 @@ analyze_passes: 8
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
-converge: pending
+implement: done
+converge: in-progress
 converge_passes: 8
 converge_gap_passes: 3
 review_rounds: 11
@@ -157,3 +157,4 @@ on the human's behalf.
 - 2026-12-22 — implement session: T019 (Phase 11)
 - 2026-12-22 — T019 changed one case of test_only_a_completed_copilot_review_refreshes_gates: a run that failed before a Copilot change request now reruns once, as GatesRefresh requires while a change request is outstanding (approved in Q16). All other existing refresh and coverage cases pass unchanged
 - 2026-12-22 — FR-011 mapping, T019 in tooling/tests/test_sweep_replay.py: test_an_outstanding_change_request_reruns_the_newest_stale_run_once, test_a_dismissal_that_changes_the_decision_refreshes_gates_once and test_a_fork_with_a_change_request_ignores_runs_that_may_be_another_pull_requests. They failed before the change (31 subtests); afterwards 221 tests passed in test_sweep_replay, test_code_review, test_auto_continue and test_triage_decisions
+- 2026-12-22 — implementation complete
