@@ -226,31 +226,57 @@ class _Block(NamedTuple):
 # Shell, command and language names introduce literal content just like an "Example" label.
 _LITERAL_LABEL = (r"\b(?:examples?|commands?|samples?|output|input|code|powershell|pwsh|bash|zsh|sh|shell|cmd"
                   r"|cli|terminal|console|scripts?|sql|ya?ml|json|toml|xml|python|javascript|typescript)\b")
+_FENCE_OPEN = re.compile(r" {0,3}(`{3,})(?!`)[^`]*$| {0,3}(~{3,})[^\n]*$")
+_HTML_ENDS = {tag: re.compile(rf"</{tag}>" if tag != "!--" else "-->", re.I)
+              for tag in ("!--", "pre", "script", "style", "textarea")}
+_HTML_OPEN = re.compile(r" {0,3}<(!--|(?:pre|script|style|textarea)(?=>))", re.I)
+_INLINE_CODE = re.compile(r"(?<![\\`])(`+)(?!`).+?(?<!`)\1(?!`)")
 
 
 def _blocks(text):
     """Keep blank runs (including EOF) and carry literal context across them."""
     fence = None
     example = 0
+    front_matter = False
+    html_end = None
     opaque = False
     lines = enumerate(text.split("\n"), 1)
     for blank, group in groupby(lines, key=lambda item: not item[1]):
         rows = list(group)
-        protected = blank or bool(fence or example or opaque)
+        protected = blank or bool(fence or example or front_matter or html_end or opaque)
         for number, line in rows:
+            if opaque:
+                continue
             if fence:
                 if re.fullmatch(r" {0,3}" + fence + fence[0] + r"*[ \t]*", line):
                     fence = None
                 continue
-            opening = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
-            if opening:
-                fence = opening[1]
+            if front_matter:
+                if line in ("---", "..."):
+                    front_matter = False
+                continue
+            if number == 1 and line == "---":
+                front_matter = protected = True
+                continue
+            if html_end or (opening := _HTML_OPEN.match(line)):
+                protected = True
+                start = 0
+                if html_end is None:
+                    html_end = _HTML_ENDS[opening[1].lower()]
+                    start = opening.end()
+                if closing := html_end.search(line, start):
+                    opaque = bool(line[closing.end():].strip())
+                    html_end = None
+                continue
+            if opening := _FENCE_OPEN.match(line):
+                fence = opening[1] or opening[2]
                 protected = True
                 continue
-            # Don't attempt to parse embedded HTML, front matter or nested Markdown containers.
-            if "<" in line or (number == 1 and line == "---") or "```" in line or "~~~" in line:
-                opaque = True
-                protected = True
+            # Unsupported markup stays opaque; inline code cannot open a block.
+            outside_code = _INLINE_CODE.sub("`code`", line)
+            if any(marker in outside_code for marker in ("<", "```", "~~~")):
+                opaque = protected = True
+                continue
             heading = re.match(r"^ {0,3}(#{1,6}) +(.+)", line)
             if heading and len(heading[1]) <= example:
                 example = 0
@@ -401,8 +427,6 @@ def _text(artifact):
 
 
 def _literal_lines(text):
-    # A placeholder inside inline code is not the start of an HTML block.
-    text = re.sub(r"(?<!`)`[^`\n]+`(?!`)", "`code`", text)
     return {i for block in _blocks(text) if block.protected
             for i in range(block.location[0] - 1, block.location[1])}
 

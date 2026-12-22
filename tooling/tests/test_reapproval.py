@@ -1287,6 +1287,9 @@ class TaskApprovalTest(ApprovalHistory):
             self.assertEqual(self.compare(after, tasks=before).decision, "retained")
         before = self.tasks.replace("Set retention", "Check `approve <full R>`") + "\n- [ ] T002 Next task\n"
         self.assertEqual(self.compare(before.replace("[ ]", "[X]"), tasks=before).decision, "retained")
+        before = "<!-- Task notes -->\n\n" + self.tasks
+        self.assertEqual([d.rule for d in self.compare(before + self.section, tasks=before).differences],
+                         ["convergence"])
         for example in ("- [ ] Not a task", "    - [ ] T002 Example", "```\n- [ ] T002 Example\n```",
                         "<!--\n- [ ] T002 Example\n-->", "## Examples\n\n- [ ] T002 Example"):
             before = self.tasks + "\n" + example
@@ -1627,6 +1630,28 @@ class ProseComparisonTest(unittest.TestCase):
         for prefix in ("```text\n\nLiteral words\n\n```\n\n", "# Examples\n\nLiteral words\n\n# Goals\n\n"):
             changes = self.compare(prefix + "We keep records.", prefix + "We keep\nrecords.", "data-model.md")
             self.assertEqual([d.rule for d in changes], ["soft-wrap"])
+
+    def test_ordinary_paragraph_after_bounded_markup(self):
+        for prefix in (
+            "<!-- A note -->\n\n", "<!--\n\nA note\n\n-->\n\n", "<pre>\n\n```text\n\n</pre>\n\n",
+            "---\n\nsummary: <literal>\n\n---\n\n", "---\nsummary: literal\n...\n\n",
+            "The expression is `x < y`.\n\n", "The expression is `` `x` < y ``.\n\n",
+            "````text\n\n<!--\n```\n\n````\n\n",
+        ):
+            with self.subTest(prefix=prefix):
+                changes = self.compare(prefix + "We keep records.", prefix + "We keep\nrecords.")
+                self.assertEqual([d.rule for d in changes], ["soft-wrap"])
+
+    def test_bounded_or_unclosed_markup_still_protects_its_contents(self):
+        before, after = "We don't keep records.", "We don’t keep records."
+        for template in (
+            "---\n\n{}\n\n---\n\n", "---\nsummary: example\n\n{}", "<!--\n\n{}", "<pre>\n\n{}",
+            "````text\n```\n\n{}\n\n````\n", "<!-- note --> <unknown>\n\n{}",
+            "The expression is `x < y.\n\n{}", "```bad`info\n\n{}\n\n```",
+        ):
+            with self.subTest(template=template):
+                self.assertEqual([d.rule for d in self.compare(template.format(before), template.format(after))],
+                                 ["protected"])
 
     def test_significant_spacing_structure_and_token_changes_block_in_either_direction(self):
         self.assertFalse(self.compare("See step 1.", "See step\n1.")[0].allowed)
