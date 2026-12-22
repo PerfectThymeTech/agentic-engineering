@@ -421,6 +421,29 @@ class SourceCards(DiscoveryCase):
         self.assertEqual(len(text.splitlines()), 3)
         self.assertNotRegex(text, r"[<\[\]]")
 
+    def test_the_documented_cp1_order_works_and_keeps_the_answer(self):
+        orders = {"arch-context/SKILL.md": ("--mark-asked", "question answer", "approve --checkpoint CP1", "set its status"),
+                  "arch-orchestrator/checkpoints.md": ("question card --mark-asked", "question answer",
+                                                       "approve --checkpoint CP1", "status: included")}
+        for rel, steps in orders.items():
+            text = (TOOLS.parent / "skills" / rel).read_text("utf-8")
+            text = text[text.index("source-inclusion"):]
+            if rel.endswith("checkpoints.md"):
+                text = text.splitlines()[0]
+            places = [text.find(step) for step in steps]
+            self.assertNotIn(-1, places, rel)
+            self.assertEqual(places, sorted(places), rel)
+        first, second, qid = self.source(), self.source("Throttling guidance"), self.gate()
+        self.ask(qid)
+        self.answer(qid, "3")
+        self.project = self.reload()
+        wb.record_approval(self.project, "CP1", self.lead, "include", [first])
+        wb.record_approval(self.project, "CP1", self.lead, "exclude", [second])
+        self.edit(second, status="excluded")
+        self.edit(first, status="included", includedBy={"by": self.lead, "at": wb.iso(wb.now_utc()), "cycle": "C001"})
+        self.assertEqual(self.project.item(qid)["status"], "answered")
+        self.assertTrue(wb.validate_tree(self.project)["ok"])
+
     def test_an_inclusion_card_with_only_withheld_sources_is_refused(self):
         sid, qid = self.source(), self.gate()
         self.edit(sid, location="https://example.org/doc?token=secret-value")

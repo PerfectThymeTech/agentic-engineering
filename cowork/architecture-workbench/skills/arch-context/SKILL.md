@@ -116,7 +116,10 @@ deployment conditions in the context summary.
    `TOP-process`, L0, for the project owner, so it never reaches the customer
    question sheet or the verification backlog. Post the card's `sourceText`
    immediately before it: the title and address of every proposed public
-   source. Correct or exclude a source it withholds. First record
+   source. Correct or exclude a source it withholds before you ask. Show the
+   card with `question card --mark-asked` and record the reply with
+   `question answer --response-source human` before you change any source: a
+   changed source invalidates the card. Next, record
    `workbench.py approve --checkpoint CP1 --by "<name>" --decision "include" --ref SRC-###`
    for each included source, or decision `exclude` for an excluded one.
    Then set its status and, for inclusion, `includedBy` with `by` (not

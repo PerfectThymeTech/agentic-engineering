@@ -77,3 +77,4 @@ on the human's behalf.
 - 2026-12-22 — implementation complete
 - 2026-12-22 — converge pass 1: 5 gaps confirmed from independent read-only review; T014 to T018 appended
 - 2026-12-22 — T014: generated blocks escape all register text; hostile text covered for the brief, meeting pack and decision pages
+- 2026-12-22 — T015: CP1 order is ask, answer, approve, then source status; the documented order is tested end to end
