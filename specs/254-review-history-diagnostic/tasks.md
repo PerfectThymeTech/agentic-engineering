@@ -134,7 +134,7 @@ and finds every precondition enforced or explicitly operator-checked.
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T015 Run the full quickstart.md §1 validation: `python3 -m unittest discover -s tooling/tests -v`, `python3 tooling/ci/check_action_pins.py`, actionlint on the new workflow, and confirm `git diff --stat origin/main` touches no existing workflow, reader or test file. Record the observed results with `gates.py log`, not here.
+- [X] T015 Run the full quickstart.md §1 validation: `python3 -m unittest discover -s tooling/tests -v`, `python3 tooling/ci/check_action_pins.py`, actionlint on the new workflow, and confirm `git diff --stat origin/main` touches no existing workflow, reader or test file. Record the observed results with `gates.py log`, not here.
   Check: all commands pass; the diff lists only the new files from plan.md and this feature directory (SC-006, SC-007).
 
 ---

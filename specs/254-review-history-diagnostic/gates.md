@@ -11,7 +11,7 @@ analyze_passes: 11
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -146,3 +146,5 @@ on the human's behalf.
 - 2026-12-22 — resumed: implement T014 from 7d2edfb
 - 2026-12-22 — T014 done: docs/review-history-diagnostic.md links the contracts and quickstart §2-3; walk-through maps each precondition to authorization checks 1-7, the reference check, the workflow and WorkflowInspectionTest, or marks it operator-checked; non-unblock names #185, #237, #224; relative links resolve; harness unchanged (2 local-only supply-chain failures)
 - 2026-12-22 — paused after T014: Phase 6 done (one-phase limit)
+- 2026-12-22 — resumed: implement T015 from 12a8098
+- 2026-12-22 — T015 offline validation at 12a8098: module tests 132/132 OK; full suite 1432 run, 2 failures are local-only missing prerequisites (dependency-review action checkout, PSScriptAnalyzer) that run in CI Harness checks; check_action_pins OK (19 files); actionlint v1.7.12 (CI pin 914e7df) clean on review-history-diagnostic.yml; diff vs origin/main (merge base 8e65ebe, main merged) is 8 added files, all in plan.md, plus the feature dir, no existing workflow/reader/test modified, triage_sweep.py and notify.py byte-identical (SC-006, SC-007)
