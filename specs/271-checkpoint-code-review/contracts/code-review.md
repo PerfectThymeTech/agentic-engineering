@@ -40,6 +40,23 @@ python3 tooling/ci/code_review.py request --number <PR> [--before <SHA> --after 
 
 SDD gates and CI recovery import the same functions.
 
+## Readiness guard
+
+A `safe-outputs.steps` script in `.github/workflows/sdd-spec-review.md`, after
+threat detection and before the outputs are written. It changes only the
+detected output file, and only its `add_reviewer` items.
+
+| Live state | `add_reviewer` proposal |
+| --- | --- |
+| No Copilot request pending and no Copilot review | Kept |
+| A Copilot request is pending | Removed |
+| Any Copilot review exists, also a failed or dismissed one | Removed |
+| Requested reviewers or reviews can't be read | Removed, with a warning |
+
+Without a proposal it reads and changes nothing. Copilot's logins are
+`COPILOT_REVIEWERS` in `tooling/ci/triage_sweep.py`. It never fails because of
+a GitHub read, so the spec review is still published.
+
 ## SDD gates input
 
 `COPILOT_REVIEWS` is the path of a JSON Lines file with every review of the

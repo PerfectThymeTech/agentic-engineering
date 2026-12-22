@@ -52,6 +52,16 @@ What to know before you approve:
 
 ## Answers
 
+### Design choice for spec review 6465362733
+
+@marvinbuss chose option A for E5021437724 in the live session's `ask_user`
+form on 2026-12-22: "Fix it in #273 with a scripted check; I'll ask you to
+approve the changed plan line and T003 check." Not
+chosen: B, ship the other three repairs, document the duplicate as a known
+limitation and fix it in a separate issue; C, remove the fallback, which needs
+a spec change and leaves some pull requests without a review at readiness. It
+is a design choice, not implementation approval.
+
 ### Clarify round 1
 
 The questions and options are in this file at commit `238b202`.

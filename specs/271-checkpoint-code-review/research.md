@@ -112,3 +112,18 @@ changed.
   sweep's existing `actions: write` and runs no fork code in the sweep.
   Not proven live: whether GitHub holds such a rerun for approval.
 
+## R10. The readiness fallback repeats the native request
+
+- **Finding** (E5021437724): the spec review's prompt asks for Copilot only if
+  no review and no pending request exists, but the agent's GitHub tools omit
+  `requested_reviewers`, and gh-aw v1.4.8's `add_reviewer.cjs` doesn't check
+  either. The output is applied two to four minutes after the decision.
+- **Observed**: on #273 (run 51058878871) and #247 (run 50812856207) it
+  repeated a pending native request on the same head. On #276 (run
+  51115082576) nothing was pending and it asked correctly. Each repeat also
+  spends one of the three automatic requests.
+- **Decision**: check the live state between detection and the write
+  ([plan item 12](plan.md#revision-4-spec-review-6465362733)). Same place and
+  output file as the review triage's own `safe-outputs.steps` guard.
+- **Not proven live**: only a new readiness event exercises both outcomes.
+  Offline tests run the workflow's own script.

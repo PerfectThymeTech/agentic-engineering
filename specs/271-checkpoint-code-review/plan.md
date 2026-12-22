@@ -3,7 +3,9 @@
 **Branch**: `marvinbuss-checkpoint-copilot-reviews` | **Date**: 2026-12-22 | **Spec**: [spec.md](spec.md)
 
 **Input**: [spec.md](spec.md), the [answers to P271-c1](questions.md#answers) and
-the [review round 1 decisions](questions.md#clarify-round-2)
+the decisions on [review round 1](questions.md#clarify-round-2),
+[review round 6](questions.md#clarify-round-3) and
+[spec review 6465362733](questions.md#design-choice-for-spec-review-6465362733)
 
 ## Summary
 
@@ -11,9 +13,10 @@ Keep GitHub's native review at readiness. Add three small pieces around it,
 in one shared Python module: a content comparison that says whether the
 latest Copilot review still covers the head, a budgeted request for that
 review, and one notice when the budget is used up. SDD gates uses the first
-as a blocking check. Triage's finish job and CI recovery use the second. No
-AI, service, schedule, stored state, secret or permission is added, and the
-ruleset stays unchanged.
+as a blocking check. Triage's finish job and CI recovery use the second. A
+short guard keeps the existing spec-review fallback from repeating the
+readiness request (item 12). No AI, service, schedule, stored state, secret or
+permission is added, and the ruleset stays unchanged.
 
 ## Technical Context
 
@@ -35,7 +38,7 @@ gh-aw lock check in CI
 
 **Constraints**: fail closed; no live settings change; offline tests only
 
-**Scale/Scope**: one new module, three Python callers, three workflow files
+**Scale/Scope**: one new module, three Python callers, four workflow files
 
 ## Constitution Check
 
@@ -142,6 +145,32 @@ Both requesting jobs need file contents for the comparison. A sparse
     `review required` until an approval or a dismissal, whatever the request
     rule allows.
 
+### Revision 4: spec review 6465362733
+
+12. **Readiness guard** (FR-001; E5021437724). The spec review's agent decides
+    on the fallback from a prompt, but its GitHub tools don't show requested
+    reviewers, so it can't see the native request and has repeated it
+    ([research R10](research.md#r10-the-readiness-fallback-repeats-the-native-request)).
+    One `safe-outputs.steps` script in `.github/workflows/sdd-spec-review.md`
+    runs after threat detection and before the outputs are written. If the
+    agent proposed `add_reviewer`, it reads the pull request's requested
+    reviewers and reviews live and removes only that proposal when a Copilot
+    request is pending or any Copilot review exists. If either read fails, it
+    removes the proposal with a warning: a missing request keeps `SDD gates`
+    red and visible, while a duplicate would break FR-001 silently. Every other
+    output passes unchanged, so when and what the spec review reviews stays the
+    same (FR-008). It uses the job's existing token and permissions.
+13. **Evidence stays bound to its head** (FR-003, FR-005; E5021437709,
+    E5021437700, E5021437683). CI recovery passes the head it verified to the
+    request and the budget notice; a different live head gives `moved`. An
+    automatic request whose Copilot review of the live head failed gives
+    `attempted` (data model `FailedAttempt`), after `exhausted`: it isn't
+    repeated and never counts as coverage. The fork refresh (item 10) reruns
+    a gates run only if its pull request links, or without links its unique
+    source branch and commit, prove that it belongs to that pull request;
+    otherwise a person reruns it. A manual sweep for one pull request
+    refreshes no other fork.
+
 ## Rollout and revert
 
 Merging this change turns on the coverage check and the two requesters. It
@@ -172,13 +201,14 @@ tooling/ci/ci_recovery_github.py       check order, shared request, budget
 .github/workflows/sdd-gates.yml        load the reviews
 .github/workflows/sdd-review-triage.md request_review job in the shared group (and its .lock.yml)
 .github/workflows/sdd-triage-sweep.yml full checkout and the shared group in the recover job
+.github/workflows/sdd-spec-review.md   readiness guard only (and its .lock.yml)
 tooling/tests/                         test_code_review.py (new) and existing suites
 docs/process.md, docs/setup.md, docs/versioning.md
 CHANGELOG.md                           entry under Unreleased
 ```
 
-`tooling/repo/rulesets/main.json` and `.github/workflows/sdd-spec-review.md`
-don't change.
+`tooling/repo/rulesets/main.json` doesn't change. In
+`.github/workflows/sdd-spec-review.md` only the readiness guard is added.
 
 ## Rejected alternatives
 
@@ -199,6 +229,8 @@ don't change.
 | Never re-request automatically while a change request is outstanding | E5018566993 allows one after a proven material repair |
 | Re-read evidence without serializing the writers | Narrows the race but both writers can still act on one state (E5017285065) |
 | A lock label or new state for the writers | Actions concurrency with `queue: max` already serializes per pull request |
+| Reword the spec review's prompt | The agent still couldn't see a pending request, and minutes pass before its output is applied (E5021437724) |
+| Remove the spec-review fallback | FR-001 requires it; a pull request without the native request would get no review at readiness |
 | Send forks through the sweep's candidate matrix | Would admit forks to triage and recovery paths (E5017285043) |
 
 ## Complexity Tracking

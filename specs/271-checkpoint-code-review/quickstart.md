@@ -9,7 +9,8 @@ gh aw compile --validate --no-check-update   # gh-aw v1.4.8; then: git diff --ex
 
 | Scenario | Expected result |
 | --- | --- |
-| Initial review | One readiness request; the spec-review fallback adds none |
+| Initial review | One readiness request; the readiness guard drops the spec-review fallback's if one is pending or a review exists |
+| Initial review without a native request | The spec-review fallback requests one |
 | Five bookkeeping pushes, then a triage round | Two automatic requests in total |
 | Duplicate finish or recovery events | `pending` or `covered`; no second request |
 | Merge of `main`, or ledger counters and appended History only | SDD gates: covered |
@@ -24,7 +25,9 @@ gh aw compile --validate --no-check-update   # gh-aw v1.4.8; then: git diff --ex
 | Ledger-only triage round on an uncovered head | `bookkeeping`; no request; SDD gates still fails |
 | Push by someone else before triage requests | `moved`; no request |
 | Triage finish and CI recovery at the same time | One at a time in `sdd-code-review-pr-<N>`; at most one request or notice |
-| Clean review on a ready fork pull request | Its failed SDD gates run reruns; no triage, wait or recovery |
+| Clean review on a ready fork pull request | Its failed SDD gates run reruns if it is proven to be its own; no triage, wait or recovery |
+| Head moved after CI recovery verified it | `moved`; no request or notice |
+| Automatic request whose review of this head failed | `attempted`; not repeated, not coverage |
 
 The live proof is a separate, authorized step: see
 [Rollout and revert](plan.md#rollout-and-revert).

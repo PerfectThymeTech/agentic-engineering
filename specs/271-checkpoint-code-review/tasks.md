@@ -40,9 +40,10 @@ automatic request exists.
   `docs/setup.md` (default-branch ruleset) the optional *Review new pushes*
   switch, its proof and its revert from
   [the plan](plan.md#rollout-and-revert) (FR-001, FR-002, FR-010). Check: the
-  replay makes exactly two automatic requests, and
-  `git diff main -- tooling/repo/rulesets/main.json .github/workflows/sdd-spec-review.md`
-  is empty (FR-008).
+  replay makes exactly two automatic requests,
+  `git diff main -- tooling/repo/rulesets/main.json` is empty (FR-010), and
+  `.github/workflows/sdd-spec-review.md` differs from `main` only by the
+  readiness guard of T017 (FR-008).
 
 ## Phase 3: User Story 2 - One recheck after a consolidated repair (P1)
 
@@ -122,7 +123,7 @@ change passes.
   and FR-011's seven scenarios map to named tests, recorded with
   `gates.py log`.
 
-## Phase 7: Review round 1 decisions
+## Phase 7: Remediation of review round 1
 
 **Independent test**: each escalated case from review round 1 has a failing
 replay first, then passes.
@@ -193,7 +194,7 @@ starts only with the separately authorized ruleset switch.
   lock, with a regression test in `tooling/tests/test_gates.py` per
   Constitution VI (contradicts)
 
-## Phase 9: Review round 6 decision
+## Phase 9: Remediation of review round 6
 
 - [X] T016 [US4] Make `request` in `tooling/ci/code_review.py` stop with
   `blocked` while Copilot's change request is outstanding unless the live head
@@ -210,3 +211,42 @@ starts only with the separately authorized ruleset switch.
   after that request. Say in `docs/process.md` and the **Unreleased** entry
   in `CHANGELOG.md` that automation re-requests during a change request only
   after a proven repair. Add the cases to FR-011's mapping with `gates.py log`.
+
+## Phase 10: Remediation of spec review 6465362733
+
+T017 and T018 don't depend on each other. T018's code was authorized and
+committed before this phase; T017 waits for approval.
+
+- [ ] T017 [US1] Add the readiness guard (plan item 12,
+  [contract](contracts/code-review.md#readiness-guard)) as a
+  `safe-outputs.steps` script in `.github/workflows/sdd-spec-review.md` and
+  recompile its lock (FR-001, FR-008). Test the workflow's own script in
+  `tooling/tests/test_gates.py`. Check: with no Copilot request or review the
+  proposal stays; a pending request, a completed review and a failed review
+  each remove it; a failed read removes it with a warning; every other output
+  is unchanged in all cases; without a proposal nothing is read or changed;
+  the script's logins equal `COPILOT_REVIEWERS`; in the lock the step runs
+  after detection and before the outputs are written, and the job's
+  permissions equal `main`'s. Also
+  `gh aw compile --validate --no-check-update` leaves no diff. Say in
+  `docs/process.md` (stage 8) that the spec review requests Copilot only if no
+  request is pending and no review exists. Add the **Unreleased** entry in
+  `CHANGELOG.md` and the readiness cases to FR-011's mapping with
+  `gates.py log`.
+- [ ] T018 [US2] Bind CI recovery's request and notice to the verified head,
+  don't repeat an automatic request whose review failed (data model
+  `FailedAttempt`), and rerun a fork's gates run only with proven ownership
+  (plan item 13) in `tooling/ci/code_review.py`,
+  `tooling/ci/ci_recovery_github.py`, `tooling/ci/triage_sweep.py` and
+  `.github/workflows/sdd-triage-sweep.yml` (FR-003, FR-005). Extend
+  `tooling/tests/test_code_review.py`,
+  `tooling/tests/test_ci_recovery_github.py` and
+  `tooling/tests/test_sweep_replay.py`. Check: a head that moved after
+  verification gives neither a request nor a notice; a failed review of the
+  live head isn't requested again and isn't coverage, while a person's
+  request or a new material head works as before; a shared commit without
+  links, another pull request's link and an unknown source cause no fork
+  rerun; a manual run for one pull request reruns no other fork's gates. Say
+  what a person does with an ambiguous fork run in `docs/setup.md`, add the
+  **Unreleased** entry in `CHANGELOG.md`, and add the cases to FR-011's
+  mapping with `gates.py log`.

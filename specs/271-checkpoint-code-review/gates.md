@@ -6,13 +6,13 @@ clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
-analyze: passed
+analyze: in-progress
 analyze_passes: 6
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 6
 converge_gap_passes: 3
 review_rounds: 10
@@ -136,3 +136,4 @@ on the human's behalf.
 - 2026-12-22 — review round 10: 0 applied, 1 rejected, 4 escalated
 - 2026-12-22 — converge pass 7 (full, 68 keys) on 7fc975d (base 51e397b; approval 88bdd46, no design drift), recorded after the fact: no gaps; every applicable pr_head check passed. Spec review 6465362733 on the same revision then requested changes with four findings (E5021437683, E5021437700, E5021437709, E5021437724), so that result doesn't carry over
 - 2026-12-22 — repair of three of the four findings, authorized by @marvinbuss through the coordinator session (no approved wording changed): E5021437709 (FR-003, FR-009): CI recovery binds its request and the budget notice to the head it verified; a moved head gives moved before either write. E5021437700 (FR-003, FR-011 duplicate events): an automatic request whose review of the live head failed gives attempted: no request, slot, notice or coverage. E5021437683 (FR-005, US3.4): a fork reruns a gates run only if its links or its unique branch and commit prove ownership; ambiguity is left to a person. Review 6465938805 (FR-005): a manual sweep for one pull request passes it to the fork refresh, which otherwise read every open one. Each regression fails against the old code. Permissions unchanged; threads stay open for the maintainer
+- 2026-12-22 — E5021437724 (spec review 6465362733): @marvinbuss chose option A in the live session's ask_user form on 2026-12-22: fix the readiness fallback in this pull request with a scripted check and approve the changed text separately. The choice isn't implementation approval. It changes the approved plan (items 12 and 13, file list) and T003's check, and adds T017 and T018, so tasks, analyze and approval reopen; the spec doesn't change
