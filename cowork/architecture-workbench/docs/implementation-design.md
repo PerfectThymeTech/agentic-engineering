@@ -536,7 +536,7 @@ cowork/architecture-workbench/
 │           ├── question-sheet.template.md
 │           ├── slide-outline.template.md
 │           └── cycle-summary.template.md
-├── schemas/                           # 14 entity schemas + common.schema.json; registers without their own file use $defs
+├── schemas/                           # 14 entity schemas + transfer and common schemas; registers without their own file use $defs
 │   ├── common.schema.json             # Shared definitions: IDs, approvals, history, register wrapper
 │   ├── project-manifest.schema.json
 │   ├── evidence.schema.json           # EVD; $defs source (SRC), conflict (CFL)

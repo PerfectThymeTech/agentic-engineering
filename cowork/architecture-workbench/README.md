@@ -74,7 +74,7 @@ cowork/architecture-workbench/
 │                    operating-guide.md, vision.md, design-gaps.md
 ├── skills/          the 13 arch-* skills (SKILL.md, supporting files, templates/, question-bank/)
 │                    and _shared/interaction-standard.md (copied into every skill when packaged)
-├── schemas/         14 entity schemas + common.schema.json
+├── schemas/         14 entity schemas + transfer and common schemas
 ├── assets/icons/    VERSION.txt only: no icon files are committed (A10)
 ├── tests/           unit and contract tests, golden projects, contract scripts, evaluation rubric
 └── tools/           workbench.py, validate-schemas.py, lint-artifacts.py, render-diagrams.sh,

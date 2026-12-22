@@ -65,3 +65,5 @@ on the human's behalf.
 - 2026-12-22 — implement session: T006-T007 (Phase 5: User Story 3)
 - 2026-12-22 — T006: destination recognizes a test record's own location and explains mismatches; full suite 337/337
 - 2026-12-22 — T007: T007 done: start confirmation checked for lock, start, import, discard and publish; full suite 343 tests passed, skills lint passed
+- 2026-12-22 — implement session: T008-T010 (Phase 6: User Story 4)
+- 2026-12-22 — T008: T008 done: transfer pack and show with 12 tests. Full suite of 355 tests passed, after updating the two schema counts from 15 to 16.

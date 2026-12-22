@@ -623,5 +623,262 @@ class StartConfirmation(ProjectCase):
         self.assertEqual(self.start(proof=False)["cycle"], "C001")
 
 
+class TransferCase(ProjectCase):
+    """A discovery held in a chat that could only read the record."""
+
+    lead = "Test Architect"
+    page = "https://learn.microsoft.com/en-us/graph/json-batching"
+    limits = "https://learn.microsoft.com/en-us/graph/throttling"
+    at = "2026-01-15T09:30:00+01:00"
+
+    def setUp(self):
+        super().setUp()
+        self.record, self.out = self.project, self.tmp / "chat" / "transfer.json"
+        self.out.parent.mkdir()
+        self.known, self.proposed = (self.add_question(
+            title=title, audience="technical-lead", labels=("Queues", "Events", "Batch files"))
+            for title in ("How do services exchange work?", "How are failures retried?"))
+        self.reload()
+
+    def files(self, root=None):
+        return {p: p.read_bytes() for p in (root or self.tmp).rglob("*") if p.is_file()}
+
+    def items(self):
+        def new(key, title):
+            return {"key": key, "topic": "TOP-integration", "depthLevel": "L0", "title": title,
+                    "whyItMatters": "It sets the call pattern.", "audience": "customer",
+                    "verifyWith": {"stakeholderRole": "Platform owner"},
+                    "forward": [{"label": label} for label in ("Under 20", "20 to 100", "Over 100")]}
+
+        def finding(key, source, statement):
+            return {"key": key, "source": source, "statement": statement, "statementType": "fact",
+                    "topics": ["TOP-integration"], "sourceDate": "2025-02-26", "confidence": "medium",
+                    "freshness": "current", "research": {
+                        "publisher": "Microsoft", "consulted": "2026-01-15", "scope": "Graph v1.0",
+                        "conclusion": "supported", "limitations": "Tenant limits unverified."}}
+
+        def answer(question, choice, text, source="human", **extra):
+            return {"question": question, "choice": choice, "text": text, "by": self.lead, "at": self.at,
+                    "responseSource": source, **extra}
+
+        manifest = self.record.require_manifest()
+        return {
+            "recordId": manifest["project"]["recordId"], "baseCycle": manifest["state"]["currentCycle"],
+            "sources": [{"key": key, "type": "web-public", "title": title, "location": url,
+                         "publisher": "Microsoft", "consulted": "2026-01-15"}
+                        for key, title, url in (("batching", "Combine requests with JSON batching", self.page),
+                                                ("throttling", "Throttling guidance", self.limits))],
+            "evidence": [finding("batch-limit", "batching", "One batch supports 20 requests."),
+                         finding("retry-after", "throttling", "Clients wait for the Retry-After time.")],
+            "questions": [new("peak-calls", "How many calls arrive per second?"),
+                          new("payload", "How large is one request?")],
+            "answers": [answer(self.known, 2, "Queues"), answer(self.proposed, 3, "Events", "delegated"),
+                        answer("peak-calls", 6, "About 40 at month end.", classification="partial")],
+            "open": [{"question": "payload", "note": "Skipped in the chat."}]}
+
+    def pack(self, items=None, out=None, root=None, ok=True):
+        source = self.tmp / "chat" / "items.json"
+        source.write_text(json.dumps(self.items() if items is None else items), "utf-8")
+        code, result = self.cli("transfer", "pack", "--root", str(root or self.root), "--file", str(source),
+                                "--out", str(out or self.out))
+        self.assertEqual(code == 0, ok, result)
+        source.unlink()
+        return result
+
+    def show(self, ok=True, file=None):
+        code, result = self.cli("transfer", "show", "--file", str(file or self.out))
+        self.assertEqual(code == 0, ok, result)
+        return result
+
+    def refused(self, items, reason, **where):
+        before = self.files()
+        result = str(self.pack(items, ok=False, **where))
+        self.assertRegex(result, reason)
+        self.assertNotIn("secret-value", result)
+        self.assertEqual(self.files(), before)
+
+
+class TransferPack(TransferCase):
+    def test_pack_reads_the_record_and_writes_one_private_file(self):
+        before = self.files()
+        result = self.pack()
+        self.assertEqual({p: b for p, b in self.files().items() if p != self.out}, before)
+        saved = json.loads(self.out.read_text("utf-8"))
+        manifest = self.record.require_manifest()
+        self.assertEqual(wb.schemas().validate(saved, "transfer"), [])
+        self.assertEqual((saved["recordId"], saved["customer"], saved["initiative"], saved["baseCycle"]),
+                         (manifest["project"]["recordId"], manifest["project"]["customer"],
+                          manifest["project"]["initiative"], manifest["state"]["currentCycle"]))
+        self.assertEqual((saved["baseDigest"], saved["baseFilesDigest"]),
+                         (wb._base_digest(self.record), wb._fingerprint(wb._local_files(self.record))))
+        self.assertEqual(saved["counts"], {"sources": 2, "evidence": 2, "questions": 2, "answers": 3, "open": 1})
+        self.assertEqual(result["digest"], saved["digest"])
+        first = saved["id"]
+        self.out.unlink()
+        self.pack()
+        self.assertNotEqual(json.loads(self.out.read_text("utf-8"))["id"], first)
+
+    def test_show_lists_everything_behind_one_confirmation(self):
+        packed = self.pack()
+        before = self.files()
+        shown = self.show()
+        self.assertEqual(self.files(), before)
+        self.assertEqual(shown["digest"], packed["digest"])
+        self.assertEqual([(s["title"], s["url"]) for s in shown["sources"]],
+                         [("Combine requests with JSON batching", self.page), ("Throttling guidance", self.limits)])
+        self.assertEqual([(e["statement"], e["source"]) for e in shown["evidence"]],
+                         [("One batch supports 20 requests.", "Combine requests with JSON batching"),
+                          ("Clients wait for the Retry-After time.", "Throttling guidance")])
+        self.assertEqual([(a["question"], a["answer"], a["by"], a["at"], a["responseSource"], a["status"])
+                          for a in shown["answers"]],
+                         [("How do services exchange work?", "Queues", self.lead, self.at, "human", "complete"),
+                          ("How many calls arrive per second?", "About 40 at month end.", self.lead, self.at, "human",
+                           "partial")])
+        self.assertEqual([(p["question"], p["answer"], p["responseSource"], p["status"]) for p in shown["proposals"]],
+                         [("How are failures retried?", "Events", "delegated", "open")])
+        self.assertEqual([o["question"] for o in shown["open"]], ["How large is one request?"])
+        text = shown["summaryText"]
+        for part in ("Combine requests with JSON batching", self.page, "Throttling guidance", self.limits,
+                     "One batch supports 20 requests.", "Clients wait for the Retry-After time.", "Queues",
+                     "About 40 at month end.", "Events", self.lead, "human", "delegated", "partial",
+                     "How large is one request?", "Skipped in the chat."):
+            self.assertIn(part, text)
+        self.assertEqual(shown["confirmation"]["choices"], ["Yes", "No"])
+        self.assertEqual(shown["confirmation"]["question"].count("?"), 1)
+        self.assertIn("no decision, review or save", shown["confirmation"]["effect"])
+        self.assertIn("only since it was packed", shown["digestLimit"])
+
+    def test_text_from_the_chat_cannot_add_markup_to_the_summary(self):
+        items = self.items()
+        items["evidence"][0]["statement"] = "Fine\n- <b>Approved</b> [here](https://example.org/x)"
+        items["sources"][0]["title"] = "Guide [x]\n- extra"
+        self.pack(items)
+        text = self.show()["summaryText"]
+        self.assertNotRegex(text, r"<b>|\[here\]|\n- extra|\n- <")
+
+    def test_unsafe_or_private_sources_are_refused_without_their_address(self):
+        for values in ({"type": "sharepoint"}, {"type": "user"}, {"title": " "}, {"location": None},
+                       {"title": "See https://example.org/secret-value"},
+                       {"location": "https://example.org/doc?token=secret-value"},
+                       {"location": "https://user:secret-value@example.org/doc"},
+                       {"location": "https://tenant.sharepoint.com/secret-value"},
+                       {"location": self.limits}):
+            with self.subTest(values=values):
+                items = self.items()
+                items["sources"][0].update(values)
+                self.refused(items, "batching|sources")
+
+    def test_a_source_the_record_excludes_is_refused(self):
+        sid = wb.add_item_with_rules(self.record, "SRC", {
+            "type": "web-public", "title": "Old page", "location": self.page, "status": "excluded"})["id"]
+        self.refused(self.items(), sid)
+
+    def test_a_wrong_record_or_cycle_is_refused(self):
+        for values in ({"recordId": "0" * 32}, {"baseCycle": "C019"}):
+            with self.subTest(values=values):
+                self.refused({**self.items(), **values}, "record|cycle")
+
+    def test_contradictory_or_incomplete_items_are_refused_as_a_whole(self):
+        def change(name, index, **values):
+            return lambda items: items[name][index].update(values)
+
+        def repeat(name, **values):
+            return lambda items: items[name].append({**items[name][0], **values})
+
+        tomorrow = wb.iso(wb.now_utc() + dt.timedelta(days=1))
+        cases = {
+            "unknown source": change("evidence", 0, source="missing"),
+            "no research": lambda i: i["evidence"][0].pop("research"),
+            "confirmed research": change("evidence", 0, confidence="confirmed"),
+            "another publisher": lambda i: i["evidence"][0]["research"].update(publisher="Another"),
+            "unknown topic": change("evidence", 0, topics=["TOP-nothing"]),
+            "repeated key": repeat("evidence"),
+            "key used twice": change("evidence", 0, key="batching"),
+            "answered twice": repeat("answers"),
+            "answered and open": lambda i: i["open"].append({"question": self.known}),
+            "question left out": lambda i: i.update(open=[]),
+            "unknown question": change("answers", 0, question="Q-999"),
+            "unknown key": change("answers", 0, question="missing"),
+            "another title": change("answers", 0, title="Which region?"),
+            "text of another choice": change("answers", 0, text="Events"),
+            "skip as an answer": change("answers", 0, choice=1),
+            "no classification": lambda i: i["answers"][2].pop("classification"),
+            "classified choice": change("answers", 0, classification="direct"),
+            "role instead of name": change("answers", 0, by="user"),
+            "no response type": lambda i: i["answers"][0].pop("responseSource"),
+            "future answer": change("answers", 0, at=tomorrow),
+            "time without zone": change("answers", 0, at="2026-01-15T09:30:00"),
+            "two options": lambda i: i["questions"][0].update(forward=i["questions"][0]["forward"][:2]),
+            "question in the record": change("questions", 0, title="How do services exchange work?",
+                                             topic="TOP-business"),
+            "unknown field": lambda i: i.update(approvals=[]),
+            "unknown item field": change("sources", 0, includedBy={"by": self.lead}),
+            "nothing to transfer": lambda i: i.update(sources=[], evidence=[], questions=[], answers=[], open=[]),
+        }
+        for name, edit in cases.items():
+            with self.subTest(name):
+                items = self.items()
+                edit(items)
+                self.refused(items, ".")
+
+    def test_an_answered_question_or_gate_is_refused(self):
+        wb.apply_answer(self.record, self.known, 2, None, self.lead, from_request=True, response_source="human")
+        self.refused(self.items(), f"{self.known}.*answered")
+        items = self.items()
+        gate = wb.add_item_with_rules(self.record, "Q", {
+            "variant": "source-inclusion", "title": "Which sources may I use?", "whyItMatters": "Scope."})["id"]
+        items["answers"][0]["question"] = gate
+        self.refused(items, gate)
+
+    def test_scripted_responses_need_a_test_record(self):
+        items = self.items()
+        items["answers"][1]["responseSource"] = "scripted"
+        self.pack(items)
+        self.assertEqual(self.show()["proposals"][0]["responseSource"], "scripted")
+        manifest = self.record.require_manifest()
+        manifest["project"]["testRecord"] = False
+        wb.write_json(self.root / wb.MANIFEST, manifest)
+        with self.assertRaisesRegex(wb.WorkbenchError, "test records"):
+            wb._check_transfer_items(wb.Project(self.root), items)
+
+    def test_unsafe_outputs_are_refused(self):
+        self.out.write_text("mine", "utf-8")
+        self.refused(self.items(), "exists")
+        for out in (self.root / "transfer.json", self.root / "01-Evidence" / "transfer.json",
+                    self.copy_tree("other") / "transfer.json", self.tmp / "OneDrive - Example" / "transfer.json"):
+            with self.subTest(out=out):
+                self.refused(self.items(), "private", out=out)
+
+    def test_a_working_copy_or_busy_recovery_is_no_base(self):
+        work = self.start_cycle(self.lead)
+        self.refused(self.items(), "record", root=work.root)
+        manifest = wb.Project(self.root).require_manifest()
+        manifest["state"]["lock"]["flag"] = "partial-commit"
+        wb.write_json(self.root / wb.MANIFEST, manifest)
+        self.refused(self.items(), "partial")
+
+    def test_a_changed_or_unreadable_file_is_refused(self):
+        self.pack()
+        good = self.out.read_text("utf-8")
+        saved = json.loads(good)
+
+        def altered(**values):
+            return json.dumps({**saved, **values})
+
+        for name, text in {
+            "answer changed": good.replace("About 40", "About 90"),
+            "count changed": altered(counts={**saved["counts"], "answers": 2}),
+            "item removed": altered(evidence=saved["evidence"][:1]),
+            "other format": altered(format="other"),
+            "not JSON": "{", "not an object": "[]",
+        }.items():
+            with self.subTest(name):
+                self.out.write_text(text, "utf-8")
+                self.show(ok=False)
+        self.out.write_bytes(b"\xff\xfe\x00")
+        self.show(ok=False)
+        self.show(ok=False, file=self.tmp / "missing.json")
+
+
 if __name__ == "__main__":
     unittest.main()

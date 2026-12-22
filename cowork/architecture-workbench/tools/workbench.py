@@ -37,6 +37,7 @@ Usage (ROOT is an Architecture folder: the record or a working copy):
   workbench.py lock        acquire|release|status --record RECORD [--user U]
   workbench.py cycle       start|status|summary|delta|commit|discard --record RECORD --work WORK ...
   workbench.py mediated    check | compare --source FILE --download FILE
+  workbench.py transfer    pack --root RECORD --file ITEMS --out FILE | show --file FILE
   workbench.py render      start-here|current-status|backlog --root ROOT
 
 Most commands print JSON. Exit codes: 0 ok; 1 a check failed or a rule
@@ -8561,6 +8562,253 @@ def compare_download(source: Path, download: Path) -> dict:
             "next": "Check item identity and version independently. Matching bytes do not prove a save."}
 
 
+# ---------------------------------------------------------------------------
+# Transfer sets: discovery from a chat that could only read the record
+# ---------------------------------------------------------------------------
+
+TRANSFER_FORMAT = "workbench-transfer/1"
+TRANSFER_LISTS = ("sources", "evidence", "questions", "answers", "open")
+TRANSFER_LIMIT = ("The digest shows that the file is unchanged only since it was packed. It can't show that the chat "
+                  "was copied completely or correctly; the person who confirms this list checks that.")
+TRANSFER_STATUS = {None: "complete", "direct": "complete", "partial": "partial", "new-information": "open",
+                   "assumption": "open", "out-of-scope": "out of scope"}
+
+
+def _title_key(title: str) -> str:
+    return " ".join(title.casefold().split())
+
+
+def _check_transfer(data: object, definition: str | None = None) -> None:
+    """Everything about a transfer set that the file alone can show. Any problem refuses the whole set."""
+    errors = schemas().validate(data, "transfer", definition)
+    if errors:
+        errors = [re.sub(r"(?i)https?://[^\s'\"]+", "(address withheld)", e) for e in errors]
+        raise WorkbenchError("the transfer items don't match transfer.schema.json", EXIT_USAGE, {"errors": errors})
+    if definition is None:
+        if data["counts"] != {k: len(data[k]) for k in TRANSFER_LISTS}:
+            raise WorkbenchError("the transfer counts don't match its lists; pack it again")
+        if data["digest"] != _fingerprint({k: v for k, v in data.items() if k != "digest"}):
+            raise WorkbenchError("the transfer file changed after it was packed; pack it again")
+    if not any(data[k] for k in TRANSFER_LISTS):
+        raise WorkbenchError("the transfer set is empty")
+    keys = [item["key"] for name in ("sources", "evidence", "questions") for item in data[name]]
+    repeated = sorted({k for k in keys if keys.count(k) > 1})
+    if repeated:
+        raise WorkbenchError(f"repeated keys: {', '.join(repeated)}")
+    sources, addresses = {s["key"]: s for s in data["sources"]}, {}
+    for key, source in sources.items():
+        reason = _source_reference({**source, "id": key}).get("reason")
+        if reason:
+            raise WorkbenchError(f"source {key}: {reason}")
+        if source["consulted"] > today():
+            raise WorkbenchError(f"source {key}: its consultation date is in the future")
+        first = addresses.setdefault(source["location"].rstrip("/").casefold(), key)
+        if first != key:
+            raise WorkbenchError(f"sources {first} and {key} have the same address")
+    for item in data["evidence"]:
+        source = sources.get(item["source"])
+        if not source:
+            raise WorkbenchError(f"evidence {item['key']}: its source {item['source']} isn't in the set")
+        try:
+            _check_research({**item, "sourceType": "web-public"}, source)
+        except WorkbenchError as exc:
+            raise WorkbenchError(f"evidence {item['key']}: {exc}") from exc
+        if item["research"]["publisher"] != source["publisher"]:
+            raise WorkbenchError(f"evidence {item['key']}: its publisher differs from source {item['source']}")
+    new, titles = {q["key"]: q for q in data["questions"]}, {}
+    for key, question in new.items():
+        try:
+            normalize_question(question)
+        except WorkbenchError as exc:
+            raise WorkbenchError(f"question {key}: {exc}") from exc
+        first = titles.setdefault((question["topic"], _title_key(question["title"])), key)
+        if first != key:
+            raise WorkbenchError(f"questions {first} and {key} have the same title")
+    used = [item["question"] for item in data["answers"] + data["open"]]
+    for ref in used:
+        if used.count(ref) > 1:
+            raise WorkbenchError(f"{ref} is answered or left open more than once")
+        if not ref.startswith("Q-") and ref not in new:
+            raise WorkbenchError(f"question {ref} isn't in the set")
+    missing = sorted(set(new) - set(used))
+    if missing:
+        raise WorkbenchError(f"say whether these questions were answered or left open: {', '.join(missing)}")
+    for item in data["answers"] + data["open"]:
+        if definition is None and item["question"].startswith("Q-") and not item.get("title"):
+            raise WorkbenchError(f"{item['question']}: its title is missing")
+    for answer in data["answers"]:
+        ref = answer["question"]
+        if not is_named_person(answer["by"]):
+            raise WorkbenchError(f"{ref}: name the person who answered")
+        if parse_ts(answer["at"]) > now_utc():
+            raise WorkbenchError(f"{ref}: its answer time is in the future")
+        if ref in new:
+            _check_transfer_choice(answer, normalize_question(new[ref]))
+
+
+def _check_transfer_choice(answer: dict, question: dict) -> None:
+    if answer["choice"] != 6 and answer["text"] != question["options"][answer["choice"] - 1]["label"]:
+        raise WorkbenchError(f"{answer['question']}: the text isn't the label of choice {answer['choice']}")
+
+
+def _check_transfer_items(project: Project, data: dict) -> None:
+    """The same set against the record or working copy it's for."""
+    manifest = project.require_manifest()
+    if data["recordId"] != _identity(manifest)["recordId"]:
+        raise WorkbenchError("the items belong to another record")
+    governance = manifest["governance"]
+    if data["sources"] and "web-public" not in governance["allowedSourceTypes"]:
+        raise WorkbenchError("this project doesn't allow public web sources")
+    refused = {str(s.get("location") or "").rstrip("/").casefold(): s["id"] for s in project.items("SRC")
+               if s["status"] == "excluded" or s["id"] in governance["excludedSources"]}
+    for source in data["sources"]:
+        old = refused.get(source["location"].rstrip("/").casefold())
+        if old:
+            raise WorkbenchError(f"source {source['key']}: the project excluded this page as {old}")
+    topics = {**TOPIC_NAMES, **project.depth_map()}
+    for item in data["evidence"]:
+        unknown = [t for t in item["topics"] if t not in topics]
+        if unknown:
+            raise WorkbenchError(f"evidence {item['key']}: unknown topic {', '.join(unknown)}")
+    known = {(q["topic"], _title_key(q["title"])): q["id"] for q in project.items("Q")
+             if not checkpoint_card(q) and q["status"] != "obsolete"}
+    sparse = bool(select_mode(project).get("sparse")) if data["questions"] else False
+    for question in data["questions"]:
+        topic, key = question["topic"], question["key"]
+        if topic == PROCESS_TOPIC or topic not in topics or allowed_level(project, topic, sparse) is None:
+            raise WorkbenchError(f"question {key}: {topic} is unknown, closed or only for approvals")
+        old = known.get((topic, _title_key(question["title"])))
+        if old:
+            raise WorkbenchError(f"question {key}: use the existing question {old}")
+    for item in data["answers"] + data["open"]:
+        ref = item["question"]
+        if not ref.startswith("Q-"):
+            continue
+        question = project.item(ref)
+        if not question:
+            raise WorkbenchError(f"{ref} isn't in the record")
+        if checkpoint_card(question):
+            raise WorkbenchError(f"{ref} is an approval; it can't be transferred")
+        if question["status"] not in ("open", "unknown-verify", "deferred") or question.get("supersededBy"):
+            state = "replaced" if question.get("supersededBy") else question["status"]
+            raise WorkbenchError(f"{ref} is already {state} in the record")
+        if item.get("title", question["title"]) != question["title"]:
+            raise WorkbenchError(f"{ref} has another title in the record")
+        if "choice" in item:
+            _check_transfer_choice(item, question)
+    if (any(a["responseSource"] == "scripted" for a in data["answers"])
+            and not manifest["project"].get("testRecord")):
+        raise WorkbenchError("scripted responses are only for test records")
+
+
+def _check_transfer_output(out: Path) -> Path:
+    if out.exists() or out.is_symlink():
+        raise WorkbenchError("the output file already exists; choose a new name", EXIT_USAGE)
+    _check_staging_path(out)
+    target = out.resolve()
+    if any((p / name).exists() for p in target.parents for name in (MANIFEST, WORK_MARKER)):
+        raise WorkbenchError("choose a private folder outside every Architecture folder and working copy", EXIT_USAGE)
+    return target
+
+
+def pack_transfer(record: Project, items: object, out: Path) -> dict:
+    """Bind a chat's discovery to the record it read. Reads the record and writes only `out`."""
+    target = _check_transfer_output(out)
+    if record.exists(WORK_MARKER):
+        raise WorkbenchError("pack against the record, not a working copy", EXIT_USAGE)
+    manifest = record.require_manifest()
+    _guard_record(record, manifest)
+    _mapping_access(record, manifest, inspect_tree=True)
+    if isinstance(items, dict):
+        items = {**{k: [] for k in TRANSFER_LISTS}, **items}
+    _check_transfer(items, "items")
+    if items["baseCycle"] != manifest["state"]["currentCycle"]:
+        raise WorkbenchError(f"the items belong to cycle {items['baseCycle']}, but the record is at "
+                             f"{manifest['state']['currentCycle']}; check them against the current record")
+    _check_transfer_items(record, items)
+    for item in items["answers"] + items["open"]:
+        if item["question"].startswith("Q-"):
+            item["title"] = record.item(item["question"])["title"]
+    project = manifest["project"]
+    data = {"format": TRANSFER_FORMAT, "id": uuid.uuid4().hex, "createdAt": iso(now_utc()),
+            "buildId": build_info()["buildId"], **items, "project": project["name"], "customer": project["customer"],
+            "initiative": project["initiative"], "baseDigest": _base_digest(record),
+            "baseFilesDigest": _fingerprint(_local_files(record)), "counts": {k: len(items[k]) for k in TRANSFER_LISTS}}
+    data["digest"] = _fingerprint(data)
+    _check_transfer(data)
+    created = False
+    try:
+        payload = dump_json(data).encode("utf-8")
+        with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600),
+                       "wb") as stream:
+            created = True
+            stream.write(payload)
+    except (OSError, UnicodeError) as exc:
+        if created:
+            target.unlink(missing_ok=True)
+        raise WorkbenchError(f"cannot write the transfer file: {type(exc).__name__}", EXIT_USAGE) from exc
+    return {"id": data["id"], "digest": data["digest"], "counts": data["counts"], "file": str(target),
+            "digestLimit": TRANSFER_LIMIT, "next": "Run transfer show and let a person confirm the whole list once."}
+
+
+def show_transfer(data: dict) -> dict:
+    """The one list a person confirms."""
+    _check_transfer(data)
+    titles = {q["key"]: q["title"] for q in data["questions"]}
+    sources = [{"key": s["key"], "publisher": s["publisher"], "consulted": s["consulted"],
+                **{k: v for k, v in _source_reference({**s, "id": s["key"]}).items() if k in ("title", "url")}}
+               for s in data["sources"]]
+    by_key = {s["key"]: s["title"] for s in sources}
+    evidence = [{"key": e["key"], "statement": e["statement"], "source": by_key[e["source"]],
+                 "confidence": e["confidence"], "conclusion": e["research"]["conclusion"],
+                 "limitations": e["research"]["limitations"]} for e in data["evidence"]]
+    answers, proposals = [], []
+    for a in data["answers"]:
+        human = a["responseSource"] == "human"
+        (answers if human else proposals).append({
+            "ref": a["question"], "question": titles.get(a["question"]) or a["title"], "answer": a["text"], "by": a["by"],
+            "at": a["at"], "responseSource": a["responseSource"],
+            "status": TRANSFER_STATUS[a.get("classification")] if human else "open"})
+    left = [{"ref": o["question"], "question": titles.get(o["question"]) or o["title"], "note": o.get("note")}
+            for o in data["open"]]
+
+    def section(title: str, lines: list[str]) -> list[str]:
+        return ["", f"{title} ({len(lines)}):", *(lines or ["- None"])]
+
+    def said(a: dict) -> str:
+        return (f"- {a['ref']}: {_plain(a['question'])} Answer: {_plain(a['answer'])} "
+                f"({_plain(a['by'])}, {a['at']}, {a['responseSource']}, {a['status']})")
+
+    text = [f"Transfer to {_plain(data['project'])} for {_plain(data['customer'])}, based on {data['baseCycle']}",
+            *section("Public sources to include", [
+                f"- {s['title']} - {s['url']} ({_plain(s['publisher'])}, consulted {s['consulted']})" for s in sources]),
+            *section("Findings", [
+                f"- {_plain(e['statement'])} Source: {e['source']}. {e['conclusion'].capitalize()}, {e['confidence']} "
+                f"confidence. Limits: {_plain(e['limitations'])}" for e in evidence]),
+            *section("Answers", [said(a) for a in answers]),
+            *section("Proposals that still need a person's answer", [said(a) for a in proposals]),
+            *section("Still open", [f"- {o['ref']}: {_plain(o['question'])}"
+                                    + (f" {_plain(o['note'])}" if o["note"] else "") for o in left])]
+    return {**{k: data[k] for k in ("id", "digest", "recordId", "project", "customer", "initiative", "baseCycle", "counts")},
+            "sources": sources, "evidence": evidence, "answers": answers, "proposals": proposals, "open": left,
+            "summaryText": "\n".join(text),
+            "confirmation": {
+                "question": "Is this list complete and correct, and should I add all of it, including its sources?",
+                "choices": ["Yes", "No"],
+                "effect": "Yes adds the whole list to the private working copy and includes the listed sources in this "
+                          "cycle. It grants no decision, review or save approval."},
+            "digestLimit": TRANSFER_LIMIT}
+
+
+def cmd_transfer(args: argparse.Namespace) -> int:
+    try:
+        data = _load_input(args.file)
+    except (OSError, UnicodeError) as exc:
+        raise WorkbenchError(f"cannot read the transfer file: {type(exc).__name__}", EXIT_USAGE) from exc
+    emit(pack_transfer(_project(args), data, args.out) if args.action == "pack" else show_transfer(data))
+    return EXIT_OK
+
+
 def cmd_mediated(args: argparse.Namespace) -> int:
     if args.action == "compare":
         emit(compare_download(args.source, args.download))
@@ -8779,6 +9027,15 @@ def build_parser() -> argparse.ArgumentParser:
     compare = actions.add_parser("compare", help="compare separate files, not cloud identity or version")
     compare.add_argument("--source", type=Path, required=True)
     compare.add_argument("--download", type=Path, required=True)
+    p = command("transfer", cmd_transfer, root=False, help="carry discovery from a read-only chat to a working copy")
+    actions = p.add_subparsers(dest="action", required=True)
+    pack = actions.add_parser("pack", help="check a chat's items against the record and write one private file")
+    pack.add_argument("--root", required=True, help="the Architecture record; it is only read")
+    pack.add_argument("--mapping-evidence", type=Path, help="private current group mapping verification JSON")
+    pack.add_argument("--file", required=True, help="the items file (transfer.schema.json, $defs.items)")
+    pack.add_argument("--out", type=Path, required=True, help="a new file in a private folder outside sync")
+    show = actions.add_parser("show", help="list everything in a transfer file for one confirmation")
+    show.add_argument("--file", required=True)
     p = command("init", cmd_init, help="create the project tree, manifest, registers, and C000")
     p.add_argument("--name", required=True)
     p.add_argument("--customer", required=True)
@@ -8987,7 +9244,7 @@ def main(argv: list[str] | None = None) -> int:
         read_only_render = args.command == "render" and getattr(args, "what", None) == "current-status"
         if getattr(args, "root", None) and not read_only_render and args.command not in ("destination", "diagnose", "init", "readiness"):
             project = _project(args)
-            _guard_record(project, writing=not read_only_render)
+            _guard_record(project, writing=(args.command, getattr(args, "action", None)) != ("transfer", "pack"))
         return args.func(args)
     except WorkbenchError as exc:
         payload = {"error": str(exc)}
