@@ -226,6 +226,7 @@ class View:
         self.issued = header[3] if self.claim else (self.index or {}).get("updated_at", "")
         self.notice = bool(header and header[4])
         self.response = None
+        self.refusal = ""
         self.entries = {}
         self.selectable = set()
         self.complete = bool(re.fullmatch("[0-9a-f]{40}", self.head))
@@ -253,7 +254,9 @@ class View:
         return hashlib.sha256((self.nonce + self.digest).encode()).hexdigest()[:12]
 
     def choose(self, timeline: list[dict], decides: Callable[[str], bool]) -> Response | None:
-        """Only the original response grants authority. A stored claim can narrow, never expand it."""
+        """Only the original response grants authority. A stored claim can narrow, never expand it.
+        When nothing is selected, `refusal` names the first failed check (grouped-status contract)."""
+        self.refusal = "selection_missing"
         if not self.index or not self.issued or not self.selectable or self.index.get("minimized"):
             return None
         candidates = []
@@ -271,18 +274,31 @@ class View:
                 break
             if decides(c["user"]["login"]):
                 if latest:
+                    self.refusal = "selection_ambiguous"
                     return None
                 latest = c
         winner = parse(latest) if latest else None
-        if (not winner or winner.code != self.code or not self.selectable.issuperset(winner.ids)
-                or (self.claim and (self.claim != winner.id or self.issued < self.index["created_at"]
-                                   or winner.created > self.index["updated_at"]))):
+        if not winner:
+            return None
+        if winner.code != self.code or not self.selectable.issuperset(winner.ids):
+            self.refusal = "selection_changed"
             return None
         if self.claim:
+            if self.issued < self.index["created_at"]:
+                self.refusal = "claim_mismatch"
+                return None
+            if self.claim != winner.id:
+                self.refusal = "response_mismatch"
+                return None
+            if winner.created > self.index["updated_at"]:
+                self.refusal = "claim_mismatch"
+                return None
             self.response = winner
         if self.render() != self.index["body"]:
             self.response = None
+            self.refusal = "selection_changed"
             return None
+        self.refusal = ""
         return winner
 
     def rotate(self, notice: bool) -> None:
