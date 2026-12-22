@@ -972,18 +972,19 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
         return effect(UNCERTAIN, "observation", seen=count)
     claimed = [r for r in receipts if r["outcome"] == "success" or r["readback"] == CONFIRMED]
     if present:
-        backing = [r for r in claimed if r["readback"] == CONFIRMED and (kind == "resolution" or r["run"] in origins)]
-        if not backing:
+        if not claimed:
             return effect(UNCERTAIN, "receipt", seen=count)
         if kind == "reply":
-            if any(_number(run.get("attempt")) != r["attempt"] for r in backing
+            if any(r["run"] not in origins for r in claimed):
+                return effect(UNCERTAIN, "receipt", seen=count)
+            if any(_number(run.get("attempt")) != r["attempt"] for r in claimed
                    for run in snapshot.history["runs"] if _number(run.get("id")) == r["run"]):
                 return effect(UNCERTAIN, "attempt", seen=count)  # The observation only identifies the run.
-            if any(r.get("reply") is not None and (r["reply"], r["run"]) not in seen for r in receipts):
+            if any(r.get("reply") is not None and (r["reply"], r["run"]) not in seen for r in claimed):
                 return effect(UNCERTAIN, "readback", seen=count)  # A copied receipt names another reply.
             pr = f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}"
             links = {**links, "reply": f"{pr}#discussion_r{seen[0][0]}"}
-        elif not any(r["outcome"] == "success" and (r["run"], r["attempt"]) in transitions for r in backing):
+        elif any(r["outcome"] != "success" or (r["run"], r["attempt"]) not in transitions for r in claimed):
             return effect(UNCERTAIN, "transition", seen=count)
         return effect(CONFIRMED, seen=count)
     if kind == "resolution" and count:

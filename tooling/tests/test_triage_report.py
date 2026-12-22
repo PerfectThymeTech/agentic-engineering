@@ -1242,6 +1242,37 @@ class EffectTest(unittest.TestCase):
         self.assertEqual(reply.state, "confirmed")
         self.assertEqual(reply.links["reply"], "https://github.com/octo/repo/pull/14#discussion_r16")
 
+    def test_each_reply_claim_needs_a_matching_observation_even_without_a_reply_id(self):
+        for outcome in ("success", "failure"):
+            with self.subTest(outcome=outcome):
+                document = interrupted()
+                history = document["history"]
+                history["runs"].append(dict(history["runs"][-1], id=41))
+                second = receipt("reply", run=41, outcome=outcome)
+                history["publications"].insert(0, second)
+                reply, resolution = report.effects(report.load(document))
+                self.assertEqual((reply.state, reply.blocking), ("uncertain", True))
+                self.assertNotIn("reply", reply.links)
+                self.assertEqual(resolution.state, "absent")
+                second.update(outcome="failure", readback="absent")
+                self.assertEqual(effects(document)[0], self.CONFIRMED)
+
+    def test_each_resolution_claim_needs_its_own_transition(self):
+        document = interrupted()
+        self.resolve(document)
+        history = document["history"]
+        history["runs"].append(dict(history["runs"][-1], id=41))
+        second = receipt("resolution", run=41)
+        history["publications"].insert(0, second)
+        self.assertEqual(effects(document), [self.CONFIRMED, ("E10", "resolution", "uncertain", ("transition",))])
+
+        history["timeline"].append(dict(history["timeline"][-1], run=41))
+        self.assertEqual(effects(document), [self.CONFIRMED, ("E10", "resolution", "confirmed", ())])
+
+        history["timeline"].pop()
+        second.update(outcome="failure", readback="absent")
+        self.assertEqual(effects(document), [self.CONFIRMED, ("E10", "resolution", "confirmed", ())])
+
     def test_published_fix_and_checks_must_match_the_prior_verdict(self):
         for original, replacement in ((FIX, OLD), ("/runs/7/attempts/1", "/runs/8/attempts/2")):
             with self.subTest(original=original):
