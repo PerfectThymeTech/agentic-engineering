@@ -1511,14 +1511,14 @@ class ReviewRecoveryTest(unittest.TestCase):
         threads.append(dict(decisions.thread(22), isResolved=True))
         self.assertEqual(triage_sweep.review_thread_counts(threads, writer), (2, ["PRRT_11", "PRRT_22"]))
         stopped = dict(pull(14), labels=[{"name": "sdd:needs-input"}])
-        self.assertFalse(triage_sweep.gates_stale(stopped, threads, writer, []))
+        self.assertFalse(triage_sweep.gates_stale_since(stopped, threads, writer, []))
         for source in SOURCES:
             for eligible, trace in zip((True, False), completion_pair(source, "cancelled")):
                 with patch.object(triage_sweep, "run_gh") as write, redirect_stdout(None):
                     for delivery, _ in trace.observations:
                         view = triage_sweep.decision_view(REPO, pull(14), threads, writer, [index])
                         triage_sweep.refresh_index(view, False)
-                        if triage_sweep.gates_stale(pull(14), threads, writer, []):
+                        if triage_sweep.gates_stale_since(pull(14), threads, writer, []):
                             cancelled = {"id": 91, "status": "completed", "event": "pull_request",
                                          "conclusion": "cancelled"}
                             with patch.object(triage_sweep, "gh_pages", return_value=[{"workflow_runs": [cancelled]}]), \
@@ -1659,12 +1659,13 @@ class CheckpointRefreshTest(unittest.TestCase):
                 self.assertEqual(bool(triage_sweep.needs_waiter(timeline, 14, lambda since: [], now)), bool(pending))
 
     @staticmethod
-    def sweep(argv, prs, timeline, runs, live=HEAD, latest=(), others=(), target=""):
+    def sweep(argv, prs, timeline, runs, live=HEAD, latest=(), others=(), target="", *, threads=(), dispatches=()):
         """One sweep against a fake GitHub that only serves reads; returns its writes. `latest` holds runs that
         moved on while the list still shows their earlier attempt, `others` more pull requests from the fork's
-        branch, `target` a manual run's pull request input."""
+        branch, `target` a manual run's pull request input, and `dispatches` maps run IDs to their PR input."""
         writes = []
         latest = {run["id"]: run for run in (*runs, *latest)}
+        dispatches = dict(dispatches)
 
         def pages(path, **kwargs):
             if path == f"repos/{REPO}/pulls?state=open&per_page=100":
@@ -1676,6 +1677,14 @@ class CheckpointRefreshTest(unittest.TestCase):
             if path.startswith(f"repos/{REPO}/actions/workflows/sdd-gates.yml/runs?head_sha="):
                 sha = path.split("head_sha=", 1)[1].split("&", 1)[0]
                 return [{"workflow_runs": [run for run in runs if run["head_sha"] == sha]}]
+            if match := re.fullmatch(rf"repos/{REPO}/actions/runs/(\d+)/attempts/1/jobs\?per_page=100", path):
+                run_id = int(match[1])
+                return [{"jobs": [{"name": "SDD gates", "run_id": run_id, "run_attempt": 1,
+                                   "head_sha": latest[run_id]["head_sha"], "steps": [
+                    {"name": f"Load the pull request (run {run_id}, PR {dispatches[run_id]})",
+                     "status": "completed", "conclusion": "success"},
+                    {"name": "Sync phase and needs-input labels", "status": "completed", "conclusion": "failure"},
+                ]}], "total_count": 1}]
             raise AssertionError(f"unexpected read: {path}")
 
         def text(args, **kwargs):
@@ -1693,7 +1702,7 @@ class CheckpointRefreshTest(unittest.TestCase):
         with patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO}), patch.object(sys, "argv", argv), \
                 redirect_stdout(None), patch.object(triage_sweep, "gh_pages", side_effect=pages), \
                 patch.object(triage_sweep, "gh_text", side_effect=text), \
-                patch.object(triage_sweep, "fetch_threads", return_value=[]), \
+                patch.object(triage_sweep, "fetch_threads", return_value=list(threads)), \
                 patch.object(triage_sweep, "_review_head", return_value=HEAD), \
                 patch.object(triage_sweep, "fetch_triage_runs", return_value=[]), \
                 patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=[]), \
@@ -1857,6 +1866,41 @@ class CheckpointRefreshTest(unittest.TestCase):
                                             latest=[gates(2, "09:40:00", "failure", **after)]), [])
             with self.subTest("draft", argv=argv[1]):
                 self.assertEqual(self.sweep(argv, [dict(pr, draft=True)], [changes], stale), [])
+
+    def test_change_request_refresh_follows_escalation_refresh_even_without_label_sync(self):
+        pr = pull(14)
+        thread = decisions.thread(11)
+        for comment, stamp in zip(thread["comments"], ("09:58:00", "09:59:00")):
+            comment.update(url=f"https://github.com/{REPO}/pull/14#discussion_r{comment['databaseId']}",
+                           createdAt=f"2026-12-20T{stamp}Z")
+        changes = [copilot_review("10:00:00", "changes_requested")]
+        passed = gates_run(2, "09:40:00", "success", pull_requests=[{"number": 14}])
+        older = gates_run(1, "09:00:00", pull_requests=[{"number": 14}])
+        dispatched = gates_run(3, "10:05:00", event="workflow_dispatch", run_attempt=1)
+        unrelated = gates_run(4, "10:02:00", event="workflow_dispatch", run_attempt=1)
+        rerun = lambda run: ["run", "rerun", str(run["id"]), "--repo", REPO]
+
+        def sweep(pr, runs, dispatches=(), latest=()):
+            with patch.object(triage_sweep, "refresh_index"):
+                return self.sweep(["triage_sweep.py", "--sweep-one"], [pr], changes, runs,
+                                  threads=[thread], dispatches=dispatches, latest=latest)
+
+        for label, before, first_write, after, dispatches in (
+            ("label synced", [passed], ["workflow", "run", "sdd-gates.yml", "--repo", REPO, "--ref", "feature",
+                                       "-f", "pr=14"], [passed, dispatched], {}),
+            ("label sync failed after dispatch", [passed, unrelated],
+             ["workflow", "run", "sdd-gates.yml", "--repo", REPO, "--ref", "feature", "-f", "pr=14"],
+             [passed, unrelated, dispatched], {3: 14, 4: 15}),
+            ("label absent after rerun", [passed, older], rerun(older),
+             [passed, dict(older, run_started_at="2026-12-20T10:05:00Z")], {}),
+        ):
+            with self.subTest(label):
+                self.assertEqual(sweep(pr, before, dispatches), [first_write])
+                current = dict(pr, labels=[{"name": "sdd:needs-input"}]) if label == "label synced" else pr
+                self.assertEqual(sweep(current, after, dispatches), [rerun(passed)])
+                refreshed = dict(passed, conclusion="failure", run_started_at="2026-12-20T10:10:00Z")
+                self.assertEqual(sweep(current, [refreshed, *after[1:]], dispatches), [])
+                self.assertEqual(sweep(current, after, dispatches, latest=[refreshed]), [])
 
     def test_a_dismissal_that_changes_the_decision_refreshes_gates_once(self):
         def dismissal(at, review, was):
