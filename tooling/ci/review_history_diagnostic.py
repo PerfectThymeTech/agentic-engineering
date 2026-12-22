@@ -929,29 +929,41 @@ def _threads(records: list[Record]) -> list[dict]:
     return shaped
 
 
-def _check_auxiliary(records: list[Record], views: dict, reader) -> bool:
-    """Body faults of the auxiliary reader reads (research.md R5, Q54); returns whether access differs."""
+class _Read(dict):
+    """A recorded value that notes its view when the reader dereferences a key it lacks (R5, Q63)."""
+
+    def __init__(self, value: dict, view: str, missing: list):
+        super().__init__(value)
+        self.view, self.missing = view, missing
+
+    def __missing__(self, key):
+        self.missing.append(self.view)
+        raise KeyError(key)
+
+
+def _check_auxiliary(records: list[Record], views: dict, reader, stage: str = "", thrown: bool = False) -> bool:
+    """Access checks, then the shape faults the stage's own reader reaches (research.md R5, Q54, Q63).
+
+    A value the reader rejects without throwing isn't a fault; returns whether access differs.
+    """
     access = False
+    reads = [r for r in records if r.purpose in ("reader", "auxiliary")]
     for record in records:
         if record.purpose != "auxiliary":
             continue
         if record.path == "/graphql":
-            node = ((record.data or {}).get("data") or {}).get("node") if isinstance(record.data, dict) else None
-            if node is None:
+            data = record.data if isinstance(record.data, dict) else {}
+            envelope = data.get("data")
+            if data.get("errors"):
                 access = True
-                continue
-            if isinstance(node, dict) and _hidden(node.get("author")):
+            elif not isinstance(envelope, dict) or (stage != "precheck" and "node" not in envelope):
+                # `const { node }` and `data["node"]` throw on a missing envelope; the script reads no node as `!node`.
+                views["graphql"].faults.add("invalid")
+            elif "node" in envelope and envelope["node"] is None:
                 access = True
-                continue
-            if not (isinstance(node, dict) and isinstance(node.get("body"), str)
-                    and isinstance(node.get("isMinimized"), bool)
-                    and str(node.get("databaseId", "")).isdigit()):
-                views["graphql"].faults.add("invalid")
-                continue
-            try:
-                _utc(node.get("createdAt"))
-            except InvalidRecord:
-                views["graphql"].faults.add("invalid")
+            elif isinstance(envelope.get("node"), dict) and "author" in envelope["node"] \
+                    and _hidden(envelope["node"]["author"]):
+                access = True
         elif record.path.endswith("/permission"):
             data = record.data if isinstance(record.data, dict) else {}
             roles = [data.get("permission"), data.get("role_name")]
@@ -961,19 +973,29 @@ def _check_auxiliary(records: list[Record], views: dict, reader) -> bool:
                 access = True
         elif "/issues/comments/" in record.path:
             data = record.data
-            if not isinstance(data, dict) or type(data.get("id")) is not int:
+            if data is None:
                 views["rest"].faults.add("invalid")
                 continue
-            if _hidden(data.get("user")):
+            if not isinstance(data, dict):
+                continue
+            user = data.get("user")
+            if not isinstance(user, dict) or user.get("login") in (None, "", "ghost"):
                 access = True
                 continue
-            if not isinstance(data.get("body"), str):
-                views["rest"].faults.add("invalid")
+            # The script threw while reading this source when its run failed with this read, or the source's node
+            # read, as its last: `.toLowerCase()` on a non-string login, then `stamp()` on `created_at`.
+            last = reads[-1] if reads else None
+            if not thrown or last is None:
                 continue
-            try:
-                _utc(data.get("created_at"))
-            except InvalidRecord:
+            node_id = (last.request or {}).get("variables", {}).get("id")
+            node_read = last.path == "/graphql" and node_id == data.get("node_id")
+            if last is record and not isinstance(user["login"], str):
                 views["rest"].faults.add("invalid")
+            elif node_read and data.get("updated_at") == data.get("created_at"):
+                try:
+                    _utc(data.get("created_at"))
+                except InvalidRecord:
+                    views["rest"].faults.add("invalid")
     return access
 
 
@@ -1139,7 +1161,8 @@ def _thread_page_faults(records: list[Record]) -> set:
     return faults
 
 
-def derive(transport: Transport, stage: str, reader, *, actors: dict | None = None) -> Derivation:
+def derive(transport: Transport, stage: str, reader, *, actors: dict | None = None,
+           thrown: bool = False) -> Derivation:
     """One reviewed derivation of #215's and #241's rules over the pages the transport recorded.
 
     The reader module's own functions decide grouped completions, decisions and boundaries; this only feeds
@@ -1152,17 +1175,29 @@ def derive(transport: Transport, stage: str, reader, *, actors: dict | None = No
         views[source] = View(source, read=seen.read, pages=seen.pages, complete=seen.complete,
                              faults=set(seen.faults))
     before = {source: set(views[source].faults) for source in VIEWS}
-    access = _check_auxiliary(records, views, reader)
-    timeline = [e for r in records if r.view == "rest" for e in r.data]
-    # The pre-check reads a grouped decision's source with `getComment`, not from the REST timeline (R5, Q54).
-    timeline += [dict(r.data, event="commented") for r in records if r.purpose == "auxiliary" and r.method == "GET"
-                 and "/issues/comments/" in r.path and isinstance(r.data, dict)]
-    nodes = {r.request["variables"]["id"]: r.data["data"]["node"] for r in records
+    access = _check_auxiliary(records, views, reader, stage, thrown)
+    missing = []
+    nodes = {r.request["variables"]["id"]: r.data["data"].get("node") for r in records
              if r.purpose == "auxiliary" and r.path == "/graphql" and r.request
-             and isinstance(r.data, dict) and isinstance((r.data.get("data") or {}).get("node"), dict)}
+             and isinstance(r.data, dict) and isinstance(r.data.get("data"), dict)
+             and (stage == "precheck" or "node" in r.data["data"])}
+    read = {(r.request or {}).get("variables", {}).get("id") for r in records
+            if r.purpose == "auxiliary" and r.path == "/graphql"}
+    nodes = {key: _Read(node, "graphql", missing) if isinstance(node, dict) else None for key, node in nodes.items()}
+    timeline = [_Read(e, "rest", missing) if isinstance(e, dict) else e for r in records if r.view == "rest"
+                for e in r.data]
+    if stage == "precheck":
+        # The script reads a grouped decision's source with `getComment`, never from the REST timeline, and reads
+        # its node only once its own `groupSource` checks accepted the comment: only those are replayed (R5, Q63).
+        timeline = [e for e in timeline if not (isinstance(e, dict) and e.get("event") == "commented")]
+        timeline += [_Read(dict(r.data, event="commented"), "rest", missing) for r in records
+                     if r.purpose == "auxiliary" and r.method == "GET" and "/issues/comments/" in r.path
+                     and isinstance(r.data, dict) and r.data.get("node_id") in nodes]
 
     def graphql(query, **variables):
         if variables.get("id") not in nodes:
+            if variables.get("id") in read:
+                missing.append("graphql")
             raise subprocess.CalledProcessError(1, ["gh", "api", "graphql"])
         return {"node": nodes[variables["id"]]}
 
@@ -1200,7 +1235,7 @@ def derive(transport: Transport, stage: str, reader, *, actors: dict | None = No
             unknown(err)
             return derivation
         except (subprocess.CalledProcessError, KeyError, TypeError, ValueError, StopIteration):
-            views["rest" if not nodes else "graphql"].faults.add("invalid")
+            views[missing[-1] if missing else "rest" if not nodes else "graphql"].faults.add("invalid")
             derivation.boundaries_known = False
             threads = derivation.threads
         derivation.threads = threads
@@ -1746,7 +1781,7 @@ def run_precheck_stage(transport: Transport, reader, digests: dict, *, approved_
             return result("equivalence not established", "unexpected script global")
         actors = _actors(transport)
         head_changed = _live_pull(transport)["head"]["sha"] != live_head
-        derivation = derive(transport, "precheck", reader, actors=actors)
+        derivation = derive(transport, "precheck", reader, actors=actors, thrown=hosted.failed)
         try:
             input_changed = unchanged() is not True
         except Exception:

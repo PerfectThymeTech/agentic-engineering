@@ -883,14 +883,39 @@ class DerivationTest(unittest.TestCase):
     def test_auxiliary_read_faults(self):
         data = control()
         data["issue_comment_nodes"]["IC_9401"]["body"] = 123
-        derivation = derived(data)
+        rejected = data
+        data = control()
+        data["issue_comment_nodes"]["IC_9401"]["author"] = {"__typename": "User", "login": "maintainer-a", "x": 1}
+        # A value the reader rejects without throwing: the source isn't credited and its escalation boundary stays.
+        for data in (rejected, data):
+            derivation = derived(data)
+            self.assertFalse(derivation.access)
+            for view in derivation.views.values():
+                self.assertEqual(view.faults, set())
+                self.assertEqual([(b["thread_id"], b["instruction_id"], b["reply_id"], b["eligible"])
+                                  for b in view.boundaries if b["thread_id"] == "PRRT_T08"],
+                                 [("PRRT_T08", "802", "803", True)])
+        def missing_key(records):
+            for record in records:
+                if record.purpose == "auxiliary" and record.path == "/graphql":
+                    del record.data["data"]["node"]["databaseId"]
+        derivation = derived(mutate_records=missing_key)
         self.assertEqual(derivation.views["graphql"].faults, {"invalid"})
         self.assertEqual(derivation.views["rest"].faults, set())
         self.assertFalse(derivation.access)
+        for envelope in ({"data": None}, {"data": {}}):
+            def bare(records, envelope=envelope):
+                for record in records:
+                    if record.purpose == "auxiliary" and record.path == "/graphql":
+                        record.data = envelope
+            with self.subTest(envelope=envelope):
+                derivation = derived(mutate_records=bare)
+                self.assertEqual(derivation.views["graphql"].faults, {"invalid"})
+                self.assertFalse(derivation.access)
 
         def malformed_comment(records):
             records.append(diagnostic.Record("sweep", None, 0, "auxiliary", "GET",
-                                             "/repos/octo/repo/issues/comments/9401", {"id": "x"}))
+                                             "/repos/octo/repo/issues/comments/9401", None))
         derivation = derived(mutate_records=malformed_comment)
         self.assertEqual(derivation.views["rest"].faults, {"invalid"})
         self.assertEqual(derivation.views["graphql"].faults, set())
@@ -1471,8 +1496,9 @@ class StageRunnerTest(unittest.TestCase):
                     return response(code, body, x_accepted_github_permissions="metadata=read")
             return override
         malformed = control()
-        malformed["issue_comment_nodes"]["IC_9401"]["body"] = 123
+        del malformed["issue_comment_nodes"]["IC_9401"]["databaseId"]
         cases = [
+            ("graphql inconsistent", None, node({"data": None})),
             ("access differs", None, permission(403, {"message": "x"})),
             ("access differs", None, permission(404, {"message": "x"})),
             ("access differs", None, permission(200, {"permission": "admin", "role_name": "read"})),
@@ -1493,6 +1519,57 @@ class StageRunnerTest(unittest.TestCase):
                         view, before = transport.views[stage, source], baseline.views["gates", source]
                         if view.read:
                             self.assertEqual(view.pages, before.pages)
+        for change in ({"body": 123}, {"author": {"__typename": "User", "login": "maintainer-a", "x": 1}}):
+            rejected = control()
+            rejected["issue_comment_nodes"]["IC_9401"].update(change)
+            for stage in ("gates", "sweep"):
+                with self.subTest(change=change, stage=stage):
+                    result, _, _ = self.run_stage(stage, rejected, ref=control_reference(rejected))
+                    self.assertOutcome(result, "agree", "none")
+
+    def test_a_source_the_reader_rejects_keeps_its_escalation_boundary(self):
+        isolated = control()
+        for thread in isolated["review_threads"]:
+            thread["isResolved"] = thread["id"] == "PRRT_T08"
+
+        def escalation(stage, data):
+            derivation = derived(data, stage=stage)
+            for view in derivation.views.values():
+                self.assertEqual(view.faults, set())
+            return [(b["instruction_id"], b["reply_id"], b["eligible"]) for b in derivation.views["graphql"].boundaries
+                    if b["thread_id"] == "PRRT_T08"]
+        changes = {
+            "numeric node body": {"body": 123}, "extra author field": {"author": {
+                "__typename": "User", "login": "maintainer-a", "extra": 1}},
+            "node edited": {"lastEditedAt": "2000-01-03T04:35:00Z"}, "node minimized": {"isMinimized": True},
+            "node bot": {"author": {"__typename": "Bot", "login": "maintainer-a"}},
+            "node login": {"author": {"__typename": "User", "login": "maintainer-b"}},
+        }
+        for stage in ("gates", "sweep"):
+            with self.subTest(stage=stage):
+                self.assertEqual(escalation(stage, isolated), [])
+                self.assertOutcome(self.run_stage(stage, isolated, ref=control_reference(isolated))[0],
+                                   "source skipped", "not read")
+            for name, change in changes.items():
+                with self.subTest(name, stage=stage):
+                    data = copy.deepcopy(isolated)
+                    data["issue_comment_nodes"]["IC_9401"].update(change)
+                    self.assertEqual(escalation(stage, data), [("802", "803", True)])
+                    self.assertOutcome(self.run_stage(stage, data, ref=control_reference(data))[0], "agree", "none")
+            # A key the reader never reaches after an earlier rejection is no fault.
+            with self.subTest("edited source without node_id", stage=stage):
+                data = copy.deepcopy(isolated)
+                edited = next(e for page in data["rest_timeline_pages"] for e in page if e["event"] == "commented")
+                edited.update(updated_at="2000-01-03T04:36:00Z")
+                del edited["node_id"]
+                self.assertEqual(escalation(stage, data), [("802", "803", True)])
+                self.assertOutcome(self.run_stage(stage, data, ref=control_reference(data))[0], "agree", "none")
+            with self.subTest("accepted source without node_id", stage=stage):
+                data = copy.deepcopy(isolated)
+                pages = data["rest_timeline_pages"]
+                del next(e for page in pages for e in page if e["event"] == "commented")["node_id"]
+                result, _, _ = self.run_stage(stage, data, ref=control_reference(isolated))
+                self.assertOutcome(result, "rest incomplete", "invalid record")
 
     def test_a_passed_over_grouped_completion_with_no_decisive_boundary_is_graphql_inconsistent(self):
         quiet = control()
@@ -1503,6 +1580,9 @@ class StageRunnerTest(unittest.TestCase):
         self.assertOutcome(result, "source skipped", "not read")
         self.assertFalse(transport.views["gates", "graphql"].read)
         quiet["issue_comment_nodes"]["IC_9401"]["body"] = 123
+        result, transport, _ = self.run_stage("gates", quiet, ref=ref)
+        self.assertOutcome(result, "source skipped", "not read")
+        del quiet["issue_comment_nodes"]["IC_9401"]["databaseId"]
         result, transport, _ = self.run_stage("gates", quiet, ref=ref)
         self.assertOutcome(result, "graphql inconsistent", "invalid record")
         self.assertFalse(transport.views["gates", "graphql"].read)
@@ -1685,6 +1765,10 @@ def step_texts(script):
         return (f"jobs:\n{pad}- name: {diagnostic.PRECHECK_STEP}\n{pad}  with:\n{pad}    script: |\n{body}\n"
                 f"{pad}- name: Next\n")
     return text(6), text(4)
+
+
+BAD_TIME = "2000-02-30T04:34:00Z"
+READ_COMMENT = "issues=read; pull_requests=read"
 
 
 def precheck_opener(data, calls, override=None):
@@ -1908,8 +1992,16 @@ class PrecheckStageTest(unittest.TestCase):
                 if method == "GET" and match in path:
                     return response(code, {"message": "x"})
             return override
+        unstamped_comment = comment(lambda c: c.update(created_at=BAD_TIME, updated_at=BAD_TIME))
+        unstamped_node = node({"data": {"node": dict(control()["issue_comment_nodes"]["IC_9401"], createdAt=BAD_TIME)}})
         cases = {
-            "malformed comment": (comment(lambda c: c.update(created_at="not a time")), "rest incomplete"),
+            "null comment": (lambda m, p, r: response(200, None, x_accepted_github_permissions=READ_COMMENT)
+                             if m == "GET" and "/issues/comments/" in p else None, "rest incomplete"),
+            "non-string login": (comment(lambda c: c["user"].update(login=5)), "rest incomplete"),
+            # The node matches the REST comment, so the script reaches `stamp()`.
+            "unstamped comment": (lambda m, p, r: unstamped_comment(m, p, r) or unstamped_node(m, p, r),
+                                  "rest incomplete"),
+            "null issue comment data": (node({"data": None}), "graphql inconsistent"),
             "ghost comment author": (comment(lambda c: c.update(user={"login": "ghost"})), "access differs"),
             "hidden comment author": (comment(lambda c: c.update(user=None)), "access differs"),
             "issue comment errors": (node({"errors": [{"message": "x"}]}), "access differs"),
@@ -1919,13 +2011,10 @@ class PrecheckStageTest(unittest.TestCase):
             "comment not found": (status("/issues/comments/", 404), "access differs"),
             "unclassifiable permission": (lambda m, p, r: response(200, {"permission": "admin", "role_name": "read"})
                                           if p.endswith("/permission") else None, "access differs"),
-            "malformed issue comment": (None, "graphql inconsistent"),
         }
-        malformed = control()
-        malformed["issue_comment_nodes"]["IC_9401"]["body"] = 123
         for name, (override, expected) in cases.items():
             with self.subTest(name):
-                data = malformed if name == "malformed issue comment" else None
+                data = None
                 result, _, calls = self.run_stage(data, override=override)
                 if expected == "access differs":
                     self.assertOutcome(result, "equivalence not established", "access differs")
@@ -1959,8 +2048,102 @@ class PrecheckStageTest(unittest.TestCase):
         self.assertEqual(result.binding["decision"], "demonstrated")
         self.assertFalse(transport.views["precheck", "rest"].read)
 
+    def staged(self, data, override=None, ref_data=None, **changes):
+        """Run the stage with its reference from `ref_data` (else `data`); return the result, transport, host report
+        and derivation."""
+        ref, seen, derivations = control_reference(ref_data or data), [], []
+        real_host, real_derive = diagnostic.host_precheck, diagnostic.derive
+
+        def host(*args, **kwargs):
+            seen.append(real_host(*args, **kwargs))
+            return seen[-1]
+
+        def derive(*args, **kwargs):
+            derivations.append(real_derive(*args, **kwargs))
+            return derivations[-1]
+        with patch.object(diagnostic, "host_precheck", side_effect=host), \
+                patch.object(diagnostic, "derive", side_effect=derive):
+            result, transport, _ = self.run_stage(data, override=override, ref=ref, **changes)
+        return result, transport, seen[0].report, derivations[-1]
+
+    def assertEscalation(self, derivation, present):
+        self.assertTrue(derivation.views["graphql"].read)
+        for view in (v for v in derivation.views.values() if v.read):
+            self.assertEqual(view.faults, set())
+            found = [(b["instruction_id"], b["reply_id"], b["eligible"]) for b in view.boundaries
+                     if b["thread_id"] == "PRRT_T08"]
+            self.assertEqual(found, [("802", "803", True)] if present else [])
+
     @needs_node
-    def test_a_passed_over_source_then_a_valid_completion_is_rest_incomplete(self):
+    def test_a_source_the_script_rejects_keeps_its_escalation_boundary(self):
+        def comment(change):
+            def override(method, path, request):
+                if method == "GET" and path.endswith("/issues/comments/9401"):
+                    body = json.loads(precheck_opener(control(), [])("GET", API + path, {}, None, None).body)
+                    change(body)
+                    return response(200, body, x_accepted_github_permissions="issues=read; pull_requests=read")
+            return override
+        rest = {
+            "other id": lambda c: c.update(id=9499),
+            "foreign html_url": lambda c: c.update(html_url="https://github.com/other/repo/pull/14#issuecomment-9401"),
+            "app-posted": lambda c: c.update(performed_via_github_app={"id": 1}),
+            "edited": lambda c: c.update(updated_at="2000-01-03T04:36:00Z"),
+            "minimized": lambda c: c.update(minimized=True),
+            "bot": lambda c: c["user"].update(type="Bot"),
+            "non-writer": lambda c: c["user"].update(login="reader-a"),
+            "blocked": lambda c: c["user"].update(login="blocked-a"),
+            "numeric body": lambda c: c.update(body=123),
+            "edited with a non-string login": lambda c: (c.update(updated_at="2000-01-03T04:36:00Z"),
+                                                         c["user"].update(login=5)),
+        }
+        node = {
+            "node edited": {"lastEditedAt": "2000-01-03T04:35:00Z"}, "node minimized": {"isMinimized": True},
+            "node bot": {"author": {"__typename": "Bot", "login": "maintainer-a"}},
+            "node login": {"author": {"__typename": "User", "login": "maintainer-b"}},
+            "node body": {"body": "triage: apply E801 @0123456789ac"},
+            "node time": {"createdAt": "2000-01-03T04:34:01Z"},
+            "numeric node body": {"body": 123},
+        }
+        isolated = control()
+        for thread in isolated["review_threads"]:
+            thread["isResolved"] = thread["id"] == "PRRT_T08"
+        isolated["collaborator_permissions"]["reader-a"] = {"permission": "read", "role_name": "read"}
+        result, _, report, derivation = self.staged(isolated)
+        self.assertEqual(report["timeline"], "not required")
+        self.assertEscalation(derivation, False)
+        self.assertOutcome(result, "source skipped", "not read")
+        for name, change in [*rest.items(), *node.items()]:
+            with self.subTest(name):
+                data = copy.deepcopy(isolated)
+                override = None
+                if name in rest:
+                    override = comment(change)
+                    # A rejected source gives the same derivation as an edited node; the stage still uses `override`.
+                    data["issue_comment_nodes"]["IC_9401"]["lastEditedAt"] = "2000-01-03T04:35:00Z"
+                    ref_data = copy.deepcopy(data)
+                    data["issue_comment_nodes"]["IC_9401"]["lastEditedAt"] = None
+                else:
+                    data["issue_comment_nodes"]["IC_9401"].update(change)
+                    ref_data = data
+                result, _, report, derivation = self.staged(data, override, ref_data=ref_data,
+                                                            blocked_users="blocked-a")
+                self.assertNotEqual(report["timeline"], "not required")
+                self.assertEscalation(derivation, True)
+                self.assertOutcome(result, "agree", "none")
+
+    @needs_node
+    def test_an_extra_author_field_the_script_accepts_is_a_reader_decision_difference(self):
+        data = control()
+        for thread in data["review_threads"]:
+            thread["isResolved"] = thread["id"] == "PRRT_T08"
+        data["issue_comment_nodes"]["IC_9401"]["author"]["extra"] = 1
+        result, _, report, derivation = self.staged(data)
+        # The unchanged script credits the source and reads no REST; the independent derivation keeps the boundary.
+        self.assertEqual(report["timeline"], "not required")
+        self.assertEscalation(derivation, True)
+        self.assertOutcome(result, "equivalence not established", "reader decision differs")
+
+    def two_sources(self):
         data = control()
         for thread in data["review_threads"]:
             thread["isResolved"] = thread["id"] == "PRRT_T08"
@@ -1976,22 +2159,33 @@ class PrecheckStageTest(unittest.TestCase):
         comments.append(dict(comments[-1], databaseId="805", url="https://github.com/octo/repo/pull/14#discussion_r805",
                              createdAt="2000-01-03T04:39:00Z",
                              body=comments[-1]["body"].replace("issuecomment-9401", "issuecomment-9402")))
-        ref = control_reference(data)
+        return data
 
-        def passed_over(method, path, request):
+    def first_source(self, data, change):
+        def override(method, path, request):
             if method == "GET" and path.endswith("/issues/comments/9401"):
-                found = precheck_opener(data, [])("GET", API + path, {}, None, None)
-                body = dict(json.loads(found.body), created_at="not a time")
+                body = json.loads(precheck_opener(data, [])("GET", API + path, {}, None, None).body)
+                change(body)
                 return response(200, body, x_accepted_github_permissions="issues=read; pull_requests=read")
-        seen, real = [], diagnostic.host_precheck
+        return override
 
-        def spy(*args, **kwargs):
-            seen.append(real(*args, **kwargs))
-            return seen[-1]
-        with patch.object(diagnostic, "host_precheck", side_effect=spy):
-            result, transport, _ = self.run_stage(data, override=passed_over, ref=ref)
-        self.assertEqual(seen[0].report["timeline"], "not required")
+    @needs_node
+    def test_a_rejected_source_then_a_valid_completion_credits_the_completion(self):
+        data = self.two_sources()
+        result, transport, report, derivation = self.staged(
+            data, self.first_source(data, lambda c: c.update(created_at="not a time")))
+        self.assertEqual(report["timeline"], "not required")
         self.assertTrue(any(r.path.endswith("/issues/comments/9402") for r in transport.records))
+        self.assertEscalation(derivation, False)
+        self.assertOutcome(result, "source skipped", "not read")
+        self.assertFalse(transport.views["precheck", "rest"].read)
+
+    @needs_node
+    def test_a_reached_throw_before_a_valid_completion_is_rest_incomplete(self):
+        data = self.two_sources()
+        result, transport, report, _ = self.staged(data, self.first_source(data, lambda c: c["user"].update(login=5)))
+        self.assertEqual(report["timeline"], "unknown")
+        self.assertFalse(any(r.path.endswith("/issues/comments/9402") for r in transport.records))
         self.assertOutcome(result, "rest incomplete", "invalid record")
         self.assertFalse(transport.views["precheck", "rest"].read)
 
