@@ -105,3 +105,7 @@ real record or a live session.
 ## Phase 10: Convergence
 
 - [X] T019 Compare synced locations without the Windows extended-length prefix in `tools/workbench.py`. Expect: a record in a registered or environment-named synced folder needs the start confirmation, and a confirmation file there is refused, also when the path starts with `\\?\` or is relative to such a working directory per FR-011, SC-008 (partial)
+
+## Phase 11: Convergence
+
+- [ ] T020 Use the same path form when `tools/workbench.py` checks that the confirmation file is outside the record. Expect: a confirmation file inside the record is refused whether or not either path starts with `\\?\` per FR-011, plan: start confirmation (partial)

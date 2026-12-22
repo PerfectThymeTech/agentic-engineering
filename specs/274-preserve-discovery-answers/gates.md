@@ -13,8 +13,8 @@ approval: approved
 approved_by: marvinbuss
 implement: in-progress
 converge: in-progress
-converge_passes: 2
-converge_gap_passes: 2
+converge_passes: 3
+converge_gap_passes: 3
 review_rounds: 0
 updated: 2026-12-22
 ---
@@ -83,3 +83,4 @@ on the human's behalf.
 - 2026-12-22 — T018: T018 done: registered sync locations, macOS cloud storage and a test record's own location count as synced; 10 start confirmation tests pass
 - 2026-12-22 — converge pass 2: T014 to T018 closed; one gap (extended-length Windows paths) appended as T019
 - 2026-12-22 — T019: T019 done: extended-length and share paths compare as equal; 11 start confirmation tests pass
+- 2026-12-22 — converge pass 3: T019 closed; 383 tests pass; one Low gap in the confirmation file check appended as T020
