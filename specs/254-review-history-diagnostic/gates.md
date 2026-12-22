@@ -1,7 +1,7 @@
 ---
 feature: 254-review-history-diagnostic
 issue: 254
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 3
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 19
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 2
@@ -208,3 +208,4 @@ on the human's behalf.
 - 2026-12-22 — analyze reset for pass 19 after Q74 A; earlier approval prompts stay superseded
 - 2026-12-22 — analyze pass 19 (full, read-only) at f1f7fb2: no unresolved findings, 0 accepted risks; Q74 A applied as directed; size 25 tasks, 4 story phases, largest 6 (no SIZE)
 - 2026-12-22 — analyze passed after 19 pass(es); waiting for approval (Q75, round 19, design f1f7fb2)
+- 2026-12-22 — approved for implementation by @marvinbuss (Q75: A, Project form, relayed in PR #257 comment 7960589455; design f1f7fb2, Phase 9 T026, T022, T023, T024, offline only). Verified before writing: origin head f5b1940 = local, only this session (run 51121790865) active on the branch, spec/plan/tasks unchanged since f1f7fb2, main 51e397b merged
