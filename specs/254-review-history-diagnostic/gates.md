@@ -15,7 +15,7 @@ implement: pending
 converge: pending
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 9
+review_rounds: 10
 updated: 2026-12-22
 ---
 
@@ -189,3 +189,4 @@ on the human's behalf.
 - 2026-12-22 — review round 8: 0 applied, 0 rejected, 2 escalated
 - 2026-12-22 — review round 9: 0 applied, 0 rejected, 2 escalated
 - 2026-12-22 — merged triage rounds 8-9 (0ebe659, 414a575; ledger only). Round 8 escalations (E5018219589, E5018340705) fall under settled Q63/Q66/Q67 via T019. Round 9: E-thread at review_history_diagnostic.py:1046 falls under Q63/Q66 via T019; the pre-check isolation thread (review_history_precheck.mjs:136, with(scope) bypass via constructor chains) arrived after pass 16 and awaits the maintainer's triage decision; Q71 approval does not decide it
+- 2026-12-22 — review round 10: 0 applied, 0 rejected, 1 escalated
