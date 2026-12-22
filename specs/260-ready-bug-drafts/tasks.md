@@ -50,11 +50,12 @@ the only push meant to fail. Record observed results in ledger history or
 **Goal:** A draft made ready while the sweep writes the `issue` handoff gets an honest report and no second write (review threads E5009379866 and E5009459585; P260-a4, Q8: B).
 
 - [ ] T005 [US2] First, in `tooling/tests/test_readiness.py`, add offline regressions at the body PATCH boundary of `status_block.publish_handoff` that log every body PATCH and assert the final PR body, the sweep summary and the `sdd:ready-tracked` notices, per the race row and race report rules in [contracts/readiness-eligibility.md](contracts/readiness-eligibility.md), on both an untracked and a tracked pull request:
-  - the draft becomes ready at the PATCH: exactly one body PATCH and no cleanup write, the body keeps the written `issue` region and a concurrent author edit, the summary holds only the race line, and no tracking notice, ready call or validation is recorded;
+  - the draft becomes ready at the PATCH: exactly one body PATCH and no cleanup write, the body keeps the written `issue` region and an author edit injected after the fake PATCH applies, the summary holds only the race line, and no tracking notice, ready call or validation is recorded;
   - the same race with the `hold` and `return` renderings and with a CRLF body: the race line;
-  - a retarget (base ref or SHA) or an `sdd:exempt` label added during the write, and a written region that was edited or moved: the neutral line, one body PATCH and no tracking notice;
-  - the post-write read fails, and the PATCH applies the body and then raises: the neutral line, no further PATCH and no tracking notice;
-  - the pull request becomes ready and returns to draft before the post-write read: the existing draft fallback text for the current or held state, one body PATCH and no tracking notice for the old round;
+  - each guard failing alone, with the other still matching: a retarget (base ref or SHA) or an `sdd:exempt` label added during the write with the written region intact, and a written region that was edited or moved with the revision otherwise unchanged: the neutral line, one body PATCH and no tracking notice;
+  - the post-write read fails or returns unusable data, the PATCH raises without applying, and the PATCH applies the body and then raises: the neutral line, no further PATCH and no tracking notice;
+  - the pull request becomes ready and returns to draft before the post-write read: the existing draft fallback prints the text rendered at the pre-write read, one body PATCH and no tracking notice for the old round;
+  - controls: an unchanged body sends no PATCH and keeps today's notice path, and a pull request already ready at the pre-write read gets zero PATCHes and no summary;
   - `disputed` and `uncertain` handoffs keep their current body, summary and tracking behavior.
 
   Then implement the race report in `publish_handoff` in `tooling/ci/status_block.py` as [plan.md](plan.md) "Publication race design" describes, with one handoff-region helper shared with `with_handoff` and no workflow, permission or token change (FR-004, FR-005, FR-007).

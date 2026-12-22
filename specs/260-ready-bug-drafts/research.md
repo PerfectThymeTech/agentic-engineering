@@ -97,8 +97,9 @@
   1. Never sends another body PATCH, never restores an earlier body or
      handoff and records a tracking notice only when the post-write read
      confirms a draft, as today.
-  2. Prints a neutral summary-only line when the PATCH raised or the
-     post-write read fails (Q9: A), because the state is unknown.
+  2. Prints a neutral summary-only line when the PATCH raised (applied or
+     not) or the post-write read fails (Q9: A), because the state is
+     unknown.
   3. Prints the summary-only race line when the post-write read shows a
      ready pull request whose revision equals the pre-write snapshot
      except `draft`, `body` and `updated_at` (Q10: A), and whose handoff
@@ -106,22 +107,28 @@
      byte for byte the region this call wrote (Q11: A). Any other ready
      result gets the neutral line.
   4. Keeps the existing draft path when the post-write read shows a draft
-     (Q12: A): it prints the text rendered for the current or held state
-     and records no tracking notice for the old round when the revision
-     moved.
+     (Q12: A): when the revision moved it raises before holds are re-read,
+     prints the text rendered at the pre-write read and records no
+     tracking notice for the old round.
+  An unchanged body sends no PATCH and keeps today's path. A post-write
+  read that returns unusable data counts as a failed read (step 2).
   `disputed` and `uncertain` handoffs keep their behavior. Q13 (restore or
   remove) and the cleanup-write count in Q14 only applied to a cleanup
   write, so they don't apply. Acceptance stays in T005 (Q14: A).
 - **Residual stale guidance**: the race line leaves the `issue` notice in
   the ready pull request's status. It stays until a maintainer removes it
-  or a later SDD gates status refresh rebuilds the block from the tracking
-  record (`status_block.tracked_notice`), which has no notice for the
-  round, so the refresh normally drops it. No refresh is guaranteed soon:
+  or a later SDD gates status refresh rebuilds the block. The refresh
+  never copies the handoff from the body; it uses the tracking record
+  (`status_block.tracked_notice`) only on tracked pull requests, and
+  `notify.saved_handoff` doesn't reconstruct a stored draft-only notice
+  for a ready pull request, so the refresh normally drops it. No refresh is guaranteed soon:
   the sweep's `GITHUB_TOKEN` write starts no workflow, a `ready_for_review`
   refresh can run before the PATCH lands, the refresh skips a changed head,
   ambiguous markers or a pull request that changed during the refresh, and
-  later sweeps stay silent on a ready pull request. The neutral line can
-  leave the same stale notice, and the summary is the only report.
+  a later sweep that still reads a ready pull request with an ineligible
+  issue stays silent. The neutral line can leave the same stale notice
+  (or none, if the PATCH didn't apply), and the summary is the only
+  report.
 - **Rationale**: The write can't be made conditional on the draft state.
   The REST `PATCH /repos/{owner}/{repo}/pulls/{n}` ignores `If-Match`: it
   answers 412 but still applies the body

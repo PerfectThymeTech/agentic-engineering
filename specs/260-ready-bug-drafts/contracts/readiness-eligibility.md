@@ -26,7 +26,7 @@
 | draft, held | ineligible | **Held** notice | **Held** notice | none |
 | draft with an unresolved reserved or disputed attempt | ineligible | existing `uncertain` or `disputed` notice | same | none |
 | ready | ineligible | nothing (unchanged) | unchanged | n/a |
-| draft made ready after the pre-write read, before or during the `issue` PATCH | ineligible | the race line below when the write is confirmed; otherwise the neutral line | the `issue` notice this call wrote, left in place (no second write) until a maintainer removes it or a later status refresh rebuilds the block | none; no tracking notice |
+| draft made ready after the pre-write read, before or during the `issue` PATCH | ineligible | the race line below when the write is confirmed; otherwise the neutral line | race line: the `issue` notice this call wrote, left in place (no second write) until a maintainer removes it or a later status refresh rebuilds the block; neutral line: whatever the PATCH left, unconfirmed | none; no tracking notice |
 
 Unchanged silent cases (FR-006): closed PRs, non-`copilot/*` heads not
 authored by Copilot, `sdd:exempt`, PRs without a valid ledger (keeps the
@@ -36,22 +36,27 @@ and paused (unconverged) ledgers.
 ### Publication race report (`status_block.publish_handoff`)
 
 Applies only to the `issue` kind (including its `hold` or `return`
-rendering) once this call has sent its one body PATCH. GitHub has no
+rendering) once this call has attempted its one body PATCH. GitHub has no
 conditional write, and no cleanup write is made (P260-a4, Q8: B):
 
-- Each publication sends at most one body PATCH. It never sends a cleanup
+- Each publication sends at most one body PATCH, and none when the body
+  is unchanged (today's path, unchanged). It never sends a cleanup
   write, never restores an earlier body or handoff and never records a
   tracking notice for the round unless the post-write read confirms a
   draft, as today.
-- The PATCH raised or the post-write read failed: the neutral line.
+- The PATCH raised (applied or not), or the post-write read failed or
+  returned unusable data (no boolean `draft`, or not open): the neutral
+  line.
 - The post-write read shows a ready pull request: the race line only if
   the revision equals the pre-write snapshot except `draft`, `body` and
   `updated_at`, and the live handoff region, located by the helper
   `with_handoff` uses, equals byte for byte the region this call wrote.
   Otherwise the neutral line.
 - The post-write read shows a draft: the existing draft path. A changed
-  draft prints the text rendered for its current or held state to the
-  summary, with no tracking notice for the old round.
+  revision raises before holds are re-read and prints the text rendered
+  at the pre-write read (the `issue` notice or its `hold` or `return`
+  rendering); a hold change alone prints the re-rendered text. Neither
+  records a tracking notice for the old round.
 - A pull request already ready at the pre-write read: nothing is written
   or printed (unchanged).
 
@@ -59,19 +64,21 @@ conditional write, and no cleanup write is made (P260-a4, Q8: B):
 
 The race and neutral lines can leave the `issue` notice on a ready pull
 request's status. A later SDD gates status refresh normally drops it,
-because it rebuilds the handoff from the tracking record, but no refresh
-is guaranteed soon and later sweeps stay silent (research R7).
+because it never copies the handoff from the body and doesn't rebuild a
+draft-only notice for a ready pull request, but no refresh is guaranteed
+soon, and a later sweep that still reads a ready pull request with an
+ineligible issue stays silent (research R7).
 
 Race line (summary only):
 
 ```text
-**Manual action required** · `<head12>` · Maintainer: this pull request became ready while the sweep published the ineligible-issue notice, so that notice no longer applies. Remove it from the pull request status; the sweep doesn't remove it.
+**Manual action required** · `<head12>` · Maintainer: this pull request became ready while the sweep published the draft-only ineligible-issue notice, so that notice no longer applies. Remove it from the pull request status; the sweep doesn't remove it.
 ```
 
 Neutral line (summary only):
 
 ```text
-**Manual action required** · `<head12>` · Maintainer: the sweep published the ineligible-issue notice but couldn't confirm the pull request afterwards. If the pull request is ready, remove that notice from its status; if it's still a draft, follow the notice.
+**Manual action required** · `<head12>` · Maintainer: the sweep tried to publish the draft-only ineligible-issue notice but couldn't confirm the result. If the pull request is ready, remove that notice from its status if it's there; if it's still a draft, the next sweep checks it again.
 ```
 
 ## Notice text (`issue`)

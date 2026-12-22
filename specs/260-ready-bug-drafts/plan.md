@@ -106,15 +106,18 @@ GitHub offers no conditional write, and the maintainer chose no automatic
 cleanup write (P260-a4, Q8: B). The fix (T005, research R7) stays inside
 `publish_handoff` and only changes what is reported:
 
-1. Writing is unchanged: the pre-write read must match, then exactly one
-   body PATCH. If the pull request is already ready at the pre-write read,
-   nothing is written or printed (unchanged).
-2. Once the `issue` PATCH has been sent, including a PATCH call that
+1. Writing is unchanged: the pre-write read must match, then at most one
+   body PATCH, sent only when the body changes. An unchanged body sends
+   none and keeps today's path. If the pull request is already ready at
+   the pre-write read, nothing is written or printed (unchanged).
+2. Once the `issue` PATCH has been attempted, including a PATCH call that
    raises, the call never writes the body again, never restores an
    earlier body or handoff and never records a tracking notice unless the
    post-write read confirms a draft exactly as today.
-3. If the post-write read fails, or the PATCH raised, the state is
-   unknown (Q9: A): print only the neutral line from the contract.
+3. If the PATCH raised (applied or not), or the post-write read fails or
+   returns unusable data (for example no boolean `draft` or a state other
+   than open), the state is unknown (Q9: A): print only the neutral line
+   from the contract.
 4. If the post-write read shows a ready pull request, print the race line
    only when both hold (Q10: A, Q11: A):
    - the live revision equals the pre-write `revision()` snapshot except
@@ -127,26 +130,36 @@ cleanup write (P260-a4, Q8: B). The fix (T005, research R7) stays inside
 
    Otherwise print the neutral line.
 5. If the post-write read shows a draft, the existing draft path applies
-   unchanged (Q12: A): a confirmed draft records the tracking notice, and
-   a changed draft raises and prints the text rendered for its current
-   or held state, with no tracking notice for the old round.
+   unchanged (Q12: A): a confirmed draft records the tracking notice. A
+   changed draft raises before holds are re-read and prints the text
+   rendered at the pre-write read (the `issue` notice or its `hold` or
+   `return` rendering); only a hold change on an otherwise confirmed
+   draft prints the re-rendered text. Either way no tracking notice is
+   recorded for the old round.
 
 `disputed` and `uncertain` handoffs keep their behavior. Restoring or
 removing a handoff (Q13) and counting a cleanup write (Q14) only applied
 to a cleanup, so they don't apply here. Acceptance stays in the tasks
-(Q14: A): T005 counts body PATCHes and requires exactly one per
-publication and no tracking write on new and tracked pull requests.
+(Q14: A): T005 counts body PATCHes and requires at most one per
+publication and no new tracking write on untracked and tracked pull
+requests.
 
 **Residual stale guidance.** After the race line, the `issue` notice stays
 in the ready pull request's status until a maintainer removes it or a
-later SDD gates status refresh rebuilds the block. That refresh rebuilds
-the handoff from the tracking record (`status_block.tracked_notice`), which
-has no notice for the round, so it normally drops the stale notice.
-Nothing guarantees such a refresh runs soon: the sweep writes with
-`GITHUB_TOKEN`, which starts no workflow, a `ready_for_review` refresh can
-run before the PATCH lands, and the refresh skips ambiguous or moving pull
-requests. Later sweeps stay silent on a ready pull request. The summary
-line is the only report, so the maintainer may see the stale notice first.
+later SDD gates status refresh rebuilds the block. That refresh never
+copies the handoff from the body: it rebuilds it from the tracking record
+(`status_block.tracked_notice`) only on `sdd:ready-tracked` pull requests,
+and otherwise shows none. This call adds no notice there, and a stored
+draft-only notice (including an earlier round's) isn't reconstructed for
+a ready pull request (`notify.saved_handoff` renders the ready state, which
+can't match), so the refresh normally drops the stale notice. Nothing
+guarantees such a refresh runs soon: the sweep writes with `GITHUB_TOKEN`,
+which starts no workflow, a `ready_for_review` refresh can run before the
+PATCH lands, and the refresh skips ambiguous or moving pull requests. A
+later sweep that still reads a ready pull request with an ineligible
+issue stays silent; other later outcomes follow their existing rules. The
+summary line is the only report, so the maintainer may see the stale
+notice first.
 
 ## Rejected alternatives
 
