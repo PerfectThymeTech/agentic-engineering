@@ -1894,8 +1894,12 @@ jobs:
       - name: Check out the requester
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # This job can write, so it runs the default branch's requester, never the
+          # pull request's copy. The pull request's revisions are only compared as data.
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-          # Comparing the round's revisions and the last reviewed one needs full history.
+          # Comparing the round's revisions and the last reviewed one needs full history,
+          # which also fetches the base branch and this same-repository pull request's head.
           fetch-depth: 0
       - name: Request one Copilot review of this round's push
         run: |

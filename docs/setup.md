@@ -239,7 +239,8 @@ The template keeps it on. A maintainer can turn it off separately:
 Review triage's `request_review` job and the sweep's CI recovery share the
 concurrency group `sdd-code-review-pr-<N>` (`queue: max`), so they request
 reviews and post the budget notice one at a time per pull request. Neither
-has more permissions than before.
+has more permissions than before, and both run the default branch's
+requester, never the pull request's copy.
 
 Where parts of the automation are missing:
 

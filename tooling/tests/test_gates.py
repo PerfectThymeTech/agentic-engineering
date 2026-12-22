@@ -3370,6 +3370,22 @@ esac
         self.assertNotIn("actions: write", compiled)
         self.assertNotIn("contents: write", compiled)
 
+    def test_write_enabled_review_requesters_run_only_default_branch_code(self):
+        # Both jobs can write, so neither may execute the pull request's copy of the requester.
+        lock = (ROOT / ".github" / "workflows" / "sdd-review-triage.lock.yml").read_text(encoding="utf-8")
+        compiled = lock.split("\n  request_review:\n", 1)[1].split("\n  safe_outputs:\n", 1)[0]
+        checkout, run = compiled.split("- name: Check out the requester\n", 1)[1].split("\n      - name: ", 1)
+        self.assertIn("ref: ${{ github.event.repository.default_branch }}", checkout)
+        self.assertIn("fetch-depth: 0", checkout)
+        self.assertIn("persist-credentials: false", checkout)
+        self.assertEqual(compiled.count("uses: actions/checkout@"), 1)
+        self.assertIn("python3 tooling/ci/code_review.py request", run)
+        sweep = (ROOT / ".github" / "workflows" / "sdd-triage-sweep.yml").read_text(encoding="utf-8")
+        recover = sweep.split("\n  recover:\n", 1)[1].split("\n  sweep:\n", 1)[0]
+        self.assertEqual(recover.count("uses: actions/checkout@"), 1)
+        self.assertIn("ref: ${{ github.sha }}", recover)
+        self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", recover)
+
     def test_an_answered_explain_request_gets_no_second_answer(self):
         locks = ("2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z")
         explain = self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: explain the risk of option A")
