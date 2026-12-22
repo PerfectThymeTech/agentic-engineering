@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 3
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 2
 accepted_risks: 0
@@ -64,3 +64,4 @@ on the human's behalf.
 - 2026-12-21 — P258e answered (Q20-Q23 A with safeguards, relayed at f1e78c0, questions.md#live-reply-to-p258e); spec changes reopen clarify, plan, tasks, analyze and approval
 - 2026-12-22 — clarify passed after 3 round(s); fresh scan after integrating P258e (Q20-Q23) found no remaining questions
 - 2026-12-22 — plan created or updated: P258e integrated (D2, D9, D11, D12; overlap coverage and post-run check entities; F39-F45; caps 40/80/20)
+- 2026-12-22 — tasks created or updated: T001 blockers and report approval (Q20, Q22), T002 field citations (overlap coverage, post-run check), T006 45 fixtures

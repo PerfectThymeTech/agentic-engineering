@@ -44,7 +44,9 @@ owner for every blocker.
   approval; review-report approval; the verification-round feature with
   its own issue, gates and merge; #257 merge, implementation and digest
   file; each Level 1 run; written authorization for exactly one Level 2
-  run; that run's report approval; any decision to resume #185), each with
+  run; that run's report approval, which needs a `complete` post-run
+  check with no unexpected effect (FR-012a); any decision to resume
+  #185), each with
   owner, state `open` and "implies no other approval". Blockers: #257 not
   approved or merged; verification-round feature not opened; independent
   review pending after #257; the publication-reader verdict (R4, FR-002);
@@ -53,7 +55,9 @@ owner for every blocker.
   pre-funding feasibility including the 250 step-request estimate and the
   gates runs' own use G (Q16), availability of the authorized
   `run_number` (Q11) and gates-run attribution feasibility (FR-009a,
-  Q19); each with owner and the task or feature that clears it. Link it
+  Q19), including whether any method shows that V1's separate status
+  lists missed no run (Q22) and whether the post-run check's five
+  single-page reads suffice (Q20); each with owner and the task or feature that clears it. Link it
   from the Output section of `contracts/procedure.md`. Check: manual
   comparison against FR-017 in spec.md shows every approval and every
   named blocker exactly once; quickstart §7 (non-claims) shows only
@@ -76,7 +80,7 @@ a review.
   Anthropic Claude family, plus the spec-conformance reviewer), a report
   skeleton with one empty row for each of R1–R9, and the statement "This
   report reviews a design. It verifies no stage and authorizes no run."
-  Add a review-scope table that cites every runtime field of
+  Add a review-scope table that cites every runtime and post-run check field of
   [data-model.md](data-model.md) as `Entity.field` with the criterion that
   checks it (Q12): `Own start.action`, `Own start.label`,
   `Own start.time`, `Own start.actor`, `Own start.presence`,
@@ -84,19 +88,24 @@ a review.
   `Own release.actor`, `Own release.time`, `Own release.confirmation`,
   `Own release.state`; `Gates-run effect.kind`,
   `Gates-run effect.gates run`, `Gates-run effect.overlap`,
-  `Gates-run effect.multiplicity`, `Gates-run effect.state`,
-  `Gates-run effect.unobserved`; `Stage observation.outcome`,
+  `Gates-run effect.target`, `Gates-run effect.multiplicity`,
+  `Gates-run effect.state`, `Gates-run effect.classified by`;
+  `Overlap coverage.lists`, `Overlap coverage.state`;
+  `Post-run check.start`, `Post-run check.reads`, `Post-run check.state`,
+  `Post-run check.result`, `Post-run check.report approval`;
+  `Stage observation.outcome`,
   `Stage observation.per view`, `Stage observation.own start`,
   `Stage observation.release`, `Stage observation.unexpected writes`,
   `Stage observation.gates-run effects`; `Run authorization.location`,
   `Run authorization.run number`, `Run authorization.effects`,
   `Run authorization.state`; `Request ledger.verification requests`,
   `Request ledger.timeline pages`, `Request ledger.phase allowance`.
-  State that the verification-round feature implements these fields.
+  State that the verification-round feature implements the runtime
+  fields and supplies the post-run checklist.
   Depends on T001. Check: quickstart §2 prints `no long IDs` and
   `no credentials`; manual check shows each of R1–R9 exactly once in the
   skeleton and every runtime field row of data-model.md exactly once in
-  the review-scope table.
+  the review-scope table, plus each Post-run check field row.
 
 **Checkpoint**: Packet ready; US3 waits for #257's merge.
 
@@ -152,8 +161,9 @@ authorized.
   `specs/258-locked-stage-verification/`. Check: §1 `no markers`, §2
   `no long IDs` and `no credentials`, §3 identical effects lists, §4
   `caps consistent`, §5 complete report, §6 every case of SC-002, US2,
-  US4, FR-015, the FR-011 foreign-event rules and FR-009a maps to a
-  fixture and `blockers.md` assigns fixture execution to the
+  US4, FR-015, the FR-011 foreign-event rules, `opening unverified`,
+  FR-009a (including overlap coverage) and FR-012a maps to one of the 45
+  fixtures and `blockers.md` assigns fixture execution to the
   verification-round feature (Q15), §7 only negations or conditions.
   Record the results with `gates.py log`.
 
