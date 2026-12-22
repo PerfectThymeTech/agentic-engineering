@@ -49,7 +49,7 @@ automatic request exists.
 **Independent test**: a triage round that pushed gives one request; one that
 only replied gives none.
 
-- [ ] T004 [US2] In the finish job of `.github/workflows/sdd-review-triage.md`,
+- [X] T004 [US2] In the finish job of `.github/workflows/sdd-review-triage.md`,
   make the notifier checkout full (no `sparse-checkout`, `fetch-depth: 0`) and
   add one step after it that runs the request only when `PUSHED_SHA` is set;
   recompile `.github/workflows/sdd-review-triage.lock.yml`. Test the step in

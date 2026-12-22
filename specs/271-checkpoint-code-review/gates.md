@@ -62,3 +62,4 @@ on the human's behalf.
 - 2026-12-22 — approved for implementation by @marvinbuss (Q11 A, design 58b8793, Project form relayed by coordinator session f757d6ec; local work only, no push, PR, merge or ruleset switch)
 - 2026-12-22 — implement session: T001-T002 (Phase 1: Foundation)
 - 2026-12-22 — implement session: T003 (Phase 2: User Story 1)
+- 2026-12-22 — implement session: T004-T005 (Phase 3: User Story 2)

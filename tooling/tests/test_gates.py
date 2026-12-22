@@ -3199,6 +3199,29 @@ esac
         self.assertIn("if: always() && steps.notifier.outcome == 'success' && env.PUSHED_SHA == ''", diverted)
         self.assertIn('run: python3 tooling/ci/notify.py diverted --number "${PR}"', diverted)
 
+    def test_a_round_that_pushed_requests_one_review_and_never_fails_for_it(self):
+        bash = shutil.which("bash")
+        if not bash:
+            self.skipTest("bash isn't installed")
+        checkout = self.block("        id: notifier\n",
+                              "\n      - name: Request one Copilot review of this round's push", 0)
+        self.assertIn("fetch-depth: 0", checkout)
+        self.assertNotIn("sparse-checkout", checkout)
+        step = self.block("      - name: Request one Copilot review of this round's push\n",
+                          "\n      - name: Ask a person to approve held checks", 0)
+        head, script = step.split("        run: |\n")
+        self.assertIn("if: always() && steps.notifier.outcome == 'success' && env.PUSHED_SHA != ''\n", head)
+        self.assertNotIn("${{", script)
+        for code in (0, 1):
+            with self.subTest(code=code):
+                fake = f'python3() {{ echo "call: $*"; return {code}; }}\nset -eo pipefail\n'
+                result = subprocess.run([bash], input=(fake + dedent(script)).encode("utf-8"),
+                                        env=dict(os.environ, PR="14"), capture_output=True)
+                out = result.stdout.decode("utf-8")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(out.splitlines()[0], "call: tooling/ci/code_review.py request --number 14")
+                self.assertEqual("::warning::" in out, bool(code))
+
     def test_an_answered_explain_request_gets_no_second_answer(self):
         locks = ("2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z")
         explain = self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: explain the risk of option A")
