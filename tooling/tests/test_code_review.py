@@ -177,6 +177,14 @@ class CoverageTest(Repository):
         self.assertIn("can't be compared", result.reason)
         self.assertFalse(code_review.coverage([review(self.reviewed)], "origin/main", "HEAD").covered)
 
+    def test_a_replacement_history_with_the_same_tree_requires_a_review(self):
+        self.git("reset", "--soft", "main")
+        self.commit("replace the reviewed commit")
+        result = self.coverage()
+        self.assertFalse(result.covered)
+        self.assertEqual(result.reviewed, self.reviewed)
+        self.assertIn("unreachable", result.reason)
+
     def test_only_completed_copilot_reviews_count(self):
         error = ("Copilot encountered an error and was unable to review this pull request. "
                  "You can try again by re-requesting a review.")

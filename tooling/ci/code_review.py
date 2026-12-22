@@ -99,6 +99,7 @@ def bookkeeping_only(old: str, new: str) -> bool:
 
 def _material_changes(reviewed: str, base: str, head: str) -> list[str]:
     """The paths that changed since the review, other than through the base branch."""
+    _git("merge-base", "--is-ancestor", reviewed, head)
     fork = _git("merge-base", base, head).strip()
     # Exits non-zero on a conflict: its resolution in the head was never reviewed.
     expected = _git("merge-tree", "--write-tree", reviewed, fork).strip()
@@ -127,7 +128,8 @@ def coverage(reviews: list[dict], base: str, head: str) -> Coverage:
     try:
         changed = _material_changes(reviewed, base, head)
     except (subprocess.CalledProcessError, OSError, ValueError):
-        return Coverage(reviewed, since + "the changes since can't be compared (a merge conflict or a missing commit)")
+        return Coverage(reviewed, since + "the changes since can't be compared (a merge conflict or a missing or "
+                        "unreachable commit)")
     if not changed:
         return Coverage(reviewed, "")
     shown = ", ".join(f"`{re.sub(r'[^ -_a-~]', '?', path)}`" for path in changed[:SHOWN_PATHS])
