@@ -167,7 +167,8 @@ GROUP_STATUS = {
     "run_ambiguous": (("recovery",), "maintainer", _RESET),
     "run_unverifiable": (("recovery",), "maintainer", _RESET),
     "publication_possible": (("recovery",), "maintainer", "Check the cited threads and branch, then delete the index."),
-    "index_unreadable": (("recovery",), "maintainer", "Restore access; the claim is kept and nothing was written."),
+    "rotation_unproven": (("recovery",), "maintainer",
+                          "Confirm the round's replies, then delete the index; the next sweep posts a fresh one."),
     "reset_required": (("recovery",), "maintainer",
                        "Confirm nothing was published, then delete the index. Automatic recovery is tracked in #267."),
 }
@@ -918,24 +919,11 @@ def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides:
                 # An edited or hidden original is no eligible response.
                 selected, view.refusal = None, "selection_missing"
     if view.claim:
-        # Never replay, retry, unlock or retire a failed claim (Q18): rotate only after a completed round.
-        outcome, code, actor, action = claim_recovery(view, timeline, load_lock_events)
-        if outcome == "blocked" or outcome == "waiting":
-            view.status = group_status("recovery", code, actor=actor, action=action)
-            return None
-        try:
-            live = fetch_index_comment(view.repo, view.index["id"])
-        except (subprocess.SubprocessError, OSError, ValueError):
-            live = None
-        if not (isinstance(live, dict) and isinstance(live.get("body"), str)
-                and isinstance(live.get("updated_at"), str)):
-            view.status = group_status("recovery", "index_unreadable")
-            return None
-        if live["body"] != view.index["body"] or live["updated_at"] != view.index["updated_at"]:
-            # A verified replacement: the next sweep evaluates the newer index.
-            return None
-        view.rotate(True)
-    elif selected:
+        # Never replay, retry, unlock or retire a claim, and never rewrite a claimed index (Q18, Q23).
+        _, code, actor, action = claim_recovery(view, timeline, load_lock_events)
+        view.status = group_status("recovery", code, actor=actor, action=action)
+        return None
+    if selected:
         if any(r.get("status") != "completed" for r in _runs_for(
                 fetch_recent_triage_runs(view.repo, selected.created), view.number)):
             return None
@@ -960,10 +948,6 @@ def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides:
     return None
 
 
-def fetch_index_comment(repo: str, comment_id: int) -> dict:
-    return json.loads(gh_text(["api", f"repos/{repo}/issues/comments/{comment_id}"]))
-
-
 def _cites_claim(view: triage_decisions.View) -> bool:
     """A trusted triage reply anywhere that links the claimed response may be a published effect of it."""
     source = f"{view.url}#issuecomment-{view.claim}"
@@ -975,7 +959,7 @@ def _cites_claim(view: triage_decisions.View) -> bool:
 def claim_recovery(view: triage_decisions.View, timeline: list[dict],
                    load_lock_events: Callable[[], list[dict]]) -> tuple[str, str, str, str]:
     """(outcome, code, actor, action) for a claimed index (contracts/recovery-rules.md, rows in order).
-    Outcomes: blocked, waiting or rotate_completed. Only rotate_completed writes; a failed claim is never retired."""
+    Outcomes: blocked or waiting. None writes: a claimed index is never rewritten or retired (Q18, Q23)."""
     claimed_at = view.index["updated_at"]
     try:
         lock = claim_lock_check("recovery", timeline, load_lock_events(), claimed_at)
@@ -999,7 +983,7 @@ def claim_recovery(view: triage_decisions.View, timeline: list[dict],
         return "blocked", "publication_possible", "", ""
     grouped = [run for run in evidence if run["grouped"]]
     if len(grouped) == 1 and grouped[0]["publication"] == "succeeded":
-        return "rotate_completed", "", "", ""
+        return "blocked", "rotation_unproven", "", ""
     if any(run["grouped"] and run["publication"] == "started" for run in evidence) or _cites_claim(view):
         return "blocked", "publication_possible", "", ""
     expiry = datetime.fromisoformat(claimed_at.replace("Z", "+00:00")) + ACTIVE_RUN_WINDOW

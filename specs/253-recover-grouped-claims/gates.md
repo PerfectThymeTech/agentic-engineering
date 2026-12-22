@@ -161,3 +161,5 @@ on the human's behalf.
 - 2026-12-22 — analyze pass 8 at 3a1d621: no findings; analyze passed after 8 pass(es); waiting for approval (Q24)
 - 2026-12-22 — review round 13: 0 applied, 0 rejected, 6 escalated
 - 2026-12-22 — approved for implementation by @marvinbuss (Q24 A, PR comment 7943938848, design revision 3a1d62161a75284399d09afe07ad19dd907d25bb verified unchanged; sole writer run 51014196017 on head ff6a540)
+- 2026-12-22 — implement session: T015-T016 (Phase 8: Cross-cutting completed-round revision)
+- 2026-12-22 — T015 done: row 5 is blocked(rotation_unproven) with no write; index reread (fetch_index_comment) and claim-branch rotate removed, every claimed outcome returns before refresh_index; index_unreadable removed from the status table; regressions failed before the fix (3 failures, 4 errors); test_triage_decisions 93 OK, test_sweep_replay 48 OK, test_gates 200 OK. Note: a person's edit moves claimed_at (index updated_at, data-model Claim), so after an edit the claim is kept with zero writes but reports waiting, then run_missing, not rotation_unproven as quickstart 13 words it; design unchanged, left for a human decision
