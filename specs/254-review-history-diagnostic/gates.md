@@ -120,3 +120,6 @@ on the human's behalf.
 - 2026-12-22 — implement session: T001 (Phase 1: Setup)
 - 2026-12-22 — T001 done: synthetic control (115 REST events in 2 pages, 25 label nodes in 2 pages, 7 boundary threads plus a grouped-decision completion) read by the unchanged triage_sweep reader: 19/19 starts and 7/7 boundaries in both views, coverage complete; mutation checks (one GraphQL start dropped, grouped source tampered) fail the test; targeted unittest 3/3 OK; check_action_pins OK; local full harness not completed on Windows (stopped after 20 min), CI Harness checks is authoritative
 - 2026-12-22 — paused after T001: Phase 1: Setup done
+- 2026-12-22 — resumed: implement session T002-T005 (Phase 2: Foundational)
+- 2026-12-22 — implement session: T002-T005 (Phase 2: Foundational)
+- 2026-12-22 — T002 done: read-only transport (allow-list, single-query GraphQL check, gh api emulation incl. --paginate --slurp and --jq .head.sha, purpose tags, Link pagination, partial-page faults, in-memory records by stage/view/page); unchanged sweep reader reads the control through it (19/19, 2+2 pages, complete); refusal tests send nothing; targeted unittest 11/11 OK
