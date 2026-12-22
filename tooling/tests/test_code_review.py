@@ -515,6 +515,58 @@ class RequestTest(Repository):
         self.hub.before_recheck = None
         self.assertEqual(len(self.hub.mutations), 0)
 
+    def test_an_outstanding_change_request_requests_only_after_a_proven_repair(self):
+        self.hub.ready()
+        self.hub.reviewed(state="CHANGES_REQUESTED")
+        self.request("blocked")
+        start = self.git("rev-parse", "HEAD")
+        self.write(LEDGER, Path(LEDGER).read_text(encoding="utf-8") + "- 2026-12-03 — review round 1\n")
+        ledger = self.commit("ledger")
+        self.request("blocked")
+        self.request("bookkeeping", 0, "--before", start, "--after", ledger)
+        self.request("blocked", 0, "--before", "a" * 40, "--after", ledger)
+        repaired = self.push()
+        self.request("moved", 0, "--before", ledger, "--after", ledger)
+        unproven = {"missing": "a" * 40, "short": repaired[:7], "absent": None}
+        for name, commit in unproven.items():
+            with self.subTest(name):
+                self.hub.reviews[-1]["commit_id"] = commit
+                self.request("blocked")
+        self.hub.reviews[-1]["commit_id"] = start
+        self.git("reset", "-q", "--soft", "main")
+        self.commit("replace the reviewed commit")
+        self.request("blocked", 0, "--before", ledger, "--after", self.git("rev-parse", "HEAD"))
+        self.git("reset", "-q", "--hard", repaired)
+        self.assertEqual(self.hub.notices, [])
+        self.request("requested", 1, "--before", ledger, "--after", repaired)
+        self.request("pending")
+        self.assertEqual(code_review.coverage(self.hub.reviews, "main", repaired).reason,
+                         code_review.CHANGES_REQUESTED, "the request never supersedes the change request")
+
+    def test_a_change_request_at_the_budget_limit_posts_no_notice_until_a_proven_repair(self):
+        self.hub.ready(requested_by="github-actions[bot]")
+        for _ in range(2):
+            self.hub.asked("github-actions[bot]")
+        self.hub.reviewed(state="CHANGES_REQUESTED")
+        recovery = ci_recovery_github.GitHub("o/r", self.hub.gh, code_review.sweep)
+        self.request("blocked")
+        recovery.request_review(7, "code")
+        self.write(LEDGER, Path(LEDGER).read_text(encoding="utf-8") + "- 2026-12-03 — paused\n")
+        self.commit("ledger")
+        self.request("blocked")
+        self.assertEqual((self.hub.notices, self.hub.mutations), ([], []))
+        self.push()
+        self.request("exhausted")
+        self.assertEqual(len(self.hub.notices), 1)
+
+    def test_a_change_request_that_lands_before_the_write_blocks_the_request(self):
+        self.hub.ready()
+        self.reviewed_then_pushed()
+        self.hub.before_recheck = lambda: self.hub.reviewed(state="CHANGES_REQUESTED")
+        self.request("blocked")
+        self.hub.before_recheck = None
+        self.assertEqual(self.hub.mutations, [])
+
     def test_a_native_readiness_request_already_present_is_pending(self):
         self.hub.reviewed()
         self.push()

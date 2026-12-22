@@ -11,7 +11,7 @@ analyze_passes: 6
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: done
 converge: pending
 converge_passes: 4
 converge_gap_passes: 2
@@ -119,3 +119,8 @@ on the human's behalf.
 - 2026-12-22 — E5019034909 checked, no change: GitHub's permissions table lists POST issues/{n}/comments under Pull requests: write; #148's 403 was pull-requests: read; recover keeps issues: read, pull-requests: write
 - 2026-12-22 — implementation approval asked (Q14) for T016; Q13 no longer covers the changed design
 - 2026-12-22 — approved for implementation by @marvinbuss (Q14: A, design 88bdd4650f18f89ceb657bb6fcb70aa728107b81, Project approval form relayed in PR #273 comment 7956711913): T016; permissions unchanged; no live experiment, settings or ruleset change, rollout, thread closure, triage command, force-push or merge
+- 2026-12-22 — implement session: T016 (Phase 9: Review round 6 decision)
+- 2026-12-22 — T016: request in tooling/ci/code_review.py returns blocked after covered and before exhausted while Copilot's change request is outstanding and repaired() can't prove a material change since its commit (a failed comparison proves nothing); the re-read before writing applies it; ci_recovery_github.request_review accepts blocked; no permission changed. Tests failed before the change and pass after
+- 2026-12-22 — FR-011 mapping (revision 3): checkpoint during a change request - unchanged, ledger-only, unproven (missing, short, absent, rewritten), moved and proven repair = test_an_outstanding_change_request_requests_only_after_a_proven_repair; at the budget limit, no notice and CI recovery's blocked = test_a_change_request_at_the_budget_limit_posts_no_notice_until_a_proven_repair; re-read before writing = test_a_change_request_that_lands_before_the_write_blocks_the_request
+- 2026-12-22 — T016 validation: python3 -m unittest discover -s tooling/tests: 1391 tests, 2 failures only from tools missing in this sandbox (dependency review action fixture, PSScriptAnalyzer 1.24.0); CI Harness checks must confirm those
+- 2026-12-22 — implementation complete

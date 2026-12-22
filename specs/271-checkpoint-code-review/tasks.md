@@ -195,7 +195,7 @@ starts only with the separately authorized ruleset switch.
 
 ## Phase 9: Review round 6 decision
 
-- [ ] T016 [US4] Make `request` in `tooling/ci/code_review.py` stop with
+- [X] T016 [US4] Make `request` in `tooling/ci/code_review.py` stop with
   `blocked` while Copilot's change request is outstanding unless the live head
   proves a material repair since that request's commit (plan item 11, data
   model `Repair`), before `exhausted` and in the re-read before writing; let

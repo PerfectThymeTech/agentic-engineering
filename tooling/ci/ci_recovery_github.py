@@ -525,7 +525,7 @@ class GitHub:
                 outcome = code_review.request(self, number)
             except (KeyError, TypeError, AttributeError):
                 raise Ineligible("Copilot review request not confirmed") from None
-            if outcome not in ("requested", "pending", "covered"):
+            if outcome not in ("requested", "pending", "covered", "blocked"):
                 raise Ineligible(f"No Copilot review requested: {outcome}")
         elif kind == "spec":
             labels = self.request(["--method", "POST", f"repos/{self.repo}/issues/{number}/labels",

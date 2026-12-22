@@ -454,7 +454,10 @@ and the human merge decision still apply.
    After a triage round whose own push changed reviewable files, or a CI
    repair that pushed, the workflow requests one review if the head still
    needs it. A round that only updated the ledger, or whose head someone else
-   moved, requests nothing. The two requesters take turns per pull request
+   moved, requests nothing. While a Copilot change request is outstanding,
+   they request only after the head provably changed reviewable files since
+   the commit it reviewed; that request doesn't clear the change request. The
+   two requesters take turns per pull request
    and read the evidence again just before they write. Workflows stop after three automatic
    reviews since the pull request became ready, the first one included. One 🔔
    then asks the maintainers to re-request a review from Copilot or leave the

@@ -10,9 +10,11 @@ read or compared means that a review is required.
 
 `request` asks Copilot for at most one review with the workflow token, and at
 most LIMIT times since the pull request last became ready. After that, it tells
-the maintainers once and leaves the decision to them. It needs GH_TOKEN,
-GITHUB_REPOSITORY and the full Git history with file contents. A person's own
-request is never counted or blocked.
+the maintainers once and leaves the decision to them. While Copilot's change
+request is outstanding, it requests only after the head provably repaired
+something since the reviewed commit. It needs GH_TOKEN, GITHUB_REPOSITORY and
+the full Git history with file contents. A person's own request is never
+counted or blocked.
 """
 
 from __future__ import annotations
@@ -79,11 +81,15 @@ def completed_review(reviews: list[dict]) -> dict | None:
     return max(completed, key=lambda r: r["submitted_at"], default=None)
 
 
-def changes_requested(reviews: list[dict]) -> bool:
-    """Whether Copilot's latest decision requests changes: only its approval or a dismissal supersedes that."""
+def change_request(reviews: list[dict]) -> dict | None:
+    """Copilot's latest decision if it requests changes: only its approval or a dismissal supersedes that."""
     decisions = [r for r in reviews if _copilot(r) and r.get("state") in ("APPROVED", "CHANGES_REQUESTED")]
     latest = max(decisions, key=lambda r: r["submitted_at"], default=None)
-    return latest is not None and latest["state"] == "CHANGES_REQUESTED"
+    return latest if latest is not None and latest["state"] == "CHANGES_REQUESTED" else None
+
+
+def changes_requested(reviews: list[dict]) -> bool:
+    return change_request(reviews) is not None
 
 
 def _git(*args: str) -> str:
@@ -198,6 +204,17 @@ def round_material(before: str, base: str, after: str) -> bool:
         return True
 
 
+def repaired(reviewed: str | None, base: str, head: str) -> bool:
+    """Whether `head` provably changed something reviewable since the change request on `reviewed`. Unlike
+    coverage and a triage round, a comparison that fails proves nothing."""
+    if not SHA.fullmatch(reviewed or ""):
+        return False
+    try:
+        return bool(_material_changes(reviewed, base, head))
+    except (subprocess.CalledProcessError, OSError, ValueError):
+        return False
+
+
 def _evaluate(api: GitHub, number: int, before: str | None, after: str | None) -> tuple[str, dict, list[dict]]:
     """The outcome for the live pull request, or "request" when a request may follow."""
     pr = api.request([f"repos/{api.repo}/pulls/{number}"])
@@ -216,8 +233,12 @@ def _evaluate(api: GitHub, number: int, before: str | None, after: str | None) -
         return "bookkeeping", pr, timeline
     if pending(pr, timeline):
         return "pending", pr, timeline
-    if coverage(api.pages(f"pulls/{number}/reviews"), base, head).covered:
+    reviews = api.pages(f"pulls/{number}/reviews")
+    if coverage(reviews, base, head).covered:
         return "covered", pr, timeline
+    outstanding = change_request(reviews)
+    if outstanding is not None and not repaired(outstanding.get("commit_id"), base, head):
+        return "blocked", pr, timeline
     if automatic_requests(pr, timeline) >= LIMIT:
         return "exhausted", pr, timeline
     return "request", pr, timeline
