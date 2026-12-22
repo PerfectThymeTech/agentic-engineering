@@ -1,13 +1,13 @@
 ---
 feature: 260-ready-bug-drafts
 issue: 260
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 3
+analyze_passes: 4
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -99,3 +99,5 @@ on the human's behalf.
 - 2026-12-22 — tasks created or updated: added T005 (Phase 5, publication race regression then fix in status_block.publish_handoff); T001–T004 unchanged; size: 5 tasks, 2 story phases plus setup, polish and review-fix phases
 - 2026-12-22 — analyze cycle restarted after the plan change: pass 4; the Q7 approval for design revision ebe52b0 is superseded and not carried forward
 - 2026-12-22 — tasks: Phase 5 heading names User Story 2 so size.py can group T005 [US2] (no task wording change)
+- 2026-12-22 — approval round 3 record (Q7, design revision ebe52b0, approval PR #262 comment 7929025698, ledger commit c14f5b5) preserved before the analyze round 4 questions replace questions.md
+- 2026-12-22 — analyze pass 4: 7 finding(s) posted as questions (P260-a4, Q8-Q14, revision c9dcedd)
