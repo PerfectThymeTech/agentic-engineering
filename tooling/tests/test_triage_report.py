@@ -380,6 +380,44 @@ class ReaderTest(unittest.TestCase):
                     self.assertEqual({(e["state"], tuple(e["missing"])) for e in result["effects"]},
                                      {("uncertain", ("history",))} if result["effects"] else set())
 
+    def test_malformed_comment_collections_exit_2_and_unrecorded_ones_are_untrusted(self):
+        """E5021107028, E5021107080: no thread, index entry or state is skipped as if it were recorded."""
+        malformed = {
+            "thread comments not a list": lambda h: h["threads"][0].update(comments={}),
+            "thread comment not an object": lambda h: h["threads"][0]["comments"].append(SECRET),
+            "index entries not a list": lambda h: h["indexes"][0].update(entries={}),
+            "index entry not an object": lambda h: h["indexes"][0]["entries"].append(SECRET),
+            "index state not an object": lambda h: h["indexes"][0]["entries"][0].update(state=SECRET),
+            "index state comments not a list": lambda h: h["indexes"][0]["entries"][0]["state"].update(comments=SECRET),
+            "index state comment not an object": lambda h: h["indexes"][0]["entries"][0]["state"]["comments"].append(1),
+        }
+        for name, change in malformed.items():
+            with self.subTest(name):
+                document = six()
+                change(document["history"])
+                outs, errs = io.StringIO(), io.StringIO()
+                self.assertEqual(report.main(io.BytesIO(json.dumps(document).encode()), outs, errs), 2)
+                self.assertEqual(outs.getvalue(), "")
+                self.assertEqual(errs.getvalue(), f"triage_report: {report.ENVELOPE}\n")
+        unrecorded = {
+            "thread comments": ("threads", lambda h: h["threads"][0].pop("comments")),
+            "index entries": ("indexes", lambda h: h["indexes"][0].pop("entries")),
+            "index state": ("indexes", lambda h: h["indexes"][0]["entries"][0].pop("state")),
+            "index state comments": ("indexes", lambda h: h["indexes"][0]["entries"][0]["state"].pop("comments")),
+        }
+        for name, (source, change) in unrecorded.items():
+            with self.subTest(name):
+                document = six()
+                change(document["history"])
+                loaded = report.load(document)
+                result = report.render(loaded)
+                self.assertEqual(loaded.coverage[source], "untrusted")
+                self.assertFalse(result["complete"])
+                self.assertIn((source, "untrusted"), [(i.get("source"), i.get("coverage")) for i in result["items"]
+                                                      if i["kind"] == "history"])
+                self.assertNotIn("proven_fix", [i["state"] for i in result["items"]])
+                self.assertNotIn("confirmed", [e["state"] for e in result["effects"]])
+
     def test_parse_rejects_duplicate_keys_and_bad_encoding(self):
         valid = json.dumps(snapshot())
         cases = {
@@ -860,6 +898,25 @@ class ProofTest(unittest.TestCase):
         document = acknowledged((10,), grouped=False)
         document["history"]["threads"][0]["comments"].insert(3, verdict(15, at="2026-12-01T99:00:00Z"))
         self.assertEqual(classified(document), [("E10", "outstanding", "edit")])
+
+    def test_newer_verdict_with_unreadable_author_blocks_older_proof(self):
+        """E5021107158: an unknown triage author is a boundary; a reply that is definitely not triage's is not."""
+        cases = {"no author": ({}, "outstanding"), "blank login": ({"__typename": "Bot", "login": ""}, "outstanding"),
+                 "edited triage reply": (None, "outstanding"), "wrong bot": ({"__typename": "Bot", "login": "evil[bot]"}, "proven_fix"),
+                 "person": ({"__typename": "User", "login": "maintainer"}, "proven_fix")}
+        for name, (author, state) in cases.items():
+            with self.subTest(name):
+                document = acknowledged((10,), grouped=False)
+                later = verdict(16, at="2026-12-01T14:00:00Z", commit=OLD)
+                if author is None:
+                    later["lastEditedAt"] = "2026-12-01T15:00:00Z"
+                else:
+                    later["author"] = author
+                document["history"]["threads"][0]["comments"].insert(3, later)
+                [(entry, found, _)] = classified(document)
+                self.assertEqual((entry, found), ("E10", state))
+                links = report.render(report.load(document))["items"][0]["links"]
+                self.assertEqual("verdict" in links, state == "proven_fix")
 
     def test_conflicting_inline_thread_nodes_cannot_share_proof_or_effects(self):
         for reverse in (False, True):
@@ -1727,6 +1784,30 @@ class EffectReportTest(unittest.TestCase):
                          [(kind, "uncertain", True, False, ["history"]) for kind in ("reply", "resolution")])
         self.assertTrue(all(e["links"]["instruction"].endswith("#discussion_r13") for e in earlier))
 
+    def test_edited_or_minimized_inline_source_never_confirms_its_effects(self):
+        """E5021179075: current or historical, a changed inline instruction confirms nothing."""
+        def document(change, newer):
+            old = person(13, "triage: reject -- already covered", "2026-12-03T00:00:00Z", **change)
+            posted = triage(15, "Not applied: already covered\n"
+                            "Decision E10: [decision](https://github.com/octo/repo/pull/14#discussion_r13)",
+                            "2026-12-03T00:05:00Z", footer=footer())
+            later = (person(17, "triage: reject -- another reason", "2026-12-05T00:00:00Z"),) if newer else ()
+            return history([thread(10, old, posted, *later)],
+                           runs=[{"id": RUN, "attempt": 1, "head_sha": HEAD, "ref": "refs/heads/feature",
+                                  "path": TRIAGE_PATH}],
+                           publications=[receipt("reply", source=13, action="reject", reason="already covered",
+                                                 reply=15)])
+        for newer in (False, True):
+            readings = report.render(report.load(document({}, newer)))["effects"]
+            self.assertIn(("reply", "confirmed"), [(e["kind"], e["state"]) for e in readings])  # Unedited history.
+            for change in ({"lastEditedAt": "2026-12-03T02:00:00Z"}, {"isMinimized": True}):
+                with self.subTest(change=change, newer=newer):
+                    readings = report.render(report.load(document(change, newer)))["effects"]
+                    earlier = [e for e in readings if not any(link.endswith("#discussion_r17")
+                                                              for link in e["links"].values())]
+                    self.assertEqual({(e["kind"], e["state"], e["blocking"]) for e in earlier},
+                                     {("reply", "uncertain", True), ("resolution", "uncertain", True)})
+
     def test_superseded_group_keeps_attributed_reply_without_current_selection(self):
         for with_receipts in (False, True):
             with self.subTest(with_receipts=with_receipts):
@@ -1860,6 +1941,9 @@ class TimelineMetadataTest(unittest.TestCase):
                 found = report.effects(report.load(document))
                 self.assertTrue(found)
                 self.assertNotIn("confirmed", [e.state for e in found])
+                # E5020381710: the reply that was already published stays uncertain and blocking.
+                [reply] = [e for e in found if e.kind == "reply"]
+                self.assertEqual((reply.state, reply.blocking), ("uncertain", True))
 
     def test_claim_conflicts_are_reported_beside_the_timeline_gap(self):
         command = f"triage: resolve E10 @{CODE}"

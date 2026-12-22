@@ -148,11 +148,24 @@ def _validate_comment_metadata(comment: dict, minimized: str, edited_at: str) ->
 
 
 def _validate_thread_metadata(thread: dict) -> bool:
-    comments = thread.get("comments")
-    if not isinstance(comments, list):
-        return True
-    return all([_validate_comment_metadata(comment, "isMinimized", "lastEditedAt")
-                for comment in comments if isinstance(comment, dict)])
+    if "comments" not in thread:
+        return False  # An unrecorded comment collection is a gap, never an empty thread.
+    comments = thread["comments"]
+    if not isinstance(comments, list) or not all(isinstance(comment, dict) for comment in comments):
+        raise InvalidSnapshot(ENVELOPE)
+    return all([_validate_comment_metadata(comment, "isMinimized", "lastEditedAt") for comment in comments])
+
+
+def _validate_index_metadata(record: dict) -> bool:
+    """Every issued entry and its thread state is required structure; nothing malformed is skipped."""
+    if "entries" not in record:
+        return False
+    entries = record["entries"]
+    if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
+        raise InvalidSnapshot(ENVELOPE)
+    if any("state" in entry and not isinstance(entry["state"], dict) for entry in entries):
+        raise InvalidSnapshot(ENVELOPE)
+    return all(["state" in entry and _validate_thread_metadata(entry["state"]) for entry in entries])
 
 
 def _validate_evidence_metadata(source: str, record: dict) -> bool:
@@ -161,9 +174,8 @@ def _validate_evidence_metadata(source: str, record: dict) -> bool:
         return _validate_thread_metadata(record)
     if source == "timeline" and record.get("event") == "commented":
         return _validate_comment_metadata(record, "minimized", "last_edited_at")
-    if source == "indexes" and isinstance(entries := record.get("entries"), list):
-        return all([_validate_thread_metadata(thread) for entry in entries
-                    if isinstance(entry, dict) and isinstance(thread := entry.get("state"), dict)])
+    if source == "indexes":
+        return _validate_index_metadata(record)
     return True
 
 
@@ -791,8 +803,9 @@ def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | N
         return None
     comments = thread["comments"]
     escalations = [created for _, created in _escalations(comments)]
+    # A verdict whose triage author can't be read is unknown, never skipped to revive an older one.
     timed_verdicts = [(c, _time(c.get("createdAt"))) for c in comments[1:] if isinstance(c, dict)
-                      and trusted_reply(c) and _text(c.get("body")).startswith("Applied in ")]
+                      and trusted_reply(c) is not False and _text(c.get("body")).startswith("Applied in ")]
     if "" in escalations or any(not created for _, created in timed_verdicts):
         return None
     since = next((created for created in escalations if created < instruction.created), "")
@@ -801,7 +814,8 @@ def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | N
         return None
     verdict = verdicts[-1]
     body = _text(verdict.get("body"))
-    if verdict.get("lastEditedAt") or verdict.get("isMinimized") or not _number(verdict.get("databaseId")):
+    if (not trusted_reply(verdict) or verdict.get("lastEditedAt") or verdict.get("isMinimized")
+            or not _number(verdict.get("databaseId"))):
         return None
     if any(isinstance(c, dict) and _number(c.get("databaseId")) == verdict["databaseId"] and c != verdict
            for recorded in snapshot.history["threads"] if isinstance(recorded.get("comments"), list)
