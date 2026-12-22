@@ -13,10 +13,10 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 6
+converge_passes: 7
 converge_gap_passes: 1
 review_rounds: 31
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # Gate ledger: 180-verify-review-acknowledgments
@@ -151,3 +151,7 @@ on the human's behalf.
 - 2026-12-22 — converge pass 6 (full, intermediate: missing baseline or impact evidence) at a04897d vs main 51e397b, approval bb4e098 (design 84ed457), tree a0ab8ad: 55/55 keys checked (18 FR, 9 AC, 8 SC, plan:offline-report, T015-T023, constitution I-VII, 3 tests); 0 gaps, 0 open tasks; checks triage_report (128), fixture_replay (six, interrupted byte-identical and repeatable), focused_baseline (261), diff_check and harness (1475 OK, 2 CI-only skips) succeeded locally; CI verifies the pushed head; next=eligible
 - 2026-12-22 — converged after 6 pass(es); tests green
 - 2026-12-22 — review-history hold preserved; not changed by this feature
+- 2026-12-23 — author-side repair batch 6 (maintainer-directed, local session, offline report only; sole writer at 07ff8a7, approved design 84ed457 unchanged except the T023 tick): all seven open threads checked at 07ff8a7, none needs a code change. Already fixed: E5016016088, E5016016093, E5016016101 (72cd649), E5020381710 (b4f6fbc), E5021179075 (existing regression), E5022187053 (a04897d). No defect: E5020003141 (16 live triage indexes sampled, all with a non-null lastEditedAt; binding requires the exact canonical render). Adjacent defect found and fixed at 766f675: recorded copies of one published reply that disagree on text, author, edit or visibility still read confirmed; they now read uncertain and blocking with no reply link, reusing the verdict-copy check. No design change (contract: conflicting observations are uncertain; T020). triage_report 129 OK (1 new test, 5 subtests failed before the fix, identical-copy control unchanged); fixtures replay byte-identical; focused compatibility 264 OK; git diff --check clean
+- 2026-12-23 — converge pass 7 (full, intermediate: missing baseline or impact evidence) at 766f675 vs main b909f9e, approval bb4e098 (design 84ed457), tree 093f57c: 55/55 keys checked (18 FR, 9 AC, 8 SC, plan:offline-report, T015-T023, constitution I-VII, 3 tests); 0 gaps, 0 open tasks; checks triage_report (129), fixture_replay (six, interrupted byte-identical and repeatable), focused_baseline (264), diff_check and harness (1540 OK, 2 CI-only skips; Python 3.12, git 2.56.1) succeeded locally; CI verifies the pushed head; next=eligible
+- 2026-12-23 — converged after 7 pass(es); tests green
+- 2026-12-23 — review-history hold preserved; not changed by this feature
