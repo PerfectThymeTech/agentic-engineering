@@ -41,6 +41,22 @@ diagnostic was never run on GitHub while it was being developed.
 | The person who dispatches the run and the approval's author are both maintainers, and neither is listed in `BLOCKED_USERS`. | The run: authorization checks 2–3 |
 | The run uses default-branch code, read scopes only and no secret. | The workflow (`if:` on the default branch, `permissions`) and `WorkflowInspectionTest` |
 
+The isolation review must treat the pre-check's execution context as
+detection, not containment. The review-triage pre-check script runs in a
+restricted `node:vm` context on Node 24. That context detects unexpected
+use by the reviewed, digest-pinned script: a global, method or
+environment read, or a code-generation attempt, that the design doesn't
+list. Node documents `node:vm` as not a security mechanism. The context
+isn't a security boundary for untrusted code, and it doesn't contain an
+exploit of a V8 or Node defect, stack-trace hooks that reach host frames,
+or memory and CPU exhaustion (only the run deadline bounds the last). The
+token and state-changing requests stay out of reach because of three
+other controls: the Node child gets an empty environment and no token,
+every client call goes through the Python parent's read-only transport,
+and the digest pin admits only the reviewed bytes
+([research.md R3](../specs/254-review-history-diagnostic/research.md),
+quickstart §2 item 2).
+
 The approval rules and the reasons a run is refused are in
 [contracts/dispatch-and-approval.md](../specs/254-review-history-diagnostic/contracts/dispatch-and-approval.md).
 
