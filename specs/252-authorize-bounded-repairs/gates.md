@@ -16,7 +16,7 @@ converge: pending
 converge_passes: 2
 converge_gap_passes: 1
 repair: none
-review_rounds: 22
+review_rounds: 23
 updated: 2026-12-22
 ---
 
@@ -148,3 +148,4 @@ on the human's behalf.
 - 2026-12-22 — T015 done: only a comment whose trimmed body is one instruction line decides (test_only_a_whole_comment_of_one_instruction_line_decides; status 'grant with prose'/'grant in a quote' cases); test_repair + StatusBlockTest 71 ok; full tooling suite ok apart from 2 environment-only test_supply_chain failures also present on the base
 - 2026-12-22 — paused after T015: session scope (phase 3 complete; next phase 4 T016)
 - 2026-12-22 — review round 22: 0 applied, 0 rejected, 4 escalated
+- 2026-12-22 — review round 23: 0 applied, 0 rejected, 1 escalated
