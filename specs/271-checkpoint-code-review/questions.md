@@ -1,54 +1,51 @@
 ---
 feature: 271-checkpoint-code-review
 gate: analyze
-round: 6
-status: answered
+round: 7
+status: open
 ---
 
-# Approval question: answered
+# Approval question
 
-Review round 6 escalated E5018566993: a checkpoint could request another
-Copilot review while Copilot's change request on an unrepaired head was still
-outstanding. Your decision changes FR-003, so clarify, plan, tasks and analyze
-ran again (clarify round 3 below, analyze pass 6 found nothing else), and
-implementation waits for this approval. Answer from any device:
+Spec review 6465362733 found that the readiness fallback can request a second
+Copilot review of the same commit (E5021437724). You chose to fix it here with
+a scripted check. That changes the approved plan and tasks, so tasks and
+analyze ran again (pass 7 found nothing), and implementation waits for this
+approval. Answer from any device:
 
-- **On the pull request**, comment `@copilot approve`, or `@copilot Q14: B`
+- **On the pull request**, comment `@copilot approve`, or `@copilot Q15: B`
   with the changes.
 - **In a live agent session**, answer `approve`, or describe the changes.
 
-## Q14: Approve the change-request request rule
+## Q15: Approve the readiness guard
 
-**Question:** Do you approve FR-003's new change-request rule, plan item 11,
-data model `Repair`, the contract's `blocked` outcome and task T016?
+**Question:** Do you approve plan items 12 and 13, T003's changed check and
+tasks T017 and T018 at design revision
+`72ace4945101fd4afe25ea06c3fad3cd0a27fa37`?
 
-Why it matters: T016 is the only new work. The approval covers the design
-artifacts at the design revision in the pull request status. It doesn't
-authorize merging, a live experiment, settings or ruleset changes, thread
-closures or a history rewrite.
+Why it matters: T017 is the only new work. T018 describes the repairs you
+already authorized. The spec doesn't change. Approval doesn't authorize
+merging, a live experiment, settings or ruleset changes, thread closures or a
+history rewrite.
 
 | Option | Description |
 | --- | --- |
-| A | Approve: implement T016 as written |
+| A | Approve: implement T017 as written |
 | B | Request changes (describe them) |
 
 What to know before you approve:
 
-- **Rule:** while Copilot's latest decisive review requests changes, both
-  requesters stop with `blocked` unless FR-004's comparison of the live head
-  against the commit that review covered succeeds and finds a material path.
-  Unchanged, ledger-only, missing, rewritten and uncomparable revisions are
-  no proof. After a proven repair the pending, deduplication and budget checks
-  still apply.
-- **Budget notice:** `blocked` comes before `exhausted`, so it never posts
-  the budget notice either. The change request already blocks `SDD gates`
-  and names the next step, so a second notice would add noise.
-- **Unchanged:** coverage still needs a later approval or a dismissal;
-  triage's `moved` and `unproven` checks keep their order; CI recovery keeps
-  stopping earlier on any outstanding change request; no permission changes.
-- **E5019034909:** the recovery job keeps `pull-requests: write`. GitHub's
-  permission table lists that permission for posting a pull request's
-  conversation comment, and #148's 403 came from `pull-requests: read`.
+- **Guard:** just before the spec review's outputs are written, a script reads
+  the live requested reviewers and reviews. It removes the agent's Copilot
+  request if one is pending or any Copilot review exists, also a failed one.
+  Every other output stays as it is.
+- **Failed read:** the request is removed with a warning. In the rare case
+  that GitHub's own request is missing too, a person requests the review;
+  `SDD gates` stays red until then.
+- **T003:** its check no longer says `sdd-spec-review.md` is unchanged, only
+  that the guard is its only change. The ruleset must still be identical.
+- **Unchanged:** permissions, the agent's prompt, and when and what the spec
+  review reviews. The guard takes effect after the merge.
 
 ## Answers
 
