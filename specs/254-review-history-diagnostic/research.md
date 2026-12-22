@@ -1,7 +1,8 @@
 # Research: Diagnose hosted review history without changing PR state
 
 Every decision below traces to the spec (FR/SC), the clarify answers
-(Q1–Q11) and the analyze answers (Q12–Q38). Line references are to the default branch at plan time; the
+(Q1–Q11) and the analyze answers; [questions.md](questions.md) lists
+every current answer under *Settled*. Line references are to the default branch at plan time; the
 implementation re-verifies them against the pinned revision.
 
 ## R1. Which code each Level 1 stage runs
@@ -151,24 +152,28 @@ offline test path; rejected). Python port (reimplementation; rejected).
 
 **Decision**: Demonstrate per stage, independently:
 
-- **Revision**: SHA-256 of the reader bytes at the pinned revision equals
-  the bytes the hosted stage loads per R1. The pinned revision is the
+- **Revision**: SHA-256 of the reader bytes the diagnostic runs equals
+  the reviewed digests for the files R1 names. The pinned revision is the
   job's checkout and dispatch revision, `GITHUB_SHA` (for
   `workflow_dispatch`, the default branch's last commit at dispatch,
   which `actions/checkout` checks out without a `ref`); the checkout's
   `HEAD` must equal it, and every reader's bytes (the Python modules,
   the lock file's pre-check script and its `.md` source) are read from
-  that checkout. That is the binding the trusted readers use: the sweep
-  checks out `ref: ${{ github.sha }}` (sdd-triage-sweep.yml) and review
-  triage fetches its files at `GITHUB_SHA`, "the default-branch dispatch
-  revision" (sdd-review-triage.md). `GITHUB_WORKFLOW_SHA` is a different
-  value, the revision of the running workflow file (review E5016787546).
-  The diagnostic's own value names `review-history-diagnostic.yml`, not
-  a reader, and binds nothing. The extracted pre-check receives the
-  checkout revision as its `GITHUB_WORKFLOW_SHA` (R3), because in the
-  hosted triage step that variable names the revision its script's lock
-  file came from. A `HEAD` that differs from `GITHUB_SHA` leaves the
-  revision undemonstrated, as before.
+  that checkout. The diagnostic runs the default-branch readers at its
+  own checkout and claims nothing about the bytes a past hosted run
+  used (Q60): the hosted sweep job checks out the default branch by
+  name (sdd-triage-sweep.yml:378-389), and review triage fetches its
+  files at `GITHUB_SHA`, "the default-branch dispatch revision"
+  (sdd-review-triage.md), so neither pins an earlier run's bytes. A
+  match describes the current observation, not a reconstruction.
+  `GITHUB_WORKFLOW_SHA` is a different value, the revision of the
+  running workflow file (review E5016787546). The diagnostic's own
+  value names `review-history-diagnostic.yml`, not a reader, and binds
+  nothing. The extracted pre-check receives the checkout revision as
+  its `GITHUB_WORKFLOW_SHA` (R3), because in the hosted triage step that
+  variable names the revision its script's lock file came from. A
+  `HEAD` that differs from `GITHUB_SHA` leaves the revision
+  undemonstrated, as before.
 - **Identity** (Q29 A): the reads authenticate with this job's
   `GITHUB_TOKEN`, the same installation identity as the stages'
   `github.token`. Demonstrated by `GET /installation/repositories`, which
@@ -232,8 +237,9 @@ implementation can't demonstrate one, the stage stops with a fixed reason.
 **Alternatives considered**: Bind the readers to the diagnostic's own
 `GITHUB_WORKFLOW_SHA` (the earlier design): rejected; it names the
 diagnostic's workflow file, not the checkout the readers' bytes come
-from, which the trusted sweep and triage bind with `GITHUB_SHA` (review
-E5016787546). Reuse the stages' own reported `revision`
+from (review E5016787546). Demonstrate the bytes a past hosted run
+loaded (Q60 B): rejected; the diagnostic observes the current readers
+only. Reuse the stages' own reported `revision`
 field (self-reported by the reader; insufficient alone). Declare that no
 admissible identity or visibility evidence exists, so every Level 1
 stage reports `equivalence not established` (Q29 B): rejected; the
@@ -320,42 +326,52 @@ throws an untyped error, and both reach `access differs` through the
 access fault the transport recorded.
 
 **Auxiliary shape and acceptance** (reviews E5016787240 and E5016787356,
-maintainer: match the readers' existing validation, no new policy).
-After the access checks, the derivation checks each auxiliary
-response's shape: every field the stage's reader reads from it is
-present with a type the reader evaluates. REST `issues/comments/{id}`:
-`id` (integer equal to the requested ID), `html_url`, `body`,
-`created_at` and `updated_at` (timestamps), `performed_via_github_app`
-(absent, `null` or an object), `minimized` (absent or boolean),
-`user.type` and `user.login` (strings). IssueComment node:
-`databaseId` (integer or digit string), `createdAt` (timestamp),
-`lastEditedAt` (`null` or a timestamp), `isMinimized` (boolean), `body`
-(string) and an `author` with exactly the queried `__typename` and
-`login` (strings). A shape fault is the auxiliary outcome above (GraphQL
-→ `graphql inconsistent`, REST → `rest incomplete`). A well-shaped
-response whose values the stage's reader rejects isn't a fault: the
-source isn't credited, as in the reader, so no completion or handoff
-rests on it. Which values credit a source is the stage reader's own
-predicate. Gates and sweep keep the reader module's
-`triage_decisions.parse`, `decides` and `original_response` through
-`with_group_history` (triage_sweep.py:697-741,854-867,
-triage_decisions.py:65-75). The pre-check stage applies every condition
-of the script's `groupSource` (sdd-review-triage.md:179-197) before
-`with_group_history` sees the source: the command grammar, unique entry
-IDs, a reason exactly for `reject`, `String(c.id)` equal to the
-requested ID, `html_url` equal to
-`{GITHUB_SERVER_URL}/{repo}/pull/{pr}#issuecomment-{id}`, no
-`performed_via_github_app`, `updated_at === created_at`, not
-`minimized`, `user.type === "User"`, a login that isn't blocked and has
-write; and for the node `String(databaseId)` equal to the ID, `body` and
-`createdAt` equal to the REST comment's, `lastEditedAt === null`,
-`isMinimized === false`, `author.__typename === "User"` and
-`author.login` equal to the REST login. These include every Python
-condition; the pre-check adds the `html_url` and ID-string checks, and
-after the shape check its strict `null`/`false` comparisons and Python's
-falsy ones agree. A remaining difference between reader and derivation
-is caught by the existing cross-check (`equivalence not established`,
-`reader decision differs`) and the script's digest pin (R3).
+maintainer: match the readers' existing validation, no new policy; Q58).
+Each stage accepts or rejects an auxiliary source with its own reader's
+rule, evaluated in that reader's own order; there is no shared rule.
+
+- **Pre-check**: every condition of the script's `groupSource`
+  (sdd-review-triage.md:179-197), in its order, before
+  `with_group_history` sees the source. On the REST comment: the
+  command grammar on `body`, unique entry IDs, a reason exactly for
+  `reject`, `String(c.id)` equal to the requested ID, `html_url` equal
+  to `{GITHUB_SERVER_URL}/{repo}/pull/{pr}#issuecomment-{id}`, no
+  `performed_via_github_app`, `updated_at === created_at`, not
+  `minimized`, `user?.type === "User"`, a truthy `user.login` that
+  isn't blocked and has write. Then the node read by the comment's
+  `node_id`: `String(databaseId)` equal to the ID, `body` and
+  `createdAt` equal to the REST comment's, `lastEditedAt === null`,
+  `isMinimized === false`, `author?.__typename === "User"` and
+  `author.login` equal to the REST login. Extra `author` fields pass. A
+  different well-typed `id` is a rejection, not a fault.
+- **Gates and sweep**: the reader module's own functions as they are,
+  through `with_group_history` (triage_sweep.py:697-741,854-867,
+  triage_decisions.py:65-75): `triage_decisions.parse` on the timeline
+  comment, then `decides(login)`, then `original_response`, which reads
+  the node by the timeline comment's `node_id` and short-circuits in
+  order on `str(databaseId)`, `body`, `createdAt`, `not lastEditedAt`,
+  `not isMinimized` and `author == {"__typename": "User", "login": …}`
+  exactly, so extra `author` fields reject. These stages make no
+  auxiliary REST read and don't check `html_url`.
+
+A shape fault is only a missing or wrongly typed field that the stage's
+reader dereferences, at the point in its order where it dereferences
+it: for the pre-check, a REST body that isn't an object, a truthy
+`user.login` that isn't a string (`.toLowerCase()` would throw) or a
+`node_id` that isn't a string; for gates and sweep, a key that
+`original_response` reaches in its order and finds missing (`node`,
+then each node field), which raises `KeyError` in the reader. A shape
+fault is the auxiliary outcome above (GraphQL → `graphql inconsistent`,
+REST → `rest incomplete`). A field the reader never reaches, because an
+earlier condition already rejected the source, is no fault. A
+well-shaped response whose values the stage's reader rejects isn't a
+fault either: the source isn't credited, as in the reader, so no
+completion or handoff rests on it, and an escalation boundary it would
+have closed stays in place. Any check stricter than the reader is
+diagnostic-only: it never changes which source is credited or the
+stage's outcome. The aggregate cross-check compares only the view and
+the outcome class, so it can miss a per-boundary difference; parity is
+shown by T019's per-boundary tests, not by the cross-check.
 
 The cross-check compares the view and the outcome class (`rest
 incomplete` or `graphql inconsistent`, `observation changed`, `source
@@ -419,7 +435,10 @@ attribution where `source skipped` still wins (Q50 B): rejected; a fault
 in a read the reader made would print as a skipped source.
 Compare only what the reader returns and report boundary digests from an
 unchecked derivation (Q28 B): rejected; an independent selector could
-build different boundaries and still reach `agree`.
+build different boundaries and still reach `agree`. One shared
+auxiliary shape rule, labeled stricter than the readers (Q58 B):
+rejected; it would credit or fault sources differently from a stage's
+own reader.
 
 ## R6. Outcome precedence
 
@@ -505,18 +524,33 @@ refuses (Q10), but an empty or lagging listing never counts as proof.
 The listing must also be complete, or the run is refused (review
 E5016787449, maintainer decision): the transport follows `Link:
 rel="next"` from `actions/workflows/{file}/runs?per_page=100` to
-exhaustion, within the existing limits: at most 20 pages (the per-view
+exhaustion with an envelope-aware reader (each page is an object with
+`total_count` and a `workflow_runs` list, not the bare list the generic
+REST paginator accepts), within the existing limits: at most 20 pages (the per-view
 page cap's number, so 2,000 runs), every page counted in the run
 request cap and bounded by the run deadline. The listing is complete
 only when every page has the same `total_count`, the pages hold
 exactly `total_count` runs with unique IDs, every page but the last
 holds 100, and this run's own ID is among them (so the listing doesn't
 lag behind it, and earlier runs come before it). A repeated or
-foreign `next` URL, a non-list or short middle page, a changed
+foreign `next` URL, a page that isn't that object or whose
+`workflow_runs` isn't a list, a short middle page, a changed
 `total_count`, a duplicate or missing ID, the 20-page limit or a cap
 reached first refuses the run with check 7's fixed reason, `approval
 reused`, before any history read. A complete listing is still only an
 extra refusal; single use rests on the run number and attempt (Q11).
+Listing lag (Q59 A, maintainer: complete or refuse): when the listing
+doesn't yet show this run, the run refuses, and because the run number
+is already bound, that refusal consumes the approval. The operator
+waits until the run shows in the workflow's run list and requests a new
+approval for the next run (quickstart.md §3, the operator guide).
+Budget (Q61 A): the run request cap and run deadline bound the listing,
+the other authorization reads and every stage together; their maxima
+aren't jointly available. A 20-page listing plus the six other
+authorization reads leaves 174 requests for the stages; stage traffic
+that reaches the run cap after a complete listing stops with `run
+request cap` (R8), while the cap reached during check 7 refuses the run
+(`approval reused`).
 The maintainer rule reads `SDD_MAINTAINERS` and `BLOCKED_USERS` from the
 same repository variables the existing workflows pass (R9). Any value
 these checks can't read refuses the run with that check's fixed reason
@@ -538,7 +572,9 @@ adds a query and a parse surface to prove what refusing any edit proves
 with values the run already reads. Read only the listing's first 100 runs and
 ignore the rest (the earlier design): rejected; once the workflow has
 more runs, an earlier use of the approval can sit on a later page
-(review E5016787449).
+(review E5016787449). Accept a listing that lags behind this run (Q59
+B): rejected; complete or refuse stays, and an operator re-approves
+after lag.
 
 ## R8. Caps and rate limits
 
@@ -554,11 +590,13 @@ run budget starts at the run's `created_at` (read second, R7): the
 job's `timeout-minutes: 12` is the run budget, and after the 2-minute
 exit reserve the run deadline is `created_at` + 10 minutes; each stage's
 deadline is its start + 3 minutes. Each request, and the pre-check's Node
-child, gets a timeout equal to the remaining stage or run budget minus
-the exit reserve, that is, the earlier of the two deadlines minus now, so
+child, gets a deadline equal to the earlier of the stage deadline
+(stage start + 3 minutes) and the run deadline (`created_at` + 10
+minutes), with no further deduction: the exit reserve is already
+outside the run deadline (Q62, H6). So
 a slow request ends at its deadline (`stage time cap` or `run time cap`)
-instead of overrunning it (Q26 A). That timeout is one end-to-end
-deadline for the whole request, not a per-socket-operation timeout
+instead of overrunning it (Q26 A). That deadline covers the whole
+request end to end, not a per-socket-operation timeout
 (review E5015883375). The opener fixes it as an absolute monotonic
 deadline when the request starts and enforces it in the existing
 Python process across every phase: name resolution, connect, TLS
@@ -597,7 +635,10 @@ observation would fall below the reserve; other workflows' use between
 observations can't be bounded, and the guarantee is stated that way. A
 response that shows headroom already below the reserve stops the stage
 before the next send (`rate limit reserve`). Another diagnostic run is
-one of those other workflows: the reserve is per run, not global.
+one of those other workflows: the reserve is per run, not global. The
+run request cap (200) and run deadline bound the authorization reads,
+the complete run listing and every stage together, so their individual
+maxima aren't jointly available (Q61 A, R7).
 Operators approve and dispatch one diagnostic at a time (quickstart.md
 §3); that's a precaution, not a guarantee, and the workflow adds no
 concurrency group or shared budget (review E5016249898, maintainer

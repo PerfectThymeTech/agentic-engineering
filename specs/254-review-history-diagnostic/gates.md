@@ -163,3 +163,7 @@ on the human's behalf.
 - 2026-12-22 — tasks: added T019-T021 (reader parity, complete listing, revision binding), T016 gains the no-proxy test; Phase 8 order T016, T017, T019-T021, then T018
 - 2026-12-22 — analyze pass 13 at e3e7b62 (independent read-only rescan, verified against reader code): 10 findings H1-H10 in 5 ready decisions Q58-Q62, published as P254l (round 10); round 9 (P254k, Q57) preserved in Settled; Q43 A bootstrap bound not re-raised
 - 2026-12-22 — review round 6: 0 applied, 0 rejected, 1 escalated
+- 2026-12-22 — resumed at 0cc0ea6 (sole writer; triage run 51061691368 completed, round 6 ledger-only): P254l answers per PR #257 comment 7951538281
+- 2026-12-22 — P254l Q58-Q62 answered A by @marvinbuss (PR #257 comment 7951538281); decisions.py settled 5/5, 10/10 findings (H1-H10) dispositioned, no reply issues
+- 2026-12-22 — design revised per P254l: Q58 per-reader auxiliary acceptance in each reader's own order (R5, transport, quickstart); Q59 complete-or-refuse kept under listing lag, lag consumes the approval, envelope-aware listing (R7, check 7, data-model, quickstart §3); Q60 diagnostic binds to its own checkout GITHUB_SHA, no claim on past hosted bytes (R4, plan); Q61 run caps bound listing, authorization and stages together (R7, R8, plan, transport); Q62 deadline wording, Phase 8 heading, T017 Check, research intro; spec unchanged, clarify stays passed
+- 2026-12-22 — tasks: T017, T019, T020, T021 reworded for P254l in existing Phase 8 (shared heading passes size.py); no tasks added; 15/21 done

@@ -27,7 +27,7 @@ diagnostic reads never change the reader's own request sequence.
 | --- | --- | --- | --- |
 | Reader read | `access differs` | hidden or `ghost` actor, `null` node → `access differs`; GraphQL `errors` → `access differs` (R4) | — |
 | Actor enrichment | `access differs` | missing node or actor, unrequested ID, other shape → `graphql inconsistent` (`invalid record`) | — |
-| Auxiliary reader read (collaborator permission, grouped-decision IssueComment `node(id:)`, pre-check `issues/comments/{id}`; research.md R5, Q54) | `access differs` | first the Reader read access checks (GraphQL `errors`, `null` node, hidden or `ghost` author, missing or non-fitting REST permissions header → `access differs`); then shape faults (a field the stage's reader reads missing or of a type it can't evaluate; research.md R5 *Auxiliary shape and acceptance*): GraphQL → `graphql inconsistent`, REST `issues/comments/{id}` → `rest incomplete`, unclassifiable permission body → `access differs`; each outranks `source skipped` for its view (Q50, Q54). A well-shaped value the stage's reader rejects (its own `groupSource`, or `parse`/`original_response`) isn't a fault: the source isn't credited | same |
+| Auxiliary reader read (collaborator permission, grouped-decision IssueComment `node(id:)`, pre-check `issues/comments/{id}`; research.md R5, Q54) | `access differs` | first the Reader read access checks (GraphQL `errors`, `null` node, hidden or `ghost` author, missing or non-fitting REST permissions header → `access differs`); then shape faults (a field the stage's reader dereferences, missing or of a type it can't evaluate, at the point in the reader's own order where it dereferences it; research.md R5 *Auxiliary shape and acceptance*, Q58): GraphQL → `graphql inconsistent`, REST `issues/comments/{id}` → `rest incomplete`, unclassifiable permission body → `access differs`; each outranks `source skipped` for its view (Q50, Q54). A well-shaped value the stage's reader rejects (its own `groupSource`, or `parse`/`original_response`) isn't a fault: the source isn't credited, and an escalation boundary it would have closed stays in place | same |
 | Diagnostic read at authorization (`/rate_limit`, run record, approval, permission, listing) | run `refused` with that check's fixed reason (`visibility uncertain` for `/rate_limit`) | same | same (`run values missing` for run values); headroom below the reserve at `/rate_limit` → run `refused` (`rate limit reserve`) |
 | Identity read | `identity unknown` | repository not listed → `identity unknown` | same |
 | Diagnostic read during a stage (head re-read, the sweep stage's `pulls/{pr}` read for its `precheck`, where any exception `precheck` raises counts as unreadable, `pulls/{pr}/files`, rate-limit headers) | stage `stopped` (`visibility uncertain`); `pulls/{pr}/files` → `gates ran PR code` | same | same |
@@ -67,10 +67,11 @@ The run's first request is `GET /rate_limit`, which gives REST (`resources.core`
 
 Caps are checked before each request, including actor queries and
 diagnostic reads. Each request, and the pre-check's Node child, has a
-timeout equal to the remaining stage or run budget minus the exit
-reserve: it ends at the earlier of the stage deadline and the run
-deadline (`created_at` + 10 minutes), so it can't outlive either cap
-(Q26). That timeout is one end-to-end deadline per request, enforced
+deadline equal to the earlier of the stage deadline (stage start + 3
+minutes) and the run deadline (`created_at` + 10 minutes), with no
+further deduction (the exit reserve is already outside the run
+deadline; Q62), so it can't outlive either cap (Q26). That deadline is
+one end-to-end deadline per request, enforced
 in this process by cancellation, not a socket timeout: name resolution
 waits no later than the deadline and a late lookup opens no connection;
 a watchdog shuts down the TCP socket at the deadline whether the
@@ -91,7 +92,11 @@ would fall below the reserve; it can't bound other workflows' use
 between observations, including another diagnostic run's. Approving
 and dispatching one diagnostic at a time is an operator precaution
 (quickstart.md §3), not a guarantee. A missing rate-limit header is
-`visibility uncertain`.
+`visibility uncertain`. The run caps bound the authorization reads, the
+complete run listing and every stage together, so their maxima aren't
+jointly available: after a 20-page listing and the six other
+authorization reads, 174 requests remain for the stages (Q61, research.md
+R7).
 
 ## Pagination
 
@@ -104,12 +109,16 @@ whatever its `endCursor`, if that cursor doesn't repeat an earlier one (both rea
 cursor is required only when another page exists (Q34).
 
 The authorization listing (`actions/workflows/{file}/runs?per_page=100`,
-dispatch-and-approval.md check 7) follows the same REST rule, at most 20
-pages, each counted in the run request cap. It is complete only when
+dispatch-and-approval.md check 7) follows `Link: rel="next"` the same
+way, but with its own envelope-aware reader: each page is an object with
+an integer `total_count` and a `workflow_runs` list, not the bare list the
+generic REST rule above accepts (Q59). At most 20 pages, each counted in
+the run request cap. It is complete only when
 every page has the same `total_count`, the pages hold exactly
 `total_count` unique run IDs, every page but the last holds 100 and this
 run's ID is listed; anything else refuses the run (`approval reused`,
-research.md R7).
+research.md R7). A listing that lags behind this run refuses it too, and
+consumes the approval (Q59).
 
 ## Recording
 

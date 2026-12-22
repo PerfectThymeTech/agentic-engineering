@@ -69,9 +69,15 @@ compared at check 6.
    20 pages within the run request cap and deadline; every page has the
    same `total_count`, the pages hold exactly `total_count` unique run
    IDs, every page but the last holds 100, and this run's own ID is
-   listed. A repeated or foreign `next` URL, a short middle page, a
-   changed count, a duplicate or missing ID or a limit reached first
-   refuses (research.md R7, transport.md Pagination).
+   listed. Each page is an object with `total_count` and a
+   `workflow_runs` list. A repeated or foreign `next` URL, a page of
+   another shape, a short middle page, a changed count, a duplicate or
+   missing ID or a limit reached first refuses (research.md R7,
+   transport.md Pagination). A listing that doesn't yet show this run
+   refuses too and consumes the approval: the operator waits until the
+   run appears in the run list and requests a new approval (Q59). The
+   listing pages share the run request cap with the other checks and
+   every stage (Q61).
 
 Any value these checks can't read (a 403 or 404, a missing field, a
 non-JSON body) refuses the run with that check's fixed reason (`run

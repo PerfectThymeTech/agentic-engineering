@@ -58,8 +58,8 @@ Expected results:
 | Malformed IssueComment body; malformed pre-check `issues/comments/{id}` body; unclassifiable permission body | `graphql-inconsistent`; `rest-incomplete`; `equivalence-not-established` (`access differs`) (Q54) |
 | Gates open-thread grouped completion whose IssueComment body is passed over, no decisive boundary (GraphQL `not required`) | `graphql-inconsistent`, not `source-skipped` (Q50, Q54) |
 | Pre-check passes over a malformed `getComment` source, then a valid completion, REST `not required` | `rest-incomplete`, not `source-skipped` (Q50, Q54) |
-| Well-shaped auxiliary source the stage's reader rejects (pre-check: foreign `html_url`, app-posted, `updated_at` ≠ `created_at`, minimized, non-`User` author, node `lastEditedAt` set, `isMinimized` true, node author not `User` or a different login; gates and sweep: their `parse` or `original_response` rejections), then a valid completion | the source isn't credited, as in the reader: no auxiliary fault, the completion is no boundary, and the cross-check agrees (reviews E5016787240, E5016787356) |
-| Auxiliary shape fault (node without `lastEditedAt`, `author` without `__typename` or with an extra field; REST comment without `html_url`, `updated_at` or `user.type`, or with an `id` other than the requested one) | `graphql-inconsistent`; `rest-incomplete` (Q54, R5 *Auxiliary shape and acceptance*) |
+| Well-shaped auxiliary source the stage's reader rejects (pre-check: an `id` other than the requested one, foreign or missing `html_url`, app-posted, `updated_at` ≠ `created_at`, minimized, non-`User` author, node `lastEditedAt` set or missing, `isMinimized` true, node author not `User` or a different login; gates and sweep: their `parse` or `original_response` rejections, including an `author` with an extra field, which the pre-check accepts), then a valid completion | the source isn't credited, as in that stage's reader: no auxiliary fault, the escalation boundary stays in place and the completion is no boundary (reviews E5016787240, E5016787356, Q58) |
+| Auxiliary shape fault at the point the stage's reader dereferences it (pre-check: REST body not an object, a truthy non-string `user.login`, a non-string `node_id`; gates and sweep: a node field `original_response` reaches and finds missing, such as `lastEditedAt` after matching `databaseId`, `body` and `createdAt`); the same field missing after an earlier rejection | `graphql-inconsistent`; `rest-incomplete`; the later missing field is no fault (Q54, Q58, R5 *Auxiliary shape and acceptance*) |
 | Sweep's `pulls/{pr}` read for its `precheck` returns 403/404, non-JSON or a malformed body (`labels: [null]`) | sweep `stopped` (`visibility uncertain`), zero history reads, `run=complete` (Q24, Q55) |
 | Sweep stage on a closed, draft or fork PR, or one labeled `sdd:review-triage` or `sdd:re-triage` | sweep `source-skipped` (`not read`), zero history reads; gates still reads (Q55) |
 | `GET /rate_limit` unreadable, or headroom already below the reserve | run `refused` (`visibility uncertain` or `rate limit reserve`) before any other read (Q43) |
@@ -115,7 +115,10 @@ Contracts: [dispatch-and-approval](contracts/dispatch-and-approval.md),
    while another is queued or running. Each run's rate-limit reserve is
    per run, so this is a precaution, not a guarantee.
 3. To stop: cancel the run. A cancelled or refused run consumes the
-   approval; a new run needs a new approval.
+   approval; a new run needs a new approval. That includes a refusal
+   because the run listing lagged behind the run (`approval reused`):
+   wait until the run shows in the workflow's run list, then request a
+   new approval for the next run number (Q59).
 4. Read the five `review-history-diagnostic stage=` lines and the run line
    in the log. `agree` means present agreement at the observation time,
    not historical reconstruction.
