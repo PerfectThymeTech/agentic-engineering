@@ -13,3 +13,6 @@ offline reference acceptance. A feature or diagnostic pull request never
 adds one, and the hosted run reads them only from its trusted
 default-branch checkout. The private identity reference never enters
 GitHub.
+
+The review, approval and operator procedure for any hosted run are in
+[`docs/review-history-diagnostic.md`](../../../docs/review-history-diagnostic.md).
