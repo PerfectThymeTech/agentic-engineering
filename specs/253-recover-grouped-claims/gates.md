@@ -1,7 +1,7 @@
 ---
 feature: 253-recover-grouped-claims
 issue: 253
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 4
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 8
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 2
@@ -160,3 +160,4 @@ on the human's behalf.
 - 2026-12-22 — analyze cycle reset for Q23 design revision; earlier approval prompts superseded
 - 2026-12-22 — analyze pass 8 at 3a1d621: no findings; analyze passed after 8 pass(es); waiting for approval (Q24)
 - 2026-12-22 — review round 13: 0 applied, 0 rejected, 6 escalated
+- 2026-12-22 — approved for implementation by @marvinbuss (Q24 A, PR comment 7943938848, design revision 3a1d62161a75284399d09afe07ad19dd907d25bb verified unchanged; sole writer run 51014196017 on head ff6a540)
