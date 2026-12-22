@@ -1,5 +1,6 @@
 """Offline tests for the read-only review-history diagnostic (specs/254-review-history-diagnostic)."""
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -8,6 +9,7 @@ import re
 import unittest
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -583,6 +585,225 @@ class CapsTest(unittest.TestCase):
         with self.assertRaises(diagnostic.Stop) as stop:
             transport.gh_text(self.HEAD)
         self.assertEqual((stop.exception.reason, stop.exception.scope), ("visibility uncertain", "stage"))
+
+
+
+def label_actors(data):
+    return {n["id"]: "BOT_synthetic01" for page in data["graphql_label_pages"] for n in page["nodes"]}
+
+
+def derived(data=None, mutate_records=None, stage="sweep"):
+    data = data or control()
+    transport = diagnostic.Transport("octo/repo", 14, opener=control_opener(data, []))
+    run_reader(transport, data, stage)
+    if mutate_records:
+        mutate_records(transport.records)
+    with patch.dict(os.environ, {"BLOCKED_USERS": ""}):
+        return diagnostic.derive(transport, stage, triage_sweep, actors=label_actors(data))
+
+
+def reference(**changes):
+    view = {"start_digest": "1" * 64, "boundary_digest": "2" * 64, "boundary_id_digest": "3" * 64,
+            "starts": 19, "boundaries": 7}
+    data = {"schema": "review-history-digests/1", "algorithm": "sha256-canonical-v1", "repository": "octo/repo",
+            "pr": 14, "incident": "185-locked-round", "incident_head": "e" * 40, "reference_version": "185-v2",
+            "report": "report-1", "cutoff": "2000-01-04T00:00:00Z", "views": {"rest": view, "graphql": dict(view)}}
+    data.update(changes)
+    return data
+
+
+class DerivationTest(unittest.TestCase):
+    """T004: record derivation, sha256-canonical-v1, the reviewed digest loader and the actor query parser."""
+
+    CUTOFF = "2000-01-04T00:00:00Z"
+
+    def test_control_derives_nineteen_starts_and_seven_eligible_boundaries_per_view(self):
+        derivation = derived()
+        self.assertFalse(derivation.access)
+        for source, view in derivation.views.items():
+            with self.subTest(source):
+                self.assertEqual(view.faults, set())
+                self.assertEqual(len(view.starts), 19)
+                self.assertTrue(all(s["label"] == "sdd:review-triage" and s["eligible"] for s in view.starts))
+                self.assertEqual(len(view.boundaries), 7)
+                self.assertTrue(all(b["eligible"] for b in view.boundaries))
+                # The grouped completion (PRRT_T08) is read through the auxiliary reads and adds no boundary.
+                self.assertNotIn("PRRT_T08", {b["thread_id"] for b in view.boundaries})
+        rest = derivation.views["rest"].boundaries[0]
+        self.assertEqual((rest["thread_id"], rest["instruction_id"], rest["reply_id"], rest["start_event_id"]),
+                         ("PRRT_T01", "103", "104", "6002"))
+        self.assertEqual(derivation.views["graphql"].boundaries[0]["start_event_id"], "LE_S02")
+
+    def test_control_digests_are_stable(self):
+        first = derived().views["rest"]
+        again = derived().views["rest"]
+        digest = diagnostic.digest_view(first.starts, first.boundaries, self.CUTOFF)
+        self.assertEqual(digest, diagnostic.digest_view(again.starts, again.boundaries, self.CUTOFF))
+        self.assertEqual(digest, {
+            "start_digest": "9aa8cafe4e89c6581b35d7c1f870318a779e4df7cb1bc20454e4cbafcac59db7",
+            "boundary_digest": "d473e6cac3934f360480f62023fca651986c859a5ec42d3b4557827bfb5433fa",
+            "boundary_id_digest": "23f625e707620eeb6cc1d559ffa02bd6932f6d329002047c33b37f0b74aa7f52",
+            "starts": 19, "boundaries": 7, "drift": False})
+        self.assertEqual(diagnostic.canonical([]), hashlib.sha256(b"").hexdigest())
+
+    def test_boundaries_at_equal_times_stay_distinct(self):
+        data = control()
+        threads = {t["id"]: t for t in data["review_threads"]}
+        for one, two in zip(threads["PRRT_T01"]["comments"]["nodes"], threads["PRRT_T02"]["comments"]["nodes"]):
+            two["createdAt"] = one["createdAt"]
+        view = derived(data).views["rest"]
+        self.assertEqual(len(view.boundaries), 7)
+        same = [b for b in view.boundaries if b["thread_id"] in ("PRRT_T01", "PRRT_T02")]
+        self.assertEqual(len({b["utc"] for b in same}), 1)
+        self.assertEqual(len({(b["thread_id"], b["reply_id"]) for b in same}), 2)
+
+    def test_an_escalation_specific_reply_is_its_own_boundary(self):
+        data = control()
+        data["issue_comment_nodes"]["IC_9401"]["lastEditedAt"] = "2000-01-03T04:35:00Z"
+        derivation = derived(data)
+        for view in derivation.views.values():
+            escalation = [b for b in view.boundaries if b["thread_id"] == "PRRT_T08"]
+            self.assertEqual([(b["instruction_id"], b["reply_id"], b["eligible"]) for b in escalation],
+                             [("802", "803", True)])
+            self.assertEqual(len(view.boundaries), 8)
+
+    def test_auxiliary_read_faults(self):
+        data = control()
+        data["issue_comment_nodes"]["IC_9401"]["body"] = 123
+        derivation = derived(data)
+        self.assertEqual(derivation.views["graphql"].faults, {"invalid"})
+        self.assertEqual(derivation.views["rest"].faults, set())
+        self.assertFalse(derivation.access)
+
+        def malformed_comment(records):
+            records.append(diagnostic.Record("sweep", None, 0, "auxiliary", "GET",
+                                             "/repos/octo/repo/issues/comments/9401", {"id": "x"}))
+        derivation = derived(mutate_records=malformed_comment)
+        self.assertEqual(derivation.views["rest"].faults, {"invalid"})
+        self.assertEqual(derivation.views["graphql"].faults, set())
+
+        def unclassifiable(records):
+            for record in records:
+                if record.path.endswith("/permission"):
+                    record.data = {"permission": "admin", "role_name": "read"}
+        self.assertTrue(derived(mutate_records=unclassifiable).access)
+
+        def null_node(records):
+            for record in records:
+                if record.purpose == "auxiliary" and record.path == "/graphql":
+                    record.data = {"data": {"node": None}}
+        self.assertTrue(derived(mutate_records=null_node).access)
+
+    def test_only_reader_accepted_starts_are_records(self):
+        view = derived().views["graphql"]
+        nodes = [n for page in control()["graphql_label_pages"] for n in page["nodes"]]
+        self.assertEqual(len(nodes), 25)
+        self.assertEqual({s["event_id"] for s in view.starts}, {n["id"] for n in nodes if n["label"]["name"] == "sdd:review-triage"})
+
+    def test_flipping_one_eligibility_changes_only_the_boundary_digest(self):
+        view = derived().views["rest"]
+        flipped = [dict(b) for b in view.boundaries]
+        flipped[3]["eligible"] = False
+        before = diagnostic.digest_view(view.starts, view.boundaries, self.CUTOFF)
+        after = diagnostic.digest_view(view.starts, flipped, self.CUTOFF)
+        self.assertNotEqual(before["boundary_digest"], after["boundary_digest"])
+        self.assertEqual(before["boundary_id_digest"], after["boundary_id_digest"])
+
+    def test_equal_count_substitution_at_an_equal_second_changes_the_digest(self):
+        view = derived().views["graphql"]
+        substituted = [dict(s) for s in view.starts]
+        substituted[5]["event_id"] = "LE_OTHER"
+        before = diagnostic.digest_view(view.starts, view.boundaries, self.CUTOFF)
+        after = diagnostic.digest_view(substituted, view.boundaries, self.CUTOFF)
+        self.assertEqual(before["starts"], after["starts"])
+        self.assertNotEqual(before["start_digest"], after["start_digest"])
+
+    def test_records_after_the_cutoff_are_drift(self):
+        view = derived().views["rest"]
+        digest = diagnostic.digest_view(view.starts, view.boundaries, view.starts[-2]["utc"])
+        self.assertTrue(digest["drift"])
+        self.assertEqual(digest["starts"], 18)
+
+    def test_two_starts_in_one_second_are_ambiguous(self):
+        data = control()
+        nodes = data["graphql_label_pages"][0]["nodes"]
+        locks = [n for n in nodes if n["label"]["name"] == "sdd:review-triage"]
+        locks[1]["createdAt"] = locks[0]["createdAt"]
+        events = [e for e in data["rest_timeline_pages"][0] if e["event"] == "labeled"
+                  and e["label"]["name"] == "sdd:review-triage"]
+        events[1]["created_at"] = events[0]["created_at"]
+        derivation = derived(data)
+        for source in ("rest", "graphql"):
+            self.assertIn("ambiguous", derivation.views[source].faults)
+
+    def write(self, directory, name, data):
+        text = data if isinstance(data, str) else json.dumps(data)
+        (Path(directory) / f"{name}.json").write_text(text, encoding="utf-8")
+
+    def test_reviewed_digest_loader_accepts_only_the_exact_schema(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.write(directory, "185-v2", reference())
+            loaded = diagnostic.load_reference(directory, "185-v2", repository="octo/repo", pr=14)
+            # The incident head is no scope gate (Q17): a live head that differs is accepted here.
+            self.assertEqual(loaded["incident_head"], "e" * 40)
+            fixture = "d323106e281ca5a28ffdb02110defb2980f32fb6dd68170eb1b92259528c4756"
+            hostile = {
+                "extra field": reference(extra=1),
+                "missing field": {k: v for k, v in reference().items() if k != "incident"},
+                "schema": reference(schema="review-history-digests/2"),
+                "algorithm": reference(algorithm="sha1"),
+                "version": reference(reference_version="185-v3"),
+                "repository": reference(repository="other/repo"),
+                "pr": reference(pr=15),
+                "pr type": reference(pr="14"),
+                "non-hex digest": reference(views={"rest": dict(reference()["views"]["rest"], start_digest="x" * 64),
+                                                   "graphql": reference()["views"]["graphql"]}),
+                "negative count": reference(views={"rest": dict(reference()["views"]["rest"], starts=-1),
+                                                   "graphql": reference()["views"]["graphql"]}),
+                "bad cutoff": reference(cutoff="2000-13-40T00:00:00Z"),
+                "missing incident head": {k: v for k, v in reference().items() if k != "incident_head"},
+                "short incident head": reference(incident_head="e" * 39),
+                "empty report": reference(report=" "),
+                "fixture digest": reference(views={"rest": dict(reference()["views"]["rest"], start_digest=fixture),
+                                                   "graphql": reference()["views"]["graphql"]}),
+                "fixture report": reference(report=fixture),
+                "extra view": reference(views=dict(reference()["views"], other=reference()["views"]["rest"])),
+            }
+            for name, data in hostile.items():
+                with self.subTest(name):
+                    self.write(directory, "185-v2", data)
+                    with self.assertRaises(diagnostic.ReferenceRejected):
+                        diagnostic.load_reference(directory, "185-v2", repository="octo/repo", pr=14)
+            self.write(directory, "185-v2", '{"schema": "a", "schema": "b"}')
+            with self.assertRaises(diagnostic.ReferenceRejected):
+                diagnostic.load_reference(directory, "185-v2", repository="octo/repo", pr=14)
+            self.write(directory, "185-replay-v1", reference(reference_version="185-replay-v1"))
+            for name in ("185-replay-v1", "../185-v2", "missing", "UPPER"):
+                with self.subTest(name), self.assertRaises(diagnostic.ReferenceRejected):
+                    diagnostic.load_reference(directory, name, repository="octo/repo", pr=14)
+
+    def test_actor_query_parser(self):
+        ids = ["LE_1", "LE_2"]
+        good = {"data": {"nodes": [{"id": "LE_1", "actor": {"id": "BOT_1"}}, {"id": "LE_2", "actor": {"id": "U_2"}}]}}
+        self.assertEqual(diagnostic.parse_actors(good, ids), {"LE_1": "BOT_1", "LE_2": "U_2"})
+        bad = {
+            "missing node": {"data": {"nodes": [None, good["data"]["nodes"][1]]}},
+            "null actor": {"data": {"nodes": [{"id": "LE_1", "actor": None}, good["data"]["nodes"][1]]}},
+            "missing actor": {"data": {"nodes": [{"id": "LE_1"}, good["data"]["nodes"][1]]}},
+            "unrequested ID": {"data": {"nodes": [{"id": "LE_9", "actor": {"id": "BOT_1"}}, good["data"]["nodes"][1]]}},
+            "short": {"data": {"nodes": good["data"]["nodes"][:1]}},
+            "errors": dict(good, errors=[{"message": "x"}]),
+            "other shape": {"data": {"node": None}},
+            "extra actor field": {"data": {"nodes": [{"id": "LE_1", "actor": {"id": "BOT_1", "login": "x"}},
+                                                     good["data"]["nodes"][1]]}},
+        }
+        for name, data in bad.items():
+            with self.subTest(name), self.assertRaises(diagnostic.InvalidRecord):
+                diagnostic.parse_actors(data, ids)
+        batches = diagnostic.actor_batches([f"LE_{i}" for i in range(101)])
+        self.assertEqual([len(b) for b in batches], [100, 1])
+        self.assertIn("nodes(ids: $ids)", diagnostic.ACTOR_QUERY)
+        diagnostic.check_graphql(json.dumps({"query": diagnostic.ACTOR_QUERY, "variables": {"ids": ids}}).encode())
 
 
 if __name__ == "__main__":

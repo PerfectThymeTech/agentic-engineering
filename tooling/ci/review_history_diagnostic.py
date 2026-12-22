@@ -6,15 +6,20 @@ every response the readers receive in memory, tagged by stage, view and page. No
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import subprocess
 import time
 import urllib.error
 import urllib.request
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Callable
+from unittest import mock
 from urllib.parse import urljoin, urlsplit
 
 API_URL = "https://api.github.com"
@@ -83,6 +88,7 @@ class Record:
     method: str
     path: str
     data: object
+    request: dict | None = None
 
 
 Opener = Callable[[str, str, dict, bytes | None, float | None], Response]
@@ -398,14 +404,14 @@ class Transport:
             self._fault(purpose, view, "invalid", path)
             raise HttpError(response.status) from None
 
-    def _record(self, view: str | None, purpose: str, method: str, path: str, data) -> int:
+    def _record(self, view: str | None, purpose: str, method: str, path: str, data, request: dict | None = None) -> int:
         page = 0
         if view:
             state = self.view(view)
             state.read = True
             state.pages += 1
             page = state.pages
-        self.records.append(Record(self.stage, view, page, purpose, method, path, data))
+        self.records.append(Record(self.stage, view, page, purpose, method, path, data, request))
         return page
 
     def rest_pages(self, endpoint: str, *, purpose: str, view: str | None = None) -> list:
@@ -443,7 +449,7 @@ class Transport:
             raise HttpError(response.status)
         if data.get("errors"):
             self._fault(purpose, view, "access", "/graphql")
-        self._record(view, purpose, "POST", "/graphql", data)
+        self._record(view, purpose, "POST", "/graphql", data, {"query": query, "variables": variables})
         if view == "graphql":
             self._label_page(data)
         return data
@@ -537,7 +543,7 @@ class Transport:
             if paginate:
                 return json.dumps(self.rest_pages(endpoint, purpose=purpose, view=view))
             data = self.get_json(f"{self.api_url}/{endpoint}", purpose=purpose, view=view)
-            self._record(view, purpose, "GET", urlsplit(endpoint).path, data)
+            self._record(view, purpose, "GET", "/" + urlsplit(endpoint).path, data)
             return json.dumps(data)
         except HttpError as err:
             # `gh` exits non-zero on a failed request; the readers catch exactly that.
@@ -559,3 +565,342 @@ class Transport:
         if "IssueComment" in query:
             return "auxiliary", None
         return "reader", None
+
+
+
+# Canonical records and digests (research.md R5, contracts/reviewed-digests.md) ---------------------------------
+
+LOCK_LABEL = "sdd:review-triage"
+ALGORITHM = "sha256-canonical-v1"
+SCHEMA = "review-history-digests/1"
+RECORD_ID = re.compile(r"[A-Za-z0-9_+/=-]{1,128}")
+UTC = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+HEX40, HEX64 = re.compile(r"[0-9a-f]{40}"), re.compile(r"[0-9a-f]{64}")
+# The #247 sanitized fixture (tooling/tests/fixtures/185-replay-v1.json) never proves live identities.
+FIXTURE_DIGESTS = frozenset({"d323106e281ca5a28ffdb02110defb2980f32fb6dd68170eb1b92259528c4756"})
+FIXTURE_VERSIONS = frozenset({"185-replay-v1"})
+ACTOR_QUERY = "query($ids: [ID!]!) { nodes(ids: $ids) { ... on LabeledEvent { id actor { ... on Node { id } } } } }"
+ACTOR_BATCH = 100
+
+
+class InvalidRecord(Exception):
+    """A record the derivation can't establish: `invalid record` for its view."""
+
+
+def _utc(value) -> str:
+    """The same UTC second the readers compare (triage_sweep._ordered_time without the ordering check)."""
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(Z|[+-]\d\d:\d\d)", value):
+        raise InvalidRecord("time")
+    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%S%z").astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _id(value) -> str:
+    text = str(value) if type(value) is int and value > 0 else value
+    if not isinstance(text, str) or not RECORD_ID.fullmatch(text):
+        raise InvalidRecord("id")
+    return text
+
+
+def canonical(records: list[dict]) -> str:
+    """`sha256-canonical-v1` step 4: sorted-key compact JSON per record, joined with newlines."""
+    lines = [json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True) for record in records]
+    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
+
+
+def digest_view(starts: list[dict], boundaries: list[dict], cutoff: str) -> dict:
+    """Digests and counts of one view up to the cut-off; records after it are drift (steps 1-4)."""
+    kept = [dict(start, order=index) for index, start in enumerate(s for s in starts if s["utc"] <= cutoff)]
+    inside = [b for b in boundaries if b["utc"] <= cutoff]
+    ordered = sorted(({k: v for k, v in b.items() if k != "utc"} for b in inside),
+                     key=lambda b: (b["thread_id"], b["reply_id"]))
+    return {"start_digest": canonical(kept), "boundary_digest": canonical(ordered),
+            "boundary_id_digest": canonical([{k: v for k, v in b.items() if k != "eligible"} for b in ordered]),
+            "starts": len(kept), "boundaries": len(ordered),
+            "drift": len(kept) < len(starts) or len(inside) < len(boundaries)}
+
+
+class ReferenceRejected(Stop):
+    def __init__(self):
+        super().__init__("reference rejected", "run")
+
+
+def _unique(pairs):
+    data = {}
+    for key, value in pairs:
+        if key in data:
+            raise ValueError("duplicate field")
+        data[key] = value
+    return data
+
+
+def load_reference(directory: Path, reference: str, *, repository: str, pr: int) -> dict:
+    """The reviewed digest set, validated exactly against contracts/reviewed-digests.md, or a run stop."""
+    if not isinstance(reference, str) or not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,63}", reference) \
+            or reference in FIXTURE_VERSIONS:
+        raise ReferenceRejected()
+    try:
+        data = json.loads((Path(directory) / f"{reference}.json").read_text(encoding="utf-8"),
+                          object_pairs_hook=_unique)
+    except (OSError, ValueError):
+        raise ReferenceRejected() from None
+    top = {"schema", "algorithm", "repository", "pr", "incident", "incident_head", "reference_version", "report",
+           "cutoff", "views"}
+    view_keys = {"start_digest", "boundary_digest", "boundary_id_digest", "starts", "boundaries"}
+    try:
+        views = data["views"]
+        valid = (isinstance(data, dict) and set(data) == top and data["schema"] == SCHEMA
+                 and data["algorithm"] == ALGORITHM and data["repository"] == repository
+                 and type(data["pr"]) is int and data["pr"] == pr
+                 and isinstance(data["incident"], str) and data["incident"].strip()
+                 and isinstance(data["incident_head"], str) and HEX40.fullmatch(data["incident_head"])
+                 and data["reference_version"] == reference
+                 and isinstance(data["report"], str) and data["report"].strip()
+                 and isinstance(data["cutoff"], str) and UTC.fullmatch(data["cutoff"])
+                 and isinstance(views, dict) and set(views) == set(VIEWS))
+        if valid:
+            datetime.strptime(data["cutoff"], "%Y-%m-%dT%H:%M:%SZ")
+            for view in views.values():
+                valid = valid and isinstance(view, dict) and set(view) == view_keys and all(
+                    isinstance(view[k], str) and HEX64.fullmatch(view[k]) and view[k] not in FIXTURE_DIGESTS
+                    for k in ("start_digest", "boundary_digest", "boundary_id_digest")) and all(
+                    type(view[k]) is int and view[k] >= 0 for k in ("starts", "boundaries"))
+    except (KeyError, TypeError, ValueError):
+        valid = False
+    if not valid or data["report"] in FIXTURE_DIGESTS:
+        raise ReferenceRejected()
+    return data
+
+
+def actor_batches(event_ids: list[str]) -> list[list[str]]:
+    """The reviewed actor query's batches: at most 100 IDs per request (research.md R1, Q24)."""
+    return [event_ids[i:i + ACTOR_BATCH] for i in range(0, len(event_ids), ACTOR_BATCH)]
+
+
+def parse_actors(response: dict, requested: list[str]) -> dict[str, str]:
+    """Map each requested label event to its actor's node ID; any other shape is an invalid record."""
+    try:
+        nodes = response["data"]["nodes"]
+    except (KeyError, TypeError):
+        raise InvalidRecord("actor shape") from None
+    if response.get("errors") or not isinstance(nodes, list) or len(nodes) != len(requested):
+        raise InvalidRecord("actor shape")
+    actors = {}
+    for node, wanted in zip(nodes, requested):
+        if not isinstance(node, dict) or node.get("id") != wanted or set(node) != {"id", "actor"}:
+            raise InvalidRecord("actor node")
+        actor = node["actor"]
+        if not isinstance(actor, dict) or set(actor) != {"id"}:
+            raise InvalidRecord("actor")
+        actors[wanted] = _id(actor["id"])
+    return actors
+
+
+# The derivation (Q28, Q49-Q54) --------------------------------------------------------------------------------
+
+@dataclass
+class Derivation:
+    views: dict
+    access: bool = False
+    threads: list = field(default_factory=list)
+    reply_times: set = field(default_factory=set)
+
+
+def _pull(data) -> dict:
+    return data["data"]["repository"]["pullRequest"]
+
+
+def _threads(records: list[Record]) -> list[dict]:
+    """Review threads as the Python reader holds them, from the recorded thread and comment pages."""
+    threads, extra = [], {}
+    for record in records:
+        if record.method != "POST" or record.purpose != "reader" or not isinstance(record.data, dict):
+            continue
+        data = record.data.get("data") or {}
+        pull = (data.get("repository") or {}).get("pullRequest") or {}
+        if "reviewThreads" in pull:
+            threads.extend(pull["reviewThreads"]["nodes"])
+        node = data.get("node")
+        if isinstance(node, dict) and "comments" in node:
+            extra.setdefault((record.request or {}).get("variables", {}).get("id"), []).extend(node["comments"]["nodes"])
+    shaped = []
+    for thread in threads:
+        comments = []
+        for comment in list(thread["comments"]["nodes"]) + extra.get(thread["id"], []):
+            comment = dict(comment)
+            if isinstance(comment.get("databaseId"), str) and comment["databaseId"].isdigit():
+                comment["databaseId"] = int(comment["databaseId"])
+            comment["createdAt"] = _utc(comment.get("createdAt"))
+            comments.append(comment)
+        shaped.append(dict(thread, comments=comments))
+    return shaped
+
+
+def _check_auxiliary(records: list[Record], views: dict, reader) -> bool:
+    """Body faults of the auxiliary reader reads (research.md R5, Q54); returns whether access differs."""
+    access = False
+    for record in records:
+        if record.purpose != "auxiliary":
+            continue
+        if record.path == "/graphql":
+            node = ((record.data or {}).get("data") or {}).get("node") if isinstance(record.data, dict) else None
+            if node is None:
+                access = True
+                continue
+            author = node.get("author") if isinstance(node, dict) else None
+            if not (isinstance(node, dict) and isinstance(node.get("body"), str) and isinstance(author, dict)
+                    and isinstance(author.get("login"), str) and isinstance(node.get("isMinimized"), bool)
+                    and str(node.get("databaseId", "")).isdigit()):
+                views["graphql"].faults.add("invalid")
+                continue
+            try:
+                _utc(node.get("createdAt"))
+            except InvalidRecord:
+                views["graphql"].faults.add("invalid")
+        elif record.path.endswith("/permission"):
+            data = record.data if isinstance(record.data, dict) else {}
+            roles = [data.get("permission"), data.get("role_name")]
+            grants = {role in reader.WRITE_ROLES for role in roles
+                      if isinstance(role, str) and (role in reader.WRITE_ROLES or role in reader.NON_WRITE_ROLES)}
+            if len(grants) != 1:
+                access = True
+        elif "/issues/comments/" in record.path:
+            data = record.data
+            if not (isinstance(data, dict) and type(data.get("id")) is int and isinstance(data.get("body"), str)
+                    and isinstance((data.get("user") or {}).get("login"), str)):
+                views["rest"].faults.add("invalid")
+                continue
+            try:
+                _utc(data.get("created_at"))
+            except InvalidRecord:
+                views["rest"].faults.add("invalid")
+    return access
+
+
+@contextmanager
+def _replayed_permissions(reader, records: list[Record]):
+    """Serve the reader's own permission rule from the recorded responses; nothing is sent."""
+    bodies = {r.path: r.data for r in records if r.purpose == "auxiliary" and r.path.endswith("/permission")}
+
+    def gh_text(args, **_):
+        path = "/" + args[-1] if args and args[0] == "api" and len(args) == 2 else ""
+        if path not in bodies:
+            raise subprocess.CalledProcessError(1, ["gh", *args])
+        return json.dumps(bodies[path])
+    with mock.patch.object(reader, "gh_text", side_effect=gh_text):
+        yield
+
+
+def _starts(view: str, records: list[Record], actors: dict | None, state: View) -> list[dict]:
+    starts = []
+    if view == "rest":
+        events = [e for r in records if r.view == "rest" for e in r.data]
+        candidates = [(e, e.get("id"), (e.get("actor") or {}).get("id"), e.get("created_at"))
+                      for e in events if isinstance(e, dict) and e.get("event") == "labeled"]
+    else:
+        nodes = [n for r in records if r.view == "graphql" for n in (_pull(r.data).get("timelineItems") or {}).get("nodes", [])]
+        candidates = [(n, n.get("id"), (actors or {}).get(n.get("id")), n.get("createdAt"))
+                      for n in nodes if isinstance(n, dict)]
+    for item, event_id, actor_id, created in candidates:
+        label = (item.get("label") or {}).get("name")
+        if label != LOCK_LABEL:
+            continue
+        try:
+            starts.append({"event_id": _id(event_id), "actor_id": _id(actor_id), "action": "labeled",
+                           "label": label, "utc": _utc(created), "order": len(starts), "eligible": True})
+        except InvalidRecord:
+            state.faults.add("invalid")
+    seconds = [s["utc"] for s in starts]
+    if len(seconds) != len(set(seconds)):
+        state.faults.add("ambiguous")
+    if any(b < a for a, b in zip(seconds, seconds[1:])):
+        state.faults.add("ambiguous")
+    return starts
+
+
+def _instruction(reader, thread: dict, reply: dict) -> dict | None:
+    found = reader.awaited_decision(thread, lambda login: True, [""])
+    if found:
+        return found
+    earlier = [c for c in thread["comments"][1:] if c["createdAt"] <= reply["createdAt"] and c is not reply
+               and (c.get("author") or {}).get("__typename") == "User" and reader.DECISION.search(c.get("body") or "")]
+    return earlier[-1] if earlier else None
+
+
+def _boundaries(reader, threads: list[dict], decides, starts: list[dict], state: View) -> tuple[list[dict], set]:
+    locks = [s["utc"] for s in starts]
+    boundaries, eligible_times = [], set()
+    for thread in threads:
+        if not thread.get("isResolved"):
+            continue
+        real = reader.decisive_boundaries([thread], decides, locks)
+        candidates = real | reader.decisive_boundaries([thread], lambda login: True, locks)
+        eligible_times |= real
+        for at in sorted(candidates):
+            replies = [c for c in thread["comments"][1:] if reader.is_triage_reply(c) and c["createdAt"] == at]
+            prior = [s for s in starts if s["utc"] <= at]
+            instruction = _instruction(reader, thread, replies[-1]) if replies else None
+            try:
+                if not replies or not prior or not instruction:
+                    raise InvalidRecord("boundary")
+                boundaries.append({"thread_id": _id(thread["id"]), "instruction_id": _id(instruction["databaseId"]),
+                                   "reply_id": _id(replies[-1]["databaseId"]), "start_event_id": prior[-1]["event_id"],
+                                   "eligible": at in real, "utc": at})
+            except InvalidRecord:
+                state.faults.add("invalid")
+    return boundaries, eligible_times
+
+
+def derive(transport: Transport, stage: str, reader, *, actors: dict | None = None) -> Derivation:
+    """One reviewed derivation of #215's and #241's rules over the pages the transport recorded.
+
+    The reader module's own functions decide grouped completions, decisions and boundaries; this only feeds
+    them the recorded responses and canonicalizes the result. Nothing is sent.
+    """
+    records = [r for r in transport.records if r.stage == stage]
+    views = {}
+    for source in VIEWS:
+        seen = transport.views.get((stage, source), View(source))
+        views[source] = View(source, read=seen.read, pages=seen.pages, complete=seen.complete,
+                             faults=set(seen.faults))
+    access = _check_auxiliary(records, views, reader)
+    timeline = [e for r in records if r.view == "rest" for e in r.data]
+    nodes = {r.request["variables"]["id"]: r.data["data"]["node"] for r in records
+             if r.purpose == "auxiliary" and r.path == "/graphql" and r.request
+             and isinstance(r.data, dict) and isinstance((r.data.get("data") or {}).get("node"), dict)}
+
+    def graphql(query, **variables):
+        if variables.get("id") not in nodes:
+            raise subprocess.CalledProcessError(1, ["gh", "api", "graphql"])
+        return {"node": nodes[variables["id"]]}
+
+    derivation = Derivation(views, access)
+    try:
+        derivation.threads = _threads(records)
+    except (InvalidRecord, KeyError, TypeError):
+        views["graphql"].faults.add("invalid")
+        return derivation
+    with _replayed_permissions(reader, records), mock.patch.dict(os.environ, {"GITHUB_SERVER_URL": os.environ.get(
+            "GITHUB_SERVER_URL", "https://github.com")}):
+        decides = reader.decision_checker(transport.repo)
+        try:
+            threads = reader.with_group_history(transport.repo, transport.pr, derivation.threads, timeline, decides,
+                                                graphql=graphql)
+        except reader.PermissionUnavailable:
+            derivation.access = True
+            return derivation
+        except (subprocess.CalledProcessError, KeyError, TypeError, ValueError, StopIteration):
+            views["rest" if not nodes else "graphql"].faults.add("invalid")
+            threads = derivation.threads
+        derivation.threads = threads
+        for source in VIEWS:
+            if not views[source].read:
+                continue
+            starts = _starts(source, records, actors, views[source])
+            try:
+                boundaries, times = _boundaries(reader, threads, decides, starts, views[source])
+            except reader.PermissionUnavailable:
+                derivation.access = True
+                boundaries, times = [], set()
+            views[source].starts, views[source].boundaries = starts, boundaries
+            derivation.reply_times |= times
+    return derivation
