@@ -1970,7 +1970,8 @@ class LockSequenceTest(unittest.TestCase):
                 sweep.fetch_lock_events(REPO, 14, HEAD)
 
     def test_missing_or_invalid_head_is_incomplete_before_the_read(self):
-        for head in ("", None, "abc123", HEAD.upper(), HEAD + "0", f" {HEAD}", 40):
+        # "unknown" is _revision's own invalid sentinel, so it must not pass as a head either.
+        for head in ("", None, "unknown", "abc123", HEAD.upper(), HEAD + "0", f" {HEAD}", 40):
             with self.subTest(head=head), \
                     patch.object(sweep, "_review_query", side_effect=AssertionError("no unbound read")), \
                     self.assertRaisesRegex(sweep.HistoryIncomplete, "PR head"):

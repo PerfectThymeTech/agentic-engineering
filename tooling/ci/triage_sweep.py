@@ -1322,8 +1322,8 @@ def _label_locks(events: Iterator[dict], time_field: str) -> list[str]:
 
 def fetch_lock_events(repo: str, number: int, head: str) -> list[dict]:
     """The independent lock history: bounded, bound to `head`, and never a partial read."""
-    if _revision(head) != head:
-        # An empty or invalid head would leave the read unbound to the claimed commit.
+    if not _is_revision(head):
+        # An empty or invalid head (including the "unknown" sentinel) would leave the read unbound.
         raise HistoryIncomplete("missing or invalid PR head")
     stats = {}
     events = []
@@ -1408,8 +1408,12 @@ def _review_head(repo: str, number: int) -> str:
     return gh_text(["api", f"repos/{repo}/pulls/{number}", "--jq", ".head.sha"]).strip()
 
 
+def _is_revision(value: object) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}", value) is not None
+
+
 def _revision(value: str | None) -> str:
-    return value if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}", value) else "unknown"
+    return value if _is_revision(value) else "unknown"
 
 
 def _reader_revision(reader: str) -> str:
