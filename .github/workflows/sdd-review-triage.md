@@ -346,10 +346,10 @@ permissions:
   pull-requests: read
 engine:
   id: copilot
-  # A different model family (Anthropic) than the sdd-developer agent (OpenAI), so the triage is independent.
+  # A different model family (OpenAI) than the sdd-developer agent (Anthropic), so the triage is independent.
   # Exact catalog IDs plus reasoning effort; see docs/setup.md#models-per-agent.
   # The lock job's thread snapshot routes each round to a tier (TIERS there); the fallback is the strong tier.
-  model: ${{ needs.lock.outputs.model || 'claude-opus-5.5?effort=high' }}
+  model: ${{ needs.lock.outputs.model || 'gpt-6.2-sol?effort=high' }}
 # Keep an explicit model (gh-aw 1.3+ would otherwise route by cost).
 model-routing: false
 timeout-minutes: 30
@@ -397,7 +397,7 @@ tools:
   # ecosystem for their packages to `network` above, then run
   # `gh aw compile`. After a round, a 🔔 on the pull request names any
   # command or URL triage was denied.
-  bash: ["git:*", "python3:*", "python:*"]
+  bash: ["git:*", "python3:*", "python:*", "mktemp:*", "node:*"]
   # web-fetch:
 pre-agent-steps:
   - name: Write the pull request's changes for the agent
@@ -620,12 +620,12 @@ safe-outputs:
         done
         grep -q -- '--verify-decisions' "$trusted/triage_sweep.py"
         HARNESS_SHA="$ref" python3 -I "$trusted/triage_sweep.py" --verify-decisions
-  # Threat detection keeps the strong model in every tier: the cheap tier
+  # Threat detection keeps the strong setting in every tier: the cheap tier
   # saves on the agent, not on the security check of its output.
   threat-detection:
     engine:
       id: copilot
-      model: claude-opus-5.5?effort=high
+      model: gpt-6.2-sol?effort=high
   # Always publish as github-actions[bot], even if a GH_AW_GITHUB_TOKEN secret
   # is added later: the pre-check, the thread snapshot, the triage sweep, and
   # SDD gates recognize triage output only from that account.
@@ -1419,10 +1419,10 @@ jobs:
 
           # Route the round to a model tier (docs/setup.md#models-per-agent). Cheap: a few short Copilot code
           # review threads without replies, on nothing security-relevant, before the last round. Everything else
-          # stays on the strong model: a person's `triage:` reply (a decision or a question), round 3 and later, a
+          # stays on the strong tier: a person's `triage:` reply (a decision or a question), round 3 and later, a
           # thread that a person or the spec-conformance review started, a security-relevant path or topic, or more
           # or longer threads.
-          TIERS = {"strong": "claude-opus-5.5?effort=high", "cheap": "claude-sonnet-5.5?effort=medium"}
+          TIERS = {"strong": "gpt-6.2-sol?effort=high", "cheap": "gpt-6.2-sol?effort=medium"}
           CHEAP_MAX_THREADS = 3
           CHEAP_MAX_PROSE = 1000  # characters outside code blocks
           CHEAP_MAX_BODY = 4000  # with code, such as a suggestion block
@@ -1867,6 +1867,48 @@ jobs:
             echo "::error::This attempt reused the thread snapshot of attempt ${SNAPSHOT_ATTEMPT}, so it published nothing. Add the sdd:re-triage label to the pull request (or re-run all jobs) instead of re-running only the failed jobs."
             exit 1
           fi
+  request_review:
+    # Requests one Copilot review of this round's material push. CI recovery's
+    # recover job shares the concurrency group, so only one requester per pull
+    # request reads and writes at a time and neither is cancelled or dropped.
+    # The request re-reads its evidence right before writing, so it runs beside
+    # finish: gh-aw doesn't let a job depend on finish's status-only gate.
+    needs: [lock, safe_outputs]
+    if: always() && needs.lock.result != 'skipped' && needs.safe_outputs.outputs.push_commit_sha != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: sdd-code-review-pr-${{ github.event.pull_request.number || inputs.item_number }}
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number || inputs.item_number }}
+      # The commit this round pushed and the head it started from.
+      PUSHED_SHA: ${{ needs.safe_outputs.outputs.push_commit_sha }}
+      EVIDENCE: ${{ needs.lock.outputs.evidence }}
+      SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
+    steps:
+      - name: Check out the requester
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # This job can write, so it runs the default branch's requester, never the
+          # pull request's copy. The pull request's revisions are only compared as data.
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          # Comparing the round's revisions and the last reviewed one needs full history,
+          # which also fetches the base branch and this same-repository pull request's head.
+          fetch-depth: 0
+      - name: Request one Copilot review of this round's push
+        run: |
+          # An empty starting head gives "unproven": a pushed SHA alone proves nothing.
+          before="$(python3 -c 'import json, os; print((json.loads(os.environ.get("EVIDENCE") or "{}")).get("head") or "")' || true)"
+          python3 tooling/ci/code_review.py request --number "${PR}" --before "${before}" --after "${PUSHED_SHA}" \
+            || echo "::warning::Couldn't confirm a Copilot review request. SDD gates shows whether the head still needs a review."
 ---
 
 # SDD review triage
