@@ -23,6 +23,10 @@ Compare with the [offline contract](contracts/publication.md):
    unchanged thread results. Check hostile text and malformed input do not
    leak history. Repeating the same input produces identical output and
    no request, mutation or model invocation.
+4. In tests remove `minimized` or `last_edited_at` from a grouped
+   command, the index or a reply's cited response: `complete` false, a
+   timeline `history_gap` row, no grouped credit and uncertain effects.
+   Both fixtures record these fields, so steps 1 and 2 are unchanged.
 
 Check compatibility using the unchanged harness and the PR diff:
 

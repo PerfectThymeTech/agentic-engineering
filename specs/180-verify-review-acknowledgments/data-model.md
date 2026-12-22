@@ -13,6 +13,25 @@ Match all references within one repository and PR. Do not mutate input.
 | `Classification` | `state`, `revision`, `reason`, `actor`, `step`, `links` | One result per instruction and target, or per unsupported finding. Use the [fixed vocabulary](contracts/publication.md#report); include only safe links. |
 | `Effect` | `source`, `thread`, `revision`, `kind`, `observations`, `state` | Identity is original instruction ID, thread node/root, full head and `reply` or `resolution`. Observations include originating run/attempt and independent readback. State: `confirmed`, `absent` or `uncertain`. Retries do not change identity. |
 
+## Comment metadata
+
+Absent visibility or edit metadata never means visible and unedited.
+Every comment record below must contain both fields:
+
+| Source | Records | Visibility | Edit history |
+| --- | --- | --- | --- |
+| `Snapshot.history.threads`, and `state` threads of `Snapshot.history.indexes` entries | each thread comment | `isMinimized` (boolean) | `lastEditedAt` (`null` or UTC timestamp) |
+| `Snapshot.history.timeline` | each `event: "commented"` record: grouped commands, indexes and claims, and responses that triage replies cite | `minimized` (boolean) | `last_edited_at` (`null` or UTC timestamp) |
+
+A mistyped value is an invalid snapshot (exit 2). A missing field makes
+that source `untrusted` even when `Snapshot.coverage` records it as
+`complete`. The existing value rules are unchanged: a minimized or
+edited command or reply still earns no credit. An untrusted `timeline`
+gives the outcome of a timeline gap: a `history_gap` row, `complete`
+false, no grouped member proven or dismissed, `unclear_claim` kept, no
+claim retired and each effect that relies on it `uncertain` and blocking
+with `history` missing.
+
 ## Evaluation order
 
 1. Separate body-only and #185-specific identities before matching threads.

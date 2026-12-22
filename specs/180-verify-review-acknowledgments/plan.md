@@ -51,7 +51,9 @@ and tools. No exception requested.
 1. **Input and isolation (FR-014–016).** Add `tooling/ci/triage_report.py`
    with a narrow stdin/stdout entry point around pure functions. Live
    readers never import or invoke it. No `gh`, model, mutation or dispatch
-   client. Reject malformed input without echoing it.
+   client. Reject malformed input without echoing it. A comment record
+   without its visibility and edit metadata makes its source untrusted,
+   even when coverage says complete ([data model](data-model.md#comment-metadata)).
 2. **Classify (FR-011–012, FR-017).** Use recorded actor access and
    chronological comments. Reuse `triage_decisions.parse`, `View.choose`
    on a private in-memory view and `triage_sweep.is_triage_reply` where

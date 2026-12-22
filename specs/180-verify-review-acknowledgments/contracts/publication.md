@@ -19,6 +19,13 @@ a fixed diagnostic on stderr and no report. Never echo input on error.
   appearance in push history does not prove ancestry. Successful jobs in
   the cited run attempt must record `checkout: "head"` and the full `tested`
   SHA matching the instruction revision. The run head alone is not proof.
+- Every thread comment and every `commented` timeline record must carry
+  the [comment metadata](../data-model.md#comment-metadata): visibility
+  and edit history. A mistyped value exits 2. A missing field makes the
+  source `untrusted` even when its coverage is `complete`, so it cannot
+  prove a grouped command, an index or claim, or publication evidence.
+  An untrusted timeline yields a `history_gap` row and `complete` false,
+  credits no grouped member and leaves dependent effects `uncertain`.
 - All conclusions are conditional on the recorded observations. Replay
   cannot authenticate an arbitrary file against GitHub. Do not accept a
   caller-provided verdict flag, a quote or a URL as evidence. Check the

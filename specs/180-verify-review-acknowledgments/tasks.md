@@ -49,6 +49,12 @@ All focused checks below come from the [quickstart](quickstart.md).
 - [X] T022 Run `specs/180-verify-review-acknowledgments/quickstart.md` end to end, including `python3 -m unittest discover -s tooling/tests -v` (Harness checks) and `git diff --name-status origin/main...HEAD` (FR-015–018, SC-005–008).
   Expect both example reports, green unchanged existing tests and no changes outside the feature artifacts, offline module, new tests and fixtures. Confirm no live entry point, permissions, counters, ledger rules or merge blockers changed. Log observed classifications, effect states and separate model and write request counts in ledger history.
 
+## Phase 6: Design revision - timeline comment metadata (E5019016575)
+
+- [ ] T023 Test absent timeline comment metadata in `tooling/tests/test_triage_report.py`, then keep its validation result in `tooling/ci/triage_report.py` and record the fields in `tooling/tests/fixtures/triage_report/six.json` and `tooling/tests/fixtures/triage_report/interrupted.json` (FR-011, FR-013–015, SC-006–007).
+  Validate [data-model.md](data-model.md#comment-metadata) `Snapshot.coverage` and `Snapshot.history` per the [trust rules](contracts/publication.md#inputs-and-trust). The report's own test builders and both fixtures record `minimized: false` and `last_edited_at: null` on each `commented` timeline record.
+  Check: `python3 -m unittest -v tooling.tests.test_triage_report` removes `minimized`, then `last_edited_at`, from the grouped command, the index and a reply's cited response (six cases, each failing before the fix) under complete coverage. Each gives `complete` false, a timeline `history_gap` row, no grouped proof or dismissal, no claim change and uncertain blocking effects missing `history`; an unclear claim keeps `unclear_claim`. Mistyped fields still exit 2 without echo, and thread-comment metadata cases stay green. Then run the [quickstart](quickstart.md): unchanged `six.json` and `interrupted.json` reports, byte-identical replay, the focused compatibility suite and `git diff --check`.
+
 ## Dependencies and execution order
 
 T015 → T016 → US1 (T017–T019) → US2 (T020–T021) → T022. Build the
@@ -57,3 +63,5 @@ instructions. Both stories are required before convergence. No parallel
 pushes: the module and tests overlap. Within US1 compare inline and
 grouped cases independently; within US2 compare lost readback and stale
 revision cases independently.
+
+T023 follows T022 as one push and repeats its quickstart checks.
