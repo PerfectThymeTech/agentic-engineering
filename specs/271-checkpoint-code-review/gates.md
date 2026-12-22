@@ -74,3 +74,4 @@ on the human's behalf.
 - 2026-12-22 — unexplained one-time failure: test_readiness SweepTest.test_observer_expires_off_lock_without_rearming (150 != 300) failed in the first of four full Linux runs on f9ea349 and not since (0 of 3 full runs, 0 of over 4000 runs alone; the same runs on 8e65ebe also passed). Cause unknown; this feature changes neither that test nor the readiness modules, which import triage_sweep.py and ci_recovery_github.py
 - 2026-12-22 — push and draft pull request authorized by @marvinbuss (relayed by coordinator session f757d6ec); no merge, rollout or live settings
 - 2026-12-22 — converged after 1 pass(es); tests green
+- 2026-12-22 — correction: @marvinbuss authorized pushing and opening a pull request; opening it as a draft is this repository's default, not part of that decision
