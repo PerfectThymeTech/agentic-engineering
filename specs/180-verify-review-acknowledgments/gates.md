@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 3
+converge_passes: 4
 converge_gap_passes: 1
 review_rounds: 31
 updated: 2026-12-22
@@ -140,3 +140,6 @@ on the human's behalf.
 - 2026-12-22 — converged after 3 pass(es); tests green
 - 2026-12-22 — review-history hold preserved: SDD gates run 51120489131 on e76c13d failed closed (round starts disagree); not changed by this feature
 - 2026-12-22 — author-side repair batch 3 (maintainer-authorized, PR #250 comment 7961553555, offline report only; sole writer at d10571a, approved design 84ed457 unchanged): nine threads checked at d10571a. Fixed at 2cb6548: E5021107028 a non-list thread or index-state comments collection or a non-object comment exits 2, unrecorded comments mark the source untrusted; E5021107080 a non-list entries collection, non-object entry or state exits 2, unrecorded entries or state mark indexes untrusted with a history_gap row; E5021107158 a newer verdict with an unreadable triage author withholds the older proof and verdict link. Already fixed, regression added: E5020381710 (b4f6fbc, reply effect uncertain and blocking); E5021179075 (edited or minimized inline source, current and historical, confirms no effect; unedited history still confirmed). Already fixed earlier: E5016016088, E5016016093, E5016016101 (72cd649). No change: E5020003141 (live refresh_index PATCHes the index, so lastEditedAt is expected; binding requires the exact canonical render), and wrong-bot or person lookalike verdicts in E5021107158 stay ignored per FR-003. No design change. triage_report 122 OK (3 new tests, 12 subtests failed before the fix); fixtures replay byte-identical; focused compatibility OK; harness 1469 run (2 known env-only supply-chain failures); git diff --check clean
+- 2026-12-22 — converge pass 4 (full, intermediate: missing baseline or impact evidence) at 5e8c68d vs main 51e397b, approval 84ed457, tree 58b7589: 55/55 keys checked (18 FR, 9 AC, 8 SC, plan:offline-report, T015-T023, constitution I-VII, 3 tests), 0 omitted; gaps 0 (repair batch 3 at 2cb6548 within T023 scope; design unchanged since 84ed457 except the T023 tick); open tasks 0; checks triage_report (122 tests), fixture_replay (byte-identical), focused_baseline (261), diff_check (local) and harness (CI run 51129803849 attempt 1) succeeded; next=eligible
+- 2026-12-22 — converged after 4 pass(es); tests green
+- 2026-12-22 — review-history hold preserved: SDD gates run 51129804190 on 5e8c68d failed closed (round starts disagree); not changed by this feature
