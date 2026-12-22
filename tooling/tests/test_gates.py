@@ -550,6 +550,14 @@ class SddGatesTest(unittest.TestCase):
         reviews.write_text("".join(json.dumps(r) + "\n" for r in (
             review("github-actions[bot]", "2026-12-20T09:00:00Z"), review())), encoding="utf-8")
         check(reviewed)
+        reviews.write_text("".join(json.dumps(r) + "\n" for r in (
+            review(), review(at="2026-12-20T11:00:00Z", state="CHANGES_REQUESTED"))), encoding="utf-8")
+        check(reviewed, f"{required}a Copilot review requests changes; it blocks until Copilot approves or a person "
+                        f"dismisses it{next_step}")
+        reviews.write_text("".join(json.dumps(r) + "\n" for r in (
+            review(), review(at="2026-12-20T11:00:00Z", state="CHANGES_REQUESTED"),
+            review(at="2026-12-20T12:00:00Z", state="APPROVED"))), encoding="utf-8")
+        check(reviewed)
 
         ledger("log", "round 1 answered")
         bookkeeping = commit("ledger")
@@ -1061,7 +1069,7 @@ class TriageSweepTest(unittest.TestCase):
         return [
             {"event": "review_requested", "created_at": "2026-12-05T21:27:00Z",
              "actor": {"login": "requester", "type": "User"}, "requested_reviewer": self.COPILOT},
-            {"event": "reviewed", "submitted_at": self.REVIEW_AT, "user": self.COPILOT},
+            {"event": "reviewed", "submitted_at": self.REVIEW_AT, "user": self.COPILOT, "state": "commented"},
             *extra,
         ]
 
@@ -1585,7 +1593,7 @@ class TriageSweepTest(unittest.TestCase):
                       "vars.AGENTIC_WORKFLOWS == 'on'", "vars.SDD_AUTO_FIX_CI == 'on'",
                       "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)",
                       "github.event_name != 'pull_request'", "!inputs.wait",
-                      "group: sdd-ci-recovery-pr-${{ matrix.pr }}", "cancel-in-progress: false",
+                      "group: sdd-code-review-pr-${{ matrix.pr }}", "cancel-in-progress: false", "queue: max",
                       "name: sdd-ci-recovery", "deployment: false", "persist-credentials: false",
                       "ref: ${{ github.sha }}", "fetch-depth: 0", "SDD_CI_STATE_KEY: ${{ secrets.SDD_CI_STATE_KEY }}",
                       "python3 tooling/ci/triage_sweep.py --recover-ci"):
@@ -3317,24 +3325,49 @@ esac
         bash = shutil.which("bash")
         if not bash:
             self.skipTest("bash isn't installed")
-        checkout = self.block("        id: notifier\n",
-                              "\n      - name: Request one Copilot review of this round's push", 0)
-        self.assertIn("fetch-depth: 0", checkout)
-        self.assertNotIn("sparse-checkout", checkout)
-        step = self.block("      - name: Request one Copilot review of this round's push\n",
-                          "\n      - name: Ask a person to approve held checks", 0)
-        head, script = step.split("        run: |\n")
-        self.assertIn("if: always() && steps.notifier.outcome == 'success' && env.PUSHED_SHA != ''\n", head)
+        self.assertNotIn("code_review.py", self.block("  finish:\n", "\n  request_review:\n", 0))
+        job = self.block("  request_review:\n", "\n---\n", 0)
+        for line in ("needs: [lock, safe_outputs]",
+                     "if: always() && needs.lock.result != 'skipped' && needs.safe_outputs.outputs.push_commit_sha != ''",
+                     "group: sdd-code-review-pr-${{ github.event.pull_request.number || inputs.item_number }}",
+                     "cancel-in-progress: false", "queue: max", "fetch-depth: 0", "persist-credentials: false",
+                     "PUSHED_SHA: ${{ needs.safe_outputs.outputs.push_commit_sha }}",
+                     "EVIDENCE: ${{ needs.lock.outputs.evidence }}"):
+            self.assertIn(line, job)
+        permissions = job.split("    permissions:\n", 1)[1].split("    env:\n", 1)[0]
+        self.assertEqual(permissions.split(), ["contents:", "read", "issues:", "write", "pull-requests:", "write"])
+        self.assertNotIn("sparse-checkout", job)
+        script = job.split("      - name: Request one Copilot review of this round's push\n", 1)[1]
+        script = script.split("        run: |\n", 1)[1]
         self.assertNotIn("${{", script)
-        for code in (0, 1):
-            with self.subTest(code=code):
-                fake = f'python3() {{ echo "call: $*"; return {code}; }}\nset -eo pipefail\n'
-                result = subprocess.run([bash], input=(fake + dedent(script)).encode("utf-8"),
-                                        env=dict(os.environ, PR="14"), capture_output=True)
-                out = result.stdout.decode("utf-8")
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(out.splitlines()[0], "call: tooling/ci/code_review.py request --number 14")
-                self.assertEqual("::warning::" in out, bool(code))
+        python = shutil.which("python3") or sys.executable
+        for evidence, before in (('{"head": "abc", "branch": "f", "checks": []}', "abc"), ("", ""), ("{}", "")):
+            for code in (0, 1):
+                with self.subTest(evidence=evidence, code=code):
+                    fake = (f'python3() {{ if [ "$1" = -c ]; then "{python}" "$@"; return; fi\n'
+                            f'  printf "call:"; printf " [%s]" "$@"; echo; return {code}; }}\nset -eo pipefail\n')
+                    result = subprocess.run([bash], input=(fake + dedent(script)).encode("utf-8"),
+                                            env=dict(os.environ, PR="14", PUSHED_SHA="def", EVIDENCE=evidence),
+                                            capture_output=True)
+                    out = result.stdout.decode("utf-8")
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(out.splitlines()[0], "call: [tooling/ci/code_review.py] [request] [--number] [14] "
+                                     f"[--before] [{before}] [--after] [def]")
+                    self.assertEqual("::warning::" in out, bool(code))
+
+    def test_both_review_requesters_share_one_queued_group_without_new_permissions(self):
+        sweep = (ROOT / ".github" / "workflows" / "sdd-triage-sweep.yml").read_text(encoding="utf-8")
+        recover = sweep.split("\n  recover:\n", 1)[1].split("\n  sweep:\n", 1)[0]
+        self.assertIn("group: sdd-code-review-pr-${{ matrix.pr }}\n      cancel-in-progress: false\n      queue: max",
+                      recover)
+        self.assertNotIn("sdd-ci-recovery-pr-", sweep)
+        lock = (ROOT / ".github" / "workflows" / "sdd-review-triage.lock.yml").read_text(encoding="utf-8")
+        compiled = lock.split("\n  request_review:\n", 1)[1].split("\n  safe_outputs:\n", 1)[0]
+        self.assertIn("group: sdd-code-review-pr-${{ github.event.pull_request.number || inputs.item_number }}",
+                      compiled)
+        self.assertIn("queue: max", compiled)
+        self.assertNotIn("actions: write", compiled)
+        self.assertNotIn("contents: write", compiled)
 
     def test_an_answered_explain_request_gets_no_second_answer(self):
         locks = ("2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z")

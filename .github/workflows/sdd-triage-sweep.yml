@@ -293,9 +293,12 @@ jobs:
     environment:
       name: sdd-ci-recovery
       deployment: false
+    # Shared with review triage's request_review job: one review requester per
+    # pull request at a time, queued without replacing (plan item 9 of #271).
     concurrency:
-      group: sdd-ci-recovery-pr-${{ matrix.pr }}
+      group: sdd-code-review-pr-${{ matrix.pr }}
       cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       matrix:

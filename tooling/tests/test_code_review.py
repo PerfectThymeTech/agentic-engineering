@@ -188,7 +188,7 @@ class CoverageTest(Repository):
     def test_only_completed_copilot_reviews_count(self):
         error = ("Copilot encountered an error and was unable to review this pull request. "
                  "You can try again by re-requesting a review.")
-        for ignored in ({"body": error}, {"state": "DISMISSED"}, {"state": "CHANGES_REQUESTED"}, {"state": "PENDING"},
+        for ignored in ({"body": error}, {"state": "DISMISSED"}, {"state": "PENDING"},
                         {"user": {"login": "marvinbuss", "type": "User"}}, {"user": None},
                         {"user": dict(COPILOT, type="User")}, {"commit_id": None}, {"commit_id": "abc1234"}):
             with self.subTest(ignored):
@@ -200,6 +200,36 @@ class CoverageTest(Repository):
         later = "2026-12-03T10:00:00Z"
         self.assertTrue(self.coverage(review(head, later), review(old)).covered, "the latest completed review counts")
         self.assertFalse(self.coverage(review(old), review(head, later, body=error)).covered)
+
+    def test_an_outstanding_change_request_blocks_until_an_approval_or_a_dismissal(self):
+        error = "Copilot encountered an error and was unable to review this pull request."
+        clean = review(self.reviewed)
+        blocked = code_review.Coverage(self.reviewed, code_review.CHANGES_REQUESTED)
+        changes = review(self.reviewed, "2026-12-03T10:00:00Z", state="CHANGES_REQUESTED")
+        self.assertEqual(self.coverage(clean, changes), blocked, "earlier coverage never overrides it")
+        self.assertEqual(self.coverage(changes), code_review.Coverage("", code_review.CHANGES_REQUESTED))
+        self.assertEqual(self.coverage(clean, changes, review(self.reviewed, "2026-12-04T10:00:00Z")), blocked,
+                         "a later comment-only review doesn't supersede it")
+        self.assertEqual(self.coverage(clean, changes, review(self.reviewed, "2026-12-04T10:00:00Z", body=error)),
+                         blocked)
+        self.assertTrue(self.coverage(changes, review(self.reviewed, "2026-12-04T10:00:00Z", state="APPROVED")).covered,
+                        "a later Copilot approval supersedes it")
+        self.assertTrue(self.coverage(clean, dict(changes, state="DISMISSED")).covered, "a dismissal clears it")
+        person = review(self.reviewed, "2026-12-05T10:00:00Z", state="CHANGES_REQUESTED",
+                        user={"login": "marvinbuss", "type": "User"})
+        self.assertTrue(self.coverage(clean, person).covered, "only Copilot's own decisions count here")
+        self.assertEqual(self.coverage(review(self.reviewed, state="DISMISSED"), changes,
+                                       review(self.reviewed, "2026-12-04T10:00:00Z", state="DISMISSED")),
+                         code_review.Coverage("", code_review.CHANGES_REQUESTED), "dismissed approvals never count")
+
+    def test_a_later_error_review_keeps_the_earlier_coverage(self):
+        error = "Copilot encountered an error and was unable to review this pull request."
+        self.assertTrue(self.coverage(review(self.reviewed), review(self.reviewed, "2026-12-03T10:00:00Z",
+                                                                     body=error)).covered)
+        self.git("reset", "--soft", "main")
+        self.commit("replace the reviewed commit")
+        result = self.coverage(review(self.reviewed), review(self.reviewed, "2026-12-03T10:00:00Z", body=error))
+        self.assertFalse(result.covered, "ancestry still matters")
 
     def test_the_history_format_matches_the_ledger_script(self):
         for line in ("- 2026-12-03 — paused", "- 2026-12-03 - paused", "2026-12-03 — paused", "- 2026-12-03 — "):
@@ -283,11 +313,11 @@ class RequestTest(Repository):
         self.write("app.py", Path("app.py").read_text(encoding="utf-8") + "more\n")
         return self.commit("fix")
 
-    def request(self, expected, mutations=0):
+    def request(self, expected, mutations=0, *options):
         before, out = len(self.hub.mutations), io.StringIO()
         self.hub.reads = 0
         with contextlib.redirect_stdout(out):
-            code = code_review.main(["request", "--number", "7"])
+            code = code_review.main(["request", "--number", "7", *options])
         printed = out.getvalue()
         self.assertEqual(printed.count("\n"), 1)
         self.assertEqual(printed.partition(":")[0].strip(), expected, printed)
@@ -443,6 +473,57 @@ class RequestTest(Repository):
         for _ in range(2):
             self.request("covered")
         self.assertEqual([e["event"] for e in self.hub.timeline].count("review_requested"), 2)
+
+    def test_a_triage_round_requests_only_for_its_own_material_push(self):
+        self.hub.ready()
+        self.reviewed_then_pushed()
+        start = self.git("rev-parse", "HEAD")
+        self.write(LEDGER, Path(LEDGER).read_text(encoding="utf-8") + "- 2026-12-03 — review round 1\n")
+        bookkeeping = self.commit("ledger")
+        self.request("bookkeeping", 0, "--before", start, "--after", bookkeeping)
+        self.request("unproven", 0, "--before", "", "--after", bookkeeping)
+        self.request("unproven", 0, "--after", bookkeeping)
+        self.request("moved", 0, "--before", start, "--after", start)
+        self.request("requested", 1, "--before", "a" * 40, "--after", bookkeeping)
+        self.request("pending", 0, "--before", "a" * 40, "--after", bookkeeping)
+        self.hub.reviewed()
+        repaired = self.push()
+        self.request("requested", 1, "--before", bookkeeping, "--after", repaired)
+        self.request("pending", 0, "--before", bookkeeping, "--after", repaired)
+
+    def test_someone_elses_push_before_the_round_reads_or_writes_is_left_to_the_gates(self):
+        self.hub.ready()
+        self.reviewed_then_pushed()
+        start = self.git("rev-parse", "HEAD")
+        pushed = self.push()
+        self.push()
+        self.request("moved", 0, "--before", start, "--after", pushed)
+        self.git("reset", "-q", "--hard", pushed)
+        self.hub.before_recheck = self.push
+        self.request("moved", 0, "--before", start, "--after", pushed)
+
+    def test_evidence_that_lands_before_the_write_prevents_the_request(self):
+        self.hub.ready()
+        for landed, expected in ((lambda: self.hub.asked("github-actions[bot]"), "pending"),
+                                 (lambda: self.hub.reviewed(), "covered"),
+                                 (lambda: self.hub.pr.update(draft=True), "draft")):
+            with self.subTest(expected):
+                self.hub.pr["draft"] = False
+                self.reviewed_then_pushed()
+                self.hub.before_recheck = landed
+                self.request(expected)
+        self.hub.before_recheck = None
+        self.assertEqual(len(self.hub.mutations), 0)
+
+    def test_a_native_readiness_request_already_present_is_pending(self):
+        self.hub.reviewed()
+        self.push()
+        self.hub.ready(requested_by=None)
+        self.hub.pr["requested_reviewers"] = [{"login": "Copilot"}]
+        self.request("pending")
+        self.hub.pr["requested_reviewers"] = []
+        self.hub.ready(requested_by="marvinbuss")
+        self.request("pending")
 
 
 if __name__ == "__main__":

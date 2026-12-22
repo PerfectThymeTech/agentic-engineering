@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Whether a completed Copilot code review covers a pull request's head, and one budgeted request when none does.
 
-    code_review.py request --number <PR>
+    code_review.py request --number <PR> [--before <SHA> --after <SHA>]
 
 A review covers the head when nothing reviewable changed since: the head's tree
 equals the clean merge of the reviewed commit and the merge base, except for
@@ -43,6 +43,8 @@ BOOKKEEPING = frozenset({"clarify_rounds", "analyze_passes", "converge_passes", 
 FRONT_MATTER = re.compile(r"---\n(.*?)\n---\n(.*)", re.DOTALL)
 # HISTORY_ENTRY_RE of gates.py, copied: the checked-out gates.py is the pull request's own.
 HISTORY_ENTRY = re.compile(r"- \d{4}-\d{2}-\d{2} — (.+)")
+CHANGES_REQUESTED = ("a Copilot review requests changes; it blocks until Copilot approves or a person dismisses "
+                     "it")
 SHOWN_PATHS = 3
 LIMIT = 3
 BUDGET_NOTICE = "code-review-budget"
@@ -63,14 +65,25 @@ class Coverage:
         return not self.reason
 
 
+def _copilot(review: dict) -> bool:
+    return ((review.get("user") or {}).get("login") in sweep.COPILOT_REVIEWERS and review["user"].get("type") == "Bot"
+            and bool(review.get("submitted_at")))
+
+
 def completed_review(reviews: list[dict]) -> dict | None:
     """The latest review that Copilot completed and nobody dismissed."""
     completed = [r for r in reviews
-                 if (r.get("user") or {}).get("login") in sweep.COPILOT_REVIEWERS and r["user"].get("type") == "Bot"
-                 and r.get("state") in ("COMMENTED", "APPROVED")
+                 if _copilot(r) and r.get("state") in ("COMMENTED", "APPROVED")
                  and not REVIEW_ERROR.search(r.get("body") or "")
-                 and SHA.fullmatch(r.get("commit_id") or "") and r.get("submitted_at")]
+                 and SHA.fullmatch(r.get("commit_id") or "")]
     return max(completed, key=lambda r: r["submitted_at"], default=None)
+
+
+def changes_requested(reviews: list[dict]) -> bool:
+    """Whether Copilot's latest decision requests changes: only its approval or a dismissal supersedes that."""
+    decisions = [r for r in reviews if _copilot(r) and r.get("state") in ("APPROVED", "CHANGES_REQUESTED")]
+    latest = max(decisions, key=lambda r: r["submitted_at"], default=None)
+    return latest is not None and latest["state"] == "CHANGES_REQUESTED"
 
 
 def _git(*args: str) -> str:
@@ -121,6 +134,8 @@ def _material_changes(reviewed: str, base: str, head: str) -> list[str]:
 def coverage(reviews: list[dict], base: str, head: str) -> Coverage:
     """Whether the latest completed review covers `head`; `base` is the fetched tip of the base branch."""
     review = completed_review(reviews)
+    if changes_requested(reviews):
+        return Coverage(review["commit_id"] if review else "", CHANGES_REQUESTED)
     if review is None:
         return Coverage("", "no completed Copilot review")
     reviewed = review["commit_id"]
@@ -174,25 +189,56 @@ def pending(pr: dict, timeline: list[dict]) -> bool:
                                                        for r in pr["requested_reviewers"])
 
 
-def request(api: GitHub, number: int) -> str:
-    """Request one review if the live head needs it. Returns the outcome; raises Ineligible when no request
-    was made or confirmed. Never retry after that: the request may have arrived."""
+def round_material(before: str, base: str, after: str) -> bool:
+    """Whether a triage round that started at `before` and pushed `after` changed anything reviewable. A
+    comparison that fails counts as material."""
+    try:
+        return bool(_material_changes(before, base, after))
+    except (subprocess.CalledProcessError, OSError, ValueError):
+        return True
+
+
+def _evaluate(api: GitHub, number: int, before: str | None, after: str | None) -> tuple[str, dict, list[dict]]:
+    """The outcome for the live pull request, or "request" when a request may follow."""
     pr = api.request([f"repos/{api.repo}/pulls/{number}"])
     timeline = api.pages(f"issues/{number}/timeline")
-    head = pr["head"]["sha"]
+    head, base = pr["head"]["sha"], base_ref(pr["base"]["ref"])
+    if after is not None:
+        if head != after:
+            return "moved", pr, timeline
+        if not SHA.fullmatch(before or ""):
+            return "unproven", pr, timeline
+    if pr["state"] != "open":
+        raise Ineligible("the pull request isn't open")
     if pr["draft"]:
-        return "draft"
+        return "draft", pr, timeline
+    if after is not None and not round_material(before, base, head):
+        return "bookkeeping", pr, timeline
     if pending(pr, timeline):
-        return "pending"
-    if coverage(api.pages(f"pulls/{number}/reviews"), base_ref(pr["base"]["ref"]), head).covered:
-        return "covered"
-    if exhausted(api, pr, timeline):
-        return "exhausted"
-    bot = api.request([REVIEWER])["node_id"]
-    live = api.request([f"repos/{api.repo}/pulls/{number}"])
-    if live["state"] != "open" or live["draft"] or live["head"]["sha"] != head:
+        return "pending", pr, timeline
+    if coverage(api.pages(f"pulls/{number}/reviews"), base, head).covered:
+        return "covered", pr, timeline
+    if automatic_requests(pr, timeline) >= LIMIT:
+        return "exhausted", pr, timeline
+    return "request", pr, timeline
+
+
+def request(api: GitHub, number: int, before: str | None = None, after: str | None = None) -> str:
+    """Request one review if the live head needs it. With `after`, only for the triage round that started at
+    `before` and pushed `after`. Returns the outcome; raises Ineligible when no request was made or confirmed.
+    Never retry after that: the request may have arrived."""
+    outcome, pr, _ = _evaluate(api, number, before, after)
+    if outcome not in ("exhausted", "request"):
+        return outcome
+    # Read everything again right before writing: another requester or a review may have acted since.
+    fresh, live, timeline = _evaluate(api, number, before, after)
+    if fresh != "moved" and live["head"]["sha"] != pr["head"]["sha"]:
         raise Ineligible("the pull request changed while checking; SDD gates checks its new state")
-    result = api.graphql(REQUEST, pullRequest=pr["node_id"], **{"bots[]": bot})
+    if fresh == "exhausted":
+        exhausted(api, live, timeline)
+    if fresh != "request":
+        return fresh
+    result = api.graphql(REQUEST, pullRequest=pr["node_id"], **{"bots[]": api.request([REVIEWER])["node_id"]})
     if result["requestReviews"]["pullRequest"]["id"] != pr["node_id"]:
         raise Ineligible("GitHub didn't confirm the review request")
     return "requested"
@@ -204,9 +250,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Request a Copilot code review if the head needs one.")
     parser.add_argument("command", choices=["request"])
     parser.add_argument("--number", type=int, required=True)
+    parser.add_argument("--before", help="a triage round's starting head (with --after)")
+    parser.add_argument("--after", help="the commit that triage round pushed")
     args = parser.parse_args(argv)
+    if args.before is not None and args.after is None:
+        parser.error("--before needs --after")
     try:
-        outcome = request(GitHub(os.environ["GITHUB_REPOSITORY"], sweep.gh_text, sweep), args.number)
+        outcome = request(GitHub(os.environ["GITHUB_REPOSITORY"], sweep.gh_text, sweep), args.number, args.before,
+                          args.after)
     except (Ineligible, KeyError, TypeError) as error:
         print(f"failed: {notify.one_line(error)}")
         return 1

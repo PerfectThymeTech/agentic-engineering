@@ -127,7 +127,7 @@ change passes.
 **Independent test**: each escalated case from review round 1 has a failing
 replay first, then passes.
 
-- [ ] T010 [US3] Block coverage on an outstanding Copilot change request in
+- [X] T010 [US3] Block coverage on an outstanding Copilot change request in
   `tooling/ci/code_review.py`, with the SDD gates message from
   [the contract](contracts/code-review.md#messages) (FR-005), following
   [data-model.md](data-model.md) `ChangeRequest`. Extend
@@ -137,7 +137,7 @@ replay first, then passes.
   comment-only review doesn't; a later error review keeps the older coverage;
   a dismissed approval never counts; a reviewed commit that isn't an ancestor
   still fails.
-- [ ] T011 [US2] Bind triage's request to its round in
+- [X] T011 [US2] Bind triage's request to its round in
   `tooling/ci/code_review.py` (`--before`, `--after`) and pass the lock job's
   starting head and `PUSHED_SHA` from `.github/workflows/sdd-review-triage.md`,
   then recompile `.github/workflows/sdd-review-triage.lock.yml` with gh-aw
@@ -148,7 +148,7 @@ replay first, then passes.
   `bookkeeping` and no request; a push by someone else before the first read
   gives `moved`; a missing starting head gives `unproven`; a material round
   requests once; a failed comparison counts as material.
-- [ ] T012 [US1] Serialize the two requesters per pull request: move triage's
+- [X] T012 [US1] Serialize the two requesters per pull request: move triage's
   request into a `request_review` job and put it and the sweep's `recover` job
   in the concurrency group `sdd-code-review-pr-<N>` with
   `cancel-in-progress: false` and `queue: max` in

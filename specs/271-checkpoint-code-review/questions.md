@@ -2,10 +2,10 @@
 feature: 271-checkpoint-code-review
 gate: analyze
 round: 4
-status: open
+status: answered
 ---
 
-# Approval question: open
+# Approval question: answered
 
 Review round 1 escalated four threads, and @marvinbuss decided them. Those
 decisions changed the spec, plan and tasks (Phase 7, T010-T014), so the
@@ -141,3 +141,17 @@ presentation, so there is no presentation ID and `decisions.py` wasn't used.
   expanding permissions.
 - The same comment asks for a fresh approval before any changed approved
   design is implemented (Q12).
+
+### Implementation approval for review round 1 decisions
+
+Reply to Q12 (design revision `d7f236cff64fce9479b2fa730aa96b1381a6a9b0`):
+**A, approve**.
+
+- Author: @marvinbuss, who approved in the Project approval form, relayed in
+  [PR #273 comment 7953236879](https://github.com/PerfectThymeTech/agentic-engineering/pull/273#issuecomment-7953236879)
+  on 2026-12-22.
+- It covers implementation of T010-T014 at that revision, with the
+  interpretations listed above, and asks that E5017535775, E5017535786 and
+  E5017661853 be covered in the same batch where already authorized.
+- It doesn't cover settings changes, the ruleset switch, a live experiment,
+  thread closures, a force-push or a merge, and it adds no permission.

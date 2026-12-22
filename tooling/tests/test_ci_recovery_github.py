@@ -1944,3 +1944,20 @@ class SweepIntegrationTest(unittest.TestCase):
         self.assertEqual(reads, ["reader-fixture"])
         self.assertNotIn("PRIVATE", output)
         self.assertFalse(self.history.writes or self.retry.endpoints or self.relay_comments)
+
+
+class RecoveryReviewRequestTest(unittest.TestCase):
+    """Recovery calls the shared request without round options and accepts only its re-read outcomes."""
+
+    def test_recovery_accepts_evidence_that_landed_first_and_refuses_the_rest(self):
+        api = github.GitHub("o/r", Mock(), triage_sweep)
+        calls = []
+        for outcome in ("requested", "pending", "covered"):
+            with self.subTest(outcome), patch.object(github.code_review, "request",
+                                                     lambda *a, o=outcome, **k: calls.append((a, k)) or o):
+                api.request_review(7, "code")
+        for outcome in ("draft", "exhausted", "moved", "unproven", "bookkeeping"):
+            with self.subTest(outcome), patch.object(github.code_review, "request", lambda *a, o=outcome, **k: o):
+                with self.assertRaisesRegex(recovery.Ineligible, outcome):
+                    api.request_review(7, "code")
+        self.assertEqual(calls, [((api, 7), {})] * 3)

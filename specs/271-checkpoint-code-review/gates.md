@@ -1,7 +1,7 @@
 ---
 feature: 271-checkpoint-code-review
 issue: 271
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 4
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 1
@@ -84,3 +84,6 @@ on the human's behalf.
 - 2026-12-22 — analyze pass 4 (design revision 2): spec FR-003/FR-005, plan items 7-10, data model, contract, quickstart and T010-T014 cross-checked; 0 findings
 - 2026-12-22 — analyze passed after 4 pass(es); waiting for approval
 - 2026-12-22 — implementation approval asked (Q12) for T010-T014; Q11 no longer covers the changed design
+- 2026-12-22 — approved for implementation by @marvinbuss (Q12 A, design d7f236c, PR #273 comment 7953236879 relaying the Project approval form): T010-T014; no settings, ruleset switch, live experiment, thread closure, force-push or merge
+- 2026-12-22 — triage run 51064600213 publication failed (signed push rebase conflict in gates.md onto d7f236c): its patch did not land; live files at d7f236c lack it, so E5017535775, E5017535786 and E5017661853 are reimplemented here, not replayed
+- 2026-12-22 — T010-T012 implemented together in tooling/ci/code_review.py (change request, round-bound --before/--after, evidence re-read); request_review runs beside finish, needing [lock, safe_outputs], because gh-aw v1.4.8 rejects a job that depends on finish's status-only detection gate; gh-aw kept queue: max in the compiled job

@@ -625,7 +625,8 @@ class SweepReplayTest(unittest.TestCase):
         writer = workflow.split("\n  sweep:\n")[1].split("    strategy:")[0]
         self.assertIn("group: sdd-triage-sweep-pr-${{ matrix.pr }}", writer)
         self.assertIn("      cancel-in-progress: false", writer)
-        self.assertEqual(re.findall(r"^\s*queue: (.*)$", workflow, re.M), ["max"])
+        # The sweep's writer and CI recovery, which shares sdd-code-review-pr-<N> with review triage.
+        self.assertEqual(re.findall(r"^\s*queue: (.*)$", workflow, re.M), ["max", "max"])
         self.assertIn("      queue: max", writer)
         self.assertEqual(grouped(BURSTS[0]), [BURSTS[0][0], BURSTS[0][-1]])
         self.assertEqual(grouped(BURSTS[1]), [BURSTS[1][0], BURSTS[1][-1]])
