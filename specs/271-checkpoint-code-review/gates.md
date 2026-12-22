@@ -1,13 +1,13 @@
 ---
 feature: 271-checkpoint-code-review
 issue: 271
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: in-progress
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -48,3 +48,5 @@ on the human's behalf.
 - 2026-12-22 — clarify passed after 1 round(s); fresh scan found no remaining questions
 - 2026-12-22 — plan created or updated
 - 2026-12-22 — tasks created or updated
+- 2026-12-22 — analyze started
+- 2026-12-22 — analyze pass 1: 3 finding(s) posted as questions (P271-a1, design a57918d)
