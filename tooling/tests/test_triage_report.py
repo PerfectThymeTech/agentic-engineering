@@ -1454,6 +1454,25 @@ class EffectTest(unittest.TestCase):
                          ("uncertain", True, ("observation",), 2))
         self.assertNotIn("reply", reply.links)
 
+    def test_conflicting_copies_of_one_reply_never_confirm_it(self):
+        changes = {"body": {"body": triage(15, "Thanks for the review.", "2026-12-03T00:05:00Z")["body"]},
+                   "edit": {"lastEditedAt": "2026-12-04T00:00:00Z"}, "visibility": {"isMinimized": True},
+                   "author": {"author": {"__typename": "User", "login": "someone"}}, "none": {}}
+        for name, change in changes.items():
+            for where in ("same thread", "other thread"):
+                with self.subTest(change=name, where=where):
+                    document = interrupted()
+                    threads = document["history"]["threads"]
+                    copied = {**copy.deepcopy(self.comments(document)[-1]), **change}
+                    if where == "same thread":
+                        self.comments(document).append(copied)
+                    else:
+                        threads.append(thread(30, copied))
+                    reply = next(e for e in report.effects(report.load(document))
+                                 if e.kind == "reply" and e.thread.root == 10)
+                    expected = ("confirmed", (), True) if name == "none" else ("uncertain", ("observation",), False)
+                    self.assertEqual((reply.state, reply.missing, "reply" in reply.links), expected)
+
     def test_conflicting_readbacks_from_the_same_attempt_are_uncertain(self):
         document = interrupted()
         document["history"]["publications"].append(receipt("reply", outcome="failure", readback="absent"))

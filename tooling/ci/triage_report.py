@@ -793,6 +793,13 @@ def _proof_reference(snapshot: Snapshot, body: str, revision: str) -> tuple[str,
     return commit[1], (int(run), int(attempt))
 
 
+def _disputed(snapshot: Snapshot, comment: dict) -> bool:
+    """Repeated observations of one thread comment must agree; a disputed copy proves nothing."""
+    return any(isinstance(c, dict) and _number(c.get("databaseId")) == comment["databaseId"] and c != comment
+               for recorded in snapshot.history["threads"] if isinstance(recorded.get("comments"), list)
+               for c in recorded["comments"])
+
+
 def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | None:
     """A trusted, unedited triage verdict in the same thread, after its escalation and before the
     instruction, naming a landed commit and a successful latest run attempt at the instruction's revision.
@@ -818,10 +825,8 @@ def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | N
     if (not trusted_reply(verdict) or verdict.get("lastEditedAt") or verdict.get("isMinimized")
             or not _number(verdict.get("databaseId"))):
         return None
-    if any(isinstance(c, dict) and _number(c.get("databaseId")) == verdict["databaseId"] and c != verdict
-           for recorded in snapshot.history["threads"] if isinstance(recorded.get("comments"), list)
-           for c in recorded["comments"]):
-        return None  # Repeated observations of one verdict must agree; a disputed copy earns nothing.
+    if _disputed(snapshot, verdict):
+        return None
     reference = _proof_reference(snapshot, body, instruction.revision)
     if not reference or not _contains_commit(snapshot, instruction.revision, reference[0]):
         return None
@@ -992,7 +997,7 @@ def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruct
             doubtful = True
             continue
         origin = _reply_run(snapshot, body)
-        if origin and _number(comment.get("databaseId")):
+        if origin and _number(comment.get("databaseId")) and not _disputed(snapshot, comment):
             found.append((comment["databaseId"], origin))
         else:
             doubtful = True
