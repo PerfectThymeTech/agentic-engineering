@@ -73,7 +73,7 @@ a review.
 
 **Purpose**: Fix what the independent reviewers receive.
 
-- [ ] T002 Create `specs/258-locked-stage-verification/review/packet.md`:
+- [X] T002 Create `specs/258-locked-stage-verification/review/packet.md`:
   the files under review (spec.md, plan.md, research.md, data-model.md,
   quickstart.md, blockers.md and every file in contracts/), the reused
   #257 parts listed in [contracts/review.md](contracts/review.md), the

@@ -83,3 +83,5 @@ on the human's behalf.
 - 2026-12-22 — implement session: T001–T001 (Phase 1: User Story 1)
 - 2026-12-22 — T001 done: blockers.md (A1-A8 approvals, B1-B9d blockers); FR-017 comparison shows each approval and named blocker once; quickstart §2 no long IDs, no credentials; §7 only negations or conditions
 - 2026-12-22 — paused after T001: Phase 1 done
+- 2026-12-22 — implement session: T002–T002 (Phase 2: Review packet)
+- 2026-12-22 — T002 done: review/packet.md; skeleton has R1-R9 once each; review-scope table cites all 38 runtime and post-run field rows of data-model.md once; quickstart §2 no long IDs, no credentials; §7 only negations
