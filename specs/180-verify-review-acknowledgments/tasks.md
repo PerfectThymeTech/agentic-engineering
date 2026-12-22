@@ -51,9 +51,16 @@ All focused checks below come from the [quickstart](quickstart.md).
 
 ## Phase 6: Design revision - timeline comment metadata (E5019016575)
 
-- [ ] T023 Test absent timeline comment metadata in `tooling/tests/test_triage_report.py`, then keep its validation result in `tooling/ci/triage_report.py` and record the fields in `tooling/tests/fixtures/triage_report/six.json` and `tooling/tests/fixtures/triage_report/interrupted.json` (FR-011, FR-013–015, SC-006–007).
-  Validate [data-model.md](data-model.md#comment-metadata) `Snapshot.coverage` and `Snapshot.history` per the [trust rules](contracts/publication.md#inputs-and-trust). The report's own test builders and both fixtures record `minimized: false` and `last_edited_at: null` on each `commented` timeline record.
-  Check: `python3 -m unittest -v tooling.tests.test_triage_report` removes `minimized`, then `last_edited_at`, from the grouped command, the index and a reply's cited response (six cases, each failing before the fix) under complete coverage. Each gives `complete` false, a timeline `history_gap` row, no grouped proof or dismissal, no claim change and uncertain blocking effects missing `history`; an unclear claim keeps `unclear_claim`. Mistyped fields still exit 2 without echo, and thread-comment metadata cases stay green. Then run the [quickstart](quickstart.md): unchanged `six.json` and `interrupted.json` reports, byte-identical replay, the focused compatibility suite and `git diff --check`.
+- [ ] T023 Test timeline comment metadata in `tooling/tests/test_triage_report.py`, then keep its validation result, reject recorded grouped-command edits, check claim conflicts before the coverage gap and gate the instruction link in `tooling/ci/triage_report.py`, and record the fields in `tooling/tests/fixtures/triage_report/six.json` and `tooling/tests/fixtures/triage_report/interrupted.json` (FR-011, FR-013–015, SC-006–007).
+  Validate [data-model.md](data-model.md#comment-metadata) `Snapshot.coverage` and `Snapshot.history` per the [trust rules](contracts/publication.md#inputs-and-trust). The report's own test builders, the inline `commented` literal in `ReaderTest` and both fixtures record `minimized: false` and `last_edited_at: null` on each `commented` timeline record.
+  Check: `python3 -m unittest -v tooling.tests.test_triage_report` passes these cases under complete coverage, each failing before the fix:
+  - Remove `minimized`, then `last_edited_at`, from the grouped command and from the index in `six.json` (four cases): `coverage.timeline` reads `untrusted`, `complete` false, a timeline `history_gap` row, no `proven_fix` or `reasoned_dismissal`, no claim change and no effects.
+  - Remove each field from the reply's cited response in `interrupted.json` (two cases): the same coverage, `complete` and row, and each effect `uncertain` and blocking with `history` missing.
+  - Set `last_edited_at`, then `minimized: true`, on the grouped command: in `six.json` every named member reads `reconfirmation_required` `stale` with no effects; in `interrupted.json` no effect is `confirmed`.
+  - Under an untrusted timeline, a missing index and a bound claim that conflicts with a newer eligible response each read `unclear_claim` next to the timeline `history_gap` row.
+  - Without a recorded `minimized` on the response, an `unclear_claim` row and an uncertain historical effect omit the instruction link but keep their reason, state and verified thread link.
+
+  Mistyped fields still exit 2 without echo, and thread-comment metadata cases stay green. Then run the [quickstart](quickstart.md): unchanged `six.json` and `interrupted.json` reports, byte-identical replay, the focused compatibility suite and `git diff --check`.
 
 ## Dependencies and execution order
 

@@ -2,7 +2,7 @@
 feature: 180-verify-review-acknowledgments
 gate: analyze
 round: 4
-status: open
+status: answered
 presentation_id: P1e4f017e
 revision: f89e0a66c36c85867c78eb32ade3082a3ccd619d
 ---
@@ -34,9 +34,27 @@ and [analyze round 3](https://github.com/PerfectThymeTech/agentic-engineering/bl
 {"revision":"f89e0a66c36c85867c78eb32ade3082a3ccd619d","pass":4,"finding_ids":["U1","I1","L1","C1"]}
 ```
 
-## Ready
+## Settled
 
-## Q16: Explicitly edited grouped command
+All four answered by [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/250#issuecomment-7958288232)
+on `P1e4f017e` at design `f89e0a6` (Project form selection, Option A each).
+`decisions.py`: 4 settled, 0 reply issues; U1, I1, L1 and C1 each have one
+disposition. The presented options are frozen below.
+
+- Q16: A. A recorded edit or minimization on a grouped command earns no
+  credit in offline selection and attribution; the live parser is
+  unchanged. Covers U1 (HIGH).
+- Q17: A. Check a bound claim's conflict before the coverage gap; report
+  `unclear_claim` with the timeline `history_gap` row. Covers I1 (HIGH).
+- Q18: A. Emit the grouped instruction link only with a recorded
+  `minimized: false`. Covers L1 (MEDIUM).
+- Q19: A. Exact per-fixture outcomes, `coverage: "untrusted"` asserted and
+  both fields on the inline reader literal. Covers C1 (MEDIUM).
+
+## Presented (frozen)
+
+
+### Q16: Explicitly edited grouped command
 
 **Question:** Should a grouped command with a recorded edit or minimization lose trust, as one with missing metadata does? (U1, HIGH)
 
@@ -60,7 +78,7 @@ says a minimized or edited command earns no credit. But in
 `last_edited_at`. Setting it on the six.json command still gives six
 `proven_fix`. On interrupted.json the reply stays `confirmed`.
 
-## Q17: Claim conflict under an untrusted timeline
+### Q17: Claim conflict under an untrusted timeline
 
 **Question:** Should a bound claim that conflicts with a newer response still read `unclear_claim` when the timeline is untrusted? (I1, HIGH)
 
@@ -84,7 +102,7 @@ missing or unbound indexes return reconfirmation before the coverage check
 found after it (~652). With only the validator fix, that case changes from
 `unclear_claim` to `incomplete`.
 
-## Q18: Instruction link with unknown visibility
+### Q18: Instruction link with unknown visibility
 
 **Question:** Should the report omit a grouped instruction link when the response's visibility isn't recorded? (L1, MEDIUM)
 
@@ -106,7 +124,7 @@ link selection uses `not response.get("minimized")` (~600, ~997–1013), so a
 missing field still yields the instruction link on unclear-claim rows and on
 uncertain historical effects.
 
-## Q19: Precise T023 outcomes
+### Q19: Precise T023 outcomes
 
 **Question:** Should T023 and the data model state the exact outcome for each case? (C1, MEDIUM)
 

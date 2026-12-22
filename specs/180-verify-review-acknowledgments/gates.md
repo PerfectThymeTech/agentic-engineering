@@ -1,7 +1,7 @@
 ---
 feature: 180-verify-review-acknowledgments
 issue: 180
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -130,3 +130,5 @@ on the human's behalf.
 - 2026-12-22 — tasks updated: T023 (shared Phase 6) adds the E5019016575 repair with six missing-metadata cases, fixture fields and quickstart rechecks; T015–T022 unchanged. Plan item 1, data-model Comment metadata, contract Inputs and trust and quickstart step 4 document the required fields and the untrusted outcome. Size 9 tasks, 2 story phases, largest 3; no limit exceeded. Analysis and approval pending.
 - 2026-12-22 — Analysis pass 4 started at f89e0a6 for the E5019016575 design revision; approval pending, the e42a2bd approval not carried forward.
 - 2026-12-22 — analyze pass 4 at f89e0a6: 4 finding(s) posted as questions Q16-Q19 (P1e4f017e): U1 HIGH edited grouped command, I1 HIGH claim conflict under an untrusted timeline, L1 MEDIUM instruction link with unknown visibility, C1 MEDIUM precise T023 outcomes; decisions.py reconciled 4 ready, 0 reply issues; implementation not started
+- 2026-12-22 — Analyze pass 4: [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/250#issuecomment-7958288232) chose A for Q16–Q19 on [P1e4f017e](https://github.com/PerfectThymeTech/agentic-engineering/blob/01d854a66a063570c9bfcf0349e549b05bc26563/specs/180-verify-review-acknowledgments/questions.md) at design f89e0a6 (Project form selection). decisions.py: 4 settled, 0 reply issues, U1/I1/L1/C1 each one disposition. Q16 U1: recorded grouped-command edits or minimization earn no credit in offline selection and attribution, live parser unchanged; Q17 I1: bound claim conflict checked before the coverage gap, unclear_claim kept with the timeline history_gap row; Q18 L1: grouped instruction link only with recorded minimized false; Q19 C1: exact per-fixture outcomes and the inline ReaderTest literal. Data model, contract and quickstart changed, so tasks reset; spec and plan unchanged, clarify stays passed. Not implementation approval; review-history hold unchanged.
+- 2026-12-22 — tasks updated: T023 reworded for Q16–Q19 with per-case outcomes (four six.json removals, two interrupted.json removals, recorded edits, both claim paths, link gating); T015–T022 unchanged. Size 9 tasks, 2 story phases, largest 3; no limit exceeded. Analysis and approval pending.

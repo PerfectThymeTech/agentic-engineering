@@ -26,6 +26,10 @@ a fixed diagnostic on stderr and no report. Never echo input on error.
   prove a grouped command, an index or claim, or publication evidence.
   An untrusted timeline yields a `history_gap` row and `complete` false,
   credits no grouped member and leaves dependent effects `uncertain`.
+  A grouped command recorded as minimized or edited (`last_edited_at`
+  set, or `updated_at` other than `created_at`) earns no credit in
+  selection or historical attribution; see the
+  [value rules](../data-model.md#comment-metadata).
 - All conclusions are conditional on the recorded observations. Replay
   cannot authenticate an arbitrary file against GitHub. Do not accept a
   caller-provided verdict flag, a quote or a URL as evidence. Check the
@@ -41,7 +45,10 @@ order and separate current and historical revisions. Use local ordinals to
 associate entries; never print raw history, identities, reasons supplied
 by people or private IDs. Construct only validated public GitHub links for
 the matching PR instruction, thread, review, commit, jobs and resulting
-reply when available. Omit unsafe links and JSON-escape output.
+reply when available. Omit unsafe links and JSON-escape output. A grouped
+instruction link needs a recorded `minimized: false` on its response;
+otherwise omit only that link and keep the row, reason, effects and
+independently verified thread links.
 
 Each item includes the [classification fields](../data-model.md).
 Use these fixed values for state, reason, next actor and missing step:
@@ -59,7 +66,9 @@ Use these fixed values for state, reason, next actor and missing step:
 Report each body-only or #185-specific finding separately. A timeout,
 missing page or rate limit sets `complete` false even if no items can be
 enumerated. Never report an unknown total as zero. When claim state is
-unclear, retain `unclear_claim` alongside any coverage gap.
+unclear, retain `unclear_claim` alongside any coverage gap. This includes
+a missing or unbound index and a bound claim that conflicts with a newer
+eligible response, even when the timeline is untrusted.
 
 ## Effect readings
 

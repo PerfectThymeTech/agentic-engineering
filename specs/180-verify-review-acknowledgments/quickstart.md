@@ -25,8 +25,12 @@ Compare with the [offline contract](contracts/publication.md):
    no request, mutation or model invocation.
 4. In tests remove `minimized` or `last_edited_at` from a grouped
    command, the index or a reply's cited response: `complete` false, a
-   timeline `history_gap` row, no grouped credit and uncertain effects.
-   Both fixtures record these fields, so steps 1 and 2 are unchanged.
+   timeline `history_gap` row and no grouped credit. The `six.json` cases
+   have no effects; in `interrupted.json` effects are `uncertain`, missing
+   `history`. A recorded edit on the grouped command earns no credit and
+   no `confirmed` effect. An unclear or conflicting claim keeps
+   `unclear_claim`, and an unproven response loses only its instruction
+   link. Both fixtures record these fields, so steps 1 and 2 are unchanged.
 
 Check compatibility using the unchanged harness and the PR diff:
 
