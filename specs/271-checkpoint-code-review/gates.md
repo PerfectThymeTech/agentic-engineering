@@ -1,7 +1,7 @@
 ---
 feature: 271-checkpoint-code-review
 issue: 271
-awaiting: agent
+awaiting: human
 clarify: in-progress
 clarify_rounds: 0
 plan: pending
@@ -42,3 +42,5 @@ on the human's behalf.
 <!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
 
 ## History
+
+- 2026-12-22 — clarify round 1: 5 question(s) posted (P271-c1, spec 4affed8)
