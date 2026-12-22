@@ -403,6 +403,16 @@ class TransportTest(unittest.TestCase):
             "non-list page": [({"message": "x"}, None)],
             "empty page followed by another": [([], url + "&page=2")],
             "next link on another path": [([event], f"{API}/repos/{self.REPO}/issues/{self.PR}/comments")],
+            # A continuation keeps the requested query and only advances `page` by one (R8).
+            "next link adding a filter": [([event], url + "&page=2&event=labeled")],
+            "next link changing the page size": [([event], url.replace("per_page=100", "per_page=1") + "&page=2")],
+            "next link dropping the query": [([event], url.split("?")[0] + "?page=2")],
+            "next link skipping a page": [([event], url + "&page=3")],
+            "next link going back a page": [([event], url + "&page=2"), ([event], url + "&page=1")],
+            "next link with a repeated page": [([event], url + "&page=2&page=2")],
+            "next link with a non-numeric page": [([event], url + "&page=two")],
+            "next link with a padded page": [([event], url + "&page=02")],
+            "next link with a fragment": [([event], url + "&page=2#x")],
         }
         for name, pages in cases.items():
             with self.subTest(name):
@@ -412,10 +422,16 @@ class TransportTest(unittest.TestCase):
                 view = transport.views["gates", "rest"]
                 self.assertIn("partial", view.faults)
                 self.assertFalse(view.complete)
-        transport = self.rest_transport([([event], url + "&page=2"), ([dict(event, id=2)], None)])
-        pages = json.loads(transport.gh_text(["api", "--paginate", "--slurp", f"repos/{self.REPO}/issues/{self.PR}/timeline?per_page=100"]))
-        self.assertEqual(len(pages), 2)
-        self.assertTrue(transport.views["gates", "rest"].complete)
+        for name, links in {"appended page": (url + "&page=2", url + "&page=3"),
+                            "reordered query": (url.split("?")[0] + "?page=2&per_page=100", url + "&page=3"),
+                            "relative link": (f"/repos/{self.REPO}/issues/{self.PR}/timeline?per_page=100&page=2",
+                                              url + "&page=3")}.items():
+            with self.subTest(name):
+                transport = self.rest_transport([([event], links[0]), ([dict(event, id=2)], links[1]),
+                                                 ([dict(event, id=3)], None)])
+                pages = json.loads(transport.gh_text(["api", "--paginate", "--slurp", f"repos/{self.REPO}/issues/{self.PR}/timeline?per_page=100"]))
+                self.assertEqual(len(pages), 3)
+                self.assertTrue(transport.views["gates", "rest"].complete)
 
     def test_http_errors_reach_the_reader_as_gh_failures_and_are_recorded(self):
         transport = self.transport(lambda *a: response(404, {"message": "Not Found"}))
@@ -1648,6 +1664,45 @@ class StageRunnerTest(unittest.TestCase):
                     result, _, _ = self.run_stage(stage, rejected, ref=control_reference(rejected))
                     self.assertOutcome(result, "agree", "none")
 
+    def test_a_non_object_issue_comment_node_follows_the_unchanged_reader(self):
+        # `original_response` indexes a truthy node and reports `review data unavailable or invalid`; a falsy one
+        # is a rejected source, and only an explicit `node: null` is an access difference (R5).
+        for stage in ("gates", "sweep"):
+            for value in ("IC_9401", ["IC_9401"], 5, True):
+                with self.subTest(stage=stage, node=value):
+                    data = control()
+                    data["issue_comment_nodes"]["IC_9401"] = value
+                    result, _, _ = self.run_stage(stage, data)
+                    self.assertOutcome(result, "graphql inconsistent", "invalid record")
+            for value in ("", [], 0, False):
+                with self.subTest(stage=stage, node=value):
+                    data = control()
+                    data["issue_comment_nodes"]["IC_9401"] = value
+                    derivation = derived(data, stage=stage)
+                    self.assertEqual({s: v.faults for s, v in derivation.views.items()},
+                                     {"rest": set(), "graphql": set()})
+                    self.assertFalse(derivation.access)
+
+    def test_a_reached_non_mapping_comment_user_is_a_rest_fault(self):
+        # `triage_decisions.parse` reaches `user.get` on a grouped decision's source: the unchanged reader reports
+        # `review data unavailable or invalid`, so the replay keeps a stage-local `rest` fault (T019).
+        for stage in ("gates", "sweep"):
+            for user in (5, "maintainer-a", ["maintainer-a"], True):
+                with self.subTest(stage=stage, user=user):
+                    data = control()
+                    source = next(e for page in data["rest_timeline_pages"] for e in page
+                                  if e["event"] == "commented" and e.get("node_id") == "IC_9401")
+                    source["user"] = user
+                    result, _, _ = self.run_stage(stage, data)
+                    self.assertOutcome(result, "rest incomplete", "invalid record")
+            with self.subTest("falsy user", stage=stage):
+                data = control()
+                source = next(e for page in data["rest_timeline_pages"] for e in page
+                              if e["event"] == "commented" and e.get("node_id") == "IC_9401")
+                source["user"] = 0
+                derivation = derived(data, stage=stage)
+                self.assertEqual(derivation.views["rest"].faults, set())
+
     def test_a_source_the_reader_rejects_keeps_its_escalation_boundary(self):
         isolated = control()
         for thread in isolated["review_threads"]:
@@ -2392,6 +2447,13 @@ class PrecheckStageTest(unittest.TestCase):
                 self.assertNotEqual(report["timeline"], "not required")
                 self.assertEscalation(derivation, True)
                 self.assertOutcome(result, "agree", "none")
+        # `c.user?.type` rejects any other user shape without throwing; the source's author is then unknown, an
+        # access difference for the stage rather than a stop of the run (R5, T019).
+        for user in (5, "maintainer-a", True, ["maintainer-a"]):
+            with self.subTest("non-mapping user", user=user):
+                result, _, _, _ = self.staged(copy.deepcopy(isolated), comment(lambda c: c.update(user=user)),
+                                              blocked_users="blocked-a")
+                self.assertOutcome(result, "equivalence not established", "access differs")
 
     @needs_node
     def test_a_node_key_the_script_finds_missing_is_a_rejection_not_a_fault(self):
@@ -2794,6 +2856,17 @@ class AuthorizationTest(unittest.TestCase):
                                       links={1: f'<{LISTING}?per_page=100>; rel="next"'}),
             "foreign next URL": dict(pages=listing_pages(full + listed_runs(1, first=900)), links={1: foreign}),
             "next URL on another path": dict(pages=listing_pages(full + listed_runs(1, first=900)), links={1: other_path}),
+            # A continuation keeps the listing's query and only advances `page` by one (R7, R8).
+            "next URL adding a filter": dict(pages=listing_pages(full + listed_runs(1, first=900)),
+                                             links={1: f'<{LISTING}?per_page=100&page=2&status=success>; rel="next"'}),
+            "next URL changing the page size": dict(pages=listing_pages(full + listed_runs(1, first=900)),
+                                                    links={1: f'<{LISTING}?per_page=50&page=2>; rel="next"'}),
+            "next URL dropping the query": dict(pages=listing_pages(full + listed_runs(1, first=900)),
+                                                links={1: f'<{LISTING}?page=2>; rel="next"'}),
+            "next URL skipping a page": dict(pages=listing_pages(full + listed_runs(1, first=900)),
+                                             links={1: f'<{LISTING}?per_page=100&page=3>; rel="next"'}),
+            "next URL with a repeated page": dict(pages=listing_pages(full + listed_runs(1, first=900)),
+                                                  links={1: f'<{LISTING}?per_page=100&page=2&page=2>; rel="next"'}),
             "page of another shape": dict(pages=[full]),
             "string total_count": dict(pages=[{"total_count": "100", "workflow_runs": full}]),
             "short middle page": dict(pages=listing_pages(full[:99] + listed_runs(2, first=900), size=99, total=101)),

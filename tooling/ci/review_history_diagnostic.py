@@ -30,7 +30,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 from unittest import mock
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import parse_qsl, quote, urljoin, urlsplit
 
 API_URL = "https://api.github.com"
 PURPOSES = ("reader", "auxiliary", "enrichment", "diagnostic", "identity")
@@ -391,6 +391,33 @@ def _next_link(headers: dict) -> str | None:
     return None
 
 
+def _continuation(first: str, page: int, following: str) -> str | None:
+    """The `Link: rel="next"` URL if it continues the request `first` started, else None (R7, R8).
+
+    Only `page` may change, and only to `page + 1`: the scheme, host, path and every other query parameter stay
+    as requested, so a changed filter or page size can't pass for the same listing.
+    """
+    url = urljoin(first, following)
+    start, parts = urlsplit(first), urlsplit(url)
+    if parts[:3] != start[:3] or parts.fragment:
+        return None
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    pages = [value for name, value in query if name == "page"]
+    if (len(pages) != 1 or not re.fullmatch(r"[1-9][0-9]{0,9}", pages[0]) or int(pages[0]) != page + 1
+            or sorted(item for item in query if item[0] != "page")
+            != sorted(item for item in parse_qsl(start.query, keep_blank_values=True) if item[0] != "page")):
+        return None
+    return url
+
+
+def _page_number(url: str) -> int | None:
+    """The `page` a first request asks for: 1 when it names none, None when it isn't one plain number."""
+    pages = [value for name, value in parse_qsl(urlsplit(url).query, keep_blank_values=True) if name == "page"]
+    if not pages:
+        return 1
+    return int(pages[0]) if len(pages) == 1 and re.fullmatch(r"[1-9][0-9]{0,9}", pages[0]) else None
+
+
 def accepted_fits(header, granted: dict) -> bool:
     """`x-accepted-github-permissions` names only `read` pairs and one set fits the job (R4, Q41, Q46, Q47).
 
@@ -587,19 +614,17 @@ class Transport:
         return page
 
     def rest_pages(self, endpoint: str, *, purpose: str, view: str | None = None) -> list:
-        """Follow `Link: rel="next"` on the same path to explicit exhaustion; the `--paginate --slurp` shape."""
+        """Follow `Link: rel="next"` page by page on the same request to explicit exhaustion; the `--paginate --slurp`
+        shape."""
         return list(self.iter_rest_pages(endpoint, purpose=purpose, view=view))
 
     def iter_rest_pages(self, endpoint: str, *, purpose: str, view: str | None = None) -> Iterator[list]:
-        url = f"{self.api_url}/{endpoint}"
-        first_path = urlsplit(url).path
-        seen = set()
+        first = url = f"{self.api_url}/{endpoint}"
+        path, page = urlsplit(url).path, _page_number(url)
         while url:
-            path = urlsplit(url).path
-            if url in seen or path != first_path:
+            if page is None:
                 self._fault(purpose, view, "partial", path)
                 raise HttpError(200)
-            seen.add(url)
             self._page_slot(view)
             response = self.send("GET", url, purpose=purpose)
             data = self._json(response, purpose, view, path)
@@ -608,7 +633,13 @@ class Transport:
                 self._fault(purpose, view, "partial", path)
                 raise HttpError(response.status)
             self._record(view, purpose, "GET", path, data)
-            url = urljoin(url, following) if following else None
+            # Only the next page of the same request continues the view; a repeated, foreign or altered link
+            # leaves it partial before anything more is sent (R8).
+            url = _continuation(first, page, following) if following else None
+            if following and url is None:
+                self._fault(purpose, view, "partial", urlsplit(urljoin(first, following)).path)
+                raise HttpError(response.status)
+            page += 1
             if view and url is None:
                 self.view(view).complete = not self.view(view).faults
             yield data
@@ -934,13 +965,22 @@ def _threads(records: list[Record]) -> list[dict]:
 class _Read(dict):
     """A recorded value that notes its view when the reader dereferences a key it lacks (R5, Q63)."""
 
-    def __init__(self, value: dict, view: str, missing: list):
+    def __init__(self, value: dict, view: str, missing: list, reached: list | None = None):
         super().__init__(value)
-        self.view, self.missing = view, missing
+        self.view, self.missing, self.reached = view, missing, reached if reached is not None else []
 
     def __missing__(self, key):
         self.missing.append(self.view)
         raise KeyError(key)
+
+    def __getitem__(self, key):
+        self.reached.append(self.view)
+        return super().__getitem__(key)
+
+    def get(self, key, default=None):
+        # The view of the value the reader read last: a method it then calls on a wrong shape fails there (T019).
+        self.reached.append(self.view)
+        return super().get(key, default)
 
 
 class _Undefined(dict):
@@ -1192,22 +1232,27 @@ def derive(transport: Transport, stage: str, reader, *, actors: dict | None = No
                              faults=set(seen.faults))
     before = {source: set(views[source].faults) for source in VIEWS}
     access = _check_auxiliary(records, views, reader, stage, thrown)
-    missing = []
+    missing, reached = [], []
     nodes = {r.request["variables"]["id"]: r.data["data"].get("node") for r in records
              if r.purpose == "auxiliary" and r.path == "/graphql" and r.request
              and isinstance(r.data, dict) and isinstance(r.data.get("data"), dict)
              and (stage == "precheck" or "node" in r.data["data"])}
     read = {(r.request or {}).get("variables", {}).get("id") for r in records
             if r.purpose == "auxiliary" and r.path == "/graphql"}
-    node_view = _Undefined if stage == "precheck" else (lambda node: _Read(node, "graphql", missing))
-    nodes = {key: node_view(node) if isinstance(node, dict) else None for key, node in nodes.items()}
-    timeline = [_Read(e, "rest", missing) if isinstance(e, dict) else e for r in records if r.view == "rest"
-                for e in r.data]
+    if stage == "precheck":
+        # `groupSource` rejects a node that isn't an object without throwing (R5, Q63).
+        nodes = {key: _Undefined(node) if isinstance(node, dict) else None for key, node in nodes.items()}
+    else:
+        # `original_response` indexes any truthy node, so another shape reaches the reader as it was recorded.
+        nodes = {key: _Read(node, "graphql", missing, reached) if isinstance(node, dict) else node
+                 for key, node in nodes.items()}
+    timeline = [_Read(e, "rest", missing, reached) if isinstance(e, dict) else e for r in records
+                if r.view == "rest" for e in r.data]
     if stage == "precheck":
         # The script reads a grouped decision's source with `getComment`, never from the REST timeline, and reads
         # its node only once its own `groupSource` checks accepted the comment: only those are replayed (R5, Q63).
         timeline = [e for e in timeline if not (isinstance(e, dict) and e.get("event") == "commented")]
-        timeline += [_Read(dict(r.data, event="commented"), "rest", missing) for r in records
+        timeline += [_Read(dict(r.data, event="commented"), "rest", missing, reached) for r in records
                      if r.purpose == "auxiliary" and r.method == "GET" and "/issues/comments/" in r.path
                      and isinstance(r.data, dict) and r.data.get("node_id") in nodes]
 
@@ -1251,7 +1296,13 @@ def derive(transport: Transport, stage: str, reader, *, actors: dict | None = No
         except (reader.PermissionUnavailable, reader.HistoryIncomplete) as err:
             unknown(err)
             return derivation
-        except (subprocess.CalledProcessError, KeyError, TypeError, ValueError, StopIteration):
+        except AttributeError:
+            # `triage_decisions.parse` calls `.get` on a reached comment's `user`: the shape fault belongs to the
+            # view that value came from, as the reader reports `review data unavailable or invalid` (T019).
+            views[reached[-1] if reached else "rest"].faults.add("invalid")
+            derivation.boundaries_known = False
+            threads = derivation.threads
+        except (subprocess.CalledProcessError, KeyError, TypeError, ValueError, StopIteration, OverflowError):
             views[missing[-1] if missing else "rest" if not nodes else "graphql"].faults.add("invalid")
             derivation.boundaries_known = False
             threads = derivation.threads
@@ -1964,11 +2015,10 @@ def _run_listing(transport: Transport) -> list[dict]:
     """Check 7's listing, followed to exhaustion; anything that doesn't show it complete refuses (R7, Q65)."""
     workflow = WORKFLOW_PATH.rsplit("/", 1)[1]
     url = f"{transport.api_url}/repos/{transport.repo}/actions/workflows/{workflow}/runs?per_page=100"
-    first, seen, runs, ids, total = urlsplit(url).path, set(), [], set(), None
+    start, first, number, runs, ids, total = url, urlsplit(url).path, 1, [], set(), None
     while url:
-        if url in seen or len(seen) >= PAGE_CAP or urlsplit(url).path != first:
+        if number > PAGE_CAP:
             raise AuthorizationRefused("approval reused")
-        seen.add(url)
         try:
             response = transport.send("GET", url, purpose="diagnostic")
             page = transport._json(response, "diagnostic", None, first)
@@ -1986,7 +2036,11 @@ def _run_listing(transport: Transport) -> list[dict]:
                 raise AuthorizationRefused("approval reused")
             ids.add(other["id"])
         runs += batch
-        url = urljoin(url, following) if following else None
+        # A repeated, foreign or altered `next` URL (another filter or page size) can't show the listing complete.
+        url = _continuation(start, number, following) if following else None
+        if following and url is None:
+            raise AuthorizationRefused("approval reused")
+        number += 1
     if len(ids) != total:
         raise AuthorizationRefused("approval reused")
     return runs
