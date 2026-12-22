@@ -45,10 +45,24 @@ the only push meant to fail. Record observed results in ledger history or
 
   Check: `python3 -m unittest discover -s tooling/tests -v` (Harness checks) passes. Read both passages and confirm they match the contract's notice text.
 
+## Phase 5: Review fix — publication race
+
+**Goal:** A draft made ready while the sweep writes the `issue` handoff doesn't keep the draft-only advice (review threads E5009379866 and E5009459585).
+
+- [ ] T005 [US2] First, in `tooling/tests/test_readiness.py`, add offline regressions that mark the draft ready at the body PATCH boundary of `status_block.publish_handoff` and assert the final PR body, the sweep summary and the `sdd:ready-tracked` notices, per the race row and cleanup rules in [contracts/readiness-eligibility.md](contracts/readiness-eligibility.md):
+  - with no prior handoff, and with a different prior handoff: the final body holds the pre-write handoff region (or none) and keeps a concurrent author edit made outside the handoff region; the summary is empty; no tracking notice, ready call or validation is recorded;
+  - the handoff region was edited, the revision moved again before the cleanup write, or the cleanup read or write fails: no further write, the body is left as found, and the summary holds only the race line;
+  - the pull request returns to draft before the post-write read: the existing draft fallback applies;
+  - `disputed` and `uncertain` handoffs keep their current body, summary and tracking behavior.
+
+  Then implement the cleanup in `publish_handoff` in `tooling/ci/status_block.py` as [plan.md](plan.md) "Publication race design" describes, with no workflow, permission or token change (FR-004, FR-005, FR-007).
+  Check: `python3 -m unittest discover -s tooling/tests -v` (Harness checks in `.github/workflows/ci.yml`) passes, and `git diff --check` is clean.
+
 ## Dependencies
 
 - T001 → T002 → T003. T003 reuses the shared rule from T002.
 - T004 depends only on the contract, so it can run after T002 or in parallel with T003. It touches only `docs/`.
+- T005 depends on T003; it changes only `publish_handoff` and its tests.
 
 ## Implementation strategy
 

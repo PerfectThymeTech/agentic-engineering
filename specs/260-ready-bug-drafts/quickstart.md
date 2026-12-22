@@ -18,7 +18,11 @@ Expected: every test passes, including:
 - a converged draft whose closing issue has neither request-type label,
   or has `assess:idea`, gets **Manual action required** with the `issue`
   reason in both the summary and the PR status, and is not promoted;
-- closed, local, exempt and paused cases stay silent.
+- closed, local, exempt and paused cases stay silent;
+- a draft made ready at the `issue` PATCH boundary ends with the pre-write
+  handoff region and every concurrent edit, an empty summary and no
+  tracking notice; an edited notice or a moved revision is left alone and
+  gets the summary-only race line.
 
 ## 2. Full tooling suite
 

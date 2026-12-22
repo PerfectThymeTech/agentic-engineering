@@ -32,3 +32,7 @@ The kind uses the existing state transitions:
   with whatever the normal path yields (`checks`, `ready` and so on).
 - `saved_handoff` and `tracked_notice` reconstruct `issue` from its
   canonical marker, with no special case.
+- A draft that becomes ready while `publish_handoff` writes the `issue`
+  handoff gets that exact handoff region swapped back to the pre-write
+  region, with no stored state and no tracking notice (research R7). The
+  `issue` kind is never valid on a ready pull request.

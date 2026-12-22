@@ -6,17 +6,17 @@ clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: passed
+analyze: pending
 analyze_passes: 3
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 2
 converge_gap_passes: 0
 review_rounds: 8
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # Gate ledger: 260-ready-bug-drafts
@@ -95,3 +95,5 @@ on the human's behalf.
 - 2026-12-21 — review round 6: 2 applied, 0 rejected, 2 escalated; verified existing fixes d75bf75 and 6de8648; no plan or behavior change
 - 2026-12-21 — review round 7: 1 applied, 1 rejected, 0 escalated; removed the stale clarification note and recorded the maintainer dismissal of the superseded status finding
 - 2026-12-21 — review round 8: 0 applied, 0 rejected, 3 escalated
+- 2026-12-22 — plan.md updated (maintainer request, PR #262 comment 7932420304): E5009379860 adds the Principle VII rejected-alternatives table from research R1–R4; E5009379866 and E5009459585 specify one guarded publication-race cleanup (research R7: GitHub ignores If-Match on PR PATCH, so publish_handoff reconciles only the exact issue handoff it wrote, keeps concurrent edits, never restores the whole body or writes over a moved revision). spec.md unchanged: the fix restores the contract's ready row. tasks, analyze, approval, implement and converge reset to pending; the Q7 approval for ebe52b0 is superseded
+- 2026-12-22 — tasks created or updated: added T005 (Phase 5, publication race regression then fix in status_block.publish_handoff); T001–T004 unchanged; size: 5 tasks, 2 story phases plus setup, polish and review-fix phases
