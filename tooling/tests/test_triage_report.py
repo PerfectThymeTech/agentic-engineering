@@ -1117,6 +1117,21 @@ class EffectTest(unittest.TestCase):
                 document["history"]["timeline"].append(dict(transition, **flags))
                 self.assertEqual(effects(document), [self.CONFIRMED, ("E10", "resolution", "uncertain", ("transition",))])
 
+    def test_matching_transition_with_invalid_origin_is_uncertain_without_receipt(self):
+        transition = {"event": "review_thread_resolution", "source": 901, "root": 10,
+                      "thread": "PRRT_10", "revision": HEAD, "run": RUN, "attempt": 1,
+                      "before": False, "after": True}
+        for field in ("run", "attempt"):
+            for value in (None, True, 1.0, "1", 0, -1):
+                with self.subTest(field=field, value=value):
+                    document = acknowledged((10,))
+                    observation = dict(transition, **{field: value})
+                    if value is None:
+                        observation.pop(field)
+                    document["history"]["timeline"].append(observation)
+                    self.assertEqual(effects(document), [("E10", "reply", "absent", ()),
+                                                         ("E10", "resolution", "uncertain", ("transition",))])
+
     def test_repeated_observations_count_once(self):
         document = interrupted()
         document["history"]["publications"] *= 3
@@ -1358,12 +1373,17 @@ class EffectTest(unittest.TestCase):
         self.assertEqual(self.changed(lambda d: (closed(dict(BOT))(d), d["history"]["publications"].pop()))[1],
                          ("E10", "resolution", "uncertain", ("receipt",)))
 
-    def test_resolution_waits_for_a_confirmed_reply(self):
-        def unreplied(document):
-            self.resolve(document)
-            self.comments(document).pop()
-        self.assertEqual(self.changed(unreplied), [("E10", "reply", "uncertain", ("observation",)),
-                                                   ("E10", "resolution", "uncertain", ("reply",))])
+    def test_confirmed_resolution_does_not_depend_on_reply_readback(self):
+        for reply_id in (None, 15):
+            with self.subTest(reply_id=reply_id):
+                document = interrupted()
+                self.resolve(document)
+                self.comments(document).pop()
+                document["history"]["publications"][1]["reply"] = reply_id
+                found = report.effects(report.load(document))
+                self.assertEqual([(e.kind, e.state, e.blocking, e.missing) for e in found],
+                                 [("reply", "uncertain", True, ("observation",)),
+                                  ("resolution", "confirmed", False, ())])
 
 
 class EffectReportTest(unittest.TestCase):

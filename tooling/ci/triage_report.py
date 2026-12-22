@@ -911,17 +911,16 @@ def _resolution_transitions(snapshot: Snapshot, source: int, entry: str, revisio
                 or event.get("revision") != revision):
             continue
         before, after = event.get("before"), event.get("after")
-        if not isinstance(before, bool) or not isinstance(after, bool):
+        run, attempt = _number(event.get("run")), _number(event.get("attempt"))
+        if not isinstance(before, bool) or not isinstance(after, bool) or not run or not attempt:
             malformed = True
             continue
-        run, attempt = _number(event.get("run")), _number(event.get("attempt"))
-        if run and attempt:
-            observations.setdefault((run, attempt), set()).add((before, after))
+        observations.setdefault((run, attempt), set()).add((before, after))
     return {origin for origin, states in observations.items() if states == {(False, True)}}, malformed
 
 
 def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict],
-         instruction: Instruction | None, reply: str = "", *, context_missing: bool = False) -> Effect:
+         instruction: Instruction | None, *, context_missing: bool = False) -> Effect:
     """Confirmed only with a matching receipt and an independent observation; absent only with complete,
     trustworthy evidence of absence; otherwise uncertain, naming the missing observation (FR-013)."""
     source, entry, revision, kind = key
@@ -966,20 +965,16 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
         backing = [r for r in claimed if r["readback"] == CONFIRMED and (kind == "resolution" or r["run"] in origins)]
         if not backing:
             return effect(UNCERTAIN, "receipt", seen=count)
-        for r in backing:
-            if kind == "reply" and any(_number(run.get("attempt")) != r["attempt"]
-                                       for run in snapshot.history["runs"] if _number(run.get("id")) == r["run"]):
-                return effect(UNCERTAIN, "attempt", seen=count)  # The observation only identifies the run.
-        if any(r.get("reply") is not None and (r["reply"], r["run"]) not in seen for r in receipts):
-            return effect(UNCERTAIN, "readback", seen=count)  # A copied receipt names another reply.
-        if kind == "resolution":
-            if not any(r["outcome"] == "success" and (r["run"], r["attempt"]) in transitions for r in backing):
-                return effect(UNCERTAIN, "transition", seen=count)
-            if reply != CONFIRMED:
-                return effect(UNCERTAIN, "reply", seen=count)  # Resolve only after a confirmed reply.
         if kind == "reply":
+            if any(_number(run.get("attempt")) != r["attempt"] for r in backing
+                   for run in snapshot.history["runs"] if _number(run.get("id")) == r["run"]):
+                return effect(UNCERTAIN, "attempt", seen=count)  # The observation only identifies the run.
+            if any(r.get("reply") is not None and (r["reply"], r["run"]) not in seen for r in receipts):
+                return effect(UNCERTAIN, "readback", seen=count)  # A copied receipt names another reply.
             pr = f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}"
             links = {**links, "reply": f"{pr}#discussion_r{seen[0][0]}"}
+        elif not any(r["outcome"] == "success" and (r["run"], r["attempt"]) in transitions for r in backing):
+            return effect(UNCERTAIN, "transition", seen=count)
         return effect(CONFIRMED, seen=count)
     if kind == "resolution" and count:
         return effect(UNCERTAIN, "transition", seen=count)
@@ -1084,10 +1079,9 @@ def effects(snapshot: Snapshot) -> list[Effect]:
             context_missing = False
         if instruction and instruction.revision != revision:
             instruction = None
-        reply = read(snapshot, (*target, "reply"), receipts.get((*target, "reply"), []), instruction,
-                     context_missing=context_missing)
-        results += [reply, read(snapshot, (*target, "resolution"), receipts.get((*target, "resolution"), []),
-                                instruction, reply.state, context_missing=context_missing)]
+        for kind in KINDS:
+            key = (*target, kind)
+            results.append(read(snapshot, key, receipts.get(key, []), instruction, context_missing=context_missing))
     return results
 
 
