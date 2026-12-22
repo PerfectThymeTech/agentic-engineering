@@ -704,6 +704,8 @@ safe-outputs:
   add-comment:
     target: ${{ github.event.pull_request.number || inputs.item_number }}
     max: 1
+    # Matches SUMMARY_LINKS in tooling/ci/triage_decisions.py; the default 50 rejects grouped audits.
+    max-links: 120
 jobs:
   pre-activation:
     outputs:

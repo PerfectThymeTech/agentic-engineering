@@ -661,6 +661,27 @@ class CoordinatorTest(unittest.TestCase):
             self.assertIn("default branch", self.tick())
         self.assertFalse(self.calls)
 
+    def test_incompatible_prerequisite_refreshes_successes_without_dispatch(self):
+        self.add_queue()
+        self.tick()
+        self.reruns.clear()
+        reserved = deepcopy(self.request)
+        broken = reviews.InvalidReview("Restore compatible tooling/ci/sdd_gates.py on the default branch and refresh the PR")
+        for request in (reserved, None):
+            with self.subTest(reserved=bool(request)), \
+                    patch.object(reviews, "require_installation", side_effect=broken):
+                self.request = deepcopy(request)
+                self.reruns.clear()
+                result = self.tick()
+                self.assertIn("Restore compatible", result)
+                self.assertCountEqual(self.reruns, ["70", "71"])
+                self.assertEqual(self.request, request)
+        self.checkout = "d"*40
+        with patch.object(reviews, "require_installation", side_effect=broken):
+            self.reruns.clear()
+            self.assertIn("fresh PR event", self.tick())
+        self.assertFalse(self.reruns or self.calls)
+
     def test_queue_rebuilt_at_final_admission_stops_dispatch(self):
         self.add_queue()
         self.tick()

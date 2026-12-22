@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -164,6 +165,35 @@ class DecisionTest(unittest.TestCase):
                          hashlib.sha256(b"duplicates @another-reviewer report").hexdigest())
         with self.assertRaises(ValueError):
             check("Not applied: duplicates @another-reviewer report")
+
+    def test_audit_is_sealed_as_the_publisher_renders_mentions(self):
+        view = sweep.decision_view(REPO, PR, [], self.writer, [], {"R81F1": finding()})
+        prefix = choices.finding_prefix(view, "R81F1")
+        proof = (f"Applied in `{HEAD}`. Evidence: passed at `{HEAD[:12]}`: python3 regression.py --user @owner"
+                 "; unaffected by restored files: exercises only the parser")
+        body = "### Review triage: round 1\n" + prefix + proof
+        result = choices.check_findings(view, ["R81F1"], [dict(type="add_comment", body=body)], False)["R81F1"]
+        published = [line for line in reviews.publication_safe_text(body).splitlines() if line.startswith("Finding")]
+        self.assertNotIn(" @owner", published[0])
+        self.assertEqual(result["digest"], hashlib.sha256(published[0].encode()).hexdigest())
+        self.assertEqual(result["action"], "fixed")
+
+    def test_grouped_dismissal_fits_the_publisher_link_budget(self):
+        keys = [f"R81F{n}" for n in range(1, 31)]
+        rows = {key: finding() for key in keys}
+        view = sweep.decision_view(REPO, PR, [], self.writer, [], rows)
+        view.response = choices.Response(401, "writer", at(4), "reject", tuple(keys), view.code, "obsolete")
+        body = "### Review triage: round 1\n" + "\n".join(
+            choices.finding_prefix(view, key) + "Not applied: obsolete" for key in keys)
+        self.assertGreater(len(re.findall(r"https?://(?=\S)", body)), 50)
+        outcomes = choices.check_findings(view, keys, [dict(type="add_comment", body=body)], False)
+        self.assertEqual({row["action"] for row in outcomes.values()}, {"dismissed"})
+        padded = body + "\n" + " ".join(["https://example.com"] * choices.SUMMARY_LINKS)
+        with self.assertRaisesRegex(ValueError, "link limit"):
+            choices.check_findings(view, keys, [dict(type="add_comment", body=padded)], False)
+        workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/sdd-review-triage.md").read_text()
+        config = workflow.split("  add-comment:\n", 1)[1].split("\njobs:", 1)[0]
+        self.assertIn(f"max-links: {choices.SUMMARY_LINKS}", config)
 
     def test_finding_dispatch_binds_the_live_claim_and_omits_agent_text(self):
         view = sweep.decision_view(REPO, PR, [], self.writer, [], {"R81F1": finding()})

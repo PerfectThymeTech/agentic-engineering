@@ -1376,8 +1376,17 @@ def _read_publications(target: dict, request: dict | None, *, for_replacement: b
         reviews = entries(f"pulls/{number}/reviews")
         comments = entries(f"pulls/{number}/comments")
     runs = {}
+    spec_footer = r"(?:^|,)\s*workflow_id:\s*sdd-spec-review,"
+    run_link = r",\s*run:\s*" + re.escape(repo_url) + r"/actions/runs/([1-9][0-9]*)\s*(?:,|$)"
+
+    def footer_of(body: str) -> str:
+        return body.rpartition("<!-- gh-aw-agentic-workflow:")[2].partition("-->")[0]
+
+    # Legacy spec reviews have a footer but no record. Without a reservation,
+    # any bot review must be accounted for: edited markers cannot prove origin.
     missing_sources = {event["id"] for event in timeline if event.get("event") == "reviewed" and _bot(event)
-                       and "```sdd-review-v1" in (event.get("body") or "")}
+                       and (unreserved or not isinstance(body := event.get("body") or "", str)
+                            or "```sdd-review-v1" in body or re.search(spec_footer, footer_of(body)))}
     for review in reviews:
         if not _bot(review):
             continue
@@ -1386,12 +1395,20 @@ def _read_publications(target: dict, request: dict | None, *, for_replacement: b
             if any(row["review"] == review.get("id") for row in coverage):
                 raise IncompleteHistory("publication")
             raise InvalidReview("Malformed review body")
-        footer = body.rpartition("<!-- gh-aw-agentic-workflow:")[2].partition("-->")[0]
-        if not re.search(r"(?:^|,)\s*workflow_id:\s*sdd-spec-review,", footer):
-            if unreserved and "```sdd-review-v1" in body:
-                raise IncompleteHistory()
+        footer = footer_of(body)
+        match = re.search(run_link, footer)
+        if not re.search(spec_footer, footer):
+            if unreserved:
+                # Only an authenticated run of another workflow confirms an unrelated review.
+                origin = api(f"actions/runs/{match[1]}") if match and "```sdd-review-v1" not in body else {}
+                if (not origin or origin.get("id") != int(match[1])
+                        or origin.get("repository", {}).get("id") != target["repository_id"]
+                        or not _text(origin.get("path")) or origin["path"] == WORKFLOW
+                        or not _positive(origin.get("workflow_id"))
+                        or origin["workflow_id"] == api(f"actions/workflows/{Path(WORKFLOW).name}")["id"]):
+                    raise IncompleteHistory()
+                missing_sources.discard(review["id"])
             continue
-        match = re.search(r",\s*run:\s*" + re.escape(repo_url) + r"/actions/runs/([1-9][0-9]*)\s*(?:,|$)", footer)
         if match:
             runs.setdefault(int(match[1]), []).append(review)
             missing_sources.discard(review["id"])

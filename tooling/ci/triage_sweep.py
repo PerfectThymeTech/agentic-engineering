@@ -1593,7 +1593,13 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
         timeline = fetch_timeline(repo, number)
         actor, retry = review_authority(pr, timeline, decides)
         ref = os.environ["DEFAULT_BRANCH"]
-        revision = trusted_checkout()
+        try:
+            revision, incompatible = trusted_checkout(), ""
+        except reviews.InvalidReview as exc:
+            # Dispatch stays blocked, but old PR and queue successes must not outlive incompatible prerequisites.
+            revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=Path(__file__).resolve().parents[2],
+                                               text=True).strip()
+            incompatible = f"{exc}."
         comments = reviews.reservation_comments(number)
 
         def blocked(reason):
@@ -1603,6 +1609,8 @@ def coordinate_review(repo: str, number: int, decides: Callable) -> str:
                 return f"{reason} Request a fresh PR event or a maintainer queue rebuild."
             return reason
 
+        if incompatible:
+            return blocked(incompatible)
         try:
             comment, previous = reviews.parse_reservation(comments, validate_history=False)
             if previous and any(previous["target"][key] != target[key] for key in ("repository_id", "pr")):

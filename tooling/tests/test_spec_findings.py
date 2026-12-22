@@ -859,7 +859,8 @@ class CollectionTest(unittest.TestCase):
             result = (sweep.review_snapshot(self.pr, [], timeline, lambda _: True,
                                             recovery_request=recovery_request,
                                             for_replacement=options.get("for_replacement", False)) if snapshot
-                      else spec_findings.collect_history(spec_findings.live_target(self.pr, 42)) if unreserved
+                      else spec_findings.collect_history(spec_findings.live_target(self.pr, 42), timeline=timeline)
+                      if unreserved
                       else spec_findings.collect_carried(self.request, timeline) if carried
                       else spec_findings.collect(self.pr, recovery_request=recovery_request, **options))
             if not snapshot or not result.get("history_incomplete"):
@@ -904,6 +905,12 @@ class CollectionTest(unittest.TestCase):
         ]
         for read in calls:
             with self.subTest(read=read):
+                self.assertTrue(read()["history_incomplete"])
+        self.add_review(81, [CHANGE])
+        timeline[0]["body"] = "**Changes requested**\n\nLegacy text." + review["body"].rpartition("\n\n")[2]
+        timeline[0]["id"] = 79
+        for read in calls:
+            with self.subTest(read=read, legacy=True):
                 self.assertTrue(read()["history_incomplete"])
 
     def test_pending_replacement_reports_lost_carried_receipt_until_restored(self):
@@ -1101,6 +1108,36 @@ class CollectionTest(unittest.TestCase):
             self.collect(unreserved=True)
         with patch.dict(self.artifacts[1081, "manifest"], count=0), self.assertRaises(spec_findings.InvalidReview):
             self.collect(unreserved=True)
+
+    def test_lost_reservation_reconciles_legacy_and_withdrawn_reviews(self):
+        self.add_review(80, [CHANGE])
+        self.add_review(81, [])
+        self.request = None
+        self.assertEqual(self.collect(unreserved=True)["review"]["id"], 81)
+        footer = "\n<!-- gh-aw-agentic-workflow: review, workflow_id: sdd-spec-review, run: " \
+                 "https://github.com/octo/example/actions/runs/1079 -->"
+        legacy = {"event": "reviewed", "id": 79, "user": {"login": spec_findings.BOT},
+                  "body": "**Changes requested**\n\nAdd the missing check." + footer}
+        unrelated = dict(legacy, id=78, body="Lint\n<!-- gh-aw-agentic-workflow: lint, workflow_id: lint, "
+                                              "run: https://github.com/octo/example/actions/runs/1078 -->")
+        for timeline in ([legacy], [dict(legacy, body=legacy["body"].replace(footer, ""))]):
+            with self.subTest(timeline=timeline), self.assertRaises(spec_findings.IncompleteHistory):
+                self.collect(unreserved=True, timeline=timeline)
+        withdrawn = self.reviews[0]["body"]
+        self.reviews[0]["body"] = "Superseded."
+        with self.assertRaises(spec_findings.IncompleteHistory):
+            self.collect(unreserved=True, timeline=[dict(self.reviews[0], event="reviewed")])
+        for edited in ("Superseded." + unrelated["body"][4:], withdrawn.replace("sdd-spec-review", "lint")):
+            with self.subTest(edited=edited[:20]), patch.dict(self.reviews[0], body=edited), \
+                    self.assertRaises(spec_findings.IncompleteHistory):
+                self.collect(unreserved=True)
+        self.reviews[0]["body"] = withdrawn
+        self.reviews.append(dict(unrelated, state="COMMENTED"))
+        self.origins[1078] = dict(path=".github/workflows/lint.lock.yml", workflow_id=7)
+        self.assertEqual(self.collect(unreserved=True, timeline=[unrelated])["review"]["id"], 81)
+        self.origins[1078] = dict(workflow_id=42)
+        with self.assertRaises(spec_findings.IncompleteHistory):
+            self.collect(unreserved=True, timeline=[unrelated])
 
     def test_pending_history_requires_every_receipt_source_and_mirror(self):
         self.add_review(80, [CHANGE])

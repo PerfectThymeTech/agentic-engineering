@@ -14,6 +14,7 @@ from urllib.parse import quote
 MARK = "<!-- sdd-review-decisions:v1 "
 HEADER = re.compile(re.escape(MARK) + r"([0-9a-f]{16})(?: ([1-9]\d*) ([0-9T:Z-]+))?( refresh)? -->\n")
 LIMIT = 60000  # Leave room under GitHub's limit, even with non-ASCII excerpts.
+SUMMARY_LINKS = 120  # add-comment.max-links: 30 grouped audits link review, decision source and job.
 FINDING = r"R[1-9][0-9]*F[1-9][0-9]*"
 COMMAND = re.compile(rf"triage: (apply|resolve|reject)((?: (?:E[1-9][0-9]*|{FINDING})){{1,30}}) "
                      r"@([0-9a-f]{12})(?: -- ([^\r\n]+))?")
@@ -185,7 +186,10 @@ def check_findings(view: View, keys: list[str], items: list[dict], limit: bool) 
     if len(summaries) != 1 or len(pushes) > 1 or "### Review triage: round" not in summaries[0]["body"]:
         raise ValueError("Expected one triage round summary.")
     summary = summaries[0]
-    lines = [line for line in summary["body"].splitlines() if line.startswith("Finding R")]
+    if len(re.findall(r"https?://(?=\S)", summary["body"])) > SUMMARY_LINKS:
+        raise ValueError("Round summary exceeds the publisher's link limit.")
+    # Seal what the publisher renders: it code-formats mentions after this check.
+    lines = [line for line in publication_safe_reason(summary["body"]).splitlines() if line.startswith("Finding R")]
     if len(lines) != len(keys) or not 1 <= len(keys) <= 30:
         raise ValueError("Expected one audit per selected finding.")
     action = view.response.action if view.response else "review"
@@ -233,7 +237,8 @@ def check_findings(view: View, keys: list[str], items: list[dict], limit: bool) 
                        and str(i.get("comment_id")) == str(root)]
             resolves = [i for i in items if i["type"] == "resolve_pull_request_review_thread"
                         and i.get("thread_id") == thread["id"]]
-            if len(replies) != 1 or len(resolves) > 1 or line not in replies[0]["body"].splitlines():
+            if (len(replies) != 1 or len(resolves) > 1
+                    or line not in publication_safe_reason(replies[0]["body"]).splitlines()):
                 raise ValueError(f"{key} needs a matching audit in the real thread.")
             if result["action"] == "escalated":
                 if resolves or not replies[0]["body"].startswith("🙋 **Escalated:**"):

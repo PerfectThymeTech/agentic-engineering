@@ -16,7 +16,7 @@ converge: in-progress
 converge_passes: 19
 converge_gap_passes: 5
 review_rounds: 5
-updated: 2026-12-18
+updated: 2026-12-22
 ---
 
 # Gate ledger: 175-gate-spec-findings
@@ -262,3 +262,4 @@ on the human's behalf.
 - 2026-12-18 — Convergence pass 19: reviewed FR-001–FR-011, SC-001–SC-005, the approved plan, constitution and all 54 completed tasks; no additional implementation gap found. The 398 targeted tests passed; CodeQL found no alerts. Hosted CI run 50266284814 passed all jobs. The local full suite ran 1,265 tests and two setup-dependent supply-chain tests failed because this sandbox lacks the CI-provided dependency-action checkout and PSScriptAnalyzer.
 - 2026-12-18 — Convergence remains blocked: SDD gates run 50266284674 on stable head 2f3eb5f failed closed with review history incomplete: round starts disagree (timeline 7 pages/643 events/12 locks; labels 1 page/67 events/19 locks). The same blocker appeared on stable head a8e5c75 in run 50261284309. Do not bypass; awaiting human direction and authenticated history restoration.
 - 2026-12-18 — Post-merge verification: SDD gates run 50267489646 on head 29c8e11 (base beb46bd) again reports incomplete review history, round starts disagree; timeline 7 pages/646 events/12 locks versus labels 1 page/67 events/19 locks. The job skipped Refresh the status block after Count review threads failed. No retry or bypass; Q3 now records the latest evidence.
+- 2026-12-22 — review repair batch (maintainer exception 7944120839): E4975527058, E4975723330, E4975527156, E4975723186, E4975723273 fixed with regressions; E4964889046 verified (T029); history hold and Q3 A unchanged
