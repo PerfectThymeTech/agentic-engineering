@@ -177,3 +177,4 @@ on the human's behalf.
 - 2026-12-22 — tasks: T019 and T020 reworded for P254m in existing Phase 8; no tasks added (IDs stable); 15/21 done
 - 2026-12-22 — P254m round closed (questions.md status answered, Q63-Q65 settled); analyze pass 15 started
 - 2026-12-22 — analyze pass 15 at 6da9441 (independent read-only rescan, each finding checked against reader code and tests): K1-K5 (4 HIGH, 1 MEDIUM); decisions.py: 5 ready, 0 blocked, 5/5 dispositioned; published as P254n (Q66-Q70), round 12
+- 2026-12-22 — merged main at 027bdc2 (#253 grouped-claim recovery changed triage_sweep.py and triage_decisions.py after pass 15 scanned); 142 feature tests pass; next analyze pass rescans the merged readers

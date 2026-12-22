@@ -33,6 +33,15 @@ checked each finding against the reader code and tests, and found 5
 findings in 5 decisions. All 5 are ready, none is CRITICAL and none is
 blocked. Implementation approval is asked separately after a clean pass.
 
+Reader drift after the scan: merging main at `027bdc2` brought in #253's
+grouped-claim recovery. That merge changed `tooling/ci/triage_sweep.py`
+(`_choose_group`, the `original_response` call sites, `validate_group`,
+`_review_nodes`) and `tooling/ci/triage_decisions.py` (selection
+refusals). The 142 feature tests pass on the merge, but pass 15 didn't
+analyze these paths, and the line numbers cited above refer to the readers
+before the merge. The next analyze pass rescans the merged readers before
+any approval request. No answer is needed for this.
+
 ### Analysis scan
 
 ```json
