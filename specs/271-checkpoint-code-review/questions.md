@@ -2,10 +2,10 @@
 feature: 271-checkpoint-code-review
 gate: analyze
 round: 5
-status: open
+status: answered
 ---
 
-# Approval question: open
+# Approval question: answered
 
 T010-T014 are implemented as approved in Q12, but convergence pass 2 found
 one place where the code can't follow the approved plan. Plan item 9 said
@@ -150,3 +150,18 @@ Reply to Q12 (design revision `d7f236cff64fce9479b2fa730aa96b1381a6a9b0`):
   E5017661853 be covered in the same batch where already authorized.
 - It doesn't cover settings changes, the ruleset switch, a live experiment,
   thread closures, a force-push or a merge, and it adds no permission.
+
+### Implementation approval for amended plan item 9
+
+Reply to Q13 (design revision `a0e0a859304d7247859020893306932b3b9d196b`):
+**A, approve**.
+
+- Author: @marvinbuss, in
+  [PR #273 comment 7954532018](https://github.com/PerfectThymeTech/agentic-engineering/pull/273#issuecomment-7954532018)
+  on 2026-12-22.
+- It covers amended plan item 9 only: `request_review` runs beside finish,
+  after the lock and safe-output jobs. The rest of the Q12 approval stands.
+- It asks that the write-enabled requester run only the default branch's
+  implementation (E5018464825) before final review.
+- It doesn't cover a live experiment, settings or ruleset changes, thread
+  closures, a history rewrite or a merge.
