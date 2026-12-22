@@ -1,6 +1,7 @@
 """Offline tests for the read-only review-history diagnostic (specs/254-review-history-diagnostic)."""
 import contextlib
 import copy
+import functools
 import hashlib
 import importlib.util
 import inspect
@@ -8,11 +9,15 @@ import io
 import json
 import os
 import re
+import select
 import shutil
+import socket
 import unittest
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -613,6 +618,194 @@ def reference(**changes):
             "report": "report-1", "cutoff": "2000-01-04T00:00:00Z", "views": {"rest": view, "graphql": dict(view)}}
     data.update(changes)
     return data
+
+
+class Peer:
+    """A loopback peer on 127.0.0.1 that records connections and when it saw each one close."""
+
+    def __init__(self, handler=None):
+        self.server = socket.create_server(("127.0.0.1", 0))
+        self.port, self.handler, self.accepted, self.closed = self.server.getsockname()[1], handler, 0, threading.Event()
+        self.server.settimeout(0.05)
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self.serve, name="test-peer", daemon=True)
+        self.thread.start()
+
+    def serve(self):
+        while not self.stop.is_set():
+            try:
+                conn, _ = self.server.accept()
+            except (TimeoutError, OSError):
+                continue
+            self.accepted += 1
+            with conn:
+                conn.settimeout(3)
+                try:
+                    if self.handler:
+                        self.handler(conn)
+                    while conn.recv(4096):
+                        pass
+                except OSError:
+                    pass
+                self.closed.set()
+
+    def close(self):
+        self.stop.set()
+        self.thread.join()
+        self.server.close()
+
+
+def read_request(conn):
+    data = b""
+    while b"\r\n\r\n" not in data:
+        chunk = conn.recv(4096)
+        if not chunk:
+            raise OSError("closed")
+        data += chunk
+
+
+def answer(raw):
+    def handler(conn):
+        read_request(conn)
+        conn.sendall(raw)
+        conn.shutdown(socket.SHUT_WR)
+    return handler
+
+
+def slow_body(conn):
+    read_request(conn)
+    conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\nx-ratelimit-remaining: 10\r\nx-ratelimit-limit: 10\r\n\r\n")
+    while True:
+        conn.sendall(b"x")
+        if select.select([conn], [], [], 0.05)[0] and not conn.recv(4096):
+            return
+
+
+class DeadlineOpenerTest(unittest.TestCase):
+    """T016: one end-to-end deadline per request, no proxy (research.md R8, contracts/transport.md)."""
+
+    DEADLINE, TOLERANCE, TOKEN = 0.4, 0.5, "token-t016-secret"
+    URL = f"{API}/repos/octo/repo/pulls/14"
+
+    def setUp(self):
+        self.before = set(threading.enumerate())
+
+    def peer(self, handler=None):
+        peer = Peer(handler)
+        self.addCleanup(peer.close)
+        return peer
+
+    def resolver(self, port, gate=None, seen=None):
+        def resolve(host, service, *args):
+            if seen is not None:
+                seen.append(threading.current_thread())
+            if gate is not None:
+                gate.wait(3)
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port))]
+        return resolve
+
+    def send(self, resolver, wrap=lambda sock, host: sock):
+        budget = diagnostic.Budget(time.time)
+        budget.ready, budget.stage_deadline = True, time.time() + self.DEADLINE
+        tls = {} if wrap is None else {"wrap": wrap}
+        opener = functools.partial(diagnostic.deadline_opener, resolver=resolver, **tls)
+        transport = diagnostic.Transport("octo/repo", 14, token=self.TOKEN, opener=opener, budget=budget)
+        started = time.monotonic()
+        try:
+            transport.send("GET", self.URL, purpose="diagnostic")
+            stop = None
+        except diagnostic.Stop as err:
+            stop = err
+        return stop, time.monotonic() - started, transport
+
+    def leaked(self, allowed=()):
+        return {t for t in set(threading.enumerate()) - self.before
+                if t.name != "test-peer" and t not in allowed and t.is_alive()}
+
+    def assert_cap(self, stop, elapsed, transport):
+        self.assertIsNotNone(stop)
+        self.assertEqual((stop.reason, stop.scope), ("stage time cap", "stage"))
+        self.assertLess(elapsed, self.DEADLINE + self.TOLERANCE)
+        self.assertEqual((transport.sent, transport.records), (0, []))
+
+    def test_blocked_resolver_stops_at_the_deadline_and_its_late_result_opens_no_connection(self):
+        peer, gate, seen = self.peer(answer(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")), threading.Event(), []
+        stop, elapsed, transport = self.send(self.resolver(peer.port, gate, seen))
+        self.assert_cap(stop, elapsed, transport)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(self.leaked(seen), set())
+        gate.set()
+        seen[0].join(2)
+        time.sleep(0.2)
+        self.assertEqual(peer.accepted, 0)
+
+    def test_stalled_peers_are_cut_off_at_the_deadline(self):
+        hello = []
+        cases = {"tls handshake": (lambda conn: hello.append(conn.recv(1)), None), "headers": (None, lambda sock, host: sock),
+                 "slow body": (slow_body, lambda sock, host: sock)}
+        for name, (handler, wrap) in cases.items():
+            with self.subTest(name):
+                peer, seen = self.peer(handler), []
+                stop, elapsed, transport = self.send(self.resolver(peer.port, seen=seen), wrap)
+                self.assert_cap(stop, elapsed, transport)
+                self.assertTrue(peer.closed.wait(self.TOLERANCE))
+                self.assertEqual(peer.accepted, 1)
+                self.assertEqual(self.leaked(), set())
+        self.assertEqual(hello, [b"\x16"])
+
+    def test_connection_failures_are_visibility_uncertain(self):
+        def unresolvable(host, service, *args):
+            raise socket.gaierror("no such host")
+
+        closed = socket.create_server(("127.0.0.1", 0))
+        refused = closed.getsockname()[1]
+        closed.close()
+        truncated = self.peer(answer(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n"
+                                     b"x-ratelimit-remaining: 10\r\nx-ratelimit-limit: 10\r\n\r\nabc"))
+        for name, resolver in (("resolution", unresolvable), ("refused", self.resolver(refused)),
+                               ("truncated", self.resolver(truncated.port))):
+            with self.subTest(name):
+                stop, elapsed, transport = self.send(resolver)
+                self.assertEqual(getattr(stop, "reason", None), "visibility uncertain")
+                self.assertEqual((transport.sent, transport.records), (0, []))
+                self.assertEqual(self.leaked(), set())
+
+    def test_whole_response_is_read_without_redirects_or_proxies(self):
+        proxy = self.peer()
+        peer = self.peer(answer(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nX-RateLimit-Remaining: 10\r\n"
+                                b"x-ratelimit-limit: 10\r\n\r\n{}"))
+        env = {"HTTPS_PROXY": f"http://127.0.0.1:{proxy.port}", "https_proxy": f"http://127.0.0.1:{proxy.port}"}
+        with patch.dict(os.environ, env):
+            response = diagnostic.deadline_opener("GET", self.URL, {}, None, self.DEADLINE,
+                                                  resolver=self.resolver(peer.port), wrap=lambda sock, host: sock)
+        self.assertEqual((response.status, response.body, response.headers["x-ratelimit-remaining"]), (200, b"{}", "10"))
+        self.assertEqual((proxy.accepted, peer.accepted), (0, 1))
+        moved = self.peer(answer(b"HTTP/1.1 302 Found\r\nLocation: https://example.com/\r\nContent-Length: 0\r\n\r\n"))
+        response = diagnostic.deadline_opener("GET", self.URL, {}, None, self.DEADLINE,
+                                              resolver=self.resolver(moved.port), wrap=lambda sock, host: sock)
+        self.assertEqual((response.status, response.headers["location"]), (302, "https://example.com/"))
+        self.assertEqual(self.leaked(), set())
+
+    def test_token_never_reaches_the_lookup_or_watchdog_thread(self):
+        seen, threads = [], []
+
+        def handler(conn):
+            read_request(conn)
+            threads.extend(t for t in threading.enumerate() if t.name != "test-peer")
+            conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nx-ratelimit-remaining: 10\r\nx-ratelimit-limit: 10\r\n\r\n")
+
+        peer = self.peer(handler)
+        stop, _, transport = self.send(self.resolver(peer.port, seen=seen))
+        self.assertIsNone(stop)
+        helpers = [t for t in threads + seen if t is not threading.main_thread()]
+        self.assertGreaterEqual(len({id(t) for t in helpers}), 2)
+        for thread in helpers:
+            target = getattr(thread, "_target", None)
+            parts = [target, getattr(thread, "_args", ()), getattr(thread, "_kwargs", {})]
+            parts += [cell.cell_contents for cell in getattr(target, "__closure__", None) or ()]
+            parts += [vars(arg) for arg in getattr(thread, "_args", ()) if hasattr(arg, "__dict__")]
+            self.assertNotIn(self.TOKEN, repr(parts))
+        self.assertEqual(self.leaked(), set())
 
 
 class DerivationTest(unittest.TestCase):

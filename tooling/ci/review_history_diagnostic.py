@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import http.client
 import importlib.util
 import io
 import json
@@ -15,12 +16,13 @@ import os
 import queue
 import re
 import shutil
+import socket
+import ssl
 import subprocess
 import sys
 import threading
 import time
 import urllib.error
-import urllib.request
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -200,19 +202,130 @@ class Budget:
         self.ready = True
 
 
-def urllib_opener(method: str, url: str, headers: dict, body: bytes | None, timeout: float | None) -> Response:
-    """Send one request and never follow a redirect; the transport decides on every hop."""
+class _Watchdog:
+    """Shuts down the current socket at the deadline; it only ever holds the socket (research.md R8)."""
 
-    class NoRedirect(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, *args, **kwargs):
+    def __init__(self):
+        self.sock, self.fired, self.done, self.lock = None, False, threading.Event(), threading.Lock()
+
+    def watch(self, sock) -> None:
+        with self.lock:
+            self.sock = sock
+            if self.fired:
+                raise TimeoutError
+
+    def run(self, seconds: float) -> None:
+        if self.done.wait(seconds):
+            return
+        with self.lock:
+            self.fired = True
+            with contextlib.suppress(OSError):
+                if self.sock is not None:
+                    socket.socket.shutdown(self.sock, socket.SHUT_RDWR)
+
+
+def _tls(sock, host: str):
+    return ssl.create_default_context().wrap_socket(sock, server_hostname=host, do_handshake_on_connect=False)
+
+
+def deadline_opener(method: str, url: str, headers: dict, body: bytes | None, timeout: float | None, *,
+                    resolver=socket.getaddrinfo, wrap=_tls, clock: Callable[[], float] = time.monotonic) -> Response:
+    """Send one request within one end-to-end deadline, with no proxy and no redirect (research.md R8).
+
+    A late or cancelled request raises TimeoutError; any other failure raises URLError.
+    """
+    deadline = None if timeout is None else clock() + timeout
+    parts = urlsplit(url)
+    host, port = parts.hostname or "", parts.port or 443
+
+    def left() -> float | None:
+        if deadline is None:
             return None
+        remaining = deadline - clock()
+        if remaining <= 0:
+            raise TimeoutError
+        return remaining
 
-    request = urllib.request.Request(url, data=body, headers=headers, method=method)
+    found: list = []
+
+    def lookup(name: str, service: int) -> None:
+        with contextlib.suppress(Exception):
+            found.append(resolver(name, service, 0, socket.SOCK_STREAM))
+
+    resolving = threading.Thread(target=lookup, args=(host, port), name="review-history-lookup", daemon=True)
+    resolving.start()
+    resolving.join(left())
+    if resolving.is_alive() or (deadline is not None and clock() >= deadline):
+        raise TimeoutError
+    if not found or not found[0]:
+        raise urllib.error.URLError("name resolution failed")
+    dog, conn = _Watchdog(), None
+    watcher = None
+    if deadline is not None:
+        watcher = threading.Thread(target=dog.run, args=(deadline - clock(),), name="review-history-watchdog",
+                                   daemon=True)
+        watcher.start()
     try:
-        with urllib.request.build_opener(NoRedirect).open(request, timeout=timeout) as response:
-            return Response(response.status, {k.lower(): v for k, v in response.headers.items()}, response.read())
-    except urllib.error.HTTPError as err:
-        return Response(err.code, {k.lower(): v for k, v in err.headers.items()}, err.read())
+        for family, kind, proto, _, address in found[0]:
+            sock = socket.socket(family, kind, proto)
+            try:
+                dog.watch(sock)
+                sock.settimeout(left())
+                sock.connect(address)
+                break
+            except OSError as err:
+                sock.close()
+                error = err
+                if isinstance(err, TimeoutError) or dog.fired:
+                    raise
+        else:
+            raise error
+        conn = wrap(sock, host)
+        dog.watch(conn)
+        if isinstance(conn, ssl.SSLSocket):
+            conn.settimeout(left())
+            conn.do_handshake()
+        lines = [f"{method} {parts.path or '/'}{'?' + parts.query if parts.query else ''} HTTP/1.1",
+                 f"Host: {parts.netloc}", "Connection: close", "Accept-Encoding: identity"]
+        lines += [f"{k}: {v}" for k, v in headers.items()]
+        if body is not None:
+            lines.append(f"Content-Length: {len(body)}")
+        conn.settimeout(left())
+        conn.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + (body or b""))
+
+        class Remaining(io.RawIOBase):
+            def readable(self):
+                return True
+
+            def readinto(self, buffer):
+                conn.settimeout(left())
+                return conn.recv_into(buffer)
+
+        class Source:
+            def makefile(self, mode):
+                return io.BufferedReader(Remaining())
+
+        response = http.client.HTTPResponse(Source(), method=method)
+        response.begin()
+        result = Response(response.status, {k.lower(): v for k, v in response.getheaders()}, response.read())
+        if dog.fired:
+            raise TimeoutError
+        return result
+    except (OSError, http.client.HTTPException, ValueError) as err:
+        if isinstance(err, TimeoutError) or dog.fired or (deadline is not None and clock() >= deadline):
+            raise TimeoutError from None
+        if isinstance(err, urllib.error.URLError):
+            raise
+        raise urllib.error.URLError(err) from None
+    finally:
+        dog.done.set()
+        if watcher is not None:
+            watcher.join()
+        if conn is not None:
+            conn.close()
+        sock = dog.sock
+        if sock is not None:
+            sock.close()
 
 
 def _strip_graphql(document: str) -> str:
@@ -301,7 +414,7 @@ def accepted_fits(header, granted: dict) -> bool:
 class Transport:
     """The only path from a reader to GitHub during a run (contracts/transport.md)."""
 
-    def __init__(self, repo: str, pr: int, *, token: str = "", opener: Opener = urllib_opener,
+    def __init__(self, repo: str, pr: int, *, token: str = "", opener: Opener = deadline_opener,
                  api_url: str = API_URL, budget: Budget | None = None):
         if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo) or type(pr) is not int or pr <= 0:
             raise ValueError("bad input")
@@ -2129,7 +2242,7 @@ def _result_line(result: StageResult, reference: str | None) -> str:
                       reference=reference, counts=result.counts, observed=result.observed)
 
 
-def main(*, opener: Opener = urllib_opener, clock: Callable[[], float] = time.time, references: Path = REFERENCES,
+def main(*, opener: Opener = deadline_opener, clock: Callable[[], float] = time.time, references: Path = REFERENCES,
          identify: Callable[[Transport], bool] = demonstrate_identity, node: str | None = None) -> int:
     """Print exactly five stage lines and one run line (plus `::error::` when not complete); return the exit code.
 
