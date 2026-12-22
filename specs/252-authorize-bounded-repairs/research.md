@@ -119,7 +119,7 @@ Residual risks for live validation, all failing closed:
   reproduction; the maintainer checks them through the linked runs.
 ## Review reconciliation (revision 2)
 
-Source: review triage rounds 1-9 on #265 (last at `8080c4f`), the
+Source: review triage rounds 1-10 on #265 (last at `67ebe55`), the
 spec-conformance reviews at `e92cd82` and earlier, and five Copilot code
 reviews. Approval `b388885` and convergence pass 2 predate these findings
 and no longer apply. Each finding below changes a requirement or waits on a
@@ -155,6 +155,10 @@ human decision; none is dismissed here.
 | Any `next=eligible` text counts as a pass (E5009133251, round 8) | FR-007 canonical validated pass record | none |
 | Repair chain read from outside `## History` (E5009387445, round 9) | FR-002, FR-007; data model and T013 | none |
 | Status ignores a moved tested revision (E5009387511, round 9) | FR-008; contract and T019 | none |
+| Review-thread holds not read in preflight (E5009559324, round 10) | FR-004 (Q16); T016 | none |
+| Generated digests come from the request (E5009559377, round 10) | FR-005; contract and T017 derive bytes from committed sources | none |
+| Local-only publication marker (E5009559417, round 10) | FR-006 (Q13); T018 | none |
+| Verifier imported from the PR checkout (E5009559469, round 10) | FR-009 (Q11); T020 | none |
 
 Clarify round 2 (`Pea6a5d4d`) was answered directly by @marvinbuss on
 2026-12-22 with A for Q11-Q16 ([record](spec.md#session-2026-12-22)); every

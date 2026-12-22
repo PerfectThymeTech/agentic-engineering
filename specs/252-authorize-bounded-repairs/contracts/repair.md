@@ -96,6 +96,11 @@ uncertain, stop before editing and report the missing proof:
   supported generator output for those inputs and the required records. A
   path shared by several defects may change only when every defect using
   it is selected; otherwise stop and ask one combined question (Q14).
+- A generated path may change only when its expected bytes are derived
+  deterministically from a committed source by repository tooling: a
+  verbatim installed copy of a `tooling/speckit/` source, or the placeholder
+  rendering the prompt regressions validate. A digest supplied in the
+  request is never the expected value; any other generated change stops.
 - Read only regular files inside the checkout. Reject symbolic links,
   paths leaving the checkout, `.`/`..` segments and case or separator
   variants of protected paths before reading content.

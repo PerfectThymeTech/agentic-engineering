@@ -130,7 +130,9 @@ with zero, one and two authorized defects.
   Check: `python3 -m unittest tooling.tests.test_repair -v` (quickstart 5)
   stops a D1-only grant on a file D2 also uses, refuses agent-supplied
   extra paths, symlinks, escaping paths and protected-path variants, and
-  records local runs as unverified evidence.
+  refuses a generated file whose bytes differ from those derived from its
+  committed source, whatever digest the request supplies, and records
+  local runs as unverified evidence.
 - [ ] T018 [US2] Test `tooling/tests/test_repair.py` first, then post the publication record comment before the single send, treat any earlier record as a used grant, reconcile against the remote commit and delta, and validate existing local edits on resume in `tooling/ci/repair.py` (FR-006, FR-010).
   Check: `python3 -m unittest tooling.tests.test_repair -v` (quickstart 5)
   stops when the record can't be posted, refuses reuse from a fresh
