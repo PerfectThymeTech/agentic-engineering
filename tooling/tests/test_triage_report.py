@@ -479,6 +479,20 @@ class InlineSelectionTest(unittest.TestCase):
         t["comments"].append(triage(22, "🙋 **Escalated:** newer boundary", "2026-12-03T99:00:00Z"))
         self.assertEqual(classified(history([t])), [("E10", "incomplete", "history_gap")])
 
+    def test_escalation_with_unreadable_author_does_not_revive_earlier_apply(self):
+        document = acknowledged((10,), grouped=False)
+        comments = document["history"]["threads"][0]["comments"]
+        del comments[1]  # The first decision and its proof are valid without an escalation.
+        self.assertEqual(classified(document), [("E10", "proven_fix", "matching_proof")])
+        later = triage(19, "🙋 **Escalated:** newer boundary", "2026-12-03T01:00:00Z")
+        for author in (None, {}, [], {"login": "github-actions"}, {"__typename": "Bot", "login": []}):
+            with self.subTest(author=author):
+                comments[3:] = [dict(later, author=author)]
+                self.assertEqual(classified(document), [("E10", "incomplete", "history_gap")])
+                self.assertEqual(report.effects(report.load(document)), [])
+        comments[3:] = [dict(later, author={"__typename": "Bot", "login": "another-bot"})]
+        self.assertEqual(classified(document), [("E10", "proven_fix", "matching_proof")])
+
     def test_instruction_revision_comes_from_head_history(self):
         t = thread(10, person(20, "triage: apply", "2026-12-01T06:00:00Z"))
         t["comments"][1]["createdAt"] = "2026-12-01T05:00:00Z"

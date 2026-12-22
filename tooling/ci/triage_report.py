@@ -213,12 +213,16 @@ def _time(value: object) -> str:
     return value
 
 
-def trusted_reply(comment: dict) -> bool:
-    """Visible triage output: github-actions[bot] whose last gh-aw footer names sdd-review-triage."""
+def trusted_reply(comment: dict) -> bool | None:
+    """A matching final footer and Actions bot, or None if such a footer has an unreadable author."""
     footers = _FOOTER.findall(_text(comment.get("body")))
+    if not footers or not _TRIAGE_FOOTER.search(footers[-1] + " "):
+        return False
     author = comment.get("author") if isinstance(comment.get("author"), dict) else {}
-    return bool(footers and _TRIAGE_FOOTER.search(footers[-1] + " ") and author.get("__typename") == "Bot"
-                and author.get("login") in _TRIAGE_AUTHORS)
+    kind, login = _text(author.get("__typename")), _text(author.get("login"))
+    if not kind.strip() or not login.strip():
+        return None
+    return kind == "Bot" and login in _TRIAGE_AUTHORS
 
 
 def decides(snapshot: Snapshot, login: str) -> bool | None:
@@ -259,9 +263,13 @@ def revision_at(snapshot: Snapshot, moment: str) -> str | None:
     return next(iter(heads)) if len(heads) == 1 else None
 
 
-def _escalations(comments: list) -> Iterator[dict]:
-    return (c for c in reversed(comments[1:]) if isinstance(c, dict) and trusted_reply(c)
-            and _ESCALATION.match(_text(c.get("body"))))
+def _escalations(comments: list) -> Iterator[tuple[dict, str]]:
+    """Keep possible escalations with an unreadable author or time as unknown boundaries."""
+    for comment in reversed(comments[1:]):
+        if isinstance(comment, dict) and _ESCALATION.match(_text(comment.get("body"))):
+            trusted = trusted_reply(comment)
+            if trusted is not False:
+                yield comment, _time(comment.get("createdAt")) if trusted else ""
 
 
 def _unknown(snapshot: Snapshot, entry: str | None) -> Selection:
@@ -289,9 +297,9 @@ def inline(snapshot: Snapshot, thread: dict) -> Selection | None:
     if not root:
         return Selection(None, state=INCOMPLETE, reason=GAP)
     entry = f"E{root}"
-    escalations = list(_escalations(comments))
-    escalated_at = _time(escalations[0].get("createdAt")) if escalations else ""
-    unknown_boundary = any(not _time(c.get("createdAt")) for c in escalations)
+    escalations = [created for _, created in _escalations(comments)]
+    escalated_at = escalations[0] if escalations else ""
+    unknown_boundary = "" in escalations
     locks = [_time(event.get("created_at")) for event in snapshot.history["timeline"]
              if event.get("event") == "labeled" and isinstance(event.get("label"), dict)
              and event["label"].get("name") == "sdd:review-triage"] if escalated_at else []
@@ -419,9 +427,11 @@ def context(snapshot: Snapshot) -> dict[str, dict] | None:
             return None
         roots.add(key)
         nodes.add(thread["id"])
-        escalation = next(_escalations(comments), None)
+        escalation, escalated_at = next(_escalations(comments), (None, ""))
         if not escalation:
             continue
+        if not escalated_at:
+            return None
         try:
             thread = _group_thread(snapshot, thread, key, allows)
             pending = awaited_decision(thread, allows, locks)
@@ -487,8 +497,8 @@ def _bound_index(snapshot: Snapshot, index: dict, record: dict) -> bool:
                        or not _time(c.get("createdAt")) or not isinstance(c.get("body"), str) for c in comments)
                 or key != f"E{comments[0]['databaseId']}"):
             return False
-        escalation = next(_escalations(comments), None)
-        if not escalation or escalation["databaseId"] != entry.get("escalation"):
+        escalation, escalated_at = next(_escalations(comments), (None, ""))
+        if not escalation or not escalated_at or escalation["databaseId"] != entry.get("escalation"):
             return False
         if decision == "handoff":
             handoff = triage_decisions.handoff(escalation)
@@ -724,7 +734,7 @@ def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | N
     if not thread:
         return None
     comments = thread["comments"]
-    escalations = [_time(c.get("createdAt")) for c in _escalations(comments)]
+    escalations = [created for _, created in _escalations(comments)]
     timed_verdicts = [(c, _time(c.get("createdAt"))) for c in comments[1:] if isinstance(c, dict)
                       and trusted_reply(c) and _text(c.get("body")).startswith("Applied in ")]
     if "" in escalations or any(not created for _, created in timed_verdicts):
