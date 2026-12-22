@@ -11,7 +11,7 @@ analyze_passes: 16
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: done
 converge: pending
 converge_passes: 1
 converge_gap_passes: 0
@@ -191,3 +191,4 @@ on the human's behalf.
 - 2026-12-22 — merged triage rounds 8-9 (0ebe659, 414a575; ledger only). Round 8 escalations (E5018219589, E5018340705) fall under settled Q63/Q66/Q67 via T019. Round 9: E-thread at review_history_diagnostic.py:1046 falls under Q63/Q66 via T019; the pre-check isolation thread (review_history_precheck.mjs:136, with(scope) bypass via constructor chains) arrived after pass 16 and awaits the maintainer's triage decision; Q71 approval does not decide it
 - 2026-12-22 — review round 10: 0 applied, 0 rejected, 1 escalated
 - 2026-12-22 — approved for implementation by @marvinbuss (Q71: A, Project form, relayed in PR #257 comment 7955624229; design 8aa6a58, Phase 8 T016-T021, offline only). Verified before writing: origin head e12fff2 = local, no PR #257 triage run in progress (only this session, run 51088517967), design files unchanged since 8aa6a58; main's #272 changed only triage_decisions View.render and a triage_sweep docstring, not parse/decides/original_response. E5018654019 (pre-check isolation) stays open as a separate blocker before merge or live use, not accepted by this approval
+- 2026-12-22 — T018 validation at 995e523+: module 155 tests OK (1 skipped, needs_node ran on Node v24); full harness 1502 OK (2 skipped: DEPENDENCY_REVIEW_ACTION and PSScriptAnalyzer are CI-only, they fail only under GITHUB_ACTIONS=true without the CI setup); check_action_pins OK (19 files); actionlint v1.7.12 clean on review-history-diagnostic.yml; diff vs origin/main adds only the feature's new files under .github/workflows, tooling/ci and tooling/tests: no existing workflow, reader or test file changed (SC-006, SC-007). Test-first: T020 17 failing subtests, T016 4, T019 16 failures + 2 errors before the fix.

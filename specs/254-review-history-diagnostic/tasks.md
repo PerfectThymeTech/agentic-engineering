@@ -159,7 +159,7 @@ No workflow change.
   Check: the page-2, lagging-listing and last-page tests fail with the current single-page read and pass after; the three updated tests pass; all other existing authorization tests pass unchanged.
 - [X] T021 [US1] Bind the reader revision to the checkout and dispatch revision per research.md R3 and R4 (`data-model.md` Stage binding.revision) in `tooling/ci/review_history_diagnostic.py`: read `GITHUB_SHA` instead of `GITHUB_WORKFLOW_SHA` for `_pinned_reader` and the stage bindings, and keep passing that same revision to the extracted pre-check as its `GITHUB_WORKFLOW_SHA`. Set `GITHUB_SHA` in the shared CLI test fixture (Q60). Tests first: with `GITHUB_WORKFLOW_SHA` different from `GITHUB_SHA` and `HEAD` equal to `GITHUB_SHA`, every Level 1 stage binds `GITHUB_SHA` and the pre-check's `Review history:` report carries it; `test_workflow_revision_must_match_the_checkout` now varies `GITHUB_SHA` and still gives `reader digest mismatch` with no history read.
   Check: the differing-revision test fails with the current binding and passes after; all other existing tests pass unchanged.
-- [ ] T018 Repeat the T015 validation for the changed files. Record the observed results with `gates.py log`, not here.
+- [X] T018 Repeat the T015 validation for the changed files. Record the observed results with `gates.py log`, not here.
   Check: all commands pass; no existing workflow, reader or test file changed (SC-006, SC-007).
 
 ---
