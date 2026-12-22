@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 4
+converge_passes: 5
 converge_gap_passes: 3
 review_rounds: 0
 updated: 2026-12-22
@@ -87,3 +87,4 @@ on the human's behalf.
 - 2026-12-22 — T020: T020 done: a confirmation file inside the record is refused in both path forms; start confirmation tests pass
 - 2026-12-22 — converged after 4 pass(es); tests green
 - 2026-12-22 — review repair (maintainer-authorized batch): E5020900844 scripted CP6 now unknown-verify/pending; E5020900944 synced test-record readiness --write needs singleWriter Yes; E5020901111 transferred questions carry the transfer ID and recovery scans Q; E5020901176 apply rechecks baseFilesDigest; E5020901016 not reproduced (list += dict_values extends; created asserted). 4 failing-then-passing tests; 387 Workbench tests OK (2 skipped), skill lint, schema self-check, 4 golden prepares, both package layouts OK
+- 2026-12-22 — converged after 5 pass(es); tests green (review repair re-verified: 387 Workbench tests, skill lint, schema self-check, golden prepares, both layouts)
