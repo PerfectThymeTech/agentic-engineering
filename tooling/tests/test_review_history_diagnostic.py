@@ -713,6 +713,12 @@ class DerivationTest(unittest.TestCase):
                     record.data = {"data": {"node": None}}
         self.assertTrue(derived(mutate_records=null_node).access)
 
+        for author in ({"login": "ghost"}, None):
+            data = control()
+            data["issue_comment_nodes"]["IC_9401"]["author"] = author
+            with self.subTest(author=author):
+                self.assertTrue(derived(data).access)
+
     def test_only_reader_accepted_starts_are_records(self):
         view = derived().views["graphql"]
         nodes = [n for page in control()["graphql_label_pages"] for n in page["nodes"]]
@@ -1710,6 +1716,8 @@ class PrecheckStageTest(unittest.TestCase):
             return override
         cases = {
             "malformed comment": (comment(lambda c: c.update(created_at="not a time")), "rest incomplete"),
+            "ghost comment author": (comment(lambda c: c.update(user={"login": "ghost"})), "access differs"),
+            "hidden comment author": (comment(lambda c: c.update(user=None)), "access differs"),
             "issue comment errors": (node({"errors": [{"message": "x"}]}), "access differs"),
             "issue comment missing": (node({"data": {"node": None}}), "access differs"),
             "permission denied": (status("/permission", 403), "access differs"),

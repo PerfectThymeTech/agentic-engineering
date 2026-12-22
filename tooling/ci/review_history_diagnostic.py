@@ -816,9 +816,11 @@ def _check_auxiliary(records: list[Record], views: dict, reader) -> bool:
             if node is None:
                 access = True
                 continue
-            author = node.get("author") if isinstance(node, dict) else None
-            if not (isinstance(node, dict) and isinstance(node.get("body"), str) and isinstance(author, dict)
-                    and isinstance(author.get("login"), str) and isinstance(node.get("isMinimized"), bool)
+            if isinstance(node, dict) and _hidden(node.get("author")):
+                access = True
+                continue
+            if not (isinstance(node, dict) and isinstance(node.get("body"), str)
+                    and isinstance(node.get("isMinimized"), bool)
                     and str(node.get("databaseId", "")).isdigit()):
                 views["graphql"].faults.add("invalid")
                 continue
@@ -835,8 +837,13 @@ def _check_auxiliary(records: list[Record], views: dict, reader) -> bool:
                 access = True
         elif "/issues/comments/" in record.path:
             data = record.data
-            if not (isinstance(data, dict) and type(data.get("id")) is int and isinstance(data.get("body"), str)
-                    and isinstance((data.get("user") or {}).get("login"), str)):
+            if not isinstance(data, dict) or type(data.get("id")) is not int:
+                views["rest"].faults.add("invalid")
+                continue
+            if _hidden(data.get("user")):
+                access = True
+                continue
+            if not isinstance(data.get("body"), str):
                 views["rest"].faults.add("invalid")
                 continue
             try:
