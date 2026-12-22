@@ -162,9 +162,13 @@ own realm and no host object backs it.
   script could reach would expose the host's `Function` through
   `constructor`.
 - Before the script runs, the bootstrap replaces `constructor` on the
-  prototypes of ordinary, async, generator and async generator functions
-  with a non-configurable accessor that records a violation, so an attempt
-  the script catches is still reported. Code generation from strings
+  prototypes of ordinary, async, generator and async generator functions,
+  and `eval`, `Function` and `WebAssembly` on the context's global object,
+  with non-configurable accessors that record a violation, so an attempt
+  the script catches is still reported. The bootstrap leaves no stub,
+  bridge, `deliver` or scope value on the context's global object, which a
+  sloppy-mode function's `this` reaches; there it finds only the
+  context's own built-ins. Code generation from strings
   (`eval`, `Function`, the constructor chain) then throws `EvalError` and
   Wasm compilation throws `CompileError`, as a backstop.
 - Free identifiers outside the allowed set, including `eval`, `Function`,
@@ -185,7 +189,10 @@ why the bridge stays closure-held.
 **Limitations (Q72 A)**: Node documents `node:vm` as not a security
 mechanism. The restricted context detects unexpected use by the reviewed,
 digest-pinned script: a global, method, environment read or
-code-generation attempt that this section doesn't list. It isn't a
+code-generation attempt that this section doesn't list. Reads of the
+context's own built-ins through a sloppy-mode function's `this` aren't
+recorded one by one; they reach no host value, and the accessors above
+record any code-generation attempt through them. It isn't a
 security boundary for untrusted code, and the isolation review (FR-012)
 must not treat it as one. It doesn't contain a script that exploits a V8
 or Node defect, uses engine hooks such as stack-trace customization to
