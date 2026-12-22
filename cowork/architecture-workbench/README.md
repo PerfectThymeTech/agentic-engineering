@@ -33,7 +33,13 @@ Never force-release a pending publication or assume offline replicas agree.
 **Agent-mediated saves are opt-in and not enabled for publication.**
 `python tools/workbench.py mediated check` reports missing guarantees without
 touching a record. A separate sample comparison can check bytes, not prove
-a cloud save. See [connector eligibility](docs/operating-guide.md#agent-mediated-saves).
+a cloud save. See [connector eligibility](docs/operating-guide.md#agent-mediated-saves)
+and [what each kind of access allows](docs/operating-guide.md#know-how-you-can-save).
+
+**Continue from a read-only chat.** Sources, findings, questions and answers
+from a chat that can't write the record move to the PC as one private file,
+after one named confirmation of everything in it. See
+[how to transfer them](docs/operating-guide.md#carry-work-out-of-a-read-only-chat).
 
 The workbench is the tooling for the **Design** stage of this repository's
 [vision](../../docs/vision.md). It reuses the SDD harness's ideas (a
@@ -92,7 +98,7 @@ root with `python3` (or `python`).
 
 | Tool | Use |
 | --- | --- |
-| `tools/workbench.py` | The deterministic rules: `destination`, `init`, `readiness`, `validate`, `lint`, `next-id`, `add`, `assess`, `research`, `depth`, `question` (`add`, `start`, `next`, `budget`, `summary`, `continue`, `stop`, `card` with `--format native`, `answer`, `defer`), `option`, `adr`, `route`, `review`, `finding` (`dispose`, `settle`), `envelope`, `gate`, `approve`, `lock`, `cycle` (`start`, `status`, `provisional`, `handoff`, `preflight`, `stage`, `import`, `summary`, `delta`, `commit`, `discard`), `diagrams sync`, `render`. Run `--help` on any command |
+| `tools/workbench.py` | The deterministic rules: `destination`, `init`, `readiness`, `validate`, `lint`, `next-id`, `add`, `assess`, `research`, `depth`, `question` (`add`, `start`, `next`, `budget`, `summary`, `continue`, `stop`, `card` with `--format native`, `answer`, `defer`), `option`, `adr`, `route`, `review`, `finding` (`dispose`, `settle`), `envelope`, `gate`, `approve`, `lock`, `transfer` (`pack`, `show`, `apply`), `cycle` (`start`, `status`, `provisional`, `handoff`, `preflight`, `stage`, `import`, `summary`, `delta`, `commit`, `discard`), `diagrams sync`, `render`. Run `--help` on any command |
 | `tools/validate-schemas.py` | `--root <Architecture>` validates a project; `--self-check` checks the schemas |
 | `tools/lint-artifacts.py` | `--root <Architecture>` lints a project; `--skills` checks the skills against the Agent Skills format and Cowork limits |
 | `tools/render-diagrams.sh` | Renders Mermaid and draw.io sources to SVG and PNG (`MMDC`, `DRAWIO` override the renderers) |

@@ -74,7 +74,7 @@ the result reported after created files.
 ## Phase 8: Polish and full validation
 
 - [X] T012 Test the complete [quickstart](quickstart.md) journey in `tests/test_discovery_answers.py` with the helper extracted from each package layout (FR-020, FR-021, FR-022). Expect: answer, brief, transfer, review, named save, reopening by a second participant and interrupted-save recovery pass in both; no answered question is asked again; a cycle from another build is refused; both build IDs match.
-- [ ] T013 Update `CHANGELOG.md`, `README.md`, `tests/README.md` and `docs/platform-verification.md` with the changed behavior, the pilot observation and the unverified live items, without any real identifier (FR-019, FR-022). Check: every [quickstart](quickstart.md) command, including golden runs, schemas, lint and both package layouts, passes and the documents claim no verified cloud save.
+- [X] T013 Update `CHANGELOG.md`, `README.md`, `tests/README.md` and `docs/platform-verification.md` with the changed behavior, the pilot observation and the unverified live items, without any real identifier (FR-019, FR-022). Check: every [quickstart](quickstart.md) command, including golden runs, schemas, lint and both package layouts, passes and the documents claim no verified cloud save.
 
 ## Dependencies
 

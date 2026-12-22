@@ -73,3 +73,4 @@ on the human's behalf.
 - 2026-12-22 — T011: T011 done: save choices per kind of access in commit-modes.md and the operating guide; full suite 371 tests passed, skill lint clean
 - 2026-12-22 — implement session: T012-T013 (Phase 8)
 - 2026-12-22 — T012: T012 done: journey passes with the helper from both package layouts and equal build IDs; transfer history also survives handoff and import (one-off check); a proposal stays unknown-verify and is confirmed with --from-request, not queued again; full suite 372 tests passed
+- 2026-12-22 — T013: T013 done: full suite 372 tests passed; four golden projects prepare; schema self-check, skill lint and both package layouts pass; one build ID across 13 role archives, the single fallback and the combined archive

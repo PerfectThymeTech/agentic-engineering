@@ -43,6 +43,27 @@ actual cloud sync, tenant privileges, live web access or native rendering.
 For the observed interaction use Script C in
 [`execution-first.test.md`](contract-tests/execution-first.test.md).
 
+## Answers, sources and transfers
+
+```text
+python -m unittest discover -s cowork/architecture-workbench/tests -p test_discovery_answers.py -v
+```
+
+`test_discovery_answers.py` checks that technical answers reach the brief
+with their attribution, that delegated and scripted responses stay proposals,
+that public sources show their title and address, and that a synced cycle
+starts only after a current Yes. It also checks that a transfer applies as a
+whole or not at all. `PackagedJourney` extracts one helper from each package
+layout and runs the complete discovery with it, including an interrupted
+save, a second participant and a cycle from another build. Synced folders
+are simulated with an environment variable.
+
+`MediatedChecks` in `test_mediated.py` checks that matching uploads, even
+with the manifest last, never count as a saved cycle. Neither file opens a
+real record or a live session.
+
+## Pending handoffs
+
 For a **pending** handoff, use the idle golden test base and exact output:
 
 ```text
