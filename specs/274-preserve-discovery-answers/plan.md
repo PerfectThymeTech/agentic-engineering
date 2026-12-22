@@ -22,8 +22,9 @@ engine, its recovery and the synced desktop fallback do not change.
   One new private file type, the [transfer set](data-model.md#transfer-set).
 - **Testing**: `unittest`, golden runs, `validate-schemas.py --self-check`,
   `lint-artifacts.py --skills` and both `package-skills.py` layouts.
-  [Quickstart](quickstart.md) names the commands. Repository CI does not run
-  these Workbench tests, so local results go in the ledger.
+  [Quickstart](quickstart.md) names the commands. Repository CI runs
+  `python3 -m unittest discover -s tooling/tests -v` but no Workbench tests,
+  so local results go in the ledger.
 - **Target platform**: Cowork for conversation; Windows and Linux for the helper.
 - **Constraints**: 20,000 characters per skill entry and 20 companion files.
   `arch-orchestrator/SKILL.md` is near its limit, so detail goes in
@@ -106,6 +107,22 @@ Under `cowork/architecture-workbench/`:
    direct save as unsupported.
 8. **Version**. Keep the unreleased 2.0.0 candidate. The build ID changes,
    and the existing check refuses a pending cycle from another build (FR-021).
+
+## Rejected alternatives
+
+[Research](research.md) has the full reasoning.
+
+| Alternative | Why not |
+| --- | --- |
+| Store a delegated answer as answered, with a flag | It would still unblock decisions wherever `answered()` is used. |
+| Assume `human` when the type is missing on the command line | It would quietly repeat today's problem. |
+| A second start question or a stored start flag | Two answers to one question, or a write before the check. |
+| A six-choice card for the start question | The maintainer chose Yes and No only. |
+| Addresses inside the choices | Choices have fixed meaning, and one can cover several sources. |
+| Reuse `cycle import` for transfer | It needs a full draft and gives no attribution per item. |
+| Transfer by writing to the shared folder | It would bypass the private copy and the reviewed save. |
+| Use the connector for a cycle save | Its replacement, conflict and multi-file behavior is unproven. |
+| A new service or connector | Out of scope, and not needed. |
 
 ## Boundaries
 

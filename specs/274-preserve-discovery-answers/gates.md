@@ -49,3 +49,4 @@ on the human's behalf.
 - 2026-12-22 — plan created or updated
 - 2026-12-22 — plan updated: pilot evidence that a connector can create one file without a mounted folder; spec unchanged
 - 2026-12-22 — tasks created or updated
+- 2026-12-22 — tasks completed: guidance files, field citations and rejected alternatives added before analysis

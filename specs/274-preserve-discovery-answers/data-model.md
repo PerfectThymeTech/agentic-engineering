@@ -41,6 +41,10 @@ Entity `SourceReference`.
 card. A withheld entry has `sourceId` and `reason`, never the unsafe address.
 Private sources appear without a link under the existing attribution rules.
 
+The helper does not open pages. A card shows the recorded address and, for
+research, the date it was consulted. If a page has moved, the existing freshness
+mark on its evidence applies.
+
 ## Start confirmation
 
 Entity `StartConfirmation`.
@@ -80,7 +84,7 @@ repeats, a count or digest differs, the target question is already answered,
 the base differs, the ID or digest was applied before or an item breaks an
 existing rule.
 
-**Trace**: the open cycle records `transfers[]` with the ID, digest,
+**Trace** (`TransferSet.transfers`): the open cycle records `transfers[]` with the ID, digest,
 confirming person, time and created IDs. Created sources, evidence and answer
 events carry the transfer ID.
 
