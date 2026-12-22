@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 4
 converge_gap_passes: 0
-review_rounds: 12
+review_rounds: 14
 updated: 2026-12-22
 ---
 
@@ -218,6 +218,8 @@ on the human's behalf.
 - 2026-12-22 — converged after 3 pass(es); tests green
 - 2026-12-22 — review round 11: 0 applied, 0 rejected, 1 escalated
 - 2026-12-22 — review round 12: 0 applied, 0 rejected, 3 escalated
+- 2026-12-22 — review round 13: 0 applied, 0 rejected, 2 escalated
+- 2026-12-22 — review round 14: 0 applied, 0 rejected, 1 escalated
 - 2026-12-22 — review repair batch (maintainer comment 7962561932, after triage round 12, head 560d5dc; design unchanged since approval f1f7fb2): fixes within R5/R7/R8, tests first
 - 2026-12-22 — E5021810683 (f98a165): every 3xx refuses without a second send (R8 no redirect following); test_same_host_redirect_is_refused_without_resending failed before the fix, passes after
 - 2026-12-22 — E5021810757 (7af4f7b): the reuse check reads only display_title; missing or non-string refuses as approval reused; 4 subtests failed before, pass after
