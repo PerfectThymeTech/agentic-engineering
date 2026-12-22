@@ -1761,6 +1761,7 @@ and record lower-severity findings as risks.
         gates("set", "clarify=passed", "plan=done", "tasks=done", "analyze=passed", "approval=approved",
               "implement=done", "converge=in-progress")
         gates("set", "repair=repair-required", "awaiting=human")
+        gates("log", "repair outstanding: D1,D2")
         if state == "verification-due":
             gates("log", "repair consumed: question 812 D1,D2 by run 9 attempt 1 from " + "9" * 40)
             gates("set", "repair=verification-due", "awaiting=agent")
