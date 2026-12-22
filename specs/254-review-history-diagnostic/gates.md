@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 6
+converge_passes: 7
 converge_gap_passes: 0
 review_rounds: 17
 updated: 2026-12-22
@@ -243,3 +243,9 @@ on the human's behalf.
 - 2026-12-22 — converge pass 6 (full, initial; approval f1f7fb2) at 465f156 tree c85a2b2 base 51e397b: 80/80 keys checked (FR-001..015, US1-4 ACs, SC-001..008, plan R1-R10, T001..T026, constitution I-VII, 2 test groups), 0 omitted, 0 gaps, 0 open tasks; local checks success: module unittest 175, full harness 1522 OK (2 CI-only skips), check_action_pins, node --check, CodeQL 0 alerts, sdd_gates (draft), gates check; next=eligible; CI not yet run on this head
 - 2026-12-22 — converged after 6 pass(es); tests green
 - 2026-12-22 — review round 17: 0 applied, 0 rejected, 3 escalated
+- 2026-12-22 — review repair batch (maintainer comment 7970097610, head f3dbe1a; design unchanged since approval f1f7fb2): merged main b909f9e cleanly (af88976); reader compatibility rechecked: replayed triage_sweep readers and the pre-check script are unchanged, only sweep orchestration moved
+- 2026-12-22 — E5024498959 (0afc700): a malformed review-comment continuation node (non-object node or data) or a non-object label-page envelope raised AttributeError and stopped the run; gates, sweep and pre-check now record a stage-local graphql invalid fault (the unchanged reader reports review data unavailable or invalid), the run stays complete; null node unchanged; tests first
+- 2026-12-22 — E5024498939 (0afc700): GraphQL errors in an actor-enrichment body are now a body fault (graphql inconsistent / invalid record per transport.md) instead of an access difference; reader and auxiliary GraphQL errors and enrichment HTTP 403/404 stay access differs; the pre-check keeps its existing classification for an incomplete actor result (reader decision differs) with a graphql invalid fault and no access fault; tests first
+- 2026-12-22 — E5024498948 (0afc700): a stage stopped after it requested a view now keeps which views it attempted (-/reviewed counts, no invented observed counts, no extra reads), both in the stage-local result and in the run-scope stopped line for the stage in progress; unrun stages keep -; tests first
+- 2026-12-22 — converge pass 7 (full, initial; approval f1f7fb2) at 0afc700 tree 2cd8222 base b909f9e: 80/80 keys checked (FR-001..015, US1-4 ACs, SC-001..008, plan R1-R10, T001..T026, constitution I-VII, 2 test groups), 0 omitted, 0 gaps, 0 open tasks; local checks success: module unittest 184, full harness 1595 OK (2 CI-only skips), check_action_pins, node --check, gates check; next=eligible; CI not yet run on this head
+- 2026-12-22 — converged after 7 pass(es); tests green
