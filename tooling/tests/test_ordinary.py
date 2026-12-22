@@ -307,9 +307,16 @@ class OrdinaryResumeTest(unittest.TestCase):
                            base=dict(repository=REPO, ref="refs/heads/main", sha=base), local=head,
                            prerequisites=["T001"], required=[check],
                            validation=[dict(check, latest_attempt=1, result="success")]),
-            "checkpoint": dict(tip=head, transitions=[dict(task="T001", commit=head, result="success")]),
+            "checkpoint": dict(tip=head, transitions=[dict(task="T001", commit=head, result="success",
+                                                          validation=self.introduced(head, base))]),
             "policy": dict(refusals=[], exhausted=[], relays=[], automatic=False, conflicts=[]),
         }
+
+    def introduced(self, commit, base=None):
+        """The publisher's validation results on a task's introducing commit."""
+        base = base or self.evidence["action"]["base"]["sha"]
+        return [dict(origin="github-actions", workflow=11, run=12, attempt=1, latest_attempt=1, job=13, check=14,
+                     sha=commit, base=base, result="success")]
 
     def resume(self, evidence, cli=None, *args):
         return subprocess.run([sys.executable, "-B", cli or self.work / CLI, "resume",
@@ -373,7 +380,8 @@ class OrdinaryResumeTest(unittest.TestCase):
         (self.work / f"{task}.txt").write_text("result\n")
         self.advance()
         checkpoint = self.evidence["checkpoint"]
-        checkpoint["transitions"].append(dict(task=task, commit=checkpoint["tip"], result="success"))
+        checkpoint["transitions"].append(dict(task=task, commit=checkpoint["tip"], result="success",
+                                              validation=self.introduced(checkpoint["tip"])))
         self.evidence["action"]["prerequisites"].append(task)
         self.evidence["action"]["task"] = f"T{index + 1:03d}"
 
@@ -457,7 +465,7 @@ class OrdinaryResumeTest(unittest.TestCase):
 
     def test_status_reports_fact_sources_times_and_unavailable_reasons(self):
         self.evidence["action"].update(event="status", task=None)
-        facts = {"local", "head", "base", "confirmed", "pending", "unfinished"}
+        facts = {"local", "head", "base", "confirmed", "unproven", "pending", "unfinished"}
         before = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         partial = dict(self.evidence, complete=False)
         for data, retained in (("", {"local", "unfinished"}), (json.dumps(partial), {"local", "unfinished"}),
@@ -484,8 +492,41 @@ class OrdinaryResumeTest(unittest.TestCase):
         self.evidence["session"]["holds"] = ["hold"]
         report = self.status(json.dumps(self.evidence))
         self.assertEqual(["T001"], report["confirmed"])
-        self.assertEqual("first-parent history to the observed head", report["observed"]["confirmed"]["source"])
+        self.assertEqual("first-parent history to the observed head with introducing-commit validation",
+                         report["observed"]["confirmed"]["source"])
         self.assertEqual({}, report["unavailable"])
+
+    def test_completion_requires_tests_on_the_introducing_commit(self):
+        self.prepare("- [ ] T003 Third\n")
+        self.evidence["session"]["scope"].append("T003")
+        self.finish_task(2)
+        transition = self.evidence["checkpoint"]["transitions"][-1]
+        tip, first = transition["commit"], self.evidence["checkpoint"]["transitions"][0]["commit"]
+        self.assertEqual("T003", json.loads(self.resume(self.evidence).stdout)["task"])
+        current = self.evidence["action"]["validation"][0]
+        cases = dict(missing=None, empty=[], parent=[dict(self.introduced(tip)[0], sha=self.git("rev-parse", "HEAD^"))],
+                     failed=[dict(self.introduced(tip)[0], result="failure")],
+                     superseded=[dict(self.introduced(tip)[0], latest_attempt=2)],
+                     earlier=self.introduced(first), unrelated_base=self.introduced(tip, tip))
+        for name, records in cases.items():
+            with self.subTest(case=name):
+                data = deepcopy(self.evidence)
+                data["checkpoint"]["transitions"][-1]["validation"] = records
+                self.assertEqual(dict(current, result="success"), data["action"]["validation"][0])
+                result = self.resume(data)
+                self.assertEqual(1, result.returncode, result.stdout)
+                report = json.loads(result.stdout)
+                self.assertEqual("stop", report["result"])
+                self.assertEqual(["T001"], report["confirmed"])
+                self.assertEqual(["T002"], report["unproven"])
+                self.assertIn("introducing commit", report["reason"])
+                data["action"].update(event="status", task=None)
+                report = self.status(json.dumps(data))
+                self.assertEqual((["T001"], ["T002"]), (report["confirmed"], report["unproven"]))
+                self.assertIn("introducing commit", report["reason"])
+        data = deepcopy(self.evidence)
+        data["checkpoint"]["transitions"][-1]["validation"] = [dict(self.introduced(tip)[0], run="12")]
+        self.assertIsNone(json.loads(self.resume(data).stdout)["confirmed"])
 
     def test_status_rejects_mismatched_action_and_revisions(self):
         refs = self.git("ls-remote", "origin")
@@ -795,19 +836,20 @@ class OrdinaryResumeTest(unittest.TestCase):
                 self.pending_task(tick=change != "missing tick", work=change != "tick only")
                 self.checkpoint_event("save", "--task", "T002", code=1)
 
-    def publish_pending(self):
+    def publish_pending(self, tested=True):
         sha = self.pending_task()
         self.assertEqual([sha], self.checkpoint_event("save", "--task", "T002")["pending"])
         self.git("push", "origin", "HEAD")
         self.observe_head(self.git("rev-parse", f"origin/{BRANCH}"))
         self.evidence["action"].pop("pre_save")
-        self.evidence["checkpoint"]["transitions"].append(dict(task="T002", commit=sha, result="success"))
+        self.evidence["checkpoint"]["transitions"].append(dict(task="T002", commit=sha, result="success",
+                                                               validation=self.introduced(sha) if tested else None))
         return sha
 
     def test_confirm_after_lost_response_and_duplicate_wake(self):
         self.prepare("- [ ] T003 Third\n")
         self.evidence["session"]["scope"].append("T003")
-        sha = self.publish_pending()
+        sha = self.publish_pending(tested=False)
         refs = self.git("ls-remote", "origin")
         self.checkpoint_event("confirm", code=2)
         self.checkpoint_event("confirm", "--commit", sha[:8], code=2)
@@ -818,10 +860,16 @@ class OrdinaryResumeTest(unittest.TestCase):
         action = self.evidence["action"]
         required, validation = action["required"], action["validation"]
         action.update(required=[], validation=[])
+        # Inclusion is reported before the introducing commit's tests exist, without crediting completion.
+        report = self.checkpoint_event("confirm", "--commit", sha)
+        self.assertEqual("confirmed", report["result"])
+        self.assertEqual((["T001"], ["T002"]), (report["confirmed"], report["unproven"]))
+        self.evidence["checkpoint"]["transitions"][-1]["validation"] = self.introduced(sha)
         for _ in range(2):
             report = self.checkpoint_event("confirm", "--commit", sha)
             self.assertEqual("confirmed", report["result"])
             self.assertEqual(["T001", "T002"], report["confirmed"])
+            self.assertEqual([], report["unproven"])
             self.assertEqual([], report["pending"])
         action.update(event="resume", task="T003", prerequisites=["T001", "T002"])
         self.assert_stop(self.evidence)

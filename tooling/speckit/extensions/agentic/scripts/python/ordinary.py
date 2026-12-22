@@ -73,7 +73,7 @@ def git(*args):
     return result.stdout.decode("utf-8").rstrip("\n")
 
 
-FACTS = ("local", "head", "base", "confirmed", "pending", "unfinished")
+FACTS = ("local", "head", "base", "confirmed", "unproven", "pending", "unfinished")
 
 
 def observe(report, source, **facts):
@@ -162,6 +162,34 @@ def check_validation(action):
             require(git("show", "-s", "--format=%P", tested).split()
                     == [action["base"]["sha"], action["head"]["sha"]],
                     "Revalidate the exact head or ordered test merge")
+
+
+def parents(sha):
+    try:
+        return git("show", "-s", "--format=%P", revision(sha)).split()
+    except subprocess.CalledProcessError:
+        return None
+
+
+def tested(records, commit, base):
+    """Whether successful latest-attempt results bind the task's introducing commit; never the current head's."""
+    if records is None:
+        return False
+    require(isinstance(records, list), "Verify transition validation records")
+    seen, proven = set(), bool(records)
+    for record in records:
+        fields(record, "origin workflow run attempt latest_attempt job check sha base result", "transition validation")
+        require(positive(*(record[k] for k in ("workflow", "run", "attempt", "latest_attempt", "job", "check")))
+                and record["origin"] == "github-actions" and record["check"] not in seen
+                and isinstance(record["result"], str), "Verify transition validation records")
+        seen.add(record["check"])
+        tested_base = revision(record["base"])
+        merge = parents(record["sha"])
+        proven = proven and (record["result"] == "success" and record["attempt"] == record["latest_attempt"]
+                             and parents(tested_base) is not None
+                             and git("merge-base", tested_base, base) == tested_base
+                             and (record["sha"] == commit or merge == [tested_base, commit]))
+    return proven
 
 
 def ledger(text):
@@ -392,9 +420,20 @@ def history(feature, approval, writer, action, checkpoint, report):
         previous = current
         earlier = text
         last_ledger = record
-    require(expected == checkpoint["transitions"], "Verify the tested commit for every task transition")
-    observe(report, "first-parent history to the observed head",
-            confirmed=[task for task in current if task in closed])
+    transitions = checkpoint["transitions"]
+    require(isinstance(transitions, list) and len(transitions) == len(expected), "Verify every task transition")
+    proofs = {}
+    for record, wanted in zip(transitions, expected):
+        fields(record, "task commit result" + (" validation" if wanted["result"] == "success" else ""), "transition")
+        require({key: record[key] for key in wanted} == wanted, "Verify the tested commit for every task transition")
+        if wanted["result"] == "success":
+            proofs[wanted["task"], wanted["commit"]] = tested(record["validation"], wanted["commit"],
+                                                               action["base"]["sha"])
+    # Remote inclusion alone is not a tested completion; it stays reportable as unproven.
+    included = [task for task in current if task in closed]
+    observe(report, "first-parent history to the observed head with introducing-commit validation",
+            confirmed=[task for task in included if proofs[task, closed[task]]],
+            unproven=[task for task in included if not proofs[task, closed[task]]])
     required = dict(clarify="passed", plan="done", tasks="done", analyze="passed",
                     awaiting="agent", implement="in-progress")
     require(all(data.get(k) == v for k, v in required.items())
@@ -501,8 +540,10 @@ def inspect(feature, report, requested, commit):
         return
     check_validation(action)
     if report["event"] == "status":
+        require(not report["unproven"], "Verify tests on the introducing commit of each completed task")
         report.update(reason="Inspection only; no work or publication authorized", actor="agent")
         return
+    require(not report["unproven"], "Verify tests on the introducing commit of each completed task")
     require(bool(report["pending"]) == saving, "Reconcile pending work before acting", "agent")
     require(requested is None or requested == action["task"], "Recheck the requested task")
     available = scope(states) if saving else gates.task_progress(feature)["scope"]
@@ -537,7 +578,7 @@ def main():
     elif args.commit:
         parser.error("--commit is only valid for confirm")
     report = dict(event=args.event, result="stop", actor="maintainer", task=None, scope=[],
-                  confirmed=None, pending=None, unfinished=None, local=None, head=None, base=None, observed={})
+                  confirmed=None, unproven=None, pending=None, unfinished=None, local=None, head=None, base=None, observed={})
     try:
         feature = feature_path(args.feature_dir)
         if args.event == "status":
