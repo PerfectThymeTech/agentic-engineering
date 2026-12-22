@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: in-progress
-converge_passes: 0
+converge: converged
+converge_passes: 1
 converge_gap_passes: 0
 review_rounds: 0
 updated: 2026-12-22
@@ -69,3 +69,8 @@ on the human's behalf.
 - 2026-12-22 — T009 validation: all 24 test files pass on Linux (Ubuntu WSL, Python 3.12, Git 2.56.1, jq); ShellCheck, actionlint 1.7.12, action pins and gh aw compile --validate (5 of 5, no lock drift) pass. Two tests skip locally and run in CI (PSScriptAnalyzer, dependency review action). On Windows only two symlink tests error (WinError 1314). ruleset files and sdd-spec-review.md are unchanged against 8e65ebe
 - 2026-12-22 — FR-011 mapping: initial review = test_one_request_per_head_that_needs_it, test_the_readiness_request_counts_once_whoever_it_is_credited_to; intermediate pushes and one repair checkpoint = test_replay_readiness_bookkeeping_and_one_repair_make_two_automatic_requests, test_a_round_that_pushed_requests_one_review_and_never_fails_for_it; duplicate events = the same replay, test_a_review_found_while_requesting_counts_as_requested; bookkeeping-only = test_ledger_bookkeeping_is_covered; late material edit = test_a_later_edit_also_one_inside_a_merge_commit_is_material, test_ready_pull_requests_need_a_review_of_the_final_material_revision; exhausted budget = test_triage_and_recovery_post_one_budget_notice_per_ready_cycle, test_a_person_can_still_ask_after_the_budget_is_spent, test_a_spent_review_budget_waits_for_a_person_without_a_clock_or_a_second_alert
 - 2026-12-22 — implementation complete
+- 2026-12-22 — converge pass 1 (full, initial): head f9ea349, tree 57b0ed2, base 8e65ebe, approval fcddcc7, no drift; 56 of 56 keys checked (28 requirement, acceptance and success, 7 plan, 9 tasks, 7 constitution, 5 test groups), no gaps; next=eligible
+- 2026-12-22 — converge pass 1 checks (local, on f9ea349): Python suite on Linux with the dependency review action, ShellCheck, action pins, actionlint, PSScriptAnalyzer 1.24.0 test and lint (0 errors, 1 warning), gh aw compile --validate (5 of 5, no drift) pass
+- 2026-12-22 — unexplained one-time failure: test_readiness SweepTest.test_observer_expires_off_lock_without_rearming (150 != 300) failed in the first of four full Linux runs on f9ea349 and not since (0 of 3 full runs, 0 of over 4000 runs alone; the same runs on 8e65ebe also passed). Cause unknown; this feature changes neither that test nor the readiness modules, which import triage_sweep.py and ci_recovery_github.py
+- 2026-12-22 — push and draft pull request authorized by @marvinbuss (relayed by coordinator session f757d6ec); no merge, rollout or live settings
+- 2026-12-22 — converged after 1 pass(es); tests green
