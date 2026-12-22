@@ -318,8 +318,9 @@ fault (`permission unavailable`) → `access differs`. Access failures keep
 their precedence. Like a review-thread fault (Q50), a non-access
 auxiliary fault takes precedence over `source skipped` for its view, even
 when the reader chose not to read that view (Q50, Q54): for example, a
-gates open-thread grouped completion whose IssueComment body the reader
-passes over, with no decisive boundary, is `graphql inconsistent`. The same fault therefore gives the same outcome in
+gates open-thread grouped completion whose IssueComment node read has a
+shape fault the reader reaches (*Auxiliary shape and acceptance* below,
+Q63), with no decisive boundary, is `graphql inconsistent`. The same fault therefore gives the same outcome in
 every stage: gates and sweep raise `partial review history response` for
 IssueComment `errors` (triage_sweep.py:861,1011-1012), the pre-check
 throws an untyped error, and both reach `access differs` through the
