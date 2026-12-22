@@ -1,7 +1,7 @@
 ---
 feature: 274-preserve-discovery-answers
 issue: 274
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 2
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 0
@@ -54,3 +54,4 @@ on the human's behalf.
 - 2026-12-22 — analyze pass 1 resolved by @marvinbuss: I1=A, U1=A, corrections=A; spec, plan artifacts and tasks refreshed
 - 2026-12-22 — plan artifacts updated: pilot evidence on separate creates, refused duplicate and reused downloads; spec unchanged by it
 - 2026-12-22 — analyze passed after 2 pass(es); waiting for approval
+- 2026-12-22 — approved for implementation by @marvinbuss
