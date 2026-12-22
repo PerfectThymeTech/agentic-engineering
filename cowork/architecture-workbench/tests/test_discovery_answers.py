@@ -312,5 +312,120 @@ class BriefAnswers(DiscoveryCase):
         self.assertEqual((summary["findings"], summary["proposals"], len(summary["leadGaps"])), ([], [], 5))
 
 
+class SourceCards(DiscoveryCase):
+    page = "https://learn.microsoft.com/en-us/graph/json-batching"
+
+    def source(self, title="Combine requests with JSON batching", location=None, **extra):
+        sid = wb.add_item_with_rules(self.project, "SRC", {
+            "type": "web-public", "title": title, "location": location or self.page, "status": "proposed", **extra})["id"]
+        self.reload()
+        return sid
+
+    def edit(self, sid, **values):
+        self.project.item(sid).update(values)
+        self.project.save_register(wb.PREFIX_REGISTER["SRC"])
+        self.reload()
+
+    def include(self, *refs):
+        wb.record_approval(self.project, "CP1", self.lead, "include", list(refs))
+        for ref in refs:
+            self.edit(ref, status="included", includedBy={"by": self.lead, "at": wb.iso(wb.now_utc()), "cycle": "C001"})
+
+    def research(self, sid, statement="One batch supports 20 requests."):
+        return wb.add_item_with_rules(self.project, "EVD", {
+            "sourceId": sid, "sourceType": "web-public", "sourceDate": "2025-02-26", "statement": statement,
+            "statementType": "fact", "topics": ["TOP-integration"], "confidence": "medium", "freshness": "current",
+            "research": {"publisher": "Microsoft", "consulted": wb.today(), "scope": "Graph v1.0",
+                         "conclusion": "supported", "limitations": "Tenant limits unverified."}})["id"]
+
+    def gate(self):
+        return wb.add_item_with_rules(self.project, "Q", {
+            "variant": "source-inclusion", "title": "Which sources may I use?", "whyItMatters": "Scope."})["id"]
+
+    def card(self, qid, fmt="native"):
+        return wb.render_card(self.reload(), self.project.item(qid), fmt)
+
+    def assert_shown(self, qid, *parts):
+        native = self.card(qid)
+        text = native["sourceText"]
+        for part in parts:
+            self.assertIn(part, text)
+        self.assertIn(text, native["message"])
+        self.assertEqual(self.card(qid, "json")["sourceText"], text)
+        self.assertEqual(self.card(qid, "json")["sources"], native["sources"])
+        for fmt in ("text", "markdown"):
+            body = self.card(qid, fmt)
+            self.assertLess(body.index(text), body.index("\n1. "), fmt)
+        return native
+
+    def test_inclusion_card_shows_each_proposed_public_source(self):
+        first = self.source()
+        second = self.source("Throttling guidance", "https://learn.microsoft.com/en-us/graph/throttling")
+        private = wb.add_item_with_rules(self.project, "SRC", {
+            "type": "user", "title": "Workshop notes", "status": "proposed"})["id"]
+        qid = self.gate()
+        native = self.assert_shown(qid, first, "Combine requests with JSON batching", self.page, second,
+                                   "Throttling guidance", "https://learn.microsoft.com/en-us/graph/throttling")
+        self.assertEqual([s["sourceId"] for s in native["sources"]], [first, second])
+        self.assertNotIn(private, native["sourceText"])
+        self.assertEqual(len(native["options"]), 5)
+
+    def test_a_changed_source_changes_the_pending_card(self):
+        sid, qid = self.source(), self.gate()
+        self.ask(qid)
+        before = self.project.item(qid)["presentationDigest"]
+        self.edit(sid, title="Another page")
+        with self.assertRaisesRegex(wb.WorkbenchError, "presentation changed"):
+            self.card(qid)
+        self.edit(sid, title="Combine requests with JSON batching")
+        self.assertEqual(wb._fingerprint(self.card(qid)), before)
+
+    def test_research_card_shows_source_publisher_and_consultation_date(self):
+        sid = self.source()
+        self.include(sid)
+        evidence = self.research(sid)
+        qid = self.add_question(title="Is batching enough?", whatWeKnow="Batching has a limit.",
+                                currentEvidence=[evidence])
+        self.assert_shown(qid, sid, "Combine requests with JSON batching", self.page, "Microsoft",
+                          f"consulted {wb.today()}")
+
+    def test_unsafe_or_untitled_sources_are_withheld_without_their_address(self):
+        good, bad, qid = self.source(), self.source("Release notes"), self.gate()
+        unsafe = ("https://example.org/doc?token=secret-value", "https://user:secret-value@example.org/doc",
+                  "https://example.org/doc#access_token=secret-value", "https://tenant.sharepoint.com/secret-value",
+                  "http://example.org/secret-value", "secret-value", None)
+        for location in unsafe:
+            with self.subTest(location=location):
+                self.edit(bad, location=location)
+                native = self.assert_shown(qid, good, f"{bad}: withheld")
+                self.assertEqual(set(native["sources"][1]), {"sourceId", "reason"})
+                for fmt in ("native", "json", "text", "markdown"):
+                    self.assertNotIn("secret-value", str(self.card(qid, fmt)))
+        for title in ("", "  ", "See https://example.org/secret-value"):
+            with self.subTest(title=title):
+                self.edit(bad, title=title, location=self.page)
+                self.assertIn(f"{bad}: withheld", self.assert_shown(qid, good)["sourceText"])
+                self.assertNotIn("secret-value", str(self.card(qid)))
+        self.edit(bad, title="Say <b>hi</b> [here]\n- SRC-999: extra", location=self.page)
+        text = self.card(qid)["sourceText"]
+        self.assertEqual(len(text.splitlines()), 3)
+        self.assertNotRegex(text, r"[<\[\]]")
+
+    def test_an_inclusion_card_with_only_withheld_sources_is_refused(self):
+        sid, qid = self.source(), self.gate()
+        self.edit(sid, location="https://example.org/doc?token=secret-value")
+        before = self.snapshot()
+        result = self.question("card", "--id", qid, "--mark-asked", "--format", "native", ok=False)
+        self.assertIn(sid, str(result))
+        self.assertNotIn("secret-value", str(result))
+        self.assertEqual(self.snapshot(), before)
+
+    def test_private_and_plain_cards_are_unchanged(self):
+        qid = self.add_question(title="Plain question?")
+        for fmt in ("native", "json"):
+            self.assertFalse({"sources", "sourceText"} & set(self.card(qid, fmt)))
+        self.assertNotIn("Public source", self.card(qid, "text") + self.card(qid, "markdown"))
+
+
 if __name__ == "__main__":
     unittest.main()

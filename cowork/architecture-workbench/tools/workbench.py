@@ -1810,6 +1810,60 @@ def card_context(project: Project, question: dict) -> tuple[str, dict[str, str]]
     return known, sides
 
 
+def _source_reference(source: dict, evidence: dict | None = None) -> dict:
+    """A public source as a card shows it, or why it is withheld. The reason never repeats the address."""
+    title = " ".join(str(source.get("title") or "").split()).translate(str.maketrans("[]<>`\\", "()()'/"))
+    reason = None
+    if not title or re.search(r"://|\bwww\.", title, re.I):
+        reason = "it has no title of its own"
+    else:
+        try:
+            if "=" in urlsplit(_public_reference(source)).fragment:
+                reason = "its address carries parameters after the page"
+        except WorkbenchError:
+            reason = "it has no safe public address"
+    if reason:
+        return {"sourceId": source["id"], "reason": reason}
+    research = (evidence or {}).get("research") or {}
+    publisher = " ".join(str(research.get("publisher") or "").split()).translate(str.maketrans("[]<>`\\", "()()'/"))
+    return {"sourceId": source["id"], "title": title, "url": source["location"],
+            **({"publisher": publisher, "consulted": research.get("consulted")} if publisher else {})}
+
+
+def card_sources(project: Project, question: dict) -> dict:
+    """The public sources a card asks to include or relies on, and the same
+    details as text the assistant can post before the card. Empty without one."""
+    gate = question.get("variant") == "source-inclusion"
+    if gate:
+        proposed = [s for s in project.items("SRC") if s.get("status") == "proposed"]
+        public = {s["id"]: _source_reference(s) for s in proposed if s.get("type") == "web-public"}
+    else:
+        public = {}
+        conflict = project.item(question.get("ref") or "") if question.get("variant") == "conflict" else None
+        for ref in [*question.get("currentEvidence", []), *(conflict or {}).get("evidence", [])]:
+            evidence = project.item(ref) or {}
+            source = project.item(evidence.get("sourceId") or "") or {}
+            if source.get("type") == "web-public":
+                shown = _source_reference(source, evidence)
+                earlier = public.get(source["id"])
+                if not earlier or (shown.get("consulted") or "") > (earlier.get("consulted") or ""):
+                    public[source["id"]] = shown
+    if not public:
+        return {}
+    sources = list(public.values())
+    if gate and len(public) == len(proposed) and all("reason" in s for s in sources):
+        raise WorkbenchError("no proposed source can be offered for approval; correct or exclude "
+                             + "; ".join(f"{s['sourceId']}: {s['reason']}" for s in sources))
+    lines = ["Public sources:"]
+    for s in sources:
+        if "reason" in s:
+            lines.append(f"- {s['sourceId']}: withheld{' and not offered for approval' if gate else ''}; {s['reason']}")
+        else:
+            lines.append(f"- {s['sourceId']}: {s['title']} - {s['url']}" + (
+                f" ({s['publisher']}, consulted {s['consulted']})" if s.get("publisher") else ""))
+    return {"sources": sources, "sourceText": "\n".join(lines)}
+
+
 def render_card(project: Project, question: dict, fmt: str = "markdown") -> str | dict:
     """The question card (§13.3). Positions and default never vary; `text` is the
     numbered fallback when Cowork can't show a choice list (A5)."""
@@ -1819,6 +1873,7 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
     options = question["options"]
     _check_presentable(options)
     known, sides = card_context(project, question)
+    shown = card_sources(project, question)
     if fmt == "json":
         return {"question": question["id"], "title": question["title"], "topic": question.get("topic"),
                 "depthLevel": question.get("depthLevel"), "default": 1,
@@ -1827,7 +1882,7 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
                 "choices": [{"pos": o["pos"], "kind": o["kind"], "label": o["label"],
                              "hint": (o.get("consequence") or sides.get(o.get("code", ""), "")) if o["kind"] == "option" else
                              (f"Nothing is assumed; it goes to the {role}." if o["kind"] == "unknown" else ""),
-                             "suggested": bool(o.get("suggested")), "default": o["pos"] == 1} for o in options]}
+                             "suggested": bool(o.get("suggested")), "default": o["pos"] == 1} for o in options], **shown}
     if fmt == "native":
         checkpoint = checkpoint_card(question)
         named = []
@@ -1855,11 +1910,12 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
         native = {"tool": "ask_user", "questionId": question["id"], "question": question["title"],
                   "header": question["title"],
                   "message": " ".join(p for p in (instruction, question.get("whyItMatters", ""),
-                                                  f"What we know: {known}" if known else "") if p),
+                                                  f"What we know: {known}" if known else "") if p)
+                             + (f"\n\n{shown['sourceText']}" if shown else ""),
                   "options": named, "allowFreeformInput": True,
                   "choiceMap": {**{str(i + 1): o["pos"] for i, o in enumerate(named)}, "freeform": 6},
                   "skip": ("no decision: the checkpoint stays pending" if checkpoint else
-                           "no answer: choice 1, marked for verification")}
+                           "no answer: choice 1, marked for verification"), **shown}
         if (question.get("status") in ("asked", "explained") and question.get("presentationDigest")
                 and question["presentationDigest"] != _fingerprint(native)):
             raise WorkbenchError("pending presentation changed; restore the original evidence and choices")
@@ -1869,6 +1925,8 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
                  f"Why it matters: {question.get('whyItMatters', '')}", ""]
         if sides:
             lines.append(known)
+        if shown:
+            lines += [shown["sourceText"], ""]
         for option in options:
             label = option["label"] if option["kind"] != "freetext" else "Other – type your own answer"
             if option["kind"] == "option" and option.get("suggested"):
@@ -1888,6 +1946,8 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
         blocks.append(f"{dp_id} {dp['title']}" if dp else dp_id)
     if blocks:
         lines.append(f"**Blocks:** {', '.join(blocks)}")
+    if shown:
+        lines += ["", shown["sourceText"]]
     lines.append("")
     for option in options:
         mark = "◉" if option["pos"] == 1 else "○"

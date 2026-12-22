@@ -59,3 +59,5 @@ on the human's behalf.
 - 2026-12-22 — T001: content answers name their response type; baseline 308 tests, now 318, all passing; skills lint and schema self-check passed
 - 2026-12-22 — T002: brief lists 'Answers from this project' and separate proposals; full suite 325/325 with T003 included
 - 2026-12-22 — T003: round summary matches the brief and lists proposals; full suite 325/325
+- 2026-12-22 — implement session: T004-T005 (Phase 4: User Story 2)
+- 2026-12-22 — T004: T004 done: source cards list titles and addresses, unsafe ones are withheld with a reason; full suite passed with T005 (332 tests)

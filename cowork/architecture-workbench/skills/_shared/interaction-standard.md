@@ -75,6 +75,11 @@ Cowork skills request it with the `ask_user` tool.
   positions and Skip handling local. Never pass the register's six rows,
   the Markdown template, or text fallback as the native options. Without
   Python, use this same field mapping and save the pending card first.
+- **Show public sources before the choice.** When the card returns
+  `sourceText`, post it unchanged as visible text immediately before the
+  card. The picker may not display the whole message. It names each public
+  source and its address, or why one is withheld. Never send it as an
+  option, shorten an address or show a withheld one.
 - **The six choices for registered cards, in order.** Options 1–5 are: (1) "I don't know yet –
   mark for verification (default)"; (2–4) the three options; (5) "Explain
   this question in more detail before I answer". The free-text field (shown
