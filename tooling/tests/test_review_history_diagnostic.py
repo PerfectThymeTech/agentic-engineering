@@ -1460,10 +1460,16 @@ class StageRunnerTest(unittest.TestCase):
     def test_reader_categories_match_their_assigned_class_by_outcome_never_by_reason(self):
         evidence = diagnostic.Evidence(views={"rest": True, "graphql": False}, access=False, head=False)
         for category in ("missing timeline page", "repeated timeline event", "invalid timeline event",
-                         "missing round start", "round starts disagree", "review history out of order",
-                         "review data unavailable or invalid"):
+                         "review history out of order", "review data unavailable or invalid"):
             with self.subTest(category):
                 self.assertTrue(diagnostic.decision_agrees(category, evidence))
+        started = diagnostic.Evidence(views={"rest": True, "graphql": False}, access=False, head=False,
+                                      starts={"rest": True, "graphql": False})
+        for category in ("missing round start", "round starts disagree"):
+            with self.subTest(category):
+                self.assertFalse(diagnostic.decision_agrees(category, evidence))
+                self.assertTrue(diagnostic.decision_agrees(category, started))
+                self.assertTrue(diagnostic.decision_agrees(category, started, diagnostic.PRECHECK_VIEWS))
         for category in ("invalid review comment", "partial review history response", "PR head changed"):
             with self.subTest(category):
                 self.assertFalse(diagnostic.decision_agrees(category, evidence))
@@ -1487,6 +1493,23 @@ class StageRunnerTest(unittest.TestCase):
             result, _, _ = self.run_stage("sweep")
         self.assertOutcome(result, "equivalence not established", "reader decision differs")
         self.assertEqual(result.binding["decision"], "unknown")
+
+    def test_start_categories_need_a_start_difference(self):
+        # R5: `missing round start` and `round starts disagree` need derived starts that differ from the reviewed
+        # ones; a boundary-only digest mismatch doesn't corroborate them.
+        read = triage_sweep.verified_review_history
+        for category in ("missing round start", "round starts disagree"):
+            def verdict(*args, category=category, **kwargs):
+                read(*args, **kwargs)
+                raise triage_sweep.HistoryIncomplete(category)
+            for views in (("rest",), ("graphql",), ("rest", "graphql")):
+                ref = flipped_reference(views=views)
+                for stage in ("gates", "sweep"):
+                    with self.subTest(category=category, flipped=views, stage=stage), \
+                            patch.object(triage_sweep, "verified_review_history", side_effect=verdict):
+                        result, _, _ = self.run_stage(stage, ref=ref)
+                        self.assertOutcome(result, "equivalence not established", "reader decision differs")
+                        self.assertEqual(result.binding["decision"], "unknown")
 
     def test_a_malformed_review_comment_is_independent_graphql_evidence(self):
         data = control()
@@ -2192,6 +2215,22 @@ class PrecheckStageTest(unittest.TestCase):
         with patch.object(diagnostic, "host_precheck", side_effect=flipped):
             result, _, _ = self.run_stage()
         self.assertOutcome(result, "agree", "none")
+
+    @needs_node
+    def test_start_categories_need_a_start_difference(self):
+        # R5: a reported start category needs derived starts that differ from the reviewed ones.
+        real = diagnostic.host_precheck
+        for category in ("missing round start", "round starts disagree"):
+            def thrown(*args, category=category, **kwargs):
+                hosted = real(*args, **kwargs)
+                hosted.failed, hosted.report, hosted.reports = True, {"reason": category}, 1
+                return hosted
+            for views in (("rest",), ("graphql",), ("rest", "graphql")):
+                ref = flipped_reference(views=views)
+                with self.subTest(category=category, flipped=views), \
+                        patch.object(diagnostic, "host_precheck", side_effect=thrown):
+                    result, _, _ = self.run_stage(ref=ref)
+                    self.assertOutcome(result, "equivalence not established", "reader decision differs")
 
     @needs_node
     def test_auxiliary_faults_by_request_purpose(self):

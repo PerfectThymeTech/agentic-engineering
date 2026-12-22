@@ -1278,6 +1278,7 @@ CATEGORY_VIEWS = {
 ACCESS_CATEGORIES = frozenset({"partial review history response", "missing triage reply author",
                                "missing decision author", "permission unavailable"})
 HEAD_CATEGORIES = frozenset({"PR head changed", "missing PR head"})
+START_CATEGORIES = frozenset({"missing round start", "round starts disagree"})
 FAULT_REASON = (("partial", "partial page"), ("unavailable", "partial page"), ("duplicate", "duplicate event"),
                 ("ambiguous", "ambiguous order"), ("invalid", "invalid record"))
 BINDING = ("scope", "revision", "reader_digest", "identity", "access", "decision")
@@ -1285,10 +1286,12 @@ BINDING = ("scope", "revision", "reader_digest", "identity", "access", "decision
 
 @dataclass
 class Evidence:
-    """What the derivation shows, by outcome class: faulted views, an access difference, a head change."""
+    """What the derivation shows, by outcome class: faulted views, an access difference, a head change, and
+    the views whose derived starts differ from the reviewed ones."""
     views: dict
     access: bool
     head: bool
+    starts: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -1309,7 +1312,8 @@ def decision_agrees(category: str, evidence: Evidence, table: dict = CATEGORY_VI
         return evidence.head
     if category == "review data unavailable or invalid" and evidence.access:
         return True
-    return any(evidence.views.get(view) for view in table.get(category, ()))
+    shown = evidence.starts if category in START_CATEGORIES else evidence.views
+    return any(shown.get(view) for view in table.get(category, ()))
 
 
 def _utc_now() -> str:
@@ -1412,6 +1416,14 @@ def _view_reason(view: View, faults: set, compared: dict | None, reviewed: dict)
     return ""
 
 
+def _starts_differ(view: View, digests: dict) -> bool:
+    """R5: the view's derived starts differ from the reviewed ones, whatever its boundaries show."""
+    if not view.pages:
+        return False
+    seen, reviewed = digest_view(view.starts, [], digests["cutoff"]), digests["views"][view.source]
+    return (seen["starts"], seen["start_digest"]) != (reviewed["starts"], reviewed["start_digest"])
+
+
 def classify(transport: Transport, stage: str, reader, derivation: Derivation, digests: dict, *, category: str,
              reader_times: set | None, live_head: str, head_changed: bool, binding: dict,
              input_changed: bool = False, decided: bool | None = None,
@@ -1430,7 +1442,9 @@ def classify(transport: Transport, stage: str, reader, derivation: Derivation, d
     head = head_changed or any(r.stage == stage and r.path == "/graphql" and r.purpose == "reader"
                                and _safe_pull(r.data).get("headRefOid") not in (None, live_head)
                                for r in transport.records)
-    evidence = Evidence({source: bool(reasons[source]) for source in VIEWS}, False, head)
+    evidence = Evidence({source: bool(reasons[source]) for source in VIEWS}, False, head,
+                        {source: bool(reasons[source]) and _starts_differ(derivation.views[source], digests)
+                         for source in VIEWS})
     if category:
         agrees = decision_agrees(category, evidence, table)
     else:
