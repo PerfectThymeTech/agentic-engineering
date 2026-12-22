@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 7
 converge_gap_passes: 0
-review_rounds: 17
+review_rounds: 18
 updated: 2026-12-22
 ---
 
@@ -249,3 +249,4 @@ on the human's behalf.
 - 2026-12-22 — E5024498948 (0afc700): a stage stopped after it requested a view now keeps which views it attempted (-/reviewed counts, no invented observed counts, no extra reads), both in the stage-local result and in the run-scope stopped line for the stage in progress; unrun stages keep -; tests first
 - 2026-12-22 — converge pass 7 (full, initial; approval f1f7fb2) at 0afc700 tree 2cd8222 base b909f9e: 80/80 keys checked (FR-001..015, US1-4 ACs, SC-001..008, plan R1-R10, T001..T026, constitution I-VII, 2 test groups), 0 omitted, 0 gaps, 0 open tasks; local checks success: module unittest 184, full harness 1595 OK (2 CI-only skips), check_action_pins, node --check, gates check; next=eligible; CI not yet run on this head
 - 2026-12-22 — converged after 7 pass(es); tests green
+- 2026-12-22 — review round 18: 0 applied, 0 rejected, 1 escalated; 21 audit-only replies (17 verified offline, 4 limited), no review threads closed
