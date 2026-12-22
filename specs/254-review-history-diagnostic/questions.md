@@ -1,16 +1,56 @@
 ---
 feature: 254-review-history-diagnostic
-gate: analyze
-round: 13
-status: answered
-revision: 8aa6a584e3a9b1d784e9f5a4bfaa6125c47b3fac
+gate: converge
+round: 2
+status: open
+revision: 534e77e4dcc3efdc9ef103f047b7e45103d84c19
 ---
 
-# Implementation approval
+# Converge: pre-check isolation (E5018654019)
 
-## Q71: Implementation approval
+## Ready
 
-**Question:** Do you approve the spec, plan, and tasks for implementation?
+## Q72: How should convergence proceed on the pre-check isolation gap?
+
+**Question:** Do you approve a narrow research.md R3 correction for the pre-check host, or do you want a different direction? (plan:R3, review [E5018654019](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#discussion_r5018654019))
+
+Why it matters: converge pass 2 (full, 76/76 keys, every local check green
+at `534e77e`) found one gap that the approved design can't close. The
+host's `with (scope)` wrapper only sees free identifiers, so
+`({}).constructor.constructor("return process")()` reaches the real Node
+process. An offline probe of `review_history_precheck.mjs` reached
+`process` and `net.connect` with no recorded violation. The child's
+environment stays empty, so it holds no token, but R3's "no network use"
+and "any other global … `equivalence not established`" are not enforced.
+Node 24's `--permission` doesn't restrict network, and unprivileged
+`unshare -n` is refused on this runner.
+
+**Recommended:** Option A: the smallest change that makes R3's guarantee
+checkable without a new process or OS boundary.
+
+| Option | Description |
+| --- | --- |
+| A | Amend R3 and contracts/transport.md: run the unchanged script as a `vm.Script` in a fresh `vm` context created with `codeGeneration: { strings: false, wasm: false }`; build `github`, `context`, `core` and `process.env` stubs inside that context so no host function or constructor is reachable, with one guarded bridge to the parent; keep the empty child environment, the digest pin and the existing violation outcome. Node documents `vm` as not a security boundary, so the doc states it detects unreviewed access by the pinned script rather than containing a hostile one. This plan change reopens tasks, analyze and approval; one test-first task adds the constructor-chain, `eval`, `Function` and Wasm escape probes. |
+| B | Keep the approved design and track isolation separately: E5018654019 stays a blocker before merge or any live use, converge stays open, and a separate issue designs OS-level isolation (for example a network-less container). |
+| Short | Give different direction (10 words) |
+
+Depends on: none. Covers: plan:R3, FR-002, US2, SC-006, E5018654019 (HIGH).
+Scope, premises and consequences: this approval round didn't authorize a
+new isolation mechanism, so I haven't implemented one or reset any gate.
+A changes plan.md artifacts only after your answer, then reopens tasks,
+analyze, approval, implement and converge as the ledger rules require.
+Neither option authorizes a hosted run, dispatch, digest PR, lock, change
+to #185, thread closure, setting change, ready-for-review or merge.
+
+Answer on
+[PR #257](https://github.com/PerfectThymeTech/agentic-engineering/pull/257)
+with `@copilot Q72: A`, `@copilot Q72: B`, or `@copilot Q72: <direction>`.
+
+## Blocked
+
+## Settled
+
+- Q71 (analyze gate, implementation approval): **Question:** Do you approve the spec, plan, and tasks for implementation?
 
 **Answer:** A. @marvinbuss approved the spec, plan and Phase 8 T016–T021 at
 `8aa6a584e3a9b1d784e9f5a4bfaa6125c47b3fac` in the GitHub Copilot app Project
