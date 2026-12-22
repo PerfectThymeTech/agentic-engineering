@@ -1,9 +1,9 @@
 ---
 feature: 261-keep-escalations-visible
 issue: 261
-awaiting: human
+awaiting: agent
 clarify: in-progress
-clarify_rounds: 0
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -45,3 +45,4 @@ on the human's behalf.
 
 - 2026-12-22 — specify: bug spec from #261; resolver evidence: Copilot code review native auto-resolution
 - 2026-12-22 — clarify round 1: 3 question(s) posted (presentation P261-C1)
+- 2026-12-22 — clarify round 1: 3 answered, 0 deferred (P261-C1 A/A/A by @marvinbuss, relayed Project form)

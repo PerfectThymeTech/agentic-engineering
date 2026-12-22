@@ -58,6 +58,21 @@ docs also say Copilot code review resolves its threads once a push makes them
 outdated, while #234 shows it resolves addressed threads during any
 re-review, outdated or not.
 
+## Clarifications
+
+### Session 2026-12-22
+
+Answered by @marvinbuss in the Project clarification form for `P261-C1`, as
+relayed by the coordinating session. See the [record](questions.md#settled).
+
+- Q: What should the fix for #261 change? (Q1) → A: The index marker, the docs
+  correction and one focused regression test (option A).
+- Q: Should escalation replies ask Copilot code review to leave the thread
+  open? (Q2) → A: No. Defer until a separate change verifies it (option A).
+- Q: How should a resolved, undecided entry read in the decision index?
+  (Q3) → A: The same entry, with the state `undecided · resolved on GitHub,
+  not a decision · Next: maintainer` (option A).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - See which pending decisions GitHub hides (Priority: P1)
@@ -76,9 +91,8 @@ resolved on GitHub and still needs a decision.
 **Acceptance Scenarios**:
 
 1. **Given** an escalation that GitHub shows as resolved and no maintainer
-   decision, **When** the index refreshes, **Then** its entry says the thread
-   is resolved on GitHub, that resolving isn't a decision, and that the
-   maintainer decides next.
+   decision, **When** the index refreshes, **Then** its entry's state reads
+   `undecided · resolved on GitHub, not a decision · Next: maintainer`.
 2. **Given** an open undecided escalation, **When** the index refreshes,
    **Then** its entry is unchanged.
 3. **Given** a resolved escalation that a maintainer decided, **When** the
@@ -119,9 +133,10 @@ agent session that closed them.
 
 ### Functional Requirements
 
-- **FR-001**: The **Review decisions** index MUST mark each undecided entry
-  whose thread GitHub shows as resolved, state that resolving it isn't a
-  decision, and keep the maintainer as the next actor.
+- **FR-001**: The **Review decisions** index MUST show the state of each
+  undecided entry whose thread GitHub shows as resolved as `undecided ·
+  resolved on GitHub, not a decision · Next: maintainer`. The entry keeps its
+  ID, position, links and reply options.
 - **FR-002**: Entries for open threads and for decided, handoff or
   resolution-pending threads MUST keep their current text.
 - **FR-003**: Gate counts, the 🔔 notice, recipients, timing, labels,
@@ -129,11 +144,9 @@ agent session that closed them.
 - **FR-004**: The maintainer docs MUST name Copilot code review's re-review
   auto-resolution as the usual cause of a resolved, undecided escalation,
   without limiting it to outdated threads.
-- **FR-005**: No new state, unresolve automation or settings change.
-  [NEEDS CLARIFICATION: Q2 — should escalation replies also ask Copilot code
-  review to leave the thread open, although that's unverified?]
-- **FR-006**: [NEEDS CLARIFICATION: Q1 — fix scope: the index marker plus
-  docs (FR-001 to FR-004), or docs only with no code?]
+- **FR-005**: The fix MUST NOT add state, unresolve automation, a settings
+  change, or an instruction that asks Copilot code review to leave a thread
+  open.
 
 ### Key Entities
 

@@ -2,7 +2,7 @@
 feature: 261-keep-escalations-visible
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P261-C1
 ---
 
@@ -27,7 +27,7 @@ cloud agent and not this repository's automation. Gates, the 🔔 notice and the
 docs already treat a resolved, undecided escalation as pending. The decision
 index doesn't mark it, and the docs limit the cause to outdated threads.
 
-## Ready
+## Ready (as presented, all answered)
 
 ## Q1: Fix scope
 
@@ -95,4 +95,15 @@ None.
 
 ## Settled
 
-None.
+@marvinbuss answered `P261-C1` with option A for each question in the Project
+clarification form. The coordinating session relayed the choices to this
+session on 2026-12-22 at 09:56 CET. Approved revision: `bb21fd8`. These are
+clarification choices, not approval to implement.
+
+- Q1: A, the index marker, docs correction and one focused regression test.
+  Covers: [FR-001, FR-002, FR-004](spec.md#functional-requirements).
+- Q2: A, no leave-open instruction until it's verified separately.
+  Covers: [FR-005](spec.md#functional-requirements).
+- Q3: A, the same entry with the state `undecided · resolved on GitHub, not a
+  decision · Next: maintainer`.
+  Covers: [FR-001, User Story 1](spec.md#user-scenarios--testing-mandatory).

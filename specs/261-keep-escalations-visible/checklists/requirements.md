@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No unresolved template markers (Q1 and Q2 wait for clarify)
+- [x] No unresolved template markers
 - [x] Requirements identify observable outcomes
 - [x] Success criteria are measurable
 - [x] Acceptance scenarios cover resolved, open and decided threads
@@ -29,4 +29,4 @@
 ## Notes
 
 FR-001–002 map to SC-001–002; FR-003 maps to SC-003; FR-004 to User Story 2.
-FR-005 and FR-006 close in clarify.
+FR-005 is a scope limit, checked against the final diff.
