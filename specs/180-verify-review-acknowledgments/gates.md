@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 5
+converge_passes: 6
 converge_gap_passes: 1
 review_rounds: 31
 updated: 2026-12-22
@@ -147,3 +147,7 @@ on the human's behalf.
 - 2026-12-22 — converge pass 5 (full, intermediate: missing baseline or impact evidence) at 8673e45 vs main 51e397b, approval 84ed457, tree 06dd8bd: 55/55 keys checked (18 FR, 9 AC, 8 SC, plan:offline-report, T015-T023, constitution I-VII, 3 tests); 0 gaps, 0 open tasks; checks triage_report (125), fixture_replay (six, interrupted byte-identical and repeatable), focused_baseline (261), diff_check (local) and harness (CI run 51136196241 attempt 1) succeeded; next=eligible
 - 2026-12-22 — converged after 5 pass(es); tests green
 - 2026-12-22 — review-history hold preserved: SDD gates run 51136196461 failed closed (round starts disagree); not changed by this feature
+- 2026-12-22 — author-side repair batch 5 (maintainer-authorized, PR #250 comment 7965274441, offline report only; sole writer at b929945, approved design 84ed457 unchanged except the T023 tick): E5022187053 reproduced at b929945 and fixed at a04897d. The receipt projection turned an omitted field into null and _receipt coerced reason with _text, so a present null or non-string reason (null, 0, false, [], {}, [""]) matched a no-reason action and the reply read confirmed (resolution absent). Adjacent fields checked: reply had the same defect (a present null read as omitted); thread, action, run, attempt, outcome and readback already rejected missing, null, empty and zero values; kind, source, root and revision already exit 2. Projection now keeps omitted fields omitted, a present reason must be the exact recorded string (omitted only for a no-reason action), and a present reply must be a positive comment ID; a malformed copy beside an omitted field stays its own receipt. Such receipts read uncertain/receipt and blocking, with no reply link. The existing resolution test that wrote reply null now omits the field. No design change (T020 check: mismatched reason cannot confirm). triage_report 128 OK (3 new tests, 21 subtests failed before the fix; omitted, empty-string and exact-reason controls unchanged); fixtures replay byte-identical; focused compatibility 261 OK; git diff --check clean
+- 2026-12-22 — converge pass 6 (full, intermediate: missing baseline or impact evidence) at a04897d vs main 51e397b, approval bb4e098 (design 84ed457), tree a0ab8ad: 55/55 keys checked (18 FR, 9 AC, 8 SC, plan:offline-report, T015-T023, constitution I-VII, 3 tests); 0 gaps, 0 open tasks; checks triage_report (128), fixture_replay (six, interrupted byte-identical and repeatable), focused_baseline (261), diff_check and harness (1475 OK, 2 CI-only skips) succeeded locally; CI verifies the pushed head; next=eligible
+- 2026-12-22 — converged after 6 pass(es); tests green
+- 2026-12-22 — review-history hold preserved; not changed by this feature
