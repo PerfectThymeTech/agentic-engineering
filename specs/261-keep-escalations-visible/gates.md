@@ -77,3 +77,4 @@ on the human's behalf.
 - 2026-12-22 — approval requested as Q6 for design revision 07ec6e8, with one direct confirmation of Q1-Q3 by @marvinbuss
 - 2026-12-22 — approved for implementation by @marvinbuss: Q6 A for design revision 07ec6e8, which also confirms Q1-Q3 A (https://github.com/PerfectThymeTech/agentic-engineering/pull/272#issuecomment-7949991903); design files unchanged since 07ec6e8
 - 2026-12-22 — implement session: T004-T005 (Phase 4: US1 - Keep near-limit indexes whole)
+- 2026-12-22 — T004: near-limit regression added; 54 decision tests run and only test_marked_index_that_fit_before_stays_whole fails, at assertTrue(view.complete), because the marked index falls back to the oversized text (T005 makes it pass)
