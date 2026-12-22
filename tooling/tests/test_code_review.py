@@ -1,10 +1,14 @@
+import contextlib
 import importlib.util
+import io
+import json
 import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import chdir
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tooling/ci"))
@@ -189,6 +193,159 @@ class CoverageTest(Repository):
         for line in ("- 2026-12-03 — paused", "- 2026-12-03 - paused", "2026-12-03 — paused", "- 2026-12-03 — "):
             self.assertEqual(bool(code_review.HISTORY_ENTRY.fullmatch(line)),
                              bool(gates.HISTORY_ENTRY_RE.fullmatch(line)), line)
+
+
+class FakeGitHub:
+    """One live pull request behind `gh`. A review request appears in its timeline, as on GitHub."""
+
+    def __init__(self, git):
+        self.git = git
+        self.hour = 0
+        self.pr = {"number": 7, "node_id": "PR_7", "state": "open", "draft": True, "created_at": self.now(),
+                   "requested_reviewers": [], "base": {"ref": "main"}}
+        self.timeline, self.reviews, self.mutations = [], [], []
+        self.before_recheck = self.respond = None
+        self.reads = 0
+
+    def now(self):
+        self.hour += 1
+        return f"2026-12-{2 + self.hour // 24:02}T{self.hour % 24:02}:00:00Z"
+
+    def event(self, event, login, **fields):
+        self.timeline.append({"event": event, "actor": {"login": login}, "created_at": self.now(), **fields})
+
+    def ready(self, requested_by="marvinbuss"):
+        self.pr["draft"] = False
+        self.event("ready_for_review", "marvinbuss")
+        if requested_by:
+            self.asked(requested_by)
+
+    def draft(self):
+        self.pr["draft"] = True
+        self.event("convert_to_draft", "marvinbuss")
+
+    def asked(self, login):
+        self.event("review_requested", login, requested_reviewer={"login": "Copilot"})
+
+    def reviewed(self, commit=None, **fields):
+        done = review(commit or self.git("rev-parse", "HEAD"), self.now(), **fields)
+        self.reviews.append(done)
+        self.timeline.append({"event": "reviewed", "user": done["user"], "submitted_at": done["submitted_at"]})
+
+    def gh(self, args, *, timeout=None):
+        if args[:2] == ["api", "graphql"]:
+            self.mutations.append(args)
+            if self.respond:
+                return self.respond()
+            self.asked("github-actions[bot]")
+            return json.dumps({"data": {"requestReviews": {"pullRequest": {"id": "PR_7"}}}})
+        path = args[-1].removeprefix("repos/o/r/").removesuffix("?per_page=100")
+        if path == "pulls/7":
+            self.reads += 1
+            if self.reads % 2 == 0 and self.before_recheck:
+                self.before_recheck()
+            return json.dumps(self.pr | {"head": {"sha": self.git("rev-parse", "HEAD")}})
+        if path == code_review.REVIEWER:
+            return json.dumps({"node_id": "BOT_1"})
+        return json.dumps([{"issues/7/timeline": self.timeline, "pulls/7/reviews": self.reviews}[path]])
+
+
+class RequestTest(Repository):
+    def setUp(self):
+        super().setUp()
+        self.git("update-ref", "refs/remotes/origin/main", "main")
+        self.hub = FakeGitHub(self.git)
+        self.enterContext(mock.patch.object(code_review.sweep, "gh_text", self.hub.gh))
+        self.enterContext(mock.patch.dict("os.environ", GITHUB_REPOSITORY="o/r"))
+
+    def push(self):
+        """A material change that the last review doesn't cover."""
+        self.write("app.py", Path("app.py").read_text(encoding="utf-8") + "more\n")
+        return self.commit("fix")
+
+    def request(self, expected, mutations=0):
+        before, out = len(self.hub.mutations), io.StringIO()
+        self.hub.reads = 0
+        with contextlib.redirect_stdout(out):
+            code = code_review.main(["request", "--number", "7"])
+        printed = out.getvalue()
+        self.assertEqual(printed.count("\n"), 1)
+        self.assertEqual(printed.partition(":")[0].strip(), expected, printed)
+        self.assertEqual(code, expected == "failed")
+        self.assertEqual(len(self.hub.mutations) - before, mutations)
+        return printed
+
+    def reviewed_then_pushed(self):
+        self.hub.reviewed()
+        self.push()
+
+    def test_one_request_per_head_that_needs_it(self):
+        self.request("draft")
+        self.hub.ready()
+        self.request("pending")
+        self.hub.reviewed()
+        self.request("covered")
+        self.push()
+        self.request("requested", 1)
+        self.assertIn("pullRequest=PR_7", self.hub.mutations[0])
+        self.assertIn("bots[]=BOT_1", self.hub.mutations[0])
+        self.assertIn("union: true", self.hub.mutations[0][3])
+        self.request("pending")
+
+    def test_a_moved_head_or_an_uncertain_response_fails_without_a_second_request(self):
+        self.hub.ready()
+        self.reviewed_then_pushed()
+        self.hub.before_recheck = self.push
+        self.assertIn("changed while checking", self.request("failed"))
+        self.hub.before_recheck = None
+
+        def lost():
+            raise subprocess.TimeoutExpired("gh", 20)
+
+        for respond in (lost, lambda: "", lambda: '{"data": {}, "errors": [{"message": "no"}]}',
+                        lambda: '{"data": {"requestReviews": null}}',
+                        lambda: '{"data": {"requestReviews": {"pullRequest": {"id": "PR_8"}}}}'):
+            self.hub.respond = respond
+            self.request("failed", 1)
+
+    def test_the_readiness_request_counts_once_whoever_it_is_credited_to(self):
+        for login in ("marvinbuss", "Copilot", "github-actions[bot]"):
+            with self.subTest(login):
+                self.hub = FakeGitHub(self.git)
+                with mock.patch.object(code_review.sweep, "gh_text", self.hub.gh):
+                    self.hub.ready(login)
+                    for _ in range(2):
+                        self.reviewed_then_pushed()
+                        self.request("requested", 1)
+                    self.reviewed_then_pushed()
+                    self.request("exhausted")
+
+    def test_a_persons_later_request_is_not_counted(self):
+        self.hub.ready()
+        for _ in range(2):
+            self.reviewed_then_pushed()
+            self.hub.asked("marvinbuss")
+        for _ in range(2):
+            self.reviewed_then_pushed()
+            self.request("requested", 1)
+        self.reviewed_then_pushed()
+        self.request("exhausted")
+
+    def test_a_new_ready_event_resets_the_count_and_a_person_who_asks_after_a_draft_is_not_counted(self):
+        self.hub.ready()
+        for _ in range(2):
+            self.reviewed_then_pushed()
+            self.request("requested", 1)
+        self.reviewed_then_pushed()
+        self.request("exhausted")
+        self.hub.draft()
+        self.request("draft")
+        self.hub.ready(requested_by="marvinbuss")
+        for _ in range(3):
+            self.reviewed_then_pushed()
+            self.request("requested", 1)
+        self.reviewed_then_pushed()
+        self.request("exhausted")
 
 
 if __name__ == "__main__":

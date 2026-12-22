@@ -20,7 +20,7 @@ cases. No task changes a live setting, review or ruleset.
   commit, a resolved conflict, allowed ledger changes, each kind of material
   ledger change (gate state, approval, edited or removed History, a second
   ledger), a `tasks.md` tick, a missing commit, and error and dismissed reviews.
-- [ ] T002 Add the request in `tooling/ci/code_review.py` with tests in
+- [X] T002 Add the request in `tooling/ci/code_review.py` with tests in
   `tooling/tests/test_code_review.py` and a fake `gh` (FR-003, FR-006, FR-007),
   following [the command contract](contracts/code-review.md#command) and
   [data-model.md](data-model.md) `RequestBudget.since`, `RequestBudget.count`,

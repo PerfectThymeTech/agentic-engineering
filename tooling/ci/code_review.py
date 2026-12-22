@@ -1,22 +1,37 @@
 #!/usr/bin/env python3
-"""Whether a completed Copilot code review covers a pull request's head.
+"""Whether a completed Copilot code review covers a pull request's head, and one budgeted request when none does.
+
+    code_review.py request --number <PR>
 
 A review covers the head when nothing reviewable changed since: the head's tree
 equals the clean merge of the reviewed commit and the merge base, except for
 bookkeeping in the pull request's own feature ledger. Anything that can't be
 read or compared means that a review is required.
+
+`request` asks Copilot for at most one review with the workflow token, and at
+most LIMIT times since the pull request last became ready. It needs GH_TOKEN,
+GITHUB_REPOSITORY and the full Git history with file contents. A person's own
+request is never counted or blocked.
 """
 
 from __future__ import annotations
 
+import argparse
+import os
 import re
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ci_recovery_github import GitHub
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import triage_sweep as sweep  # noqa: E402  (tooling/ci, next to this script)
+import notify  # noqa: E402  (tooling/ci, next to this script)
+import triage_sweep as sweep  # noqa: E402
+from ci_recovery import Ineligible  # noqa: E402
 
 SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 # Copilot posts its failures as ordinary COMMENTED reviews.
@@ -28,6 +43,12 @@ FRONT_MATTER = re.compile(r"---\n(.*?)\n---\n(.*)", re.DOTALL)
 # HISTORY_ENTRY_RE of gates.py, copied: the checked-out gates.py is the pull request's own.
 HISTORY_ENTRY = re.compile(r"- \d{4}-\d{2}-\d{2} — (.+)")
 SHOWN_PATHS = 3
+LIMIT = 3
+REVIEWER = "users/copilot-pull-request-reviewer%5Bbot%5D"
+# The REST API can't request a review from a bot.
+REQUEST = """mutation($pullRequest: ID!, $bots: [ID!]!) {
+  requestReviews(input: {pullRequestId: $pullRequest, botIds: $bots, union: true}) { pullRequest { id } }
+}"""
 
 
 @dataclass(frozen=True)
@@ -110,3 +131,60 @@ def coverage(reviews: list[dict], base: str, head: str) -> Coverage:
     shown = ", ".join(f"`{re.sub(r'[^ -_a-~]', '?', path)}`" for path in changed[:SHOWN_PATHS])
     more = f" and {len(changed) - SHOWN_PATHS} more" if len(changed) > SHOWN_PATHS else ""
     return Coverage(reviewed, f"{since}{shown}{more} changed since")
+
+
+def automatic_requests(pr: dict, timeline: list[dict]) -> int:
+    """Automatic Copilot requests since the pull request last became ready: the workflow token's, and the
+    readiness request, which GitHub credits to a person. That one exists only the first time a pull request
+    becomes ready, so after a return to draft a person's request is that person's own."""
+    since = notify.ready_since(pr, timeline)
+    requesters = [(e.get("actor") or {}).get("login") for e in sorted(timeline, key=lambda e: e.get("created_at") or "")
+                  if e.get("event") == "review_requested" and (e.get("created_at") or "") >= since
+                  and (e.get("requested_reviewer") or {}).get("login") in sweep.COPILOT_REVIEWERS]
+    credited_to_person = (requesters[:1] not in ([], [notify.NOTIFIER])
+                          and not any(e.get("event") == "convert_to_draft" for e in timeline))
+    return requesters.count(notify.NOTIFIER) + credited_to_person
+
+
+def request(api: GitHub, number: int) -> str:
+    """Request one review if the live head needs it. Returns the outcome; raises Ineligible when no request
+    was made or confirmed. Never retry after that: the request may have arrived."""
+    pr = api.request([f"repos/{api.repo}/pulls/{number}"])
+    timeline = api.pages(f"issues/{number}/timeline")
+    head = pr["head"]["sha"]
+    if pr["draft"]:
+        return "draft"
+    if sweep.review_pending(timeline) or any(r["login"] in sweep.COPILOT_REVIEWERS for r in pr["requested_reviewers"]):
+        return "pending"
+    if coverage(api.pages(f"pulls/{number}/reviews"), f"refs/remotes/origin/{pr['base']['ref']}", head).covered:
+        return "covered"
+    if automatic_requests(pr, timeline) >= LIMIT:
+        return "exhausted"
+    bot = api.request([REVIEWER])["node_id"]
+    live = api.request([f"repos/{api.repo}/pulls/{number}"])
+    if live["state"] != "open" or live["draft"] or live["head"]["sha"] != head:
+        raise Ineligible("the pull request changed while checking; SDD gates checks its new state")
+    result = api.graphql(REQUEST, pullRequest=pr["node_id"], **{"bots[]": bot})
+    if result["requestReviews"]["pullRequest"]["id"] != pr["node_id"]:
+        raise Ineligible("GitHub didn't confirm the review request")
+    return "requested"
+
+
+def main(argv: list[str] | None = None) -> int:
+    from ci_recovery_github import GitHub
+
+    parser = argparse.ArgumentParser(description="Request a Copilot code review if the head needs one.")
+    parser.add_argument("command", choices=["request"])
+    parser.add_argument("--number", type=int, required=True)
+    args = parser.parse_args(argv)
+    try:
+        outcome = request(GitHub(os.environ["GITHUB_REPOSITORY"], sweep.gh_text, sweep), args.number)
+    except (Ineligible, KeyError, TypeError) as error:
+        print(f"failed: {notify.one_line(error)}")
+        return 1
+    print(outcome)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
