@@ -311,6 +311,20 @@ class TransportTest(unittest.TestCase):
             transport.send("GET", f"{API}/repos/{self.REPO}/pulls/{self.PR}", purpose="reader")
         self.assertEqual(len(calls), 1)
 
+    def test_same_host_redirect_is_refused_without_resending(self):
+        for status in (301, 302, 303, 307, 308):
+            for location in (f"{API}/repos/{self.REPO}/pulls/{self.PR}/files", None):
+                calls = []
+
+                def opener(method, url, headers, body, timeout, location=location, status=status):
+                    calls.append(url)
+                    return response(status, b"", **({"location": location} if location else {}))
+
+                transport = self.transport(opener)
+                with self.subTest(status=status, location=location), self.assertRaises(diagnostic.Refused):
+                    transport.send("GET", f"{API}/repos/{self.REPO}/pulls/{self.PR}", purpose="reader")
+                self.assertEqual(calls, [f"{API}/repos/{self.REPO}/pulls/{self.PR}"])
+
     def test_jq_head_sha_returns_the_raw_sha(self):
         data, calls = control(), []
         transport = self.transport(control_opener(data, calls))

@@ -35,7 +35,6 @@ from urllib.parse import quote, urljoin, urlsplit
 API_URL = "https://api.github.com"
 PURPOSES = ("reader", "auxiliary", "enrichment", "diagnostic", "identity")
 VIEWS = ("rest", "graphql")
-REDIRECTS = 3
 # FR-006 caps (Q6) and the rate-limit reserve.
 PAGE_CAP = 20
 STAGE_REQUESTS = 60
@@ -528,29 +527,25 @@ class Transport:
     def send(self, method: str, url: str, body: bytes | None = None, *, purpose: str) -> Response:
         if purpose not in PURPOSES:
             raise ValueError("unknown purpose")
-        for _ in range(REDIRECTS + 1):
-            path = self.route(method, url, body)
-            timeout = self._admit(purpose, path)
-            try:
-                response = self.opener(method, url, self._headers(body), body, timeout)
-            except TimeoutError:
-                if self.budget:
-                    raise self.budget.timeout_stop() from None
-                raise
-            except urllib.error.URLError as err:
-                if self.budget and isinstance(err.reason, TimeoutError):
-                    raise self.budget.timeout_stop() from None
-                raise ReadUnavailable() from None
-            self.sent += 1
-            self._observe(response, path)
-            if response.status not in (301, 302, 303, 307, 308):
-                self._check_accepted(response, purpose, path)
-                return response
-            location = (response.headers or {}).get("location")
-            if method != "GET" or not location:
-                raise Refused()
-            url = urljoin(url, location)
-        raise Refused()
+        path = self.route(method, url, body)
+        timeout = self._admit(purpose, path)
+        try:
+            response = self.opener(method, url, self._headers(body), body, timeout)
+        except TimeoutError:
+            if self.budget:
+                raise self.budget.timeout_stop() from None
+            raise
+        except urllib.error.URLError as err:
+            if self.budget and isinstance(err.reason, TimeoutError):
+                raise self.budget.timeout_stop() from None
+            raise ReadUnavailable() from None
+        self.sent += 1
+        self._observe(response, path)
+        if 300 <= response.status < 400:
+            # No redirect is followed, even on the same host: the reader's request is the one observed (R8).
+            raise Refused()
+        self._check_accepted(response, purpose, path)
+        return response
 
     def _check_accepted(self, response: Response, purpose: str, path: str) -> None:
         """A REST reader or auxiliary read the stage job couldn't make with the same access is `access differs`."""
