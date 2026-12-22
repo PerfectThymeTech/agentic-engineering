@@ -1,9 +1,9 @@
 ---
 feature: 253-recover-grouped-claims
 issue: 253
-awaiting: human
-clarify: pending
-clarify_rounds: 2
+awaiting: agent
+clarify: passed
+clarify_rounds: 4
 plan: pending
 tasks: pending
 analyze: pending
@@ -152,3 +152,6 @@ on the human's behalf.
 - 2026-12-22 — review fix E5010131829: binding and publication classified per attempt; an attempt without the binding step that ran safe_outputs makes the run unknown kind (row 4); contract row 4 and data-model RunEvidence.grouped aligned; regression test_skipped_binding_in_one_attempt_never_masks_an_unclassified_publishing_attempt and RunEvidenceTest mixed attempts (failed before the fix); test_triage_decisions 94 OK, test_sweep_replay 48 OK, test_gates 200 OK
 - 2026-12-22 — review check E5009710492: offline regression test_consumed_grouped_command_never_drives_a_later_inline_dispatch runs sweep.main with a recovery-blocked claim (run_missing): no dispatch and no index write; the consumed command repeated as a thread reply is not an inline decision (DECISION excludes grouped forms); an independent inline reply still dispatches once without decision_id. No code change needed
 - 2026-12-22 — design reopened for E5009900275 (maintainer direction, PR comment 7942512952): the completed-round reread and PATCH are not atomic; automated writers are serialized by the per-PR sweep concurrency group, but GitHub has no conditional comment update, so a hand edit can be overwritten. Clarify round 4 Q23 posted (Pf7ad17c9) at c9fcd1189e04bb860ddf0fb5cb7619ef22fc29fa; clarify, plan, tasks, analyze, approval, implement and converge reopened; awaiting human
+- 2026-12-22 — resumed: Q23 answered A by marvinbuss (PR comment 7942986301, presentation Pf7ad17c9 verified, decisions.py settled Q23 with no reply issues); sole writer verified (only run 51009269447 on head 4700922)
+- 2026-12-22 — clarify round 4: 1 answered, 0 deferred (Q23 A integrated: FR-003, FR-006, US3 scenario 4, Edge Cases, SC-003, Key Entities, Assumptions)
+- 2026-12-22 — clarify passed after 4 round(s); fresh scan found no remaining questions

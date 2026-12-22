@@ -45,6 +45,10 @@ them is unproven.
 - Q: How should a run of unknown kind (grouped or inline) affect rotation? → A: [Q19 A](questions.md#answers-p794f0d69). Block every rotation when its publisher ran in any attempt, success included; incomplete evidence is unverifiable; a run whose publisher never ran does not block.
 - Q: How should a new selection report an original response that cannot be read? → A: [Q20 A](questions.md#answers-p794f0d69). `original_unverified` at the selection stage; nothing is claimed.
 
+### Session 2026-12-22 (review finding E5009900275)
+
+- Q: How should a sweep finish a completed grouped round when no supported coordination can stop a person's edit landing between the live-index reread and the rotation write? → A: [Q23 A](questions.md#answers-pf7ad17c9). Never rewrite a claimed index. A completed round keeps the claim, makes no index write and reports `recovery: rotation_unproven`; a maintainer confirms the round's replies and deletes the decision index so the next sweep posts a fresh one. This replaces the live-index reread and the completed-round rotation of FR-006.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Trust only the current round (Priority: P1)
@@ -121,11 +125,12 @@ missing and conflicting evidence. Repeat each event and deliver it late.
    sweep runs, **then** this recovery path neither retires the claim nor
    continues publication. Direct the maintainer to confirm the actual
    effects, then delete the decision index so the next sweep posts a fresh one.
-4. **Given** a completed round, a lost refresh confirmation or a concurrent
-   change, **when** another sweep runs, **then** reread the live index before
-   rotating. Skip a verified replacement without a write; keep the claim and
-   report an unreadable reread. Never overwrite a newer decision or issue a
-   second replacement for the same claim.
+4. **Given** a completed round, a repeated or delayed sweep or a concurrent
+   change, **when** a sweep evaluates the claim, **then** keep the claim,
+   write nothing and report `rotation_unproven` with the manual step: confirm
+   the round's replies, then delete the decision index so the next sweep
+   posts a fresh one (Q23). Never rewrite a claimed index, overwrite a newer
+   decision or issue a replacement for the same claim.
 
 ### Edge Cases
 
@@ -142,8 +147,9 @@ missing and conflicting evidence. Repeat each event and deliver it late.
   unrelated inline round.
 - A run whose kind (grouped or inline) cannot be determined may still have
   published. A triage round can start while the sweep collects evidence.
-- The final index reread can fail, return malformed data, or show a
-  verified replacement; these are different outcomes.
+- A person can edit the index between any read and a later write, and
+  GitHub offers no conditional comment update, so no sweep write to a
+  claimed index can be proven not to overwrite a newer decision (Q23).
 - A spent claim's original response can be edited, hidden or unreadable;
   that neither blocks nor enables recovery. An unreadable original during
   a new selection must not be claimed.
@@ -181,7 +187,8 @@ missing and conflicting evidence. Repeat each event and deliver it late.
   Preserve the actual cause even when selection itself checks the claim.
   At selection, an original response that cannot be read is not claimed and
   is reported separately from a verified edited or hidden one. At recovery,
-  also report unbound or unclassified runs and an unreadable final index.
+  also report unbound or unclassified runs and a completed round whose
+  index the sweep does not rewrite (`rotation_unproven`).
 - **FR-004**: Show the stage, first proven reason, next actor and corrective
   step on one line in the PR's existing sweep summary row and in the
   failing step's error. Distinguish waiting, unverifiable run, possible
@@ -205,15 +212,15 @@ missing and conflicting evidence. Repeat each event and deliver it late.
   incomplete or publication may have started. Evaluate a spent claim on
   recovery evidence alone: the original response's current state or lookup
   neither blocks nor enables anything. Never unlock work.
-- **FR-006**: Rotate a claimed index only for a completed round: exactly one
-  grouped run since the claim whose `safe_outputs` succeeded. Before that
-  rotation, account for every run of unknown kind (grouped or inline): any
-  whose publisher ran in any attempt, success included, blocks every rotation
-  as possible publication, and incomplete job evidence is unverifiable (Q19).
-  Immediately before the rotation, reread the live index: rotate only if it
-  is unchanged; skip a readable, changed index (a verified replacement)
-  without a write or status; retain the claim and report an unreadable or
-  malformed reread. Do not dispatch, retry, publish outcomes, change
+- **FR-006**: Never rewrite a claimed index (Q23). A completed round is
+  exactly one grouped run since the claim whose `safe_outputs` succeeded.
+  Before reporting it, account for every run of unknown kind (grouped or
+  inline): any whose publisher ran in any attempt, success included, is
+  possible publication (`publication_possible`), and incomplete job evidence is unverifiable (Q19).
+  A completed round with no such blocker keeps the claim, makes no index
+  write and reports `rotation_unproven`; its status names the manual step:
+  confirm the round's replies, then delete the decision index so the next
+  sweep posts a fresh one. Do not dispatch, retry, publish outcomes, change
   findings or clear gates. Keep attempted publication, unknown or partial
   effects and every failed claim blocked for manual reconciliation; their
   status names the manual reset: after confirming the round ended without
@@ -231,8 +238,9 @@ missing and conflicting evidence. Repeat each event and deliver it late.
   revision and review round; not continuing permission to act.
 - **Recovery evidence**: independent history, ownership, termination and
   publication facts that decide whether a claim waits, is blocked, needs
-  the manual reset or rotates after a completed round; never a substitute
-  decision and, in this delivery, never grounds to retire a failed claim.
+  the manual reset or reports a completed round; never a substitute
+  decision and, in this delivery, never grounds to retire a failed claim or
+  rewrite a claimed index.
 
 ## Success Criteria *(mandatory)*
 
@@ -243,8 +251,9 @@ missing and conflicting evidence. Repeat each event and deliver it late.
   existing behavior, including one and 30 entries.
 - **SC-002**: Each isolated refusal yields its distinct reason, stage,
   responsible actor and safe next action, with zero sensitive disclosures.
-- **SC-003**: A completed round rotates once and a deleted index yields one
-  fresh selection. Every failed claim is retained with its status; the sweep
+- **SC-003**: A completed round keeps its claim with a `rotation_unproven`
+  status and zero index writes, and a deleted index yields one fresh
+  selection. Every failed claim is retained with its status; the sweep
   never retires one itself.
   Repeated, delayed, overlapping or uncertain cases produce zero duplicate
   writes, replays, false resolutions or automatic unlocks.
@@ -273,6 +282,9 @@ missing and conflicting evidence. Repeat each event and deliver it late.
   bound to the exact claim, and the sweep cannot prove exclusive writer
   control. A grouped run whose publication succeeded is different: publication
   validates the live claim, so it proves the binding for completed-round
-  handling. Q18 A keeps this delivery inside that contract; a new trust
+  handling. GitHub's issue-comment update (REST and GraphQL) has no
+  conditional or versioned form, so no writer can refuse a stale write to
+  the index; Q23 A therefore never rewrites a claimed index. Q18 A keeps
+  this delivery inside that contract; a new trust
   source or coordination for automatic retirement is
   [#267](https://github.com/PerfectThymeTech/agentic-engineering/issues/267).

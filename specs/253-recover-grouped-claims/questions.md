@@ -2,11 +2,27 @@
 feature: 253-recover-grouped-claims
 gate: clarify
 round: 4
-status: open
+status: answered
 presentation_id: Pf7ad17c9
 ---
 
-# Open question: completed-round index write (clarify round 4)
+# Clarify round 4: completed-round index write (answered)
+
+## Answers Pf7ad17c9
+
+Pull request comment by `marvinbuss` on 2026-12-22
+([PR #266 comment 7942986301](https://github.com/PerfectThymeTech/agentic-engineering/pull/266#issuecomment-7942986301)):
+`Pf7ad17c9 Q23: A`. It names the frozen presentation below (ready Q23,
+revision `c9fcd11`). Reconciliation (decisions.py) settled Q23 with no reply
+issues. The comment adds direction that matches option A: never rewrite a
+claimed index; on a completed grouped round keep the claim, make no index
+write and report `recovery: rotation_unproven`; document the manual step (a
+maintainer confirms the replies and deletes the decision index so the next
+sweep posts a fresh one); failed claims stay untouched. Integrated in
+[spec.md](spec.md) (Clarifications session 2026-12-22, User Story 3
+scenario 4, Edge Cases, FR-003, FR-006, SC-003, Key Entities, Assumptions).
+Implementation needs fresh approval after analysis.
+
 
 Maintainer direction on 2026-12-22 (PR #266 comment 7942512952) for review
 finding E5009900275: never overwrite a newer decision index; require
@@ -36,7 +52,7 @@ live agent session with the presentation ID. Gates reopened: clarify,
 plan, tasks, analyze, approval, implement and converge are pending until
 this is answered and the revised design is approved again.
 
-## Ready
+## Settled (ready in Pf7ad17c9)
 
 ## Q23: Completed-round rotation without a conditional write
 
@@ -45,6 +61,8 @@ this is answered and the revised design is approved again.
 Why it matters: FR-006 and acceptance scenario 4 say "never overwrite a newer decision", but the reread-then-PATCH can overwrite a hand edit made in between.
 
 **Recommended:** Option A: it is the only option that never overwrites a newer index, which is what the maintainer direction requires; the cost is a manual reset after each completed grouped round.
+
+**Answer**: A, by `marvinbuss` ([comment 7942986301](https://github.com/PerfectThymeTech/agentic-engineering/pull/266#issuecomment-7942986301)).
 
 | Option | Description |
 | --- | --- |
