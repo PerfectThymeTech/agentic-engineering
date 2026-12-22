@@ -459,7 +459,7 @@ def context(snapshot: Snapshot) -> dict[str, dict] | None:
     entries, roots, nodes = {}, set(), set()
     for thread in snapshot.history["threads"]:
         comments = thread.get("comments")
-        if (not isinstance(comments, list) or not comments or not _text(thread.get("id"))
+        if (not isinstance(comments, list) or not comments or not _NODE.fullmatch(_text(thread.get("id")))
                 or type(thread.get("isResolved")) is not bool
                 or any(not isinstance(c, dict) or not _number(c.get("databaseId")) or not _time(c.get("createdAt"))
                        or not isinstance(c.get("body"), str) for c in comments)):
@@ -752,7 +752,8 @@ def _thread(snapshot: Snapshot, entry: str, expected_node: str | None = None) ->
                 return None
             match = thread
     node = _text(match.get("id")) if match else ""
-    if (not node or (expected_node is not None and node != expected_node)
+    # Only a node in the review-thread ID format is a thread identity; anything else proves nothing.
+    if (not _NODE.fullmatch(node) or (expected_node is not None and node != expected_node)
             or sum(thread.get("id") == node for thread in snapshot.history["threads"]) != 1):
         return None
     return match
@@ -1080,6 +1081,8 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
         if not claimed:
             return effect(UNCERTAIN, "receipt", seen=count)
         if kind == "reply":
+            if any(r["outcome"] != "success" for r in claimed):
+                return effect(UNCERTAIN, "readback", seen=count)  # A failed or lost write contradicts its readback.
             if any(r["run"] not in origins for r in claimed):
                 return effect(UNCERTAIN, "receipt", seen=count)
             if any(_number(run.get("attempt")) != r["attempt"] for r in claimed

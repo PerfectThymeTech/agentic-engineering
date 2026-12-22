@@ -213,6 +213,22 @@ def effects(document):
     return [(f"E{e.thread.root}", e.kind, e.state, e.missing) for e in report.effects(report.load(document))]
 
 
+INVALID_NODES = ("arbitrary", "PRRT_", "PRRT_<x>", "MDEyOlB1bGxSZXF1ZXN0UmV2aWV3VGhyZWFk")
+
+
+def renamed(node, grouped=True):
+    """acknowledged((10,)) with thread E10 recorded, and its index issued, under another node ID."""
+    document = acknowledged((10,), grouped)
+    history = document["history"]
+    history["threads"][0]["id"] = node
+    if grouped:
+        history["indexes"] = [record(history["threads"])]
+        history["timeline"] = [index(body=history["indexes"][0]["rendered"]),
+                               comment(901, f"triage: resolve E10 @{history['indexes'][0]['code']}",
+                                       "2026-12-03T00:00:00Z")]
+    return document
+
+
 class Boundaries:
     """Count attempted network, subprocess, model and write requests while active."""
 
@@ -944,6 +960,22 @@ class ProofTest(unittest.TestCase):
                 self.assertEqual([(e["state"], e["links"]) for e in result["effects"] if "thread" not in e],
                                  [("uncertain", {}), ("uncertain", {})])
 
+    def test_invalid_thread_node_never_proves_or_links(self):
+        """E5021781466: a recorded node outside the review-thread ID format is no verified thread identity."""
+        self.assertEqual(classified(renamed("PRRT_x-1", False)), [("E10", "proven_fix", "matching_proof")])
+        self.assertEqual(classified(renamed("PRRT_x-1")), [("E10", "proven_fix", "matching_proof")])
+        for node in INVALID_NODES:
+            for grouped in (False, True):
+                with self.subTest(node=node, grouped=grouped):
+                    document = renamed(node, grouped)
+                    expected = ("incomplete", "history_gap") if grouped else ("reconfirmation_required",
+                                                                               "invalid_selection")
+                    self.assertEqual(classified(document), [("E10", *expected)])
+                    result = report.render(report.load(document))
+                    self.assertEqual([i["links"].keys() & {"thread", "verdict", "commit", "checks"}
+                                      for i in result["items"]], [set()])
+                    self.assertNotIn(node, json.dumps(result))
+
     def test_conflicting_copies_of_one_verdict_earn_no_proof_or_link(self):
         for where in ("earlier in thread", "later in thread", "other thread"):
             with self.subTest(where=where):
@@ -1426,6 +1458,49 @@ class EffectTest(unittest.TestCase):
         document = interrupted()
         document["history"]["publications"].append(receipt("reply", outcome="failure", readback="absent"))
         self.assertEqual(effects(document)[0], ("E10", "reply", "uncertain", ("readback",)))
+
+    def test_reply_needs_a_successful_outcome_to_confirm(self):
+        """E5021781526: a failed or lost write contradicts a confirmed readback; neither confirms the reply."""
+        for outcome in ("failure", "lost"):
+            with self.subTest(outcome=outcome):
+                document = interrupted()
+                document["history"]["publications"][0].update(outcome=outcome)
+                reply, resolution = report.effects(report.load(document))
+                self.assertEqual((reply.state, reply.blocking, reply.missing), ("uncertain", True, ("readback",)))
+                self.assertNotIn("reply", reply.links)
+                self.assertEqual(resolution.state, "absent")
+                document["history"]["threads"][0]["comments"].pop()
+                self.assertEqual(effects(document)[0], ("E10", "reply", "uncertain", ("observation",)))
+
+    def test_invalid_thread_node_never_confirms_or_proves_absence(self):
+        """E5021781466: receipts, replies and transitions on an unverifiable node stay uncertain."""
+        for node in ("PRRT_x-1", *INVALID_NODES):
+            for grouped in (False, True):
+                with self.subTest(node=node, grouped=grouped):
+                    document = renamed(node, grouped)
+                    history = document["history"]
+                    source, action = (901, "resolve") if grouped else (13, "apply")
+                    reply = published(15, source=source)
+                    if not grouped:
+                        reply["body"] = reply["body"].replace(
+                            "resolve by `maintainer` ([source](https://github.com/octo/repo/pull/14#issuecomment-13))",
+                            "[decision](https://github.com/octo/repo/pull/14#discussion_r13)")
+                    history["threads"][0]["comments"].append(reply)
+                    history["runs"].append(dict(history["runs"][0], id=RUN, path=TRIAGE_PATH))
+                    history["publications"] = [
+                        receipt("reply", source=source, action=action, thread=node, reply=15),
+                        receipt("resolution", source=source, action=action, thread=node,
+                                outcome="failure", readback="absent")]
+                    found = report.effects(report.load(document))
+                    if node == "PRRT_x-1":
+                        self.assertEqual([(e.kind, e.state, e.thread) for e in found],
+                                         [("reply", "confirmed", report.ThreadIdentity(10, node)),
+                                          ("resolution", "absent", report.ThreadIdentity(10, node))])
+                        continue
+                    self.assertEqual({(e.kind, e.state, e.blocking) for e in found},
+                                     {("reply", "uncertain", True), ("resolution", "uncertain", True)})
+                    self.assertEqual({e.thread for e in found}, {report.ThreadIdentity(10, None)})
+                    self.assertFalse(any("reply" in e.links or "thread" in e.links for e in found))
 
     def test_conflicting_outcomes_with_the_same_readback_are_uncertain(self):
         for outcome in ("success", "failure"):
