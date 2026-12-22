@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 5
 converge_gap_passes: 2
-review_rounds: 8
+review_rounds: 9
 updated: 2026-12-22
 ---
 
@@ -130,3 +130,4 @@ on the human's behalf.
 - 2026-12-22 — review round 8: 0 applied, 0 rejected, 2 escalated
 - 2026-12-22 — verification batch on 4e6a069 (no design change; compared with FR-003 to FR-006, plan items 9-11, contract and data model): overlapping fork gate refreshes share one queue and read the chosen run again before a rerun (E5019694678); a changed ledger date must be a real ISO date to count as bookkeeping (E5019771494); a request blocked by an open change request leaves no reservation or deadline and posts no budget notice (E5019834161). Threads stay open for the maintainer
 - 2026-12-22 — verification batch checks, local on Windows: 1394 tests, no failure from the batch: 2 symlink errors need a privilege missing here, and 16 test_checkpoint_replay failures are identical on unmodified 4e6a069; dependency-review-synthetic, action-pins, shellcheck, actionlint and gh-aw-compile passed; PSScriptAnalyzer lint not run. A full converge pass with pr_head checks on this revision is still outstanding, so converge and its counters stay at pass 5
+- 2026-12-22 — review round 9: 5 applied (existing fixes verified on a0dbbe87a62f), 0 rejected, 0 escalated; no code changes
