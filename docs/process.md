@@ -446,7 +446,8 @@ and the human merge decision still apply.
 1. **Spec-conformance review.** The agentic workflow reads the feature directory
    and the constitution. It posts one review with a requirement → code → test
    table, and labels the PR `sdd:spec-conformant` or
-   `sdd:spec-changes-requested`. It also requests Copilot code review.
+   `sdd:spec-changes-requested`. It also requests Copilot code review if no
+   request is pending and Copilot hasn't reviewed the pull request yet.
 2. **Copilot code review.** It reviews code quality, bugs, and security using
    `REVIEW.md` and the repository instructions. When rulesets are available,
    the ruleset requests it when the pull request becomes ready and on every

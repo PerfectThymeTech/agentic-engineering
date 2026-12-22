@@ -2232,6 +2232,103 @@ class ModelDocsTest(unittest.TestCase):
                                      job)
 
 
+class SpecReviewGuardTest(unittest.TestCase):
+    """The readiness fallback requests Copilot only if nothing else has (#271)."""
+
+    STEP = "    - name: Keep the Copilot request only when it is the first\n"
+    OTHER = [{"type": "submit_pull_request_review", "body": "$(id) `x` \u2705", "event": "COMMENT"},
+             {"type": "add_labels", "labels": ["sdd:spec-conformant"]},
+             {"type": "remove_labels", "labels": ["sdd:re-review"]}]
+    REQUEST = {"type": "add_reviewer", "reviewers": ["copilot"]}
+
+    def guard(self, items, *, requested=(), reviews=(), fail="", raw=None):
+        """Run the workflow's own script; return the kept output, its log and the `gh` calls."""
+        bash, jq = shutil.which("bash"), shutil.which("jq")
+        if not bash or not jq:
+            self.skipTest("bash or jq isn't installed")
+        source = (ROOT / ".github/workflows/sdd-spec-review.md").read_text(encoding="utf-8")
+        step = source.split(self.STEP, 1)[1].split("\n  create-pull-request-review-comment:", 1)[0]
+        script = dedent(step.split("      run: |\n", 1)[1])
+        self.assertNotIn("${{", script)
+        fake = r'''#!/usr/bin/env bash
+echo "$*" >> gh.log
+case "$2 $3" in
+  "repos/octo/repo/pulls/14 --jq") name=pull ;;
+  "--paginate repos/octo/repo/pulls/14/reviews?per_page=100") name=reviews ;;
+  *) echo "unexpected gh call: $*" >&2; exit 1 ;;
+esac
+jq -r "${!#}" "$name.json"
+if [ "$FAIL" = "$name" ]; then echo "HTTP 502" >&2; exit 1; fi
+'''
+        output = raw if raw is not None else json.dumps({"items": items, "errors": []})
+        users = [[{"user": {"login": login}, "state": state} for login, state in page] for page in reviews]
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, text in (("gh", fake), ("step.sh", script), ("output.json", output),
+                               ("pull.json", json.dumps({"requested_reviewers": [{"login": r} for r in requested]})),
+                               ("reviews.json", "\n".join(map(json.dumps, users)))):
+                Path(tmp, name).write_bytes(text.encode("utf-8"))
+            env = dict(os.environ, PATH=os.pathsep.join([tmp, os.path.dirname(jq), os.environ.get("PATH", "")]),
+                       GH_AW_AGENT_OUTPUT="output.json", RUNNER_TEMP=".", GITHUB_REPOSITORY="octo/repo", PR="14", FAIL=fail)
+            result = subprocess.run([bash, "-c", "chmod +x gh && bash step.sh"], cwd=tmp, env=env, capture_output=True,
+                                    text=True, encoding="utf-8", timeout=30, stdin=subprocess.DEVNULL)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            log = Path(tmp, "gh.log")
+            calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+            return Path(tmp, "output.json").read_text(encoding="utf-8"), result.stdout, calls
+
+    def test_the_request_stays_only_without_a_copilot_request_or_review(self):
+        items = [self.OTHER[0], self.REQUEST, *self.OTHER[1:]]
+        person = [("octocat", "APPROVED")]
+        copilot = "copilot-pull-request-reviewer[bot]"
+        cases = {
+            "absent": ({}, True),
+            "only people": (dict(requested=["octocat"], reviews=[person]), True),
+            "another bot": (dict(requested=["copilot-swe-agent"], reviews=[[("github-actions[bot]", "COMMENTED")]]), True),
+            "pending": (dict(requested=["octocat", "Copilot"]), False),
+            "completed": (dict(reviews=[[(copilot, "COMMENTED")]]), False),
+            "completed, second page": (dict(reviews=[person, [(copilot, "COMMENTED")]]), False),
+            "failed or dismissed": (dict(reviews=[[(copilot, "DISMISSED")]]), False),
+        }
+        for name, (state, kept) in cases.items():
+            with self.subTest(state=name):
+                output, log, calls = self.guard(items, **state)
+                self.assertEqual(json.loads(output), {"items": items if kept else self.OTHER, "errors": []})
+                self.assertEqual("::notice::" in log, not kept)
+                self.assertNotIn("::warning::", log)
+                self.assertEqual(len(calls), 2)
+
+    def test_every_copilot_login_counts(self):
+        for login in triage_sweep.COPILOT_REVIEWERS:
+            with self.subTest(login=login):
+                self.assertEqual(json.loads(self.guard([self.REQUEST], requested=[login])[0])["items"], [])
+
+    def test_a_failed_read_drops_the_request_with_a_warning(self):
+        for fail in ("pull", "reviews"):
+            with self.subTest(fail=fail):
+                output, log, _ = self.guard([*self.OTHER, self.REQUEST], fail=fail)
+                self.assertEqual(json.loads(output)["items"], self.OTHER)
+                self.assertIn("::warning::", log)
+
+    def test_without_a_request_nothing_is_read_or_changed(self):
+        same = json.dumps({"items": self.OTHER}, indent=1)
+        for raw in (same, '{"items": []}', "", "not JSON"):
+            with self.subTest(raw=raw):
+                self.assertEqual(self.guard(None, raw=raw, requested=["Copilot"]), (raw, "", []))
+
+    def test_the_guard_runs_after_detection_and_before_the_writes_with_the_same_permissions(self):
+        lock = (ROOT / ".github/workflows/sdd-spec-review.lock.yml").read_text(encoding="utf-8")
+        job = lock.split("\n  safe_outputs:\n", 1)[1]
+        self.assertIn("needs.detection.result == 'success'", job.split("runs-on:", 1)[0])
+        permissions = job.split("    permissions:\n", 1)[1].split("    timeout-minutes:", 1)[0]
+        self.assertEqual(re.findall(r"^ +([\w-]+: \w+)", permissions, re.M), ["issues: write", "pull-requests: write"])
+        before, after = job.split("- name: Keep the Copilot request only when it is the first\n", 1)
+        self.assertIn("id: setup-agent-output-env", before)
+        self.assertNotIn("- name: Process Safe Outputs", before)
+        step = after.split("- name: Process Safe Outputs", 1)[0]
+        self.assertIn("GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}", step)
+        self.assertNotRegex(step, r"(?m)^        if:")
+
+
 class TriageWorkflowTest(unittest.TestCase):
     """The deterministic steps inline in .github/workflows/sdd-review-triage.md."""
 

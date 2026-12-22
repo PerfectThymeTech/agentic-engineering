@@ -60,6 +60,9 @@ and how to upgrade a repository created from the template.
 
 ### Fixed
 
+- The spec review no longer repeats a Copilot code review that is already
+  requested or done when a pull request becomes ready. If GitHub can't be
+  read, it leaves the request to a person (#271).
 - The **Review decisions** index now marks an undecided escalation in a
   resolved thread as `resolved on GitHub, not a decision`, so a thread that
   Copilot code review resolved doesn't look settled. Near the index's size

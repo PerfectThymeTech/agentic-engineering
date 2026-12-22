@@ -217,7 +217,7 @@ starts only with the separately authorized ruleset switch.
 T017 and T018 don't depend on each other. T018's code was authorized and
 committed before this phase; T017 waits for approval.
 
-- [ ] T017 [US1] Add the readiness guard (plan item 12,
+- [X] T017 [US1] Add the readiness guard (plan item 12,
   [contract](contracts/code-review.md#readiness-guard)) as a
   `safe-outputs.steps` script in `.github/workflows/sdd-spec-review.md` and
   recompile its lock (FR-001, FR-008). Test the workflow's own script in
