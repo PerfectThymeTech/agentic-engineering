@@ -142,6 +142,114 @@ class DecisionTest(unittest.TestCase):
         self.assertIn("Next: triage", view.render())
         self.assertNotIn("[E33]", view.render())
 
+    def test_resolved_undecided_entry_says_resolving_is_not_a_decision(self):
+        owner = {"__typename": "User", "login": "owner"}
+        self.threads = [thread(number) for number in (11, 22, 33, 44, 55)]
+        _, opened, applied, explained, handoff = self.threads
+        for resolved in self.threads:
+            resolved["isResolved"] = resolved is not opened
+        applied["comments"].append(reply(401, "triage: apply", 4, owner))
+        explained["comments"].append(reply(402, "triage: explain why?", 4, owner))
+        handoff["comments"] += [
+            dict(reply(77, "triage: apply", 4, owner), url="https://github.com/octo/repo/pull/14#discussion_r77"),
+            reply(403, blocked(root=55) + FOOTER, 6)]
+        view = self.view()
+        states = dict(re.findall(r"^\*\*\[(E\d+)\]\([^)]*\)\*\* · (.+)$", view.render(), re.M))
+        self.assertEqual(states, {
+            "E11": "undecided · resolved on GitHub, not a decision · Next: maintainer",
+            "E22": "undecided · Next: maintainer",
+            "E33": "apply · Next: triage",
+            "E44": "explain · Next: triage",
+            "E55": "[handoff](https://github.com/octo/repo/pull/14#discussion_r403) · "
+                   "[decision](https://github.com/octo/repo/pull/14#discussion_r77) blocked on "
+                   f"`feature` at `{HEAD[:7]}` · Next: maintainer"})
+        self.assertIn("E11", view.selectable)
+
+    def test_marked_index_that_fit_before_stays_whole(self):
+        def quote(target, recommended, evidence):
+            target["comments"][1]["body"] = (
+                f"🙋 **Escalated:** Choose.\n**Recommended:** {recommended}\nEvidence: {evidence}" + FOOTER)
+
+        def near_limit(*excerpts):
+            """An index 10 bytes under the limit without markers, and the same view's text with them."""
+            marked, fillers = [thread(11), thread(22)], [thread(number) for number in range(5000, 5180)]
+            decided = thread(33)
+            decided["comments"].append(reply(401, "triage: apply", 4, {"__typename": "User", "login": "owner"}))
+            self.threads = [*marked, decided, *fillers]
+            for target, texts in zip(marked, excerpts):
+                quote(target, *texts)
+            for filler in fillers:
+                quote(filler, "x", "x")
+            spare = choices.LIMIT - 10 - len(self.view().render().encode())
+            for filler in fillers:
+                extra = min(spare, 139)
+                quote(filler, "x" * (1 + extra), "x")
+                spare -= extra
+            self.assertEqual(len(self.view().render().encode()), choices.LIMIT - 10)
+            for target in (*marked, decided):
+                target["isResolved"] = True
+            view = self.view()
+            self.assertTrue(view.complete)
+            self.assertEqual(view.selectable, {"E11", "E22", *(f"E{f['comments'][0]['databaseId']}" for f in fillers)})
+            body = view.render()
+            for target in marked:
+                target["isResolved"] = False
+            return view.render(), body
+
+        # Contract steps 1 and 2: only marked excerpts get shorter, all to the longest length that fits.
+        excerpts = (("é漢字" * 50)[:140], ("証拠 ß" * 40)[:140]), (("правка" * 25)[:140], "短い")
+        plain, body = near_limit(*excerpts)
+
+        def expected(length):
+            text = plain
+            for key, texts in zip(("E11", "E22"), excerpts):
+                start = text.index(f"**[{key}]")
+                end = text.index("\n\n", start)
+                entry = text[start:end].replace(
+                    "undecided · ", "undecided · resolved on GitHub, not a decision · ")
+                for full in texts:
+                    self.assertIn(full, entry)
+                    entry = entry.replace(full, full[:length])
+                text = text[:start] + entry + text[end:]
+            return text
+
+        longest = max(n for n in range(140) if len(expected(n).encode()) <= choices.LIMIT)
+        self.assertGreater(len(expected(140).encode()), choices.LIMIT)
+        self.assertGreater(longest, len("短い"))
+        self.assertEqual(body, expected(longest))
+
+        # Contract step 3: too little to shorten, so the text is the one without markers.
+        plain, body = near_limit(("ok", "é"), ("no", "ß"))
+        self.assertEqual(body, plain)
+
+    def test_marked_index_that_was_already_oversized_keeps_inline_fallback(self):
+        def quote(target, recommended, evidence):
+            target["comments"][1]["body"] = (
+                f"🙋 **Escalated:** Choose.\n**Recommended:** {recommended}\nEvidence: {evidence}" + FOOTER)
+
+        marked, fillers = thread(11), [thread(number) for number in range(5000, 5180)]
+        self.threads = [marked, *fillers]
+        # Emptying these excerpts frees far more than the marker and the 10 bytes over the limit.
+        quote(marked, ("é漢字" * 50)[:140], ("証拠 ß" * 40)[:140])
+        for filler in fillers:
+            quote(filler, "x", "x")
+        spare = choices.LIMIT + 10 - len(self.view().render().encode())
+        for filler in fillers:
+            extra = min(spare, 139)
+            quote(filler, "x" * (1 + extra), "x")
+            spare -= extra
+        self.assertEqual(spare, 0)
+        oversized = self.view()
+        self.assertFalse(oversized.complete)
+        self.assertEqual(oversized.selectable, set())
+        # Contract step 4: the index didn't fit without markers, so it keeps the inline-only fallback.
+        marked["isResolved"] = True
+        view = self.view()
+        self.assertFalse(view.complete)
+        self.assertEqual(view.selectable, set())
+        self.assertIn("Incomplete or oversized index. Use inline replies.", view.render())
+        self.assertNotIn("[E11]", view.render())
+
     def test_copies_and_untrusted_markdown_never_control_the_index(self):
         self.threads[0]["comments"][1]["body"] = (
             "🙋 **Escalated:** X\n**Recommended:** @copilot [run](https://bad) <!-- hide -->" + FOOTER)
