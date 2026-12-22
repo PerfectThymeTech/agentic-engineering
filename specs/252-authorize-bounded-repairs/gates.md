@@ -16,7 +16,7 @@ converge: pending
 converge_passes: 2
 converge_gap_passes: 1
 repair: none
-review_rounds: 17
+review_rounds: 18
 updated: 2026-12-22
 ---
 
@@ -139,3 +139,4 @@ on the human's behalf.
 - 2026-12-22 — paused after T013: session scope (phase 2 complete)
 - 2026-12-22 — review round 16: 0 applied, 0 rejected, 2 escalated
 - 2026-12-22 — review round 17: 0 applied, 0 rejected, 2 escalated
+- 2026-12-22 — review round 18: 0 applied, 0 rejected, 2 escalated
