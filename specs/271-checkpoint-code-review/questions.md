@@ -1,51 +1,56 @@
 ---
 feature: 271-checkpoint-code-review
 gate: analyze
-round: 7
-status: answered
+round: 8
+status: open
 ---
 
 # Approval question
 
-Spec review 6465362733 found that the readiness fallback can request a second
-Copilot review of the same commit (E5021437724). You chose to fix it here with
-a scripted check. That changes the approved plan and tasks, so tasks and
-analyze ran again (pass 7 found nothing), and implementation waits for this
-approval. Answer from any device:
+Review finding E5023292708 showed that `SDD gates` can stay green after a
+Copilot review requests changes. You chose to revise the design. The spec,
+plan and tasks changed, so clarify and analyze ran again (analyze pass 8 found
+nothing), and implementation waits for this approval. Answer from any device:
 
-- **On the pull request**, comment `@copilot approve`, or `@copilot Q15: B`
+- **On the pull request**, comment `@copilot approve`, or `@copilot Q16: B`
   with the changes.
 - **In a live agent session**, answer `approve`, or describe the changes.
 
-## Q15: Approve the readiness guard
+## Q16: Approve the refresh after a change request
 
-**Question:** Do you approve plan items 12 and 13, T003's changed check and
-tasks T017 and T018 at design revision
-`72ace4945101fd4afe25ea06c3fad3cd0a27fa37`?
+**Question:** Do you approve US3.6, the changed FR-005 and FR-011, plan item
+14 and task T019 at design revision
+`40917a6a7d879dd257a8470035511b8876ae3361`?
 
-Why it matters: T017 is the only new work. T018 describes the repairs you
-already authorized. The spec doesn't change. Approval doesn't authorize
-merging, a live experiment, settings or ruleset changes, thread closures or a
-history rewrite.
+Why it matters: T019 is the only new work; the earlier approvals stand.
+Approval doesn't authorize merging, a live experiment, settings or ruleset
+changes, thread closures or a history rewrite.
+
+**Recommended:** Option A: one rule covers both places the finding names.
 
 | Option | Description |
 | --- | --- |
-| A | Approve: implement T017 as written |
-| B | Request changes (describe them) |
+| A | Approve: implement T019 as written |
+| B | Request changes, for example forks only (describe them) |
 
 What to know before you approve:
 
-- **Guard:** just before the spec review's outputs are written, a script reads
-  the live requested reviewers and reviews. It removes the agent's Copilot
-  request if one is pending or any Copilot review exists, also a failed one.
-  Every other output stays as it is.
-- **Failed read:** the request is removed with a warning. In the rare case
-  that GitHub's own request is missing too, a person requests the review;
-  `SDD gates` stays red until then.
-- **T003:** its check no longer says `sdd-spec-review.md` is unchanged, only
-  that the guard is its only change. The ruleset must still be identical.
-- **Unchanged:** permissions, the agent's prompt, and when and what the spec
-  review reviews. The guard takes effect after the merge.
+- **Rule:** while a Copilot change request is outstanding, the sweep reruns the
+  newest `SDD gates` run once if it started earlier, also if it passed. The
+  rerun fails and blocks merging.
+- **Wider than the instruction, 1:** it also covers same-repository pull
+  requests. The finding names that code too, and the stale pass is the same.
+- **Wider than the instruction, 2:** dismissing the change request also reruns
+  the failed run. Otherwise this rule would leave the check red.
+- **Unchanged:** fork ownership and targeting checks, permissions, coverage and
+  when Copilot is requested. No fork code runs in the sweep.
+- **Limits:** the stale pass stays green until the next sweep, about 15 minutes,
+  and only where `AGENTIC_WORKFLOWS` is on. A fork rerun that needs an approval
+  stays held. An unclear fork run is left to a person. If GitHub itself
+  dismisses a Copilot approval for a new review, with no change request
+  outstanding, an earlier pass stays green until the next `SDD gates` run.
+- **Not proven live:** Copilot has requested no changes in the last 60 pull
+  requests, so only offline tests cover this.
 
 ## Answers
 

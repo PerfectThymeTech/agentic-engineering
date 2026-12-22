@@ -1,7 +1,7 @@
 ---
 feature: 271-checkpoint-code-review
 issue: 271
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 4
 plan: done
@@ -152,3 +152,4 @@ on the human's behalf.
 - 2026-12-22 — tasks updated: T019 added; size 19 tasks, 4 story phases, largest phase 5, no limit exceeded
 - 2026-12-22 — analyze pass 8: no unresolved findings; 11 of 11 requirements have tasks; GatesRefresh.since and .run are cited by T019; no constitution conflict. Other current-review threads add no gap: @marvinbuss rejected E5018378872 and E5019034909, and E5017235565 is plan item 7
 - 2026-12-22 — analyze passed after 8 pass(es); waiting for approval
+- 2026-12-22 — Q16 posted locally: approval for the refresh after a change request at design revision 40917a6a7d879dd257a8470035511b8876ae3361; not pushed
