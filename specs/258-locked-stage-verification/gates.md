@@ -82,3 +82,4 @@ on the human's behalf.
 - 2026-12-22 — approved for implementation by @marvinbuss (P258g Q25 A, live session, design revision 34983c8; documentation tasks T001-T006 only, no run or lock)
 - 2026-12-22 — implement session: T001–T001 (Phase 1: User Story 1)
 - 2026-12-22 — T001 done: blockers.md (A1-A8 approvals, B1-B9d blockers); FR-017 comparison shows each approval and named blocker once; quickstart §2 no long IDs, no credentials; §7 only negations or conditions
+- 2026-12-22 — paused after T001: Phase 1 done
