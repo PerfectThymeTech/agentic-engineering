@@ -1,7 +1,7 @@
 ---
 feature: 254-review-history-diagnostic
 issue: 254
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 3
 plan: done
@@ -203,3 +203,6 @@ on the human's behalf.
 - 2026-12-22 — analyze reset for the Q73 B revision; no prior approval carried into this cycle
 - 2026-12-22 — Q73 B wording alignment: research.md R3 probe evidence names Node 24 as the selected major, not the runner default (the ubuntu-24.04 image defaults to Node 22)
 - 2026-12-22 — analyze pass 18 (full, read-only) at f796929: 1 finding posted as questions (F1 MEDIUM: merge-base workflow diff test fails local harness runs of later workflow-changing branches) as Q74, presentation P254p, round 18; Q73 settled B (PR #257 comment 7958318914); size 25 tasks, 4 story phases, largest 6; constitution IV ci.yml step recorded as Pass with note (maintainer-chosen deliverable, Q73 B)
+- 2026-12-22 — Q74: A (P254p, F1 MEDIUM) by @marvinbuss, selected in the Project form for design f796929, relayed in PR #257 comment https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7959990964; decisions.py settled Q74 with no reply issues; amending T026 and research.md R9 (the merge-base workflow diff test runs only while the diff adds the diagnostic workflow, else skips with a reason), so tasks, analyze and approval reopen
+- 2026-12-22 — tasks done: T026 amended for Q74 A (guarded merge-base workflow diff test plus a guard-skip test); research.md R9 Rationale updated; no task added or removed; Q73 B Node 24 decision unchanged
+- 2026-12-22 — analyze reset for pass 19 after Q74 A; earlier approval prompts stay superseded

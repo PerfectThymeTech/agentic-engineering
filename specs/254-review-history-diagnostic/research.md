@@ -825,7 +825,10 @@ same `setup-node` step in `ci.yml`'s `Harness checks` job, before its unit
 tests, so this feature's tests run on the Node the diagnostic uses (Q73
 B). It changes no check command, trigger, permission, secret or token
 holder there; a test in `tooling/tests/test_review_history_diagnostic.py`
-asserts that `ci.yml` differs from the merge base only by that step.
+asserts that `ci.yml` differs from the merge base only by that step. That
+test runs only while the diff from the merge base adds the diagnostic
+workflow, so it checks this feature's own pull request and skips with a
+reason on later branches that change a workflow after the merge (Q74 A).
 
 **Alternatives considered**: An agentic (gh-aw) workflow (adds an agent and
 safe outputs; rejected).
