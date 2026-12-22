@@ -2,7 +2,7 @@
 feature: 258-locked-stage-verification
 gate: analyze
 round: 2
-status: open
+status: answered
 presentation_id: P258e
 ---
 
@@ -44,7 +44,7 @@ Size: 6 tasks, 3 phases, largest phase 3 tasks; no limit exceeded, so no
 
 ## Ready
 
-One group: Q20-Q23. Reply once, naming `P258e`.
+None. P258e was answered; see [Settled](#settled).
 
 ## Q20: Gates-run writes after the window
 
@@ -164,6 +164,50 @@ authorization's effects line and research D9.
 None.
 
 ## Settled
+
+- Q20: A (P258e), with safeguards. Integrated as a post-run read-only
+  check in [FR-009, FR-012, FR-016 and FR-017](spec.md#functional-requirements)
+  and the [manual accounting](spec.md#cap-accounting-q6).
+- Q21: A (P258e). Integrated as the `opening unverified` reason in
+  [FR-008 and FR-011](spec.md#functional-requirements) and an edge case.
+- Q22: A (P258e), with safeguards. Integrated in
+  [FR-009a](spec.md#functional-requirements), the
+  [cap accounting](spec.md#cap-accounting-q6) and FR-017's attribution
+  blocker.
+- Q23: A (P258e), with safeguards. Integrated in
+  [FR-009 and FR-016](spec.md#functional-requirements).
+
+### Live reply to P258e
+
+Verified on 2026-12-21: the pull request head was still `f1e78c0`, it was
+open and draft with no assignee and no review, every commit on the branch
+is the implementing agent's, and since P258e was posted the only events on
+#268 were labels and waiting notices by github-actions[bot]; no reply
+comment conflicts. The same Project conversation relayed the maintainer's
+choice, checked with `decisions.py` against the scan at `f3c2d54` (pass 2,
+B1-B4; four settled, no reply issues):
+
+```text
+P258e Q20: A, Q21: A, Q22: A, Q23: A
+```
+
+Safeguards relayed with it, recorded as design scope:
+
+- Q20: the post-run check runs only after the release and all related
+  gates runs have finished, with at most five read-only maintainer reads;
+  incomplete evidence or any unexpected effect blocks approval of the run
+  report.
+- Q21: an unverified opening stops both stages; the release and the
+  attribution reads still run.
+- Q22: pre-existing active runs are included; separate status listings
+  are never treated as an atomic snapshot; uncertain overlap coverage,
+  including a run that changes status between reads, is blocking.
+- Q23: only the linked issue's routine phase and `sdd:needs-input` sync is
+  permitted, and it is checked after the run under Q20, not merely
+  reported as not observed.
+
+This answer authorizes no implementation, run, lock, dispatch, change to
+#185 or its linked issue, activation or merge.
 
 Clarify round 3 (P258d, Q19), analyze round 1 (P258c, Q10-Q18) and clarify
 rounds 1-2 (P258a Q1-Q5, P258b Q6, Q7, Q9) are settled below. Q8 is

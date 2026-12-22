@@ -1,12 +1,12 @@
 ---
 feature: 258-locked-stage-verification
 issue: 258
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 3
-plan: done
-tasks: done
-analyze: in-progress
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 2
 accepted_risks: 0
 approval: pending
@@ -16,7 +16,7 @@ converge: pending
 converge_passes: 0
 converge_gap_passes: 0
 review_rounds: 0
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # Gate ledger: 258-locked-stage-verification
@@ -61,3 +61,5 @@ on the human's behalf.
 - 2026-12-21 — tasks created or updated (Q12 field citations in T002, Q13 in T004-T005, Q15 and Q16 and Q19 blockers in T001 and T006)
 - 2026-12-21 — analyze pass 2 started on tasks f3c2d54
 - 2026-12-21 — analyze pass 2: 4 finding(s) posted as questions (P258e Q20-Q23; B1-B3 HIGH, B4 MEDIUM; scan f3c2d54)
+- 2026-12-21 — P258e answered (Q20-Q23 A with safeguards, relayed at f1e78c0, questions.md#live-reply-to-p258e); spec changes reopen clarify, plan, tasks, analyze and approval
+- 2026-12-22 — clarify passed after 3 round(s); fresh scan after integrating P258e (Q20-Q23) found no remaining questions

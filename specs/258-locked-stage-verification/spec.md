@@ -175,6 +175,37 @@ P258d Q19: A
   attributed by FR-009a; any comment stops the run, and so does every
   other or unattributable write.
 
+@marvinbuss answered analyze presentation `P258e` (round 2 at `f1e78c0`;
+see [questions.md](questions.md#live-reply-to-p258e)) on 2026-12-21 for
+#268: the same Project conversation relayed the choices with safeguards,
+recorded as design scope. As an answer line:
+
+```text
+P258e Q20: A, Q21: A, Q22: A, Q23: A
+```
+
+- Q: How are the gates-run writes on #185 after V4 observed and bounded?
+  (Q20, FR-009, FR-012a, FR-016) → A: After the release job and every
+  related gates run have finished, the authorizing maintainer makes one
+  read-only post-run check of at most five reads; incomplete evidence or
+  any unexpected effect blocks approval of the run report.
+- Q: What happens when the unchanged opening step can't verify its gates
+  run? (Q21, FR-008, FR-011) → A: Both stages stop with `opening
+  unverified`; S1 and S2 don't run; the release, V3, V4 and the
+  attribution still run.
+- Q: Which reads establish that no other bot-writing run overlapped a
+  gates run? (Q22, FR-009a, Cap accounting) → A: V1 lists every run that
+  isn't completed, repository-wide and one list per status, so runs
+  started before the window are included; V3, V4 and the post-run check
+  list runs created since V1 started. The separate lists are never
+  treated as an atomic snapshot, and uncertain coverage, including a run
+  that changes status between reads, is blocking. Fixed phases 40,
+  stages share 80, S2 at most 20.
+- Q: Is the gates runs' label sync on the issue #185's ledger names
+  permitted? (Q23, FR-009, FR-012a, FR-016) → A: Only its routine phase
+  and `sdd:needs-input` sync, and it is checked by the post-run check,
+  not merely reported as not observed.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Assess a future controlled run before deciding on the hold (Priority: P1)
@@ -302,8 +333,29 @@ shows refusal or stop with release, and no comparison result.
   with less than 3 minutes before its deadline and may stop on
   `stage time cap`; the run releases and reports, never retries.
 - The snapshot stage uses its full 60 requests: the publication stage gets
-  at most 22 (the run's 120 minus the fixed phases' 38 minus 60) and stops
+  at most 20 (the run's 120 minus the fixed phases' 40 minus 60) and stops
   on `run request cap` if it needs more.
+- The unchanged opening step can't verify its gates run within its 240 s
+  wait (the run is still queued or running, was cancelled, or its
+  completion can't be read): the unchanged snapshot step doesn't run, so
+  S1 and S2 don't run and both stages are `stopped` (`opening unverified`,
+  Q21). V3, the release and V4 still run and attribute every bot change;
+  the lock step's gates run may write after V4, which only the post-run
+  check classifies (FR-012a).
+- A bot-writing run for another pull request was already queued or
+  running before the window: V1's status lists include it, and it counts
+  as overlapping every FR-009 gates run, so any gates-run change is an
+  `unexpected write` (Q22).
+- A run changes status between V1's separate status reads: if it appears
+  in two lists, or a list needs a second page, coverage is uncertain and
+  every change that needs attribution is an `unexpected write`; a run
+  that leaves every list without trace can't be detected from the lists,
+  which is part of the open attribution blocker (FR-017).
+- After V4 the release's gates run, or the lock step's still-running
+  gates run, comments or requests reviews on #185, or changes the linked
+  issue other than by the routine label sync: the post-run check reports
+  `unexpected write (after window)` or `unexpected write (linked issue)`,
+  and the run report can't be approved (Q20, Q23).
 - An SDD gates run for another pull request, a sweep or any other
   bot-writing run overlaps the FR-009 gates run's interval: a phase-label
   or status-block change in that interval can't be attributed (FR-009a)
@@ -344,7 +396,8 @@ shows refusal or stop with release, and no comparison result.
   matches repository, PR and reference version; #185 open, not draft,
   same-repository, live head equal to the authorized head; lock label absent
   and its last event in both views an `unlabeled`; no triage, sweep or SDD
-  gates run for #185 queued or in progress; no post-cut-off event on #185
+  gates run for #185 in V1's lists of runs not completed (Q22), with
+  coverage of those lists not uncertain; no post-cut-off event on #185
   other than those named in the authorization; rate-limit headroom that
   pre-funds the whole run as stated in [Cap accounting](#cap-accounting-q6);
   and all planned Level 1 runs completed or recorded by the maintainer
@@ -373,7 +426,7 @@ shows refusal or stop with release, and no comparison result.
   (`release unconfirmed`) and the recovery path (FR-012) applies.
 - **FR-008 Outcomes.** Each stage MUST report one outcome from #257's fixed
   set, with the Level 2 reasons `own lock unbound`, `release unconfirmed`,
-  `unexpected write` and `competing actor`. Only `agree` in both views with
+  `unexpected write`, `competing actor` and `opening unverified` (Q21). Only `agree` in both views with
   the own start bound and the release confirmed is that stage's Level 2
   evidence, keyed by stage, reader revision, live head, read interval, run
   and attempt. A result MUST describe present agreement under that lock,
@@ -384,9 +437,11 @@ shows refusal or stop with release, and no comparison result.
   dispatch at release (the *FR-009 gates runs*), with their runs and
   checks; on #185, the FR-009 gates runs' sync of the phase labels and
   `sdd:needs-input` and their generated refresh of the description's
-  `sdd-status` block (the *gates-run effects*, Q19); the same label sync
-  on the issue that #185's ledger names, which the unchanged sync step
-  makes in the same call sequence and the run doesn't observe; GitHub's own
+  `sdd-status` block (the *gates-run effects*, Q19); the same routine
+  phase-label and `sdd:needs-input` sync on the issue that #185's ledger
+  names (the *linked issue*), which the unchanged sync step makes in the
+  same call sequence and the post-run check classifies (FR-012a, Q23);
+  any other change to the linked issue is an unexpected effect; GitHub's own
   notifications to subscribers of these events; and run metadata, logs and
   rate-limit use. Verification mode MUST skip held-run approval, CI
   dispatch, the spec-conformance restart and the failure comment.
@@ -394,25 +449,46 @@ shows refusal or stop with release, and no comparison result.
   the request caps, and reported (FR-016). Any comment on #185 (including
   a waiting or ready notice), any review request, and any other change on
   #185 MUST stop the run with the reason the foreign-event precedence of
-  FR-011 assigns (Q10).
-- **FR-009a Attribution of gates-run effects (Q19).** A change on #185 by
-  the workflow bot counts as a gates-run effect only if the run's own reads
+  FR-011 assigns (Q10); after V4, when nothing can stop the run any more,
+  the post-run check reports it and it blocks the run report (FR-012a).
+- **FR-009a Attribution of gates-run effects (Q19).** A change on #185 or
+  the linked issue by the workflow bot counts as a gates-run effect only if the run's own reads
   establish all of: (a) it adds or removes a phase label or
   `sdd:needs-input`, or it is a description edit whose difference lies
   entirely between the `sdd-status` markers; (b) its time lies inside the
-  recorded job interval of exactly one FR-009 gates run, identified by run
-  ID (the lock step's dispatch receipt or the release step's run); (c) no
-  run of any other workflow that can write to #185 with the bot identity
+  recorded job interval of exactly one related gates run, identified by run
+  ID (the lock step's dispatch receipt, the release step's run or the
+  FR-012 rerun; the post-run check uses the run interval, FR-012a); (c) no
+  run of any other workflow that can write to #185 or the linked issue
+  with the bot identity
   (any default-branch workflow with `pull-requests` or `issues` write,
-  other than the run's own jobs and the FR-009 gates runs) was queued or in
-  progress at any time in that interval; (d) at most one add or remove per
-  label and at most one status-block edit per FR-009 gates run. The shared
+  other than the run's own jobs and the related gates runs) overlaps that
+  interval; (d) at most one add or remove per label and per pull request
+  or issue, and at most one status-block edit, per related gates run. The shared
   bot identity alone MUST never establish attribution. A change that fails
   any condition, or whose attribution can't be decided from the run's reads
   (missing job record, unreadable edit history, cap or deadline reached),
-  is an `unexpected write`. The release's gates run acts after V4, outside
-  the run window; its effects are reported as `not observed`, never as
-  attributed.
+  is an `unexpected write`.
+  **Overlap coverage (Q22).** The candidates for (c) are every run that
+  wasn't completed when V1 read it, from five repository-wide lists, one
+  per status (`requested`, `pending`, `waiting`, `queued`, `in_progress`,
+  read in that order, so runs created before the window are included),
+  and every run created since V1 started (V3, V4 and the post-run check).
+  A bot-writing run from V1's lists counts as overlapping every FR-009
+  gates run, because no later read bounds its interval. The separate lists
+  MUST never be treated as an atomic snapshot. Coverage is uncertain when
+  any list needs a second page, or a bot-writing run appears in more than
+  one list or with conflicting statuses; uncertain coverage makes every
+  change that needs attribution an `unexpected write`. A run that changes
+  status between two reads can also leave every list without trace; the
+  lists can't rule that out, so completeness is part of the attribution
+  blocker (FR-017), and until the independent review accepts a method
+  that rules it out (R5), coverage counts as uncertain.
+  **After the window.** Changes after V4, which include the release's
+  gates run and a lock-step gates run still running after V4, and every
+  change to the linked issue are attributed only by the post-run check
+  (FR-012a) under the same conditions; until then they are never reported
+  as attributed.
 - **FR-010 Containment.** Verification code MUST read only through a
   recording transport that refuses state-changing requests; only the
   unchanged lock and release steps write, and only the FR-009 effects. No
@@ -425,7 +501,13 @@ shows refusal or stop with release, and no comparison result.
   on: uncertainty about any binding; unexpected write; missing or partial
   records; repeated cursor; drift; competing actor; scope drift; unsupported
   isolation; cap or rate-limit exhaustion; a binding read error or GitHub
-  incident; attempt above 1; `own lock unbound`; `release unconfirmed`.
+  incident; attempt above 1; `own lock unbound`; `release unconfirmed`;
+  `opening unverified`. **Unverified opening (Q21).** When the unchanged
+  opening step doesn't verify its gates run's completion, the unchanged
+  snapshot step doesn't run: S1 and S2 MUST NOT run and both stages MUST
+  report `stopped` (`opening unverified`) with no comparison result,
+  while V3, the release, V4 and the FR-009a attribution still run and
+  the post-run check (FR-012a) still applies.
   **Foreign-event precedence (Q10).** The run window runs from the start
   of V2 to the end of V4. An event on #185 after the cut-off that is not
   the own start or own release gets exactly one outcome, the first that
@@ -443,9 +525,38 @@ shows refusal or stop with release, and no comparison result.
   even after cancellation or failure; if the release is unconfirmed they
   remove `sdd:review-triage` from #185 by hand (pre-authorized for exactly
   that one write) and confirm absence by read; they may rerun the SDD gates
-  check once on the unchanged head. Agents MUST never perform that manual
+  check once on the unchanged head (a *related gates run*, like the FR-009
+  gates runs). Agents MUST never perform that manual
   write. Recovery MUST never include a retry, a new lock, publication, or a
   change to the reference, digests or set H.
+- **FR-012a Post-run check (Q20, Q23).** After every run, whatever its
+  outcome, the authorizing maintainer MUST make exactly one read-only
+  post-run check, started only after the run's release job and every
+  related gates run have finished, with at most five reads of one page
+  each and no write: (1) the repository's runs created since V1 started,
+  confirming that the run and every related gates run completed and
+  giving their intervals (run start to last update, which contains every
+  job interval) and every other bot-writing run created since V1 started;
+  (2) #185's timeline
+  since the window start (comments, review requests, label events, head
+  and state changes); (3) #185's description edit history since the
+  window start; (4) #185's record (head, labels, state, draft); (5) the
+  linked issue's timeline since the window start. Each change by the
+  workflow bot on #185 after V4, other than the own release, MUST be a
+  gates-run effect attributed under FR-009a, using V1's lists and read (1)
+  for overlap; any other is `unexpected write (after window)`. Each change
+  by the workflow bot on the linked issue since the window start MUST be
+  a phase-label or `sdd:needs-input` add or remove attributed to one
+  related gates run under FR-009a; any other is `unexpected write (linked
+  issue)`. Changes by other actors, including the FR-012 manual removal,
+  aren't effects of the run; the check reports only their count. The check is `complete` only if all
+  five reads succeed on one page each, every related gates run has
+  finished, and read (2) shows no change in the window that V3 or V4
+  didn't classify; otherwise it is `incomplete`. An `incomplete` check or
+  any unexpected effect MUST block approval of the run report (FR-017).
+  The check is never repeated or extended, and reads #185 and the linked
+  issue only; how the maintainer learns that the runs finished is not
+  evidence, and read (1) is the only confirmation that counts.
 - **FR-013 Separate written authorization.** A run MUST need an unedited
   maintainer comment naming repository, PR `185`, head, reference version
   `185-replay-v1`, digest-file version, workflow file, run number, the exact
@@ -481,7 +592,7 @@ shows refusal or stop with release, and no comparison result.
 - **FR-015 Unsupported cases.** The procedure MUST refuse, leaving the stage
   unverified, when: agentic workflows are off; the lock is already present
   or its last event is `labeled`; #185 is closed, draft, cross-repository or
-  at an unauthorized head; a competing run is queued or running, or an
+  at an unauthorized head; a competing run for #185 isn't completed at V1, or an
   unauthorized post-cut-off event exists; the own start cannot be bound
   uniquely in both views; a reader skips a source; the attempt is above 1;
   any replica, simulated or substituted evidence is offered; any incident
@@ -492,9 +603,13 @@ shows refusal or stop with release, and no comparison result.
   events, starts `n/19`, boundaries `n/7`, sources read or skipped; own
   start bound or unbound; release confirmed or unconfirmed; unexpected
   writes none or a category; gates-run effects in the window (labels added,
-  labels removed, status-block edits, each a count) and the release's
-  gates-run effects and the linked issue's label sync as `not observed`;
-  run and attempt. It MUST never carry event or
+  labels removed, status-block edits, each a count); run and attempt. The
+  run report MUST add, from the post-run check (FR-012a), its state
+  (`complete` or `incomplete`), the counts of gates-run effects after the
+  window and on the linked issue, and unexpected writes after the window
+  and on the linked issue, each none or a category; the release's gates
+  run and the linked issue's sync are checked there, never reported as
+  merely `not observed`. It MUST never carry event or
   actor IDs, logins, comment text, reference contents, digests, raw errors or
   credentials, and MUST NOT produce artifacts, caches or outputs used
   elsewhere. #254's diagnostic results MUST stay in their own report.
@@ -503,16 +618,20 @@ shows refusal or stop with release, and no comparison result.
   implying another: design approval; review-report approval; the
   verification-round feature (own issue, gates and merge); #257 merge, its
   implementation and digest file; each Level 1 run; written authorization
-  for exactly one Level 2 run; approval of that run's report; and any
-  decision to resume #185. The open blockers MUST include, each owned by
+  for exactly one Level 2 run; approval of that run's report, which
+  requires a `complete` post-run check with no unexpected effect
+  (FR-012a); and any decision to resume #185. The open blockers MUST include, each owned by
   the verification-round feature: execution of the offline fixture catalog
   (Q15); the feasibility of the rate-limit pre-funding rule (Q16),
   including the FR-009 gates runs' own requests; the availability of the
   authorized `run_number` while other triage runs start (Q11); and the
   feasibility of gates-run attribution (Q19): whether FR-009a can be
   decided within the caps and deadlines, how often other bot-writing runs
-  overlap the window, and whether an FR-009 gates run on #185 would request
-  reviews or post a notice, either of which stops the run. If attribution
+  are active before or during the window, whether any method can show
+  that V1's separate status lists missed no run (Q22), whether the post-run
+  check's five single-page reads suffice (Q20), and whether an FR-009 or
+  related gates run on #185 would request reviews or post a notice,
+  either of which stops the run or blocks the report. If attribution
   proves infeasible, every gates-run write stops the run; that blocker is
   never resolved by relaxing FR-009a.
 
@@ -526,7 +645,7 @@ checks (R6) and the verification-round feature tests offline.
 | --- | --- | --- |
 | Verification request | Every request sent by verification code through the recording transport: rate limit, run and job records, authorization, preconditions, pre-read, stage readers, actor enrichment, head re-reads, hand-off check, release confirmation | The request, page and time caps below; counted per stage and per run |
 | Step request | Requests sent by the unchanged lock and release steps: label add, SDD gates dispatch and its completion wait, label removal, the single SDD gates rerun or dispatch; and the FR-009 gates runs' own requests, which share the repository's token budget | The steps' own loop limits and their job timeouts; pre-funded in the rate-limit precondition; never counted in the 120 |
-| Manual cleanup request | The authorizing maintainer's own writes and reads after a stop (FR-012) | The fixed list in the cleanup row; outside the run |
+| Manual request | The authorizing maintainer's own writes and reads after a stop (FR-012) and the post-run check's reads after every run (FR-012a) | The fixed lists in the manual rows below; outside the run |
 
 **Verification requests per run (at most 120).** Fixed phases have their
 own allowance; the two stages share what remains, and each still keeps
@@ -535,15 +654,15 @@ own allowance; the two stages share what remains, and each still keeps
 | Phase | Job and position | Requests (max) | Time |
 | --- | --- | --- | --- |
 | V0 Run binding: `GET /rate_limit` first, then the run record and this job's record | Lock job, first | 3 | V0–V2 together end by job start + 2 min, else refuse before any write |
-| V1 Authorization and preconditions (FR-004, FR-013): authorization comment, its author's permission, PR record, competing triage, sweep and SDD gates runs; the digest file is read from the checkout (0 requests) | Lock job, before any write | 7 | (as V0) |
+| V1 Authorization and preconditions (FR-004, FR-013): authorization comment, its author's permission, PR record; five repository-wide lists of runs not completed, one per status (Q22), from which the competing triage, sweep and SDD gates runs for #185 and the FR-009a candidates are taken locally; one spare that never reads a second list page; the digest file is read from the checkout (0 requests) | Lock job, before any write | 9 | (as V0) |
 | V2 Pre-read: both views' events after the cut-off, the last lock event, absence of any new start, the latest description edit (FR-009a baseline) | Lock job, before any write | 7 | (as V0) |
 | S1 Locked snapshot stage: the unchanged reader, actor enrichment, head re-read; own-start binding uses only these reads | Lock job, after the opening step | 60, 20 pages per view | 3 min |
-| V3 Hand-off check: rate limit, job record, PR head, both views' tail (drift since S1); FR-009a attribution: description edit history, the lock step's gates run record, runs created since the window start, runs in progress, runs queued | Publication-reader job, first | 10 | 1 min |
+| V3 Hand-off check: rate limit, job record, PR head, both views' tail and a second tail page in each view (drift since S1); FR-009a attribution: description edit history, the lock step's gates run job record, runs created since V1 started (Q22). Runs also when the opening was unverified (Q21) | Publication-reader job, first | 10 | 1 min |
 | S2 Publication stage: the unchanged reader, actor enrichment, head re-read; own start re-bound from these reads | Publication-reader job | 60, 20 pages per view | 3 min |
-| V4 Release confirmation (FR-007): rate limit, job record, PR head and labels, both views' tail; FR-009a attribution as in V3 since V3 | Release job, right after the label removal | 11 | Ends by job start + 4 min |
+| V4 Release confirmation (FR-007): rate limit, job record, PR head and labels, both views' tail and a second tail page in each view, one spare; FR-009a attribution: the same three reads as V3, covering the time since V3 | Release job, right after the label removal | 11 | Ends by job start + 4 min |
 
-The fixed phases (V0–V4) reserve 38 requests, so S1 and S2 together send
-at most 82. Before every send the transport requires: sent so far + 1 +
+The fixed phases (V0–V4) reserve 40 requests (3 + 9 + 7 + 10 + 11), so
+S1 and S2 together send at most 80, and S2 at most 20 after a full S1. Before every send the transport requires: sent so far + 1 +
 the unspent allowance of every later fixed phase ≤ 120. A stage therefore
 can never consume the release confirmation's allowance. A stage that
 reaches a cap stops (`stage request cap`, `page cap`, `stage time cap` or
@@ -592,6 +711,13 @@ from #185 (1 write), confirm with at most 4 reads (labels, both views'
 tail, PR head), and at most one SDD gates rerun on the unchanged head
 (1 write). Nothing else, no agent, no retry.
 
+**Post-run check (FR-012a, outside the run).** After every run, once the
+release job and every related gates run have finished: at most 5 reads,
+one page each, no write. With a cleanup, the maintainer's requests are at
+most 3 writes and 9 reads in total; without one, 5 reads. None counts in
+the 120 or in the step requests; the post-run reads use the maintainer's
+own rate limit.
+
 ### Key Entities
 
 - **Pinned incident set (P)**: 19 starts and 7 boundaries per view, frozen in
@@ -604,8 +730,13 @@ tail, PR head), and at most one SDD gates rerun on the unchanged head
 - **Stage observation**: a new Level 2 result keyed by stage, reader
   revision, live head, read interval, run and attempt.
 - **Gates-run effect**: a phase-label, `sdd:needs-input` or status-block
-  change on #185 made by an FR-009 gates run and attributed under FR-009a;
-  counted on its own, never part of P, H or R.
+  change on #185, or a phase-label or `sdd:needs-input` change on the
+  linked issue, made by a related gates run and attributed under FR-009a
+  (in the window by V3 and V4, otherwise by the post-run check); counted
+  on its own, never part of P, H or R.
+- **Post-run check**: the maintainer's single read-only check after the
+  run (FR-012a), `complete` or `incomplete`, whose result gates approval
+  of the run report.
 - **Run authorization**: a single-use, unedited maintainer comment on a
   tracking issue (never #185) that names one run by the workflow's
   `run_number` and its permitted effects.
