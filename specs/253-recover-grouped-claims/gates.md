@@ -1,7 +1,7 @@
 ---
 feature: 253-recover-grouped-claims
 issue: 253
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 4
 plan: done
@@ -166,3 +166,4 @@ on the human's behalf.
 - 2026-12-22 — T016 done: docs/process.md documents rotation_unproven (claim kept, no index read or write) and the manual step (confirm the replies, delete the Review decisions comment, next sweep posts a fresh one); index_unreadable and the reread removed; #267 kept. Every grouped-status code is named in the guidance. Harness: 1341 tests, only the 2 CI-only test_supply_chain checks fail locally, also before T015
 - 2026-12-22 — implementation complete: T015-T016 (16/16)
 - 2026-12-22 — review fixes under FR-002 and contracts/lock-sequence.md (no design change, maintainer-requested batch in PR comment 7943938848): E5013817169 a REST timeline event of unknown kind carrying the lock label is lock_incomplete (unrelated unknown events and other labels still ignored); E5013817261 fetch_lock_events rejects a missing or invalid PR head (reuses the 40-hex _revision check) before any read, so both callers report lock_incomplete instead of an unbound read. Regressions failed first (13 subtests); test_triage_decisions 94, test_sweep_replay 48, test_gates 200 pass
+- 2026-12-22 — converge not started: decision needed. quickstart 13 expects rotation_unproven after a person edits a completed claim's index, but data-model.md makes claimed_at the index updated_at, so an edit moves the watermark past the round and recovery reports waiting (1h) then run_missing (48h). Zero writes hold either way. Either resolution changes the approved design (quickstart 13 or the claimed_at source), so it waits for the maintainer
