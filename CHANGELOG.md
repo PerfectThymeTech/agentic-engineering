@@ -16,9 +16,21 @@ and how to upgrade a repository created from the template.
   Verified choices carry forward while their basis still applies (#103).
 - Offline sweep tests now check empty, single and paginated discovery results
   directly against the production resolver.
+- Review triage and CI recovery request one Copilot code review after a round
+  or repair that pushed, if the head still needs it. After three automatic
+  reviews since the pull request became ready, one 🔔 leaves the decision to
+  the maintainers (#271).
 
 ### Changed
 
+- **Action needed:** ready SDD feature pull requests now need a completed
+  Copilot code review of their final material revision to pass `SDD gates`.
+  Merges of the base branch and ledger bookkeeping don't need another one. The
+  sweep refreshes the check after a review without findings. The ruleset still
+  requests a review on every push;
+  [reviewing only at checkpoints](docs/setup.md#copilot-review-only-at-checkpoints)
+  is optional. See the [upgrade notes](docs/versioning.md#160-to-the-next-release)
+  (#271).
 - Develop with Claude Opus 5.5, review with GPT-6.2 Sol (maintainer's
   choice, 2026-12-21; see [models per agent](docs/setup.md#models-per-agent)).
   `sdd-developer`, `idea-assessor` and the intakes' `assign-to-agent.model`

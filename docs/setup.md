@@ -236,6 +236,19 @@ The template keeps it on. A maintainer can turn it off separately:
 3. To revert, turn *Review new pushes* back on in both. Nothing else changes:
    the gate accepts any completed review.
 
+Where parts of the automation are missing:
+
+- **`AGENTIC_WORKFLOWS` isn't `on`:** nothing requests a review after a repair
+  or refreshes `SDD gates` after a review. Keep *Review new pushes* on, or
+  re-request Copilot after the last material push. Then rerun `SDD gates` if
+  it failed before the review finished.
+- **No ruleset:** request Copilot yourself when a pull request becomes ready,
+  unless the spec-conformance review does it.
+- **No Copilot code review:** ready feature pull requests can't pass
+  `SDD gates`. Turn it on before you upgrade, or remove the `uncovered()`
+  check from `evaluate` in your copy of `tooling/ci/sdd_gates.py` and accept
+  that nothing enforces a code review.
+
 ### Tag ruleset and immutable releases
 
 The ruleset `tags: admins only`
@@ -415,6 +428,11 @@ secret:
   confirm the PR head is unchanged. Otherwise, it reruns the oldest failed
   or cancelled PR-triggered gates run, or dispatches one if none qualifies.
   A failed refresh is retried on the next sweep while the label is missing.
+- When a Copilot review finishes without findings, no triage round refreshes
+  `SDD gates`. So on a ready pull request with no thread waiting on a person,
+  each sweep reruns the oldest failed or cancelled PR-triggered gates run that
+  last started before that review, until none is left. It never reruns the
+  same run twice for one review, and dispatches nothing.
 - It dispatches triage with `aw_context` naming the first person with write
   access among: whoever requested the Copilot review, the author, an assignee,
   and the people whose review was requested. If there's nobody, it comments

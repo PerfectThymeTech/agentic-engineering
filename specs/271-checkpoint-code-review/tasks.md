@@ -113,7 +113,7 @@ change passes.
 
 ## Phase 6: Documentation and final check
 
-- [ ] T009 Update `docs/process.md` (Copilot code review and review triage),
+- [X] T009 Update `docs/process.md` (Copilot code review and review triage),
   `docs/setup.md` (Copilot code reviews and the sweep, including installs
   without `AGENTIC_WORKFLOWS` or Copilot code review), an upgrade note in
   `docs/versioning.md` that ready SDD pull requests now need a covering
