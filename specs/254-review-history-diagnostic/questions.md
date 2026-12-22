@@ -12,7 +12,7 @@ revision: 534e77e4dcc3efdc9ef103f047b7e45103d84c19
 
 ## Q72: How should convergence proceed on the pre-check isolation gap?
 
-**Question:** Do you approve a narrow research.md R3 correction for the pre-check host, or do you want a different direction? (plan:R3, review [E5018654019](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#discussion_r5018654019))
+**Question:** Do you approve a narrow research.md R3 correction for the pre-check host, or do you want a different direction? (plan:R3, E5018654019)
 
 Why it matters: converge pass 2 (full, 76/76 keys, every local check green
 at `534e77e`) found one gap that the approved design can't close. The
@@ -34,7 +34,8 @@ checkable without a new process or OS boundary.
 | B | Keep the approved design and track isolation separately: E5018654019 stays a blocker before merge or any live use, converge stays open, and a separate issue designs OS-level isolation (for example a network-less container). |
 | Short | Give different direction (10 words) |
 
-Depends on: none. Covers: plan:R3, FR-002, US2, SC-006, E5018654019 (HIGH).
+Depends on: none. Covers: plan:R3, FR-002, US2, SC-006, review
+[E5018654019](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#discussion_r5018654019) (HIGH).
 Scope, premises and consequences: this approval round didn't authorize a
 new isolation mechanism, so I haven't implemented one or reset any gate.
 A changes plan.md artifacts only after your answer, then reopens tasks,
@@ -101,7 +102,7 @@ those threads; they aren't analyze findings.
 ## Superseded and earlier rounds
 
 
-## Q56: Implementation approval (design `1bd0d58`, superseded by the Phase 8 design change)
+### Q56: Implementation approval (design `1bd0d58`, superseded by the Phase 8 design change)
 
 **Question:** Do you approve the spec, plan, and tasks for implementation?
 
