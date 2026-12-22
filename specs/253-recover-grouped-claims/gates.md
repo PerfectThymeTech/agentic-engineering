@@ -15,7 +15,7 @@ implement: done
 converge: pending
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 8
+review_rounds: 9
 updated: 2026-12-22
 ---
 
@@ -142,3 +142,4 @@ on the human's behalf.
 - 2026-12-22 — T014 done: docs/process.md drops the Recovered guidance, documents reset_required, index_unreadable, original_unverified at selection, unknown-kind runs and #267; manual check: all 24 contract codes map to documented guidance; full harness verified on hosted CI for the pushed head
 - 2026-12-22 — implementation complete: T010-T014 done (14/14 tasks)
 - 2026-12-22 — review round 8 escalations (roots 5009437120, 5009437154: unknown-kind publisher success, failed-claim rotation) are implemented by T013; no design change
+- 2026-12-22 — review round 9: 0 applied, 0 rejected, 2 escalated
