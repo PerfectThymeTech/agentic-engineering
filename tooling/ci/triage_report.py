@@ -279,7 +279,11 @@ def _revision(snapshot: Snapshot, entry: str | None, instruction: Instruction) -
 
 
 def inline(snapshot: Snapshot, thread: dict) -> Selection | None:
-    """The newest eligible inline decision after the thread's latest escalation, as live triage reads it."""
+    """Select the newest eligible inline decision, including one before the first triage reply.
+
+    After escalation, use the round's lock time (or the escalation time if no lock was recorded).
+    Unlike grouped selection, inline selection needs no escalation; proof is checked separately.
+    """
     comments = thread.get("comments") if isinstance(thread.get("comments"), list) else []
     root = _number(comments[0].get("databaseId")) if comments and isinstance(comments[0], dict) else None
     if not root:

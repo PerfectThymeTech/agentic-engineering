@@ -367,6 +367,18 @@ class InlineSelectionTest(unittest.TestCase):
                           result.instruction.revision, result.instruction.targets, result.instruction.grouped),
                          ("E10", "", 22, "apply", HEAD, ("E10",), False))
 
+    def test_inline_decisions_before_first_triage_reply_need_no_escalation(self):
+        document = acknowledged((10,), grouped=False)
+        comments = document["history"]["threads"][0]["comments"]
+        del comments[1:3]  # No escalation or trusted verdict before the human decision.
+        apply = report.render(report.load(document))["items"][0]
+        self.assertEqual((apply["state"], apply["reason"], apply["via"]), ("outstanding", "edit", "inline"))
+        self.assertTrue(apply["links"]["instruction"].endswith("#discussion_r13"))
+        self.assertNotIn("verdict", apply["links"])
+
+        comments[-1]["body"] = "triage: reject -- already covered"
+        self.assertEqual(classified(document), [("E10", "reasoned_dismissal", "explicit_reason")])
+
     def test_confirmed_denial_falls_back_but_uncertainty_never_revives(self):
         older = person(20, "triage: reject -- duplicate finding", "2026-12-02T00:00:00Z")
         [denied] = selected(history([thread(10, older, person(21, "triage: apply", "2026-12-03T00:00:00Z",
