@@ -134,6 +134,50 @@ DISPATCH_CLOCK_SKEW = timedelta(seconds=10)
 WAITER_TITLE = re.compile(r"\bwait for PR #(\d+)(?: requested (\S+))?\s*$")
 # A review_requested run appears within seconds; give it this long before starting a waiting run instead.
 WAITER_GRACE = timedelta(minutes=1)
+# Grouped decision status (specs/253-recover-grouped-claims/contracts/grouped-status.md):
+# code -> (stages it may be reported at, next actor, action).
+_ALL_STAGES = ("selection", "preparation", "publication", "recovery")
+_LOCKED_STAGES = ("preparation", "publication")
+_NEW_DECISION = "None; a new decision is required."
+_RESET = "Confirm nothing was published, then delete the index."
+GROUP_STATUS = {
+    "selection_missing": (_ALL_STAGES, "maintainer", "Answer the current index or reply inline."),
+    "selection_ambiguous": (_ALL_STAGES, "maintainer", "Post one new response with the current code."),
+    "selection_changed": (_ALL_STAGES, "maintainer", "Review the refreshed index and decide again."),
+    "claim_mismatch": (_LOCKED_STAGES, "sweep", _NEW_DECISION),
+    "response_mismatch": (_LOCKED_STAGES, "sweep", _NEW_DECISION),
+    "history_incomplete": (_LOCKED_STAGES, "maintainer", "Restore access and refresh on a stable head."),
+    "lock_incomplete": (_ALL_STAGES, "maintainer",
+                        "Restore history access; at recovery, confirm nothing was published, then delete the index."),
+    "lock_disagrees": (_ALL_STAGES, "maintainer",
+                       "Reply inline, or wait for #241. At recovery, confirm nothing was published, then delete the index."),
+    "lock_held": (("selection", "recovery"), "triage", "Wait for the round to finish."),
+    "lock_missing": ((*_LOCKED_STAGES, "recovery"), "maintainer",
+                     "At recovery, confirm nothing was published, then delete the index."),
+    "lock_multiple": (_LOCKED_STAGES, "sweep", _NEW_DECISION),
+    "lock_released": (_LOCKED_STAGES, "sweep", _NEW_DECISION),
+    "original_unverified": (("selection", *_LOCKED_STAGES), "maintainer", "Post a new response with the current code."),
+    "checkout_changed": (("preparation",), "maintainer", "Decide again on the new head."),
+    "threads_changed": (("preparation",), "maintainer", "Decide again."),
+    "outputs_invalid": (("publication",), "maintainer",
+                        "Review the round summary; nothing more was published by this check."),
+    "authority_unavailable": (_LOCKED_STAGES, "maintainer", "Retry when access data is available."),
+    "waiting": (("recovery",), "triage", "Wait for the round to finish."),
+    "run_missing": (("recovery",), "maintainer", _RESET),
+    "run_ambiguous": (("recovery",), "maintainer", _RESET),
+    "run_unverifiable": (("recovery",), "maintainer", _RESET),
+    "publication_possible": (("recovery",), "maintainer", "Check the cited threads and branch, then delete the index."),
+    "rotation_unproven": (("recovery",), "maintainer",
+                          "Confirm the round's replies, then delete the index; the next sweep posts a fresh one."),
+    "reset_required": (("recovery",), "maintainer",
+                       "Confirm nothing was published, then delete the index. Automatic recovery is tracked in #267."),
+}
+# A code whose action differs by stage (contracts/grouped-status.md).
+GROUP_STAGE_ACTIONS = {("original_unverified", "selection"): "Restore access and refresh; nothing was claimed."}
+GROUP_ACTORS = frozenset({"maintainer", "triage", "sweep"})
+# Only these take the caller's action: the recheck time, or the existing review-history message.
+GROUP_DETAIL = frozenset({"waiting", "history_incomplete", "authority_unavailable"})
+GROUP_STATUS_ONLY = frozenset({"waiting"})
 
 THREADS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
@@ -149,6 +193,16 @@ LABELS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: Stri
     headRefOid
     timelineItems(itemTypes: [LABELED_EVENT], first: 100, after: $after) { pageInfo { hasNextPage endCursor }
       nodes { ... on LabeledEvent { id createdAt label { name } } } } } } }"""
+# A grouped claim's own lock history, independent of the REST timeline (lock-sequence contract).
+LOCK_EVENTS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: String) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
+    headRefOid
+    timelineItems(itemTypes: [LABELED_EVENT, UNLABELED_EVENT], first: 100, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes { __typename ... on LabeledEvent { id createdAt label { name } }
+              ... on UnlabeledEvent { id createdAt label { name } } } } } } }"""
+LOCK_EVENT_PAGES = 10
+LOCK_STAGES = ("selection", "preparation", "publication", "recovery")
 
 
 def _login(user: dict | None) -> str:
@@ -630,6 +684,35 @@ class HistoryIncomplete(ValueError):
     """Only fixed categories, never API payloads, belong in the gate diagnostic."""
 
 
+def group_status(stage: str, code: str, *, actor: str = "", action: str = "") -> str:
+    """One grouped decision status line. Logins, comment bodies, codes and raw history never reach it."""
+    if code not in GROUP_STATUS:
+        raise ValueError(f"unknown grouped status: {code}")
+    stages, default_actor, default_action = GROUP_STATUS[code]
+    default_action = GROUP_STAGE_ACTIONS.get((code, stage), default_action)
+    if (stage not in stages or (actor and actor not in GROUP_ACTORS)
+            or (actor and actor != default_actor and code != "waiting") or (action and code not in GROUP_DETAIL)):
+        raise ValueError(f"invalid grouped status for {code}")
+    action = action or default_action
+    if any(c in action for c in "\r\n@") or "triage:" in action or re.search(r"\b[0-9a-f]{12}\b", action):
+        raise ValueError("a grouped status must not carry logins, comment text or codes")
+    return f"Grouped decision {stage}: {code}. Next: {actor or default_actor}. {action}"
+
+
+class GroupRefusal(ValueError):
+    """The first failed check of a grouped decision; its text is the status line."""
+
+    def __init__(self, stage: str, code: str, *, actor: str = "", action: str = ""):
+        if code in GROUP_STATUS_ONLY:
+            raise ValueError(f"{code} is a status, not a refusal")
+        line = group_status(stage, code, actor=actor, action=action)
+        _, default_actor, default_action = GROUP_STATUS[code]
+        default_action = GROUP_STAGE_ACTIONS.get((code, stage), default_action)
+        self.stage, self.code = stage, code
+        self.actor, self.action = actor or default_actor, action or default_action
+        super().__init__(line)
+
+
 def fetch_timeline(repo: str, number: int, *, timeout: float | None = None, verify: bool = False,
                    stats: dict | None = None) -> list[dict]:
     pages = gh_pages(f"repos/{repo}/issues/{number}/timeline?per_page=100", timeout=timeout)
@@ -767,7 +850,10 @@ def decision_view(repo: str, pr: dict, threads: list[dict], decides: Callable[[s
             if source and (reply := verified_recheck(thread["comments"], source)):
                 entries.append((dict(thread, completed_action="apply", completed_reply=reply["databaseId"]),
                                 escalation, "resolution pending"))
-    return triage_decisions.View(repo, pr, timeline, entries)
+    view = triage_decisions.View(repo, pr, timeline, entries)
+    # Recovery scans every thread, not only the escalated entries, for replies citing a claim.
+    view.threads = threads
+    return view
 
 
 def refresh_index(view: triage_decisions.View, dry_run: bool) -> None:
@@ -816,39 +902,103 @@ def _choose_group(view: triage_decisions.View, timeline: list[dict],
 
 
 def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides: Callable[[str], bool],
-                     dry_run: bool) -> triage_decisions.Response | None:
-    """Prepare a new claim in memory; only the dispatch path may persist it."""
-    selected = _choose_group(view, timeline, decides)
-    if selected and not original_response(timeline, selected):
-        selected = None
-    if view.claim:
-        claimed_at = view.index["updated_at"]
-        if selected and not round_started_since(timeline, claimed_at):
-            age = datetime.now(timezone.utc) - datetime.fromisoformat(claimed_at.replace("Z", "+00:00"))
-            if age < ACTIVE_RUN_WINDOW:
+                     dry_run: bool, *, load_lock_events: Callable[[], list[dict]]) -> triage_decisions.Response | None:
+    """Prepare a new claim in memory; only the dispatch path may persist it. `view.status` names a stopped claim."""
+    view.status = ""
+    selected = None
+    if not view.claim:
+        # A spent claim is judged on recovery evidence alone; only a new selection reads the original (E8).
+        selected = _choose_group(view, timeline, decides)
+        if selected:
+            try:
+                verified = original_response(timeline, selected)
+            except (HistoryIncomplete, subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError):
+                view.status = group_status("selection", "original_unverified")
                 return None
-        # The round may have acquired its lock after the sweep read the PR labels.
-        latest_lock = next((c["event"] for c in reversed(timeline)
-                            if c.get("event") in ("labeled", "unlabeled")
-                            and (c.get("label") or {}).get("name") == LOCK_LABEL), None)
-        if latest_lock == "labeled" or any(r.get("status") != "completed" for r in _runs_for(
-                fetch_recent_triage_runs(view.repo, claimed_at), view.number)):
-            return None
-        # A failed dispatch or partial publication needs a fresh decision, not an automatic retry.
-        view.rotate(True)
-    elif selected:
+            if not verified:
+                # An edited or hidden original is no eligible response.
+                selected, view.refusal = None, "selection_missing"
+    if view.claim:
+        # Never replay, retry, unlock or retire a claim, and never rewrite a claimed index (Q18, Q23).
+        _, code, actor, action = claim_recovery(view, timeline, load_lock_events)
+        view.status = group_status("recovery", code, actor=actor, action=action)
+        return None
+    if selected:
         if any(r.get("status") != "completed" for r in _runs_for(
                 fetch_recent_triage_runs(view.repo, selected.created), view.number)):
+            return None
+        # Never claim what preparation could not prove: both lock histories must end alike, unheld.
+        try:
+            code = claim_lock_check("selection", timeline, load_lock_events())
+        except HistoryIncomplete:
+            code = "lock_incomplete"
+        if code:
+            view.status = group_status("selection", code)
             return None
         view.claim = selected.id
         view.response = selected
         return selected
     elif view.index:
         rejected = has_response_attempt(view, timeline, decides)
+        if rejected:
+            view.status = group_status("selection", view.refusal or "selection_missing")
         if rejected or view.render() != view.index["body"]:
             view.rotate(rejected)
     refresh_index(view, dry_run)
     return None
+
+
+def _cites_claim(view: triage_decisions.View) -> bool:
+    """A trusted triage reply anywhere that links the claimed response may be a published effect of it."""
+    source = f"{view.url}#issuecomment-{view.claim}"
+    citation = re.compile(re.escape(source) + r"(?![0-9])")
+    return any(is_triage_reply(c) and citation.search(c.get("body") or "")
+               for thread in getattr(view, "threads", None) or () for c in thread["comments"][1:])
+
+
+def claim_recovery(view: triage_decisions.View, timeline: list[dict],
+                   load_lock_events: Callable[[], list[dict]]) -> tuple[str, str, str, str]:
+    """(outcome, code, actor, action) for a claimed index (contracts/recovery-rules.md, rows in order).
+    Outcomes: blocked or waiting. None writes: a claimed index is never rewritten or retired (Q18, Q23)."""
+    claimed_at = view.index["updated_at"]
+    try:
+        lock = claim_lock_check("recovery", timeline, load_lock_events(), claimed_at)
+    except HistoryIncomplete:
+        lock = "lock_incomplete"
+    if lock in ("lock_incomplete", "lock_disagrees"):
+        return "blocked", lock, "", ""
+    if lock == "lock_held":
+        return "waiting", "lock_held", "", ""
+    try:
+        runs = _runs_for(fetch_recent_triage_runs(view.repo, claimed_at, verify=True), view.number)
+    except (subprocess.SubprocessError, OSError, ValueError, OverflowError):
+        return "blocked", "run_unverifiable", "", ""
+    if any(run.get("status") != "completed" for run in runs):
+        return "waiting", "waiting", "", ""
+    evidence = run_evidence(view.repo, view.number, claimed_at, runs)
+    if any(not run["complete"] for run in evidence):
+        return "blocked", "run_unverifiable", "", ""
+    # A run of unknown kind whose publisher ran in any attempt, success included, may have acted on the claim (Q19).
+    if any(run["grouped"] is None and run["publication"] != "none" for run in evidence):
+        return "blocked", "publication_possible", "", ""
+    grouped = [run for run in evidence if run["grouped"]]
+    if len(grouped) == 1 and grouped[0]["publication"] == "succeeded":
+        return "blocked", "rotation_unproven", "", ""
+    if any(run["grouped"] and run["publication"] == "started" for run in evidence) or _cites_claim(view):
+        return "blocked", "publication_possible", "", ""
+    expiry = datetime.fromisoformat(claimed_at.replace("Z", "+00:00")) + ACTIVE_RUN_WINDOW
+    if datetime.now(timezone.utc) < expiry:
+        return "waiting", "waiting", "sweep", f"Recheck after {expiry.strftime('%Y-%m-%dT%H:%M:%SZ')}."
+    if not grouped:
+        return "blocked", "run_missing", "", ""
+    if len(grouped) > 1:
+        return "blocked", "run_ambiguous", "", ""
+    if lock == "lock_missing":
+        return "blocked", "lock_missing", "", ""
+    if grouped[0]["conclusion"] not in FAILED_CONCLUSIONS:
+        return "blocked", "run_unverifiable", "", ""
+    # Neither the run's locator nor exclusive writer control can be proven here: keep the claim (Q18, #267).
+    return "blocked", "reset_required", "", ""
 
 
 def original_response(timeline: list[dict], selected: triage_decisions.Response, *,
@@ -863,22 +1013,37 @@ def original_response(timeline: list[dict], selected: triage_decisions.Response,
         data = graphql(query, id=source["node_id"])
     node = data["node"]
     return bool(node and str(node["databaseId"]) == str(selected.id) and node["body"] == source["body"]
-                and node["createdAt"] == selected.created and not node["lastEditedAt"] and not node["isMinimized"]
+                and node["createdAt"] == selected.created and node["lastEditedAt"] is None and node["isMinimized"] is False
                 and node["author"] == {"__typename": "User", "login": selected.login})
 
 
 def validate_group(view: triage_decisions.View, timeline: list[dict], decides: Callable[[str], bool],
-                   locator: int, snapshot: dict | None = None) -> None:
-    """Recompute the claim both before the agent and before publishing. Never manufacture a human reply."""
+                   locator: int, snapshot: dict | None = None, *, lock_events: list[dict] | None) -> None:
+    """Recompute the claim both before the agent and before publishing. Never manufacture a human reply.
+    `lock_events` is the independent lock history, or None when it could not be read."""
+    stage = "publication" if snapshot is None else "preparation"
     selected = _choose_group(view, timeline, decides)
-    if (not selected or view.claim != locator or selected.id != locator
-            or len([t for t in lock_times(timeline) if t >= view.index["updated_at"]]) != 1
-            or not original_response(timeline, selected)):
-        raise ValueError("Grouped decision expired, changed or already consumed. Review the refreshed index.")
+    if not selected:
+        raise GroupRefusal(stage, view.refusal or "selection_missing")
+    if view.claim != locator:
+        raise GroupRefusal(stage, "claim_mismatch")
+    if selected.id != locator:
+        raise GroupRefusal(stage, "response_mismatch")
+    # Exactly one acquisition since the claim, still held, in both histories (lock-sequence contract).
+    if code := ("lock_incomplete" if lock_events is None
+                else claim_lock_check(stage, timeline, lock_events, view.index["updated_at"])):
+        raise GroupRefusal(stage, code)
+    try:
+        verified = original_response(timeline, selected)
+    except (subprocess.SubprocessError, OSError, json.JSONDecodeError, UnicodeError, HistoryIncomplete,
+            AttributeError, KeyError, TypeError, StopIteration):
+        raise GroupRefusal(stage, "original_unverified") from None
+    if not verified:
+        raise GroupRefusal(stage, "original_unverified")
     if snapshot is None:
         return
     if snapshot["evidence"]["head"] != view.head:
-        raise ValueError("The grouped decision does not match the checkout.")
+        raise GroupRefusal(stage, "checkout_changed")
     for key in selected.ids:
         live = view.entries[key][0]
         rows = snapshot["resolved_threads" if live["isResolved"] else "unresolved_threads"]
@@ -886,7 +1051,7 @@ def validate_group(view: triage_decisions.View, timeline: list[dict], decides: C
         if (not row or row["reply_to_comment_id"] != live["comments"][0]["databaseId"]
                 or [c["comment_id"] for c in row["comments"]] != [c["databaseId"] for c in live["comments"]]
                 or any(a["readable"] and a["body"] != b["body"] for a, b in zip(row["comments"], live["comments"]))):
-            raise ValueError("The grouped decision does not match the locked review threads.")
+            raise GroupRefusal(stage, "threads_changed")
         row.update(needs_action=True, explain_only=False, decision=selected.action,
                    grouped={"entry": key, "author": selected.login, "reason": selected.reason,
                             "audit": triage_decisions.audit_line(view.url, key, selected),
@@ -909,7 +1074,12 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
     snapshot = json.loads(path.read_text(encoding="utf-8")) if path else None
     if locator:
         view = decision_view(repo, pr, threads, decides, timeline)
-        validate_group(view, timeline, decides, int(locator), snapshot)
+        try:
+            lock_events = fetch_lock_events(repo, number, pr["head"].get("sha") or "")
+        except HistoryIncomplete:
+            # Reported as lock_incomplete after the selection checks, in evaluation order.
+            lock_events = None
+        validate_group(view, timeline, decides, int(locator), snapshot, lock_events=lock_events)
     if path:
         path.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
         return
@@ -932,7 +1102,12 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
               or (edited and edited >= max(locks, default=""))):
             raise ValueError("The inline decision changed before publication.")
     if locator:
-        triage_decisions.check_outputs(view, view.response, items, guards)
+        try:
+            triage_decisions.check_outputs(view, view.response, items, guards)
+        except (HistoryIncomplete, GroupRefusal):
+            raise
+        except ValueError as err:
+            raise GroupRefusal("publication", "outputs_invalid") from err
     else:
         triage_decisions.check_inline_outputs(guards, items)
 
@@ -1035,11 +1210,17 @@ def _review_nodes(first: dict, next_page: Callable[[str], dict], *, verify: bool
 
 
 def _pr_nodes(repo: str, number: int, query: str, field: str, head: str | None,
-              stats: dict | None = None) -> Iterator[dict]:
+              stats: dict | None = None, *, max_pages: int | None = None) -> Iterator[dict]:
+    """`max_pages` stops before a request beyond the limit; routine readers pass none."""
     owner, name = repo.split("/", 1)
     args = ["-f", f"owner={owner}", "-f", f"name={name}", "-F", f"pr={number}"]
+    requested = 0
 
     def load(after):
+        nonlocal requested
+        if max_pages is not None and requested >= max_pages:
+            raise HistoryIncomplete("lock history exceeds the page limit")
+        requested += 1
         pr = _review_query(query, args, after)["repository"]["pullRequest"]
         if head and pr["headRefOid"] != head:
             raise HistoryIncomplete("PR head changed")
@@ -1139,12 +1320,100 @@ def _label_locks(events: Iterator[dict], time_field: str) -> list[str]:
     return locks
 
 
+def fetch_lock_events(repo: str, number: int, head: str) -> list[dict]:
+    """The independent lock history: bounded, bound to `head`, and never a partial read."""
+    if not _is_revision(head):
+        # An empty or invalid head (including the "unknown" sentinel) would leave the read unbound.
+        raise HistoryIncomplete("missing or invalid PR head")
+    stats = {}
+    events = []
+    try:
+        for node in _pr_nodes(repo, number, LOCK_EVENTS_QUERY, "timelineItems", head, stats,
+                              max_pages=LOCK_EVENT_PAGES):
+            events.append(node)
+    except HistoryIncomplete:
+        raise
+    except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError) as err:
+        raise HistoryIncomplete("lock history unavailable") from err
+    return events
+
+
+def _lock_sequence(events: list[dict], rest: bool) -> list[tuple[str, str, str]]:
+    """Ordered (kind, identity, UTC second) lock changes. Unprovable identity or order is incomplete."""
+    kinds = ({"labeled": "acquire", "unlabeled": "release"} if rest
+             else {"LabeledEvent": "acquire", "UnlabeledEvent": "release"})
+    sequence, seen, previous = [], set(), ""
+    for event in events:
+        if not isinstance(event, dict):
+            raise HistoryIncomplete("invalid lock event")
+        kind = kinds.get(event.get("event" if rest else "__typename"))
+        label = event.get("label")
+        name = label.get("name") if isinstance(label, dict) else None
+        if not kind:
+            # REST lists every timeline event; only an unknown kind on the lock label is unprovable.
+            if rest and name != LOCK_LABEL:
+                continue
+            raise HistoryIncomplete("invalid lock event")
+        if not isinstance(name, str) or not name:
+            raise HistoryIncomplete("missing label identity")
+        if name != LOCK_LABEL:
+            continue
+        node, when = (event.get("node_id"), event.get("created_at")) if rest else (event.get("id"), event.get("createdAt"))
+        if not isinstance(node, str) or not node or node in seen or not isinstance(when, str):
+            raise HistoryIncomplete("invalid lock event identity")
+        seen.add(node)
+        at = _ordered_time(when, previous)
+        if at == previous:
+            raise HistoryIncomplete("ambiguous lock event order")
+        previous = at
+        sequence.append((kind, node, at))
+    return sequence
+
+
+def claim_lock_check(stage: str, timeline: list[dict], lock_events: list[dict], claimed_at: str = "") -> str:
+    """The lock code that stops `stage` for this claim, or "" (lock-sequence contract).
+
+    Compares the REST timeline with the independent history one for one: kind, identity and second.
+    Selection compares the latest lock change; later stages compare everything from `claimed_at` on.
+    """
+    if stage not in LOCK_STAGES:
+        raise ValueError(f"unknown lock stage: {stage}")
+    try:
+        rest, independent = _lock_sequence(timeline, True), _lock_sequence(lock_events, False)
+        since = _ordered_time(claimed_at, "") if stage != "selection" else ""
+    except (TypeError, ValueError, OverflowError):
+        return "lock_incomplete"
+    if stage == "selection":
+        if rest[-1:] != independent[-1:]:
+            return "lock_disagrees"
+        return "lock_held" if rest and rest[-1][0] == "acquire" else ""
+    rest = [event for event in rest if event[2] >= since]
+    if rest != [event for event in independent if event[2] >= since]:
+        return "lock_disagrees"
+    kinds = [kind for kind, _, _ in rest]
+    if stage in ("preparation", "publication"):
+        if "acquire" not in kinds:
+            return "lock_missing"
+        if kinds.count("acquire") > 1:
+            return "lock_multiple"
+        return "" if kinds == ["acquire"] else "lock_released"
+    if not kinds:
+        return "lock_missing"
+    if kinds[0] != "acquire" or any(a == b for a, b in zip(kinds, kinds[1:])):
+        return "lock_incomplete"
+    return "lock_held" if kinds[-1] == "acquire" else ""
+
+
 def _review_head(repo: str, number: int) -> str:
     return gh_text(["api", f"repos/{repo}/pulls/{number}", "--jq", ".head.sha"]).strip()
 
 
+def _is_revision(value: object) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}", value) is not None
+
+
 def _revision(value: str | None) -> str:
-    return value if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}", value) else "unknown"
+    return value if _is_revision(value) else "unknown"
 
 
 def _reader_revision(reader: str) -> str:
@@ -1221,12 +1490,109 @@ def fetch_triage_runs(repo: str) -> list[dict]:
     return [run for page in pages for run in page.get("workflow_runs", [])]
 
 
-def fetch_recent_triage_runs(repo: str, since: str) -> list[dict]:
+def fetch_recent_triage_runs(repo: str, since: str, *, verify: bool = False) -> list[dict]:
     """Triage runs of every event created from ACTIVE_RUN_WINDOW before `since` on."""
     start = datetime.strptime(since, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) - ACTIVE_RUN_WINDOW
     pages = gh_pages(f"repos/{repo}/actions/workflows/{TRIAGE_WORKFLOW}/runs"
                      f"?created=%3E%3D{start.strftime('%Y-%m-%dT%H:%M:%SZ')}&per_page=100")
-    return [run for page in pages for run in page.get("workflow_runs", [])]
+    if not verify:
+        return [run for page in pages for run in page.get("workflow_runs", [])]
+    if not isinstance(pages, list) or not pages or any(
+            not isinstance(page, dict) or type(page.get("total_count")) is not int
+            or not isinstance(page.get("workflow_runs"), list) for page in pages):
+        raise ValueError("invalid triage run inventory")
+    runs = [run for page in pages for run in page["workflow_runs"]]
+    # GitHub caps filtered workflow-run searches at 1,000 results.
+    if len(runs) >= 1000 or any(page["total_count"] != len(runs) for page in pages):
+        raise ValueError("incomplete triage run inventory")
+    seen = set()
+    for run in runs:
+        if not isinstance(run, dict):
+            raise ValueError("invalid triage run")
+        run_id, title, created, status = (run.get(key) for key in ("id", "display_title", "created_at", "status"))
+        if (type(run_id) is not int or run_id < 1 or run_id in seen
+                or not isinstance(title, str) or not RUN_TITLE.search(title)
+                or not isinstance(created, str) or _ordered_time(created, "") != created
+                or not isinstance(status, str) or not status):
+            raise ValueError("invalid triage run metadata")
+        seen.add(run_id)
+    return runs
+
+
+# Only a round dispatched with a grouped decision runs this step (sdd-review-triage.md); safe_outputs publishes.
+GROUP_BINDING_STEP = "Bind the original grouped response to the locked threads"
+PUBLISH_JOB = "safe_outputs"
+# Local job-listing budget per run, matching the ceiling used by CI recovery.
+MAX_RECOVERY_ATTEMPTS = 51
+
+
+def fetch_attempt_jobs(repo: str, run_id: int, attempt: int) -> list:
+    return gh_pages(f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")
+
+
+def run_evidence(repo: str, number: int, claimed_at: str, runs: list[dict]) -> list[dict]:
+    """What each #N triage run created since the claim did, from every attempt's jobs (data-model RunEvidence).
+    Each attempt is classified on its own: `grouped` is None when no attempt shows the binding step, or when an
+    attempt without it ran the publisher (another attempt's marker never masks it); `complete` is False on any
+    missing listing or an attempt count outside the read budget."""
+    evidence = []
+    for run in _runs_for(runs, number):
+        created = run.get("created_at")
+        if not isinstance(created, str) or created < claimed_at:
+            continue
+        item = {key: run.get(key) for key in ("id", "status", "conclusion", "run_attempt", "created_at")}
+        item.update(grouped=None, publication="none", complete=False)
+        evidence.append(item)
+        attempts = item["run_attempt"]
+        if (type(item["id"]) is not int or item["id"] < 1
+                or type(attempts) is not int or not 1 <= attempts <= MAX_RECOVERY_ATTEMPTS):
+            continue
+        bound = skipped = succeeded = started = unclassified = False
+        try:
+            for attempt in range(1, attempts + 1):
+                marked = published = False
+                pages = fetch_attempt_jobs(repo, item["id"], attempt)
+                if not isinstance(pages, list) or not pages or any(
+                        not isinstance(page, dict) or type(page.get("total_count")) is not int
+                        or not isinstance(page.get("jobs"), list) for page in pages):
+                    raise ValueError("invalid job listing")
+                jobs = [job for page in pages for job in page["jobs"]]
+                if any(page["total_count"] != len(jobs) for page in pages):
+                    raise ValueError("incomplete job listing")
+                seen = set()
+                for job in jobs:
+                    if not isinstance(job, dict):
+                        raise ValueError("invalid job record")
+                    job_id, name, steps = (job.get(key) for key in ("id", "name", "steps"))
+                    if (type(job_id) is not int or job_id < 1 or job_id in seen
+                            or not isinstance(name, str) or not name.strip() or not isinstance(steps, list)):
+                        raise ValueError("invalid job metadata")
+                    seen.add(job_id)
+                    for step in steps:
+                        step_name = step.get("name") if isinstance(step, dict) else None
+                        if not isinstance(step_name, str) or not step_name.strip():
+                            raise ValueError("invalid job step name")
+                        if step_name == GROUP_BINDING_STEP:
+                            conclusion = step.get("conclusion")
+                            if not isinstance(conclusion, str) or not conclusion.strip():
+                                raise ValueError("invalid binding step conclusion")
+                            marked = True
+                            skipped |= conclusion == "skipped"
+                            bound |= conclusion != "skipped"
+                    if name == PUBLISH_JOB:
+                        conclusion = job.get("conclusion")
+                        if "conclusion" not in job or (conclusion is not None
+                                                       and (not isinstance(conclusion, str) or not conclusion.strip())):
+                            raise ValueError("invalid publisher conclusion")
+                        succeeded |= conclusion == "success"
+                        started |= conclusion not in ("success", "skipped")
+                        published |= conclusion != "skipped"
+                unclassified |= published and not marked
+        except (subprocess.SubprocessError, OSError, ValueError):
+            continue
+        item.update(grouped=None if unclassified else True if bound else False if skipped else None,
+                    publication="started" if started else "succeeded" if succeeded else "none", complete=True)
+    return evidence
 
 
 def fetch_dispatched_triage_runs(repo: str, since: str) -> list[dict]:
@@ -1307,11 +1673,32 @@ def history_error(err: HistoryIncomplete | PermissionUnavailable) -> str:
             "Check timeline, review and permission access and refresh the check on a stable PR head.")
 
 
+def _grouped_stage() -> str:
+    """The grouped stage this run validates, or "" for the sweep, gates and inline-only rounds."""
+    if not re.fullmatch(r"[1-9][0-9]*", os.environ.get("DECISION_ID", "")):
+        return ""
+    return ("preparation" if "--prepare-group" in sys.argv
+            else "publication" if "--verify-decisions" in sys.argv else "")
+
+
 def main() -> int:
     try:
         return _main()
+    except GroupRefusal as err:
+        print(f"::error::{err}")
+        return 1
     except (HistoryIncomplete, PermissionUnavailable) as err:
-        print(f"::error::{history_error(err)}")
+        stage = _grouped_stage()
+        if stage and isinstance(err.__cause__, PermissionUnavailable):
+            err = err.__cause__
+        message = history_error(err)
+        if stage:
+            code = "authority_unavailable" if isinstance(err, PermissionUnavailable) else "history_incomplete"
+            try:
+                message = group_status(stage, code, action=message)
+            except ValueError:
+                pass
+        print(f"::error::{message}")
         return 1
 
 
@@ -1445,13 +1832,18 @@ def _main() -> int:
                     rows.append(f"| #{number} | skip | {blocker} |")
                     continue
                 try:
-                    grouped = grouped_decision(view, timeline, has_write, dry_run)
+                    grouped = grouped_decision(view, timeline, has_write, dry_run, load_lock_events=lambda: (
+                        fetch_lock_events(repo, number, pr["head"].get("sha") or "")))
                 except (HistoryIncomplete, PermissionUnavailable) as err:
                     failed = True
                     reason = history_error(err)
                     print(f"::error::PR #{number}: {reason}")
                     rows.append(f"| #{number} | blocked | {reason} |")
                     continue
+                if view.status:
+                    # The claim waits; other work for this pull request continues.
+                    print(f"PR #{number}: {view.status}")
+                    rows.append(f"| #{number} | grouped | {view.status} |")
                 if grouped:
                     action, reason, actor = "dispatch", f"grouped response {grouped.id}", grouped.login
             if start_waiter:
