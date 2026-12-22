@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: in-progress
-converge_passes: 3
+converge: converged
+converge_passes: 4
 converge_gap_passes: 0
 review_rounds: 12
 updated: 2026-12-22
@@ -218,3 +218,12 @@ on the human's behalf.
 - 2026-12-22 — converged after 3 pass(es); tests green
 - 2026-12-22 — review round 11: 0 applied, 0 rejected, 1 escalated
 - 2026-12-22 — review round 12: 0 applied, 0 rejected, 3 escalated
+- 2026-12-22 — review repair batch (maintainer comment 7962561932, after triage round 12, head 560d5dc; design unchanged since approval f1f7fb2): fixes within R5/R7/R8, tests first
+- 2026-12-22 — E5021810683 (f98a165): every 3xx refuses without a second send (R8 no redirect following); test_same_host_redirect_is_refused_without_resending failed before the fix, passes after
+- 2026-12-22 — E5021810757 (7af4f7b): the reuse check reads only display_title; missing or non-string refuses as approval reused; 4 subtests failed before, pass after
+- 2026-12-22 — E5021650584 (0ec6a55): a requested view whose first read failed is read with 0 pages, apart from a skipped source; counts log -/19 starts,-/7 boundaries; 8 stage and 4 pre-check subtests failed before, pass after
+- 2026-12-22 — E5021650601 (ee512ca): malformed GraphQL label pagination (non-dict timelineItems, unhashable cursor) is a graphql fault, never an exception; 18 subtests failed or errored before, pass after
+- 2026-12-22 — E5021650612 (37211f8): missing round start and round starts disagree need a faulted view whose derived start count or start digest differs (R5); boundary-only mismatch is reader decision differs; 18 subtests and 1 test failed or errored before, pass after
+- 2026-12-22 — CCR pre-check replay check (ac459b5): a node key the unchanged script finds missing rejects via !== (R5 GraphQL node row); the replay raised KeyError and reported graphql inconsistent; 6 subtests failed before, pass after. E5017404241 not reproduced: every empty permission alternative already refuses
+- 2026-12-22 — converge pass 4 (full, initial; approval f1f7fb2) at 49ff35c tree 10bcb2a base 51e397b: 80/80 keys checked (FR-001..015, US1-4 ACs, SC-001..008, plan R1-R10, T001..T026, constitution I-VII, 2 test groups), 0 omitted, 0 gaps, 0 open tasks; local checks success: module unittest 171, full harness 1518 OK (2 CI-only skips), check_action_pins, actionlint v1.7.12, node --check, sdd_gates (draft), gates check; next=eligible
+- 2026-12-22 — converged after 4 pass(es); tests green
