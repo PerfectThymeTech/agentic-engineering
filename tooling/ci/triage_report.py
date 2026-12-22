@@ -42,6 +42,7 @@ DIAGNOSTICS = (NOT_JSON, DUPLICATE, ENVELOPE)
 
 _HEAD = re.compile(r"[0-9a-f]{40}")
 _REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
+_NODE = re.compile(r"PRRT_[A-Za-z0-9_-]{1,200}")  # A review thread's GraphQL node ID.
 _UTC_SECOND = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 
 
@@ -138,29 +139,32 @@ def _pr(value: object) -> PullRequest:
     return PullRequest(repository, number, branch)
 
 
-def _validate_comment_metadata(comment: dict, minimized: str, edited_at: str) -> None:
+def _validate_comment_metadata(comment: dict, minimized: str, edited_at: str) -> bool:
+    """Reject mistyped visibility or edit metadata; report whether both fields were recorded."""
     edited = comment.get(edited_at)
     if not isinstance(comment.get(minimized, False), bool) or (edited is not None and not _time(edited)):
         raise InvalidSnapshot(ENVELOPE)
+    return minimized in comment and edited_at in comment
 
 
-def _validate_thread_metadata(thread: dict) -> None:
+def _validate_thread_metadata(thread: dict) -> bool:
     comments = thread.get("comments")
-    if isinstance(comments, list):
-        for comment in comments:
-            if isinstance(comment, dict):
-                _validate_comment_metadata(comment, "isMinimized", "lastEditedAt")
+    if not isinstance(comments, list):
+        return True
+    return all([_validate_comment_metadata(comment, "isMinimized", "lastEditedAt")
+                for comment in comments if isinstance(comment, dict)])
 
 
-def _validate_evidence_metadata(source: str, record: dict) -> None:
+def _validate_evidence_metadata(source: str, record: dict) -> bool:
+    """True unless a thread comment lacks its visibility or edit metadata: that history is then untrusted."""
     if source == "threads":
-        _validate_thread_metadata(record)
-    elif source == "timeline" and record.get("event") == "commented":
+        return _validate_thread_metadata(record)
+    if source == "timeline" and record.get("event") == "commented":
         _validate_comment_metadata(record, "minimized", "last_edited_at")
     elif source == "indexes" and isinstance(entries := record.get("entries"), list):
-        for entry in entries:
-            if isinstance(entry, dict) and isinstance(thread := entry.get("state"), dict):
-                _validate_thread_metadata(thread)
+        return all([_validate_thread_metadata(thread) for entry in entries
+                    if isinstance(entry, dict) and isinstance(thread := entry.get("state"), dict)])
+    return True
 
 
 def load(document: object) -> Snapshot:
@@ -187,9 +191,9 @@ def load(document: object) -> Snapshot:
             items = []
         if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
             raise InvalidSnapshot(ENVELOPE)
-        for item in items:
-            _validate_evidence_metadata(source, item)
-        states[source] = state
+        recorded = all([_validate_evidence_metadata(source, item) for item in items])
+        # Never default absent visibility or edit metadata to visible and unedited.
+        states[source] = "untrusted" if state == COMPLETE and not recorded else state
         try:
             collections[source] = tuple(copy.deepcopy(items))
         except RecursionError:
@@ -858,13 +862,29 @@ OUTCOMES, READBACKS = ("success", "failure", "lost"), (CONFIRMED, ABSENT, "lost"
 _EFFECT_SOURCES = ("threads", "publications", "runs")
 _DISPOSITIONS = ("Applied in ", "Not applied:")
 TRIAGE_WORKFLOW = ".github/workflows/sdd-review-triage.lock.yml"  # The recorded run's workflow file path.
+# Every receipt field a reading uses: the effect identity, its run and attempt, and what was observed.
+RECEIPT_FIELDS = ("kind", "source", "root", "thread", "revision", "action", "reason", "run", "attempt",
+                  "outcome", "readback", "reply")
+
+
+@dataclass(frozen=True)
+class ThreadIdentity:
+    """A thread's root comment ID and node. The node is None unless exactly one recorded thread verifies it."""
+    root: int
+    node: str | None
+
+
+def _identity(snapshot: Snapshot, entry: str, expected_node: str | None = None) -> ThreadIdentity:
+    match = _thread(snapshot, entry, expected_node)
+    node = _text(match.get("id")) if match else ""
+    return ThreadIdentity(int(entry[1:]), node if _NODE.fullmatch(node) else None)
 
 
 @dataclass(frozen=True)
 class Effect:
-    """One reply or resolution, keyed by instruction source, thread root, revision and kind (data-model.md)."""
+    """One reply or resolution, keyed by instruction source, thread node/root, revision and kind (data-model.md)."""
     source: int
-    entry: str
+    thread: ThreadIdentity
     revision: str | None
     kind: str
     observations: Mapping[str, int | None]
@@ -986,7 +1006,8 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
 
     def effect(state: str, *missing: str, seen: int | None = None) -> Effect:
         counts = {"receipts": len(receipts) if known else None, "readbacks": seen if known else None}
-        return Effect(source, entry, revision, kind, counts, state, missing, links)
+        identity = _identity(snapshot, entry, instruction.thread if instruction else None)
+        return Effect(source, identity, revision, kind, counts, state, missing, links)
 
     if context_missing or not known:
         return effect(UNCERTAIN, "history")
@@ -1007,9 +1028,9 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
         count = len(transitions)
         if doubtful:
             return effect(UNCERTAIN, "transition", seen=count)
-    receipt_states: dict[tuple[int, int], set[tuple[str, str]]] = {}
+    receipt_states: dict[tuple[int, int], set[str]] = {}
     for r in receipts:
-        receipt_states.setdefault((r["run"], r["attempt"]), set()).add((r["outcome"], r["readback"]))
+        receipt_states.setdefault((r["run"], r["attempt"]), set()).add(json.dumps(r, sort_keys=True))
     if (any(r["readback"] == "lost" or (r["outcome"] == "success" and r["readback"] == ABSENT) for r in receipts)
             or any(len(states) > 1 for states in receipt_states.values())):
         return effect(UNCERTAIN, "readback", seen=count)
@@ -1132,7 +1153,10 @@ def effects(snapshot: Snapshot) -> list[Effect]:
         if stale or not chosen.state and judge(snapshot, chosen).state in (PROVEN, DISMISSED):
             targets[(instruction.source, chosen.entry, instruction.revision)] = None
     receipts: dict[tuple[int, str, str, str], list[dict]] = {}
-    for text in dict.fromkeys(json.dumps(r, sort_keys=True) for r in snapshot.history["publications"]):
+    # Repeated observations of one attempt's effect count once; copies that disagree on any field the
+    # reading uses stay separate, so read() reports them as uncertain.
+    projected = ({field: r.get(field) for field in RECEIPT_FIELDS} for r in snapshot.history["publications"])
+    for text in dict.fromkeys(json.dumps(r, sort_keys=True) for r in projected):
         receipt = json.loads(text)
         source, root, revision = _number(receipt.get("source")), _number(receipt.get("root")), receipt.get("revision")
         if not source or not root or not isinstance(revision, str) or not _HEAD.fullmatch(revision) \
@@ -1173,7 +1197,8 @@ def effects(snapshot: Snapshot) -> list[Effect]:
         for kind in KINDS:
             if kind == "reply" and orphan_reply:
                 missing = ("source",) if revision and receipts.get((source, entry, revision, kind)) else ("source", "receipt")
-                results.append(Effect(source, entry, revision, kind, {"receipts": None, "readbacks": None},
+                results.append(Effect(source, _identity(snapshot, entry), revision, kind,
+                                      {"receipts": None, "readbacks": None},
                                       UNCERTAIN, missing, _links(snapshot, entry, None, None)))
             elif revision is not None and target in targets:
                 key = (source, entry, revision, kind)
@@ -1214,10 +1239,11 @@ def render(snapshot: Snapshot) -> dict:
         row = {"ordinal": ordinal, "kind": effect.kind, "revision": effect.revision,
                "current": effect.revision == snapshot.head, "state": effect.state, "blocking": effect.blocking,
                "missing": list(effect.missing), "observations": dict(effect.observations), "links": dict(effect.links)}
-        if "thread" in effect.links:
-            row["entry"] = effect.entry
+        if effect.thread.node:
+            # Only a verified thread is identified, by its public root comment ID; the node is never printed.
+            row["thread"] = effect.thread.root
         instruction = effect.links.get("instruction")
-        item = items.get((effect.entry, instruction)) if instruction else None
+        item = items.get((f"E{effect.thread.root}", instruction)) if instruction else None
         if item:
             row["item"] = item
         readings.append(row)

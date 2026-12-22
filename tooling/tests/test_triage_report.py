@@ -210,7 +210,7 @@ def interrupted():
 
 
 def effects(document):
-    return [(e.entry, e.kind, e.state, e.missing) for e in report.effects(report.load(document))]
+    return [(f"E{e.thread.root}", e.kind, e.state, e.missing) for e in report.effects(report.load(document))]
 
 
 class Boundaries:
@@ -356,6 +356,28 @@ class ReaderTest(unittest.TestCase):
                 self.assertEqual(report.main(io.BytesIO(json.dumps(document).encode()), outs, errs), 2)
                 self.assertEqual(outs.getvalue(), "")
                 self.assertEqual(errs.getvalue(), f"triage_report: {report.ENVELOPE}\n")
+
+    def test_absent_comment_metadata_never_reads_as_visible_and_unedited(self):
+        cases = (
+            ("threads", "verdict", lambda: six(grouped=False), lambda h: h["threads"][0]["comments"][2]),
+            ("threads", "published reply", interrupted, lambda h: h["threads"][0]["comments"][-1]),
+            ("indexes", "issued thread", interrupted,
+             lambda h: h["indexes"][0]["entries"][0]["state"]["comments"][2]),
+        )
+        self.assertEqual(classified(six(grouped=False))[0], ("E10", "proven_fix", "matching_proof"))
+        for source, location, build, target in cases:
+            for field in ("isMinimized", "lastEditedAt"):
+                with self.subTest(location=location, field=field):
+                    document = build()
+                    del target(document["history"])[field]
+                    result = report.render(report.load(document))
+                    self.assertFalse(result["complete"])
+                    self.assertNotIn("proven_fix", [i["state"] for i in result["items"]])
+                    [gap] = [i for i in result["items"] if i["kind"] == "history"]
+                    self.assertEqual((gap["source"], gap["coverage"], gap["reason"]),
+                                     (source, "untrusted", "history_gap"))
+                    self.assertEqual({(e["state"], tuple(e["missing"])) for e in result["effects"]},
+                                     {("uncertain", ("history",))} if result["effects"] else set())
 
     def test_parse_rejects_duplicate_keys_and_bad_encoding(self):
         valid = json.dumps(snapshot())
@@ -856,11 +878,12 @@ class ProofTest(unittest.TestCase):
                 self.assertEqual([i["entry"] for i in result["items"] if i["state"] == "proven_fix"], ["E30"])
                 # The ambiguous target keeps its row and ordinal but never prints the unverified ID.
                 self.assertNotIn("E10", json.dumps(result))
+                self.assertNotIn(10, [e.get("thread") for e in result["effects"]])
                 self.assertEqual([i["ordinal"] for i in result["items"]], list(range(1, len(result["items"]) + 1)))
                 [item] = [i for i in result["items"] if i["kind"] == "thread" and "entry" not in i]
                 self.assertEqual((item["state"], item["reason"], item["links"]),
                                  ("reconfirmation_required", "invalid_selection", {}))
-                self.assertEqual([(e["state"], e["links"]) for e in result["effects"] if "entry" not in e],
+                self.assertEqual([(e["state"], e["links"]) for e in result["effects"] if "thread" not in e],
                                  [("uncertain", {}), ("uncertain", {})])
 
     def test_conflicting_copies_of_one_verdict_earn_no_proof_or_link(self):
@@ -1029,14 +1052,22 @@ class RenderTest(unittest.TestCase):
                               check=False, timeout=30)
         return done.returncode, done.stdout.decode(), done.stderr.decode()
 
+    def test_effects_carry_the_verified_thread_identity_without_printing_the_node(self):
+        found = report.effects(report.load(interrupted()))
+        self.assertEqual({e.thread for e in found}, {report.ThreadIdentity(10, "PRRT_10")})
+        result = report.render(report.load(interrupted()))
+        self.assertEqual([(e["thread"], e["kind"]) for e in result["effects"]], [(10, "reply"), (10, "resolution")])
+        self.assertFalse(any("entry" in e for e in result["effects"]))
+        self.assertNotIn("PRRT_", json.dumps(result))
+
     def test_six_fixture_reports_six_linked_proven_fixes(self):
         code, out, err = self.run_script((FIXTURES / "six.json").read_bytes())
         self.assertEqual((code, err), (0, ""))
         result = json.loads(out)
         self.assertEqual((result["head"], result["complete"]), (HEAD, True))
-        self.assertEqual([(e["ordinal"], e["item"], e["entry"], e["kind"], e["state"], e["current"], e["blocking"],
+        self.assertEqual([(e["ordinal"], e["item"], e["thread"], e["kind"], e["state"], e["current"], e["blocking"],
                            e["missing"], e["observations"]) for e in result["effects"]],
-                         [(n, (n + 1) // 2, f"E{ROOTS[(n - 1) // 2]}", kind, "absent", True, False, [],
+                         [(n, (n + 1) // 2, ROOTS[(n - 1) // 2], kind, "absent", True, False, [],
                            {"receipts": 0, "readbacks": 0})
                           for n, kind in enumerate(("reply", "resolution") * 6, 1)])
         self.assertEqual([(i["ordinal"], i["entry"], i["state"], i["actor"], i["step"]) for i in result["items"]],
@@ -1189,8 +1220,9 @@ class EffectTest(unittest.TestCase):
         with Boundaries() as seen:
             found = report.effects(report.load(interrupted()))
         self.assertEqual(seen.total, 0)
-        self.assertEqual([(e.entry, e.kind, e.state, e.blocking) for e in found],
-                         [("E10", "reply", "confirmed", False), ("E10", "resolution", "absent", False)])
+        self.assertEqual([(e.thread, e.kind, e.state, e.blocking) for e in found],
+                         [(report.ThreadIdentity(10, "PRRT_10"), "reply", "confirmed", False),
+                          (report.ThreadIdentity(10, "PRRT_10"), "resolution", "absent", False)])
         self.assertEqual(found[0].links["reply"], "https://github.com/octo/repo/pull/14#discussion_r15")
         self.assertNotIn("reply", found[1].links)
         self.assertEqual(classified(interrupted()), [("E10", "reconfirmation_required", "stale")])
@@ -1349,6 +1381,23 @@ class EffectTest(unittest.TestCase):
                 else:
                     self.assertEqual((reply.state, reply.missing), ("uncertain", ("readback",)))
                     self.assertNotIn("reply", reply.links)
+
+    def test_repeated_receipts_count_once_per_effect_and_attempt(self):
+        document = interrupted()
+        receipts = document["history"]["publications"]
+        receipts.append(dict(receipts[0], note="copied by another reader"))
+        receipts.append(dict(receipts[1], recorded_at="2026-12-03T00:06:00Z"))
+        reply, resolution = report.effects(report.load(document))
+        self.assertEqual((reply.state, reply.observations["receipts"]), ("confirmed", 1))
+        self.assertEqual((resolution.state, resolution.observations["receipts"]), ("absent", 1))
+        for field, value in (("reply", 16), ("readback", "absent"), ("outcome", "failure")):
+            with self.subTest(field=field):
+                document = interrupted()
+                receipts = document["history"]["publications"]
+                receipts.append(dict(receipts[0], note="copied", **{field: value}))
+                reply = report.effects(report.load(document))[0]
+                self.assertEqual((reply.state, reply.missing), ("uncertain", ("readback",)))
+                self.assertNotIn("reply", reply.links)
 
     def test_multiple_recorded_attempts_cannot_attribute_a_run_only_reply(self):
         for second_receipt in (False, True):
@@ -1645,8 +1694,8 @@ class EffectReportTest(unittest.TestCase):
                     recorded["runs"].append(dict(recorded["runs"][-1], attempt=2, head_sha=self.NEW))
                 result = self.moved(document)
                 [reply] = result["effects"]
-                self.assertEqual((reply["entry"], reply["kind"], reply["state"], reply["blocking"], reply["current"]),
-                                 ("E10", "reply", "uncertain", True, False))
+                self.assertEqual((reply["thread"], reply["kind"], reply["state"], reply["blocking"], reply["current"]),
+                                 (10, "reply", "uncertain", True, False))
                 self.assertEqual(reply["revision"], HEAD if origin == "known" else None)
                 self.assertEqual(reply["missing"], ["source", "receipt"])
                 self.assertEqual(reply["links"], {"thread": "https://github.com/octo/repo/pull/14#discussion_r10"})
