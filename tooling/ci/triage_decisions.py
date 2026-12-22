@@ -313,7 +313,8 @@ class View:
             thread, escalation, decision = self.entries[key]
             link = f"{self.url}#discussion_r{escalation['databaseId']}"
             body = "" if escalation.get("isMinimized") else escalation["body"]
-            state = f"{decision} · Next: triage" if decision else "undecided · Next: maintainer"
+            hidden = "resolved on GitHub, not a decision · " if thread["isResolved"] else ""
+            state = f"{decision} · Next: triage" if decision else f"undecided · {hidden}Next: maintainer"
             extra = ""
             if key in claimed:
                 state = f"{self.response.action} requested · Next: triage"
