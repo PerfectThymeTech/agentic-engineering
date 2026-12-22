@@ -26,6 +26,11 @@ added), or where the triage was already dispatched since that review (a
 dispatch that failed is retried, up to 3 times). The triage's own guards
 (roles, pre-check, lock label, round limit) still apply.
 
+A ready pull request from a fork gets only a check-only refresh
+(`--refresh-forks`, its own job): after a completed Copilot review, an
+existing failed or cancelled SDD gates run on its head is rerun. Nothing is
+dispatched for it, and it never reaches triage, a waiter or CI recovery.
+
 gh-aw runs a dispatched pull request round only on behalf of a person with
 write access, named in `aw_context`. The sweep names the first of these with
 write access: whoever requested the Copilot review, the pull request's
@@ -97,6 +102,8 @@ import triage_decisions  # noqa: E402
 # Copilot code review's identity: `Copilot` in REST timelines, the app login in
 # GraphQL, and the app's bot login in REST reviews.
 COPILOT_REVIEWERS = frozenset({"Copilot", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]"})
+# Copilot posts its failures as ordinary COMMENTED reviews (also code_review.REVIEW_ERROR).
+REVIEW_ERROR = re.compile(r"^\W*copilot encountered an error and was unable to review", re.I | re.M)
 # gh-aw strips HTML comments that agents write (outside code) and adds its own
 # footer, which names the workflow. A triage reply is a bot reply whose last
 # footer names sdd-review-triage (an earlier one could be quoted in code).
@@ -195,9 +202,23 @@ def review_landed(timeline: list[dict], not_before: str = "") -> bool:
     return bool(requested) and latest_copilot_review(timeline) >= max(requested, not_before)
 
 
+def latest_completed_copilot_review(timeline: list[dict]) -> str:
+    """Submission time of the latest Copilot review that completed: not an error, a change request or dismissed."""
+    times = [event.get("submitted_at") or "" for event in timeline
+             if event.get("event") == "reviewed" and _login(event.get("user")) in COPILOT_REVIEWERS
+             and str(event.get("state") or "").lower() in ("commented", "approved")
+             and not REVIEW_ERROR.search(event.get("body") or "")]
+    return max(times, default="")
+
+
 def review_pending(timeline: list[dict]) -> str:
-    """The latest Copilot review request when no Copilot review followed it, else empty."""
-    requested = latest_copilot_request(timeline)
+    """The latest Copilot review request when no Copilot review followed it and nobody removed it, else empty."""
+    changes = [((event.get("created_at") or "", index), event["event"]) for index, event in enumerate(timeline)
+               if event.get("event") in ("review_requested", "review_request_removed")
+               and _login(event.get("requested_reviewer")) in COPILOT_REVIEWERS]
+    if not changes or max(changes)[1] != "review_requested":
+        return ""
+    requested = max(changes)[0][0]
     return requested if requested and latest_copilot_review(timeline) < requested else ""
 
 
@@ -1008,6 +1029,25 @@ def refresh_gates(repo: str, pr: dict, dry_run: bool, reviewed: str = "") -> Non
                 "-f", f"pr={number}"], dry_run)
 
 
+def ready_fork(pr: dict, repo: str) -> bool:
+    """An open, non-draft pull request whose branch is in another, still existing repository."""
+    head = ((pr.get("head") or {}).get("repo") or {}).get("full_name")
+    base = ((pr.get("base") or {}).get("repo") or {}).get("full_name")
+    return pr.get("state") == "open" and pr.get("draft") is False and base == repo and bool(head) and head != base
+
+
+def refresh_fork(repo: str, pr: dict, dry_run: bool) -> None:
+    """Check only: a fork never gets triage, a waiter or CI recovery, just a rerun of an existing failed or
+    cancelled SDD gates run after a completed Copilot review. With a review time, refresh_gates never dispatches."""
+    number = pr["number"]
+    try:
+        if reviewed := latest_completed_copilot_review(fetch_timeline(repo, number)):
+            refresh_gates(repo, pr, dry_run, reviewed)
+    except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
+        print(f"::warning::PR #{number}: couldn't rerun SDD gates: "
+              f"{(getattr(err, 'stderr', None) or '').strip() or err}")
+
+
 def _review_query(query: str, args: list[str], after: str | None) -> dict:
     command = ["api", "graphql", "-f", f"query={query}", *args]
     if after:
@@ -1382,6 +1422,12 @@ def _main() -> int:
         write_output(f"prs={json.dumps(sorted(set(numbers)))}")
         return 0
     dry_run = os.environ.get("DRY_RUN", "") in ("1", "true")
+    if "--refresh-forks" in sys.argv[1:]:
+        # Forks stay out of the candidates (`--resolve`), so they never reach triage or CI recovery.
+        for pr in select_prs(repo, only, head_sha):
+            if ready_fork(pr, repo):
+                refresh_fork(repo, pr, dry_run)
+        return 0
     has_write = decision_checker(repo)
 
     if "--prepare-group" in sys.argv or "--verify-decisions" in sys.argv:
@@ -1433,7 +1479,7 @@ def _main() -> int:
                 if waiting_for_input:
                     # SDD gates counts the threads, sets sdd:needs-input, and mentions the people it waits on.
                     refresh_gates(repo, pr, dry_run)
-                elif reviewed := latest_copilot_review(timeline):
+                elif reviewed := latest_completed_copilot_review(timeline):
                     # SDD gates needs that review, but Copilot's own review events can't start it.
                     refresh_gates(repo, pr, dry_run, reviewed)
             except (subprocess.CalledProcessError, json.JSONDecodeError) as err:

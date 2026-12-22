@@ -1605,6 +1605,159 @@ class ReviewRecoveryTest(unittest.TestCase):
         self.assertEqual(clock[0], 30)
 
 
+COPILOT = {"login": "copilot-pull-request-reviewer[bot]", "type": "Bot"}
+ERROR_BODY = "Copilot encountered an error and was unable to review this pull request. You can try again."
+
+
+def copilot_review(at, state="commented", body="", user=COPILOT):
+    return {"event": "reviewed", "id": at, "submitted_at": f"2026-12-20T{at}Z", "state": state, "body": body,
+            "user": user}
+
+
+def gates_run(number, started, conclusion="failure", head=HEAD, **changes):
+    return {"id": number, "status": "completed", "event": "pull_request", "conclusion": conclusion,
+            "head_sha": head, "created_at": f"2026-12-20T{started}Z", "run_started_at": f"2026-12-20T{started}Z",
+            **changes}
+
+
+class CheckpointRefreshTest(unittest.TestCase):
+    def test_a_removed_copilot_request_is_not_pending_until_requested_again(self):
+        def change(kind, at, reviewer=COPILOT):
+            return {"event": kind, "created_at": f"2026-12-20T{at}Z", "requested_reviewer": reviewer,
+                    "actor": {"login": "owner", "type": "User"}}
+
+        def request(at, reviewer=COPILOT):
+            return change("review_requested", at, reviewer)
+
+        def removed(at, reviewer=COPILOT):
+            return change("review_request_removed", at, reviewer)
+
+        person = {"login": "owner", "type": "User"}
+        for label, timeline, pending in (
+            ("requested", [request("10:00:00")], "10:00:00"),
+            ("removed", [request("10:00:00"), removed("10:01:00")], ""),
+            ("removed in the same second", [request("10:00:00"), removed("10:00:00")], ""),
+            ("requested again", [request("10:00:00"), removed("10:01:00"), request("10:02:00")], "10:02:00"),
+            ("requested again in the same second", [request("10:00:00"), removed("10:01:00"), request("10:01:00")],
+             "10:01:00"),
+            ("a person's request removed", [request("10:00:00"), removed("10:01:00", person)], "10:00:00"),
+            ("reviewed after the new request",
+             [request("10:00:00"), removed("10:01:00"), request("10:02:00"), copilot_review("10:03:00")], ""),
+        ):
+            with self.subTest(label=label):
+                self.assertEqual(triage_sweep.review_pending(timeline), pending and f"2026-12-20T{pending}Z")
+                now = datetime(2026, 12, 20, 10, 10, tzinfo=timezone.utc)
+                self.assertEqual(bool(triage_sweep.needs_waiter(timeline, 14, lambda since: [], now)), bool(pending))
+
+    @staticmethod
+    def sweep(argv, prs, timeline, runs, live=HEAD):
+        """One sweep against a fake GitHub that only serves reads; returns its writes."""
+        writes = []
+
+        def pages(path, **kwargs):
+            if path == f"repos/{REPO}/pulls?state=open&per_page=100":
+                return [prs]
+            if path.endswith("/timeline?per_page=100"):
+                return [timeline]
+            if path.startswith(f"repos/{REPO}/actions/workflows/sdd-gates.yml/runs?head_sha="):
+                sha = path.split("head_sha=", 1)[1].split("&", 1)[0]
+                return [{"workflow_runs": [run for run in runs if run["head_sha"] == sha]}]
+            raise AssertionError(f"unexpected read: {path}")
+
+        def text(args, **kwargs):
+            if args[:1] == ["api"] and args[2:] == ["--jq", ".head.sha"]:
+                return live
+            if args[:2] == ["api", "--paginate"]:
+                return json.dumps(pages(args[-1]))
+            if len(args) == 2 and args[0] == "api" and args[1].startswith(f"repos/{REPO}/pulls/"):
+                return json.dumps(next(pr for pr in prs if args[1].endswith(f"/{pr['number']}")))
+            raise AssertionError(f"unexpected read: {args}")
+
+        forbidden = AssertionError("a check-only refresh entered triage")
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO}), patch.object(sys, "argv", argv), \
+                redirect_stdout(None), patch.object(triage_sweep, "gh_pages", side_effect=pages), \
+                patch.object(triage_sweep, "gh_text", side_effect=text), \
+                patch.object(triage_sweep, "fetch_threads", return_value=[]), \
+                patch.object(triage_sweep, "_review_head", return_value=HEAD), \
+                patch.object(triage_sweep, "fetch_triage_runs", return_value=[]), \
+                patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=[]), \
+                patch.object(triage_sweep, "fetch_sweep_runs", side_effect=forbidden), \
+                patch.object(triage_sweep, "dispatch_command", side_effect=forbidden), \
+                patch.object(triage_sweep, "run_gh", side_effect=lambda args, dry_run: writes.append(args)):
+            os.environ.pop("PR", None)
+            os.environ.pop("HEAD_SHA", None)
+            if "--sweep-one" in argv:
+                os.environ["PR"] = str(prs[0]["number"])
+            assert triage_sweep.main() == 0
+        return writes
+
+    def test_only_a_completed_copilot_review_refreshes_gates(self):
+        rerun = [["run", "rerun", "1", "--repo", REPO]]
+        clean = copilot_review("10:00:00")
+        for label, timeline, expected in (
+            ("clean", [clean], rerun),
+            ("approved", [copilot_review("10:00:00", "approved")], rerun),
+            ("uppercase", [copilot_review("10:00:00", "COMMENTED")], rerun),
+            ("error only", [copilot_review("10:00:00", body=ERROR_BODY)], []),
+            ("error after a heading", [copilot_review("10:00:00", body=f"## Review\n\n> {ERROR_BODY}")], []),
+            ("dismissed", [copilot_review("10:00:00", "dismissed")], []),
+            ("changes requested", [copilot_review("10:00:00", "changes_requested")], []),
+            ("a person's review", [copilot_review("10:00:00", user={"login": "owner", "type": "User"})], []),
+            ("an error doesn't erase an earlier review", [clean, copilot_review("10:30:00", body=ERROR_BODY)], rerun),
+        ):
+            with self.subTest(label=label):
+                runs = [gates_run(1, "09:01:00")]
+                self.assertEqual(self.sweep(["triage_sweep.py", "--sweep-one"], [pull(14)], timeline, runs), expected)
+        later = [gates_run(1, "10:10:00")]
+        self.assertEqual(self.sweep(["triage_sweep.py", "--sweep-one"], [pull(14)],
+                                    [clean, copilot_review("10:30:00", body=ERROR_BODY)], later), [],
+                         "only the completed review's time selects runs")
+
+    def test_ready_forks_only_rerun_their_own_failed_gates_run(self):
+        fork = pull(15, head="f" * 40, repo="fork/repo")
+        review = [copilot_review("10:00:00")]
+        failed = gates_run(7, "09:01:00", head="f" * 40)
+        refresh = ["triage_sweep.py", "--refresh-forks"]
+        self.assertEqual(self.sweep(refresh, [fork], review, [failed], "f" * 40),
+                         [["run", "rerun", "7", "--repo", REPO]])
+        for label, prs, timeline, runs, live in (
+            ("no review", [fork], [], [failed], fork["head"]["sha"]),
+            ("error review", [fork], [copilot_review("10:00:00", body=ERROR_BODY)], [failed], fork["head"]["sha"]),
+            ("draft", [dict(fork, draft=True)], review, [failed], fork["head"]["sha"]),
+            ("closed", [dict(fork, state="closed")], review, [failed], fork["head"]["sha"]),
+            ("deleted fork", [dict(fork, head=dict(fork["head"], repo=None))], review, [failed], fork["head"]["sha"]),
+            ("passed", [fork], review, [dict(failed, conclusion="success")], fork["head"]["sha"]),
+            ("started after the review", [fork], review, [gates_run(7, "10:01:00", head="f" * 40)],
+             fork["head"]["sha"]),
+            ("no run", [fork], review, [], fork["head"]["sha"]),
+            ("run on another head", [fork], review, [dict(failed, head_sha="e" * 40)], fork["head"]["sha"]),
+            ("moved head", [fork], review, [failed], "e" * 40),
+            ("same repository", [pull(14)], review, [gates_run(1, "09:01:00")], HEAD),
+        ):
+            with self.subTest(label=label):
+                self.assertEqual(self.sweep(refresh, prs, timeline, runs, live), [])
+        self.assertEqual(self.sweep(["triage_sweep.py", "--sweep-one"], [fork], review, [failed]), [],
+                         "a fork never enters the triage writer")
+
+    def test_fork_refresh_is_a_separate_check_only_job(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        job = workflow.split("\n  refresh-forks:\n", 1)[1]
+        job = re.split(r"\n  (?=\w[\w-]*:\n)", job, maxsplit=1)[0]
+        self.assertEqual(workflow.count("--refresh-forks"), 1)
+        self.assertIn("run: python3 tooling/ci/triage_sweep.py --refresh-forks", job)
+        self.assertIn("needs: resolve", job)
+        self.assertIn("needs.resolve.result == 'success'", job)
+        permissions = job.split("    permissions:\n", 1)[1].split("    steps:", 1)[0]
+        self.assertEqual(sorted(permissions.split()), sorted(
+            ["actions:", "write", "contents:", "read", "issues:", "read", "pull-requests:", "read"]))
+        for text in ("persist-credentials: false", "ref: ${{ github.event.repository.default_branch }}",
+                     "sparse-checkout: tooling/ci", "timeout-minutes:"):
+            self.assertIn(text, job)
+        for forbidden in ("secrets.", "matrix", "concurrency:", "environment:", "github.event.pull_request.head",
+                          "pull_request_target", "workflow run"):
+            self.assertNotIn(forbidden, job)
+
+
 def pause_pair(source, first, last, overlap):
     return completion_pair(source, "delivered" if overlap else "same-source",
                            at=first, gap=last - first, cutoff=60)

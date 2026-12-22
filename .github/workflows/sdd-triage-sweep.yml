@@ -432,3 +432,33 @@ jobs:
           # do, so a review that never lands can't start them in a loop.
           START_WAITER: ${{ contains(fromJSON('["workflow_run", "check_run", "issue_comment", "schedule"]'), github.event_name) }}
         run: python3 tooling/ci/triage_sweep.py --sweep-one
+
+  # Forks stay out of `prs`, so they never reach the triage, wait or recovery
+  # jobs. This job only reruns a fork's existing failed or cancelled SDD gates
+  # run after a completed Copilot review, which its held review events can't
+  # do. It dispatches nothing and never checks out fork code.
+  refresh-forks:
+    name: Refresh SDD gates for ready fork pull requests
+    needs: resolve
+    if: >-
+      vars.AGENTIC_WORKFLOWS == 'on' && !cancelled() && needs.resolve.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - name: Check out the sweep script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: tooling/ci
+
+      - name: Rerun failed SDD gates of reviewed forks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.event.check_run.head_sha || '' }}
+        run: python3 tooling/ci/triage_sweep.py --refresh-forks

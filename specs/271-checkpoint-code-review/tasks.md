@@ -161,7 +161,7 @@ replay first, then passes.
   callers in turn post one notice; the readiness fallback with the native
   request already present gives `pending`; both workflows name the same group
   and neither gains a permission.
-- [ ] T013 [US3] Refresh SDD gates for ready fork pull requests after a
+- [X] T013 [US3] Refresh SDD gates for ready fork pull requests after a
   completed Copilot review through check-only logic in
   `tooling/ci/triage_sweep.py` and, if needed, `.github/workflows/sdd-triage-sweep.yml`
   (FR-005, US3.4). Extend `tooling/tests/test_sweep_replay.py`. Check: a fork
