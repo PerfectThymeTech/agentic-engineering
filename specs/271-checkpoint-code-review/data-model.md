@@ -44,7 +44,7 @@ An added, deleted, renamed or mode-changed ledger is material.
 | Field | Rule |
 | --- | --- |
 | `since` | Latest `ready_for_review` event, or the pull request's creation time |
-| `count` | Copilot `review_requested` events after `since` by `github-actions[bot]`, plus 1 if the first Copilot request after `since` is by another account |
+| `count` | Copilot `review_requested` events after `since` by `github-actions[bot]`, plus 1 for the readiness request if the first Copilot request after `since` is by another account and the pull request has no `convert_to_draft` event |
 | `limit` | 3 |
 
 ## RequestOutcome

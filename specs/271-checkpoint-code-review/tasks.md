@@ -26,8 +26,9 @@ cases. No task changes a live setting, review or ruleset.
   [data-model.md](data-model.md) `RequestBudget.since`, `RequestBudget.count`,
   `RequestBudget.limit` and the `RequestOutcome` order. Check: draft, pending,
   covered, moved head, uncertain response, readiness request by a person or by
-  the bot, and a count reset by a new ready event each give the expected
-  outcome and at most one mutation.
+  the bot, a count reset by a new ready event, and a person's first request
+  after a return to draft (not counted) each give the expected outcome and at
+  most one mutation.
 
 ## Phase 2: User Story 1 - One review per completed increment (P1)
 
@@ -78,17 +79,20 @@ change passes.
   ([data-model.md](data-model.md) `Coverage.reviewed`, `Coverage.reason`), and
   update the check's description in `docs/process.md` (stage 8, checks)
   (FR-005, FR-009). Extend `tooling/tests/test_gates.py`. Check: covered passes;
-  late edit, no review, pending review and missing input fail with their
-  message; drafts, exempt pull requests, assessments and pull requests without
+  late edit, no review and missing input fail with their message; a running
+  review gives the same message as a missing one; drafts, exempt pull requests, assessments and pull requests without
   a feature directory are unaffected; the merge queue uses the pull request's
   head; every other gate still fails on its own.
-- [ ] T007 [US3] In `tooling/ci/triage_sweep.py`, refresh SDD gates once after a
-  completed Copilot review on a ready SDD pull request when no gates run
-  that passed or failed started after it
-  ([research R6](research.md#r6-refresh-after-a-clean-review)). Extend
+- [ ] T007 [US3] In `tooling/ci/triage_sweep.py`, rerun SDD gates once after a
+  completed Copilot review when the pull request is ready, its head has a
+  failed or cancelled gates run from a pull request event, and no gates run
+  that passed or failed started after the review (FR-005,
+  [research R6](research.md#r6-refresh-after-a-clean-review)). Don't check
+  labels, and dispatch nothing when no such run exists. Extend
   `tooling/tests/test_sweep_replay.py`. Check: a clean review after a red run
-  causes one refresh; repeated sweeps, a running gates run and a moved head
-  cause none; held runs don't count as fresh.
+  causes one rerun, also without `sdd:` labels; repeated sweeps, a draft, a
+  running gates run, a moved head and no failed or cancelled run cause none;
+  held runs don't count as passed or failed.
 
 ## Phase 5: User Story 4 - A bounded number of automatic cycles (P2)
 
@@ -100,8 +104,9 @@ change passes.
   `tooling/ci/ci_recovery_github.py` wait for the review instead of raising a
   second alert (FR-006). Extend `tooling/tests/test_code_review.py` and
   `tooling/tests/test_ci_recovery_github.py`. Check: triage and recovery
-  together post one notice; a new ready cycle can post another; a person's
-  request is neither blocked nor counted; the head stays "review required".
+  together post one notice that mentions the maintainers; a new ready cycle can
+  post another; a person's request is never blocked, and after a return to
+  draft never counted; the head stays "review required".
 
 ## Phase 6: Documentation and final check
 

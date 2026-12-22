@@ -2,7 +2,7 @@
 feature: 271-checkpoint-code-review
 gate: analyze
 round: 1
-status: open
+status: answered
 presentation_id: P271-a1
 ---
 
@@ -106,7 +106,9 @@ Q1–Q5 from clarify; see [Answers](#answers).
 
 ## Answers
 
-Clarify round 1. The questions and options are in this file at commit `238b202`.
+### Clarify round 1
+
+The questions and options are in this file at commit `238b202`.
 
 Reply to `P271-c1` (revision `4affed8`): **Q1: A, Q2: B, Q3: A, Q4: A, Q5: A**.
 
@@ -120,3 +122,16 @@ Reply to `P271-c1` (revision `4affed8`): **Q1: A, Q2: B, Q3: A, Q4: A, Q5: A**.
   native ruleset requests show a person's account. Option A still holds
   because automation requests with the workflow token, and the readiness
   request counts as one by position ([FR-007](spec.md#functional-requirements)).
+
+### Analyze round 1
+
+Reply to `P271-a1` (design revision `a57918d`): **Q6: A, Q7: A, Q8: A**. The
+questions and options are in this file at commit `c902102`.
+
+- Author: @marvinbuss, who selected the options in the Project analysis form
+  on 2026-12-22. The coordinator session
+  `f757d6ec-331a-4d20-ae2d-591a64c78444` relayed them to this session; there
+  is no pull request comment to link.
+- `decisions.py` settled all three with no reply issues.
+- These answers direct design fixes. They don't approve implementation,
+  publication or rollout.

@@ -1,12 +1,12 @@
 ---
 feature: 271-checkpoint-code-review
 issue: 271
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: in-progress
+analyze: pending
 analyze_passes: 1
 accepted_risks: 0
 approval: pending
@@ -50,3 +50,6 @@ on the human's behalf.
 - 2026-12-22 — tasks created or updated
 - 2026-12-22 — analyze started
 - 2026-12-22 — analyze pass 1: 3 finding(s) posted as questions (P271-a1, design a57918d)
+- 2026-12-22 — analyze round 1: 3 answered (P271-a1: Q6 A, Q7 A, Q8 A, relayed from @marvinbuss; see questions.md at c902102)
+- 2026-12-22 — plan updated: one SDD gates message, sweep rerun condition, no budget count for a person's request after a return to draft
+- 2026-12-22 — tasks updated: T002, T006, T007, T008 reworded; no task added or removed

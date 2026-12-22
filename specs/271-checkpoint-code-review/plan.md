@@ -76,8 +76,10 @@ Rules live in [data-model.md](data-model.md), the command and messages in
    code review; the spec review keeps the exact head (#184).
 5. **Budget.** Count automatic requests since the last readiness from the
    timeline. At three, request nothing and post one notice per ready cycle.
-6. **Sweep.** After a completed Copilot review, refresh SDD gates once if no
-   run started after that review.
+   After a return to draft, a person's request is never counted.
+6. **Sweep.** After a completed Copilot review on a ready pull request, rerun
+   its failed or cancelled SDD gates run once, unless a run that passed or
+   failed started after that review.
 
 Both requesting jobs need file contents for the comparison. A sparse
 `actions/checkout` skips them, so those two checkouts become full

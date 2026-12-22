@@ -28,9 +28,13 @@ changed.
 ## R3. Who requested
 
 - **Decision**: count workflow-token requests, plus one if the first Copilot
-  request after readiness came from another account.
+  request after readiness came from another account and the pull request was
+  never converted back to draft.
 - **Rationale**: Verified that native ruleset requests show the person's
-  account, so the event can't tell them from that person's own request.
+  account, so the event can't tell them from that person's own request. The
+  readiness request exists only the first time a pull request becomes ready
+  (FR-001); after a return to draft, the first request by another account is
+  that person's own and isn't counted (FR-006).
 - **Limits**: a person's request that arrives first takes the readiness slot.
   While per-push review is on, native per-push requests aren't counted.
 
@@ -56,8 +60,16 @@ changed.
 
 - **Finding**: Copilot's own review events create held runs with no jobs, so
   SDD gates doesn't rerun. Triage refreshes it only when there are findings.
-- **Decision**: reuse the sweep's `refresh_gates`. Ignore held, skipped and
-  startup-failed runs when deciding whether a run started after the review.
+- **Decision**: reuse the run selection of the sweep's `refresh_gates`. Rerun
+  when the pull request is ready, its head has a failed or cancelled gates run
+  from a pull request event, and no gates run that passed or failed started
+  (`run_started_at`, which a rerun updates) after the latest completed Copilot
+  review. Held, skipped and startup-failed runs don't count as passed or
+  failed. Without a failed or cancelled run there is nothing to refresh, so
+  nothing is dispatched.
+- **Not limited to SDD pull requests**: the sweep can't tell them apart
+  directly. Another pull request gets at most one harmless rerun per review.
+  Checking `sdd:` labels was rejected because it depends on them being current.
 - **Limit**: the sweep runs only with `AGENTIC_WORKFLOWS=on`. Without it, a
   person reruns SDD gates.
 
