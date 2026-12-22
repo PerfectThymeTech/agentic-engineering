@@ -56,7 +56,14 @@ In short:
    `pr`, `approval` and `reference`. Never rerun it: attempt 2 is refused.
 3. To stop the diagnostic, cancel the run. A cancelled or refused run uses
    up its approval.
-4. Read the five `stage=` lines and the `run=` line in the log. Keep any
+4. Approve and dispatch one diagnostic at a time. Never approve or
+   dispatch one while another diagnostic run is queued or running. The
+   rate-limit reserve is checked per run, with no global enforcement, so
+   this is a precaution, not a guarantee.
+5. If the run is refused because the workflow's run list didn't yet show
+   it (`approval reused`), that approval is used up. Wait until the run
+   appears in the run list, then request a new approval.
+6. Read the five `stage=` lines and the `run=` line in the log. Keep any
    record of them private, and don't post log lines as proof of
    identities.
 
