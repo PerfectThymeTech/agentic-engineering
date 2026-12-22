@@ -100,7 +100,7 @@ Both requesting jobs need file contents for the comparison. A sparse
    stops with `moved` if the live head isn't `--after`, and with
    `bookkeeping` if FR-004's comparison of `--after` against `--before` and
    the base finds no material path. A failed comparison counts as material
-   (FR-004). A missing `--before` stops with `unproven`: a nonempty pushed
+   (FR-004), except for the change-request rule in item 11. A missing `--before` stops with `unproven`: a nonempty pushed
    SHA alone proves nothing. CI recovery calls the request without these
    options: it requests only after a verified repair.
 9. **One writer at a time** (FR-003, FR-006). Triage's request moves out of
@@ -123,6 +123,24 @@ Both requesting jobs need file contents for the comparison. A sparse
     current head that started before that review. Forks never enter the
     triage, wait or recovery matrices; no dispatch, checkout of fork code or
     permission is added. A rerun that still needs an approval stays held.
+
+### Revision 3: review round 6 decision
+
+11. **A change request needs a proven repair** (FR-003, FR-005;
+    E5018566993). After `covered` and before `exhausted`, `request` finds the
+    commit that Copilot's outstanding change request reviewed (data model
+    `ChangeRequest`). It stops with `blocked` unless FR-004's comparison of
+    the live head against that commit, the base and its ancestry succeeds and
+    finds a material path. Unchanged, ledger-only, missing, rewritten or
+    uncomparable revisions all give `blocked`: unlike item 8 and coverage, a
+    failed comparison is no proof here. `blocked` comes before `exhausted`, so
+    it neither requests, counts nor posts the budget notice. The re-read
+    before writing applies the same rule. The rule lives in the shared
+    `request`, so it guards both requesters; CI recovery already stops
+    earlier on any outstanding change request (`ci_recovery.missing_review`,
+    `Stop.REVIEW`) and keeps that. Coverage (item 7) doesn't change: it stays
+    `review required` until an approval or a dismissal, whatever the request
+    rule allows.
 
 ## Rollout and revert
 
@@ -177,6 +195,8 @@ don't change.
 | `gh pr edit --add-reviewer @copilot` with the workflow token | Untested with that token; the gh-aw mutation already works here |
 | Extra automation for a second ready cycle | Q3 limits requesters; the check names the human step |
 | Let a later comment-only review clear a change request | E5017235565: only an approval or a dismissal supersedes it |
+| Re-request while a change request is outstanding whenever coverage fails | E5018566993: would re-review an unrepaired head and spend a slot |
+| Never re-request automatically while a change request is outstanding | E5018566993 allows one after a proven material repair |
 | Re-read evidence without serializing the writers | Narrows the race but both writers can still act on one state (E5017285065) |
 | A lock label or new state for the writers | Actions concurrency with `queue: max` already serializes per pull request |
 | Send forks through the sweep's candidate matrix | Would admit forks to triage and recovery paths (E5017285043) |

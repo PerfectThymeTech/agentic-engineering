@@ -24,9 +24,13 @@ python3 tooling/ci/code_review.py request --number <PR> [--before <SHA> --after 
 - Requests once with the GraphQL mutation in
   [research R4](../research.md#r4-how-to-request). An uncertain response is
   never retried in the same run.
-- Exits 0 for every outcome except `failed` (`moved`, `unproven` and
-  `bookkeeping` included). The triage step reports `failed`
+- Exits 0 for every outcome except `failed` (`moved`, `unproven`,
+  `bookkeeping` and `blocked` included). The triage step reports `failed`
   as a warning, so it never blocks the rest of the finish job.
+- While Copilot's change request is outstanding, prints `blocked` and writes
+  nothing unless the head proves a material repair since that request's
+  commit (data model `Repair`). CI recovery treats `blocked` like any other
+  outcome that requested nothing.
 
 SDD gates and CI recovery import the same functions.
 

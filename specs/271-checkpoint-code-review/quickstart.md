@@ -18,6 +18,8 @@ gh aw compile --validate --no-check-update   # gh-aw v1.4.8; then: git diff --ex
 | Fourth automatic checkpoint | No request, one notice; a person's request still works |
 | Clean review after red or cancelled SDD gates runs | Each such run rerun once, one per sweep, no push |
 | Older clean review, newer Copilot change request | SDD gates fails until a Copilot approval or a dismissal |
+| Checkpoint during a Copilot change request: unchanged, ledger-only or uncomparable head | `blocked`; no request, slot or notice; SDD gates still fails |
+| Checkpoint during a Copilot change request after a material repair | One request, subject to `pending`, `covered` and the budget; SDD gates fails until a Copilot approval or a dismissal |
 | Later error review after a clean one | The clean one still covers an unchanged head |
 | Ledger-only triage round on an uncovered head | `bookkeeping`; no request; SDD gates still fails |
 | Push by someone else before triage requests | `moved`; no request |

@@ -192,3 +192,21 @@ starts only with the separately authorized ruleset switch.
   pull request's copy, in `.github/workflows/sdd-review-triage.md` and its
   lock, with a regression test in `tooling/tests/test_gates.py` per
   Constitution VI (contradicts)
+
+## Phase 9: Review round 6 decision
+
+- [ ] T016 [US4] Make `request` in `tooling/ci/code_review.py` stop with
+  `blocked` while Copilot's change request is outstanding unless the live head
+  proves a material repair since that request's commit (plan item 11, data
+  model `Repair`), before `exhausted` and in the re-read before writing; let
+  `request_review` in `tooling/ci/ci_recovery_github.py` treat `blocked` as no
+  request (FR-003, FR-005). Extend `tooling/tests/test_code_review.py`. Check:
+  with a change request outstanding, an unchanged head, a ledger-only head and
+  an unproven head (missing or rewritten reviewed commit, failed comparison)
+  give `blocked` with no request, no budget count and no notice, also at the
+  limit; a triage round whose pushed commit isn't the head still gives
+  `moved`; a proven material repair requests once, still subject to
+  `pending`, `covered` and `exhausted`; coverage stays `review required`
+  after that request. Say in `docs/process.md` and the **Unreleased** entry
+  in `CHANGELOG.md` that automation re-requests during a change request only
+  after a proven repair. Add the cases to FR-011's mapping with `gates.py log`.

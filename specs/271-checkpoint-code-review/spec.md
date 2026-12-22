@@ -90,6 +90,22 @@ change the design, so implementing them needs a fresh approval.
   review? → Yes, from trusted check-only logic that admits forks to no write,
   triage or CI-recovery path and adds no permission (FR-005, US3.4).
 
+### Session 2026-12-22 (review round 6 handoff)
+
+Decision by @marvinbuss on the escalated review thread E5018566993, in
+[one reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/273#discussion_r5019101863)
+and [PR #273 comment 7956290205](https://github.com/PerfectThymeTech/agentic-engineering/pull/273#issuecomment-7956290205).
+The [answer record](questions.md#clarify-round-3) has the provenance. It
+changes the design, so implementing it needs a fresh approval.
+
+- E5018566993: May a checkpoint request another automatic review while a
+  Copilot change request is outstanding? → Only with positive evidence of a
+  material repair since the revision that change request reviewed. Unchanged,
+  bookkeeping-only and unproven heads get no request and use no slot; an
+  unknown comparison is no proof. Pending, deduplication and budget checks
+  still apply, and a request never clears the blocking verdict (FR-003,
+  FR-005).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - One review per completed increment (Priority: P1)
@@ -219,6 +235,12 @@ one decision notice is produced; a person's request is never suppressed.
 - A Copilot review requests changes after an earlier clean review: the change
   request blocks until a later Copilot approval or a dismissal; a later
   comment-only review doesn't supersede it.
+- A checkpoint arrives while a Copilot change request is outstanding: it
+  requests nothing, uses no slot and posts no budget notice unless the head
+  provably changed material content since the commit that change request
+  reviewed. An unchanged or bookkeeping-only head, a missing or rewritten
+  reviewed commit and a comparison that fails all request nothing; SDD gates
+  stays blocked either way.
 - A triage round pushes only bookkeeping while the head already lacks
   coverage for an earlier material edit: the round requests nothing; SDD gates
   still shows "review required".
@@ -270,6 +292,13 @@ one decision notice is produced; a person's request is never suppressed.
   The two requesters MUST act one at a time per pull request, using existing
   GitHub controls, and MUST re-read the head, pending requests, reviews and
   budget evidence immediately before requesting or posting the notice.
+  While a Copilot change request is outstanding (FR-005), neither requester
+  MUST request, count a request or post the budget notice unless FR-004's
+  comparison of the head against the commit that change request reviewed
+  succeeds and finds a material difference. Here, unlike FR-004's coverage
+  rule, a comparison that can't be computed proves nothing and blocks the
+  request. Pending, deduplication and budget checks still apply after such a
+  repair, and a request never supersedes the change request.
 - **FR-004**: A revision MUST count as bookkeeping-only relative to the last
   reviewed revision only when a content comparison proves it: the revision
   equals the reviewed revision combined with a clean merge of its base, or
@@ -313,7 +342,9 @@ one decision notice is produced; a person's request is never suppressed.
   revert it.
 - **FR-011**: Focused offline tests MUST demonstrate: initial review,
   several intermediate pushes, one repair checkpoint, duplicate events, a
-  bookkeeping-only change, a late material edit, and an exhausted budget.
+  bookkeeping-only change, a late material edit, an exhausted budget, and a
+  checkpoint during an outstanding change request (unchanged, bookkeeping-only,
+  unproven, moved and proven repair).
 
 ### Key Entities
 

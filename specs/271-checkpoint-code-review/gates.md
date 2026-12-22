@@ -1,18 +1,18 @@
 ---
 feature: 271-checkpoint-code-review
 issue: 271
-awaiting: agent
+awaiting: human
 clarify: passed
-clarify_rounds: 2
+clarify_rounds: 3
 plan: done
 tasks: done
 analyze: passed
-analyze_passes: 5
+analyze_passes: 6
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 4
 converge_gap_passes: 2
 review_rounds: 6
@@ -109,3 +109,12 @@ on the human's behalf.
 - 2026-12-22 — converge pass 4 (full, final comparison, 66 keys) on 053f670: next=eligible, no gaps. Local: python-unittest (1388 tests, 2 CI-only skips), shellcheck, action-pins, actionlint 1.7.12, gh-aw v1.4.8 compile --validate (no drift). pr_head: dependency-review-synthetic and powershell-lint passed in CI run 51085442133 attempt 1 (Harness checks job 157741303277). SDD gates run 51085442043 parsed the redirected gh api --paginate --jq '.[]' reviews stream and evaluated coverage, live evidence that E5018378872 is not a gap. E5018566993 stays with a person's triage decision.
 - 2026-12-22 — converged after 4 pass(es); tests green
 - 2026-12-22 — review round 6: 0 applied, 0 rejected, 2 escalated
+- 2026-12-22 — spec updated for review round 6 escalation E5018566993 (decided by @marvinbuss in thread discussion_r5019101863 and PR #273 comment 7956290205); clarify and every later gate reopened
+- 2026-12-22 — clarify round 3: E5018566993 integrated into FR-003, an edge case and FR-011 (no request, slot or notice during an outstanding Copilot change request without a proven material repair; an uncomputable comparison is no proof)
+- 2026-12-22 — clarify passed after 3 round(s); fresh scan found no remaining questions
+- 2026-12-22 — plan updated: revision 3 item 11 (blocked outcome before exhausted; item 8's failed-comparison rule excludes it); data model Repair and RequestOutcome, contract, quickstart
+- 2026-12-22 — tasks updated: Phase 9 adds T016; T001-T015 unchanged
+- 2026-12-22 — analyze pass 6 (design revision 3): spec FR-003/FR-004/FR-005/FR-011 and edge cases, plan items 7, 8 and 11, data model, contract, quickstart and T016 cross-checked; CI recovery's earlier Stop.REVIEW and triage's moved/unproven order unchanged; 0 findings
+- 2026-12-22 — analyze passed after 6 pass(es); waiting for approval
+- 2026-12-22 — E5019034909 checked, no change: GitHub's permissions table lists POST issues/{n}/comments under Pull requests: write; #148's 403 was pull-requests: read; recover keeps issues: read, pull-requests: write
+- 2026-12-22 — implementation approval asked (Q14) for T016; Q13 no longer covers the changed design

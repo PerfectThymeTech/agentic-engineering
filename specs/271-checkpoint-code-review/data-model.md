@@ -24,6 +24,21 @@ If it is `CHANGES_REQUESTED`, the change request is outstanding and the result
 is `review required`, whatever `CompletedReview` covers. A dismissed review
 has state `DISMISSED`, so a dismissed change request or approval never counts.
 
+While it is outstanding, its `commit_id` is the revision a repair is measured
+against (`Repair`).
+
+## Repair
+
+Only while a `ChangeRequest` is outstanding, for either requester.
+
+| Field | Rule |
+| --- | --- |
+| `reviewed` | The outstanding `ChangeRequest`'s `commit_id`; missing or not a full SHA means unproven |
+| `proven` | FR-004's comparison of the live head against `reviewed` and `base` (ancestry included) succeeds and finds a material path |
+
+Unchanged, ledger-only and unproven (missing, rewritten or uncomparable)
+revisions are not `proven`.
+
 ## Coverage
 
 | Field | Rule |
@@ -72,7 +87,9 @@ Only for a triage round (`--before` and `--after` given).
 ## RequestOutcome
 
 One of `moved`, `unproven`, `draft`, `bookkeeping`, `pending`, `covered`,
-`exhausted`, `requested`, `failed`, checked in that order (`moved`,
-`unproven` and `bookkeeping` only with `RoundChange`). Before `exhausted`
+`blocked`, `exhausted`, `requested`, `failed`, checked in that order (`moved`,
+`unproven` and `bookkeeping` only with `RoundChange`). `blocked` means a
+`ChangeRequest` is outstanding and `Repair` isn't `proven`; it requests,
+counts and posts nothing. Before `exhausted`
 posts its notice and before `requested`, the evidence is read again and the
 order rechecked. `exhausted` posts one notice per `RequestBudget.since`.

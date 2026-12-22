@@ -1,52 +1,54 @@
 ---
 feature: 271-checkpoint-code-review
 gate: analyze
-round: 5
-status: answered
+round: 6
+status: open
 ---
 
-# Approval question: answered
+# Approval question: open
 
-T010-T014 are implemented as approved in Q12, but convergence pass 2 found
-one place where the code can't follow the approved plan. Plan item 9 said
-triage's `request_review` job "needs" the finish job. gh-aw v1.4.8 refuses to
-compile a custom job that depends on finish, because finish uses the
-status-only detection gate (it must run even after a failed round). So
-`request_review` needs the lock and safe-output jobs and runs beside finish.
-Plan item 9 now says so, which reopens approval. Analyze pass 5 found nothing
-else. Answer from any device:
+Review round 6 escalated E5018566993: a checkpoint could request another
+Copilot review while Copilot's change request on an unrepaired head was still
+outstanding. Your decision changes FR-003, so clarify, plan, tasks and analyze
+ran again (clarify round 3 below, analyze pass 6 found nothing else), and
+implementation waits for this approval. Answer from any device:
 
-- **On the pull request**, comment `@copilot approve`.
+- **On the pull request**, comment `@copilot approve`, or `@copilot Q14: B`
+  with the changes.
 - **In a live agent session**, answer `approve`, or describe the changes.
 
-## Q13: Approve the amended plan item 9
+## Q14: Approve the change-request request rule
 
-**Question:** Do you approve plan item 9 as amended, with `request_review`
-running beside finish instead of after it?
+**Question:** Do you approve FR-003's new change-request rule, plan item 11,
+data model `Repair`, the contract's `blocked` outcome and task T016?
 
-Why it matters: nothing else changes. The code is already written this way
-and convergence finishes once you approve. The approval covers `plan.md` at
-the design revision in the pull request status. It doesn't authorize
-merging, a live experiment or the ruleset switch.
+Why it matters: T016 is the only new work. The approval covers the design
+artifacts at the design revision in the pull request status. It doesn't
+authorize merging, a live experiment, settings or ruleset changes, thread
+closures or a history rewrite.
 
 | Option | Description |
 | --- | --- |
-| A | Approve: keep `request_review` beside finish |
-| B | Request changes (describe them; for example, also reword FR-003, which reopens clarify) |
+| A | Approve: implement T016 as written |
+| B | Request changes (describe them) |
 
 What to know before you approve:
 
-- **Why the order doesn't matter:** the request reads the pull request, its
-  timeline, requested reviewers and reviews. It never reads the triage lock
-  label that finish removes. It still runs only when the round pushed, in the
-  shared `sdd-code-review-pr-<N>` group with `queue: max`, with no added
-  permission, and re-reads its evidence right before writing.
-- **FR-003 wording:** it calls "the triage round's finish step" a requester.
-  That reads as the round's closing jobs, which now include `request_review`.
-  Option A keeps that wording.
-- **Checks:** this sandbox can't install PSScriptAnalyzer 1.24.0, so the
-  PowerShell lint test failed locally. The change touches no PowerShell, and
-  CI's Harness checks run it.
+- **Rule:** while Copilot's latest decisive review requests changes, both
+  requesters stop with `blocked` unless FR-004's comparison of the live head
+  against the commit that review covered succeeds and finds a material path.
+  Unchanged, ledger-only, missing, rewritten and uncomparable revisions are
+  no proof. After a proven repair the pending, deduplication and budget checks
+  still apply.
+- **Budget notice:** `blocked` comes before `exhausted`, so it never posts
+  the budget notice either. The change request already blocks `SDD gates`
+  and names the next step, so a second notice would add noise.
+- **Unchanged:** coverage still needs a later approval or a dismissal;
+  triage's `moved` and `unproven` checks keep their order; CI recovery keeps
+  stopping earlier on any outstanding change request; no permission changes.
+- **E5019034909:** the recovery job keeps `pull-requests: write`. GitHub's
+  permission table lists that permission for posting a pull request's
+  conversation comment, and #148's 403 came from `pull-requests: read`.
 
 ## Answers
 
@@ -165,3 +167,21 @@ Reply to Q13 (design revision `a0e0a859304d7247859020893306932b3b9d196b`):
   implementation (E5018464825) before final review.
 - It doesn't cover a live experiment, settings or ruleset changes, thread
   closures, a history rewrite or a merge.
+
+### Clarify round 3
+
+Decision on review thread E5018566993, escalated in review round 6, from
+@marvinbuss in the [thread](https://github.com/PerfectThymeTech/agentic-engineering/pull/273#discussion_r5019101863)
+and [PR #273 comment 7956290205](https://github.com/PerfectThymeTech/agentic-engineering/pull/273#issuecomment-7956290205)
+on 2026-12-22. It answers the escalation, not a clarify presentation, so
+there is no presentation ID and `decisions.py` wasn't used.
+
+- E5018566993 ([thread](https://github.com/PerfectThymeTech/agentic-engineering/pull/273#discussion_r5018566993)):
+  while a change request is outstanding, neither request path requests or
+  consumes a slot without positive evidence of a substantive repair against
+  the reviewed revision; an unknown comparison is no proof. The blocking
+  verdict stays until a valid approval or a dismissal, and coverage stays
+  separate from permission to request. Cover unchanged, ledger-only,
+  unproven, moved and verified repair cases.
+- The same comment asks for one consolidated approval of the revised design
+  before implementation (Q14).
