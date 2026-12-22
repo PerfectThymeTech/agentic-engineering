@@ -63,7 +63,8 @@ re-review, outdated or not.
 ### Session 2026-12-22
 
 Answered by @marvinbuss in the Project clarification form for `P261-C1`, as
-relayed by the coordinating session. See the [record](questions.md#settled).
+relayed by the coordinating session. The full record is `questions.md` at
+commit `8e7c535`.
 
 - Q: What should the fix for #261 change? (Q1) → A: The index marker, the docs
   correction and one focused regression test (option A).

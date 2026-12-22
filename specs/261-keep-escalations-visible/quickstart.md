@@ -26,6 +26,6 @@ is offline.
    cause, it isn't limited to outdated threads, and resolving isn't a
    decision.
 
-4. **Scope** (FR-005): review `git diff --stat origin/main`. Expected: only
+4. **Scope** (FR-005): review `git diff --stat origin/main...HEAD`. Expected: only
    the files named in the [plan](plan.md#source-code-repository-root) and
    this feature's directory.

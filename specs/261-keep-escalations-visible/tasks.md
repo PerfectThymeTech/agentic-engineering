@@ -15,7 +15,7 @@ only the resolved, undecided entry has the new state text.
 
 - [ ] T001 [US1] Add the failing regression test `test_resolved_undecided_entry_says_resolving_is_not_a_decision` to `tooling/tests/test_triage_decisions.py`, using the existing fixtures. In one index, assert the full state text of a resolved undecided thread (FR-001) and of an open undecided thread, a resolved thread with `triage: apply`, a resolved thread with `triage: explain` and a resolved handoff (FR-002). Assert that the resolved undecided ID stays in `view.selectable`.
   Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py -v` (quickstart step 1) fails only in this test, because the resolved undecided entry reads `undecided · Next: maintainer`. T002 makes it pass.
-- [ ] T002 [US1] In `View.render()` in `tooling/ci/triage_decisions.py`, use the FR-001 state text when an entry has no decision and `thread["isResolved"]` is true. Leave the claimed, handoff and resolution-pending branches, `digest` and `selectable` unchanged. Add one `CHANGELOG.md` entry under `[Unreleased]` for the index text and the corrected docs (#261).
+- [ ] T002 [US1] In `View.render()` in `tooling/ci/triage_decisions.py`, use the FR-001 state text when an entry has no decision and `thread["isResolved"]` is true. Leave the claimed, handoff and resolution-pending branches, `digest` and `selectable` unchanged. Add one `CHANGELOG.md` entry under `[Unreleased]` for the index text (#261).
   Check: the T001 command passes, with no existing test edited.
 
 ## Phase 3: US2 - Accurate guidance about who resolves threads (P2)
