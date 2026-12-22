@@ -145,8 +145,10 @@
   and successfully completes publication republishes the notice: it
   sends the one `issue` body PATCH only if its newly rendered body
   differs from the live body; otherwise it sends none and records the
-  notice through today's unchanged-body path. If that publication fails
-  too, the same accepted gap applies to that sweep. Whether the earlier PATCH
+  notice through today's unchanged-body path. Only a later `issue` body
+  PATCH that again fails or can't be confirmed while the pull request
+  stays a draft falls under this acceptance; any other publication
+  failure keeps today's draft fallback. Whether the earlier PATCH
   applied doesn't decide which, because a status refresh can rebuild the
   body in between. The fix adds no second write for this case
   (Q8: B), and the neutral line stays as Q9: A defines it.

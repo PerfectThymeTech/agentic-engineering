@@ -7,7 +7,7 @@ clarify_rounds: 1
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 9
+analyze_passes: 10
 accepted_risks: 1
 approval: pending
 approved_by:
@@ -120,3 +120,4 @@ on the human's behalf.
 - 2026-12-22 — analyze pass 9 (revision 9c9f9a1, independent review): I8 I9 resolved; I7 (republish needs a successful publication) fixed per Q15 B, U3 (omitted body on the draft path) fixed per Q9 A; no new findings; I1 stays resolved by the accepted risk
 - 2026-12-22 — plan.md changed (unusable readback covers an omitted body): tasks reopened; T005 reworded; analyze and approval stay pending
 - 2026-12-22 — tasks confirmed against the revised plan
+- 2026-12-22 — analyze pass 10 (revision b73ddad, independent review): I7 U3 resolved; new I10 (R7 widened the accepted gap to any later publication failure) fixed per Q15 B by limiting it to its accepted scope; I1 stays resolved
