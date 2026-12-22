@@ -788,6 +788,28 @@ class StartConfirmation(ProjectCase):
         self.synced = self.root
         self.assertEqual(self.start(proof=False)["cycle"], "C001")
 
+    def test_readiness_write_requires_confirmation_only_for_a_synced_test_record(self):
+        args = ("readiness", "--root", str(self.synced), "--by", self.lead)
+        before = self.files()
+        code, result = self.cli(*args)
+        self.assertEqual(code, wb.EXIT_OK, result)
+        self.assertEqual(self.files(), before)
+
+        self.confirm(singleWriter=False)
+        proof = ("--mapping-evidence", str(self.proof))
+        for extra in ((), proof):
+            with self.subTest(extra=extra):
+                code, result = self.cli(*args, "--write", *extra)
+                self.assertEqual(code, wb.EXIT_ONBOARDING, result)
+                self.assertEqual(result["details"]["question"], wb.START_QUESTION)
+                self.assertEqual(self.files(), before)
+
+        self.confirm()
+        code, result = self.cli(*args, "--write", *proof)
+        self.assertEqual(code, wb.EXIT_OK, result)
+        code, result = self.cli("readiness", "--root", str(self.root), "--write")
+        self.assertEqual(code, wb.EXIT_OK, result)
+
 
 class TransferCase(ProjectCase):
     """A discovery held in a chat that could only read the record."""

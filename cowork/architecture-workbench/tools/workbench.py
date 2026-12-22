@@ -7857,8 +7857,7 @@ def _readiness(project: Project, args: argparse.Namespace) -> int:
         raise WorkbenchError("no manifest", EXIT_ONBOARDING)
     if args.write:
         _guard_record(project, manifest)
-    test = bool(manifest["project"].get("testRecord"))
-    _mapping_access(project, manifest, user=args.by or None, write=args.write and not test,
+    _mapping_access(project, manifest, user=args.by or None, write=args.write,
                     onboarding=bool(args.attest), inspect_tree=True)
     attestations = manifest.setdefault("onboarding", {}).setdefault("attestations", {})
     for pair in args.attest or []:
