@@ -43,7 +43,9 @@ and how to upgrade a repository created from the template.
 
 - The **Review decisions** index now marks an undecided escalation in a
   resolved thread as `resolved on GitHub, not a decision`, so a thread that
-  Copilot code review resolved doesn't look settled (#261).
+  Copilot code review resolved doesn't look settled. Near the index's size
+  limit, the excerpts of marked entries may be shortened, so every entry and
+  reply option stays available (#261).
 
 ### Removed
 

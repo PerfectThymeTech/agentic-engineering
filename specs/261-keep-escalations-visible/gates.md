@@ -11,7 +11,7 @@ analyze_passes: 3
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 1
 converge_gap_passes: 0
@@ -78,3 +78,5 @@ on the human's behalf.
 - 2026-12-22 — approved for implementation by @marvinbuss: Q6 A for design revision 07ec6e8, which also confirms Q1-Q3 A (https://github.com/PerfectThymeTech/agentic-engineering/pull/272#issuecomment-7949991903); design files unchanged since 07ec6e8
 - 2026-12-22 — implement session: T004-T005 (Phase 4: US1 - Keep near-limit indexes whole)
 - 2026-12-22 — T004: near-limit regression added; 54 decision tests run and only test_marked_index_that_fit_before_stays_whole fails, at assertTrue(view.complete), because the marked index falls back to the oversized text (T005 makes it pass)
+- 2026-12-22 — T005: size boundary implemented in View.render(); all 54 decision tests pass with no existing test edited; full harness 1300 of 1302 pass, the other two (dependency-review action checkout, PSScriptAnalyzer) need CI-only fixtures; action pins OK; 600 random indexes match a brute-force reading of contract steps 1-4
+- 2026-12-22 — implementation complete
