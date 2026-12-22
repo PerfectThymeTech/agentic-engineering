@@ -2,7 +2,7 @@
 feature: 271-checkpoint-code-review
 gate: analyze
 round: 7
-status: open
+status: answered
 ---
 
 # Approval question
@@ -207,3 +207,16 @@ Reply to Q14 (design revision `88bdd4650f18f89ceb657bb6fcb70aa728107b81`):
 - It keeps permissions unchanged and doesn't cover a live experiment,
   settings or ruleset changes, a rollout, thread closures, triage commands,
   the decision index, a force-push or a merge.
+
+### Implementation approval for the readiness guard
+
+Reply to Q15 (design revision `72ace4945101fd4afe25ea06c3fad3cd0a27fa37`):
+**A, approve**.
+
+- Author: @marvinbuss, in this live session's `ask_user` form on 2026-12-22.
+  There is no pull request comment to link.
+- It covers plan items 12 and 13, T003's changed check, T017 and T018 as
+  written. The earlier approvals stand.
+- It keeps permissions unchanged and doesn't cover a live experiment,
+  settings or ruleset changes, a rollout, thread closures, a force-push or a
+  merge.
