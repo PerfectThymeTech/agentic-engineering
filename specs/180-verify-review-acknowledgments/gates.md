@@ -1,13 +1,13 @@
 ---
 feature: 180-verify-review-acknowledgments
 issue: 180
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 3
+analyze: in-progress
+analyze_passes: 4
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -128,3 +128,5 @@ on the human's behalf.
 - 2026-12-22 — author-side repair batch 2 (maintainer-authorized, offline report only): E5016901544 thread and index comments without both isMinimized and lastEditedAt mark that source untrusted (history_gap, no proof, effects uncertain), mistyped fields still exit 2; E5016901650 effects carry the data-model thread identity (node/root), render prints only the verified public root as thread and never the node or an unverified target; E5016901732 receipts deduplicate on effect, run/attempt and observed fields, disagreeing copies of one attempt stay uncertain; triage_report 115 OK, fixtures replay byte-identical, focused 214 OK, harness 1415 run (2 known env-only supply-chain failures)
 - 2026-12-22 — Design revision for E5019016575 at 8bdf44c, per @marvinbuss (PR #250 comment 7957527787; Project form approval of the design revision only): a timeline comment without recorded minimized and last_edited_at must make timeline history untrusted even when coverage says complete, so no grouped command, index/claim or publication evidence is trusted. Plan, data model, contract, quickstart and a new task T023 change; spec FR-011/FR-013/FR-014 and US2/AC2 already require it, so clarify stays passed. Reset tasks, analyze, approval, implement and converge; the approval at e42a2bd does not cover this revision. Review-history hold unchanged.
 - 2026-12-22 — tasks updated: T023 (shared Phase 6) adds the E5019016575 repair with six missing-metadata cases, fixture fields and quickstart rechecks; T015–T022 unchanged. Plan item 1, data-model Comment metadata, contract Inputs and trust and quickstart step 4 document the required fields and the untrusted outcome. Size 9 tasks, 2 story phases, largest 3; no limit exceeded. Analysis and approval pending.
+- 2026-12-22 — Analysis pass 4 started at f89e0a6 for the E5019016575 design revision; approval pending, the e42a2bd approval not carried forward.
+- 2026-12-22 — analyze pass 4 at f89e0a6: 4 finding(s) posted as questions Q16-Q19 (P1e4f017e): U1 HIGH edited grouped command, I1 HIGH claim conflict under an untrusted timeline, L1 MEDIUM instruction link with unknown visibility, C1 MEDIUM precise T023 outcomes; decisions.py reconciled 4 ready, 0 reply issues; implementation not started
