@@ -86,7 +86,7 @@ accepted selection with the original human reply.
   shows a changed upstream result disproving one of two defects without
   changing the request or head, refuses an earlier-episode question and
   another approved feature, and keeps the remaining defect outstanding.
-- [ ] T015 [US1] Test `tooling/tests/test_repair.py` and `tooling/tests/test_pr_state.py` first, then accept only a comment whose entire trimmed body is one instruction line in `tooling/ci/repair.py` and the status reader in `tooling/ci/status_block.py` (FR-003).
+- [X] T015 [US1] Test `tooling/tests/test_repair.py` and `tooling/tests/test_pr_state.py` first, then accept only a comment whose entire trimmed body is one instruction line in `tooling/ci/repair.py` and the status reader in `tooling/ci/status_block.py` (FR-003).
   Check: `python3 -m unittest tooling.tests.test_repair tooling.tests.test_pr_state.StatusBlockTest -v`
   (quickstart 5) accepts the one-line reply and refuses the same instruction
   with prose, quotes, code, HTML attributes, comments or reference

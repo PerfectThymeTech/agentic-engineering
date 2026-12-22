@@ -30,7 +30,6 @@ import tempfile
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cache
-from html.parser import HTMLParser
 from pathlib import Path
 from typing import Iterable
 from urllib.parse import quote
@@ -504,105 +503,20 @@ class Decision:
     issues: tuple[tuple[int, str], ...] = ()
 
 
-class _HTMLExamples(HTMLParser):
-    def __init__(self, ignored_starts: set[int]) -> None:
-        super().__init__(convert_charrefs=False)
-        self.ignored_starts = ignored_starts
-        self.tags: list[str] = []
-        self.start = 0
-        self.lines: set[int] = set()
+def _instruction(body: str) -> str | None:
+    """The comment's entire trimmed body when it is one line that addresses a repair question (Q15).
 
-    def handle_starttag(self, tag: str, attrs: list) -> None:
-        if tag in ("pre", "code", "blockquote"):
-            if not self.tags:
-                number = self.getpos()[0]
-                if number in self.ignored_starts:
-                    return
-                self.start = number
-            self.tags.append(tag)
-
-    def handle_endtag(self, tag: str) -> None:
-        if self.tags and self.tags[-1] == tag:
-            self.tags.pop()
-            if not self.tags:
-                self.lines.update(range(self.start, self.getpos()[0] + 1))
-
-    def handle_startendtag(self, tag: str, attrs: list) -> None:
-        self.handle_starttag(tag, attrs)
-
-
-def _span_lines(lines: list[str]) -> set[int]:
-    """A Markdown code span can cross lines, but not a blank paragraph break."""
-    ignored: set[int] = set()
-    runs: list[tuple[int, int, int]] = []
-    for number, line in enumerate([*lines, ""], 1):
-        if line.strip():
-            for match in re.finditer(r"(\\*)(`+)", line):
-                width = len(match[2])
-                runs.append((number, width, width - (len(match[1]) % 2)))
-            continue
-        last = {width: index for index, (_, width, _) in enumerate(runs)}
-        opening = start = 0
-        for index, (row, width, unescaped) in enumerate(runs):
-            if opening:
-                if width == opening:
-                    ignored.update(range(start, row + 1))
-                    opening = 0
-            elif unescaped and last.get(unescaped, -1) > index:
-                opening, start = unescaped, row
-        runs.clear()
-    return ignored
-
-
-def _instructions(body: str) -> list[str]:
-    """Unquoted lines outside code blocks that address a repair question."""
-    found, fence = [], ""
-    in_comment = quoted = False
-    lines = body.replace("\r\n", "\n").split("\n")
-    markup = list(lines)
-    ignored_starts = set()
-    for index, line in enumerate(lines):
-        start = line.lstrip(" ")
-        stripped = start.rstrip()
-        indented = len(line) - len(start) > 3 or start.startswith("\t")
-        if fence:
-            if not indented and stripped.startswith(fence) and not stripped.strip(fence[0]):
-                fence = ""
-            markup[index] = ""
-            continue
-        if not stripped:
-            if not in_comment:
-                quoted = False
-        elif stripped.startswith(">"):
-            quoted = True
-        if in_comment:
-            close = line.find("-->")
-            if close != -1:
-                in_comment = bool(re.search(r"<!--(?:(?!-->).)*$", line[close + 3:]))
-            continue
-        if indented or quoted:
-            ignored_starts.add(index + 1)
-            continue
-        opening = auto_continue.FENCE_RE.match(line)
-        if opening:
-            fence = opening.group(1)
-            markup[index] = ""
-        elif "<!--" in line:
-            in_comment = bool(re.search(r"<!--(?:(?!-->).)*$", line))
-        elif MENTION_RE.search(line):
-            found.append((index + 1, stripped))
-    if not found:
-        return []
-    examples = _HTMLExamples(ignored_starts)
-    try:
-        examples.feed("\n".join(markup))
-        examples.close()
-    except AssertionError:  # HTMLParser rejects some malformed declarations.
-        return []
-    spans = _span_lines(markup)
-    return [text for number, text in found
-            if number not in spans and number not in examples.lines
-            and not (examples.tags and number >= examples.start)]
+    Prose, quotes, code, HTML (attributes and comments too) or link reference definitions around an
+    instruction make the comment no decision at all: nothing hidden or quoted in a reply can grant. A line
+    indented as a Markdown code block is code, not a reply."""
+    lines = [line for line in body.splitlines() if line.strip()]
+    if len(lines) != 1:
+        return None
+    text = lines[0].strip()
+    indent = lines[0][:len(lines[0]) - len(lines[0].lstrip())]
+    if "\t" in indent or len(indent) > 3 or not MENTION_RE.match(text):
+        return None
+    return text
 
 
 def _reply(comment: object, prefix: str, can_write) -> Reply | tuple[int, str] | None:
@@ -610,8 +524,8 @@ def _reply(comment: object, prefix: str, can_write) -> Reply | tuple[int, str] |
     body = comment.get("body") if isinstance(comment, dict) else None
     if not isinstance(body, str) or MARKER_RE.match(body.replace("\r\n", "\n")):
         return None
-    found = _instructions(body)
-    if not found:
+    found = _instruction(body)
+    if found is None:
         return None
     cid, user = comment.get("id"), comment.get("user")
     if type(cid) is not int or cid <= 0 or not isinstance(user, dict):
@@ -625,9 +539,7 @@ def _reply(comment: object, prefix: str, can_write) -> Reply | tuple[int, str] |
         return cid, "edited or undated reply"
     if comment.get("html_url") != f"{prefix}{cid}":
         return cid, "reply belongs to another pull request"
-    if len(found) != 1:
-        return cid, "several instructions in one reply"
-    match = INSTRUCTION_RE.fullmatch(found[0])
+    match = INSTRUCTION_RE.fullmatch(found)
     if not match:
         return cid, "malformed instruction"
     action, question, rest = match.group(1).lower(), int(match.group(2)), match.group(3)

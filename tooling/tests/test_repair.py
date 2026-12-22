@@ -272,7 +272,7 @@ class RepairDecisionTest(unittest.TestCase):
         return repair.decide(chain, list(comments), TARGET, MAINTAINERS, server=SERVER)
 
     def test_a_named_reply_grants_exactly_that_subset_once(self):
-        decision = self.decide(self.q1, comment(1001, "Checked the logs.\n@copilot repair 900: D2"))
+        decision = self.decide(self.q1, comment(1001, "\n  @copilot repair 900: D2 \r\n\n"))
         self.assertEqual((decision.state, decision.question, decision.selection), ("granted", 900, ("D2",)))
         source = decision.sources[0]
         self.assertEqual((source.id, source.login, source.user, source.url),
@@ -304,35 +304,22 @@ class RepairDecisionTest(unittest.TestCase):
                 self.assertEqual(decision.state, "waiting")
                 self.assertEqual([issue[0] for issue in decision.issues], [1001])
 
-    def test_instructions_in_markdown_examples_are_ignored(self):
-        for example in ("    @copilot repair 900: D1", "\t@copilot repair 900: D1",
-                        "<!-- example\n@copilot decline 900\n-->",
-                        "> Example\n@copilot decline 900", "```html\n<pre>\n```", "    <pre>"):
-            with self.subTest(example=example):
-                reply = comment(1001, f"{example}\n\n   @copilot repair 900: D2")
-                self.assertEqual(self.decide(self.q1, reply).selection, ("D2",))
-
-    def test_instructions_in_html_code_examples_are_ignored(self):
-        example = "@copilot decline 900"
-        for opening, closing in (("<PRE class='example'>", "</PRE>"), ("<pre><code>", "</code></pre>"),
-                                 ("<code\n    class='example'>", "</code>")):
-            with self.subTest(opening=opening):
-                body = f"{opening}\n{example}\n{closing}"
-                self.assertEqual(self.decide(self.q1, comment(1001, body)).state, "waiting")
-                reply = comment(1001, f"{body}\n\n@copilot repair 900: D2")
-                self.assertEqual(self.decide(self.q1, reply).selection, ("D2",))
-
-    def test_instructions_in_html_quotes_and_multiline_code_spans_are_ignored(self):
-        for body in ("<BLOCKQUOTE cite='example'>\n@copilot repair 900: D1\n</BLOCKQUOTE>",
-                     "An example: `\n@copilot repair 900: D1\n`",
-                     "An example: ``text `\n@copilot repair 900: D1\nend``"):
+    def test_only_a_whole_comment_of_one_instruction_line_decides(self):
+        reply = "@copilot repair 900: D2"
+        for body in (f"Checked the logs.\n{reply}", f"{reply}\nThanks!", f"{reply}\n\n{reply}",
+                     f"> Example\n{reply}", f"> {reply}", f"    {reply}", f"\t{reply}", f"`{reply}`",
+                     f"```\n{reply}\n```", f"<pre>\n{reply}\n</pre>", f"<code class='example'>{reply}</code>",
+                     f"<p title='{reply}'></p>", f"<!-- {reply} -->", f"<!-- example -->\n{reply}",
+                     f"{reply}\n<!-- example -->", f"[example]: https://example.com\n{reply}",
+                     f"{reply}\n[1]: https://example.com '{reply}'", f"{reply}\u2028Thanks", f"{reply}\x0bThanks"):
             with self.subTest(body=body):
-                self.assertEqual(self.decide(self.q1, comment(1001, body)).state, "waiting")
-                reply = comment(1001, f"{body}\n\n@copilot repair 900: D2")
-                self.assertEqual(self.decide(self.q1, reply).selection, ("D2",))
-
-        reply = comment(1001, "A literal \\` followed by an answer:\n@copilot repair 900: D2\n`")
-        self.assertEqual(self.decide(self.q1, reply).selection, ("D2",))
+                decision = self.decide(self.q1, comment(1001, body))
+                self.assertEqual((decision.state, decision.selection, decision.issues), ("waiting", (), ()))
+        for body in (f"{reply} <!-- example -->", f"{reply} [1]: https://example.com"):
+            with self.subTest(body=body):
+                decision = self.decide(self.q1, comment(1001, body))
+                self.assertEqual((decision.state, decision.issues), ("waiting", ((1001, "malformed defect ID"),)))
+        self.assertEqual(self.decide(self.q1, comment(1001, f"  {reply}\n")).selection, ("D2",))
 
     def test_reverting_scope_needs_a_new_question(self):
         narrower = obligation(scope={**SCOPE, "checks": ["Project checks"]})

@@ -425,7 +425,8 @@ base and tested revisions, the approved outcome, the defects (`D1`, `D2`,
 ...) with their failing runs and tests, the allowed changes, the required
 checks and everything still blocking completion or merge.
 
-Answer in one pull request comment, on its own unquoted line, with the
+Answer with a pull request comment that holds only the instruction, one
+line with nothing else (no greeting, quote, code or HTML), using the
 question's comment ID from its link:
 
 - `@copilot repair 812: D1, D2` authorizes exactly those defects. Omitted

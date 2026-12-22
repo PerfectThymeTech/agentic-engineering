@@ -1803,12 +1803,18 @@ and record lower-severity findings as risks.
     def test_repair_status_distinguishes_each_decision_state(self):
         q = self.question(812)
         stale = self.question(812, head="9" * 40)
-        grant = self.reply(1001, "Checked.\n@copilot repair 812: D1")
+        grant = self.reply(1001, "@copilot repair 812: D1")
         cases = {
             "no question yet": ({}, [], "Agent: ask the repair question for `aaaaaaa`",
                                 ["repair obligation outstanding"]),
             "waiting": ({}, [q], "Maintainer: answer repair question 812 for D1, D2 at `aaaaaaa`",
                         ["D1, D2 outstanding", "review history incomplete"]),
+            "grant with prose": ({}, [q, self.reply(1001, "Checked.\n@copilot repair 812: D1")],
+                                 "Maintainer: answer repair question 812 for D1, D2 at `aaaaaaa`",
+                                 ["D1, D2 outstanding"]),
+            "grant in a quote": ({}, [q, self.reply(1001, "> @copilot repair 812: D1")],
+                                 "Maintainer: answer repair question 812 for D1, D2 at `aaaaaaa`",
+                                 ["D1, D2 outstanding"]),
             "declined": ({}, [q, self.reply(1001, "@copilot decline 812")],
                          "Maintainer: decide the next step; repair question 812 was declined at `aaaaaaa`",
                          ["D1, D2 outstanding (repair declined)"]),
