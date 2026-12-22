@@ -426,6 +426,24 @@ class SourceCards(DiscoveryCase):
             self.assertFalse({"sources", "sourceText"} & set(self.card(qid, fmt)))
         self.assertNotIn("Public source", self.card(qid, "text") + self.card(qid, "markdown"))
 
+    def test_cp1_refuses_to_include_an_unsafe_or_untitled_source(self):
+        good, bad = self.source(), self.source("Release notes")
+        for values in ({"location": "https://example.org/doc?token=secret-value"}, {"location": None},
+                       {"location": self.page, "title": " "}):
+            with self.subTest(values=values):
+                self.edit(bad, **values)
+                before = self.snapshot()
+                code, result = self.cli("approve", "--root", str(self.root), "--checkpoint", "CP1", "--by", self.lead,
+                                        "--decision", "include", "--ref", good, "--ref", bad)
+                self.assertNotEqual(code, 0)
+                self.assertIn(bad, str(result))
+                self.assertNotIn("secret-value", str(result))
+                self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.cli("approve", "--root", str(self.root), "--checkpoint", "CP1", "--by", self.lead,
+                                  "--decision", "exclude", "--ref", bad)[0], 0)
+        self.assertEqual(self.cli("approve", "--root", str(self.root), "--checkpoint", "CP1", "--by", self.lead,
+                                  "--decision", "include", "--ref", good)[0], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

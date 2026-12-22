@@ -2540,6 +2540,11 @@ APPROVAL_BASES = ("asked", "explicit-request", "prior-decision")
 REUSABLE_CHECKPOINTS = ("CP1",)
 
 
+def _includes(decision: str) -> bool:
+    return bool(re.fullmatch(r"include(?:d(?: as requested)?| all| all proposed| selected(?: only)?)?",
+                             decision.strip(), re.I))
+
+
 def _validate_approval(project: Project, base: Project, entry: dict) -> None:
     checkpoint, by = entry["checkpoint"], entry["by"]
     basis, quote, refs = entry.get("basis", "asked"), entry.get("quote"), entry.get("refs", [])
@@ -2566,6 +2571,11 @@ def _validate_approval(project: Project, base: Project, entry: dict) -> None:
         raise WorkbenchError(f"{checkpoint} applies to exactly one item")
     if checkpoint == "CP1" and any(prefix_of(r) != "SRC" for r in refs):
         raise WorkbenchError("CP1 references only sources")
+    if checkpoint == "CP1" and _includes(entry["decision"]):
+        for source in map(project.item, refs):
+            withheld = source.get("type") == "web-public" and _source_reference(source).get("reason")
+            if withheld:
+                raise WorkbenchError(f"{source['id']} can't be included: {withheld}; correct it or exclude it")
     if basis == "prior-decision":
         for ref in refs:
             source = project.item(ref)
@@ -2601,9 +2611,7 @@ def _source_permission(base: Project, project: Project, source: dict, cycle: str
     if entries:
         last = entries[-1]
         _validate_approval(project, base, last)
-        if (last["by"] == by and last.get("basis") != "prior-decision"
-                and re.fullmatch(r"include(?:d(?: as requested)?| all| all proposed| selected(?: only)?)?",
-                                 last["decision"].strip(), re.I)):
+        if last["by"] == by and last.get("basis") != "prior-decision" and _includes(last["decision"]):
             included = source["includedBy"]
             if (included.get("cycle") != cycle or not isinstance(included.get("at"), str)
                     or not _format_ok(included["at"], "date-time") or not re.search(r"(Z|[+-]\d\d:\d\d)$", included["at"])

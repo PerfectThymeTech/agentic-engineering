@@ -61,3 +61,4 @@ on the human's behalf.
 - 2026-12-22 — T003: round summary matches the brief and lists proposals; full suite 325/325
 - 2026-12-22 — implement session: T004-T005 (Phase 4: User Story 2)
 - 2026-12-22 — T004: T004 done: source cards list titles and addresses, unsafe ones are withheld with a reason; full suite passed with T005 (332 tests)
+- 2026-12-22 — T005: T005 done: CP1 refuses to include a public source that can't be shown; full suite 332 tests passed
