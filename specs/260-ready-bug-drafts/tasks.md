@@ -45,7 +45,7 @@ the only push meant to fail. Record observed results in ledger history or
 
   Check: `python3 -m unittest discover -s tooling/tests -v` (Harness checks) passes. Read both passages and confirm they match the contract's notice text.
 
-## Phase 5: Review fix — publication race
+## Phase 5: User Story 2 — Clean up a publication race (P1)
 
 **Goal:** A draft made ready while the sweep writes the `issue` handoff doesn't keep the draft-only advice (review threads E5009379866 and E5009459585).
 
