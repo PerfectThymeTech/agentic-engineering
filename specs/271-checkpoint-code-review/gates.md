@@ -11,7 +11,7 @@ analyze_passes: 5
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 3
 converge_gap_passes: 2
@@ -105,3 +105,4 @@ on the human's behalf.
 - 2026-12-22 — converge pass 3 (full, initial after the Q13 approval): head 8519868, tree 97dd3d3+ledger, base 51e397b, approval a0e0a85, no artifact drift; 65 of 65 keys checked (29 requirement, acceptance and success, 10 plan, 14 tasks, 7 constitution, 5 test groups); 1 gap: constitution:VI (HIGH, in scope) - the write-enabled request_review job checks out the pull request merge ref and runs its tooling/ci/code_review.py (E5018464825); next=repair, appended T015
 - 2026-12-22 — converge pass 3 checks (local, on 8519868): Python suite 1387 tests OK (2 CI-only skips), ShellCheck, action pins, actionlint v1.7.12, gh aw compile --validate v1.4.8 release build (5 of 5, no drift) pass; dependency review synthetic and PSScriptAnalyzer 1.24.0 lint unavailable here - CI Harness checks must confirm
 - 2026-12-22 — not gaps in pass 3: E5018566993 (a request after an outstanding change request) - FR-003 permits one request when no completed review covers the head and FR-005 keeps the gate blocked, so whether to suppress it is the escalated person's decision; E5018378872 - gh api writes compact JSON, one value per line, when stdout isn't a terminal (cli/cli pkg/cmd/api), so the reviews file is valid JSON Lines
+- 2026-12-22 — T015 implemented in 5c09f75: request_review checks out the default branch (lock regenerated with gh-aw v1.4.8, only the ref and frontmatter hash changed); its regression test failed before the change and passes after; next: final full pass on the pushed head with CI evidence
