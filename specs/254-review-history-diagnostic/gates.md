@@ -184,3 +184,4 @@ on the human's behalf.
 - 2026-12-22 — clarify passed after a fresh scan of the analyze pass 15 spec change (FR-006, SC-005, Q70 clarification) (no new questions; decisions.py: 0 ready, 0 blocked)
 - 2026-12-22 — plan and tasks done again: research.md R5/R8, transport.md and quickstart.md revised for Q66-Q70; T019 and T020 reworded, no task added or removed (IDs stable, 15/21 done)
 - 2026-12-22 — analyze pass 16: full rescan of the P254n design revision
+- 2026-12-22 — analyze pass 16 alignment within settled answers: plan.md Constraints and the R8 alternatives row now name the earliest applicable deadline (Q70); transport.md auxiliary row defers fault points to T019's matrix, R5 examples only (Q67). No new decision; tasks/analyze/approval already pending

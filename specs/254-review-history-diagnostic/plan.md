@@ -78,8 +78,8 @@ jointly available (research.md R7, R8; Q61).
 ≥50% REST and GraphQL rate-limit headroom kept before every send;
 `GET /rate_limit` and the run record read first, then an end-to-end
 per-request deadline (resolution through body, cancelled in-process,
-research.md R8) and a Node-child timeout, both ending at the stage or
-run deadline;
+research.md R8) and a Node-child timeout, both ending at the earliest
+applicable deadline (R8 *Bootstrap rule*, Q70);
 run budget counted from the run's `created_at`, with a 2-minute exit
 reserve (job `timeout-minutes: 12`); trust inputs from the existing
 `SDD_MAINTAINERS` and `GH_AW_GITHUB_BLOCKED_USERS` repository variables;
@@ -205,7 +205,7 @@ the reason it was rejected (constitution VII). R10 has none.
 | R7 | A second confirmation comment (Q11 B) | Not chosen; the run number and attempt prove single use without it. |
 | R7 | Read the approval's edit history (`userContentEdits`) and refuse only if an earlier version named another run number (Q23 B) | Adds a query and a parse surface to prove what refusing any edit proves with values the run already reads. |
 | R8 | Keep check-before-send only and restate SC-005 as "never starts a request past a cap" (Q26 B) | A slow request could overrun the stage or run cap, weakening a fail-closed bound. |
-| R8 | Keep FR-006's "remaining budget minus the exit reserve" and explain its reading in R8 (Q64 B) | The spec text would still read as shortening each 3-minute stage by the reserve; FR-006 now names the earlier of the stage and run deadlines. |
+| R8 | Keep FR-006's "remaining budget minus the exit reserve" and explain its reading in R8 (Q64 B) | The spec text would still read as shortening each 3-minute stage by the reserve; FR-006 now names the earliest applicable deadline (Q64, Q70). |
 | R8 | Send each API's first request without a headroom check and the authorization reads under the job timeout only (Q43 B) | SC-005's guarantee would be empty for exactly those requests. |
 | R8 | Keep `urllib` with its socket timeout (review E5015883375) | Bounds each blocking operation, not name resolution or the whole request; a slow body can overrun the cap. |
 | R8 | Wait for the request in a thread and return at the deadline | A caller timeout isn't cancellation; the request keeps running with the token. |
