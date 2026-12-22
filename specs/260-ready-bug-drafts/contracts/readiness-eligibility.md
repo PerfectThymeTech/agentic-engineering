@@ -45,7 +45,7 @@ conditional write, and no cleanup write is made (P260-a4, Q8: B):
   tracking notice for the round unless the post-write read confirms a
   draft, as today.
 - The PATCH raised (applied or not), or the post-write read failed or
-  returned unusable data (no boolean `draft`, not open, or no value for a field the pre-write `revision()` snapshot compares apart from `draft`, `body` and `updated_at`, which never counts as a changed revision): the neutral
+  returned unusable data (no boolean `draft`, not open, a `body` that isn't a string, or no value for any other field the pre-write `revision()` snapshot compares apart from `updated_at`; a missing value never counts as a changed revision on the ready or draft path): the neutral
   line.
 - The post-write read shows a ready pull request: the race line only if
   the revision equals the pre-write snapshot except `draft`, `body` and

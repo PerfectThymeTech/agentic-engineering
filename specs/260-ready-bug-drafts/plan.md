@@ -115,11 +115,13 @@ cleanup write (P260-a4, Q8: B). The fix (T005, research R7) stays inside
    earlier body or handoff and never records a tracking notice unless the
    post-write read confirms a draft exactly as today.
 3. If the PATCH raised (applied or not), or the post-write read fails or
-   returns unusable data (no boolean `draft`, a state other than open, or
-   no value for a field the pre-write `revision()` snapshot compares apart
-   from `draft`, `body` and `updated_at`; a missing value never counts as
-   a changed revision), the state is unknown (Q9: A): print only the
-   neutral line from the contract.
+   returns unusable data (no boolean `draft`, a state other than open, a
+   `body` that isn't a string, or no value for any other field the
+   pre-write `revision()` snapshot compares apart from `updated_at`; a
+   missing value never counts as a changed revision on either path below),
+   the state is unknown (Q9: A): print only the neutral line from the
+   contract. The `draft`, `body` and `updated_at` exclusion in step 4
+   applies only to the ready-state comparison.
 4. If the post-write read shows a ready pull request, print the race line
    only when both hold (Q10: A, Q11: A):
    - the live revision equals the pre-write `revision()` snapshot except

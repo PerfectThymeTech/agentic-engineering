@@ -7,7 +7,7 @@ clarify_rounds: 1
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 8
+analyze_passes: 9
 accepted_risks: 1
 approval: pending
 approved_by:
@@ -116,4 +116,7 @@ on the human's behalf.
 - 2026-12-22 — analyze round 5 answer (P260-a5 Q15: B by @marvinbuss, PR #262 comment 7971097299, presented revision 90840ee; presentation and ready set verified, sole writer, design unchanged since 90840ee); decisions.py routes the risk option to the human-only rule (reply issue: risk acceptance), applied as the explicit acceptance of I1 (MEDIUM) with its reason; spec.md unchanged; R7 and the contract document the accepted limitation; no plan or task change, so tasks stay done
 - 2026-12-22 — analyze pass 8 (revision 532ce6c, independent review): 4 finding(s) I7 I8 U3 I9; I7 fixed per Q15 B (accurate republish wording in R7 and the contract), I8 per the maintainer's instruction to preserve uncertain behavior (comment 7932420304), U3 per Q9 A (a readback missing a compared revision field is unusable), I9 per R4 and FR-007 (performance goal scoped to the approved trust-check reads); I1 stays resolved by the accepted risk
 - 2026-12-22 — plan.md changed (performance goal, unusable readback definition): tasks reopened; T005 reworded for U3; analyze and approval stay pending
+- 2026-12-22 — tasks confirmed against the revised plan
+- 2026-12-22 — analyze pass 9 (revision 9c9f9a1, independent review): I8 I9 resolved; I7 (republish needs a successful publication) fixed per Q15 B, U3 (omitted body on the draft path) fixed per Q9 A; no new findings; I1 stays resolved by the accepted risk
+- 2026-12-22 — plan.md changed (unusable readback covers an omitted body): tasks reopened; T005 reworded; analyze and approval stay pending
 - 2026-12-22 — tasks confirmed against the revised plan
