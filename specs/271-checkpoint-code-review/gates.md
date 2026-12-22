@@ -1,7 +1,7 @@
 ---
 feature: 271-checkpoint-code-review
 issue: 271
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 4
 plan: done
@@ -9,9 +9,9 @@ tasks: done
 analyze: passed
 analyze_passes: 8
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
+approval: approved
+approved_by: marvinbuss
+implement: in-progress
 converge: pending
 converge_passes: 8
 converge_gap_passes: 3
@@ -153,3 +153,4 @@ on the human's behalf.
 - 2026-12-22 — analyze pass 8: no unresolved findings; 11 of 11 requirements have tasks; GatesRefresh.since and .run are cited by T019; no constitution conflict. Other current-review threads add no gap: @marvinbuss rejected E5018378872 and E5019034909, and E5017235565 is plan item 7
 - 2026-12-22 — analyze passed after 8 pass(es); waiting for approval
 - 2026-12-22 — Q16 posted locally: approval for the refresh after a change request at design revision 40917a6a7d879dd257a8470035511b8876ae3361; not pushed
+- 2026-12-22 — approved for implementation by @marvinbuss (Q16 option A, live session form, design revision 40917a6a7d879dd257a8470035511b8876ae3361; one non-force push authorized after validation)

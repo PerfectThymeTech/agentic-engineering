@@ -2,7 +2,7 @@
 feature: 271-checkpoint-code-review
 gate: analyze
 round: 8
-status: open
+status: answered
 ---
 
 # Approval question
@@ -242,3 +242,18 @@ Reply to Q15 (design revision `72ace4945101fd4afe25ea06c3fad3cd0a27fa37`):
 - It keeps permissions unchanged and doesn't cover a live experiment,
   settings or ruleset changes, a rollout, thread closures, a force-push or a
   merge.
+
+### Implementation approval for the change-request refresh
+
+Reply to Q16 (design revision `40917a6a7d879dd257a8470035511b8876ae3361`):
+**A, approve**.
+
+- Author: @marvinbuss, in this live session's `ask_user` form on 2026-12-22.
+  There is no pull request comment to link.
+- It covers US3.6, FR-005, FR-011, plan item 14, data model `GatesRefresh`
+  and T019 as written, for forks and same-repository pull requests. The
+  earlier approvals stand.
+- The same form authorized one non-force push to #273 after tests,
+  convergence and the head and writer checks pass.
+- It keeps permissions unchanged and doesn't cover a live experiment,
+  settings or ruleset changes, a rollout, thread closures or a merge.
