@@ -68,6 +68,11 @@ class Refused(Stop):
         super().__init__("refused request")
 
 
+class ReadUnavailable(Stop):
+    def __init__(self):
+        super().__init__("visibility uncertain")
+
+
 class HttpError(Exception):
     def __init__(self, status: int):
         super().__init__(f"HTTP {status}")
@@ -382,7 +387,7 @@ class Transport:
             rate = {api: {"remaining": int(limits["resources"][key]["remaining"]),
                           "limit": int(limits["resources"][key]["limit"]), "cost": 1}
                     for api, key in (("core", "core"), ("graphql", "graphql"))}
-        except (HttpError, KeyError, TypeError, ValueError):
+        except (HttpError, ReadUnavailable, KeyError, TypeError, ValueError):
             raise Stop("visibility uncertain", "run") from None
         if any(r["limit"] <= 0 or r["remaining"] < 0 for r in rate.values()):
             raise Stop("visibility uncertain", "run")
@@ -392,6 +397,8 @@ class Transport:
         try:
             run = self.get_json(f"{self.api_url}{self.budget.run_path}", purpose="diagnostic")
             self.budget.start(run["created_at"])
+        except ReadUnavailable:
+            raise Stop("run values missing", "run") from None
         except Stop as stop:
             # At authorization every stop ends the run (Q24).
             raise Stop(stop.reason, "run") from None
@@ -415,6 +422,10 @@ class Transport:
                 if self.budget:
                     raise self.budget.timeout_stop() from None
                 raise
+            except urllib.error.URLError as err:
+                if self.budget and isinstance(err.reason, TimeoutError):
+                    raise self.budget.timeout_stop() from None
+                raise ReadUnavailable() from None
             self.sent += 1
             self._observe(response, path)
             if response.status not in (301, 302, 303, 307, 308):
@@ -1167,7 +1178,7 @@ def _gates_ran_pr_code(transport: Transport) -> bool:
     try:
         pages = transport.rest_pages(f"repos/{transport.repo}/pulls/{transport.pr}/files?per_page=100",
                                      purpose="diagnostic")
-    except HttpError:
+    except (HttpError, ReadUnavailable):
         return True
     files = [entry for page in pages for entry in page]
     if len(files) >= FILES_LIMIT:

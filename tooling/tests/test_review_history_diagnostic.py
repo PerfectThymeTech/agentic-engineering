@@ -16,6 +16,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import URLError
 from urllib.parse import parse_qsl, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -2343,6 +2344,33 @@ class CliTest(unittest.TestCase):
         self.assertEqual((code, run["run"]), (0, "complete"))
         for match in stages[:2]:
             self.assertEqual((match["outcome"], match["reason"]), ("stopped", "visibility uncertain"))
+
+    @needs_node
+    def test_a_transport_failure_stops_only_the_affected_stage(self):
+        def disconnected(method, path, request):
+            if path.endswith("/issues/14/timeline") and not failures:
+                failures.append(path)
+                raise URLError("unavailable")
+
+        failures = []
+        code, _, stages, run, _ = self.main(override=disconnected)
+        self.assertEqual((code, run["run"]), (0, "complete"))
+        self.assertEqual([(m["outcome"], m["reason"]) for m in stages[:3]],
+                         [("stopped", "visibility uncertain"), ("agree", "none"), ("agree", "none")])
+
+    def test_transport_failure_on_bootstrap_uses_each_reads_refusal_reason(self):
+        for path, reason in (("/rate_limit", "visibility uncertain"),
+                             ("/repos/octo/repo/actions/runs/7", "run values missing")):
+            class DisconnectedAuth(AuthOpener):
+                def __call__(self, method, url, headers, body, timeout):
+                    if urlsplit(url).path != path:
+                        return super().__call__(method, url, headers, body, timeout)
+                    raise URLError("unavailable")
+
+            with self.subTest(path=path):
+                code, _, _, run, calls = self.main(auth=DisconnectedAuth())
+                self.assertEqual((code, run["run"], run["reason"]), (1, "refused", reason))
+                self.assertLessEqual(len(calls), 2)
 
     def test_a_refused_authorization_prints_five_stage_lines_and_reads_no_history(self):
         cases = [("actor not maintainer", dict(env={"GITHUB_ACTOR": "outsider"})),
