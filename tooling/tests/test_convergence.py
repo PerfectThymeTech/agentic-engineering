@@ -862,6 +862,9 @@ class RepairVerificationTest(unittest.TestCase):
             with self.subTest(steps=steps[:count]), tempfile.TemporaryDirectory() as tmp:
                 feature = Path(tmp) / "specs" / "042-exports"
                 feature.mkdir(parents=True)
+                for args in (["init", "-q"], ["config", "user.email", "t@example.com"], ["config", "user.name", "T"],
+                             ["config", "commit.gpgsign", "false"]):
+                    subprocess.run(["git", "-C", tmp, *args], check=True, capture_output=True)
                 (feature / "spec.md").write_text("# Spec\n", encoding="utf-8")
                 run_gate("init", "--feature-dir", str(feature))
                 code, output = repaired_ledger(feature, *steps[:count])

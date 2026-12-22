@@ -3,6 +3,7 @@ import sys
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tooling/ci"))
@@ -158,6 +159,34 @@ class StopTest(unittest.TestCase):
                 feature(repair, converge, history)
         self.assertEqual(feature("verification-due", history=due), ("owner", True))
         self.assertEqual(feature("none", "converged", ""), ("owner", False))
+
+    def test_completed_repair_needs_the_canonical_record_on_the_candidate(self):
+        record = ci_recovery._trusted_gates().format_pass_record(
+            3, "a" * 40, "b" * 40, "c" * 40, "d" * 40, [{"name": "CI", "run": 9, "attempt": 1}])
+        repair = ("- 2026-12-11 — repair: none → repair-required\n"
+                  "- 2026-12-11 — repair: repair-required → verification-due\n")
+        done = "- 2026-12-12 — repair: verification-due → none\n- 2026-12-12 — converged after 3 pass(es)\n"
+        seen = []
+
+        def feature(proof, changed=("specs/042-x/gates.md",), reader=True):
+            gates = ("---\nfeature: 042-x\nissue: 42\nawaiting: none\nclarify: passed\nplan: done\ntasks: done\n"
+                     "analyze: passed\napproval: approved\napproved_by: owner\nimplement: done\n"
+                     f"converge: converged\nrepair: none\n---\n\n## History\n\n{repair}{proof}{done}")
+            paths = (lambda found: seen.append(found) or (None if changed is None else list(changed))) if reader else None
+            return ci_recovery.approved_feature("042-x", 42, "Closes #42", gates, "- [X] T001 done", None, paths)
+
+        for name, args in {"free-form": ("- 2026-12-12 — Pass 3: full, next=eligible\n",),
+                           "no reader": (f"- 2026-12-12 — {record}\n", (), False),
+                           "unknown change": (f"- 2026-12-12 — {record}\n", None),
+                           "another tree": (f"- 2026-12-12 — {record}\n", ("specs/042-x/gates.md", "src/a.py")),
+                           "edited record": (f"- 2026-12-12 — {record.replace('full', 'focused')}\n",)}.items():
+            with self.subTest(name), self.assertRaisesRegex(ci_recovery.Ineligible, "fresh full convergence proof"):
+                feature(*args)
+        self.assertEqual(feature(f"- 2026-12-12 — {record}\n"), ("owner", False))
+        self.assertEqual(seen[-1]["tree"], "d" * 40)
+        with (patch.object(ci_recovery, "_trusted_gates", return_value=None),
+              self.assertRaisesRegex(ci_recovery.Ineligible, "fresh full convergence proof")):
+            feature(f"- 2026-12-12 — {record}\n")
 
 
 class SettingsTest(unittest.TestCase):

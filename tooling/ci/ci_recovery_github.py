@@ -211,8 +211,24 @@ class GitHub:
             if blob["isTruncated"] is not False or not isinstance(blob["text"], str):
                 raise Unavailable("Incomplete feature artifacts")
         approver, paused = recovery.approved_feature(feature, issue, pr["body"], data["gates"]["text"],
-                                                     data["tasks"]["text"], (data["questions"] or {}).get("text"))
+                                                     data["tasks"]["text"], (data["questions"] or {}).get("text"),
+                                                     lambda record: self.changed_since(record, head))
         return feature, issue, approver, paused
+
+    def changed_since(self, record: dict, head: str) -> list[str] | None:
+        """Paths changed from a full-pass record's assessed commit to `head`, or None when GitHub can't prove it."""
+        commit = self.request([f"repos/{self.repo}/git/commits/{record['head']}"])
+        if (not isinstance(commit, dict) or commit.get("sha") != record["head"]
+                or not isinstance(commit.get("tree"), dict) or commit["tree"].get("sha") != record["tree"]):
+            return None
+        compare = self.request([f"repos/{self.repo}/compare/{record['head']}...{head}"])
+        if not isinstance(compare, dict) or compare.get("status") not in ("identical", "ahead"):
+            return None
+        files = compare.get("files")
+        if not isinstance(files, list) or len(files) >= 300 or not all(isinstance(row, dict) for row in files):
+            return None
+        paths = [row.get(key) for row in files for key in ("filename", "previous_filename") if key in row]
+        return paths if all(isinstance(path, str) and path for path in paths) else None
 
     def can_write(self, login: str) -> bool:
         if not re.fullmatch(r"[a-zA-Z0-9-]+", login) or login.lower() in self.blocked:

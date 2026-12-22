@@ -54,6 +54,7 @@ import json
 import math
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -167,10 +168,14 @@ REPAIR_TRANSITIONS = {
     "verification-due": {"repair-required", "none"},
 }
 REPAIR_RECORD_RE = re.compile(r"^- \d{4}-\d{2}-\d{2} — repair: (\S+) → (\S+)$", re.MULTILINE)
-# After a repair, only a fresh full pass proves completion: the last pass logged since the repair must say
-# `next=eligible` (convergence.py, also as JSON), followed by the `converged after` record.
-PASS_STEP_RE = re.compile(r"(?:\bnext=|\"next\":\s*\")([a-z_]+)")
-REPAIR_ANCHOR_RE = re.compile(r"^(?:repair: \S+ → (?:repair-required|verification-due)|repair consumed: )")
+# After a repair, only one canonical full-pass record proves completion. It sits after the latest entry into
+# `verification-due`, before the return to `none`, with no other repair record between, and it holds while only
+# the feature's ledger differs from the tree it assessed. Free-form `next=eligible` text never counts.
+PASS_RECORD_PREFIX = "full pass record: "
+PASS_RECORD_KEYS = ("ordinal", "type", "next", "eligible", "approval", "head", "base", "tree", "checks")
+REPAIR_ENTRY_RE = re.compile(r"^(?:repair: \S+ → \S+|repair consumed: .+)$")
+PROOF_REF_ENV = "SDD_PROOF_REF"
+SHA_RE = re.compile(r"[0-9a-f]{40}")
 
 # A bounded implement session takes the open tasks of one tasks.md phase, at most this many.
 MAX_SESSION_TASKS = 10
@@ -268,23 +273,125 @@ def repair_history_problems(data: dict[str, str], body: str) -> list[str]:
     return []
 
 
-def repair_proof_problems(body: str) -> list[str]:
-    """Completion proof after the last repair: earlier passes and convergence records describe other inputs."""
-    entries = HISTORY_ENTRY_RE.findall(body.split("## History", 1)[-1]) if "## History" in body else []
-    anchors = [i for i, entry in enumerate(entries) if REPAIR_ANCHOR_RE.match(entry)]
-    if not anchors:
+def format_pass_record(ordinal: int, approval: str, head: str, base: str, tree: str,
+                       checks: list[dict]) -> str:
+    """The canonical full-pass History record (without its date prefix)."""
+    record = {"ordinal": ordinal, "type": "full", "next": "eligible", "eligible": True, "approval": approval,
+              "head": head, "base": base, "tree": tree, "checks": checks}
+    problem = pass_record_problem(record)
+    if problem:
+        raise ValueError(problem)
+    return PASS_RECORD_PREFIX + json.dumps(record, separators=(",", ":"))
+
+
+def pass_record_problem(record: object) -> str:
+    """Why a parsed full-pass record isn't canonical, or ``""``."""
+    if not isinstance(record, dict) or tuple(record) != PASS_RECORD_KEYS:
+        return "fields must be exactly " + ", ".join(PASS_RECORD_KEYS)
+    ordinal = record["ordinal"]
+    if type(ordinal) is not int or ordinal < 1:
+        return "`ordinal` must be a positive pass number"
+    if (record["type"], record["next"], record["eligible"]) != ("full", "eligible", True):
+        return "only a `full` pass with `next=eligible` and `eligible=true` proves completion"
+    for key in ("approval", "head", "base", "tree"):
+        if not isinstance(record[key], str) or not SHA_RE.fullmatch(record[key]):
+            return f"`{key}` must be a full lowercase SHA"
+    checks = record["checks"]
+    if not isinstance(checks, list) or not checks:
+        return "`checks` must list the hosted check runs"
+    for check in checks:
+        if (not isinstance(check, dict) or tuple(check) != ("name", "run", "attempt")
+                or not isinstance(check["name"], str) or not check["name"].strip()
+                or any(type(check[k]) is not int or check[k] < 1 for k in ("run", "attempt"))):
+            return "each check needs exactly `name`, `run` and `attempt`"
+    return ""
+
+
+def parse_pass_record(entry: str) -> tuple[dict | None, str]:
+    """A History entry's canonical full-pass record and why it is invalid (``""`` when valid)."""
+    if not entry.startswith(PASS_RECORD_PREFIX):
+        return None, "not a full-pass record"
+    try:
+        record = json.loads(entry[len(PASS_RECORD_PREFIX):],
+                            object_pairs_hook=lambda pairs: _unique_pairs(pairs))
+    except (ValueError, RecursionError):
+        return None, "the full-pass record isn't valid JSON"
+    problem = pass_record_problem(record)
+    return (None, problem) if problem else (record, "")
+
+
+def _unique_pairs(pairs: list[tuple[str, object]]) -> dict:
+    keys = [key for key, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError("duplicate key")
+    return dict(pairs)
+
+
+def history_entries(body: str) -> list[str]:
+    """The entries of the ledger's `## History` section only."""
+    lines = body.splitlines()
+    for start, line in enumerate(lines):
+        match = SECTION_RE.match(line)
+        if match and match.group(1) == "History":
+            section = []
+            for rest in lines[start + 1:]:
+                if SECTION_RE.match(rest):
+                    break
+                section.append(rest)
+            return HISTORY_ENTRY_RE.findall("\n".join(section))
+    return []
+
+
+def git_changed_paths(feature_dir: Path, tree: str) -> list[str] | None:
+    """Paths that differ between `tree` and the candidate revision (`SDD_PROOF_REF`, default `HEAD`), relative to
+    the repository root, or None when Git can't tell."""
+    ref = os.environ.get(PROOF_REF_ENV, "").strip() or "HEAD"
+    proc = subprocess.run(["git", "-C", str(feature_dir), "diff-tree", "-r", "--no-renames", "--name-only", "-z",
+                           tree, f"{ref}^{{tree}}"], capture_output=True)
+    if proc.returncode != 0:
+        return None
+    return [path for path in proc.stdout.decode("utf-8", "replace").split("\0") if path]
+
+
+def ledger_repo_path(feature_dir: Path) -> str | None:
+    proc = subprocess.run(["git", "-C", str(feature_dir), "rev-parse", "--show-prefix"], capture_output=True,
+                          text=True)
+    return proc.stdout.strip() + LEDGER if proc.returncode == 0 and proc.stdout.strip() else None
+
+
+def repair_proof_problems(body: str, changed_paths=None, ledger_path: str | None = None) -> list[str]:
+    """Completion proof after the last repair: the shared validator for the merge check, SDD gates and readiness.
+
+    ``changed_paths(record)`` lists the paths that differ between the record's assessed tree and the candidate
+    (None when unknown); ``ledger_path`` is the feature ledger, the one path that may differ."""
+    entries = history_entries(body)
+    if not any(REPAIR_ENTRY_RE.match(entry) for entry in entries):
         return []
-    passes = [(i, steps[-1]) for i, entry in enumerate(entries)
-              if i > anchors[-1] and (steps := PASS_STEP_RE.findall(entry))]
-    if not passes:
-        return ["no convergence pass since the last repair: run a fresh full pass on the repaired inputs "
-                "(`next=eligible`)"]
-    last, step = passes[-1]
-    if step != "eligible":
-        return [f"the last convergence pass since the repair says `next={step}`: only a fresh full pass with "
-                "`next=eligible` proves completion"]
-    if not any(i > last and entry.startswith("converged after ") for i, entry in enumerate(entries)):
-        return ["no `converged after` record follows the eligible pass since the repair"]
+    due = [i for i, entry in enumerate(entries) if re.match(r"^repair: \S+ → verification-due$", entry)]
+    if not due:
+        return ["no fresh full-pass record: the repair never reached `verification-due`"]
+    end = next((i for i in range(due[-1] + 1, len(entries)) if REPAIR_ENTRY_RE.match(entries[i])), None)
+    if end is None or entries[end] != "repair: verification-due → none":
+        return ["no fresh full-pass record: the latest `verification-due` didn't return to `none` on its own"]
+    window = [entry for entry in entries[due[-1] + 1:end] if entry.startswith(PASS_RECORD_PREFIX)]
+    if not window:
+        return ["no canonical full-pass record between the latest `verification-due` and the return to `none` "
+                f"(`{PASS_RECORD_PREFIX.strip()}` with the assessed revisions; free-form `next=eligible` text "
+                "doesn't count)"]
+    record, problem = parse_pass_record(window[-1])
+    if problem:
+        return [f"the full-pass record since the repair is invalid: {problem}"]
+    if not any(entry.startswith("converged after ") for entry in entries[end + 1:]):
+        return ["no `converged after` record follows the full-pass record since the repair"]
+    changed = changed_paths(record) if changed_paths else None
+    if changed is None or not ledger_path:
+        return [f"can't compare the candidate with the tree `{record['tree'][:7]}` the full pass assessed: "
+                "run a fresh full pass on the candidate"]
+    other = sorted(path for path in changed if path != ledger_path)
+    if other:
+        shown = ", ".join(f"`{path}`" for path in other[:5])
+        return [f"the full-pass record assessed tree `{record['tree'][:7]}`, but {shown} changed since: "
+                "run a fresh full pass on the current inputs"]
     return []
 
 
@@ -394,7 +501,8 @@ def merge_problems(feature_dir: Path, data: dict[str, str], body: str = "") -> l
         if data.get("repair", "none") != "none":
             problems.append(f"`repair` is `{data.get('repair')}` (needs `none`)")
         else:
-            problems += repair_proof_problems(body)
+            problems += repair_proof_problems(body, lambda record: git_changed_paths(feature_dir, record["tree"]),
+                                              ledger_repo_path(feature_dir))
         spec = feature_dir / "spec.md"
         if spec.exists() and "[NEEDS CLARIFICATION" in spec.read_text(encoding="utf-8"):
             problems.append("spec.md still contains [NEEDS CLARIFICATION] markers")
@@ -711,6 +819,29 @@ def cmd_log(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_record_pass(args: argparse.Namespace) -> int:
+    path = _ledger(args.feature_dir)
+    data, body = _read(path)
+    if kind_of(data) != "sdd" or data.get("repair") != "verification-due":
+        raise SystemExit("error: a full-pass record belongs to a repair in `verification-due`")
+    checks = []
+    for check in args.check:
+        name, _, rest = check.rpartition("=")
+        run_id, _, attempt = rest.partition(".")
+        if not name or not run_id.isdecimal() or not attempt.isdecimal():
+            raise SystemExit(f"error: expected NAME=RUN.ATTEMPT, got {check!r}")
+        checks.append({"name": name, "run": int(run_id), "attempt": int(attempt)})
+    try:
+        entry = format_pass_record(args.ordinal, args.approval, args.head, args.base, args.tree, checks)
+    except ValueError as error:
+        raise SystemExit(f"error: {error}") from None
+    body, line = _append_history(body, entry)
+    data["updated"] = _today()
+    _write(path, data, body)
+    print(line.strip())
+    return 0
+
+
 def cmd_phase(args: argparse.Namespace) -> int:
     feature_dir = Path(args.feature_dir)
     data, _ = _read(_ledger(args.feature_dir))
@@ -865,6 +996,11 @@ def main(argv: list[str] | None = None) -> int:
     add("check", cmd_check).add_argument("--require", choices=["any", "merge"], default="any")
     add("progress", cmd_progress).add_argument("--format", choices=["text", "json"], default="text")
     add("converge-limit", cmd_converge_limit)
+    record = add("record-pass", cmd_record_pass)
+    record.add_argument("--ordinal", type=int, required=True)
+    for key in ("approval", "head", "base", "tree"):
+        record.add_argument(f"--{key}", required=True)
+    record.add_argument("--check", action="append", default=[], help="NAME=RUN.ATTEMPT of a hosted check run")
     budget = sub.add_parser("budget")
     # Accepted so every subcommand takes the same arguments; the budget doesn't depend on the feature.
     budget.add_argument("--feature-dir")

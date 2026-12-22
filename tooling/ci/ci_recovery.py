@@ -1,14 +1,17 @@
 """Offline policy for post-convergence SDD CI recovery."""
 
 import base64
+import functools
 import hashlib
 import hmac
+import importlib.util
 import json
 import re
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
 from enum import Enum
+from pathlib import Path
 from typing import Literal
 
 import auto_continue
@@ -45,6 +48,7 @@ class Workflow:
     required: dict[str, dict[str, tuple[str, ...]]]
 
 
+TRUSTED_GATES = Path(__file__).resolve().parents[2] / ".specify/extensions/agentic/scripts/python/gates.py"
 _WORKFLOW_PATH = re.compile(r"\.github/workflows/([A-Za-z0-9_][A-Za-z0-9_. -]*)\.ya?ml")
 _FRAMEWORK = {
     "assess-intake", "assess-outcome", "copilot-setup-steps", "sdd-conflicts", "sdd-dashboard",
@@ -211,27 +215,31 @@ def _front(text: str) -> dict[str, str]:
     return fields
 
 
-def _require_repair_proof(history: list[str]) -> None:
-    # Match the merge gate's proof boundary without loading a PR's gate scripts.
-    step = None
-    converged = False
-    for entry in history:
-        transition = auto_continue.REPAIR_RECORD_RE.fullmatch(entry)
-        if (transition and transition[2] != "none") or entry.startswith("repair consumed: "):
-            step, converged = "", False
-        elif step is not None:
-            steps = re.findall(r'(?:\bnext=|"next":\s*")([a-z_]+)', entry)
-            if steps:
-                step, converged = steps[-1], False
-            elif entry.startswith("converged after "):
-                converged = True
-    if step is not None and (step != "eligible" or not converged):
+@functools.cache
+def _trusted_gates():
+    # The default branch's validator, next to this script: a pull request's own gate scripts never judge its proof.
+    try:
+        spec = importlib.util.spec_from_file_location("trusted_gates", TRUSTED_GATES)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.repair_proof_problems
+    except Exception:
+        return None
+    return module
+
+
+def _require_repair_proof(feature: str, gates: str, changed_paths) -> None:
+    validator = _trusted_gates()
+    if validator is None or validator.repair_proof_problems(gates, changed_paths, f"specs/{feature}/gates.md"):
         raise Ineligible("Completed repair needs fresh full convergence proof", Stop.DESIGN)
 
 
 def approved_feature(feature: str, issue: int, body: str, gates: str, tasks: str,
-                     questions: str | None) -> tuple[str, bool]:
-    """Return the approver and whether this feature still needs to converge."""
+                     questions: str | None, changed_paths=None) -> tuple[str, bool]:
+    """Return the approver and whether this feature still needs to converge.
+
+    ``changed_paths(record)`` lists the paths changed since a full-pass record's assessed revision (None when
+    unknown); without it a completed repair can't prove its full pass still covers the candidate."""
     _front(gates)
     if questions is not None and _front(questions).get("status") not in ("answered", "superseded"):
         raise Ineligible("Open or unknown question status", Stop.DESIGN)
@@ -254,7 +262,7 @@ def approved_feature(feature: str, issue: int, body: str, gates: str, tasks: str
                        or ledger["tasks_done"] != ledger["tasks_total"]):
         raise Ineligible("Feature is not complete and converged")
     if not paused:
-        _require_repair_proof(ledger["history"])
+        _require_repair_proof(feature, gates, changed_paths)
     return data["approved_by"].removeprefix("@"), paused
 
 

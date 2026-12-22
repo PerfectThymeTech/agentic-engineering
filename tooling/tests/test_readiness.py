@@ -141,6 +141,7 @@ class DraftFixture(unittest.TestCase):
                            "pullRequest": {"id": "PR_7", "headRefOid": HEAD, "isDraft": True,
                                            "state": "OPEN", "viewerCanUpdate": True}},
         }
+        self.proof = {}
         self.api = github.GitHub(REPO, self.request, triage_sweep, relay=self.relay)
         self.enterContext(patch("notify.load_maintainers", return_value=["owner"]))
 
@@ -178,6 +179,8 @@ class DraftFixture(unittest.TestCase):
             login = path.split("/")[1]
             return json.dumps({"permission": self.roles[login], "user": {
                 "login": login, "type": "User", "id": {"author": 33, "owner": 41, "writer": 81}[login]}})
+        if path.startswith(("git/commits/", "compare/")):
+            return json.dumps(self.proof[path])
         self.assertEqual(args[:3], ["api", "--paginate", "--slurp"])
         if path.startswith("actions/"):
             runs = self.triage if triage_sweep.TRIAGE_WORKFLOW in path else self.agents
@@ -242,23 +245,52 @@ class CandidateTest(DraftFixture):
         self.read()
 
     def test_completed_repair_needs_fresh_convergence_proof_for_readiness(self):
-        history = (
+        assessed, tree = "e" * 40, "f" * 40
+        record = "- 2026-12-12 — " + recovery._trusted_gates().format_pass_record(
+            3, "a" * 40, assessed, BASE, tree, [{"name": "CI", "run": 9, "attempt": 1}]) + "\n"
+        repair = (
             "\n## History\n\n"
             "- 2026-12-10 — Pass 1: full, next=eligible\n"
             "- 2026-12-10 — converged after 1 pass(es); tests green\n"
             "- 2026-12-11 — repair: none → repair-required\n"
             "- 2026-12-11 — repair: repair-required → verification-due\n"
-            "- 2026-12-12 — repair: verification-due → none\n"
+            "- 2026-12-12 — Pass 2: focused, next=final\n"
         )
-        focused = "- 2026-12-12 — Pass 2: focused, next=final\n"
-        eligible = "- 2026-12-12 — Pass 3: full, next=eligible\n"
+        done = "- 2026-12-12 — repair: verification-due → none\n"
         converged = "- 2026-12-12 — converged after 3 pass(es); tests green\n"
-        for records in ("", focused + converged, eligible, eligible + focused + converged):
-            with (self.subTest(records=records),
-                  patch.dict(self.artifacts["gates"], {"text": GATES + history + records}),
+        freeform = "- 2026-12-12 — Pass 3: full, next=eligible\n"
+        ledger = "specs/042-example/gates.md"
+        self.proof = {f"git/commits/{assessed}": {"sha": assessed, "tree": {"sha": tree}},
+                      f"compare/{assessed}...{HEAD}": {"status": "ahead", "files": [{"filename": ledger}]}}
+        good = dict(self.proof)
+        histories = {"no pass": done + converged, "free-form pass": freeform + done + converged,
+                     "no convergence record": record + done, "record after the return to none": done + record + converged,
+                     "convergence before the return": record + converged + done}
+        for name, records in histories.items():
+            with (self.subTest(name), patch.dict(self.artifacts["gates"], {"text": GATES + repair + records}),
                   self.assertRaisesRegex(recovery.Ineligible, "fresh full convergence proof")):
                 self.read()
-        with patch.dict(self.artifacts["gates"], {"text": GATES + history + focused + eligible + converged}):
+        proven = {"text": GATES + repair + record + done + converged}
+        drifts = {
+            "another tree": {f"git/commits/{assessed}": {"sha": assessed, "tree": {"sha": "0" * 40}}},
+            "a source change": {f"compare/{assessed}...{HEAD}": {"status": "ahead", "files": [
+                {"filename": ledger}, {"filename": "src/app.py"}]}},
+            "a rename into place": {f"compare/{assessed}...{HEAD}": {"status": "ahead", "files": [
+                {"filename": ledger, "previous_filename": "src/app.py"}]}},
+            "a diverged head": {f"compare/{assessed}...{HEAD}": {"status": "diverged", "files": []}},
+            "a truncated diff": {f"compare/{assessed}...{HEAD}": {"status": "ahead", "files": [
+                {"filename": ledger}] * 300}},
+        }
+        for name, change in drifts.items():
+            self.proof = {**good, **change}
+            with (self.subTest(name), patch.dict(self.artifacts["gates"], proven),
+                  self.assertRaisesRegex(recovery.Ineligible, "fresh full convergence proof")):
+                self.read()
+        self.proof = good
+        with patch.dict(self.artifacts["gates"], proven):
+            self.read()
+        with (patch.dict(self.artifacts["gates"], proven), patch.object(recovery, "_trusted_gates", return_value=None),
+              self.assertRaisesRegex(recovery.Ineligible, "fresh full convergence proof")):
             self.read()
 
     def test_rechecks_identity_and_permissions(self):

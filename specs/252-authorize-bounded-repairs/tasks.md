@@ -41,7 +41,7 @@ and smoke steps from the quickstart and verify final bytes, not hand edits.
   readiness. Allow ordinary verification only after human holds clear.
   Check: `python3 -m unittest tooling.tests.test_auto_continue tooling.tests.test_ci_recovery tooling.tests.test_readiness -v`
   (quickstart) shows no second writer, promotion or recovery-limit reset.
-- [ ] T012 Test `tooling/tests/test_gates.py`, `tooling/tests/test_readiness.py` and `tooling/tests/test_ci_recovery.py` first, then add the canonical full-pass record and one shared validator in `tooling/speckit/extensions/agentic/scripts/python/gates.py` used by the merge check, `tooling/ci/sdd_gates.py` and the readiness and recovery reader in `tooling/ci/ci_recovery.py`, with generated companions (FR-007, SC-004).
+- [X] T012 Test `tooling/tests/test_gates.py`, `tooling/tests/test_readiness.py` and `tooling/tests/test_ci_recovery.py` first, then add the canonical full-pass record and one shared validator in `tooling/speckit/extensions/agentic/scripts/python/gates.py` used by the merge check, `tooling/ci/sdd_gates.py` and the readiness and recovery reader in `tooling/ci/ci_recovery.py`, with generated companions (FR-007, SC-004).
   The record carries ordinal, type, `next`, approval, head, base, tree and
   hosted check runs and attempts. It counts only after the latest entry
   into `verification-due`, before the return to `none`, with no other

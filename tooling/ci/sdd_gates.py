@@ -119,9 +119,11 @@ def existed_at(base: str) -> Callable[[str], bool]:
     return check
 
 
-def run_gates(*args: str) -> tuple[int, str]:
+def run_gates(*args: str, proof_ref: str = "HEAD") -> tuple[int, str]:
+    # SDD_PROOF_REF: the revision a repair's full-pass record must still match (the PR head, also in the queue).
     proc = subprocess.run([sys.executable, str(GATES), *args], capture_output=True, text=True,
-                          encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+                          encoding="utf-8",
+                          env={**os.environ, "PYTHONIOENCODING": "utf-8", "SDD_PROOF_REF": proof_ref})
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 
@@ -370,7 +372,7 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
 
     require = "any" if draft else "merge"
     for d in ledgers:
-        code, output = run_gates("check", "--feature-dir", d, "--require", require)
+        code, output = run_gates("check", "--feature-dir", d, "--require", require, proof_ref=approval_history)
         result["messages"].append(f"```text\n{output}\n```")
         if code != 0:
             result["ok"] = False

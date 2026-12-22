@@ -61,9 +61,25 @@ def run(*argv):
 CONSUMED = "repair consumed: question 812 D1,D2 by run 9 attempt 1 from " + "a" * 40
 
 
+def assessed_tree(feature):
+    """The tree a full pass assesses: in a Git checkout, commit the inputs first; elsewhere a placeholder."""
+    git = lambda *args: subprocess.run(["git", "-C", str(feature), *args], capture_output=True, text=True)
+    if git("rev-parse", "--show-prefix").returncode != 0:
+        return "f" * 40
+    git("add", "-A", ".")
+    git("commit", "-qm", "assessed inputs", "--allow-empty")
+    return git("rev-parse", "HEAD^{tree}").stdout.strip()
+
+
+def record_pass(feature, ordinal, tree=None):
+    return run("record-pass", "--feature-dir", str(feature), "--ordinal", str(ordinal), "--approval", "a" * 40,
+               "--head", "b" * 40, "--base", "c" * 40, "--tree", tree or assessed_tree(feature), "--check", "CI=9.1")
+
+
 def repaired_ledger(feature, *steps, proof=True):
-    """A converged feature that then needed a repair. `steps` are the `next` results of the passes logged after
-    the repair; `proof` adds the `converged after` record that normally follows an eligible pass."""
+    """A converged feature that then needed a repair. `steps` are the passes logged after the repair:
+    `eligible` writes the canonical full-pass record, `freeform` only says `next=eligible` in free text, any other
+    value is a pass with that `next`; `proof` adds the `converged after` record that normally follows."""
     (Path(feature) / "tasks.md").write_text("- [x] T001 done\n", encoding="utf-8")
     run("set", "--feature-dir", str(feature), *PASSED)
     run("log", "--feature-dir", str(feature), "Pass 1: full, next=eligible")
@@ -73,7 +89,12 @@ def repaired_ledger(feature, *steps, proof=True):
     run("log", "--feature-dir", str(feature), CONSUMED)
     run("set", "--feature-dir", str(feature), "repair=verification-due")
     for ordinal, step in enumerate(steps, 2):
-        run("log", "--feature-dir", str(feature), f"Pass {ordinal}: next={step}")
+        if step == "eligible":
+            record_pass(feature, ordinal)
+        elif step == "freeform":
+            run("log", "--feature-dir", str(feature), f"Pass {ordinal}: full, next=eligible")
+        else:
+            run("log", "--feature-dir", str(feature), f"Pass {ordinal}: next={step}")
     run("set", "--feature-dir", str(feature), "repair=none", "converge=converged", "implement=done",
         "awaiting=none", f"converge_passes={len(steps) + 1}")
     if proof:
@@ -213,15 +234,17 @@ class GatesLedgerTest(unittest.TestCase):
 
     def test_merge_after_a_repair_needs_a_fresh_eligible_pass_and_convergence_record(self):
         cases = {
-            "stale proof from before the repair": ((), False, "no convergence pass since the last repair"),
-            "convergence claimed without a pass": ((), True, "no convergence pass since the last repair"),
-            "focused pass only": (("final",), True, "`next=final`"),
-            "pass on previous inputs": (("restart",), True, "`next=restart`"),
-            "eligible pass superseded by a focused one": (("eligible", "final"), True, "`next=final`"),
+            "stale proof from before the repair": ((), False, "no canonical full-pass record"),
+            "convergence claimed without a pass": ((), True, "no canonical full-pass record"),
+            "focused pass only": (("final",), True, "no canonical full-pass record"),
+            "pass on previous inputs": (("restart",), True, "no canonical full-pass record"),
+            "free-form eligible text": (("freeform",), True, "free-form `next=eligible` text doesn't count"),
             "eligible pass without convergence": (("eligible",), False, "no `converged after` record"),
         }
+        same_tree = (patch.object(gates, "git_changed_paths", return_value=["specs/042-photo-albums/gates.md"]),
+                     patch.object(gates, "ledger_repo_path", return_value="specs/042-photo-albums/gates.md"))
         for name, (steps, proof, reason) in cases.items():
-            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp, same_tree[0], same_tree[1]:
                 feature = Path(tmp) / "specs" / "042-photo-albums"
                 feature.mkdir(parents=True)
                 (feature / "spec.md").write_text("# Spec\n", encoding="utf-8")
@@ -231,7 +254,62 @@ class GatesLedgerTest(unittest.TestCase):
                 self.assertIn(reason, output)
                 self.assertEqual(run("check", "--feature-dir", str(feature))[0], 0, "only merge needs the proof")
         code, output = repaired_ledger(self.dir, "final", "eligible")
-        self.assertEqual(code, 0, output)
+        self.assertEqual(code, 1, "without Git the assessed tree can't be compared")
+        self.assertIn("can't compare the candidate", output)
+        with same_tree[0], same_tree[1]:
+            self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 0)
+        with (patch.object(gates, "git_changed_paths", return_value=["specs/042-photo-albums/gates.md", "src/a.py"]),
+              same_tree[1]):
+            code, output = run("check", "--feature-dir", str(self.dir), "--require", "merge")
+        self.assertEqual(code, 1)
+        self.assertIn("`src/a.py` changed since", output)
+
+    def test_full_pass_record_is_canonical_and_bounded_by_the_repair_episode(self):
+        same_tree = (patch.object(gates, "git_changed_paths", return_value=[]),
+                     patch.object(gates, "ledger_repo_path", return_value="specs/042-photo-albums/gates.md"))
+        self.enterContext(same_tree[0])
+        self.enterContext(same_tree[1])
+        self.assertEqual(repaired_ledger(self.dir, "eligible")[0], 0)
+        ledger = self.dir / "gates.md"
+        good = ledger.read_text(encoding="utf-8")
+        record = next(line for line in good.splitlines() if gates.PASS_RECORD_PREFIX in line)
+        variants = {
+            "after the return to none": good.replace(record + "\n", "") + record + "\n",
+            "outside History": good.replace(record + "\n", "").replace(
+                "## Accepted risks\n", "## Accepted risks\n\n" + record + "\n"),
+            "focused type": good.replace('"type":"full"', '"type":"focused"'),
+            "not eligible": good.replace('"eligible":true', '"eligible":false'),
+            "short sha": good.replace('"tree":"', '"tree":"abc", "x":"'),
+            "duplicate key": good.replace('"ordinal":2,', '"ordinal":2,"ordinal":3,'),
+            "no checks": re.sub(r'"checks":\[.*?\]', '"checks":[]', good),
+            "another repair record between": good.replace(record, record + "\n- 2026-12-22 — " + CONSUMED),
+        }
+        for name, text in variants.items():
+            with self.subTest(name):
+                ledger.write_text(text, encoding="utf-8")
+                code, output = run("check", "--feature-dir", str(self.dir), "--require", "merge")
+                self.assertEqual(code, 1, output)
+        ledger.write_text(good, encoding="utf-8")
+        self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 0)
+
+    def test_full_pass_record_cli_only_writes_canonical_records_during_verification(self):
+        with self.assertRaises(SystemExit):
+            record_pass(self.dir, 2, "f" * 40)
+        (self.dir / "tasks.md").write_text("- [x] T001 done\n", encoding="utf-8")
+        run("set", "--feature-dir", str(self.dir), "repair=repair-required")
+        run("log", "--feature-dir", str(self.dir), CONSUMED)
+        run("set", "--feature-dir", str(self.dir), "repair=verification-due")
+        for bad in (["--tree", "abc"], ["--check", "CI"], ["--ordinal", "0"]):
+            args = {"--ordinal": "2", "--approval": "a" * 40, "--head": "b" * 40, "--base": "c" * 40,
+                    "--tree": "d" * 40, "--check": "CI=9.1"}
+            args.update(dict(zip(bad[::2], bad[1::2])))
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                run("record-pass", "--feature-dir", str(self.dir), *[x for kv in args.items() for x in kv])
+        code, output = record_pass(self.dir, 2, "d" * 40)
+        self.assertEqual(code, 0)
+        record, problem = gates.parse_pass_record(output.split(" — ", 1)[1].strip())
+        self.assertEqual(problem, "")
+        self.assertEqual(record["checks"], [{"name": "CI", "run": 9, "attempt": 1}])
 
     def test_clean_control_without_repair_history_needs_no_pass_record(self):
         (self.dir / "tasks.md").write_text("- [x] T001 done\n", encoding="utf-8")
@@ -569,8 +647,8 @@ class SddGatesTest(unittest.TestCase):
     def test_unreadable_gate_metadata_cannot_confirm_issue_ownership(self):
         read = sdd_gates.run_gates
 
-        def without_metadata(command, *args):
-            return (1, "unavailable") if command == "get" else read(command, *args)
+        def without_metadata(command, *args, **kwargs):
+            return (1, "unavailable") if command == "get" else read(command, *args, **kwargs)
 
         with patch.object(sdd_gates, "run_gates", side_effect=without_metadata):
             result = sdd_gates.evaluate(["specs/007-login/spec.md"], draft=True, exempt=False)
@@ -634,7 +712,7 @@ class SddGatesTest(unittest.TestCase):
         repaired_ledger(self.feature, "final")
         focused = sdd_gates.evaluate(paths, draft=False, exempt=False, closes={7})
         self.assertFalse(focused["ok"])
-        self.assertIn("`next=final`", "\n".join(focused["messages"]))
+        self.assertIn("no canonical full-pass record", "\n".join(focused["messages"]))
         self.assertEqual(self.queue()[0], 1)
         self.assertTrue(sdd_gates.evaluate(paths, draft=True, exempt=False, closes={7})["ok"],
                         "a draft only needs a valid ledger")
@@ -644,6 +722,24 @@ class SddGatesTest(unittest.TestCase):
         repaired_ledger(self.feature, "final", "eligible")
         self.assertTrue(sdd_gates.evaluate(paths, draft=False, exempt=False, closes={7})["ok"])
         self.assertEqual(self.queue()[0], 0)
+
+        run("log", "--feature-dir", str(self.feature), "review round 1")
+        self.git("add", str(self.feature))
+        self.git("commit", "-qm", "ledger only after the pass")
+        self.assertTrue(sdd_gates.evaluate(paths, draft=False, exempt=False, closes={7})["ok"],
+                        "a ledger-only change after the pass keeps the proof")
+        Path("src").mkdir(exist_ok=True)
+        Path("src/app.py").write_text("changed after the pass\n", encoding="utf-8")
+        self.git("add", "src/app.py")
+        self.git("commit", "-qm", "source change after the pass")
+        stale = sdd_gates.evaluate(paths, draft=False, exempt=False, closes={7})
+        self.assertFalse(stale["ok"])
+        self.assertIn("`src/app.py` changed since", "\n".join(stale["messages"]))
+        head = self.git("rev-parse", "HEAD")
+        self.assertEqual(self.queue(APPROVAL_HISTORY=head)[0], 1)
+        self.git("checkout", "-q", "--orphan", "queue")
+        self.git("commit", "-q", "-m", "squashed queue entry")
+        self.assertEqual(self.queue(APPROVAL_HISTORY=head)[0], 1, "the queue path reads the PR head, not the squash")
 
     def test_disputed_or_missing_review_history_is_never_agreement_after_a_repair(self):
         paths = ["src/app.py", "specs/007-login/gates.md"]

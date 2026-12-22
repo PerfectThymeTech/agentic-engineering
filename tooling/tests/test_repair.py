@@ -849,7 +849,17 @@ class RepairEndToEndTest(unittest.TestCase):
         code, output = self.ledger("check", "--require", "merge")
         self.assertEqual(code, 1)
         self.assertIn("`repair` is `verification-due`", output)
+        ledger = (self.dir / "gates.md").read_text(encoding="utf-8")
         self.ledger("log", "Pass 5: full, next=eligible")
+        self.ledger("set", "repair=none", "converge=converged", "implement=done", "awaiting=none",
+                    "converge_passes=5")
+        self.ledger("log", "converged after 5 pass(es); tests green")
+        code, output = self.ledger("check", "--require", "merge")
+        self.assertEqual(code, 1, "free-form eligible text isn't a full-pass record")
+        self.assertIn("no canonical full-pass record", output)
+        (self.dir / "gates.md").write_text(ledger, encoding="utf-8")
+        self.ledger("record-pass", "--ordinal", "5", "--approval", "a" * 40, "--head", landed, "--base", "b" * 40,
+                    "--tree", self.git("rev-parse", "HEAD^{tree}"), "--check", "CI=9.1")
         self.ledger("set", "repair=none", "converge=converged", "implement=done", "awaiting=none",
                     "converge_passes=5")
         code, output = self.ledger("check", "--require", "merge")
