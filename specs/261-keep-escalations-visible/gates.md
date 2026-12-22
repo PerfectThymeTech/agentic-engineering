@@ -1,7 +1,7 @@
 ---
 feature: 261-keep-escalations-visible
 issue: 261
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 1
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 0
@@ -50,3 +50,4 @@ on the human's behalf.
 - 2026-12-22 — plan created or updated
 - 2026-12-22 — tasks created or updated
 - 2026-12-22 — analyze passed after 1 pass(es) on f521555: 0 findings; Q4 waits for approval; Q1-Q3 answers recorded in questions.md at 8e7c535
+- 2026-12-22 — approved for implementation by @marvinbuss: Q4 A for design f521555 in the Project form (relayed); push and pull request allowed after validation

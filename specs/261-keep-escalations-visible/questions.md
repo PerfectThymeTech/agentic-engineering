@@ -2,7 +2,7 @@
 feature: 261-keep-escalations-visible
 gate: analyze
 round: 1
-status: open
+status: answered
 ---
 
 # Open questions: implementation approval
@@ -25,3 +25,7 @@ Why it matters: implementation starts automatically once you approve.
 
 Reply `approve`, `Q4: A` or `Q4: B, <changes>` in the agent session, or on
 the pull request once there is one, in a comment that starts with `@copilot`.
+
+**Answer (2026-12-22):** A, approve, by @marvinbuss for design revision
+`f521555`, in the Project approval form as relayed by the coordinating
+session. The same answer allows pushing and opening the pull request.
