@@ -455,6 +455,38 @@ class OrdinaryResumeTest(unittest.TestCase):
         self.assertEqual(["T001"], report["confirmed"])
         self.assertEqual("?? second.txt", self.git("status", "--porcelain"))
 
+    def test_status_reports_fact_sources_times_and_unavailable_reasons(self):
+        self.evidence["action"].update(event="status", task=None)
+        facts = {"local", "head", "base", "confirmed", "pending", "unfinished"}
+        before = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        partial = dict(self.evidence, complete=False)
+        for data, retained in (("", {"local", "unfinished"}), (json.dumps(partial), {"local", "unfinished"}),
+                               (json.dumps(self.evidence), facts)):
+            with self.subTest(retained=sorted(retained), size=len(data)):
+                report = self.status(data)
+                self.assertEqual(retained, set(report["observed"]))
+                for key, seen in report["observed"].items():
+                    self.assertEqual({"source", "at"}, set(seen))
+                    self.assertTrue(seen["source"])
+                    self.assertLessEqual(before, seen["at"])
+                    self.assertIsNotNone(report[key])
+                missing = facts - retained
+                self.assertEqual(missing, set(report["unknown"]))
+                self.assertEqual(missing, set(report["unavailable"]))
+                for reason in report["unavailable"].values():
+                    self.assertEqual("Not observed: " + report["reason"], reason)
+                text = self.status(data, "text")
+                self.assertIn("observed={", text)
+                self.assertIn('"at":"' if retained else "observed={}", text)
+                for key in missing:
+                    self.assertIn(f'"{key}":"Not observed: ', text)
+                self.assertEqual("unavailable={}" in text, not missing)
+        self.evidence["session"]["holds"] = ["hold"]
+        report = self.status(json.dumps(self.evidence))
+        self.assertEqual(["T001"], report["confirmed"])
+        self.assertEqual("first-parent history to the observed head", report["observed"]["confirmed"]["source"])
+        self.assertEqual({}, report["unavailable"])
+
     def test_status_rejects_mismatched_action_and_revisions(self):
         refs = self.git("ls-remote", "origin")
         self.assertIsNone(self.status(json.dumps(self.evidence))["confirmed"])
