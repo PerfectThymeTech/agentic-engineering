@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 2
 converge_gap_passes: 0
-review_rounds: 8
+review_rounds: 9
 updated: 2026-12-22
 ---
 
@@ -142,5 +142,7 @@ on the human's behalf.
 - 2026-12-22 — T014 done: docs/process.md drops the Recovered guidance, documents reset_required, index_unreadable, original_unverified at selection, unknown-kind runs and #267; manual check: all 24 contract codes map to documented guidance; full harness verified on hosted CI for the pushed head
 - 2026-12-22 — implementation complete: T010-T014 done (14/14 tasks)
 - 2026-12-22 — review round 8 escalations (roots 5009437120, 5009437154: unknown-kind publisher success, failed-claim rotation) are implemented by T013; no design change
+- 2026-12-22 — review round 9: 0 applied, 0 rejected, 2 escalated
 - 2026-12-22 — converge pass 2 (initial for the review revision, full, 49/49 keys): head 85c63cc9aef72fb52246f8708a573b329849c549 tree 41c863d5be8b476c0be24a01fc90216b2bcb91c8 base 8e65ebef78935da2dc54562e42af045410ed95df approval c9f09f037c293a3994b665957816ebe7f2b4481d; 0 gaps, 0 open tasks; checks success: local test_triage_decisions 92, test_sweep_replay 48, test_gates 200 (75 skipped), action pins, gates.py check; pr_head CI run 50930247437 a1 (Harness 157220497014 incl. full unittest suite, Project 157220497618, Dependency review 157220497388), CodeQL 50930241651 a1; SDD gates excluded as it reads this ledger (failed only on converge pending); next=eligible
 - 2026-12-22 — converged after 2 pass(es); tests green
+- 2026-12-22 — review round 9 escalations: 5009710492 (possible replay through inline dispatch) checked by code reading, no path found (inline dispatch reads review-thread replies only, decision_id None; grouped responses are top-level comments); left for a human triage decision. 5009710584 (PR summary described automatic retirement) fixed in the PR description
