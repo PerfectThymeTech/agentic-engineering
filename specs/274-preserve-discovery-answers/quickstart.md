@@ -31,6 +31,7 @@ python "$wb\tools\package-skills.py" --layout both --out $out
 | Pack, show and apply a set with sources, findings, a new question, answers, a proposal and open items. | One confirmation. All fields match. No decision, review or save approval exists. |
 | Alter, truncate, repeat, contradict, age or redirect a set, or fail a file replacement. | The working copy is unchanged and the reason is stated. |
 | Compare save choices for a writable folder, a link, a read-only copy and file tools. | Each is named separately. The synced desktop handoff is recommended. No upload is called a save. |
+| Combine an empty task folder with a connector that created one matching file. | The connector is not reported as unavailable, the folder is not reported as writable and a cycle save stays unsupported. |
 
 Extract all 13 role archives and the single fallback into separate folders.
 Run `python scripts\workbench.py build-info` in each and compare the build ID,

@@ -2,7 +2,8 @@
 
 Findings come from the code at `eb92edf5`, the settled decisions in
 [#233](../233-cowork-research-shared-saves/plan.md) and the maintainer's
-clarify answers. No live session was used.
+clarify answers. This work used no live session. The separate pilot supplied
+one [observation](#pilot-observation-one-created-file).
 
 ## Reported gaps checked against the code
 
@@ -70,11 +71,40 @@ clarify answers. No live session was used.
 - **Alternatives**: Transfer private references. That would carry locations
   outside their protected context.
 
+### Judge folder and connector access separately
+
+- **Decision**: List them as separate save choices. Offer the connector only
+  for the already allowed, separately authorized synthetic sample.
+- **Rationale**: The pilot session had an empty task folder, yet its connector
+  created a file. The helper still could not see that folder, so it could
+  not validate or publish a cycle there.
+- **Alternatives**: Treat an empty folder as "no access". This is false.
+  Offer the connector for a cycle. Its missing guarantees are below.
+
 ### Keep the version
 
 - **Decision**: Stay on the unreleased 2.0.0 candidate.
 - **Rationale**: The build ID already separates builds and pins open cycles.
 - **Alternatives**: 2.1.0 changes 13 roles without a release to compare with.
+
+## Pilot observation: one created file
+
+Reported by the separate live pilot, with identifiers left out:
+
+- The cloud-folder picker gave a reference but no mounted task folder.
+- After the person confirmed the destination, the OneDrive connector created
+  one new 43-byte synthetic note, set to fail on a name conflict, with one
+  native approval.
+- A fresh connector download and the synced copy on the PC both matched the
+  source exactly.
+- The approval card did not name the location. Its details matched the
+  intended parent folder.
+- The upload and the item lookup returned no version tag. The download did.
+
+This shows one create in one session. It does not prove conditional
+replacement, protection from other writers, a save of several files or a
+check from a fresh session. The create result had no version, so it cannot
+serve as version-bound evidence. `cloudVerified` stays false.
 
 ## Limits that only a live session can settle
 
@@ -82,3 +112,5 @@ clarify answers. No live session was used.
 - Whether a two-option question renders with only Yes and No.
 - Which file tools and writable folders a given session offers.
 - Whether the assistant posts the source text immediately before the card.
+- Conditional replacement, conflicts, several files and fresh-session checks
+  through the connector.

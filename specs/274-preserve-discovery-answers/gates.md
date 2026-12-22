@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 0
 accepted_risks: 0
@@ -47,3 +47,5 @@ on the human's behalf.
 - 2026-12-22 — clarify round 1: 4 answered by @marvinbuss, 0 deferred; Q3 first answered B, then corrected to A with Yes/No only; Q4 answered as one confirmation of one summary
 - 2026-12-22 — clarify passed after 1 round; fresh scan found no remaining questions
 - 2026-12-22 — plan created or updated
+- 2026-12-22 — plan updated: pilot evidence that a connector can create one file without a mounted folder; spec unchanged
+- 2026-12-22 — tasks created or updated

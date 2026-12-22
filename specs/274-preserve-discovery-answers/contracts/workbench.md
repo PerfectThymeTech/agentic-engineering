@@ -67,7 +67,7 @@ messages. Confirmation never bypasses them.
 
 | Command | Behavior |
 | --- | --- |
-| `transfer pack --root RECORD --file ITEMS --out FILE` | Reads the record, checks the items, adds identity, base, counts and digest and writes one new private file. Never writes to the record, inside it or in a synced folder. Never overwrites. |
+| `transfer pack --root RECORD --file ITEMS --out FILE` | Reads the record, checks that the items name its record ID and current cycle, checks each item, adds identity, base, counts and digest and writes one new private file. Never writes to the record, inside it or in a synced folder. Never overwrites. |
 | `transfer show --file FILE` | Checks the file and returns the summary: sources with titles and addresses, answers with respondents and response types, proposals, open items, the digest and one confirmation question. |
 | `transfer apply --root WORK --file FILE --digest DIGEST --confirmed-by NAME` | Applies the whole set to an open private working copy, or nothing. Refuses a shared record as target. |
 
@@ -75,3 +75,12 @@ messages. Confirmation never bypasses them.
 file. It restores the original files if a replacement fails. It records CP1
 for the listed sources with the confirming person's name. It grants nothing
 else. Answers keep the original respondent, time and response type.
+
+If the chat cannot run Python, it writes the items file, including the record
+ID and cycle it read. `pack` then runs on the PC. The digest covers the file
+from that point only, and `show` says so.
+
+## `mediated`
+
+`check` and `compare` keep their arguments, results and exit codes. A matching
+comparison of one created file never changes `check` from `unsupported`.

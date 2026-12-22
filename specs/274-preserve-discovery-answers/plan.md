@@ -98,9 +98,12 @@ Under `cowork/architecture-workbench/`:
    one integrity-checked file into a private working copy opened by the normal
    `cycle start`. One named confirmation is bound to the summary's digest.
    `apply` reuses the rules that already guard sources, evidence and answers.
-7. **Save choices (FR-017 to FR-020)**. Guidance in `commit-modes.md` with one
-   table of access types. No publication code changes. `mediated check` still
-   reports a direct save as unsupported.
+7. **Save choices (FR-017 to FR-020)**. One [table of access
+   types](data-model.md#save-choice) in `commit-modes.md`, checked by tests.
+   Folder and connector access are judged separately: an empty task folder
+   does not rule out the connector, and one created file does not make a
+   save. No publication code changes. `mediated check` still reports a
+   direct save as unsupported.
 8. **Version**. Keep the unreleased 2.0.0 candidate. The build ID changes,
    and the existing check refuses a pending cycle from another build (FR-021).
 

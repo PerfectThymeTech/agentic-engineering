@@ -4,6 +4,8 @@ Changes add optional fields. Existing records are read without rewriting.
 
 ## Response type
 
+Entity `AnswerEvent`.
+
 | Field | Where | Rule |
 | --- | --- | --- |
 | `responseSource` | `answerEvents[]` in the question register | `human`, `delegated` or `scripted`. Required for new content answers. Missing on older events, which are shown as "response source unknown" and still count as recorded. |
@@ -33,11 +35,15 @@ and cannot form markup, links or a generated-block marker.
 
 ## Source reference
 
+Entity `SourceReference`.
+
 `sourceId`, `title`, `url` and `publisher` for each public source behind a
 card. A withheld entry has `sourceId` and `reason`, never the unsafe address.
 Private sources appear without a link under the existing attribution rules.
 
 ## Start confirmation
+
+Entity `StartConfirmation`.
 
 The existing private `--mapping-evidence` file, valid for one hour.
 
@@ -52,6 +58,8 @@ It stays outside the record and synced storage. Reads need no `singleWriter`.
 A test record elsewhere needs no file.
 
 ## Transfer set
+
+Entity `TransferSet`.
 
 `transfer.schema.json`, one private file outside the record.
 
@@ -75,3 +83,18 @@ existing rule.
 **Trace**: the open cycle records `transfers[]` with the ID, digest,
 confirming person, time and created IDs. Created sources, evidence and answer
 events carry the transfer ID.
+
+## Save choice
+
+Entity `SaveChoice`. Guidance only; nothing is stored.
+
+| `access` | Can | Cannot | Next step |
+| --- | --- | --- | --- |
+| Attached writable task folder | Hold private output; hold a record only if the helper can read and write it there | Prove rights, sync or a cloud copy | Check the exact folder, then use the existing mode rules |
+| Link or cloud reference without a folder | Identify a destination | Give the helper files to read or write | Synced desktop handoff |
+| Read-only copy | Support reading, research and answers | Start or save a cycle | Transfer set, then the synced desktop handoff |
+| The assistant's own file tools | Create one new file, after one approval, when seen in this session | Replace safely, protect from other writers, save a cycle or verify it | Separately authorized synthetic sample only; otherwise the synced desktop handoff |
+
+Each row is judged on its own evidence in the current session. A missing
+folder says nothing about the connector, and a connector says nothing about
+the folder.
