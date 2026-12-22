@@ -1,130 +1,51 @@
 ---
 feature: 254-review-history-diagnostic
 gate: analyze
-round: 12
+round: 13
 status: open
-presentation_id: P254n
+revision: 8aa6a584e3a9b1d784e9f5a4bfaa6125c47b3fac
 ---
 
-# Open questions: analyze round 12
+# Implementation approval
 
-**Presentation ID: `P254n`**
+## Q71: Implementation approval
 
-The agent paused because these decisions need a human. Answer them from any
-device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
+**Question:** Do you approve the spec, plan, and tasks for implementation?
 
-- **On the pull request**, add one comment that starts with `@copilot` and
-  names the presentation ID, for example:
-  `@copilot P254n Q66: A, Q67: A, Q68: A, Q69: A, Q70: A`.
-- **In a live agent session**, answer in chat with the same ID.
+Why it matters: implementation of the open Phase 8 tasks (T016–T021)
+starts automatically once you approve.
 
-Name any or all ready IDs in one reply. Omitted items stay open.
-`Q66: yes` or `Q66: recommended` accepts that recommendation. A short
-answer allows ten words. Write `accept Qn: <reason>` to accept a MEDIUM or
-LOW finding as a known risk.
-
-Revision: design at commit `6da9441`, which applies the `P254m` answers
-(Q63–Q65, all A;
-[PR #257 comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7953237054))
-to spec.md FR-006, research.md R5, R7 and R8, the contracts,
-data-model.md, quickstart.md, plan.md and tasks T019 and T020 (reworded,
-no tasks added). Pass 15 is an independent read-only rescan. The agent
-checked each finding against the reader code and tests, and found 5
-findings in 5 decisions. All 5 are ready, none is CRITICAL and none is
-blocked. Implementation approval is asked separately after a clean pass.
-
-Reader drift after the scan: merging main at `027bdc2` brought in #253's
-grouped-claim recovery. That merge changed `tooling/ci/triage_sweep.py`
-(`_choose_group`, the `original_response` call sites, `validate_group`,
-`_review_nodes`) and `tooling/ci/triage_decisions.py` (selection
-refusals). The 142 feature tests pass on the merge, but pass 15 didn't
-analyze these paths, and the line numbers cited above refer to the readers
-before the merge. The next analyze pass rescans the merged readers before
-any approval request. No answer is needed for this.
-
-### Analysis scan
-
-```json
-{"revision": "6da9441", "pass": 15, "finding_ids": ["K1", "K2", "K3", "K4", "K5"]}
-```
-
-| ID | Category | Severity | Location | Summary |
-| --- | --- | --- | --- | --- |
-| K1 | Inconsistency | HIGH | research.md R5 *Auxiliary shape and acceptance*; tasks.md T019; tooling/ci/review_history_diagnostic.py:1579-1590 | R5 says a script-accepts/derivation-rejects difference is `reader decision differs`, but the pre-check report exposes only coverage, the label and timeline reads and `not required`, not acceptance for each source. If another boundary already needs REST, the difference changes no compared value |
-| K2 | Factual error | HIGH | research.md R5 table; quickstart.md rows 58–62 | Some envelope and field cases are misclassified for one reader. With GraphQL `data: {}`, the pre-check gets an undefined `node` and rejects at `!node`, while gates and sweep raise `KeyError` at `data["node"]`. `data: null` throws in Python too, and an explicit `node: null` stays on the access path. A truthy non-string login also throws at Python's `login.lower()`. JS `.exec(c.body)` coerces a one-element array that holds a valid command, so only a numeric body is a clean rejection example |
-| K3 | Inconsistency | HIGH | quickstart.md rows 60–62; tasks.md T019; tooling/tests/test_review_history_diagnostic.py:1719, 1788–1803 | A reached pre-check throw exits `check()` before any later source is read and before `timeline` can become `not required`. The existing fixtures change only `created_at`, so the earlier `c.updated_at !== c.created_at` guard rejects the source before `stamp()` runs. Their fault expectations can't hold under Q63 |
-| K4 | Coverage gap | HIGH | tasks.md T020; tooling/tests/test_review_history_diagnostic.py:2004–2014 | `test_two_concurrent_dispatches_naming_one_approval` expects authorization with `runs=[]`. Under complete-or-refuse (Q59, Q65), an empty listing refuses. T020 doesn't name this test and requires the remaining authorization tests to pass unchanged |
-| K5 | Inconsistency | MEDIUM | spec.md FR-006, SC-005; research.md R8; contracts/transport.md Caps | FR-006 says *each* request ends at the earlier deadline. R8 bounds the first two requests (the run and its `created_at`) only by the job timeout, because the run deadline isn't known until the second response |
-
-Checked and not raised: J1–J6 are resolved except as K1–K3 say. The
-last-page 1–100 rule agrees across R7, check 7, transport.md, data-model.md
-and quickstart.md. The once-only exit reserve and the deadline arithmetic
-agree across FR-006, SC-005, R8 and transport.md. T019 and T020 stay
-test-first with a `Check:`, and no constitution principle conflicts. The
-escalated review threads (E5017077029, E5017077125, E5017341800 and the
-round-7 escalations) wait for your `triage:` decisions in those threads.
-They aren't analyze findings and aren't raised here.
-
-## Ready
-
-### Q66: How should the pre-check cross-check detect an acceptance difference? (K1)
-
-**Finding K1 (HIGH).**
+Review revision [`8aa6a58`](https://github.com/PerfectThymeTech/agentic-engineering/tree/8aa6a584e3a9b1d784e9f5a4bfaa6125c47b3fac/specs/254-review-history-diagnostic):
+[spec](spec.md), [plan](plan.md), [21 tasks](tasks.md) in 8 phases
+(15 done under the earlier approval, 6 open in Phase 8). It applies the
+`P254n` answers (Q66 A, Q67 B, Q68 A, Q69 A, Q70 B) in one design
+revision (`7cadb34`, `8aa6a58`). The FR-006 and SC-005 change reopened
+clarify and every later gate; a fresh clarify scan found no new
+questions. Analysis pass 16 (an independent read-only rescan of every
+artifact against the readers merged from main through #266) found no
+unresolved findings and no accepted risks. Two wording alignments within
+settled answers (plan.md and the transport.md auxiliary row, Q67 and
+Q70) were applied in `8aa6a58` and logged in the [ledger](gates.md).
+#266's only Level 1 effect, `original_response`'s strict
+`lastEditedAt is None` and `isMinimized is False`, is recorded in
+research.md R5 as a binding fact. All 16 specification checklist items
+are complete. Size: 21 tasks, 4 story phases, largest phase 6.
 
 | Option | Description |
 | --- | --- |
-| A | **Recommended.** R5 makes `reader decision differs` conditional on a difference the cross-check can observe in the report, such as REST read or `not required`, a decisive-boundary count or the stage outcome. It says that a difference the report can't show isn't detected. T019 keeps the extra-author-field case on an isolated thread, where that difference alone flips REST use, and separates the unchanged JS verdict from the independent derivation. |
-| B | Remove the per-source mismatch rule from R5. The FR-004 aggregate comparison is the only production rule, and the mismatch example lives only in the explicitly scoped T019 fixture. |
+| A | Approve: start implementation |
+| B | Request changes (describe them) |
 
-Covers: [FR-004](spec.md#functional-requirements), [research.md R5](research.md), [tasks.md T019](tasks.md).
-
-### Q67: Correct the per-reader failure table? (K2)
-
-**Finding K2 (HIGH).**
-
-| Option | Description |
-| --- | --- |
-| A | **Recommended.** Split the GraphQL envelope rows by reader in R5 and quickstart.md. For `data: {}`, the pre-check rejects and gates and sweep have a shape fault. For `data: null`, both readers have a shape fault. An explicit `node: null` and GraphQL `errors` stay `access differs` with their precedence. Name the Python `login.lower()` throw for a truthy non-string login, and narrow the REST-body rejection example to a numeric body. T019 asserts each pair. |
-| B | Mark the R5 table as illustrative. The T019 test matrix, run against the unchanged readers, decides these cases, and quickstart.md points to it. |
-
-Covers: [FR-002](spec.md#functional-requirements), [research.md R5](research.md), [quickstart.md](quickstart.md), [tasks.md T019](tasks.md).
-
-### Q68: How should the pre-check fault fixtures be split? (K3)
-
-**Finding K3 (HIGH).**
-
-| Option | Description |
-| --- | --- |
-| A | **Recommended.** Split the fixtures. A rejection reaches the later valid completion with no auxiliary fault. A genuine reached throw, such as a truthy non-string `user.login` or an invalid `created_at` with `updated_at` equal to it, yields `rest incomplete` with REST unread and no later source read. T019 names both existing fixtures (test lines 1719 and 1788–1803), and quickstart.md rows 60–62 say the same. |
-| B | Keep the two-source fixture only as a rejection control, and test fault precedence separately with one reached throw and no later source. |
-
-Covers: [FR-002](spec.md#functional-requirements), [quickstart.md](quickstart.md), [tasks.md T019](tasks.md).
-
-### Q69: Fix the concurrent-dispatch authorization test? (K4)
-
-**Finding K4 (HIGH).**
-
-| Option | Description |
-| --- | --- |
-| A | **Recommended.** Add `test_two_concurrent_dispatches_naming_one_approval` to T020. `[this run]` authorizes, `[this run, other run naming the approval]` refuses with `approval reused`, and the wrong-run-number assertion stays. |
-| B | Keep the empty listing in that test as an explicit `approval reused` case, and add a separate positive control that lists only this run. |
-
-Covers: [FR-008](spec.md#functional-requirements), [tasks.md T020](tasks.md).
-
-### Q70: State the bootstrap exception in FR-006? (K5)
-
-**Finding K5 (MEDIUM).**
-
-| Option | Description |
-| --- | --- |
-| A | **Recommended.** State R8's two-request bootstrap in FR-006, SC-005 and transport.md. The run read and the `created_at` read are bounded only by the job timeout. After that, authorization requests use the run deadline, and stage requests and the Node child use the earlier of the stage and run deadlines. This is a spec change, so clarify and every later gate reopen. |
-| B | Define the bound as the earliest *applicable* deadline, and cross-reference R8's bootstrap rule from FR-006, SC-005 and transport.md. This is also a spec change. Or accept it as a known risk (`accept Q70: <reason>`). |
-
-Covers: [FR-006](spec.md#functional-requirements), [SC-005](spec.md#measurable-outcomes), [research.md R8](research.md), [contracts/transport.md](contracts/transport.md).
-
-## Blocked
-
-None.
+Answer on
+[PR #257](https://github.com/PerfectThymeTech/agentic-engineering/pull/257)
+with `@copilot approve` (or `@copilot Q71: A`), or `@copilot Q71: B`
+followed by the changes, or in a live agent session. The `P254a`–`P254n`
+answers settled design questions only; they don't approve
+implementation. Approval doesn't authorize a hosted diagnostic run or
+dispatch (FR-015), a lock or change to #185, the reviewed digest file
+(its own PR), settings changes, thread closures or merging. The
+escalated review threads still wait for your `triage:` decisions in
+those threads; they aren't analyze findings.
 
 ## Earlier rounds
 
@@ -234,6 +155,24 @@ P254f Q22: A, Q23: A, Q24: A, Q25: A, Q26: A, Q27: A, Q28: A; pre-check cross-ch
 ```
 
 ## Settled
+
+Q66–Q70 were answered (Q66 A, Q67 B, Q68 A, Q69 A, Q70 B) by @marvinbuss in
+[one reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7953849400)
+to presentation `P254n` at design revision `6da9441`. `decisions.py`
+verified the presentation and settled all five (5/5 findings
+dispositioned, no reply issues). The pass-15 scan (K1–K5) is preserved
+at [`1168507`](https://github.com/PerfectThymeTech/agentic-engineering/blob/1168507/specs/254-review-history-diagnostic/questions.md#analysis-scan).
+Its reader-drift note named #253; the merged change is #266 (`45fb216`,
+which closes #253). Applied in one revision to the spec (FR-006, SC-005),
+the design and the existing tasks (T019, T020; none added); the spec
+change reopened clarify and every later gate.
+
+- Q66 (observable pre-check mismatch, K1): A. `reader decision differs` only when the difference changes a compared value (REST read or `not required`, per-view counts, outcome class); a difference the report can't show isn't detected; T019 keeps the extra-author-field case on an isolated thread and asserts the JS verdict separately. Covers: [research.md R5](research.md), [quickstart.md](quickstart.md), [tasks.md T019](tasks.md).
+- Q67 (per-reader table, K2): B. R5's table is illustrative; T019's matrix against the unchanged readers is authoritative and the readers' observed behavior wins. Covers: [research.md R5](research.md), [contracts/transport.md](contracts/transport.md), [quickstart.md](quickstart.md), [tasks.md T019](tasks.md).
+- Q68 (pre-check fault fixtures, K3): A. Fixtures changing only `created_at` become rejection tests whose later valid completion is credited; fault expectations move to genuine reached throws, which end the script before later sources and the REST timeline. Covers: [quickstart.md](quickstart.md), [tasks.md T019](tasks.md).
+- Q69 (concurrent-dispatch test, K4): A. T020 updates `test_two_concurrent_dispatches_naming_one_approval`: this run alone authorizes; this run plus another run naming the approval refuses. Covers: [quickstart.md](quickstart.md), [tasks.md T020](tasks.md).
+- Q70 (bootstrap deadline, K5): B. FR-006 uses the earliest applicable deadline and FR-006, SC-005 and transport.md reference R8's one *Bootstrap rule*. Covers: [FR-006](spec.md#functional-requirements), [SC-005](spec.md#measurable-outcomes), [research.md R8](research.md), [contracts/transport.md](contracts/transport.md).
+
 
 Q63–Q65 were answered (all A) by @marvinbuss in
 [one reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7953237054)
