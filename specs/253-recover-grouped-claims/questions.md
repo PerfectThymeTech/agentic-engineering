@@ -1,12 +1,48 @@
 ---
 feature: 253-recover-grouped-claims
-gate: clarify
-round: 4
-status: answered
-presentation_id: Pf7ad17c9
+gate: analyze
+round: 8
+status: open
 ---
 
-# Clarify round 4: completed-round index write (answered)
+# Open question: implementation approval
+
+Analysis pass 8 at design revision `3a1d62161a75284399d09afe07ad19dd907d25bb` found no unresolved findings
+after the Q23 revision (spec, plan, research R11, data model, both
+contracts, quickstart and the new Phase 8 tasks T015–T016). No risks were
+accepted. Review size: 16 tasks, 3 story phases, largest phase 5 tasks; no
+limit exceeded. The requirements checklist has 0 unchecked items.
+
+The earlier approval (Q22) covered T001–T014 only. It does not cover the
+Q23 change: T015 replaces the completed-round reread and rotation with
+`rotation_unproven` and no index write, and T016 documents the manual step.
+Nothing is implemented until you approve here.
+
+### Analysis scan
+
+```json
+{"revision": "3a1d62161a75284399d09afe07ad19dd907d25bb", "pass": 8, "finding_ids": []}
+```
+
+## Q24: Implementation approval
+
+**Question:** Do you approve the spec, plan, and tasks for implementation?
+
+Why it matters: implementation starts automatically once you approve.
+
+| Option | Description |
+| --- | --- |
+| A | Approve: start implementation |
+| B | Request changes (describe them) |
+
+Design revision: `3a1d62161a75284399d09afe07ad19dd907d25bb`.
+
+Answer on the pull request with a separate comment, for example
+`@copilot approve`, or `@copilot Q24: B <changes>`.
+
+## Earlier rounds
+
+### Clarify round 4 (presentation Pf7ad17c9): answered
 
 ## Answers Pf7ad17c9
 

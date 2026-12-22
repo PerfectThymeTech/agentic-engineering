@@ -1,13 +1,13 @@
 ---
 feature: 253-recover-grouped-claims
 issue: 253
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 4
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 7
+analyze: passed
+analyze_passes: 8
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -158,3 +158,4 @@ on the human's behalf.
 - 2026-12-22 — plan revised for Q23 A: plan summary and design 2-4, research R6 note and R11, recovery-rules row 5 (blocked rotation_unproven, no write; reread removed), grouped-status rotation_unproven replaces index_unreadable, data-model Claim and RecoveryOutcome, quickstart 12, 13, 17
 - 2026-12-22 — tasks: Phase 8 added (T015 code and regressions, T016 docs) for Q23 A; T001-T014 unchanged
 - 2026-12-22 — analyze cycle reset for Q23 design revision; earlier approval prompts superseded
+- 2026-12-22 — analyze pass 8 at 3a1d621: no findings; analyze passed after 8 pass(es); waiting for approval (Q24)
