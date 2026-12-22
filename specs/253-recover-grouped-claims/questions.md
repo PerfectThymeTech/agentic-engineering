@@ -63,6 +63,10 @@ Scope, premises and consequences: either answer changes approved behavior, so th
 }
 ```
 
+## Settled
+
+Everything below was answered in earlier rounds and is kept for the record.
+
 ## Earlier rounds
 
 ### Implementation approval (Q22): answered
@@ -113,7 +117,7 @@ LOW or MEDIUM finding as a known risk; F1 is HIGH and must be fixed.
 {"revision": "e8a1e949a1cd26afae6dbab04858816900fa73f0", "pass": 6, "finding_ids": ["F1"]}
 ```
 
-## Ready
+## Settled (ready in Pcc01498d)
 
 ## Q21: Order of removing the `recovered` status
 
@@ -238,7 +242,7 @@ Why it matters: A failed lookup is different from a verified edited or hidden re
 Depends on: none. Covers: [FR-003, FR-004](spec.md#functional-requirements); [E8](https://github.com/PerfectThymeTech/agentic-engineering/pull/266#discussion_r5006591167).
 Scope, premises and consequences: Nothing is claimed when the original can't be verified. Separating spent-claim recovery from this lookup is already required (FR-005), so it isn't asked here.
 
-## Blocked at presentation (now superseded)
+## Superseded (blocked at presentation)
 
 - Q1 (recovery runs on the next eligible sweep) and Q3 (changes by others don't block recovery) assume automatic retirement in this feature. They wait for Q18: under A they're superseded, and under B they stand as answered. No reply is needed now. Covers: FR-005, FR-006, SC-003.
 
