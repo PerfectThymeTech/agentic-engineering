@@ -1,13 +1,13 @@
 ---
 feature: 261-keep-escalations-visible
 issue: 261
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 1
+analyze: in-progress
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -64,3 +64,5 @@ on the human's behalf.
 - 2026-12-22 — review round 2: 0 applied, 0 rejected, 4 escalated
 - 2026-12-22 — design revision 2 (plan, tasks, research, quickstart; new data-model.md and contracts/decision-index.md) for review threads E5016009692 and E5016062985 (missing artifacts, one correction) and E5016062948 (size boundary), per maintainer direction https://github.com/PerfectThymeTech/agentic-engineering/pull/272#issuecomment-7948622314; spec unchanged, clarify stays passed; plan change reopens tasks, analyze, approval, implement and converge; earlier approval of f521555 does not cover this revision
 - 2026-12-22 — tasks updated: T004 (near-limit regression) and T005 (size boundary) added in Phase 4
+- 2026-12-22 — analyze pass 2 at 4713c56: 1 finding (F1 MEDIUM, residual size fallback vs FR-001) -> Q5, presentation P261-A2; awaiting human
+- 2026-12-22 — provenance (review thread E5016062964): https://github.com/PerfectThymeTech/agentic-engineering/pull/272#issuecomment-7948622314 was posted from @marvinbuss's account by Copilot with his explicit permission after a Project decision form confirmation on 2026-12-22; it confirms Q1-Q3 A and the Q4 approval of f521555 only, was not typed by him personally, and does not approve design revision 2
