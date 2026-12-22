@@ -6,7 +6,7 @@ clarify: passed
 clarify_rounds: 4
 plan: done
 tasks: done
-analyze: pending
+analyze: in-progress
 analyze_passes: 7
 accepted_risks: 0
 approval: pending
@@ -157,3 +157,4 @@ on the human's behalf.
 - 2026-12-22 — clarify passed after 4 round(s); fresh scan found no remaining questions
 - 2026-12-22 — plan revised for Q23 A: plan summary and design 2-4, research R6 note and R11, recovery-rules row 5 (blocked rotation_unproven, no write; reread removed), grouped-status rotation_unproven replaces index_unreadable, data-model Claim and RecoveryOutcome, quickstart 12, 13, 17
 - 2026-12-22 — tasks: Phase 8 added (T015 code and regressions, T016 docs) for Q23 A; T001-T014 unchanged
+- 2026-12-22 — analyze cycle reset for Q23 design revision; earlier approval prompts superseded

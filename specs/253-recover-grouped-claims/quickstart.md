@@ -40,7 +40,7 @@ python3 -m unittest discover -s tooling/tests -v
 | 15 | Hostile history: repeated IDs, same-second events, missing identities | `lock_incomplete` |
 | 16 | Lock history whose tenth page reports more | Exactly 10 requests, `lock_incomplete` (E7) |
 | 17 | Completed round, then the maintainer deletes the index | Next sweep posts one fresh index; the old response is not selectable (Q23) |
-| 18 | A run of unknown kind whose publisher succeeded, or started, in any attempt, alongside a completed or failed grouped run | `publication_possible`, no rotation (Q19, E2) |
+| 18 | A run of unknown kind whose publisher succeeded, or started, in any attempt, alongside a completed or failed grouped run | `publication_possible`, never `rotation_unproven` (Q19, E2) |
 | 19 | A run of unknown kind whose publisher never ran | Does not block; the other rows decide |
 | 20 | New selection whose original lookup fails or is malformed | `original_unverified` at selection, nothing claimed or written (Q20, E8) |
 

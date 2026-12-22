@@ -42,7 +42,7 @@ event only at selection. See [the lock-sequence contract](contracts/lock-sequenc
 | run_attempt | Jobs are read for every attempt from 1 to `run_attempt` |
 | created_at | Only runs titled `PR #N` with `created_at >= Claim.claimed_at` count |
 | grouped | Classified per attempt. `None` (unknown kind) when an attempt without the binding step ran `safe_outputs`, whatever the other attempts show; else `True` when any attempt has the binding step with a conclusion other than skipped; `False` when it was only skipped; `None` otherwise. The binding step proves a locator was supplied, not which one |
-| publication | `none`, `succeeded` or `started` (ran but did not succeed in some attempt). For a run of unknown kind, `succeeded` or `started` blocks every rotation (Q19) |
+| publication | `none`, `succeeded` or `started` (ran but did not succeed in some attempt). For a run of unknown kind, `succeeded` or `started` gives `publication_possible` before the completed-round row (Q19) |
 | complete | Every attempt's jobs listed, total matches |
 
 ## GroupRefusal
