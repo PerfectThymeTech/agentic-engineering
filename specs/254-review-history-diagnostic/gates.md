@@ -145,3 +145,4 @@ on the human's behalf.
 - 2026-12-22 — paused after T012: Phase 5 done (one-phase limit)
 - 2026-12-22 — resumed: implement T014 from 7d2edfb
 - 2026-12-22 — T014 done: docs/review-history-diagnostic.md links the contracts and quickstart §2-3; walk-through maps each precondition to authorization checks 1-7, the reference check, the workflow and WorkflowInspectionTest, or marks it operator-checked; non-unblock names #185, #237, #224; relative links resolve; harness unchanged (2 local-only supply-chain failures)
+- 2026-12-22 — paused after T014: Phase 6 done (one-phase limit)
