@@ -10,7 +10,7 @@ cases. No task changes a live setting, review or ruleset.
 
 ## Phase 1: Foundation
 
-- [ ] T001 Add the coverage rule in `tooling/ci/code_review.py` with tests in
+- [X] T001 Add the coverage rule in `tooling/ci/code_review.py` with tests in
   `tooling/tests/test_code_review.py` that use real temporary Git repositories
   (FR-004, FR-005). Implement [data-model.md](data-model.md)
   `CompletedReview.author`, `CompletedReview.state`, `CompletedReview.body`,
