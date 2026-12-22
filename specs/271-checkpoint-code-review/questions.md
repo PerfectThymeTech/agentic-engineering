@@ -2,7 +2,7 @@
 feature: 271-checkpoint-code-review
 gate: analyze
 round: 2
-status: open
+status: answered
 presentation_id: P271-a2
 ---
 
@@ -116,5 +116,20 @@ questions and options are in this file at commit `c902102`.
   `f757d6ec-331a-4d20-ae2d-591a64c78444` relayed them to this session; there
   is no pull request comment to link.
 - `decisions.py` settled all three with no reply issues.
+- These answers direct design fixes. They don't approve implementation,
+  publication or rollout.
+
+### Analyze round 2
+
+Reply to `P271-a2` (design revision `c4da8e3`): **Q9: A, Q10: A**. The
+questions and options are in this file at commit `4c75fb5`.
+
+- Author: @marvinbuss, who selected the options in the Project form on
+  2026-12-22. The coordinator session
+  `f757d6ec-331a-4d20-ae2d-591a64c78444` relayed them to this session; there
+  is no pull request comment to link.
+- `decisions.py` settled both with no reply issues.
+- Added direction for Q9: count attempts so that a rerun after a review can't
+  recur for the same review ([research R6](research.md#r6-refresh-after-a-clean-review)).
 - These answers direct design fixes. They don't approve implementation,
   publication or rollout.

@@ -34,4 +34,4 @@
 - The spec names GitHub-native mechanisms (ruleset rule, timeline events)
   because the feature is about their timing; it chooses no new technology.
 - Three `[NEEDS CLARIFICATION]` markers (Q1, Q2, Q4) and two further
-  decisions (Q3, Q5) are open in clarify round 1 (`questions.md`).
+  decisions (Q3, Q5) were answered in clarify round 1 (`questions.md`).

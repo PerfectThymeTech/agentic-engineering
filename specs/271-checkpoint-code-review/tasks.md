@@ -80,19 +80,22 @@ change passes.
   update the check's description in `docs/process.md` (stage 8, checks)
   (FR-005, FR-009). Extend `tooling/tests/test_gates.py`. Check: covered passes;
   late edit, no review and missing input fail with their message; a running
-  review gives the same message as a missing one; drafts, exempt pull requests, assessments and pull requests without
-  a feature directory are unaffected; the merge queue uses the pull request's
-  head; every other gate still fails on its own.
-- [ ] T007 [US3] In `tooling/ci/triage_sweep.py`, rerun SDD gates once after a
-  completed Copilot review when the pull request is ready, its head has a
-  failed or cancelled gates run from a pull request event, and no gates run
-  that passed or failed started after the review (FR-005,
-  [research R6](research.md#r6-refresh-after-a-clean-review)). Don't check
-  labels, and dispatch nothing when no such run exists. Extend
-  `tooling/tests/test_sweep_replay.py`. Check: a clean review after a red run
-  causes one rerun, also without `sdd:` labels; repeated sweeps, a draft, a
-  running gates run, a moved head and no failed or cancelled run cause none;
-  held runs don't count as passed or failed.
+  review gives the same message as a missing one; drafts, exempt pull
+  requests, assessments and pull requests without a feature directory are
+  unaffected; the merge queue uses the pull request's head; every other gate
+  still fails on its own.
+- [ ] T007 [US3] In `tooling/ci/triage_sweep.py`, rerun SDD gates after a
+  completed Copilot review on a ready pull request. Each sweep reruns the
+  oldest failed or cancelled gates run from a pull request event whose latest
+  attempt started before the latest completed Copilot review, until none is
+  left (FR-005, [research R6](research.md#r6-refresh-after-a-clean-review)).
+  Don't check labels, and dispatch nothing when no such run exists. Extend
+  `tooling/tests/test_sweep_replay.py`. Check: a clean review after two red
+  runs and a cancelled one causes one rerun per sweep, oldest first, until all
+  three ran again, even after the first one passed and also without `sdd:`
+  labels; a rerun that fails again isn't repeated for the same review, but is
+  after a newer one; a draft, a running gates run, a moved head, a held run
+  and no failed or cancelled run cause none.
 
 ## Phase 5: User Story 4 - A bounded number of automatic cycles (P2)
 
@@ -112,9 +115,10 @@ change passes.
 
 - [ ] T009 Update `docs/process.md` (Copilot code review and review triage),
   `docs/setup.md` (Copilot code reviews and the sweep, including installs
-  without `AGENTIC_WORKFLOWS` or Copilot code review) and an upgrade note in
+  without `AGENTIC_WORKFLOWS` or Copilot code review), an upgrade note in
   `docs/versioning.md` that ready SDD pull requests now need a covering
-  review. Then follow [quickstart.md](quickstart.md). Check: its commands pass,
+  review, and an entry under **Unreleased** in `CHANGELOG.md` that says the
+  same. Then follow [quickstart.md](quickstart.md). Check: its commands pass,
   and FR-011's seven scenarios map to named tests, recorded with
   `gates.py log`.
 

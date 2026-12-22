@@ -16,7 +16,7 @@ gh aw compile --validate --no-check-update   # gh-aw v1.4.8; then: git diff --ex
 | Late material edit, or an edit hidden in a merge commit | SDD gates fails and names the reviewed commit and files |
 | Failed or dismissed Copilot review | Not coverage |
 | Fourth automatic checkpoint | No request, one notice; a person's request still works |
-| Clean review after a red SDD gates | One gates refresh, no push |
+| Clean review after red or cancelled SDD gates runs | Each such run rerun once, one per sweep, no push |
 
 The live proof is a separate, authorized step: see
 [Rollout and revert](plan.md#rollout-and-revert).

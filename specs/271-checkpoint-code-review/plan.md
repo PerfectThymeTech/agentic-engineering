@@ -77,9 +77,9 @@ Rules live in [data-model.md](data-model.md), the command and messages in
 5. **Budget.** Count automatic requests since the last readiness from the
    timeline. At three, request nothing and post one notice per ready cycle.
    After a return to draft, a person's request is never counted.
-6. **Sweep.** After a completed Copilot review on a ready pull request, rerun
-   its failed or cancelled SDD gates run once, unless a run that passed or
-   failed started after that review.
+6. **Sweep.** After a completed Copilot review on a ready pull request, each
+   sweep reruns the oldest failed or cancelled SDD gates run whose latest
+   attempt started before that review, until none is left.
 
 Both requesting jobs need file contents for the comparison. A sparse
 `actions/checkout` skips them, so those two checkouts become full
@@ -117,6 +117,7 @@ tooling/ci/ci_recovery_github.py       check order, shared request, budget
 .github/workflows/sdd-triage-sweep.yml full checkout in the recover job
 tooling/tests/                         test_code_review.py (new) and existing suites
 docs/process.md, docs/setup.md, docs/versioning.md
+CHANGELOG.md                           entry under Unreleased
 ```
 
 `tooling/repo/rulesets/main.json` and `.github/workflows/sdd-spec-review.md`

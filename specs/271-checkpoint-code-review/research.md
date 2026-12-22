@@ -60,15 +60,23 @@ changed.
 
 - **Finding**: Copilot's own review events create held runs with no jobs, so
   SDD gates doesn't rerun. Triage refreshes it only when there are findings.
-- **Decision**: reuse the run selection of the sweep's `refresh_gates`. Rerun
-  when the pull request is ready, its head has a failed or cancelled gates run
-  from a pull request event, and no gates run that passed or failed started
-  (`run_started_at`, which a rerun updates) after the latest completed Copilot
-  review. Held, skipped and startup-failed runs don't count as passed or
-  failed. Without a failed or cancelled run there is nothing to refresh, so
-  nothing is dispatched.
+- **Finding**: every failed or cancelled gates run from a pull request event
+  can block the merge box, also beside a newer run that passed
+  (`docs/process.md`, troubleshooting). A head can have several.
+- **Decision**: extend the run selection of the sweep's `refresh_gates`. On a
+  ready pull request, each sweep reruns the oldest (`created_at`) failed or
+  cancelled gates run from a pull request event whose latest attempt started
+  (`run_started_at`) before the latest completed Copilot review. The next
+  sweep takes the next one, until none is left. Then nothing is dispatched.
+- **No repeats**: a rerun keeps `created_at` but moves `run_started_at`
+  (checked on ten second attempts of `sdd-gates.yml`, 2026-12-22). So a run is
+  rerun at most once per review, even if it fails or is cancelled again.
+- **Timing**: each further run waits for the next sweep, normally up to about
+  15 minutes. Rerunning all of them in one sweep was rejected: it needs more
+  code and holds the job for minutes.
 - **Not limited to SDD pull requests**: the sweep can't tell them apart
-  directly. Another pull request gets at most one harmless rerun per review.
+  directly. Another pull request gets at most one harmless rerun per failed or
+  cancelled run and review.
   Checking `sdd:` labels was rejected because it depends on them being current.
 - **Limit**: the sweep runs only with `AGENTIC_WORKFLOWS=on`. Without it, a
   person reruns SDD gates.
