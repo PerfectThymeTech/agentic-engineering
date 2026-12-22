@@ -200,6 +200,7 @@
         "attempt": 1,
         "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "ref": "refs/heads/feature",
+        "path": ".github/workflows/sdd-review-triage.lock.yml",
         "status": "completed",
         "conclusion": "failure"
       }

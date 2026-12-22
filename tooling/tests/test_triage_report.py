@@ -173,6 +173,7 @@ def classified(document):
 
 
 RUN = 40
+TRIAGE_PATH = ".github/workflows/sdd-review-triage.lock.yml"
 
 
 def footer(run=RUN, workflow="sdd-review-triage"):
@@ -202,7 +203,7 @@ def interrupted():
     document = acknowledged((10,))
     document["history"]["threads"][0]["comments"].append(published(15))
     document["history"]["runs"].append({"id": RUN, "attempt": 1, "head_sha": HEAD, "ref": "refs/heads/feature",
-                                        "status": "completed", "conclusion": "failure"})
+                                        "path": TRIAGE_PATH, "status": "completed", "conclusion": "failure"})
     document["history"]["publications"] = [receipt("reply", reply=15),
                                            receipt("resolution", outcome="failure", readback="absent")]
     return document
@@ -849,15 +850,38 @@ class ProofTest(unittest.TestCase):
                 reply["body"] = reply["body"].replace("resolve by", "apply by").replace("#issuecomment-13", "#discussion_r13")
                 with_verdict["comments"].append(reply)
                 history["threads"][:1] = [with_verdict, without_verdict][::(-1 if reverse else 1)]
-                history["runs"].append(dict(history["runs"][0], id=RUN))
+                history["runs"].append(dict(history["runs"][0], id=RUN, path=TRIAGE_PATH))
                 history["publications"] = [receipt("reply", source=13, action="apply", reply=15)]
                 result = report.render(report.load(document))
                 self.assertEqual([i["entry"] for i in result["items"] if i["state"] == "proven_fix"], ["E30"])
-                [item] = [i for i in result["items"] if i["entry"] == "E10"]
+                # The ambiguous target keeps its row and ordinal but never prints the unverified ID.
+                self.assertNotIn("E10", json.dumps(result))
+                self.assertEqual([i["ordinal"] for i in result["items"]], list(range(1, len(result["items"]) + 1)))
+                [item] = [i for i in result["items"] if i["kind"] == "thread" and "entry" not in i]
                 self.assertEqual((item["state"], item["reason"], item["links"]),
                                  ("reconfirmation_required", "invalid_selection", {}))
-                self.assertEqual([(e["state"], e["links"]) for e in result["effects"] if e["entry"] == "E10"],
+                self.assertEqual([(e["state"], e["links"]) for e in result["effects"] if "entry" not in e],
                                  [("uncertain", {}), ("uncertain", {})])
+
+    def test_conflicting_copies_of_one_verdict_earn_no_proof_or_link(self):
+        for where in ("earlier in thread", "later in thread", "other thread"):
+            with self.subTest(where=where):
+                document = acknowledged((10, 30), grouped=False)
+                threads = document["history"]["threads"]
+                copied = copy.deepcopy(threads[0]["comments"][2])
+                copied["body"] = copied["body"].replace(FIX, OLD)
+                {"earlier in thread": lambda: threads[0]["comments"].insert(2, copied),
+                 "later in thread": lambda: threads[0]["comments"].insert(3, copied),
+                 "other thread": lambda: threads[1]["comments"].insert(2, copied)}[where]()
+                self.assertEqual(classified(document), [("E10", "outstanding", "edit"),
+                                                        ("E30", "proven_fix", "matching_proof")])
+                items = report.render(report.load(document))["items"]
+                self.assertEqual([sorted(i["links"]) for i in items],
+                                 [["instruction", "thread"], ["checks", "commit", "instruction", "thread", "verdict"]])
+        document = acknowledged((10,), grouped=False)
+        comments = document["history"]["threads"][0]["comments"]
+        comments.insert(3, copy.deepcopy(comments[2]))
+        self.assertEqual(classified(document), [("E10", "proven_fix", "matching_proof")])
 
     def test_malformed_escalation_blocks_current_and_historical_proof(self):
         malformed = triage(19, "🙋 **Escalated:** newer boundary", "2026-12-01T99:00:00Z")
@@ -1246,6 +1270,37 @@ class EffectTest(unittest.TestCase):
                 self.assertEqual((resolution.state, resolution.blocking, resolution.missing),
                                  ("uncertain", True, ("transition",)))
 
+    def test_non_confirming_matching_transition_is_uncertain_not_absent(self):
+        for before, after in ((True, False), (True, True), (False, False)):
+            for with_failed_receipt in (False, True):
+                with self.subTest(before=before, after=after, with_failed_receipt=with_failed_receipt):
+                    document = interrupted()
+                    history = document["history"]
+                    if not with_failed_receipt:
+                        history["publications"].pop()
+                    history["timeline"].append({"event": "review_thread_resolution", "source": 901, "root": 10,
+                                                "thread": "PRRT_10", "revision": HEAD, "run": RUN, "attempt": 1,
+                                                "before": before, "after": after})
+                    reply, resolution = report.effects(report.load(document))
+                    self.assertEqual(reply.state, "confirmed")
+                    self.assertEqual((resolution.state, resolution.blocking, resolution.missing),
+                                     ("uncertain", True, ("transition",)))
+
+    def test_receipts_need_a_triage_run_on_this_branch(self):
+        for name, change in (("other branch", {"ref": "refs/heads/other"}), ("no branch", {"ref": None}),
+                             ("other workflow", {"path": ".github/workflows/ci.yml"}), ("no workflow", {"path": None})):
+            with self.subTest(name=name):
+                document = interrupted()
+                self.resolve(document)
+                run = document["history"]["runs"][1]
+                run.update(change)
+                for key in [key for key, value in change.items() if value is None]:
+                    del run[key]
+                found = report.effects(report.load(document))
+                self.assertEqual([(e.kind, e.state, e.blocking, e.missing) for e in found],
+                                 [("reply", "uncertain", True, ("receipt",)),
+                                  ("resolution", "uncertain", True, ("receipt",))])
+
     def test_conflicting_resolution_node_cannot_prove_absence_or_count_as_readback(self):
         for with_failed_receipt in (False, True):
             with self.subTest(with_failed_receipt=with_failed_receipt):
@@ -1323,7 +1378,7 @@ class EffectTest(unittest.TestCase):
         posted = triage(15, "Not applied: already covered\n"
                         "Decision E10: [decision](https://github.com/octo/repo/pull/14#discussion_r13)",
                         "2026-12-03T00:05:00Z", footer=footer())
-        document = history([thread(10, source, posted)], runs=[{"id": RUN, "attempt": 1, "head_sha": HEAD}],
+        document = history([thread(10, source, posted)], runs=[{"id": RUN, "attempt": 1, "head_sha": HEAD, "ref": "refs/heads/feature", "path": TRIAGE_PATH}],
                            publications=[receipt("reply", source=13, action="reject", reason="already covered",
                                                  reply=15)])
         self.assertEqual(effects(document)[0], self.CONFIRMED)
@@ -1419,7 +1474,7 @@ class EffectTest(unittest.TestCase):
         for reason, expected in (("already covered", "confirmed"), ("no longer relevant", "uncertain")):
             with self.subTest(reason=reason):
                 posted = triage(15, f"Not applied: {reason}\n{link}", "2026-12-03T00:05:00Z", footer=footer())
-                document = history([thread(10, source, posted)], runs=[{"id": RUN, "attempt": 1, "head_sha": HEAD}],
+                document = history([thread(10, source, posted)], runs=[{"id": RUN, "attempt": 1, "head_sha": HEAD, "ref": "refs/heads/feature", "path": TRIAGE_PATH}],
                                    publications=[receipt("reply", source=13, action="reject", reason="already covered",
                                                          reply=15)])
                 self.assertEqual(effects(document)[0][2], expected)
@@ -1603,7 +1658,7 @@ class EffectReportTest(unittest.TestCase):
                         "Decision E10: [decision](https://github.com/octo/repo/pull/14#discussion_r13)",
                         "2026-12-03T00:05:00Z", footer=footer())
         new = person(17, "triage: reject -- another reason", "2026-12-05T00:00:00Z")
-        document = history([thread(10, old, posted, new)], runs=[{"id": RUN, "attempt": 1, "head_sha": HEAD}],
+        document = history([thread(10, old, posted, new)], runs=[{"id": RUN, "attempt": 1, "head_sha": HEAD, "ref": "refs/heads/feature", "path": TRIAGE_PATH}],
                            publications=[receipt("reply", source=13, action="reject", reason="already covered", reply=15)])
         result = self.moved(document)
         self.assertEqual(len(result["items"]), 1)

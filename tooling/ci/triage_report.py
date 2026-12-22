@@ -776,6 +776,10 @@ def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | N
     body = _text(verdict.get("body"))
     if verdict.get("lastEditedAt") or verdict.get("isMinimized") or not _number(verdict.get("databaseId")):
         return None
+    if any(isinstance(c, dict) and _number(c.get("databaseId")) == verdict["databaseId"] and c != verdict
+           for recorded in snapshot.history["threads"] if isinstance(recorded.get("comments"), list)
+           for c in recorded["comments"]):
+        return None  # Repeated observations of one verdict must agree; a disputed copy earns nothing.
     reference = _proof_reference(snapshot, body, instruction.revision)
     if not reference or not _contains_commit(snapshot, instruction.revision, reference[0]):
         return None
@@ -853,6 +857,7 @@ KINDS = ("reply", "resolution")
 OUTCOMES, READBACKS = ("success", "failure", "lost"), (CONFIRMED, ABSENT, "lost")
 _EFFECT_SOURCES = ("threads", "publications", "runs")
 _DISPOSITIONS = ("Applied in ", "Not applied:")
+TRIAGE_WORKFLOW = ".github/workflows/sdd-review-triage.lock.yml"  # The recorded run's workflow file path.
 
 
 @dataclass(frozen=True)
@@ -935,12 +940,15 @@ def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruct
 
 
 def _receipt(snapshot: Snapshot, receipt: dict, instruction: Instruction | None, thread: dict | None) -> bool:
-    """A receipt belongs to its instruction only if every recorded field matches the original records."""
+    """A receipt belongs to its instruction only if every recorded field matches the original records,
+    including a triage workflow run on this PR's branch; a shared SHA alone never identifies the publisher."""
     run, attempt = _number(receipt.get("run")), _number(receipt.get("attempt"))
     runs = [r for r in snapshot.history["runs"] if _number(r.get("id")) == run and _number(r.get("attempt")) == attempt]
     return bool(instruction and thread and run and attempt and len(runs) == 1
                 and receipt.get("thread") == thread.get("id") and receipt.get("revision") == instruction.revision
-                and runs[0].get("head_sha") == instruction.revision and receipt.get("action") == instruction.action
+                and runs[0].get("head_sha") == instruction.revision
+                and runs[0].get("ref") == f"refs/heads/{snapshot.pr.branch}"
+                and runs[0].get("path") == TRIAGE_WORKFLOW and receipt.get("action") == instruction.action
                 and _text(receipt.get("reason")) == instruction.reason
                 and receipt.get("outcome") in OUTCOMES and receipt.get("readback") in READBACKS
                 and (receipt.get("reply") is None or _number(receipt.get("reply"))))
@@ -961,8 +969,9 @@ def _resolution_transitions(snapshot: Snapshot, source: int, entry: str, revisio
             malformed = True
             continue
         observations.setdefault((run, attempt), set()).add((before, after))
-    conflicts = any(len(states) > 1 for states in observations.values())
-    return {origin for origin, states in observations.items() if states == {(False, True)}}, malformed or conflicts
+    # Conflicting, reopening or no-op observations are uncertainty, never evidence of absence.
+    doubtful = any(states != {(False, True)} for states in observations.values())
+    return {origin for origin, states in observations.items() if states == {(False, True)}}, malformed or doubtful
 
 
 def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict],
@@ -1180,9 +1189,11 @@ def _row(kind: str, state: str, reason: str, revision: str | None, links: Mappin
 
 def render(snapshot: Snapshot) -> dict:
     """Fixed vocabulary, validated links and local ordinals only: no raw history, people or reasons."""
-    rows = []
+    rows, targets = [], []
     for item in classify(snapshot):
-        extra = {"entry": item.entry} if item.entry else {}
+        targets.append(item.entry)
+        # A target ID is printed only when it names one recorded thread; otherwise the ordinal identifies it.
+        extra = {"entry": item.entry} if item.entry and "thread" in item.links else {}
         rows.append(_row("thread" if item.entry else "group", item.state, item.reason, item.revision,
                          item.links, via=item.via, **extra))
     pr = f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}"
@@ -1195,13 +1206,16 @@ def render(snapshot: Snapshot) -> dict:
         rows.append(_row("history", "incomplete", GAP, snapshot.head, {}, source=source, coverage=state))
     for ordinal, row in enumerate(rows, 1):
         row["ordinal"] = ordinal
-    items = {(row.get("entry"), row["links"].get("instruction")): row["ordinal"] for row in rows if row["kind"] == "thread"}
+    items = {(entry, row["links"].get("instruction")): row["ordinal"]
+             for entry, row in zip(targets, rows) if row["kind"] == "thread"}
     readings = []
     for ordinal, effect in enumerate(effects(snapshot), 1):
         # An earlier revision keeps its links as history but never counts as current (FR-012, FR-013).
-        row = {"ordinal": ordinal, "entry": effect.entry, "kind": effect.kind, "revision": effect.revision,
+        row = {"ordinal": ordinal, "kind": effect.kind, "revision": effect.revision,
                "current": effect.revision == snapshot.head, "state": effect.state, "blocking": effect.blocking,
                "missing": list(effect.missing), "observations": dict(effect.observations), "links": dict(effect.links)}
+        if "thread" in effect.links:
+            row["entry"] = effect.entry
         instruction = effect.links.get("instruction")
         item = items.get((effect.entry, instruction)) if instruction else None
         if item:
