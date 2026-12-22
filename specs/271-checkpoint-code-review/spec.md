@@ -24,7 +24,7 @@ and adds no new service, state store, scheduler or permission:
 | CI recovery | After a verified repair and passing CI, requests a missing Copilot review on the repaired head (once per head) | `tooling/ci/ci_recovery.py` `missing_review`, `tooling/ci/ci_recovery_github.py` `request_review` |
 | Human re-request | A person selects *Re-request review* for Copilot, or `gh pr edit --add-reviewer @copilot` | GitHub UI |
 | Triage sweep | Waits for a requested Copilot review and dispatches triage for its threads | `tooling/ci/triage_sweep.py` |
-| Timeline `review_requested` events | Record who requested a Copilot review and when | GitHub REST timeline |
+| Timeline `review_requested` events | Record when a Copilot review was requested and by which account. Native ruleset requests carry a person's account, so only requests made with the workflow token (`github-actions[bot]`) are recognizable as automation | GitHub REST timeline |
 
 Observed problem: with `review_on_push: true`, pushes that change nothing a
 reviewer needs to see (for example triage recording its round in the ledger,
@@ -41,6 +41,32 @@ Out of scope and owned elsewhere:
 - Per-finding retry and escalation accounting after round three: #181.
 - Batched acknowledgment receipts and removal of ledger-only commits: #180.
 
+## Clarifications
+
+### Session 2026-12-22
+
+Answers to presentation `P271-c1`, chosen by @marvinbuss in the Project
+clarification form and relayed by the coordinator. The
+[answer record](questions.md#answers) has the provenance. They are
+clarification choices, not approval to implement or roll out.
+
+- Q1: How is final coverage enforced? → A: Blocking. SDD gates fails on a
+  ready SDD pull request until a completed Copilot review covers the final
+  material revision (FR-005, US3).
+- Q2: What counts as bookkeeping? → B: No change of the pull request's own
+  (for example a clean merge of `main`), or differences confined to counter
+  fields and appended History lines of the owning `gates.md`, checked line by
+  line (FR-004).
+- Q3: Who re-requests after a consolidated repair? → A: Triage's finish step,
+  once per round that pushed material fixes; CI recovery keeps its existing
+  request. Any other material edit is caught by Q1's check (FR-003).
+- Q4: What does the budget of three count, and what resets it? → A: Requests
+  made by automation since the pull request last became ready; a person's
+  requests don't count (FR-006, FR-007).
+- Q5: Does the shipped ruleset template change? → A: No. `main.json` keeps
+  `review_on_push: true`; the one-line switch, its proof and its revert are
+  documented for a separately authorized change (FR-010).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - One review per completed increment (Priority: P1)
@@ -50,7 +76,8 @@ Later pushes that are only bookkeeping (ledger counters, merges of `main` that
 leave the pull request's net change unchanged) don't start another review.
 
 **Why this priority**: It removes the redundant reviews the issue reports and
-needs no new logic beyond turning off per-push requests.
+needs no new logic beyond turning off per-push requests. The benefit starts
+only with the separately authorized ruleset switch (FR-010).
 
 **Independent Test**: Replay a recorded pull request timeline offline: one
 ready event and several later bookkeeping pushes produce exactly one
@@ -58,11 +85,11 @@ automatic Copilot review request.
 
 **Acceptance Scenarios**:
 
-1. **Given** a draft SDD pull request, **When** it leaves draft, **Then**
-   exactly one Copilot code review is requested for that head, and a pending
+1. **Given** a draft SDD pull request that Copilot hasn't reviewed, **When** it
+   leaves draft, **Then** exactly one Copilot code review is requested, and a pending
    or completed request for the same checkpoint is reused rather than repeated.
-2. **Given** a ready pull request already reviewed by Copilot, **When**
-   several intermediate or bookkeeping-only pushes land, **Then** no new
+2. **Given** a ready pull request already reviewed by Copilot and per-push
+   review turned off, **When** several intermediate or bookkeeping-only pushes land, **Then** no new
    automatic Copilot review is requested for them.
 3. **Given** duplicate events for the same checkpoint (for example the
    ready event and the spec review's request, or two sweep runs), **When**
@@ -87,7 +114,7 @@ then a ledger update: one re-review request for the repaired head.
 
 1. **Given** a triage round that pushed at least one material fix, **When**
    the round finishes, **Then** one Copilot re-review is requested for the
-   repaired head unless one is already pending or completed for it.
+   repaired head unless one is already pending or a completed one covers it.
 2. **Given** a triage round that only replied, rejected or escalated
    (no material push), **When** it finishes, **Then** no re-review is requested.
 3. **Given** a verified CI repair, **When** CI passes, **Then** the existing
@@ -115,11 +142,13 @@ change after it yields "covered".
    head differs from R only by bookkeeping as defined in FR-004, **Then** R's
    review covers the head.
 2. **Given** the head differs materially from R, or coverage can't be
-   determined, **When** the pull request is evaluated, **Then** the result is
-   "review required" and names the next step [NEEDS CLARIFICATION: blocking
-   required check or advisory status (Q1)].
+   determined, **When** a ready pull request is evaluated, **Then** SDD gates
+   fails with "review required", the last reviewed revision and the next step.
 3. **Given** any coverage result, **When** required checks run, **Then** they
    still run and are evaluated on the current head.
+4. **Given** SDD gates failed only because the review was outstanding, **When**
+   a completed review with no findings arrives, **Then** the check is
+   refreshed without a person or a push.
 
 ---
 
@@ -157,7 +186,22 @@ one decision notice is produced; a person's request is never suppressed.
   the completed review then covers only the commit it names.
 - A Copilot review completes with no findings: triage doesn't run, but the
   coverage result must still update.
-- `sdd:exempt` pull requests follow the same timing.
+- The latest Copilot review says it failed with an error and reviewed nothing:
+  it is not a completed review.
+- GitHub dismisses an earlier Copilot approval when a new Copilot review is
+  requested: the dismissed review no longer covers anything, so an unneeded
+  request would remove coverage. Requests are skipped when the head is covered.
+- A verified CI repair waits for required checks before it requests a review,
+  while SDD gates waits for that review: the missing review alone MUST NOT
+  block the request for it.
+- A pull request returns to draft and becomes ready again: existing coverage
+  still counts. If material changed, the check asks a person to re-request;
+  no extra automation does (Q3).
+- Drafts, `sdd:exempt` pull requests, assessments and pull requests without a
+  feature directory: the coverage check doesn't apply. Native request timing
+  is the same for all of them.
+- Automation is off or Copilot code review isn't available: the check still
+  fails closed. A person requests the review and reruns SDD gates.
 - A personal *automatic review* setting of a pull request author can still
   request reviews on push; this feature can't suppress it and doesn't need to.
 
@@ -165,34 +209,45 @@ one decision notice is produced; a person's request is never suppressed.
 
 ### Functional Requirements
 
-- **FR-001**: Leaving draft MUST lead to exactly one Copilot code review
-  request for the pull request's head, using the native automatic review and
+- **FR-001**: Leaving draft for the first time MUST lead to exactly one Copilot
+  code review request, using the native automatic review and
   the existing spec-review fallback; a pending or completed request for the
   same checkpoint MUST be reused.
-- **FR-002**: After readiness, intermediate pushes (tasks, replies, ledger
+- **FR-002**: Once per-push review is turned off (FR-010), intermediate pushes (tasks, replies, ledger
   updates, merges of `main`) MUST NOT by themselves cause an automatic Copilot
   review request.
 - **FR-003**: At a consolidated repair checkpoint (a triage round or a
   verified CI repair that pushed material changes) the automation MUST request
   at most one Copilot re-review for the resulting head, and none when one is
-  already pending or completed for it. Duplicate events MUST NOT create
+  already pending or a completed one covers the head. The triage round's
+  finish step and the existing CI-recovery request are the only requesters. Duplicate events MUST NOT create
   additional requests.
 - **FR-004**: A revision MUST count as bookkeeping-only relative to the last
-  reviewed revision only when a content comparison proves it: the pull
-  request's net change against its base is identical, or differs only in
-  [NEEDS CLARIFICATION: which ledger content counts as bookkeeping (Q2)].
-  A file name alone MUST NOT prove it. Any other difference, or a comparison
+  reviewed revision only when a content comparison proves it: the revision
+  equals the reviewed revision combined with a clean merge of its base, or
+  differs from that only in the owning `gates.md`, and there only in counter
+  fields (`clarify_rounds`, `analyze_passes`, `converge_passes`,
+  `converge_gap_passes`, `review_rounds`), the `updated` date and appended
+  History lines. Gate states, `awaiting`, approval fields, accepted risks,
+  changed or removed History lines and `tasks.md` are material. A file name alone MUST NOT prove it. Any other difference, or a comparison
   that can't be computed, MUST count as material.
-- **FR-005**: The final material revision MUST have a completed independent
-  Copilot code review before it can be merged, shown with the reviewed
-  revision and the next step when missing.
+- **FR-005**: On a ready SDD pull request, SDD gates MUST fail until a
+  completed Copilot code review covers the final material revision, and MUST
+  show the last reviewed revision and the next step. Dismissed reviews,
+  reviews that request changes and reviews that report an error are not
+  completed coverage. The check MUST refresh after a review without findings,
+  and MUST apply in the merge queue to the pull request's own head.
 - **FR-006**: Automatic Copilot review requests MUST stop after three for the
-  increment [NEEDS CLARIFICATION: what resets the count (Q4)]. At the limit
+  increment, counted since the pull request last became ready for review. The
+  request made at readiness counts as one. At the limit
   the automation MUST post one notice with one concrete decision for a person,
   MUST NOT treat the limit as acceptance, and MUST NOT count or block a
   person's own request.
 - **FR-007**: The count in FR-006 MUST reuse existing records (the pull
-  request timeline's review requests) rather than a new store, and MUST be
+  request timeline's review requests) rather than a new store. Automation
+  outside readiness MUST request with the workflow token so its requests are
+  recognizable. The first Copilot request after readiness counts as the
+  readiness request, whichever account it shows. The count MUST be
   independent of triage round counts (#181) and receipts (#180).
 - **FR-008**: The feature MUST NOT change when or what the spec-conformance
   review reviews (#184).
@@ -212,22 +267,22 @@ one decision notice is produced; a person's request is never suppressed.
 - **Checkpoint**: a head revision at which automation may request review:
   readiness or a consolidated repair.
 - **Reviewed revision**: the commit named by the latest completed Copilot
-  review.
+  review (FR-005 defines completed).
 - **Coverage result**: covered, review required, or pending, for the current
   head relative to the reviewed revision.
-- **Automatic request**: a Copilot review request made by automation (not a
-  person), counted toward the budget.
+- **Automatic request**: the readiness request, or a Copilot review request
+  made with the workflow token; counted toward the budget.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
 - **SC-001**: In the offline replay of a pull request with one readiness, five
-  intermediate or bookkeeping pushes and one repair round, exactly two
+  bookkeeping pushes and one repair round, with per-push review off, exactly two
   automatic Copilot review requests are made (readiness and repair), compared
   with seven or more under per-push review.
 - **SC-002**: In every offline scenario with a late material edit, the result
-  is "review required" until a completed review names that revision.
+  is "review required" until a completed review covers that revision.
 - **SC-003**: No offline scenario produces a fourth automatic request for an
   increment, and every exhausted-budget scenario produces exactly one decision
   notice.
@@ -239,8 +294,12 @@ one decision notice is produced; a person's request is never suppressed.
 - With *Review new pushes* off, the native rule requests one review when a
   non-draft pull request first qualifies (GitHub Docs). The plan verifies this
   against a test pull request only after separate rollout authorization.
-- Requesting a Copilot review from automation uses an existing path (gh-aw's
-  `add-reviewer` safe output or the existing relay token); no new permission.
+- The workflow token can request a Copilot review: the spec review's fallback
+  already does so on this repository. No new permission or secret.
+- While `review_on_push` stays `true`, native per-push requests look like a
+  person's and aren't counted; the budget then limits only the added requests.
+- If a person requests Copilot before the native readiness request appears,
+  that request takes the readiness slot; the count stays the same.
 - #180 may later remove ledger-only commits; this feature must work before and
   after it.
 - The triage round limit (three summaries) stays as is; #181 may change it.

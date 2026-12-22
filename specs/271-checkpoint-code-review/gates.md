@@ -1,7 +1,7 @@
 ---
 feature: 271-checkpoint-code-review
 issue: 271
-awaiting: human
+awaiting: agent
 clarify: in-progress
 clarify_rounds: 0
 plan: pending

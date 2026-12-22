@@ -2,7 +2,7 @@
 feature: 271-checkpoint-code-review
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P271-c1
 ---
 
@@ -125,4 +125,19 @@ None.
 
 ## Settled
 
-None.
+All five; see [Answers](#answers).
+
+## Answers
+
+Reply to `P271-c1` (revision `4affed8`): **Q1: A, Q2: B, Q3: A, Q4: A, Q5: A**.
+
+- Author: @marvinbuss, who selected the options in the Project clarification
+  form on 2026-12-22. The coordinator session
+  `f757d6ec-331a-4d20-ae2d-591a64c78444` relayed them to this session; there
+  is no pull request comment to link.
+- `decisions.py` settled all five with no reply issues.
+- These are clarification choices, not implementation or rollout approval.
+- Correction to Q4's premise: timeline events name the requesting account, but
+  native ruleset requests show a person's account. Option A still holds
+  because automation requests with the workflow token, and the readiness
+  request counts as one by position ([FR-007](spec.md#functional-requirements)).
