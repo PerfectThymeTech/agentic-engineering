@@ -5103,17 +5103,27 @@ def _check_mapping_path(root: Path) -> bool:
     return bool(parts)
 
 
+START_QUESTION = "Is OneDrive up to date, and is nobody else editing this project right now?"
+
+
 def _mapping_access(project: Project, manifest: dict, *, user: str | None = None, write: bool = False,
                     onboarding: bool = False, inspect_tree: bool = False) -> str:
     """Check independently supplied session evidence, never infer tenant rights from local bytes."""
-    if manifest["project"].get("testRecord"):
+    test = bool(manifest["project"].get("testRecord"))
+    if test and not (write and _in_sync_folder(project.root.resolve())):
         return "test"
     error = "verify the original group mapping, current sync and access with the owner; supply --mapping-evidence"
+    if test:
+        error = "confirm this synced test folder before changing it; supply --mapping-evidence"
+    unconfirmed = None
     try:
-        shortcut = _check_mapping_path(project.root)
-        folder = _group_folder(manifest["locations"]["sharepointRoot"])
+        shortcut = not test and _check_mapping_path(project.root)
+        folder = None if test else _group_folder(manifest["locations"]["sharepointRoot"])
+        if write:
+            unconfirmed = {"question": START_QUESTION, "choices": ["Yes", "No"],
+                           "next": "check the OneDrive sync status and ask the other participants, then answer again"}
         proof = project.mapping_evidence
-        if (manifest["locations"].get("backend") not in ("sharepoint", "onedrive-sync")
+        if ((not test and manifest["locations"].get("backend") not in ("sharepoint", "onedrive-sync"))
                 or project.exists(WORK_MARKER) or not proof or proof.is_symlink()
                 or proof.resolve().is_relative_to(project.root.resolve()) or _in_sync_folder(proof.resolve())
                 or not proof.is_file() or proof.stat().st_nlink != 1):
@@ -5128,12 +5138,17 @@ def _mapping_access(project: Project, manifest: dict, *, user: str | None = None
         identity = _identity(manifest)["recordId"]
         if (not is_named_person(operator) or (user is not None and user != operator)
                 or not observed <= now < expires <= observed + _dt.timedelta(hours=1)
-                or evidence["method"] not in ("open-online", "host-resolution")
-                or evidence["syncCurrent"] is not True or evidence["access"] not in ("read", "write")
-                or evidence["localRoot"] != str(project.root.resolve())
-                or _group_folder(evidence["sharepointRoot"]) != folder or evidence["recordId"] != identity
+                or evidence["syncCurrent"] is not True or (write and evidence.get("singleWriter") is not True)
+                or evidence["localRoot"] != str(project.root.resolve()) or evidence["recordId"] != identity
                 or evidence["currentCycle"] != manifest["state"]["currentCycle"]):
             raise WorkbenchError(error, EXIT_ONBOARDING)
+        if test:
+            return "test"
+        if (evidence["method"] not in ("open-online", "host-resolution")
+                or evidence["access"] not in ("read", "write")
+                or _group_folder(evidence["sharepointRoot"]) != folder):
+            raise WorkbenchError(error, EXIT_ONBOARDING)
+        unconfirmed = None
         if shortcut or not onboarding:
             for key in ("R5", "R6"):
                 att = manifest["onboarding"]["attestations"][key]
@@ -5143,7 +5158,7 @@ def _mapping_access(project: Project, manifest: dict, *, user: str | None = None
         if inspect_tree:
             _check_unlinked_tree(project.root)
     except (WorkbenchError, OSError, ValueError, TypeError, AttributeError, KeyError, OverflowError) as exc:
-        raise WorkbenchError(error, EXIT_ONBOARDING) from exc
+        raise WorkbenchError(error, EXIT_ONBOARDING, unconfirmed) from exc
     if evidence["access"] == "write" and os.access(project.root, os.W_OK):
         return "write"
     if write:
@@ -7782,7 +7797,8 @@ def _readiness(project: Project, args: argparse.Namespace) -> int:
         raise WorkbenchError("no manifest", EXIT_ONBOARDING)
     if args.write:
         _guard_record(project, manifest)
-    _mapping_access(project, manifest, user=args.by or None, write=args.write,
+    test = bool(manifest["project"].get("testRecord"))
+    _mapping_access(project, manifest, user=args.by or None, write=args.write and not test,
                     onboarding=bool(args.attest), inspect_tree=True)
     attestations = manifest.setdefault("onboarding", {}).setdefault("attestations", {})
     for pair in args.attest or []:
@@ -8791,9 +8807,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = command("destination", cmd_destination, help="open the selected record read-only and check its identity",
                 epilog="Shared records: independently check the online folder and access. Supply a private JSON "
                        "object outside sync and work: operator (name), method (open-online or host-resolution), "
-                       "access (read or write), syncCurrent (true), observedAt and validUntil (UTC timestamps, "
+                       "access (read or write), syncCurrent (true), singleWriter (true for writes: nobody else "
+                       "is editing), observedAt and validUntil (UTC timestamps, "
                        "at most one hour apart), localRoot (absolute path), sharepointRoot (canonical folder URL), "
-                       "recordId and currentCycle. Refresh on change or resume. Never include credentials.")
+                       "recordId and currentCycle. Refresh once it expires, after a save or on any change. Never include "
+                       "credentials. Test records in a synced folder leave out method, access and sharepointRoot.")
     p.add_argument("--record-id", help="expected immutable record ID when known")
     p.add_argument("--sharepoint-url", help="resolved shared folder for the current mapping")
     p.add_argument("--access", choices=["read", "write"], default="read",

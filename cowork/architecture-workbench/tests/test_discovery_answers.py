@@ -1,11 +1,12 @@
 """Regressions for issue #274: answers, sources, folders and transfers survive a discovery."""
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 import unittest
 
-from support import TOOLS, ProjectCase, wb
+from support import TOOLS, ProjectCase, review_and_pack, wb
 
 WORKBENCH = TOOLS.parent
 
@@ -504,6 +505,122 @@ class DestinationCheck(ProjectCase):
                 self.assertEqual(refused["details"], {"expected": "group-owned library folder", "actual": actual})
                 self.assertIn("original group-owned library folder", refused["error"])
                 self.assertNotIn("private-value", str(refused))
+
+
+class StartConfirmation(ProjectCase):
+    """One Yes or No answer about sync and other writers, only in a synced folder."""
+
+    lead = "Test Architect"
+
+    def setUp(self):
+        super().setUp()
+        self.synced = self.copy_tree("OneDrive - Example/Tests/Architecture")
+        self.proof = self.tmp / "confirmation.json"
+        self.work = self.tmp / "work"
+
+    def confirm(self, **changes):
+        now = wb.now_utc()
+        manifest = wb.Project(self.synced).require_manifest()
+        wb.write_json(self.proof, {
+            "operator": self.lead, "observedAt": wb.iso(now), "validUntil": wb.iso(now + dt.timedelta(hours=1)),
+            "localRoot": str(self.synced.resolve()), "recordId": manifest["project"]["recordId"],
+            "currentCycle": manifest["state"]["currentCycle"], "syncCurrent": True, "singleWriter": True, **changes})
+
+    def files(self):
+        return {p: p.read_bytes() for p in self.synced.rglob("*") if p.is_file()}
+
+    def start(self, *args, proof=True, user=None, ok=True):
+        extra = ("--mapping-evidence", str(self.proof)) if proof else ()
+        code, result = self.cli("cycle", "start", "--record", str(self.synced), "--work", str(self.work),
+                                "--user", user or self.lead, *args, *extra)
+        self.assertEqual(code == 0, ok, result)
+        return result
+
+    def lock(self, action, *args, proof=True):
+        extra = ("--mapping-evidence", str(self.proof)) if proof else ()
+        return self.cli("lock", action, "--record", str(self.synced), "--user", self.lead, *args, *extra)
+
+    def refused(self, call):
+        before = self.files()
+        result = call()
+        self.assertEqual(self.files(), before)
+        self.assertFalse(self.work.exists())
+        self.assertEqual(result["details"]["question"], wb.START_QUESTION)
+        self.assertEqual(result["details"]["choices"], ["Yes", "No"])
+        self.assertIn("sync status", result["details"]["next"])
+
+    def test_anything_but_a_current_yes_changes_no_file(self):
+        self.refused(lambda: self.start(proof=False, ok=False))
+        for change in ({"singleWriter": False}, {"singleWriter": None}, {"singleWriter": "yes"},
+                       {"syncCurrent": False}, {"operator": "Second Operator"}, {"recordId": "0" * 32},
+                       {"currentCycle": "C019"}, {"localRoot": str(self.root)},
+                       {"validUntil": "2020-01-01T00:00:00Z"},
+                       {"validUntil": wb.iso(wb.now_utc() + dt.timedelta(hours=2))}):
+            with self.subTest(change=change):
+                self.confirm(**change)
+                self.refused(lambda: self.start(ok=False))
+        self.confirm()
+        self.proof = self.proof.replace(self.synced.parent / "confirmation.json")
+        self.refused(lambda: self.start(ok=False))
+        self.refused(lambda: self.lock("acquire", proof=False)[1])
+
+    def test_a_yes_is_reused_until_a_save_completes(self):
+        self.confirm()
+        self.assertEqual(self.start()["cycle"], "C001")
+        self.assertTrue(self.start("--resume")["resumed"])
+        review_and_pack(wb.Project(self.work))
+        record = wb.Project(self.synced, self.proof)
+        with self.assertRaises(wb.WorkbenchError) as refused:
+            wb.commit_cycle(wb.Project(self.synced), wb.Project(self.work), self.lead)
+        self.assertEqual(refused.exception.details["question"], wb.START_QUESTION)
+        self.assertEqual(wb.commit_cycle(record, wb.Project(self.work), self.lead)["status"], "committed")
+        self.work = self.tmp / "next"
+        self.refused(lambda: self.start(ok=False))
+        self.confirm()
+        self.assertEqual(self.start()["cycle"], "C002")
+
+    def test_a_yes_overrides_no_owner_and_no_recovery(self):
+        manifest = wb.Project(self.synced).require_manifest()
+        self.confirm()
+        for lock in ({"heldBy": "Second Operator", "since": wb.iso(wb.now_utc()), "cycle": "C001", "flag": None},
+                     *({"heldBy": self.lead, "since": wb.iso(wb.now_utc()), "cycle": "C001", "flag": flag}
+                       for flag in ("verification-pending", "partial-commit"))):
+            with self.subTest(lock=lock):
+                manifest["state"]["lock"] = lock
+                wb.write_json(self.synced / wb.MANIFEST, manifest)
+                before = self.files()
+                code, result = self.lock("acquire")
+                self.assertEqual(code, wb.EXIT_LOCKED, result)
+                self.assertNotIn(wb.START_QUESTION, str(result))
+                self.start(ok=False)
+                self.assertEqual(self.files(), before)
+
+    def test_a_file_changed_after_yes_still_stops_the_save(self):
+        self.confirm()
+        self.start()
+        review_and_pack(wb.Project(self.work))
+        brief = self.synced / wb.BRIEF
+        brief.write_text(brief.read_text("utf-8") + "\nEdited elsewhere.\n", "utf-8", newline="\n")
+        before = self.files()
+        with self.assertRaises(wb.WorkbenchError):
+            wb.commit_cycle(wb.Project(self.synced, self.proof), wb.Project(self.work), self.lead)
+        self.assertEqual(self.files(), before)
+
+    def test_discard_and_release_need_the_same_answer(self):
+        self.confirm()
+        self.start()
+        before = self.files()
+        for call in (lambda: self.lock("release", proof=False),
+                     lambda: self.cli("cycle", "discard", "--record", str(self.synced), "--work", str(self.work),
+                                      "--user", self.lead)):
+            code, result = call()
+            self.assertEqual(result["details"]["question"], wb.START_QUESTION, result)
+            self.assertEqual(self.files(), before)
+        self.assertTrue(self.work.exists())
+
+    def test_a_test_record_outside_sync_is_never_asked(self):
+        self.synced = self.root
+        self.assertEqual(self.start(proof=False)["cycle"], "C001")
 
 
 if __name__ == "__main__":

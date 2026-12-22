@@ -39,6 +39,10 @@ silence or an unclear answer leaves the decision pending. Only an explicit
 Continue starts another round. An explicit Stop keeps outstanding questions,
 not permission to save. Never interrupt a pending information card.
 
+The start confirmation for a synced folder is the only other process
+control: exactly **Yes** and **No**, no default (`commit-modes.md`, *Open the
+exact folder first*). Anything but an explicit Yes changes no file.
+
 ## Ask with a native single-select question, one at a time
 
 Every question to the person is a **native structured single-select

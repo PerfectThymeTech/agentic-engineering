@@ -18,7 +18,7 @@ FOLDER = "https://example.sharepoint.com/sites/design/Shared%20Documents/Example
 def mapping_evidence(path, root, identity, user, access="write", **changes):
     now = wb.now_utc()
     wb.write_json(path, {"operator": user, "method": "open-online", "access": access, "syncCurrent": True,
-                         "observedAt": wb.iso(now), "validUntil": wb.iso(now + dt.timedelta(hours=1)),
+                         "singleWriter": True, "observedAt": wb.iso(now), "validUntil": wb.iso(now + dt.timedelta(hours=1)),
                          "localRoot": str(root.resolve()), "sharepointRoot": FOLDER, "recordId": identity,
                          "currentCycle": "C000", **changes})
     return path
@@ -516,6 +516,11 @@ class Destinations(ProjectCase):
         mapping_evidence(proof, mapping, self.identity, "Second Operator", "read")
         self.assertEqual(self.cli(*args)[1]["access"], "read-only")
         self.assertNotEqual(self.cli(*start, "--mapping-evidence", str(proof))[0], 0)
+        self.assertFalse(work.exists())
+        mapping_evidence(proof, mapping, self.identity, "Second Operator", singleWriter=False)
+        self.assertEqual(self.cli(*args)[0], 0)
+        self.assertEqual(self.cli(*start, "--mapping-evidence", str(proof))[1]["details"]["question"],
+                         wb.START_QUESTION)
         self.assertFalse(work.exists())
         mapping_evidence(proof, mapping, self.identity, "Second Operator")
         self.assertEqual(self.cli(*start, "--mapping-evidence", str(proof))[0], 0)

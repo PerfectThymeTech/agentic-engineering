@@ -141,7 +141,7 @@ class Onboarding(unittest.TestCase):
         manifest = wb.Project(root).require_manifest()
         proof = self.tmp / "mapping.json"
         wb.write_json(proof, {"operator": "Marvin Buss", "method": "host-resolution", "access": "write",
-                              "syncCurrent": True, "observedAt": wb.iso(wb.now_utc()),
+                              "syncCurrent": True, "singleWriter": True, "observedAt": wb.iso(wb.now_utc()),
                               "validUntil": wb.iso(wb.now_utc() + dt.timedelta(minutes=30)),
                               "localRoot": str(root.resolve()), "sharepointRoot": manifest["locations"]["sharepointRoot"],
                               "recordId": manifest["project"]["recordId"], "currentCycle": "C000"})

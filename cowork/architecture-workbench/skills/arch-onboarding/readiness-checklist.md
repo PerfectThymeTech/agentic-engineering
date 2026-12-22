@@ -9,7 +9,8 @@ On the original library, verify the synced folder online, then bind R5/R6
 to the canonical URL and record ID with `readiness --write --by "<name>"
 --attest R5=pass --attest R6=pass --mapping-evidence <private-file> --root
 <record>`. Use the current operator's private verification file described
-in `workbench.py destination --help`. Do not upload it, derive it from
+in `workbench.py destination --help`; a write also needs a Yes to the start
+question (`singleWriter: true`). Do not upload it, derive it from
 the local manifest alone or use it after access, mapping or sync changes.
 Never bootstrap a shortcut by attesting through the shortcut itself.
 

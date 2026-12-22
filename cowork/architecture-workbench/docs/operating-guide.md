@@ -75,7 +75,9 @@ and record. Never use a personal site, a filesystem link or a copied tree.
 
 Keep the following verification JSON privately outside sync, the record,
 work and transfer folders. Replace **all** example values with verified
-facts; times are UTC and the window is at most one hour. Use `read` or
+facts; times are UTC and the window is at most one hour. Set `syncCurrent`
+and `singleWriter` only after the person answered Yes to: "Is OneDrive up to
+date, and is nobody else editing this project right now?" Use `read` or
 `write`, and `open-online` or `host-resolution`. Never put a token or
 sharing link here. This is an operator attestation, not a permission grant.
 
@@ -83,7 +85,7 @@ sharing link here. This is an operator attestation, not a permission grant.
 {
   "operator": "Example Operator", "method": "open-online", "access": "read",
   "observedAt": "2026-01-01T09:00:00Z", "validUntil": "2026-01-01T09:30:00Z",
-  "localRoot": "C:\\Example\\Team library\\Architecture", "syncCurrent": true,
+  "localRoot": "C:\\Example\\Team library\\Architecture", "syncCurrent": true, "singleWriter": true,
   "sharepointRoot": "https://example.sharepoint.com/sites/design/Documents/Example/Architecture",
   "recordId": "0123456789abcdef0123456789abcdef", "currentCycle": "C000"
 }
@@ -91,8 +93,17 @@ sharing link here. This is an operator attestation, not a permission grant.
 
 Append `--mapping-evidence "<private-file>"` to the shared-record examples
 in this guide, including readiness, lock, cycle, import and recovery commands.
-Recheck the mapping on every resume, change of participant or cycle, and
-after any change to access or sync. Discard stale evidence immediately.
+The same person can reuse the file for its hour until a save completes.
+Recheck and replace it after that, for another participant, and after any
+change to access or sync. Discard stale evidence immediately.
+
+Taking or releasing a lock, starting, importing, discarding and saving a
+cycle all need that Yes. Reading does not. A test record in a synced folder
+needs it too, without `method`, `access` and `sharepointRoot`; a test record
+elsewhere needs no file. After a No, check the sync status, ask the other
+participants and answer again. Yes does not lock the folder on other devices
+and never overrides another owner, a pending verification or recovery.
+
 Run this read-only check first:
 
 ```text
@@ -115,8 +126,8 @@ owner.
 
 Only add `--access write` after checking your own write rights, group
 ownership and the current mapping. The helper reports a local candidate,
-not remote permission or sync success. Check sync and coordinate a single
-writer before starting. A lock, mismatch or incomplete folder needs the
+not remote permission or sync success. Answer the start question before
+starting. A lock, mismatch or incomplete folder needs the
 owner's attention, not a new initialization or permission change.
 
 ## Start a project

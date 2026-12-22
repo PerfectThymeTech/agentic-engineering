@@ -64,3 +64,4 @@ on the human's behalf.
 - 2026-12-22 — T005: T005 done: CP1 refuses to include a public source that can't be shown; full suite 332 tests passed
 - 2026-12-22 — implement session: T006-T007 (Phase 5: User Story 3)
 - 2026-12-22 — T006: destination recognizes a test record's own location and explains mismatches; full suite 337/337
+- 2026-12-22 — T007: T007 done: start confirmation checked for lock, start, import, discard and publish; full suite 343 tests passed, skills lint passed
