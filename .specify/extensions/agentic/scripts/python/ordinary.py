@@ -73,6 +73,17 @@ def git(*args):
     return result.stdout.decode("utf-8").rstrip("\n")
 
 
+FACTS = ("local", "head", "base", "confirmed", "unproven", "pending", "unfinished")
+
+
+def observe(report, source, **facts):
+    """Record facts with their source and the time this check observed them; never a supplied time."""
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    for key, value in facts.items():
+        report[key] = value
+        report["observed"][key] = dict(source=source, at=stamp)
+
+
 def check_writer(session, approval):
     fields(session, "caller active latest_attempt workflow status scope holds triage takeover", "session")
     writer = session["caller"]
@@ -151,6 +162,34 @@ def check_validation(action):
             require(git("show", "-s", "--format=%P", tested).split()
                     == [action["base"]["sha"], action["head"]["sha"]],
                     "Revalidate the exact head or ordered test merge")
+
+
+def parents(sha):
+    try:
+        return git("show", "-s", "--format=%P", revision(sha)).split()
+    except subprocess.CalledProcessError:
+        return None
+
+
+def tested(records, commit, base):
+    """Whether successful latest-attempt results bind the task's introducing commit; never the current head's."""
+    if records is None:
+        return False
+    require(isinstance(records, list), "Verify transition validation records")
+    seen, proven = set(), bool(records)
+    for record in records:
+        fields(record, "origin workflow run attempt latest_attempt job check sha base result", "transition validation")
+        require(positive(*(record[k] for k in ("workflow", "run", "attempt", "latest_attempt", "job", "check")))
+                and record["origin"] == "github-actions" and record["check"] not in seen
+                and isinstance(record["result"], str), "Verify transition validation records")
+        seen.add(record["check"])
+        tested_base = revision(record["base"])
+        merge = parents(record["sha"])
+        proven = proven and (record["result"] == "success" and record["attempt"] == record["latest_attempt"]
+                             and parents(tested_base) is not None
+                             and git("merge-base", tested_base, base) == tested_base
+                             and (record["sha"] == commit or merge == [tested_base, commit]))
+    return proven
 
 
 def ledger(text):
@@ -381,8 +420,20 @@ def history(feature, approval, writer, action, checkpoint, report):
         previous = current
         earlier = text
         last_ledger = record
-    require(expected == checkpoint["transitions"], "Verify the tested commit for every task transition")
-    report["confirmed"] = [task for task in current if task in closed]
+    transitions = checkpoint["transitions"]
+    require(isinstance(transitions, list) and len(transitions) == len(expected), "Verify every task transition")
+    proofs = {}
+    for record, wanted in zip(transitions, expected):
+        fields(record, "task commit result" + (" validation" if wanted["result"] == "success" else ""), "transition")
+        require({key: record[key] for key in wanted} == wanted, "Verify the tested commit for every task transition")
+        if wanted["result"] == "success":
+            proofs[wanted["task"], wanted["commit"]] = tested(record["validation"], wanted["commit"],
+                                                               action["base"]["sha"])
+    # Remote inclusion alone is not a tested completion; it stays reportable as unproven.
+    included = [task for task in current if task in closed]
+    observe(report, "first-parent history to the observed head with introducing-commit validation",
+            confirmed=[task for task in included if proofs[task, closed[task]]],
+            unproven=[task for task in included if not proofs[task, closed[task]]])
     required = dict(clarify="passed", plan="done", tasks="done", analyze="passed",
                     awaiting="agent", implement="in-progress")
     require(all(data.get(k) == v for k, v in required.items())
@@ -442,8 +493,8 @@ def feature_path(directory):
 
 def inspect(feature, report, requested, commit):
     require(git("rev-parse", "--show-toplevel") == str(Path.cwd()), "Run from the repository root")
-    report["local"] = revision(git("rev-parse", "HEAD"))
-    report["unfinished"] = bool(git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"))
+    observe(report, "local Git", local=revision(git("rev-parse", "HEAD")),
+            unfinished=bool(git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")))
     for name in ("tasks.md", "spec.md", "plan.md", "questions.md"):
         path = feature / name
         require(not path.is_symlink() and (path.is_file() or name == "questions.md"),
@@ -453,17 +504,18 @@ def inspect(feature, report, requested, commit):
     check_approval(approval, feature)
     writer = check_writer(session, approval)
     check_refs(action, writer, data["advertised"], data["checkpoint"], report)
-    report.update(head=action["head"]["sha"], base=action["base"]["sha"])
+    observe(report, "remote-tracking refs matching the host snapshot",
+            head=action["head"]["sha"], base=action["base"]["sha"])
     states, frozen, progress, closed = history(feature, approval, writer, action, data["checkpoint"], report)
     remaining = [key for key in frozen if not states[key][1]]
     confirming = report["event"] == "confirm"
     if report["local"] == report["head"]:
-        report["pending"] = []
+        observe(report, "local Git", pending=[])
     elif confirming and git("merge-base", report["local"], report["head"]) == report["local"]:
-        report["pending"] = []
+        observe(report, "local Git", pending=[])
     elif not report["unfinished"]:
         require(remaining and remaining[0] == scope(states)[0], "Reconcile pending work with the launch scope")
-        report["pending"] = [pending_commit(feature, action, states, remaining[0])]
+        observe(report, "local Git", pending=[pending_commit(feature, action, states, remaining[0])])
     saving = report["event"] == "save"
     require(session["active"] == [writer]
             and positive(*(session["active"][0][k] for k in ("run", "attempt", "job", "runner", "pr", "start"))),
@@ -488,8 +540,10 @@ def inspect(feature, report, requested, commit):
         return
     check_validation(action)
     if report["event"] == "status":
+        require(not report["unproven"], "Verify tests on the introducing commit of each completed task")
         report.update(reason="Inspection only; no work or publication authorized", actor="agent")
         return
+    require(not report["unproven"], "Verify tests on the introducing commit of each completed task")
     require(bool(report["pending"]) == saving, "Reconcile pending work before acting", "agent")
     require(requested is None or requested == action["task"], "Recheck the requested task")
     available = scope(states) if saving else gates.task_progress(feature)["scope"]
@@ -524,7 +578,7 @@ def main():
     elif args.commit:
         parser.error("--commit is only valid for confirm")
     report = dict(event=args.event, result="stop", actor="maintainer", task=None, scope=[],
-                  confirmed=None, pending=None, unfinished=None, local=None, head=None, base=None)
+                  confirmed=None, unproven=None, pending=None, unfinished=None, local=None, head=None, base=None, observed={})
     try:
         feature = feature_path(args.feature_dir)
         if args.event == "status":
@@ -534,12 +588,15 @@ def main():
         report.update(reason=str(exc), actor=exc.actor)
     except (ValueError, KeyError, TypeError, RuntimeError, OSError, subprocess.SubprocessError):
         report.update(reason="Refresh malformed observations or incomplete Git history")
-    report["unknown"] = [key for key in ("local", "head", "base", "confirmed", "pending", "unfinished")
-                         if report[key] is None]
+    report["unknown"] = [key for key in FACTS if report[key] is None]
+    # A missing fact has no observation time: name the blocker reached before it could be observed.
+    report["unavailable"] = {key: "Not observed: " + report.get("reason", "inspection ended")
+                             for key in report["unknown"]}
     if args.format == "json":
         print(json.dumps(report))
     else:
-        print(" ".join(f"{key}={value}" for key, value in report.items()))
+        print(" ".join(f"{key}={json.dumps(value, separators=(',', ':')) if isinstance(value, dict) else value}"
+                       for key, value in report.items()))
     return 1 if report["result"] == "stop" else 0
 
 
