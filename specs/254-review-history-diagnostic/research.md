@@ -198,8 +198,8 @@ it doesn't replace the host's own check:
   and `vm.createContext` would silently build an ordinary contextified
   context. Either way the check fails closed instead.
 
-Offline probes on Node v24.22.1, the runner's version (design evidence,
-not tests): in such a context the constructor chain through `{}`, `this`,
+Offline probes on Node v24.22.1, the major version the step above
+selects (design evidence, not tests): in such a context the constructor chain through `{}`, `this`,
 `globalThis` and a stub method, direct and indirect `eval`, `Function`,
 the async and generator function constructors and `WebAssembly.Module`
 all throw; ordinary async functions and async generators run unchanged;
