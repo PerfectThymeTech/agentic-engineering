@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: in-progress
-converge_passes: 3
+converge: converged
+converge_passes: 4
 converge_gap_passes: 2
 review_rounds: 5
 updated: 2026-12-22
@@ -106,3 +106,5 @@ on the human's behalf.
 - 2026-12-22 — converge pass 3 checks (local, on 8519868): Python suite 1387 tests OK (2 CI-only skips), ShellCheck, action pins, actionlint v1.7.12, gh aw compile --validate v1.4.8 release build (5 of 5, no drift) pass; dependency review synthetic and PSScriptAnalyzer 1.24.0 lint unavailable here - CI Harness checks must confirm
 - 2026-12-22 — not gaps in pass 3: E5018566993 (a request after an outstanding change request) - FR-003 permits one request when no completed review covers the head and FR-005 keeps the gate blocked, so whether to suppress it is the escalated person's decision; E5018378872 - gh api writes compact JSON, one value per line, when stdout isn't a terminal (cli/cli pkg/cmd/api), so the reviews file is valid JSON Lines
 - 2026-12-22 — T015 implemented in 5c09f75: request_review checks out the default branch (lock regenerated with gh-aw v1.4.8, only the ref and frontmatter hash changed); its regression test failed before the change and passes after; next: final full pass on the pushed head with CI evidence
+- 2026-12-22 — converge pass 4 (full, final comparison, 66 keys) on 053f670: next=eligible, no gaps. Local: python-unittest (1388 tests, 2 CI-only skips), shellcheck, action-pins, actionlint 1.7.12, gh-aw v1.4.8 compile --validate (no drift). pr_head: dependency-review-synthetic and powershell-lint passed in CI run 51085442133 attempt 1 (Harness checks job 157741303277). SDD gates run 51085442043 parsed the redirected gh api --paginate --jq '.[]' reviews stream and evaluated coverage, live evidence that E5018378872 is not a gap. E5018566993 stays with a person's triage decision.
+- 2026-12-22 — converged after 4 pass(es); tests green
