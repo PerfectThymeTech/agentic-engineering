@@ -1,11 +1,71 @@
 ---
 feature: 253-recover-grouped-claims
-gate: analyze
-round: 7
-status: answered
+gate: clarify
+round: 4
+status: open
+presentation_id: Pf7ad17c9
 ---
 
-# Open question: implementation approval
+# Open question: completed-round index write (clarify round 4)
+
+Maintainer direction on 2026-12-22 (PR #266 comment 7942512952) for review
+finding E5009900275: never overwrite a newer decision index; require
+supported exclusive coordination or a conditional update through the final
+completed-claim write, else propose a fail-closed design and stop for fresh
+approval. The approved FR-006 rereads the live index and then PATCHes it;
+the reread and the write are two requests.
+
+Evidence (spec revision `c9fcd1189e04bb860ddf0fb5cb7619ef22fc29fa`):
+
+- Automated writers are already exclusive: the only automated index writer
+  is the sweep's `--sweep-one` job, which runs under the per-PR concurrency
+  group `sdd-triage-sweep-pr-<N>` with `cancel-in-progress: false`
+  (`.github/workflows/sdd-triage-sweep.yml` lines 361-364 and 434).
+  Review triage never writes the index.
+- A person can still edit the index comment between the reread and the
+  PATCH. GitHub's issue-comment update (REST `PATCH
+  /issues/comments/{id}` and GraphQL `updateIssueComment`) has no
+  conditional or versioned form, so no supported writer can refuse a
+  stale write. A deleted index cannot be overwritten (the PATCH fails).
+- So the requirement "never overwrite a newer decision index" is not
+  provable for the completed-round write within the current contract.
+
+Answer from any device: on the pull request, comment
+`@copilot Pf7ad17c9 Q23: A` (or `B`, or a short answer), or answer in a
+live agent session with the presentation ID. Gates reopened: clarify,
+plan, tasks, analyze, approval, implement and converge are pending until
+this is answered and the revised design is approved again.
+
+## Ready
+
+## Q23: Completed-round rotation without a conditional write
+
+**Question:** How should a sweep finish a completed grouped round when no supported coordination can stop a person's edit landing between the live-index reread and the rotation write? (E5009900275)
+
+Why it matters: FR-006 and acceptance scenario 4 say "never overwrite a newer decision", but the reread-then-PATCH can overwrite a hand edit made in between.
+
+**Recommended:** Option A: it is the only option that never overwrites a newer index, which is what the maintainer direction requires; the cost is a manual reset after each completed grouped round.
+
+| Option | Description |
+| --- | --- |
+| A | Fail closed: never rewrite a claimed index. A completed round keeps the claim, writes nothing and reports one line, `recovery: rotation_unproven` (maintainer: confirm the round's replies, then delete the decision index so the next sweep posts a fresh one). Recovery rows 5 and the index reread are replaced; tasks add the code, docs and regressions |
+| B | Rotate only under proven exclusive automated control: the `--sweep-one` job in its per-PR concurrency group keeps the reread and PATCH; any other invocation keeps the claim and reports `rotation_unproven`. Document that maintainers delete, never hand-edit, the index; record the remaining hand-edit window as an accepted risk |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: E5009900275 (HIGH), [spec.md FR-006 and User Story 2 scenario 4](spec.md), [recovery rules row 5](contracts/recovery-rules.md).
+Scope, premises and consequences: either answer changes approved behavior, so the spec, plan, contracts and tasks are revised and analyze and approval run again. Automatic recovery stays in #267. Failed claims stay untouched with the manual reset path.
+
+## Frozen presentation Pf7ad17c9
+
+```json
+{
+  "presentation": {"gate":"clarify","revision":"c9fcd1189e04bb860ddf0fb5cb7619ef22fc29fa","presentation_id":"Pf7ad17c9","ready_ids":["Q23"],"prior_ids":["P5250f46e","P5b00fdcb","P484a5108","Pffdd2b72","Pc96b2fc6","P9f935044","P794f0d69","Pcc01498d"]}
+}
+```
+
+## Earlier rounds
+
+### Implementation approval (Q22): answered
 
 Analysis pass 7 at design revision `c9f09f037c293a3994b665957816ebe7f2b4481d` found no unresolved findings
 (passes 6 and 7 of the review revision). No risks were accepted. The
