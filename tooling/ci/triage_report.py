@@ -903,6 +903,7 @@ _EFFECT_SOURCES = ("threads", "publications", "runs")
 _DISPOSITIONS = ("Applied in ", "Not applied:")
 TRIAGE_WORKFLOW = ".github/workflows/sdd-review-triage.lock.yml"  # The recorded run's workflow file path.
 # Every receipt field a reading uses: the effect identity, its run and attempt, and what was observed.
+# An omitted field stays omitted, so a present null or other mistyped value is never read as absent.
 RECEIPT_FIELDS = ("kind", "source", "root", "thread", "revision", "action", "reason", "run", "attempt",
                   "outcome", "readback", "reply")
 
@@ -1009,9 +1010,10 @@ def _receipt(snapshot: Snapshot, receipt: dict, instruction: Instruction | None,
                 and runs[0].get("head_sha") == instruction.revision
                 and runs[0].get("ref") == f"refs/heads/{snapshot.pr.branch}"
                 and runs[0].get("path") == TRIAGE_WORKFLOW and receipt.get("action") == instruction.action
-                and _text(receipt.get("reason")) == instruction.reason
+                # An omitted reason records an action without one; a present reason must be the same string.
+                and isinstance(reason := receipt.get("reason", ""), str) and reason == instruction.reason
                 and receipt.get("outcome") in OUTCOMES and receipt.get("readback") in READBACKS
-                and (receipt.get("reply") is None or _number(receipt.get("reply"))))
+                and ("reply" not in receipt or _number(receipt["reply"])))
 
 
 def _resolution_transitions(snapshot: Snapshot, source: int, entry: str, revision: str,
@@ -1197,7 +1199,8 @@ def effects(snapshot: Snapshot) -> list[Effect]:
     receipts: dict[tuple[int, str, str, str], list[dict]] = {}
     # Repeated observations of one attempt's effect count once; copies that disagree on any field the
     # reading uses stay separate, so read() reports them as uncertain.
-    projected = ({field: r.get(field) for field in RECEIPT_FIELDS} for r in snapshot.history["publications"])
+    projected = ({field: r[field] for field in RECEIPT_FIELDS if field in r}
+                 for r in snapshot.history["publications"])
     for text in dict.fromkeys(json.dumps(r, sort_keys=True) for r in projected):
         receipt = json.loads(text)
         source, root, revision = _number(receipt.get("source")), _number(receipt.get("root")), receipt.get("revision")

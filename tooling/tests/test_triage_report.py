@@ -1581,6 +1581,78 @@ class EffectTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.changed(change)[0], ("E10", "reply", "uncertain", (missing,)))
 
+    def test_optional_receipt_fields_are_omitted_or_well_typed(self):
+        """E5022187053: an omitted reason or reply is not a present null or non-string; neither matches."""
+        absent = ("E10", "resolution", "absent", ())
+        for field, value in (("reason", ""), ("reply", 15)):
+            with self.subTest(field=field, value=value):
+                document = interrupted()
+                document["history"]["publications"][0][field] = value
+                self.assertEqual(effects(document), [self.CONFIRMED, absent])
+        document = interrupted()
+        del document["history"]["publications"][0]["reply"]
+        self.assertEqual(effects(document), [self.CONFIRMED, absent])
+        malformed = {"reason": (None, 0, False, [], {}, [""]), "reply": (None, 0, -1, True, "15", 15.0, [15])}
+        for field, values in malformed.items():
+            for value in values:
+                for i, kind in enumerate(("reply", "resolution")):
+                    with self.subTest(field=field, value=value, kind=kind):
+                        document = interrupted()
+                        document["history"]["publications"][i][field] = value
+                        found = report.effects(report.load(document))
+                        self.assertEqual((found[i].kind, found[i].state, found[i].blocking, found[i].missing),
+                                         (kind, "uncertain", True, ("receipt",)))
+                        self.assertNotIn("reply", found[i].links)
+                with self.subTest(field=field, value=value, copy="beside an omitted field"):
+                    # A copy that adds the field is its own receipt, never folded into the omitted one.
+                    document = interrupted()
+                    receipts = document["history"]["publications"]
+                    receipts.append(dict(receipts[1], **{field: value}))
+                    self.assertEqual(effects(document)[1], ("E10", "resolution", "uncertain", ("receipt",)))
+
+    def test_reject_receipt_reason_must_be_the_recorded_string(self):
+        """E5022187053: a dismissal receipt matches only the exact recorded reason, never a coerced one."""
+        source = person(13, "triage: reject -- already covered", "2026-12-03T00:00:00Z")
+        posted = triage(15, "Not applied: already covered\n"
+                        "Decision E10: [decision](https://github.com/octo/repo/pull/14#discussion_r13)",
+                        "2026-12-03T00:05:00Z", footer=footer())
+        runs = [{"id": RUN, "attempt": 1, "head_sha": HEAD, "ref": "refs/heads/feature", "path": TRIAGE_PATH}]
+        for value in ("already covered", "omitted", None, "", " already covered", ["already covered"], 0):
+            with self.subTest(reason=value):
+                published_receipt = receipt("reply", source=13, action="reject", reason=value, reply=15)
+                if value == "omitted":
+                    del published_receipt["reason"]
+                document = history([thread(10, source, posted)], runs=runs, publications=[published_receipt])
+                expected = (self.CONFIRMED if value == "already covered"
+                            else ("E10", "reply", "uncertain", ("receipt",)))
+                self.assertEqual(effects(document)[0], expected)
+
+    def test_required_receipt_fields_are_never_coerced(self):
+        """E5022187053 (adjacent fields): a missing or null required field never matches; a missing or
+        mistyped identity field is misshapen input (exit 2)."""
+        for field in ("thread", "action", "run", "attempt", "outcome", "readback"):
+            for change in ("missing", None, "", 0):
+                with self.subTest(field=field, change=change):
+                    document = interrupted()
+                    record = document["history"]["publications"][0]
+                    if change == "missing":
+                        del record[field]
+                    else:
+                        record[field] = change
+                    self.assertEqual(effects(document)[0], ("E10", "reply", "uncertain", ("receipt",)))
+        for field in ("kind", "source", "root", "revision"):
+            for change in ("missing", None, "", 0):
+                with self.subTest(field=field, change=change):
+                    document = interrupted()
+                    record = document["history"]["publications"][0]
+                    if change == "missing":
+                        del record[field]
+                    else:
+                        record[field] = change
+                    stdout, stderr = io.StringIO(), io.StringIO()
+                    self.assertEqual(report.main(io.BytesIO(json.dumps(document).encode()), stdout, stderr), 2)
+                    self.assertEqual(stdout.getvalue(), "")
+
     def test_receipt_must_match_the_reply_and_run_together(self):
         document = interrupted()
         self.comments(document)[-1] = published(16, run=41)
@@ -1776,7 +1848,8 @@ class EffectTest(unittest.TestCase):
                 document = interrupted()
                 self.resolve(document)
                 self.comments(document).pop()
-                document["history"]["publications"][1]["reply"] = reply_id
+                if reply_id:  # Without a reply ID the receipt omits the field (E5022187053).
+                    document["history"]["publications"][1]["reply"] = reply_id
                 found = report.effects(report.load(document))
                 self.assertEqual([(e.kind, e.state, e.blocking, e.missing) for e in found],
                                  [("reply", "uncertain", True, ("observation",)),
