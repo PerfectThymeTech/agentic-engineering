@@ -63,3 +63,4 @@ on the human's behalf.
 - 2026-12-22 — implement session: T001-T002 (Phase 1: Foundation)
 - 2026-12-22 — implement session: T003 (Phase 2: User Story 1)
 - 2026-12-22 — implement session: T004-T005 (Phase 3: User Story 2)
+- 2026-12-22 — implement session: T006-T007 (Phase 4)

@@ -73,7 +73,7 @@ only replied gives none.
 **Independent test**: a late material edit fails SDD gates; a bookkeeping-only
 change passes.
 
-- [ ] T006 [US3] Load the reviews in `.github/workflows/sdd-gates.yml` and check
+- [X] T006 [US3] Load the reviews in `.github/workflows/sdd-gates.yml` and check
   coverage in `tooling/ci/sdd_gates.py`, using
   [the input and messages](contracts/code-review.md#sdd-gates-input)
   ([data-model.md](data-model.md) `Coverage.reviewed`, `Coverage.reason`), and

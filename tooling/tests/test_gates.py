@@ -486,6 +486,114 @@ class SddGatesTest(unittest.TestCase):
         self.assertFalse(sdd_gates.evaluate(docs_only, draft=False, exempt=True, triage_running=True)["ok"])
         self.assertTrue(sdd_gates.evaluate(docs_only, draft=False, exempt=True)["ok"])
 
+    def test_ready_pull_requests_need_a_review_of_the_final_material_revision(self):
+        def git(*args):
+            return subprocess.run(["git", "-c", "core.autocrlf=false", *args], check=True, capture_output=True,
+                                  text=True, encoding="utf-8").stdout.strip()
+
+        def commit(name):
+            git("add", "-A")
+            git("commit", "-q", "-m", name)
+            return git("rev-parse", "HEAD")
+
+        def ledger(*args):
+            subprocess.run([sys.executable, ".specify/extensions/agentic/scripts/python/gates.py", args[0],
+                            "--feature-dir", str(self.feature), *args[1:]], check=True, capture_output=True)
+
+        git("init", "-q", "-b", "main")
+        git("config", "user.email", "t@example.com")
+        git("config", "user.name", "t")
+        Path(".gitignore").write_text("/.gitignore\n/out/\n/specs/\n__pycache__/\n", encoding="utf-8")
+        base = commit("base")
+        git("update-ref", "refs/remotes/origin/main", base)
+        Path(".gitignore").write_text("/.gitignore\n/out/\n__pycache__/\n", encoding="utf-8")
+        for name in ("plan.md", "tasks.md"):
+            (self.feature / name).write_text("# Done\n", encoding="utf-8")
+        Path("src").mkdir()
+        Path("src/app.py").write_text("one\n", encoding="utf-8")
+        ledger("set", *PASSED)
+        reviewed = commit("feature")
+        Path("out").mkdir()
+        reviews = Path("out/reviews.jsonl")
+        env = {"BASE_SHA": base, "BASE_REF": "main", "IS_DRAFT": "false", "EXEMPT": "false", "PR_BODY": "Closes #7",
+               "UNRESOLVED_THREADS": "0", "TRIAGE_RUNNING": "false", "COPILOT_REVIEWS": str(reviews),
+               "GITHUB_STEP_SUMMARY": "", "GITHUB_OUTPUT": "", "CHANGED_FILES": "", "APPROVAL_HISTORY": ""}
+
+        def check(head, *problems, **changes):
+            values = {k: v for k, v in {**env, "HEAD_SHA": head, **changes}.items() if v is not None}
+            with patch.dict(os.environ, values), redirect_stdout(StringIO()) as out:
+                for name in changes.keys() - values.keys():
+                    os.environ.pop(name, None)
+                code = sdd_gates.main()
+            for problem in problems:
+                self.assertIn(problem, out.getvalue())
+            self.assertEqual(code, 1 if problems else 0, out.getvalue())
+            if not problems:
+                self.assertNotIn("Copilot", out.getvalue())
+
+        def review(login="copilot-pull-request-reviewer[bot]", at="2026-12-20T10:00:00Z", **changes):
+            return {"user": {"login": login, "type": "Bot"}, "state": "COMMENTED", "body": "", "commit_id": reviewed,
+                    "submitted_at": at, **changes}
+
+        required = "Copilot code review required: "
+        next_step = (". Re-request a review from Copilot unless one is already running; this check refreshes when it "
+                     "finishes.")
+        outdated = "Update the branch from the default branch."
+        missing = f"{required}no completed Copilot review{next_step}"
+        check(reviewed, outdated)
+        check(reviewed, outdated, COPILOT_REVIEWS=None)
+        check(reviewed, outdated, BASE_REF=None)
+        reviews.write_text("", encoding="utf-8")
+        check(reviewed, missing)
+        reviews.write_text("[]\n", encoding="utf-8")
+        check(reviewed, outdated)
+        reviews.write_text("".join(json.dumps(r) + "\n" for r in (
+            review("github-actions[bot]", "2026-12-20T09:00:00Z"), review())), encoding="utf-8")
+        check(reviewed)
+
+        ledger("log", "round 1 answered")
+        bookkeeping = commit("ledger")
+        check(bookkeeping)
+        check(bookkeeping, "unresolved review thread", UNRESOLVED_THREADS="1")
+        check(bookkeeping, "Review triage is in progress", TRIAGE_RUNNING="true")
+
+        Path("src/app.py").write_text("two\n", encoding="utf-8")
+        late = commit("late edit")
+        stale = f"{required}the last completed review covers `{reviewed[:7]}`, and "
+        stale += "`specs/007-login/gates.md`, `src/app.py` changed since"
+        check(late, stale, next_step)
+        check(late, IS_DRAFT="true")
+        check(late, EXEMPT="true")
+        Path("out/files.txt").write_text("docs/process.md\n", encoding="utf-8")
+        check(late, CHANGED_FILES="out/files.txt")
+
+        # The queue's commit also holds the entries ahead of this pull request: only its own head counts.
+        git("switch", "-q", "--detach", base)
+        Path("ahead.py").write_text("ahead\n", encoding="utf-8")
+        commit("an entry ahead")
+        git("merge", "-q", "--squash", bookkeeping)
+        queued = commit("queued")
+        Path("out/files.txt").write_text("src/app.py\nspecs/007-login/gates.md\n", encoding="utf-8")
+        check(queued, CHANGED_FILES="out/files.txt", APPROVAL_HISTORY=bookkeeping)
+        check(queued, stale, CHANGED_FILES="out/files.txt", APPROVAL_HISTORY=late)
+
+    def test_assessments_need_no_code_review(self):
+        paths = [f"{self.make_assessment()}/decision.md"]
+        result = sdd_gates.evaluate(paths, draft=False, exempt=False, references={42},
+                                    uncovered=lambda: self.fail("read the reviews of an assessment"))
+        self.assertFalse(result["ok"], "its own ledger still counts")
+
+    def test_the_workflow_loads_every_review_for_the_coverage_check(self):
+        workflow = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
+        load_step, rest = workflow.split("        id: pr\n", 1)[1].split("      - name: Count review threads\n", 1)
+        self.assertIn('gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${pr}/reviews?per_page=100" --jq \'.[]\'',
+                      load_step)
+        self.assertIn('> "${RUNNER_TEMP}/reviews.jsonl"', load_step)
+        evaluate = rest.split("        id: eval\n", 1)[1].split("      - name:", 1)[0]
+        self.assertIn('COPILOT_REVIEWS="${RUNNER_TEMP}/reviews.jsonl"', evaluate)
+        self.assertIn('BASE_REF="$(jq -r .base.ref "${pr}")"', evaluate)
+        self.assertRegex(evaluate, r"export .*\bBASE_REF\b.*\bCOPILOT_REVIEWS\b")
+
     def make_assessment(self, name="042-offline-sync"):
         target = Path(".specify/extensions/agentic/scripts/python/gates.py")
         directory = Path(".specify/assessments", name)

@@ -452,8 +452,11 @@ and the human merge decision still apply.
    the ruleset requests it automatically on every push.
 3. **Checks.** On a pull request that isn't a draft, `SDD gates` requires
    every gate passed, every task checked, no open questions, every review
-   thread resolved, and no triage in progress. `CI` runs the harness tests
-   and your project's build and tests.
+   thread resolved, and no triage in progress. A feature pull request also
+   needs a completed Copilot code review of its final material revision;
+   merges of the base branch and the ledger's counters, date and new History
+   lines don't need another one. `CI` runs the harness tests and your
+   project's build and tests.
 
 ### Automated review triage
 

@@ -17,6 +17,9 @@ Rules:
   * Ready pull requests (exempt ones included) need every review thread
     resolved and no review triage in progress. The SDD review triage resolves
     the threads it applies or rejects; escalated threads wait for a human.
+  * Ready feature pull requests need a completed Copilot code review that
+    covers their final material revision (code_review.py). In the merge queue
+    this is the pull request's own head, not the queue's commit.
   * An idea assessment pull request owns exactly one directory under
     .specify/assessments/ and contains evidence only: no feature specs and no
     behavior changes. An existing assessment can only be continued by a PR
@@ -27,8 +30,10 @@ Environment: BASE_SHA, HEAD_SHA, IS_DRAFT ("true"/"false"), EXEMPT
 ("true"/"false"), PR_BODY, UNRESOLVED_THREADS, ESCALATED_THREADS,
 TRIAGE_RUNNING ("true"/"false"), optional CHANGED_FILES (a file listing the
 pull request's own changed paths, one per line, used instead of
-``git diff BASE_SHA...HEAD_SHA``; the merge queue sets it), optional
-GITHUB_STEP_SUMMARY and GITHUB_OUTPUT.
+``git diff BASE_SHA...HEAD_SHA``; the merge queue sets it), APPROVAL_HISTORY
+(the pull request's own head, set only in the merge queue), COPILOT_REVIEWS (a
+JSON Lines file with all reviews of the pull request) and BASE_REF (its base
+branch), optional GITHUB_STEP_SUMMARY and GITHUB_OUTPUT.
 """
 
 from __future__ import annotations
@@ -41,6 +46,8 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Callable, Optional
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
 CLOSING_RE = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)")
@@ -263,11 +270,33 @@ def review_problems(draft: bool, unresolved: int, escalated: int, triage_running
     return problems
 
 
+REVIEWS_NOT_LOADED = ("Copilot code review required: this branch's workflow didn't load the pull request's reviews. "
+                      "Update the branch from the default branch.")
+
+
+def review_required(reviews_file: str, base_branch: str, head: str) -> str:
+    """Why the head still needs a Copilot code review, or an empty string."""
+    import code_review  # here: it imports ci_recovery, whose status_block imports this module
+
+    try:
+        reviews = [json.loads(line) for line in Path(reviews_file).read_text(encoding="utf-8").splitlines()]
+    except (OSError, ValueError):
+        return REVIEWS_NOT_LOADED
+    if not base_branch or not all(isinstance(review, dict) for review in reviews):
+        return REVIEWS_NOT_LOADED
+    result = code_review.coverage(reviews, code_review.base_ref(base_branch), head)
+    if result.covered:
+        return ""
+    return (f"Copilot code review required: {result.reason}. Re-request a review from Copilot unless one is already "
+            "running; this check refreshes when it finishes.")
+
+
 def evaluate(paths: list[str], draft: bool, exempt: bool,
              closes: Optional[set[int]] = None,
              existed_before: Optional[Callable[[str], bool]] = None,
              unresolved: int = 0, escalated: int = 0, triage_running: bool = False,
-             references: Optional[set[int]] = None, approval_history: str = "HEAD") -> dict:
+             references: Optional[set[int]] = None, approval_history: str = "HEAD",
+             uncovered: Callable[[], str] = lambda: REVIEWS_NOT_LOADED) -> dict:
     result = {"ok": True, "messages": [], "features": [], "assessments": [], "phase": "", "label": "",
               "phase_labels": [], "needs_input": escalated > 0, "awaiting_human": False, "waiting_round": "",
               "issue": "", "status_md": "", "ledger_dir": ""}
@@ -317,6 +346,8 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
         if len(dirs) > 1:
             fail("One pull request must own exactly one feature directory; found " + ", ".join(dirs) + ".")
         ledgers, kind, allowed = dirs, "feature", closes
+        if not draft and (problem := uncovered()):
+            fail(problem)
 
     require = "any" if draft else "merge"
     for d in ledgers:
@@ -374,12 +405,15 @@ def main() -> int:
     closes = closing_issues(os.environ.get("PR_BODY", ""))
     listed = os.environ.get("CHANGED_FILES", "")
     paths = listed_files(listed) if listed else changed_files(base, head)
+    own_head = os.environ.get("APPROVAL_HISTORY")
     result = evaluate(paths, draft, exempt, closes, existed_at(base),
                       unresolved=int(os.environ.get("UNRESOLVED_THREADS") or 0),
                       escalated=int(os.environ.get("ESCALATED_THREADS") or 0),
                       triage_running=os.environ.get("TRIAGE_RUNNING", "false").lower() == "true",
                       references=referenced_issues(os.environ.get("PR_BODY", "")),
-                      approval_history=os.environ.get("APPROVAL_HISTORY") or "HEAD")
+                      approval_history=own_head or "HEAD",
+                      uncovered=lambda: review_required(os.environ.get("COPILOT_REVIEWS", ""),
+                                                        os.environ.get("BASE_REF", ""), own_head or head))
 
     summary = ["## SDD gates", "", "✅ Passed" if result["ok"] else "❌ Failed", ""]
     if result["status_md"]:
