@@ -1,13 +1,13 @@
 ---
 feature: 254-review-history-diagnostic
 issue: 254
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 17
+analyze_passes: 18
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -202,3 +202,4 @@ on the human's behalf.
 - 2026-12-22 — tasks regenerated for Q73 B: T026 added (setup-node step in the diagnostic job and ci.yml Harness checks, with WorkflowInspectionTest and the bounded ci.yml diff test); T022 gains the DONT_CONTEXTIFY capability check and its missing-capability test; T024 and the Never line allow only T026's ci.yml step; T025 not reused (removed in 856f4d2)
 - 2026-12-22 — analyze reset for the Q73 B revision; no prior approval carried into this cycle
 - 2026-12-22 — Q73 B wording alignment: research.md R3 probe evidence names Node 24 as the selected major, not the runner default (the ubuntu-24.04 image defaults to Node 22)
+- 2026-12-22 — analyze pass 18 (full, read-only) at f796929: 1 finding posted as questions (F1 MEDIUM: merge-base workflow diff test fails local harness runs of later workflow-changing branches) as Q74, presentation P254p, round 18; Q73 settled B (PR #257 comment 7958318914); size 25 tasks, 4 story phases, largest 6; constitution IV ci.yml step recorded as Pass with note (maintainer-chosen deliverable, Q73 B)

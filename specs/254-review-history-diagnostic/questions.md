@@ -1,61 +1,86 @@
 ---
 feature: 254-review-history-diagnostic
 gate: analyze
-round: 17
+round: 18
 status: open
-presentation_id: P254o
+presentation_id: P254p
 ---
 
-# Open questions: analyze round 17
+# Open questions: analyze round 18
 
-Presentation **`P254o`** · design revision `856f4d2`. Answer on
+Presentation **`P254p`** · design revision `f796929`. Answer on
 [PR #257](https://github.com/PerfectThymeTech/agentic-engineering/pull/257)
-with one comment such as `@copilot P254o Q73: A`. Omitted items stay open.
+with one comment such as `@copilot P254p Q74: A`. Omitted items stay open.
 
 ### Analysis scan
 
 ```json
-{"revision": "856f4d2310fb945997ff81c24bb09b0286d76094", "pass": 17, "finding_ids": ["F1"]}
+{"revision": "f79692942876c9de49c35d58037ebb0d8f1795e5", "pass": 18, "finding_ids": ["F1"]}
 ```
 
 ## Ready
 
-## Q73: Minimum Node for the pre-check vm context
+## Q74: Lifetime of the merge-base workflow diff test
 
-**Question:** How should the pre-check host behave on a Node without `vm.constants.DONT_CONTEXTIFY`? (F1, HIGH)
+**Question:** How should the merge-base workflow diff test behave once this feature is on the default branch? (F1, MEDIUM)
 
-Why it matters: the Q72 A context depends on
-`vm.constants.DONT_CONTEXTIFY`, which Node added in 22.8. CI and the
-hosted job both run on `ubuntu-latest` with the image's preinstalled Node,
-and no artifact states a minimum or what happens below it. On Node 20,
-`vm.constants` is missing and the host crashes. On 21.7–22.7 the constant
-reads `undefined` and `vm.createContext` silently builds an ordinary
-contextified context, which the T022 probes would never have exercised.
+Why it matters: `test_no_existing_workflow_file_changed`
+(`tooling/tests/test_review_history_diagnostic.py:3297-3304`, from T012)
+compares `.github/workflows` with the merge base of `HEAD` and
+`origin/main` and allows only the added diagnostic workflow; T026 widens
+it to allow `ci.yml` changed by exactly the `setup-node` step. CI's
+shallow checkout has no `origin/main`, so CI skips the test, but full
+clones (developers, Copilot cloud agent sessions) run it. After this
+feature merges, a local harness run on any later branch that changes a
+workflow, including a Dependabot-style bump of `setup-node` in `ci.yml`,
+fails this test even though nothing is wrong.
 
-**Recommended:** Option A: it fails closed through an outcome that already
-exists and adds no dependency or workflow change.
+**Recommended:** Option A: it keeps the FR-013 check for as long as this
+feature's pull request is open and stops it from failing unrelated
+branches, with a one-line guard in a test T026 already rewrites.
 
 | Option | Description |
 | --- | --- |
-| A | Amend research.md R3, plan.md Technical Context (Node 22.8 or later) and contracts/transport.md: before reading the start message the host checks that `vm.constants?.DONT_CONTEXTIFY` is a symbol and otherwise exits without `done`, so the stage is `stopped` (`diagnostic error`) through the existing host-failure path and the script never runs. T022 adds a test with the constant absent. |
-| B | A's check, plus pin Node 24 with a SHA-pinned `actions/setup-node` step in `review-history-diagnostic.yml` and the CI job that runs the tests. That adds an action dependency and a workflow change outside Phase 9's stated scope. |
+| A | Amend T026: the test runs only while the diff from the merge base adds the diagnostic workflow (`A` for it); otherwise it skips with a reason. Its assertions stay as T026 states while it runs. |
+| B | Amend T026 to delete the test; the FR-013 diff check stays in T024's validation and in review. |
+| C | Accept as a known risk (MEDIUM): later workflow-changing branches see a local failure and must ignore it. |
 | Short | Your own resolution (10 words or fewer) |
 
-Depends on: none. Covers: [FR-002](spec.md#functional-requirements),
-[research.md R3](research.md), F1 (HIGH, pass 17, research.md R3
-*Execution context*, plan.md Technical Context, tasks.md T022).
-Scope, premises and consequences: applies only to the Q72 A host; Q72 A
-chose the `DONT_CONTEXTIFY` context, and a host that exits without `done`
-already gives stage `stopped` (`diagnostic error`) in
-`review_history_diagnostic.py`. Either option changes plan.md, which keeps
-tasks, analyze and approval pending until a clean rescan. Neither option
-authorizes implementation, a hosted run, dispatch, a digest change, a lock,
-a change to #185, thread closure, setting changes, ready-for-review or
-merge.
+Depends on: none. Covers: [FR-013](spec.md#functional-requirements),
+[tasks.md](tasks.md) T026 (and the test T012 added), F1 (MEDIUM, pass 18,
+tasks.md T026; `tooling/tests/test_review_history_diagnostic.py:3297-3304`).
+Scope, premises and consequences: only this feature's own test file;
+CI behavior is unchanged under every option. A or B rewords T026, which
+keeps analyze and approval pending until a clean rescan. No option
+authorizes implementation, a hosted run, dispatch, a digest change, a
+lock, a change to #185, thread closure, settings changes,
+ready-for-review or merge.
 
 ## Blocked
 
 ## Settled
+
+- Q73 (analyze gate, round 17, presentation `P254o`, minimum Node for the
+  pre-check `vm` context, F1 HIGH at `856f4d2`): **B.** @marvinbuss
+  selected Q73: B in the GitHub Copilot app Project form for design
+  `856f4d2`, relayed in
+  [PR #257 comment 7958318914](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7958318914)
+  on 2026-12-22; `decisions.py` matched it to `P254o` with no reply
+  issues. Applied in `5a089fd` and `f796929`: Node 24 through
+  `actions/setup-node` pinned to the v7.2.0 commit SHA, with
+  `node-version: 24`, `package-manager-cache: false` and `token: ''`, in
+  the diagnostic job and in `ci.yml`'s `Harness checks` job (research.md
+  R3 *Node runtime*, R9; plan.md Technical Context, Primary Dependencies,
+  Constitution Check IV and VI, rejected alternatives;
+  contracts/transport.md; quickstart.md; new task T026). Q73 A's
+  fail-closed `vm.constants.DONT_CONTEXTIFY` check and its
+  missing-capability test stay in T022. The plan and task change reopened
+  tasks, analyze, approval, implement and converge. It doesn't authorize
+  implementation, a workflow edit before approval, a hosted run, dispatch,
+  a digest update, a change to #185, thread closure, settings or
+  permission changes, ready-for-review or merge. The question as asked is
+  preserved at
+  [`e3eb864`](https://github.com/PerfectThymeTech/agentic-engineering/blob/e3eb8648731d0ee45aee621f100ea28527b824da/specs/254-review-history-diagnostic/questions.md).
 
 - Q72 (converge gate, round 2, pre-check isolation, E5018654019): **A.**
   @marvinbuss selected Q72: A at `d9a8707` in the GitHub Copilot app
