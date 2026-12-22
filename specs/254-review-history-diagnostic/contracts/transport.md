@@ -8,7 +8,11 @@ generation from strings and Wasm disabled (research.md R3, Q72 A). That
 context detects unexpected use by the reviewed, digest-pinned script and
 isn't a security boundary for untrusted code (R3 *Limitations*): the
 empty child environment, this transport and the digest pin are what keep
-the token and state-changing requests out of reach.
+the token and state-changing requests out of reach. The host runs on
+Node 24, selected by a SHA-pinned `actions/setup-node` step, and before it
+reads the start message it checks that `vm.constants.DONT_CONTEXTIFY` is a
+symbol; otherwise it exits without `done`, the stage is `stopped`
+(`diagnostic error`) and the script never runs (R3 *Node runtime*, Q73 B).
 
 ## Allowed requests (everything else is refused before sending)
 

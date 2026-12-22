@@ -89,7 +89,7 @@ Refusal reasons are fixed strings (see [outcome-log.md](outcome-log.md)).
 
 ## Trust inputs (Q30)
 
-The workflow's one step passes the same repository variables the existing
+The workflow's run step passes the same repository variables the existing
 workflows pass, so the hosted run and the tests use the same rule:
 
 ```yaml

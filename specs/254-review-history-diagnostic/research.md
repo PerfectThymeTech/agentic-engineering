@@ -177,6 +177,27 @@ own realm and no host object backs it.
   JSON-line protocol, the R8 deadline and the outcome for a violation are
   unchanged.
 
+**Node runtime (Q73 B, analyze F1)**: `vm.constants.DONT_CONTEXTIFY`
+exists only from Node 22.8. Both places that run the host select Node 24
+with `actions/setup-node`, pinned to the full commit SHA of its v7.2.0
+release with a `# v7.2.0` comment, before any step that starts Node: the
+diagnostic job (R9) and the `Harness checks` job in
+`.github/workflows/ci.yml`, which runs `tooling/tests`. Inputs in both:
+`node-version: 24`, `package-manager-cache: false`, no `cache`, no
+`registry-url`, no `mirror`, `check-latest` left off, and `token: ''`, so
+the step holds no token, saves no cache and, when the runner's tool cache
+already has a Node 24 (as the current Ubuntu image does), downloads
+nothing. The selection pins the major version the probes below ran on;
+it doesn't replace the host's own check:
+
+- Before it reads the start message, the host checks that
+  `vm.constants?.DONT_CONTEXTIFY` is a symbol. Otherwise it exits at once
+  without `done`, so the stage is `stopped` (`diagnostic error`) through
+  the existing host-failure path, and the script never runs. On Node 20
+  `vm.constants` is missing; on 21.7–22.7 the constant reads `undefined`
+  and `vm.createContext` would silently build an ordinary contextified
+  context. Either way the check fails closed instead.
+
 Offline probes on Node v24.22.1, the runner's version (design evidence,
 not tests): in such a context the constructor chain through `{}`, `this`,
 `globalThis` and a stub method, direct and indirect `eval`, `Function`,
@@ -220,7 +241,11 @@ exposes the host `Function`; rejected). Node's `--permission` model (it
 doesn't restrict network access in Node 24; rejected). Unprivileged
 `unshare -n` (refused on the hosted runner; rejected). OS-level isolation
 such as a network-less container (Q72 B; a new trust boundary outside
-this feature; not chosen).
+this feature; not chosen). The capability check alone on the runner's
+preinstalled Node (Q73 A; the image's default could change under the
+check without notice; not chosen). `setup-node`'s default `token` (gives a
+new step the job's token; blanked instead) and its package-manager cache
+(R9 allows no caches; disabled).
 
 ## R4. Identity, effective access and scope per stage
 
@@ -784,15 +809,23 @@ rejected by the maintainer; the per-run contract stays.
 `contents: read`, `issues: read`, `pull-requests: read`, `actions: read` on
 the job; no `concurrency`, `outputs`, `needs`, services, artifacts, caches,
 `GITHUB_OUTPUT`/`GITHUB_STEP_SUMMARY` writes or `workflow_run` consumers;
-`actions/checkout` at the pinned SHA with `persist-credentials: false`. The
-one step passes `SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}` and
+`actions/checkout` at the pinned SHA with `persist-credentials: false`;
+then `actions/setup-node` at its pinned SHA with exactly the R3 *Node
+runtime* inputs (`node-version: 24`, `package-manager-cache: false`,
+`token: ''`, no `cache`), which selects Node and runs nothing else (Q73 B).
+The one run step passes `SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}` and
 `BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}`, exactly as
 `sdd-gates.yml` and `sdd-triage-sweep.yml` do (Q30 A), so the hosted run
 uses the same trust inputs as the tests; no new variable. A
 test parses the workflow text and asserts each property (FR-010, SC-002).
 
 **Rationale**: FR-008, FR-009, FR-013. Each read scope is one existing
-workflows already hold; nothing is added to any existing workflow.
+workflows already hold. The only change to an existing workflow is the
+same `setup-node` step in `ci.yml`'s `Harness checks` job, before its unit
+tests, so this feature's tests run on the Node the diagnostic uses (Q73
+B). It changes no check command, trigger, permission, secret or token
+holder there; a test in `tooling/tests/test_review_history_diagnostic.py`
+asserts that `ci.yml` differs from the merge base only by that step.
 
 **Alternatives considered**: An agentic (gh-aw) workflow (adds an agent and
 safe outputs; rejected).

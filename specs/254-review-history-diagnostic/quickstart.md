@@ -4,8 +4,10 @@ No step here runs the hosted diagnostic during development (FR-015).
 
 ## 1. Offline validation (developers and reviewers)
 
-Prerequisites: Python 3.12, Node.js (preinstalled on GitHub-hosted Ubuntu
-runners and Copilot cloud agent sessions). The tests need no network or
+Prerequisites: Python 3.12, Node.js 24 (CI's `Harness checks` job and the
+diagnostic job select it with a SHA-pinned `actions/setup-node` step; any
+Node with `vm.constants.DONT_CONTEXTIFY`, 22.8 or later, runs the tests
+locally). The tests need no network or
 token; the actionlint line needs Go and module download, as in CI.
 
 ```bash
@@ -40,6 +42,7 @@ Expected results:
 | `GET /installation/repositories` fails or doesn't list the repository | every Level 1 stage `equivalence-not-established` (`identity unknown`) |
 | Derived boundaries or counts differ from the reader's own decision (reply-time set; pre-check per-view report counts or REST read vs `not required`) | `equivalence-not-established` (`reader decision differs`); in the pre-check only a difference the report shows, not one hidden behind another boundary that already needs REST (Q66) |
 | Hosted script attempts code generation or reaches outside its stubs: the constructor chain through `{}`, `this`, a sloppy-mode function's `this`, `globalThis`, a stub method, a delivered response or a refused call's error; direct or indirect `eval`; `Function`; the async or generator function constructors; `WebAssembly` compilation; caught by the script or not | precheck `equivalence-not-established` (`unexpected script global`), as for any unlisted global; no host `process` reached (R3, Q72 A) |
+| Node host without `vm.constants.DONT_CONTEXTIFY` (constant absent) | precheck `stopped` (`diagnostic error`); the script never runs (R3 *Node runtime*, Q73) |
 | Pre-check `needs_triage` differs from anything derived | not compared; no effect on the outcome (Q39) |
 | Latest start removed before a boundary reply (reader raises `missing round start` or `round starts disagree`) | `rest-incomplete` or `graphql-inconsistent` for the view whose starts differ, not `reader decision differs` (Q40) |
 | Pre-check on a closed, draft or fork PR (early return) | precheck `source-skipped` (`not read`) in both views (Q40) |

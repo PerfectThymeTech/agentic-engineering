@@ -1,7 +1,7 @@
 ---
 feature: 254-review-history-diagnostic
 issue: 254
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 3
 plan: done
@@ -198,3 +198,6 @@ on the human's behalf.
 - 2026-12-22 — tasks regenerated: Phase 9 T022-T025 appended for Q72 A; T001-T021 unchanged
 - 2026-12-22 — analyze reset for the Q72 A revision; prior approval (Q71 at 8aa6a58) superseded, not carried into this cycle
 - 2026-12-22 — analyze pass 17 (full, read-only) at 856f4d2: 1 finding posted as questions (F1 HIGH: no minimum Node or fail-closed check for vm.constants.DONT_CONTEXTIFY) as Q73, presentation P254o, round 17; size 24 tasks, 4 story phases, largest 6; Q72 A provenance PR #257 comment 7957527543
+- 2026-12-22 — Q73 B by @marvinbuss (PR #257 comment 7958318914, Project form, design 856f4d2, presentation P254o, decisions.py settled, no reply issues): Node 24 via SHA-pinned actions/setup-node in the harness CI job and the diagnostic job; Q73 A capability check retained; plan change reopens tasks, analyze and approval
+- 2026-12-22 — tasks regenerated for Q73 B: T026 added (setup-node step in the diagnostic job and ci.yml Harness checks, with WorkflowInspectionTest and the bounded ci.yml diff test); T022 gains the DONT_CONTEXTIFY capability check and its missing-capability test; T024 and the Never line allow only T026's ci.yml step; T025 not reused (removed in 856f4d2)
+- 2026-12-22 — analyze reset for the Q73 B revision; no prior approval carried into this cycle

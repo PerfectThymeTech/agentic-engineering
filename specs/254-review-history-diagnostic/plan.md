@@ -34,9 +34,11 @@ during development (FR-015).
 ## Technical Context
 
 **Language/Version**: Python 3.12 standard library only (repository rule
-for helper scripts; same interpreter as `tooling/ci/`). Node.js as
-preinstalled on GitHub-hosted Ubuntu runners, built-in modules only, solely
-to host the pre-check's extracted inline JavaScript unchanged in a
+for helper scripts; same interpreter as `tooling/ci/`). Node.js 24,
+selected by a SHA-pinned `actions/setup-node` step in the diagnostic job
+and in `ci.yml`'s `Harness checks` job (R3 *Node runtime*, R9, Q73 B), with
+a host check that fails closed without `vm.constants.DONT_CONTEXTIFY`
+(Node 22.8 or later); built-in modules only, solely to host the pre-check's extracted inline JavaScript unchanged in a
 restricted `node:vm` context (R3, Q72 A). That context detects unexpected
 use by the reviewed script; it isn't a security boundary for untrusted
 code (R3 *Limitations*).
@@ -45,7 +47,9 @@ code (R3 *Limitations*).
 (reader logic, imported from the trusted checkout) and the existing
 maintainer rule (`tooling/ci/notify.py` `maintainers()`,
 `tooling/ci/readiness_github.py` collaborator check). Workflow actions:
-`actions/checkout` pinned to the SHA already used in this repository.
+`actions/checkout` pinned to the SHA already used in this repository, and
+one new action, `actions/setup-node` pinned to the full SHA of v7.2.0
+(`# v7.2.0`), with no token, cache or registry inputs (Q73 B).
 
 **Storage**: One versioned JSON digest file per reference version on the
 default branch (`tooling/ci/review_history_references/`), added only
@@ -101,9 +105,9 @@ stages; two Level 2 stages reported `unverified`.
 | I. Specification before code | Pass | Every component maps to FR-001–FR-015; nothing beyond the spec. |
 | II. Humans own decisions | Pass | Q1–Q11 and analyze Q12–Q57 answered by a maintainer, plus the maintainer's decisions on review escalations; #247's contract reconciled before analyze (FR-014); each hosted run needs a separate written approval (FR-008). |
 | III. Test-first | Pass | Offline control, fault classes, negative transport, authorization and workflow-inspection tests are written first and must fail without the implementation (quickstart.md). |
-| IV. One issue, one PR | Pass with note | The feature *is* a tooling change, so `tooling/ci/` and one new workflow are its deliverable, not a side effect. The reviewed digest file is excluded and lands in its own PR (Q9). No existing workflow, reader or shared asset is edited. |
+| IV. One issue, one PR | Pass with note | The feature *is* a tooling change, so `tooling/ci/` and one new workflow are its deliverable, not a side effect. The reviewed digest file is excluded and lands in its own PR (Q9). No existing reader or shared asset is edited. The one edit to an existing workflow is part of the deliverable, chosen by the maintainer (Q73 B): a `setup-node` step in `ci.yml`'s `Harness checks` job so this feature's tests run on the Node the diagnostic uses; it changes no check command, trigger, permission, secret or token holder, and a test bounds the diff to that step (R9). |
 | V. Separation of duties | Pass | Independent isolation review is documented as a precondition of any hosted run (FR-012); this agent reviews nothing. |
-| VI. Secure by default | Pass | Read scopes only, `persist-credentials: false`, SHA-pinned actions, hostile-input tests for transport, approval parsing, digest file and recorded pages. |
+| VI. Secure by default | Pass | Read scopes only, `persist-credentials: false`, SHA-pinned actions (including the new `actions/setup-node`, checked by `check_action_pins.py` and dependency review; `token: ''`, no cache), hostile-input tests for transport, approval parsing, digest file and recorded pages. |
 | VII. Simplicity and traceability | Pass with note | One Python module, one Node host file, one workflow. The Node file is a justified exception to the Bash/Python helper convention (Complexity Tracking). Every rejected alternative is recorded below with its reason (Rejected alternatives); the linter and CI commands are named in Technical Context. |
 
 Post-design re-check: unchanged (Pass). No violation needs a waiver.
@@ -132,6 +136,7 @@ specs/254-review-history-diagnostic/
 
 ```text
 .github/workflows/
+├── ci.yml                               # CHANGED: one setup-node step (Node 24) in Harness checks (Q73 B)
 └── review-history-diagnostic.yml        # NEW: workflow_dispatch only, read scopes, one job
 
 tooling/ci/
@@ -182,6 +187,8 @@ the reason it was rejected (constitution VII). R10 has none.
 | R3 | Build the stubs in the host and copy them into the `vm` context | Any host function in the context exposes the host `Function` through `constructor`. |
 | R3 | Node's `--permission` model or unprivileged `unshare -n` | `--permission` doesn't restrict network access in Node 24; `unshare -n` is refused on the hosted runner. |
 | R3 | OS-level isolation such as a network-less container (Q72 B) | A new trust boundary outside this feature; not chosen. |
+| R3 | The capability check alone on the runner's preinstalled Node (Q73 A) | The image's default Node can change under the check without notice; Q73 B pins Node 24 and keeps the check. |
+| R3 | `setup-node` with its default `token` or package-manager cache | The default gives a new step the job's token, and R9 allows no caches; both are switched off. |
 | R4 | Bind the readers to the diagnostic's own `GITHUB_WORKFLOW_SHA` (review E5016787546) | It names the diagnostic's workflow file, not the checkout the reader bytes come from; the diagnostic runs the default-branch readers at its own checkout, `GITHUB_SHA`. |
 | R4 | Demonstrate the bytes a past hosted run loaded (Q60 B) | The hosted sweep checks out the default branch by name, so no past run's bytes are pinned; a match describes the current observation only. |
 | R4 | Reuse the stages' own reported `revision` field | Self-reported by the reader; insufficient alone. |
