@@ -182,7 +182,7 @@ process or OS boundary, permission, secret, cache or token holder.
   Check: every new probe test fails against the current `with (scope)` host and passes with the rewrite; the existing pre-check tests pass; no existing test is weakened; `git diff` shows no change to the extracted script's handling, the parent protocol or any existing workflow.
 - [X] T023 [US4] State the limitation in `docs/review-history-diagnostic.md` (isolation review precondition): the pre-check's `vm` context detects unexpected use by the reviewed, digest-pinned script; Node documents `node:vm` as not a security mechanism, so it isn't a security boundary for untrusted code and doesn't contain an engine or Node exploit, stack-trace hooks or resource exhaustion; the empty child environment, the read-only transport and the digest pin keep the token and state-changing requests out of reach (research.md R3 *Limitations*). The isolation review treats it that way (quickstart.md §2 item 2). Depends on T022.
   Check: the page's statement matches research.md R3 *Limitations* and claims no containment.
-- [ ] T024 Repeat the T015 validation for the changed files. Record the observed results with `gates.py log`, not here. Depends on T026, T022 and T023.
+- [X] T024 Repeat the T015 validation for the changed files. Record the observed results with `gates.py log`, not here. Depends on T026, T022 and T023.
   Check: all commands pass; no existing reader or test file changed, and no existing workflow changed except T026's `setup-node` step in `ci.yml` (SC-006, SC-007).
 
 ---
