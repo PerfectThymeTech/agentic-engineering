@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 5
+converge_passes: 6
 converge_gap_passes: 0
 review_rounds: 16
 updated: 2026-12-22
@@ -237,3 +237,8 @@ on the human's behalf.
 - 2026-12-22 — E5022318629 (d9fa8da): AttributeError (and OverflowError) from the unchanged reader during replay is a stage-local invalid fault on the view of the value read last; a reached non-mapping REST comment user gives rest incomplete/invalid record for gates and sweep; 8 subtests errored before, pass after; pre-check non-mapping getComment user stays access differs (existing R5 rule), 4 adjacent subtests added
 - 2026-12-22 — converge pass 5 (full, initial; approval f1f7fb2) at d9fa8da tree 7239b2c base 51e397b: 80/80 keys checked (FR-001..015, US1-4 ACs, SC-001..008, plan R1-R10, T001..T026, constitution I-VII, 2 test groups), 0 omitted, 0 gaps, 0 open tasks; local checks success: module unittest 173, full harness 1520 OK (2 CI-only skips), check_action_pins, node --check, sdd_gates (draft), gates check; next=eligible; CI not yet run on this head
 - 2026-12-22 — converged after 5 pass(es); tests green
+- 2026-12-22 — review repair batch (maintainer comment 7966494288, head f8046c3; design unchanged since approval f1f7fb2): one stage-local fix within R4/R5 and T019, tests first, plus an offline Link-path check
+- 2026-12-22 — non-mapping review comment author (465f156): is_triage_reply or _newest_decision raised AttributeError in _boundaries and stopped the whole diagnostic; the replay now reads thread comments through the reached-view trail, so gates and sweep keep a graphql invalid fault (the unchanged reader reports review data unavailable or invalid) and the pre-check records the script's missing-author access difference (c.author?.__typename); boundaries unknown, outcome access differs (existing R4 hidden-author rule); 48 subtests errored before, pass after; falsy and unreached authors stay fault-free adjacent cases
+- 2026-12-22 — Link-path check (offline only, no change): transport.md Pagination and dispatch-and-approval.md check 7 require next links on the same path and refuse a foreign next URL; no recorded response, fixture or requirement in the repository shows GitHub's /repositories/{id} form; a /repositories/{id} next link therefore fails closed (partial view, or approval reused for the listing), never a false agree; accepting it would change R7/R8 and needs a maintainer decision
+- 2026-12-22 — converge pass 6 (full, initial; approval f1f7fb2) at 465f156 tree c85a2b2 base 51e397b: 80/80 keys checked (FR-001..015, US1-4 ACs, SC-001..008, plan R1-R10, T001..T026, constitution I-VII, 2 test groups), 0 omitted, 0 gaps, 0 open tasks; local checks success: module unittest 175, full harness 1522 OK (2 CI-only skips), check_action_pins, node --check, CodeQL 0 alerts, sdd_gates (draft), gates check; next=eligible; CI not yet run on this head
+- 2026-12-22 — converged after 6 pass(es); tests green
