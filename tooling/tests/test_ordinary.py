@@ -528,6 +528,44 @@ class OrdinaryResumeTest(unittest.TestCase):
         data["checkpoint"]["transitions"][-1]["validation"] = [dict(self.introduced(tip)[0], run="12")]
         self.assertIsNone(json.loads(self.resume(data).stdout)["confirmed"])
 
+    def test_direct_introducing_result_must_descend_from_its_tested_base(self):
+        action, first = self.evidence["action"], self.evidence["checkpoint"]["transitions"][0]
+        introducing = first["commit"]
+        checkout = str(self.work.parent / "base")
+        self.git("worktree", "add", "--detach", checkout, "origin/main")
+        (Path(checkout) / "later.txt").write_text("later\n")
+        self.git("-C", checkout, "add", "later.txt")
+        self.git("-C", checkout, "commit", "-qm", "later base")
+        self.git("-C", checkout, "push", "origin", "HEAD:refs/heads/main")
+        later = self.git("rev-parse", "origin/main")
+        self.evidence["advertised"]["refs/heads/main"] = action["base"]["sha"] = later
+        self.git("merge", "--no-edit", "origin/main")
+        self.git("push", "origin", "HEAD")
+        head = self.git("rev-parse", "HEAD")
+        self.observe_head(head)
+        for writer in (self.evidence["session"]["caller"], *self.evidence["session"]["active"]):
+            writer["launch"] = head
+        self.assertEqual(["T001"], json.loads(self.resume(self.evidence).stdout)["confirmed"])
+        self.assertNotEqual(later, self.git("merge-base", later, introducing))
+        cases = dict(later_base=self.introduced(introducing, later),
+                     merge_order=[dict(self.introduced(introducing, later)[0],
+                                       sha=self.git("commit-tree", "HEAD^{tree}", "-p", introducing,
+                                                    "-p", later, "-m", "test merge"))])
+        for name, records in cases.items():
+            with self.subTest(case=name):
+                data = deepcopy(self.evidence)
+                data["checkpoint"]["transitions"][0]["validation"] = records
+                result = self.resume(data)
+                self.assertEqual(1, result.returncode, result.stdout)
+                report = json.loads(result.stdout)
+                self.assertEqual(([], ["T001"]), (report["confirmed"], report["unproven"]))
+                self.assertIn("introducing commit", report["reason"])
+        data = deepcopy(self.evidence)
+        data["checkpoint"]["transitions"][0]["validation"] = [dict(
+            self.introduced(introducing, later)[0],
+            sha=self.git("commit-tree", "HEAD^{tree}", "-p", later, "-p", introducing, "-m", "test merge"))]
+        self.assertEqual(["T001"], json.loads(self.resume(data).stdout)["confirmed"])
+
     def test_status_rejects_mismatched_action_and_revisions(self):
         refs = self.git("ls-remote", "origin")
         self.assertIsNone(self.status(json.dumps(self.evidence))["confirmed"])

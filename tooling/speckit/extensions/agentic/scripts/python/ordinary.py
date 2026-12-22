@@ -188,7 +188,8 @@ def tested(records, commit, base):
         proven = proven and (record["result"] == "success" and record["attempt"] == record["latest_attempt"]
                              and parents(tested_base) is not None
                              and git("merge-base", tested_base, base) == tested_base
-                             and (record["sha"] == commit or merge == [tested_base, commit]))
+                             and (git("merge-base", tested_base, commit) == tested_base
+                                  if record["sha"] == commit else merge == [tested_base, commit]))
     return proven
 
 
