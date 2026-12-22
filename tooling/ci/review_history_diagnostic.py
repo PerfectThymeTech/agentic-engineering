@@ -1287,31 +1287,46 @@ def derive(transport: Transport, stage: str, reader, *, actors: dict | None = No
         elif err is not None and not isinstance(err, reader.PermissionUnavailable):
             views["graphql"].faults.add("invalid")
         derivation.boundaries_known = False
+
+    def shape_fault():
+        # A reader method called on a reached value of the wrong shape fails there: the fault belongs to that value's
+        # view, as the reader reports `review data unavailable or invalid` (T019). The pre-check's
+        # `c.author?.__typename` reads a review comment's other author shape as missing: its access category (R5).
+        view = reached[-1] if reached else "rest"
+        if stage == "precheck" and view == "graphql":
+            derivation.access = True
+        else:
+            views[view].faults.add("invalid")
+        derivation.boundaries_known = False
+    replay = [dict(thread, comments=[_Read(c, "graphql", missing, reached) for c in thread["comments"]])
+              for thread in derivation.threads]
     with _replayed_permissions(reader, records) as unrecorded, mock.patch.dict(os.environ, {"GITHUB_SERVER_URL": os.environ.get(
             "GITHUB_SERVER_URL", "https://github.com")}):
         decides = reader.decision_checker(transport.repo)
         try:
-            threads = reader.with_group_history(transport.repo, transport.pr, derivation.threads, timeline, decides,
+            threads = reader.with_group_history(transport.repo, transport.pr, replay, timeline, decides,
                                                 graphql=graphql)
         except (reader.PermissionUnavailable, reader.HistoryIncomplete) as err:
             unknown(err)
             return derivation
         except AttributeError:
-            # `triage_decisions.parse` calls `.get` on a reached comment's `user`: the shape fault belongs to the
-            # view that value came from, as the reader reports `review data unavailable or invalid` (T019).
-            views[reached[-1] if reached else "rest"].faults.add("invalid")
-            derivation.boundaries_known = False
-            threads = derivation.threads
+            # `triage_decisions.parse` calls `.get` on a source's `user`, `is_triage_reply` on a reply's `author`.
+            shape_fault()
+            threads = replay
         except (subprocess.CalledProcessError, KeyError, TypeError, ValueError, StopIteration, OverflowError):
             views[missing[-1] if missing else "rest" if not nodes else "graphql"].faults.add("invalid")
             derivation.boundaries_known = False
-            threads = derivation.threads
+            threads = replay
         derivation.threads = threads
         for source in starts:
             try:
                 boundaries, times = _boundaries(reader, threads, decides, starts[source], views[source])
             except (reader.PermissionUnavailable, reader.HistoryIncomplete) as err:
                 unknown(err)
+                boundaries, times = [], set()
+            except AttributeError:
+                # `is_triage_reply` and `_newest_decision` call `.get` on a review comment's `author`.
+                shape_fault()
                 boundaries, times = [], set()
             views[source].boundaries = boundaries
             derivation.reply_times |= times

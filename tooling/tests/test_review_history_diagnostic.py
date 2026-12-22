@@ -1703,6 +1703,40 @@ class StageRunnerTest(unittest.TestCase):
                 derivation = derived(data, stage=stage)
                 self.assertEqual(derivation.views["rest"].faults, set())
 
+    def test_a_reached_non_mapping_thread_author_is_a_graphql_fault(self):
+        # `is_triage_reply` and `_newest_decision` call `.get` on a reached review comment's `author`: the unchanged
+        # reader reports `review data unavailable or invalid`, so the replay keeps a stage-local `graphql` fault and
+        # the hidden author still makes the stage an access difference rather than a stop of the run (R4, T019).
+        # Comments 2-4 of the first thread are the escalation, the person's decision and the applied reply.
+        real_derive = diagnostic.derive
+
+        def staged(stage, data):
+            derivations = []
+            with patch.object(diagnostic, "derive", side_effect=lambda *a, **k: derivations.append(
+                    real_derive(*a, **k)) or derivations[-1]):
+                result, _, _ = self.run_stage(stage, data)
+            return result, derivations[-1]
+        for stage in ("gates", "sweep"):
+            for index in (1, 2, 3):
+                for author in (5, "maintainer-a", ["maintainer-a"], True):
+                    with self.subTest(stage=stage, index=index, author=author):
+                        data = control()
+                        data["review_threads"][0]["comments"]["nodes"][index]["author"] = author
+                        result, derivation = staged(stage, data)
+                        self.assertEqual({s: v.faults for s, v in derivation.views.items()},
+                                         {"rest": set(), "graphql": {"invalid"}})
+                        self.assertFalse(derivation.boundaries_known)
+                        self.assertOutcome(result, "equivalence not established", "access differs")
+            for index, author in ((1, 0), (2, ""), (3, None), (0, 5)):
+                # A falsy author is the reader's own missing-author access category; the reviewer's comment is never
+                # a reply, so its author isn't reached as a mapping. Neither is a shape fault.
+                with self.subTest("unreached or missing", stage=stage, index=index, author=author):
+                    data = control()
+                    data["review_threads"][0]["comments"]["nodes"][index]["author"] = author
+                    result, derivation = staged(stage, data)
+                    self.assertEqual(derivation.views["graphql"].faults, set())
+                    self.assertOutcome(result, "equivalence not established", "access differs")
+
     def test_a_source_the_reader_rejects_keeps_its_escalation_boundary(self):
         isolated = control()
         for thread in isolated["review_threads"]:
@@ -2454,6 +2488,22 @@ class PrecheckStageTest(unittest.TestCase):
                 result, _, _, _ = self.staged(copy.deepcopy(isolated), comment(lambda c: c.update(user=user)),
                                               blocked_users="blocked-a")
                 self.assertOutcome(result, "equivalence not established", "access differs")
+
+    @needs_node
+    def test_a_non_mapping_thread_author_is_the_scripts_missing_author(self):
+        # `c.author?.__typename` is undefined for any other author shape, so the script throws its missing-author
+        # access category instead of a shape error; the replay records the same access difference (R5, T019).
+        for index in (1, 2, 3):
+            for author in (5, "maintainer-a", ["maintainer-a"], True):
+                with self.subTest(index=index, author=author):
+                    data = control()
+                    data["review_threads"][0]["comments"]["nodes"][index]["author"] = author
+                    result, _, _, derivation = self.staged(data, ref_data=control())
+                    self.assertTrue(derivation.access)
+                    self.assertEqual({s: v.faults for s, v in derivation.views.items()},
+                                     {"rest": set(), "graphql": set()})
+                    self.assertFalse(derivation.boundaries_known)
+                    self.assertOutcome(result, "equivalence not established", "access differs")
 
     @needs_node
     def test_a_node_key_the_script_finds_missing_is_a_rejection_not_a_fault(self):
