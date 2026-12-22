@@ -1,14 +1,14 @@
 ---
 feature: 260-ready-bug-drafts
 issue: 260
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
 analyze: in-progress
 analyze_passes: 7
-accepted_risks: 0
+accepted_risks: 1
 approval: pending
 approved_by:
 implement: pending
@@ -40,6 +40,7 @@ on the human's behalf.
 ## Accepted risks
 
 <!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
+- I1 (MEDIUM) SC-002 and FR-004 vs an `issue` notice write that fails or can't be confirmed while the PR stays a draft: the summary carries only the neutral line and the PR status may lack the notice (category: inconsistency; location: spec.md SC-002 and FR-004, contracts/readiness-eligibility.md Publication race report; analyze pass 7 at 90840ee, Q15 in P260-a5) — accepted by @marvinbuss on 2026-12-22: the approved design already had this scoped gap and a later sweep republishes the notice; spec.md stays unchanged, no second write is added (Q8: B, Q9: A) ([PR #262 comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/262#issuecomment-7971097299))
 
 ## History
 
@@ -112,3 +113,4 @@ on the human's behalf.
 - 2026-12-22 — analyze pass 7 (revision 90840ee, independent review): I2 I3 C1 I6 resolved; no new findings; I1 (SC-002 vs an unconfirmed write while still draft) remains for a human
 - 2026-12-22 — analyze pass 7: 1 finding(s) posted as questions (P260-a5, Q15, revision 90840ee)
 - 2026-12-22 — review round 9: 0 applied, 0 rejected, 2 escalated
+- 2026-12-22 — analyze round 5 answer (P260-a5 Q15: B by @marvinbuss, PR #262 comment 7971097299, presented revision 90840ee; presentation and ready set verified, sole writer, design unchanged since 90840ee); decisions.py routes the risk option to the human-only rule (reply issue: risk acceptance), applied as the explicit acceptance of I1 (MEDIUM) with its reason; spec.md unchanged; R7 and the contract document the accepted limitation; no plan or task change, so tasks stay done

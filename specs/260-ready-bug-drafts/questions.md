@@ -2,7 +2,7 @@
 feature: 260-ready-bug-drafts
 gate: analyze
 round: 5
-status: open
+status: answered
 presentation_id: P260-a5
 ---
 
@@ -66,38 +66,7 @@ Frozen presentation record (the agent reloads it to apply replies):
 
 ## Ready
 
-## Q15: Unconfirmed notice write
-
-**Question:** May SC-002 exclude a notice write that fails or can't be confirmed while the PR stays a draft? (I1, MEDIUM)
-
-Why it matters: SC-002 promises the reason in both the summary and the
-pull request status. When the `issue` PATCH fails, or the sweep can't read
-the pull request afterwards, there may be no notice in the status. Under
-Q8 B and Q9 A, the summary then has only the neutral line, which isn't the
-reason.
-
-**Recommended:** Option B: The failed-write gap predates this revision, the
-approved design had it and the next sweep republishes.
-
-| Option | Description |
-| --- | --- |
-| A | Scope SC-002 and FR-004 to confirmed publications in spec.md; reopens clarify and every later gate |
-| B | Accept as a known risk: keep spec.md, document the gap in R7 and the contract; the next sweep republishes |
-| Short | Your own resolution |
-
-Depends on: none. Covers: I1 (MEDIUM), Q8 B allows no second write, Q9 A
-prints only the neutral line when the PATCH raises or the post-write read
-fails, a draft whose write failed then lacks the notice in its PR status
-until a later sweep.
-
-Scope, premises and consequences:
-- This question doesn't reopen the no-cleanup behavior.
-- The independent reviewer rated this finding CRITICAL. The agent rates it
-  MEDIUM because the gap is limited to failed or unconfirmed writes, which
-  later sweeps retry.
-- The premise differs from Q14 B, which you declined: that was about the
-  race, and this is about a failed write.
-- Option A changes `spec.md`. Option B changes R7 and the contract only.
+None. Q15 is settled below.
 
 ## Blocked
 
@@ -105,6 +74,14 @@ None.
 
 ## Settled
 
+- Q15 (`P260-a5`, revision `90840ee`): B by
+  [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/262#issuecomment-7971097299),
+  an explicit acceptance of I1 (MEDIUM) as a known risk: when the `issue`
+  write fails or can't be confirmed while the pull request stays a draft,
+  the summary may carry only the neutral line until a later sweep
+  republishes. `spec.md` is unchanged; research R7 and the contract
+  document the limitation, and `gates.md` lists it under Accepted risks.
+  Q8 B, Q9 A and the no-second-write rule still apply.
 - Clarify Q1–Q3 (`P260-c1`) are settled in the [spec](spec.md#clarifications).
 - Analyze Q4 and Q5 (`P260-a1`): A and A by
   [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/262#issuecomment-7919996690).

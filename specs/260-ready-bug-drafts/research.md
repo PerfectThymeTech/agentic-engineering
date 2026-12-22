@@ -129,6 +129,19 @@
   issue stays silent. The neutral line can leave the same stale notice
   (or none, if the PATCH didn't apply), and the summary is the only
   report.
+- **Accepted limitation (P260-a5, Q15: B)**: when the `issue` PATCH
+  fails, or its result can't be confirmed, while the pull request stays a
+  draft, that sweep's summary carries only the neutral line, not the
+  reason, and the pull request status may lack the notice or carry it
+  unconfirmed. SC-002 and FR-004 aren't narrowed in `spec.md`: the
+  maintainer accepted this scoped gap as a known risk at design
+  `90840ee` ([PR #262 comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/262#issuecomment-7971097299),
+  recorded in `gates.md` under Accepted risks). The approved design
+  already had the gap, and a later sweep that still reads the draft in
+  scope republishes the notice: it writes the `issue` handoff again, or,
+  if the earlier PATCH applied, finds the body unchanged and records the
+  confirmed draft as today. The fix adds no second write for this case
+  (Q8: B), and the neutral line stays as Q9: A defines it.
 - **Rationale**: The write can't be made conditional on the draft state.
   The REST `PATCH /repos/{owner}/{repo}/pulls/{n}` ignores `If-Match`: it
   answers 412 but still applies the body

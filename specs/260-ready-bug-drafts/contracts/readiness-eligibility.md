@@ -70,6 +70,14 @@ draft-only notice for a ready pull request, but no refresh is guaranteed
 soon, and a later sweep that still reads a ready pull request with an
 ineligible issue stays silent (research R7).
 
+Accepted limitation (P260-a5, Q15: B): when the `issue` PATCH fails, or
+its result can't be confirmed, while the pull request stays a draft, the
+summary carries only the neutral line and the pull request status may
+lack the notice until a later sweep that still reads the draft in scope
+republishes it. The maintainer accepted this as a known risk against
+SC-002 and FR-004 without changing `spec.md` (research R7, `gates.md`
+Accepted risks). No second write is added for it.
+
 Race line (summary only):
 
 ```text
