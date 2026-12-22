@@ -1915,11 +1915,28 @@ def approval_body(**changes):
     return "Approved for exactly one run.\n\nreview-history-diagnostic approval\n" + "\n".join(lines) + "\n\nThanks."
 
 
+LISTING = f"https://api.github.com/repos/octo/repo/actions/workflows/{WORKFLOW.rsplit('/', 1)[1]}/runs"
+
+
+def listed_runs(count, *, first=100):
+    """Other runs of the diagnostic, each carrying an unrelated approval ID."""
+    return [{"id": first + i, "run_number": i + 1, "display_title": f"Review history diagnostic (PR 14, approval {5000 + i})"}
+            for i in range(count)]
+
+
+def listing_pages(runs, *, size=100, total=None):
+    """Split a run listing into GitHub's envelope pages of `size` runs."""
+    total = len(runs) if total is None else total
+    return [{"total_count": total, "workflow_runs": runs[i:i + size]} for i in range(0, len(runs), size)] or \
+        [{"total_count": total, "workflow_runs": []}]
+
+
 class AuthOpener:
     """The authorization reads (contracts/dispatch-and-approval.md); anything else is recorded as a history read."""
 
-    def __init__(self, *, comment=None, run=None, runs=None, permissions=None, head="a" * 40, status=None):
-        self.calls, self.status = [], status or {}
+    def __init__(self, *, comment=None, run=None, runs=None, permissions=None, head="a" * 40, status=None,
+                 pages=None, links=None):
+        self.calls, self.status, self.pages, self.links = [], status or {}, pages, links or {}
         self.comment = {"id": int(APPROVAL_ID), "user": {"login": "maintainer-a", "type": "User"},
                         "body": approval_body(), "created_at": utc(NOW - 3600), "updated_at": utc(NOW - 3600)}
         self.comment.update(comment or {})
@@ -1948,7 +1965,11 @@ class AuthOpener:
         if path == "/repos/octo/repo/pulls/14":
             return response(200, {"head": {"sha": self.head}, "state": "open"}, **rate)
         if path == f"/repos/octo/repo/actions/workflows/{WORKFLOW.rsplit('/', 1)[1]}/runs":
-            return response(200, {"total_count": len(self.runs), "workflow_runs": self.runs}, **rate)
+            pages = self.pages or [{"total_count": len(self.runs), "workflow_runs": self.runs}]
+            index = int(dict(parse_qsl(urlsplit(url).query)).get("page", "1"))
+            link = self.links.get(index, f'<{LISTING}?per_page=100&page={index + 1}>; rel="next"'
+                                  if index < len(pages) else None)
+            return response(200, pages[index - 1], **rate, **({"link": link} if link else {}))
         prefix = "/repos/octo/repo/collaborators/"
         if path.startswith(prefix):
             found = self.permissions.get(path[len(prefix):-len("/permission")])
@@ -1965,6 +1986,7 @@ class AuthorizationTest(unittest.TestCase):
     def authorize(self, opener=None, env=None, inputs=None, codeowners=""):
         opener = opener or AuthOpener()
         transport = diagnostic.Transport("octo/repo", 14, opener=opener, budget=diagnostic.Budget(Clock()))
+        self.transport = transport
         values = dict(AUTH_ENV, **(env or {}))
         try:
             found = diagnostic.authorize(transport, dict(INPUTS, **(inputs or {})), values, codeowners=codeowners)
@@ -2007,10 +2029,10 @@ class AuthorizationTest(unittest.TestCase):
         # The second dispatch got run number 43: it never matches the approval, whatever the listing shows.
         self.refused("run number mismatch", env={"GITHUB_RUN_NUMBER": "43", "GITHUB_RUN_ID": "7"},
                      opener=AuthOpener(run={"run_number": 43}))
-        # The matching run proceeds while the other run isn't listed yet ...
-        found, _ = self.authorize(opener=AuthOpener(runs=[]))
+        # A complete listing of only this run authorizes ...
+        found, _ = self.authorize(opener=AuthOpener(runs=[AuthOpener().run]))
         self.assertIsInstance(found, diagnostic.Authorization)
-        # ... and refuses once the listing shows it, so at most one run per approval proceeds.
+        # ... and one that also lists the other run naming the approval refuses (Q69).
         self.refused("approval reused", opener=AuthOpener(runs=[other, AuthOpener().run]))
 
     def test_a_rerun_is_refused_even_when_everything_else_matches(self):
@@ -2018,23 +2040,82 @@ class AuthorizationTest(unittest.TestCase):
         self.refused("rerun", env={"GITHUB_RUN_ATTEMPT": "2"})
 
     def test_a_lagging_or_empty_listing_is_never_proof(self):
-        for runs in ([], [AuthOpener().run]):
+        # A listing that doesn't show this run yet refuses and consumes the approval (Q59).
+        for runs in ([], listed_runs(3)):
             with self.subTest(len(runs)):
-                found, _ = self.authorize(opener=AuthOpener(runs=runs))
-                self.assertIsInstance(found, diagnostic.Authorization)
+                self.refused("approval reused", opener=AuthOpener(runs=runs))
+        found, _ = self.authorize(opener=AuthOpener(runs=[AuthOpener().run]))
+        self.assertIsInstance(found, diagnostic.Authorization)
         # An empty listing doesn't rescue a run that failed an earlier check.
         self.refused("rerun", env={"GITHUB_RUN_ATTEMPT": "2"}, opener=AuthOpener(runs=[]))
         self.refused("approval edited", opener=AuthOpener(runs=[], comment={"updated_at": utc(NOW - 1800)}))
 
     def test_a_listing_showing_prior_use_refuses(self):
         earlier = dict(AuthOpener().run, id=5, run_number=40, created_at=utc(NOW - 3000))
+        current = AuthOpener().run
+        # Paired listings that both show this run and differ only in the earlier run's approval ID (Q65).
         for title in (f"Review history diagnostic (PR 14, approval {APPROVAL_ID})",
                       f"Review history diagnostic (PR 99, approval {APPROVAL_ID})"):
             with self.subTest(title):
-                self.refused("approval reused", opener=AuthOpener(runs=[dict(earlier, display_title=title)]))
+                self.refused("approval reused", opener=AuthOpener(runs=[current, dict(earlier, display_title=title)]))
         unrelated = dict(earlier, display_title="Review history diagnostic (PR 14, approval 90011)")
-        found, _ = self.authorize(opener=AuthOpener(runs=[unrelated]))
+        found, _ = self.authorize(opener=AuthOpener(runs=[current, unrelated]))
         self.assertIsInstance(found, diagnostic.Authorization)
+
+    def test_an_earlier_use_on_a_later_page_refuses(self):
+        # T020: check 7 reads the complete listing, not only its first page (R7).
+        current, earlier = AuthOpener().run, dict(AuthOpener().run, id=5, run_number=40)
+        runs = [current] + listed_runs(148)
+        self.refused("approval reused", opener=AuthOpener(pages=listing_pages(runs + [earlier])))
+        found, opener = self.authorize(opener=AuthOpener(pages=listing_pages(runs + listed_runs(1, first=900))))
+        self.assertIsInstance(found, diagnostic.Authorization)
+        listing = [path for _, path in opener.calls if path.endswith("/runs")]
+        self.assertEqual(len(listing), 2)
+        self.assertEqual(self.transport.budget.run_requests, len(opener.calls))
+
+    def test_an_incomplete_listing_refuses_before_any_history_read(self):
+        current = AuthOpener().run
+        full = [current] + listed_runs(99)
+        foreign = '<https://api.example.com/repos/octo/repo/actions/workflows/review-history-diagnostic.yml/runs?page=2>; rel="next"'
+        other_path = '<https://api.github.com/repos/octo/repo/actions/runs/7?page=2>; rel="next"'
+        cases = {
+            "repeated next URL": dict(pages=listing_pages(full + listed_runs(1, first=900)),
+                                      links={1: f'<{LISTING}?per_page=100>; rel="next"'}),
+            "foreign next URL": dict(pages=listing_pages(full + listed_runs(1, first=900)), links={1: foreign}),
+            "next URL on another path": dict(pages=listing_pages(full + listed_runs(1, first=900)), links={1: other_path}),
+            "page of another shape": dict(pages=[full]),
+            "string total_count": dict(pages=[{"total_count": "100", "workflow_runs": full}]),
+            "short middle page": dict(pages=listing_pages(full[:99] + listed_runs(2, first=900), size=99, total=101)),
+            "changed total_count": dict(pages=[listing_pages(full, total=101)[0],
+                                               listing_pages(listed_runs(1, first=900), total=102)[0]]),
+            "duplicate ID": dict(pages=listing_pages(full + [full[-1]])),
+            "missing ID": dict(pages=listing_pages(full + listed_runs(1, first=900), total=102)),
+            "listing lags behind this run": dict(pages=listing_pages(listed_runs(150))),
+            "more than 20 pages": dict(pages=listing_pages([current] + listed_runs(2000))),
+            "empty last page after a full page": dict(pages=listing_pages(full) + [{"total_count": 100, "workflow_runs": []}]),
+            "last page over 100 runs": dict(pages=[{"total_count": 101, "workflow_runs": full + listed_runs(1, first=900)}]),
+        }
+        for name, kwargs in cases.items():
+            with self.subTest(name):
+                self.refused("approval reused", opener=AuthOpener(**kwargs))
+        with self.subTest("run request cap reached during the listing"), patch.object(diagnostic, "RUN_REQUESTS", 8):
+            self.refused("approval reused", opener=AuthOpener(pages=listing_pages([current] + listed_runs(299))))
+
+    def test_a_complete_twenty_page_listing_counts_toward_the_run_request_cap(self):
+        # Q61: the listing shares the run cap with the stages; reaching it later stops the run, not the check.
+        found, opener = self.authorize(opener=AuthOpener(pages=listing_pages([AuthOpener().run] + listed_runs(1999))))
+        self.assertIsInstance(found, diagnostic.Authorization)
+        self.assertEqual(len([path for _, path in opener.calls if path.endswith("/runs")]), 20)
+        transport, sent = self.transport, self.transport.budget.run_requests
+        self.assertEqual(sent, 26)
+        with self.assertRaises(diagnostic.Stop) as stop:
+            for stage in ("gates", "sweep", "precheck"):
+                transport.begin_stage(stage)
+                for _ in range(diagnostic.STAGE_REQUESTS):
+                    transport.get_json(f"{transport.api_url}/repos/octo/repo/pulls/14", purpose="reader")
+                    sent += 1
+        self.assertEqual((stop.exception.reason, stop.exception.scope), ("run request cap", "run"))
+        self.assertEqual((transport.stage, sent), ("precheck", diagnostic.RUN_REQUESTS))
 
     def test_a_wrong_run_number_or_workflow_refuses(self):
         self.refused("run number mismatch", opener=AuthOpener(comment={"body": approval_body(**{"run-number": "41"})}))

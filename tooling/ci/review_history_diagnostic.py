@@ -1776,11 +1776,44 @@ def _read(transport: Transport, path: str, reason: str):
         raise AuthorizationRefused(reason) from None
 
 
+def _run_listing(transport: Transport) -> list[dict]:
+    """Check 7's listing, followed to exhaustion; anything that doesn't show it complete refuses (R7, Q65)."""
+    workflow = WORKFLOW_PATH.rsplit("/", 1)[1]
+    url = f"{transport.api_url}/repos/{transport.repo}/actions/workflows/{workflow}/runs?per_page=100"
+    first, seen, runs, ids, total = urlsplit(url).path, set(), [], set(), None
+    while url:
+        if url in seen or len(seen) >= PAGE_CAP or urlsplit(url).path != first:
+            raise AuthorizationRefused("approval reused")
+        seen.add(url)
+        try:
+            response = transport.send("GET", url, purpose="diagnostic")
+            page = transport._json(response, "diagnostic", None, first)
+        except (HttpError, Stop):
+            raise AuthorizationRefused("approval reused") from None
+        following = _next_link(response.headers or {})
+        batch = page.get("workflow_runs") if isinstance(page, dict) else None
+        count = page.get("total_count") if isinstance(page, dict) else None
+        if (type(count) is not int or not isinstance(batch, list) or total not in (None, count)
+                or not (len(batch) == 100 if following else 1 <= len(batch) <= 100)):
+            raise AuthorizationRefused("approval reused")
+        total = count
+        for other in batch:
+            if not isinstance(other, dict) or type(other.get("id")) is not int or other["id"] in ids:
+                raise AuthorizationRefused("approval reused")
+            ids.add(other["id"])
+        runs += batch
+        url = urljoin(url, following) if following else None
+    if len(ids) != total:
+        raise AuthorizationRefused("approval reused")
+    return runs
+
+
 def authorize(transport: Transport, inputs: dict, env: dict, *, codeowners: str = "") -> Authorization:
     """Checks 1-7 of contracts/dispatch-and-approval.md, in order; the first failure refuses the run.
 
-    Every read is a diagnostic read sent before any history read. An empty or lagging run listing is never
-    proof of single use: single use rests on the approval naming this run's workflow and number (Q11).
+    Every read is a diagnostic read sent before any history read. Single use rests on the approval naming this
+    run's workflow and number (Q11); the complete run listing adds a refusal only, and a listing that can't be
+    shown complete, or doesn't yet show this run, refuses (R7, Q59).
     """
     values = check_dispatch(inputs, env)
     if values["pr"] != str(transport.pr):
@@ -1844,16 +1877,12 @@ def authorize(transport: Transport, inputs: dict, env: dict, *, codeowners: str 
         raise AuthorizationRefused("approval predates run check failed")
     if updated != created:
         raise AuthorizationRefused("approval edited")
-    # Check 7: the listing, an extra refusal only.
-    listing = _read(transport, f"actions/workflows/{WORKFLOW_PATH.rsplit('/', 1)[1]}/runs?per_page=100",
-                    "approval reused")
-    runs = listing.get("workflow_runs") if isinstance(listing, dict) else None
-    if not isinstance(runs, list):
+    # Check 7: the complete listing, an extra refusal only.
+    runs = _run_listing(transport)
+    if int(run_id) not in {other["id"] for other in runs}:
         raise AuthorizationRefused("approval reused")
     carries = re.compile(rf"\bapproval {values['approval']}\)")
     for other in runs:
-        if not isinstance(other, dict) or type(other.get("id")) is not int:
-            raise AuthorizationRefused("approval reused")
         if other["id"] == int(run_id):
             continue
         titles = [other.get(key) for key in ("display_title", "name")]
