@@ -958,6 +958,61 @@ class DecisionTest(unittest.TestCase):
                     write.assert_called_once()
                     self.assertEqual((view.claim, view.status), (None, ""))
 
+    def test_consumed_grouped_command_never_drives_a_later_inline_dispatch(self):
+        """E5009710492: a recovery-blocked claim dispatches nothing; an independent inline decision still does."""
+        events, locks = self.failed_round()
+        person = {"__typename": "User", "login": "owner"}
+        # The consumed command, even repeated as a thread reply, is not an inline decision.
+        self.threads[0]["comments"].append(reply(402, events[1]["body"], 8, person))
+        now = datetime(2026, 12, 15, 5, 0, 5, tzinfo=timezone.utc)
+        for name, inline in (("blocked claim alone", None), ("independent inline decision", reply(403, "triage: apply", 9, person))):
+            if inline:
+                self.threads[2]["comments"].append(dict(inline, url="https://github.com/octo/repo/pull/14#discussion_r403"))
+            with self.subTest(name), \
+                    patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO, "PR": "14", "DRY_RUN": "true"}, clear=True), \
+                    patch.object(sys, "argv", ["sweep"]), patch.object(sweep, "select_prs", return_value=[PR]), \
+                    patch.object(sweep, "decision_checker", return_value=self.writer), \
+                    patch.object(sweep, "verified_review_history", return_value=(events, self.threads)), \
+                    patch.object(sweep, "target_blocker", return_value=""), \
+                    patch.object(sweep, "publication_blocker", return_value=""), \
+                    patch.object(sweep, "fetch_lock_events", return_value=locks), \
+                    patch.object(sweep, "fetch_triage_runs", return_value=[]), \
+                    patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
+                    patch.object(sweep, "fetch_index_comment", side_effect=AssertionError("no completed round")), \
+                    patch.object(sweep, "original_response", side_effect=AssertionError("spent claim (E8)")), \
+                    patch.object(sweep, "refresh_gates"), patch.object(sweep, "gh_text", return_value="main"), \
+                    patch.object(sweep, "datetime", wraps=datetime) as clock, \
+                    patch.object(sweep, "run_gh") as run, redirect_stdout(StringIO()) as out:
+                clock.now.return_value = now
+                self.assertEqual(sweep.main(), 0)
+                self.assertIn(sweep.group_status("recovery", "run_missing"), out.getvalue())
+                commands = [call.args[0] for call in run.call_args_list]
+                self.assertFalse(any("issues/comments" in " ".join(c) for c in commands))
+                self.assertFalse(any(arg.startswith("decision_id=") for c in commands for arg in c))
+                dispatched = [c for c in commands if c[:2] == ["workflow", "run"] and sweep.TRIAGE_WORKFLOW in c]
+                self.assertEqual(len(dispatched), 1 if inline else 0)
+
+    def test_skipped_binding_in_one_attempt_never_masks_an_unclassified_publishing_attempt(self):
+        """E5010131829: each attempt is classified on its own; an unmarked attempt that published blocks rotation."""
+        events, locks = self.failed_round()
+        completed = triage_run(50, conclusion="success")
+        for name, first, second, blocked in (
+                ("skipped then unmarked publisher succeeded", ("skipped", "skipped"), (None, "success"), True),
+                ("skipped then unmarked publisher started", ("skipped", "skipped"), (None, "failure"), True),
+                ("unmarked publisher succeeded then skipped", (None, "success"), ("skipped", "skipped"), True),
+                ("skipped then unmarked publisher never ran", ("skipped", "success"), (None, "skipped"), False)):
+            with self.subTest(name):
+                view, write = self.recover(events, locks, runs=[completed, triage_run(51, second=6, attempts=2)],
+                                           jobs={(50, 1): attempt_jobs("success", "success"),
+                                                 (51, 1): attempt_jobs(*first), (51, 2): attempt_jobs(*second)}, hours=1)
+                if blocked:
+                    write.assert_not_called()
+                    self.assertEqual((view.claim, view.status),
+                                     (401, sweep.group_status("recovery", "publication_possible")))
+                else:
+                    write.assert_called_once()
+                    self.assertEqual((view.claim, view.status), (None, ""))
+
     def test_recovery_ignores_reply_citing_a_different_claim_with_the_same_prefix(self):
         events, locks = self.failed_round()
         self.threads[0]["comments"].append(reply(198, "Decision E11: apply by `owner` ([source]("
@@ -1978,6 +2033,14 @@ class RunEvidenceTest(unittest.TestCase):
                     5: (None, "none"), 6: (None, "succeeded")}
         self.assertEqual({key: (item["grouped"], item["publication"]) for key, item in found.items()}, expected)
         self.assertTrue(all(item["complete"] for item in found.values()))
+        mixed = {(7, 1): attempt_jobs("skipped", "skipped"), (7, 2): attempt_jobs(None, "success"),
+                 (8, 1): attempt_jobs("success", "skipped"), (8, 2): attempt_jobs(None, "success"),
+                 (9, 1): attempt_jobs("skipped", "success"), (9, 2): attempt_jobs(None, "skipped")}
+        found_mixed, _ = self.evidence([triage_run(7, attempts=2), triage_run(8, attempts=2),
+                                        triage_run(9, attempts=2)], mixed)
+        # A marker in one attempt never classifies another attempt that published without one (E5010131829).
+        self.assertEqual({key: (item["grouped"], item["publication"]) for key, item in found_mixed.items()},
+                         {7: (None, "succeeded"), 8: (None, "succeeded"), 9: (False, "succeeded")})
         self.assertEqual({k: found[1][k] for k in ("id", "status", "conclusion", "run_attempt", "created_at")},
                          {"id": 1, "status": "completed", "conclusion": "failure", "run_attempt": 1, "created_at": at(5)})
 
