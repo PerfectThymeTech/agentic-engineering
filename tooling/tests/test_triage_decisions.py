@@ -212,6 +212,34 @@ class DecisionTest(unittest.TestCase):
         plain, body = near_limit(("ok", "é"), ("no", "ß"))
         self.assertEqual(body, plain)
 
+    def test_marked_index_that_was_already_oversized_keeps_inline_fallback(self):
+        def quote(target, recommended, evidence):
+            target["comments"][1]["body"] = (
+                f"🙋 **Escalated:** Choose.\n**Recommended:** {recommended}\nEvidence: {evidence}" + FOOTER)
+
+        marked, fillers = thread(11), [thread(number) for number in range(5000, 5180)]
+        self.threads = [marked, *fillers]
+        # Emptying these excerpts frees far more than the marker and the 10 bytes over the limit.
+        quote(marked, ("é漢字" * 50)[:140], ("証拠 ß" * 40)[:140])
+        for filler in fillers:
+            quote(filler, "x", "x")
+        spare = choices.LIMIT + 10 - len(self.view().render().encode())
+        for filler in fillers:
+            extra = min(spare, 139)
+            quote(filler, "x" * (1 + extra), "x")
+            spare -= extra
+        self.assertEqual(spare, 0)
+        oversized = self.view()
+        self.assertFalse(oversized.complete)
+        self.assertEqual(oversized.selectable, set())
+        # Contract step 4: the index didn't fit without markers, so it keeps the inline-only fallback.
+        marked["isResolved"] = True
+        view = self.view()
+        self.assertFalse(view.complete)
+        self.assertEqual(view.selectable, set())
+        self.assertIn("Incomplete or oversized index. Use inline replies.", view.render())
+        self.assertNotIn("[E11]", view.render())
+
     def test_copies_and_untrusted_markdown_never_control_the_index(self):
         self.threads[0]["comments"][1]["body"] = (
             "🙋 **Escalated:** X\n**Recommended:** @copilot [run](https://bad) <!-- hide -->" + FOOTER)

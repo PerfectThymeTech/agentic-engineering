@@ -296,9 +296,12 @@ class View:
         text = self._text()
         if len(text.encode()) <= LIMIT:
             return text
+        unmarked = self._text(mark=False)
+        if len(unmarked.encode()) > LIMIT:
+            return unmarked  # Already oversized without markers: __init__ keeps the inline-only fallback.
         # Shorten marked entries' excerpts to the longest common length that fits, else drop the markers.
         fitting = bisect_left(range(140), True, key=lambda length: len(self._text(length).encode()) > LIMIT)
-        return self._text(fitting - 1) if fitting else self._text(mark=False)
+        return self._text(fitting - 1) if fitting else unmarked
 
     def _text(self, length: int | None = None, mark: bool = True) -> str:
         claim = f" {self.claim} {self.issued}" if self.claim else ""
