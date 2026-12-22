@@ -27,7 +27,8 @@ check and its inline-only fallback.
 
 1. Render with full excerpts. If it fits, that is the result, so every
    index under the limit reads exactly as in FR-001 and FR-002.
-2. Otherwise, if any entry is marked, shorten only the Recommended and
+2. Otherwise, if any entry is marked and the index fits without markers
+   (every entry unmarked, full excerpts), shorten only the Recommended and
    Evidence excerpts of marked entries to one common maximum of N
    characters. N is the largest value from 139 down to 0 at which the index
    fits. Cutting by characters never splits a multibyte character; the size
@@ -35,9 +36,10 @@ check and its inline-only fallback.
    `Recommended:` and `Evidence:` labels with no excerpt. The escalation
    link still leads to the full text. Unmarked entries, IDs, links, order, state texts and reply
    options don't change.
-3. Otherwise (still over the limit at N = 0), render every entry without
-   the marker and with full excerpts: the text from before this fix. The
-   spec's size boundary edge case states this exception (Q5 A).
+3. Otherwise (over the limit without markers, or still over it at N = 0),
+   render every entry without the marker and with full excerpts: the text
+   from before this fix. The spec's size boundary edge case states this
+   exception (Q5 A).
 4. If that is still over the limit, the existing inline-only fallback
    applies, as it did before this fix.
 
