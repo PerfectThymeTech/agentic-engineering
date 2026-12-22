@@ -1,0 +1,74 @@
+# Research: Checkpoint code review
+
+Read-only research on 2026-12-22 against `main` at `8e65ebe`. "Verified" means
+observed in code, on GitHub or in a local scratch repository. Nothing live was
+changed.
+
+## R1. Coverage by merge result
+
+- **Decision**: `T = git merge-tree --write-tree <reviewed> <merge-base>`,
+  then compare `T` with the head's tree.
+- **Rationale**: Verified with Git 2.56.1. A clean merge of the base that
+  shifts lines in the same file compares equal. An edit slipped into the merge
+  commit doesn't, and the file is named. A conflict exits 1.
+- **Consequence**: if `main` already absorbed part of the pull request, the net
+  diff shrinks but the merge is still clean, so the head stays covered.
+- **Unverified**: the runner's Git version. The command needs 2.38; an older
+  Git fails closed.
+
+## R2. Which reviews count
+
+- **Decision**: see `CompletedReview` in [data-model.md](data-model.md).
+- **Rationale**: Verified that Copilot posts failures as ordinary reviews. On
+  #185 at `5dd1e98` it wrote "Copilot encountered an error and was unable to
+  review this pull request." CI recovery counts such a review as coverage today.
+- Verified that requesting a new Copilot review can dismiss the previous one
+  (five times on #234, once on #208), so unneeded requests can remove coverage.
+
+## R3. Who requested
+
+- **Decision**: count workflow-token requests, plus one if the first Copilot
+  request after readiness came from another account.
+- **Rationale**: Verified that native ruleset requests show the person's
+  account, so the event can't tell them from that person's own request.
+- **Limits**: a person's request that arrives first takes the readiness slot.
+  While per-push review is on, native per-push requests aren't counted.
+
+## R4. How to request
+
+- **Decision**: the GraphQL `requestReviews` mutation with the Copilot bot's
+  node ID in `botIds` and `union: true`, using the workflow token.
+- **Rationale**: Verified that gh-aw v1.4.8 (`add_reviewer.cjs`) does this for
+  the spec review's fallback. On #222 its request at 15:11:28Z was followed by
+  a Copilot review run at 15:11:44Z.
+- **Unverified**: a *second* request after a completed review with this token.
+  It is a rollout proof item. If it has no effect, SDD gates stays red and
+  names the human step.
+
+## R5. CI recovery would deadlock
+
+- **Finding**: Verified in `review_needed`: it requires all checks to pass
+  before it looks for a missing review. With a blocking coverage check, SDD
+  gates would wait for the review and recovery would wait for SDD gates.
+- **Decision**: while the code review is missing, ignore only `SDD gates`.
+
+## R6. Refresh after a clean review
+
+- **Finding**: Copilot's own review events create held runs with no jobs, so
+  SDD gates doesn't rerun. Triage refreshes it only when there are findings.
+- **Decision**: reuse the sweep's `refresh_gates`. Ignore held, skipped and
+  startup-failed runs when deciding whether a run started after the review.
+- **Limit**: the sweep runs only with `AGENTIC_WORKFLOWS=on`. Without it, a
+  person reruns SDD gates.
+
+## R7. Sparse checkouts lack file contents
+
+- **Finding**: `actions/checkout` fetches with `blob:none` when
+  `sparse-checkout` is set, and these jobs don't keep credentials to fetch the
+  rest later.
+- **Decision**: full checkouts in the triage finish and recover jobs.
+
+## R8. Draft readiness is unaffected
+
+- Verified: draft promotion needs the gates run to have executed, not passed,
+  and evaluates the draft, where coverage doesn't apply.

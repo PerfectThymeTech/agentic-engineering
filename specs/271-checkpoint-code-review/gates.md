@@ -4,7 +4,7 @@ issue: 271
 awaiting: agent
 clarify: passed
 clarify_rounds: 1
-plan: pending
+plan: done
 tasks: pending
 analyze: pending
 analyze_passes: 0
@@ -46,3 +46,4 @@ on the human's behalf.
 - 2026-12-22 — clarify round 1: 5 question(s) posted (P271-c1, spec 4affed8)
 - 2026-12-22 — clarify round 1: 5 answered, 0 deferred (P271-c1: Q1 A, Q2 B, Q3 A, Q4 A, Q5 A, relayed from @marvinbuss)
 - 2026-12-22 — clarify passed after 1 round(s); fresh scan found no remaining questions
+- 2026-12-22 — plan created or updated
