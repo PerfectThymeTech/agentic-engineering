@@ -171,7 +171,8 @@ class NativeInteractions(ProjectCase):
         ids = [self.add_question(title=f"Question {i}?") for i in range(13)]
         self.assertFalse(wb.next_batch(self.work)["ask"])
         self.ask(gate)
-        self.command("answer", gate, "--by", self.person, "--choice", "2")
+        self.command("answer", gate, "--by", self.person, "--choice", "2",
+                     "--response-source", "human")
         original = self.ask(ids[0])
         for count in (1, 2):
             result = self.command("answer", ids[0], "--by", self.person, "--choice", "5")
@@ -182,12 +183,12 @@ class NativeInteractions(ProjectCase):
             self.assertEqual(resumed["nativeCard"], original)
             self.assertEqual(wb.Project(self.work.root).cycle_record("C001")["questions"]["explainRepeats"], count)
         self.command("answer", ids[0], "--by", self.person, "--choice", "6", "--text",
-                     "Probably the portal.", "--classification", "assumption")
+                     "Probably the portal.", "--classification", "assumption", "--response-source", "human")
         self.ask(ids[1])
         self.command("answer", ids[1], "--by", self.person, "--skip")
         for qid in ids[2:4]:
             self.ask(qid)
-            self.command("answer", qid, "--by", self.person, "--choice", "2")
+            self.command("answer", qid, "--by", self.person, "--choice", "2", "--response-source", "human")
         current = wb.Project(self.work.root)
         budget = wb.stop_clarification(current, "person-stopped", self.person)
         expected = {"asked": 4, "answered": 2, "unknown": 2, "remaining": 4, "explainRepeats": 2,

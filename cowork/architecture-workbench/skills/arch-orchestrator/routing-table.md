@@ -41,7 +41,8 @@ one (gap 15).
    fixed labels. After the review envelope is recorded, mark this card
    asked and persist the named response using `question answer --by
    "<respondent>" --response-source human`. Use that same name with
-   `finding dispose --id F-### --by "<respondent>"`. Never substitute a
+   `finding dispose --id F-### --by "<respondent>"`. A `delegated` response
+   is refused here. Never substitute a
    project owner, role, reviewer or task initiator. `approve --checkpoint
    CP6` cannot replace a card. A new review requires a fresh answer.
 

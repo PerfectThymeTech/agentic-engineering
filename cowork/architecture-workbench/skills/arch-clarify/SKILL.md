@@ -148,7 +148,7 @@ explicit continuation (cumulative count, name, actual zoned time).
    `workbench.py question add --root <work> --file -`. Don't add a question
    that duplicates an open one: extend the existing one instead. If the
    person's request already answers one, record it as theirs:
-   `question answer --id Q-### --choice N --by "<name>" --from-request`.
+   `question answer --id Q-### --choice N --by "<name>" --from-request --response-source human`.
 3. **What to ask.** `workbench.py question next --root <work>`: `ask` holds
    the one eligible technical question to ask now (highest priority, within the live
    limit), `forMeeting` the non-blocking ones, `filteredDeeperThanAllowed`
@@ -168,8 +168,12 @@ explicit continuation (cumulative count, name, actual zoned time).
    say so and show the short text card (`--format text`): "Reply with a
    number from 1 to 6. Skip means 1. Without a reply this stays pending."
 5. **Apply the answer.**
-   `workbench.py question answer --root <work> --id Q-### --choice N --by "<name>" [--text "<verbatim>" --classification <class>]`
+   `workbench.py question answer --root <work> --id Q-### --choice N --by "<name>" --response-source <human|delegated|scripted> [--text "<verbatim>" --classification <class>]`
    and follow the handling table in `question-contract.md`:
+   - **Who answered:** `human` when the named person gave it, `delegated`
+     when they asked you to choose, `scripted` for a rehearsal reply in a
+     test record. The last two stay proposals: say so, keep the question
+     open and ask a person to confirm.
    - **Skip:** check the returned action even if the selection is empty.
      For explicit Skip use `--skip` instead of `--choice N`. A missing
      result alone is not Skip: follow `interaction-standard.md` to recover

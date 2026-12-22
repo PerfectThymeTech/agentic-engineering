@@ -26,7 +26,10 @@
         "properties": {
           "id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
           "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
-          "responseSource": { "type": "string", "enum": ["human", "scripted"] },
+          "responseSource": {
+            "description": "Who gave the response. Missing on older events. Only human answers a question; delegated and scripted responses are proposals.",
+            "type": "string", "enum": ["human", "delegated", "scripted"]
+          },
           "action": { "type": "string", "enum": ["skip", "choice", "freeform"] },
           "cardDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
           "reviewDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },

@@ -474,6 +474,15 @@ that card without spending another slot or starting a new round.
 "I don't know yet" never becomes an assumption. The verification backlog
 keeps the owner. Only customer questions go on the meeting sheet. If
 someone takes a question on, defer it to them with a date.
+
+**Who answered.** Every content answer is recorded with
+`--response-source human`, `delegated` or `scripted`. If you say "you
+choose", the choice is `delegated`: a proposal under your name. Proposals,
+and scripted replies in test records, leave the question open and create
+nothing until a person confirms them with `question answer --from-request
+--response-source human`. Answers from older versions have no type; they
+still count and show "response source unknown".
+
 Checkpoint questions (which sources to include, a blocking finding's
 disposition, a demo) are for you, not the customer: they never appear on the
 question sheet, and an unanswered one waits in `current-status.md`.

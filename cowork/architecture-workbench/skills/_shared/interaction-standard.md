@@ -107,6 +107,10 @@ Cowork skills request it with the `ask_user` tool.
   consuming another slot: "I couldn't tell whether you skipped. Choose
   'I don't know yet' or type Skip to leave this open." If still ambiguous,
   wait for explicit input. Never run a bare `question answer` or advance.
+- **Say who answered.** Record `human`, `delegated` or `scripted` with every
+  content answer. If the person says "you choose", that is `delegated`: a
+  proposal under their name, not their answer. Say that it stays open until
+  a person confirms it. Never relabel it to finish a round.
 - **Explain keeps the question.** After choice 5, explain in plain language,
   then ask the same question again: the same `header`, the same options in
   the same order (contract test CT-04). Use the returned native `card`

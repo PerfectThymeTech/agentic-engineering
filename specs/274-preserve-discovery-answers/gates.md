@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -55,3 +55,5 @@ on the human's behalf.
 - 2026-12-22 — plan artifacts updated: pilot evidence on separate creates, refused duplicate and reused downloads; spec unchanged by it
 - 2026-12-22 — analyze passed after 2 pass(es); waiting for approval
 - 2026-12-22 — approved for implementation by @marvinbuss
+- 2026-12-22 — implement session: T001-T003 (Phase 3: User Story 1); the assignment keeps all phases in this one local session, logged phase by phase, without pushes
+- 2026-12-22 — T001: content answers name their response type; baseline 308 tests, now 318, all passing; skills lint and schema self-check passed

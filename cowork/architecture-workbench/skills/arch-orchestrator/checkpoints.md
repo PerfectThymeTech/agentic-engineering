@@ -22,6 +22,8 @@ For CP6, `routing-table.md` defines how to bind `question answer
 --response-source human` to the named actor, review and finding. A scripted
 response on a test record is explicitly `--response-source scripted`; never
 put it in `approvals`. A project role is not evidence of the respondent.
+Source, decision and demo questions accept only `--response-source human`;
+a delegated or scripted reply never approves anything.
 
 CP7 is one checkpoint in two approvals (CP7a, CP7b), as §19.1 describes.
 
@@ -62,7 +64,7 @@ toward the mode, maturity, or the sparse-mode question cap. One answered
   opt-ins, and the final commit are always asked. Relaxing that is the
   owner's design decision, not yours.
 - An answer the person gives unprompted in their request is recorded as
-  theirs (`question answer --from-request`), not as a question you asked.
+  theirs (`question answer --from-request --response-source human`), not as a question you asked.
 
 ## Rules for every checkpoint
 

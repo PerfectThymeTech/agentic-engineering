@@ -198,6 +198,9 @@ M1_TOPICS = ("TOP-business", "TOP-users", "TOP-scope")
 # sheet (design v3, gap 33).
 PROCESS_TOPIC = "TOP-process"
 TOPIC_NAMES[PROCESS_TOPIC] = "Process checkpoint"
+PROPOSAL_SOURCES = ("delegated", "scripted")
+RESPONSE_SOURCES = ("human", *PROPOSAL_SOURCES)
+CONTENT_CHOICES = (2, 3, 4, 6)
 PROCESS_VARIANTS = ("source-inclusion", "finding-disposition", "demo")
 PROCESS_ROLE = "Project owner"
 
@@ -847,6 +850,15 @@ def checkpoint_card(q: dict) -> bool:
             or q.get("variant") in (*PROCESS_VARIANTS, "spike"))
 
 
+def proposal(question: dict) -> dict | None:
+    """The delegated or scripted response an open question carries until a person confirms it."""
+    event = (question.get("answerEvents") or [{}])[-1]
+    if (checkpoint_card(question) or question.get("status") in ("answered", "obsolete")
+            or event.get("responseSource") not in PROPOSAL_SOURCES or event.get("pos") not in CONTENT_CHOICES):
+        return None
+    return event
+
+
 def _open_information(project: Project) -> list[dict]:
     return [q for q in project.items("Q") if not checkpoint_card(q) and _leaf(project, q["id"]) == q["id"]
             and not answered(project, q["id"])]
@@ -1354,7 +1366,8 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
                 and (e["id"] in budget["liveBlockers"] or include_non_blocking)]
     blockers = budget["unresolvedBlockers"]
     pending = [q["id"] for q in project.items("Q") if q.get("status") in ("asked", "explained")]
-    partial = [q["id"] for q in _open_information(project) if (q.get("answer") or {}).get("classification") == "partial"]
+    partial = [q["id"] for q in _open_information(project) if (q.get("answer") or {}).get("classification") == "partial"
+               and not proposal(q)]
     if len(pending) > 1:
         raise WorkbenchError("multiple pending cards: reconcile the working copy before asking")
     ask = [e for e in entries if e["id"] in pending] if pending else live[:1] if cap else []
@@ -1914,8 +1927,15 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         if (question["status"] != "asked" or not question.get("pendingCard")
                 or any(question.get(k) != v for k, v in _cp6_context(project, question.get("ref")).items())):
             raise WorkbenchError("CP6 needs a current prompted card for this finding and review")
-    elif response_source:
-        raise WorkbenchError("--response-source applies to CP6 finding-disposition cards only")
+    else:
+        if response_source is None and choice in CONTENT_CHOICES:
+            response_source = "human"
+        if response_source not in (None, *RESPONSE_SOURCES):
+            raise WorkbenchError(f"unknown response source: use one of {', '.join(RESPONSE_SOURCES)}", EXIT_USAGE)
+        if checkpoint_card(question) and response_source not in (None, "human"):
+            raise WorkbenchError("approvals and decisions need a human response")
+        if response_source == "scripted" and not project.require_manifest()["project"].get("testRecord"):
+            raise WorkbenchError("scripted responses are only for test records")
     if question.get("pendingCard") and question["pendingCard"] != _card_digest(question):
         raise WorkbenchError("the pending card changed before the answer")
     if not from_request and any(q["id"] != question_id and q.get("status") in ("asked", "explained")
@@ -1950,6 +1970,12 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
                     "depth": None, "unblocked": []}
     if deferral and pos != 1:
         raise WorkbenchError("only an unknown (choice 1) can be deferred with an owner and date", EXIT_USAGE)
+    if option["kind"] == "freetext":
+        if not text or not text.strip():
+            raise WorkbenchError("choice 6 needs the person's own words (--text)", EXIT_USAGE)
+        if classification not in FREE_TEXT_CLASSES:
+            raise WorkbenchError(f"classify the free-text answer: one of {', '.join(FREE_TEXT_CLASSES)}",
+                                 EXIT_USAGE)
 
     if option["kind"] == "unknown":
         if not checkpoint_card(question) and not verify.get("targetMeeting"):
@@ -1970,6 +1996,14 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         change = "unknown-verify" if not deferral else f"deferred to {deferral[1]} ({deferral[0]})"
         if choice is None:
             change = f"Skip: {change}"
+    elif pos in CONTENT_CHOICES and response_source in PROPOSAL_SOURCES and not checkpoint_card(question):
+        question["status"] = "unknown-verify"
+        question["answer"] = {"pos": pos, "text": text if pos == 6 else option["label"], "by": by, "at": stamp,
+                              "confidence": None, "classification": classification}
+        result["proposal"] = True
+        result["message"] = (f"Kept as a {response_source} proposal; the question stays open until a person "
+                             "confirms it.")
+        change = f"{response_source} proposal with choice {pos}"
     elif option["kind"] == "option":
         question["status"] = "answered"
         question["answer"] = {"pos": pos, "text": option["label"], "by": by, "at": stamp,
@@ -1997,11 +2031,6 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
                                   "verification without assuming anything.")
         change = "same card re-presented"
     else:
-        if not text or not text.strip():
-            raise WorkbenchError("choice 6 needs the person's own words (--text)", EXIT_USAGE)
-        if classification not in FREE_TEXT_CLASSES:
-            raise WorkbenchError(f"classify the free-text answer: one of {', '.join(FREE_TEXT_CLASSES)}",
-                                 EXIT_USAGE)
         answer = {"pos": 6, "text": text, "by": by, "at": stamp, "confidence": "user-stated",
                   "classification": classification}
         if classification in ("direct", "partial"):
@@ -2052,8 +2081,10 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         if question.get("pendingCard") and not from_request:
             event["cardDigest"] = question["pendingCard"]
         if response_source:
-            event.update(responseSource=response_source, cardDigest=question["pendingCard"],
-                         reviewDigest=question["reviewDigest"], findingDigest=question["findingDigest"])
+            event["responseSource"] = response_source
+        if question.get("variant") == "finding-disposition":
+            event.update(cardDigest=question["pendingCard"], reviewDigest=question["reviewDigest"],
+                         findingDigest=question["findingDigest"])
             if response_source == "scripted":
                 result["message"] = "Scripted test response only. No CP6 approval; the finding stays open."
         question.setdefault("answerEvents", []).append(event)
@@ -2072,7 +2103,8 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
 def link_follow_up(project: Project, parent: str, child: str) -> dict:
     question = project.item(parent) or {}
     answer = question.get("answer") or {}
-    if (answer.get("classification") != "partial" or answer.get("followUp") or not project.item(child)
+    if (answer.get("classification") != "partial" or proposal(question) or answer.get("followUp")
+            or not project.item(child)
             or prefix_of(child) != "Q"):
         raise WorkbenchError("link one outstanding partial answer to a follow-up question")
     answer["followUp"] = child
@@ -2271,6 +2303,9 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         if question and (question.get("answer") or {}).get("pos") == 1:
             raise WorkbenchError(f"{question['id']} was answered 'I don't know yet'; that never creates an "
                                  "assumption (contract rule, CT-06)")
+        if question and proposal(question):
+            raise WorkbenchError(f"{question['id']} has only a {proposal(question)['responseSource']} response; "
+                                 "a person must confirm it first")
         if item.get("origin") not in ("user-free-text", "user-option", "reviewer-accepted"):
             raise WorkbenchError("an assumption needs an origin a person chose: user-free-text, user-option, "
                                  "or reviewer-accepted")
@@ -6639,7 +6674,8 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
         if (q.get("purpose") == "CP3" and q.get("askedInCycle") == cycle and not q.get("supersededBy")
                 and (q.get("decisionDigest") or q["status"] == "answered")):
             _check_choices(work, q)
-        if (q.get("answer") or {}).get("classification") == "partial" and not q["answer"].get("followUp"):
+        if ((q.get("answer") or {}).get("classification") == "partial" and not q["answer"].get("followUp")
+                and not proposal(q)):
             raise WorkbenchError(f"{q['id']}: link the outstanding follow-up before CP8")
     if set(work.cycle_dirs()) != set(record.cycle_dirs()) | {cycle}:
         raise WorkbenchError("only the next cycle may be added to the record")
@@ -7754,6 +7790,9 @@ def cmd_question(args: argparse.Namespace) -> int:
     deferral = (args.defer_owner, args.defer_until) if args.defer_owner or args.defer_until else None
     if deferral and not all(deferral):
         raise WorkbenchError("deferring needs --defer-owner and --defer-until", EXIT_USAGE)
+    if args.choice in CONTENT_CHOICES and not args.response_source:
+        raise WorkbenchError("say who gave the answer with --response-source "
+                             "human, delegated or scripted", EXIT_USAGE)
     emit(apply_answer(project, question["id"], args.choice, args.text, args.by, args.classification,
                       args.record_assumption, args.impact, args.role, args.meeting, deferral, args.from_request,
                       args.response_source))
@@ -8627,8 +8666,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="card --mark-asked: the person asked for this non-blocking question")
     p.add_argument("--from-request", action="store_true",
                    help="answer: the person gave this answer in their own request, unprompted")
-    p.add_argument("--response-source", choices=("human", "scripted"),
-                   help="required for CP6 answers; scripted routes in test records confer no approval")
+    p.add_argument("--response-source", choices=RESPONSE_SOURCES,
+                   help="required for choices 2, 3, 4 and 6 and for CP6: who gave the answer; delegated and "
+                        "scripted responses stay proposals; scripted only in test records")
     p.add_argument("--reason", choices=STOP_REASONS, help="stop: why clarification stopped this cycle")
     p.add_argument("--choice", type=int, help="explicit choice 1–6; use --skip for an explicit Skip")
     p.add_argument("--skip", action="store_true", help="answer: persist an explicit native Skip on the pending card")
