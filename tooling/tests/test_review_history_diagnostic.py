@@ -806,5 +806,145 @@ class DerivationTest(unittest.TestCase):
         diagnostic.check_graphql(json.dumps({"query": diagnostic.ACTOR_QUERY, "variables": {"ids": ids}}).encode())
 
 
+
+# SC-003: what must never appear in captured output. Planted values are matched literally, the rest by shape.
+LEAK_SHAPES = [
+    re.compile(r"\b[0-9a-f]{40}\b"),                      # full SHAs (the log prints 7 characters)
+    re.compile(r"\b[0-9a-f]{64}\b"),                      # digests, observed or reviewed
+    re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,})"),  # tokens
+    re.compile(r"(?i)\b(?:authorization|bearer|x-ratelimit-[a-z]+|x-accepted-github-permissions|x-github-[a-z-]+)\b"),
+    re.compile(r"https?://\S*\?\S*"),                     # URLs with queries
+    re.compile(r"\b(?:LE|UE|IC|PRRT|SE|BOT|MDQ)_[A-Za-z0-9]+\b"),  # node IDs
+    re.compile(r"Traceback|Exception|Error:(?!:)"),       # exception text
+]
+
+
+def leaks(text, planted=()):
+    """Every SC-003 leak in captured output: planted secrets, identities and comment text, then known shapes."""
+    found = [value for value in planted if value and value in text]
+    found += [m.group(0) for shape in LEAK_SHAPES for m in shape.finditer(text)]
+    return found
+
+
+def control_secrets(data):
+    """Identities and comment text in the control that the output must never contain."""
+    values = {data["head"], "maintainer-a", "synthetic-triage[bot]", "watcher-b"}
+    for page in data["rest_timeline_pages"]:
+        for event in page:
+            values.update({str(event["id"]), event.get("node_id", "")})
+    for thread in data["review_threads"]:
+        values.add(thread["id"])
+        for comment in thread["comments"]["nodes"]:
+            values.update({comment["body"].split("\n")[0][:30], comment["url"]})
+    return sorted(v for v in values if len(v) >= 4)
+
+
+STAGE_LINE = re.compile(
+    r"review-history-diagnostic stage=(?P<stage>gates|sweep|precheck|snapshot|publication) level=(?P<level>[12]) "
+    r"outcome=(?P<outcome>[a-z-]+) reason=(?P<reason>.+?) revision=(?:[0-9a-f]{7}|unknown) "
+    r"reference=(?:[a-z0-9][a-z0-9.-]{0,63}|-) "
+    r"rest=(?:\d+|-)/(?:\d+|-) starts,(?:\d+|-)/(?:\d+|-) boundaries "
+    r"graphql=(?:\d+|-)/(?:\d+|-) starts,(?:\d+|-)/(?:\d+|-) boundaries "
+    r"observed=(?:\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\.\.\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ|-) scope=present-agreement-only")
+RUN_LINE = re.compile(r"review-history-diagnostic run=(?P<run>complete|refused|stopped) reason=(?P<reason>.+?) "
+                      r"requests=\d+ elapsed=\d+ unblocks=none")
+
+
+def contract_line(line):
+    """Whether one output line matches contracts/outcome-log.md, with tokens from its fixed lists."""
+    tokens = {o.replace(" ", "-") for o in diagnostic.OUTCOMES}
+    match = STAGE_LINE.fullmatch(line)
+    if match:
+        return match["outcome"] in tokens and match["reason"] in diagnostic.REASONS
+    match = RUN_LINE.fullmatch(line)
+    if match:
+        return match["reason"] in diagnostic.REASONS
+    error = re.fullmatch(r"::error::review history diagnostic (refused|stopped): (.+)", line)
+    return bool(error) and error[2] in diagnostic.REASONS
+
+
+class OutputTest(unittest.TestCase):
+    """T005: fixed outcome and run lines (contracts/outcome-log.md) and the SC-003 leak scan."""
+
+    COUNTS = {"rest": (19, 19, 7, 7), "graphql": (19, 19, 7, 7)}
+    WINDOW = ("2000-01-03T12:00:00Z", "2000-01-03T12:01:30Z")
+
+    def test_outcome_tokens_are_the_spec_names_with_hyphens(self):
+        self.assertEqual([diagnostic.outcome_token(o) for o in diagnostic.OUTCOMES],
+                         ["agree", "rest-incomplete", "graphql-inconsistent", "source-skipped", "observation-changed",
+                          "equivalence-not-established", "stopped", "unverified"])
+        for bad in ("agreed", "rest-incomplete", "", "Agree"):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                diagnostic.outcome_token(bad)
+
+    def test_unknown_reasons_and_shapes_raise(self):
+        for kwargs in ({"reason": "because"}, {"reason": "access-differs"}, {"outcome": "fine"},
+                       {"revision": "xyz"}, {"reference": "../x"}, {"counts": {"rest": (1, 2, 3)}},
+                       {"counts": {"rest": (-1, 0, 0, 0)}}, {"observed": ("now", "later")}):
+            args = {"stage": "gates", "outcome": "agree", "reason": "none", **kwargs}
+            with self.subTest(kwargs), self.assertRaises(ValueError):
+                diagnostic.stage_line(args.pop("stage"), args.pop("outcome"), args.pop("reason"), **args)
+        for args in (("other", "agree", "none"), ("snapshot", "agree", "none"), ("gates", "unverified", "none"),
+                     ("publication", "unverified", "none")):
+            with self.subTest(args), self.assertRaises(ValueError):
+                diagnostic.stage_line(*args)
+        for args in (("complete", "drift", 1, 1), ("refused", "none", 1, 1), ("done", "none", 1, 1),
+                     ("stopped", "page cap", -1, 1)):
+            with self.subTest(args), self.assertRaises(ValueError):
+                diagnostic.run_line(*args)
+        with self.assertRaises(ValueError):
+            diagnostic.error_line("complete", "none")
+
+    def test_new_reasons_are_accepted_and_access_reasons_stay_distinct(self):
+        lines = [diagnostic.stage_line("sweep", outcome, reason, counts=self.COUNTS, observed=self.WINDOW)
+                 for outcome, reason in (("observation changed", "input changed"),
+                                         ("equivalence not established", "reader decision differs"),
+                                         ("stopped", "diagnostic error"),
+                                         ("equivalence not established", "access differs"),
+                                         ("stopped", "visibility uncertain"))]
+        self.assertIn("reason=access differs ", lines[3])
+        self.assertIn("reason=visibility uncertain ", lines[4])
+        self.assertNotEqual(lines[3].split("revision=")[0], lines[4].split("revision=")[0])
+        for line in lines:
+            self.assertTrue(contract_line(line), line)
+
+    def test_every_rendered_line_matches_the_contract_grammar(self):
+        full = "0123456789abcdef0123456789abcdef01234567"
+        lines = [
+            diagnostic.stage_line("gates", "agree", "none", revision=full, reference="185-v2", counts=self.COUNTS,
+                                  observed=self.WINDOW),
+            diagnostic.stage_line("precheck", "source skipped", "not read", revision="unknown", reference="185-v2",
+                                  counts={"rest": (None, 19, None, 7), "graphql": (19, 19, 7, 7)}, observed=self.WINDOW),
+            diagnostic.stage_line("sweep", "stopped", "approval mismatch"),
+            diagnostic.stage_line("gates", "stopped", "reference rejected", reference=None),
+            *diagnostic.level2_lines("185-v2"),
+            diagnostic.run_line("complete", "none", 42, 37),
+            diagnostic.run_line("refused", "approval edited", 4, 2),
+            diagnostic.error_line("refused", "approval edited"),
+        ]
+        for line in lines:
+            self.assertTrue(contract_line(line), line)
+        self.assertIn("revision=0123456 ", lines[0])
+        refused = lines[3]
+        self.assertIn("reference=- rest=-/- starts,-/- boundaries graphql=-/- starts,-/- boundaries observed=-", refused)
+        self.assertEqual([line.split()[1] for line in diagnostic.level2_lines()], ["stage=snapshot", "stage=publication"])
+        self.assertTrue(all("outcome=unverified reason=needs controlled integration verification (#258)" in line
+                            for line in diagnostic.level2_lines()))
+
+    def test_leak_scanner_flags_planted_values_and_passes_clean_lines(self):
+        data = control()
+        planted = control_secrets(data)
+        clean = "\n".join([diagnostic.stage_line("gates", "agree", "none", revision="a" * 40, reference="185-v2",
+                                                 counts=self.COUNTS, observed=self.WINDOW),
+                           *diagnostic.level2_lines("185-v2"), diagnostic.run_line("complete", "none", 42, 37)])
+        self.assertEqual(leaks(clean, planted), [])
+        for dirty in ("maintainer-a", "triage: apply D01", data["head"], "9aa8cafe4e89c6581b35d7c1f870318a779e4df7cb1bc20454e4cbafcac59db7",
+                      "ghs_abcdefghijklmnop", "Authorization: Bearer x", "x-ratelimit-remaining: 5",
+                      f"{API}/repos/octo/repo/issues/14/timeline?per_page=100", "LE_S01", "PRRT_T03",
+                      "Traceback (most recent call last)"):
+            with self.subTest(dirty):
+                self.assertNotEqual(leaks(clean + "\n" + dirty, planted), [])
+
+
 if __name__ == "__main__":
     unittest.main()

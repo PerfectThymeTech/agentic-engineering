@@ -904,3 +904,100 @@ def derive(transport: Transport, stage: str, reader, *, actors: dict | None = No
             views[source].starts, views[source].boundaries = starts, boundaries
             derivation.reply_times |= times
     return derivation
+
+
+
+# Output (contracts/outcome-log.md): the only lines a run prints -------------------------------------------------
+
+OUTCOMES = ("agree", "rest incomplete", "graphql inconsistent", "source skipped", "observation changed",
+            "equivalence not established", "stopped", "unverified")
+REASONS = (
+    "none", "bad input", "not default branch", "actor not maintainer", "approval missing",
+    "approval author not maintainer", "approval malformed", "approval mismatch", "run number mismatch", "rerun",
+    "run values missing", "approval predates run check failed", "approval edited", "approval reused",
+    "reference rejected", "gates ran PR code", "reader digest mismatch", "script extraction failed",
+    "unexpected script global", "identity unknown", "access differs", "reader decision differs", "scope mismatch",
+    "refused request", "page cap", "stage request cap", "run request cap", "stage time cap", "run time cap",
+    "rate limit reserve", "visibility uncertain", "head changed", "input changed", "drift", "partial page",
+    "duplicate event", "ambiguous order", "invalid record", "digest mismatch", "count mismatch", "not read",
+    "eligibility at later head", "diagnostic error", "needs controlled integration verification (#258)",
+)
+STAGES = {"gates": 1, "sweep": 1, "precheck": 1, "snapshot": 2, "publication": 2}
+LEVEL2_REASON = "needs controlled integration verification (#258)"
+RUNS = ("complete", "refused", "stopped")
+PREFIX = "review-history-diagnostic"
+
+
+def outcome_token(outcome: str) -> str:
+    """The log token: the spec's outcome name with spaces replaced by hyphens (Q37)."""
+    if outcome not in OUTCOMES:
+        raise ValueError("unknown outcome")
+    return outcome.replace(" ", "-")
+
+
+def _reason(reason: str) -> str:
+    if reason not in REASONS:
+        raise ValueError("unknown reason")
+    return reason
+
+
+def _count(value) -> str:
+    if value is None:
+        return "-"
+    if type(value) is not int or value < 0:
+        raise ValueError("bad count")
+    return str(value)
+
+
+def stage_line(stage: str, outcome: str, reason: str, *, revision: str | None = None, reference: str | None = None,
+               counts: dict | None = None, observed: tuple[str, str] | None = None) -> str:
+    """One stage line. `counts` maps `rest`/`graphql` to (starts seen, starts reviewed, boundaries seen,
+    boundaries reviewed); any value may be None for `-`."""
+    if stage not in STAGES:
+        raise ValueError("unknown stage")
+    level = STAGES[stage]
+    if (level == 2) != (outcome == "unverified") or (level == 2 and reason != LEVEL2_REASON):
+        raise ValueError("Level 2 stages are always unverified")
+    token, reason = outcome_token(outcome), _reason(reason)
+    if revision is None or revision == "unknown":
+        short = "unknown"
+    elif re.fullmatch(r"[0-9a-f]{7}(?:[0-9a-f]{33})?", revision):
+        short = revision[:7]
+    else:
+        raise ValueError("bad revision")
+    if reference is not None and not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,63}", reference):
+        raise ValueError("bad reference")
+    parts = []
+    for source in VIEWS:
+        values = (counts or {}).get(source) or (None, None, None, None)
+        if len(values) != 4:
+            raise ValueError("bad counts")
+        a, b, c, d = (_count(v) for v in values)
+        parts.append(f"{source}={a}/{b} starts,{c}/{d} boundaries")
+    if observed is None:
+        window = "-"
+    elif all(isinstance(at, str) and UTC.fullmatch(at) for at in observed) and len(observed) == 2:
+        window = f"{observed[0]}..{observed[1]}"
+    else:
+        raise ValueError("bad observation time")
+    return (f"{PREFIX} stage={stage} level={level} outcome={token} reason={reason} revision={short} "
+            f"reference={reference or '-'} {' '.join(parts)} observed={window} scope=present-agreement-only")
+
+
+def level2_lines(reference: str | None = None) -> list[str]:
+    """Level 2 is always unverified and names #258 as owner (FR-001, SC-004)."""
+    return [stage_line(stage, "unverified", LEVEL2_REASON, reference=reference)
+            for stage, level in STAGES.items() if level == 2]
+
+
+def run_line(run: str, reason: str, requests: int, elapsed: int) -> str:
+    if run not in RUNS or (run == "complete") != (reason == "none"):
+        raise ValueError("bad run line")
+    return (f"{PREFIX} run={run} reason={_reason(reason)} requests={_count(requests)} elapsed={_count(elapsed)} "
+            "unblocks=none")
+
+
+def error_line(run: str, reason: str) -> str:
+    if run not in ("refused", "stopped"):
+        raise ValueError("only a refused or stopped run reports an error")
+    return f"::error::review history diagnostic {run}: {_reason(reason)}"
