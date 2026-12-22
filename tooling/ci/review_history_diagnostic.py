@@ -521,8 +521,11 @@ class Transport:
         return run
 
     def _page_slot(self, view: str | None) -> None:
-        if view in VIEWS and self.view(view).pages >= PAGE_CAP:
-            raise Stop("page cap")
+        """Admit one more page of `view`; the view counts as read once its reader requests it (View.read)."""
+        if view in VIEWS:
+            if self.view(view).pages >= PAGE_CAP:
+                raise Stop("page cap")
+            self.view(view).read = True
 
     def send(self, method: str, url: str, body: bytes | None = None, *, purpose: str) -> Response:
         if purpose not in PURPOSES:
@@ -556,6 +559,7 @@ class Transport:
             self._fault(purpose, None, "access", path)
 
     def get_json(self, url: str, *, purpose: str, view: str | None = None):
+        self._page_slot(view)
         response = self.send("GET", url, purpose=purpose)
         return self._json(response, purpose, view, urlsplit(url).path)
 
@@ -1201,7 +1205,7 @@ def derive(transport: Transport, stage: str, reader, *, actors: dict | None = No
     derivation = Derivation(views, access)
     # Boundaries rest on the auxiliary reads; a body fault there leaves them undetermined in both views (Q54).
     derivation.boundaries_known = all(views[source].faults == before[source] for source in VIEWS)
-    starts = {source: _starts(source, records, actors, views[source]) for source in VIEWS if views[source].read}
+    starts = {source: _starts(source, records, actors, views[source]) for source in VIEWS if views[source].pages}
     for source, found in starts.items():
         views[source].starts = found
     page_faults = _thread_page_faults(records)
@@ -1410,7 +1414,7 @@ def classify(transport: Transport, stage: str, reader, derivation: Derivation, d
     for source in VIEWS:
         view = derivation.views[source]
         compared[source] = (digest_view(view.starts, view.boundaries, digests["cutoff"])
-                            if view.read and derivation.boundaries_known else None)
+                            if view.pages and derivation.boundaries_known else None)
         reasons[source] = _view_reason(view, extra[source], compared[source], digests["views"][source])
     if _access_differs(transport, stage, derivation):
         return "equivalence not established", "access differs"
@@ -1454,9 +1458,12 @@ def _counts(derivation: Derivation, digests: dict) -> dict:
     counts = {}
     for source in VIEWS:
         view, reviewed = derivation.views[source], digests["views"][source]
-        if view.read:
+        if view.pages:
             seen = digest_view(view.starts, view.boundaries, digests["cutoff"])
             counts[source] = (seen["starts"], reviewed["starts"], seen["boundaries"], reviewed["boundaries"])
+        elif view.read:
+            # Requested but no page recorded: the reviewed counts with no observed count (FR-003).
+            counts[source] = (None, reviewed["starts"], None, reviewed["boundaries"])
     return counts
 
 

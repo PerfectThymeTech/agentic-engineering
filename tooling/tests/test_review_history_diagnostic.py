@@ -1249,6 +1249,9 @@ def history_calls(calls):
     return [c for c in calls if not re.search(r"/pulls/14(?:/files)?$", urlsplit(c[1]).path)]
 
 
+VIEWS_ORDER = ("rest", "graphql")
+
+
 class StageRunnerTest(unittest.TestCase):
     """T006: the gates and sweep stage runners (research.md R1, R2, R5; data-model.md Stage binding)."""
 
@@ -1298,6 +1301,36 @@ class StageRunnerTest(unittest.TestCase):
                 self.assertOutcome(result, "equivalence not established", "scope mismatch")
                 self.assertEqual(result.binding["scope"], "unknown")
                 self.assertEqual(history_calls(calls), [])
+
+    def test_a_failed_first_read_is_reported_apart_from_a_skipped_source(self):
+        def first_page(view, status):
+            def override(method, path, request):
+                if (view == "rest" and path == "/repos/octo/repo/issues/14/timeline") or \
+                        (view == "graphql" and "timelineItems" in request.get("query", "")):
+                    return response(status, {"message": "x"})
+            return override
+        quiet = control()
+        for thread in quiet["review_threads"]:
+            thread["isResolved"] = False
+        skipped, transport, _ = self.run_stage("gates", quiet, ref=control_reference(quiet))
+        self.assertOutcome(skipped, "source skipped", "not read")
+        self.assertFalse(transport.views["gates", "graphql"].read)
+        self.assertNotIn("graphql", skipped.counts)
+        skip_line = diagnostic.stage_line("gates", skipped.outcome, skipped.reason, counts=skipped.counts)
+        self.assertIn("graphql=-/- starts,-/- boundaries", skip_line)
+        for view in VIEWS_ORDER:
+            for status in (403, 502):
+                for stage in ("gates", "sweep"):
+                    with self.subTest(view=view, status=status, stage=stage):
+                        result, transport, _ = self.run_stage(stage, override=first_page(view, status))
+                        state = transport.views[stage, view]
+                        self.assertTrue(state.read)
+                        self.assertEqual(state.pages, 0)
+                        self.assertNotEqual(result.outcome, "source skipped")
+                        self.assertEqual(result.counts[view], (None, 19, None, 7))
+                        line = diagnostic.stage_line(stage, result.outcome, result.reason, counts=result.counts)
+                        self.assertIn(f"{view}=-/19 starts,-/7 boundaries", line)
+                        self.assertTrue(contract_line(line))
 
     def test_actor_query_batches_of_one_hundred(self):
         data = control()
@@ -1840,6 +1873,22 @@ class PrecheckStageTest(unittest.TestCase):
     def test_node_host_passes_its_syntax_check(self):
         self.assertIsNotNone(NODE, "node is required in CI")
         subprocess.run([NODE, "--check", str(diagnostic.PRECHECK_HOST)], check=True)
+
+    @needs_node
+    def test_a_failed_first_read_keeps_the_reviewed_counts_without_observed_ones(self):
+        def first_page(view, status):
+            def override(method, path, request):
+                if (view == "rest" and path == "/repos/octo/repo/issues/14/timeline") or \
+                        (view == "graphql" and "timelineItems" in request.get("query", "")):
+                    return response(status, {"message": "x"})
+            return override
+        for view in VIEWS_ORDER:
+            for status in (403, 502):
+                with self.subTest(view=view, status=status):
+                    result, transport, _ = self.run_stage(override=first_page(view, status))
+                    self.assertTrue(transport.views["precheck", view].read)
+                    self.assertNotEqual(result.outcome, "source skipped")
+                    self.assertEqual(result.counts[view], (None, 19, None, 7))
 
     @needs_node
     def test_control_agrees_with_both_views_read(self):
