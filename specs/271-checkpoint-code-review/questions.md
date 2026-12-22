@@ -1,57 +1,52 @@
 ---
 feature: 271-checkpoint-code-review
 gate: analyze
-round: 4
-status: answered
+round: 5
+status: open
 ---
 
-# Approval question: answered
+# Approval question: open
 
-Review round 1 escalated four threads, and @marvinbuss decided them. Those
-decisions changed the spec, plan and tasks (Phase 7, T010-T014), so the
-earlier approval (Q11) no longer covers the design. Analyze pass 4 at the
-design revision named in the pull request status found nothing left to
-resolve (`{"pass": 4, "finding_ids": []}`). Answer from any device:
+T010-T014 are implemented as approved in Q12, but convergence pass 2 found
+one place where the code can't follow the approved plan. Plan item 9 said
+triage's `request_review` job "needs" the finish job. gh-aw v1.4.8 refuses to
+compile a custom job that depends on finish, because finish uses the
+status-only detection gate (it must run even after a failed round). So
+`request_review` needs the lock and safe-output jobs and runs beside finish.
+Plan item 9 now says so, which reopens approval. Analyze pass 5 found nothing
+else. Answer from any device:
 
 - **On the pull request**, comment `@copilot approve`.
 - **In a live agent session**, answer `approve`, or describe the changes.
 
-## Q12: Implementation approval for review round 1 decisions
+## Q13: Approve the amended plan item 9
 
-**Question:** Do you approve the updated spec, plan, and tasks (T010-T014)
-for implementation?
+**Question:** Do you approve plan item 9 as amended, with `request_review`
+running beside finish instead of after it?
 
-Why it matters: implementation of T010-T014 starts once you approve. The
-approval covers `spec.md`, `plan.md`, `data-model.md`,
-`contracts/code-review.md` and `tasks.md` at this design revision. It doesn't
-authorize merging, a live experiment or the ruleset switch.
+Why it matters: nothing else changes. The code is already written this way
+and convergence finishes once you approve. The approval covers `plan.md` at
+the design revision in the pull request status. It doesn't authorize
+merging, a live experiment or the ruleset switch.
 
 | Option | Description |
 | --- | --- |
-| A | Approve: implement T010-T014 |
-| B | Request changes (describe them) |
+| A | Approve: keep `request_review` beside finish |
+| B | Request changes (describe them; for example, also reword FR-003, which reopens clarify) |
 
 What to know before you approve:
 
-- **Change requests** (E5017235565): "a valid approval" is read as a later
-  Copilot `APPROVED` review, GitHub's per-reviewer rule that CI recovery
-  already uses. A later comment-only Copilot review doesn't clear a change
-  request; a person clears it by dismissing it. A change request blocks even
-  when it is older than the covering review, because nothing superseded it.
-- **Round evidence** (E5017285032): without the round's starting head (the
-  lock job's evidence is missing), triage requests nothing (`unproven`) and
-  SDD gates shows whether a person must request. A comparison that fails with
-  both revisions present counts as material, as FR-004 says.
-- **One writer at a time** (E5017285065): the sweep's `recover` job changes
-  its concurrency group from `sdd-ci-recovery-pr-<N>` to the shared
-  `sdd-code-review-pr-<N>` with `queue: max`, so recovery may wait briefly
-  behind triage's request. If gh-aw doesn't carry `queue: max` into the
-  compiled `request_review` job, implementation stops and asks.
-- **Forks** (E5017285043): the sweep reruns a fork's existing SDD gates run
-  with its existing `actions: write`. Not proven live: whether GitHub holds
-  that rerun for approval; if it does, it stays held for a person.
-- **Implemented so far stays**: the three fixes applied in round 1 (ancestry,
-  Python 3.10 fixtures, pending review before the budget notice) remain.
+- **Why the order doesn't matter:** the request reads the pull request, its
+  timeline, requested reviewers and reviews. It never reads the triage lock
+  label that finish removes. It still runs only when the round pushed, in the
+  shared `sdd-code-review-pr-<N>` group with `queue: max`, with no added
+  permission, and re-reads its evidence right before writing.
+- **FR-003 wording:** it calls "the triage round's finish step" a requester.
+  That reads as the round's closing jobs, which now include `request_review`.
+  Option A keeps that wording.
+- **Checks:** this sandbox can't install PSScriptAnalyzer 1.24.0, so the
+  PowerShell lint test failed locally. The change touches no PowerShell, and
+  CI's Harness checks run it.
 
 ## Answers
 

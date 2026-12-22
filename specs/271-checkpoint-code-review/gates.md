@@ -1,20 +1,20 @@
 ---
 feature: 271-checkpoint-code-review
 issue: 271
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: passed
-analyze_passes: 4
+analyze: pending
+analyze_passes: 5
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
+approval: pending
+approved_by:
+implement: pending
 converge: pending
-converge_passes: 1
-converge_gap_passes: 0
+converge_passes: 2
+converge_gap_passes: 1
 review_rounds: 2
 updated: 2026-12-22
 ---
@@ -91,3 +91,8 @@ on the human's behalf.
 - 2026-12-22 — T013 and review threads E5017535775 (a removed Copilot request isn't pending), E5017535786 (only completed Copilot reviews refresh gates) and E5017661853 (fork refresh): check-only refresh-forks job (actions: write, contents/issues/pull-requests: read, no secrets) reruns only a fork's failed SDD gates run
 - 2026-12-22 — FR-011 mapping (revision 2): change request = test_an_outstanding_change_request_blocks_until_an_approval_or_a_dismissal, test_ready_pull_requests_need_a_review_of_the_final_material_revision; later error review = test_a_later_error_review_keeps_the_earlier_coverage; round-bound request (bookkeeping, unproven, moved, material, failed comparison) = test_a_triage_round_requests_only_for_its_own_material_push, test_someone_elses_push_before_the_round_reads_or_writes_is_left_to_the_gates, test_a_round_that_pushed_requests_one_review_and_never_fails_for_it; serialized requesters = test_evidence_that_lands_before_the_write_prevents_the_request, test_a_native_readiness_request_already_present_is_pending, test_triage_and_recovery_post_one_budget_notice_per_ready_cycle, test_both_review_requesters_share_one_queued_group_without_new_permissions, test_recovery_accepts_evidence_that_landed_first_and_refuses_the_rest; withdrawn request, completed-only refresh, fork refresh = CheckpointRefreshTest in test_sweep_replay.py
 - 2026-12-22 — quickstart run: full offline suite 1340 tests, 2 failures only from tools missing in this sandbox (dependency review action fixture, PSScriptAnalyzer); gh aw compile --validate (v1.4.8) 5/5 succeeded with no lock diff; check_action_pins OK
+- 2026-12-22 — converge pass 2 (full; history from pass 1 not reusable after the redesign): head 33a71e2, tree ed71dca, base 45fb216, approval 95a70af, no artifact drift; 65 of 65 keys checked (29 requirement, acceptance and success, 10 plan, 14 tasks, 7 constitution, 5 test groups); 1 gap: plan:one-writer (MEDIUM, outside the approved design) - plan item 9 says request_review needs finish, but gh-aw v1.4.8 rejects any custom job that depends on the status-only finish job, so request_review needs [lock, safe_outputs] and runs beside finish; next=reopen_gates
+- 2026-12-22 — converge pass 2 checks (local, on 33a71e2): ShellCheck, action pins, actionlint v1.7.12, gh aw compile --validate (5 of 5, no drift) pass; Python suite with the dependency review action 1384 tests, 1 failure (PowerShell lint needs PSScriptAnalyzer 1.24.0, which this sandbox can't install; the change touches no PowerShell); PSScriptAnalyzer unavailable - CI Harness checks must confirm
+- 2026-12-22 — converge pass 2 reopened the design: plan item 9 amended (request_review runs beside finish because gh-aw rejects dependents of its status-only gate; the request reads no triage label); tasks, analyze, approval, implement and converge reset
+- 2026-12-22 — tasks rechecked against the amended plan: T012 names no job order, so tasks.md is unchanged
+- 2026-12-22 — analyze pass 5 (amended plan item 9): no new conflict with FR-003, FR-006, FR-007 or T012; FR-003's 'finish step' reads as the round's closing jobs, noted in Q13; approval question Q13 posted

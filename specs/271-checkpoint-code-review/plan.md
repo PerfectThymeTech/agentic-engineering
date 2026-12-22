@@ -104,9 +104,12 @@ Both requesting jobs need file contents for the comparison. A sparse
    SHA alone proves nothing. CI recovery calls the request without these
    options: it requests only after a verified repair.
 9. **One writer at a time** (FR-003, FR-006). Triage's request moves out of
-   the finish job into a small `request_review` job that needs it and holds
+   the finish job into a small `request_review` job that holds
    only the finish job's `contents: read`, `issues: write` and
-   `pull-requests: write`, so no permission is added. That job
+   `pull-requests: write`, so no permission is added. It needs the lock and
+   safe-output jobs and runs beside finish, not after it: gh-aw rejects a
+   custom job that depends on finish's status-only detection gate. The
+   request reads no triage label, so finish's order doesn't change it. That job
    and the sweep's `recover` job share the Actions concurrency group
    `sdd-code-review-pr-<N>` with `cancel-in-progress: false` and `queue: max`,
    as the sweep's per-PR triage job already does, so no caller is cancelled
