@@ -1626,6 +1626,9 @@ def gates_run(number, started, conclusion="failure", head=HEAD, **changes):
             **changes}
 
 
+FORK_RUN = {"head_branch": "feature", "head_repository": {"full_name": "fork/repo"}}
+
+
 class CheckpointRefreshTest(unittest.TestCase):
     def test_a_removed_copilot_request_is_not_pending_until_requested_again(self):
         def change(kind, at, reviewer=COPILOT):
@@ -1656,15 +1659,18 @@ class CheckpointRefreshTest(unittest.TestCase):
                 self.assertEqual(bool(triage_sweep.needs_waiter(timeline, 14, lambda since: [], now)), bool(pending))
 
     @staticmethod
-    def sweep(argv, prs, timeline, runs, live=HEAD, latest=()):
+    def sweep(argv, prs, timeline, runs, live=HEAD, latest=(), others=(), target=""):
         """One sweep against a fake GitHub that only serves reads; returns its writes. `latest` holds runs that
-        moved on while the list still shows their earlier attempt."""
+        moved on while the list still shows their earlier attempt, `others` more pull requests from the fork's
+        branch, `target` a manual run's pull request input."""
         writes = []
         latest = {run["id"]: run for run in (*runs, *latest)}
 
         def pages(path, **kwargs):
             if path == f"repos/{REPO}/pulls?state=open&per_page=100":
                 return [prs]
+            if path == f"repos/{REPO}/pulls?state=all&head=fork:feature&per_page=100":
+                return [[*prs, *others]]
             if path.endswith("/timeline?per_page=100"):
                 return [timeline]
             if path.startswith(f"repos/{REPO}/actions/workflows/sdd-gates.yml/runs?head_sha="):
@@ -1698,6 +1704,8 @@ class CheckpointRefreshTest(unittest.TestCase):
             os.environ.pop("HEAD_SHA", None)
             if "--sweep-one" in argv:
                 os.environ["PR"] = str(prs[0]["number"])
+            elif target:
+                os.environ["PR"] = target
             assert triage_sweep.main() == 0
         return writes
 
@@ -1726,7 +1734,7 @@ class CheckpointRefreshTest(unittest.TestCase):
     def test_ready_forks_only_rerun_their_own_failed_gates_run(self):
         fork = pull(15, head="f" * 40, repo="fork/repo")
         review = [copilot_review("10:00:00")]
-        failed = gates_run(7, "09:01:00", head="f" * 40)
+        failed = gates_run(7, "09:01:00", head="f" * 40, **FORK_RUN)
         refresh = ["triage_sweep.py", "--refresh-forks"]
         self.assertEqual(self.sweep(refresh, [fork], review, [failed], "f" * 40),
                          [["run", "rerun", "7", "--repo", REPO]])
@@ -1737,7 +1745,7 @@ class CheckpointRefreshTest(unittest.TestCase):
             ("closed", [dict(fork, state="closed")], review, [failed], fork["head"]["sha"]),
             ("deleted fork", [dict(fork, head=dict(fork["head"], repo=None))], review, [failed], fork["head"]["sha"]),
             ("passed", [fork], review, [dict(failed, conclusion="success")], fork["head"]["sha"]),
-            ("started after the review", [fork], review, [gates_run(7, "10:01:00", head="f" * 40)],
+            ("started after the review", [fork], review, [gates_run(7, "10:01:00", head="f" * 40, **FORK_RUN)],
              fork["head"]["sha"]),
             ("no run", [fork], review, [], fork["head"]["sha"]),
             ("run on another head", [fork], review, [dict(failed, head_sha="e" * 40)], fork["head"]["sha"]),
@@ -1749,8 +1757,43 @@ class CheckpointRefreshTest(unittest.TestCase):
         self.assertEqual(self.sweep(["triage_sweep.py", "--sweep-one"], [fork], review, [failed]), [],
                          "a fork never enters the triage writer")
 
+    def test_a_fork_reruns_only_a_gates_run_proven_to_be_its_own(self):
+        head = "f" * 40
+        fork = pull(15, head=head, repo="fork/repo")
+        review = [copilot_review("10:00:00")]
+        own = gates_run(7, "09:01:00", head=head, **FORK_RUN)
+        linked = [{"number": 15}]
+        rerun = [["run", "rerun", "7", "--repo", REPO]]
+
+        def refresh(run, others=(), latest=()):
+            return self.sweep(["triage_sweep.py", "--refresh-forks"], [fork], review, [run], head, latest, others)
+
+        for label, run, others in (
+            ("no link, only this pull request on the commit", own, ()),
+            ("no link, the branch's other pull request is on another commit", own, [pull(9, repo="fork/repo")]),
+            ("linked", dict(own, pull_requests=linked, head_branch=None, head_repository=None), ()),
+            ("linked, shared commit", dict(own, pull_requests=linked), [pull(9, head=head, repo="fork/repo")]),
+        ):
+            with self.subTest(label):
+                self.assertEqual(refresh(run, others), rerun)
+        for label, run, others in (
+            ("another pull request's link", dict(own, pull_requests=[{"number": 9}]), ()),
+            ("both links", dict(own, pull_requests=[{"number": 9}, *linked]), ()),
+            ("another branch", dict(own, head_branch="other"), ()),
+            ("another repository", dict(own, head_repository={"full_name": "other/repo"}), ()),
+            ("this repository", dict(own, head_repository={"full_name": REPO}), ()),
+            ("a deleted repository", dict(own, head_repository=None), ()),
+            ("unknown source", gates_run(7, "09:01:00", head=head), ()),
+            ("shared commit, open", own, [pull(9, head=head, repo="fork/repo")]),
+            ("shared commit, closed", own, [pull(9, head=head, repo="fork/repo", state="closed")]),
+        ):
+            with self.subTest(label):
+                self.assertEqual(refresh(run, others), [])
+        self.assertEqual(refresh(dict(own, pull_requests=linked), [pull(9, head=head, repo="fork/repo")],
+                                 latest=[own]), [], "the link is gone when the run is read again")
+
     def test_overlapping_wake_ups_rerun_a_gates_run_once_per_review(self):
-        failed = gates_run(7, "09:01:00")
+        failed = gates_run(7, "09:01:00", **FORK_RUN)
         review = [copilot_review("10:00:00")]
         rerun = [["run", "rerun", "7", "--repo", REPO]]
         going = dict(failed, status="in_progress", conclusion=None, run_started_at="2026-12-20T10:01:00Z")
@@ -1766,6 +1809,23 @@ class CheckpointRefreshTest(unittest.TestCase):
                         self.assertEqual(self.sweep(argv, [pr], review, [listed], latest=latest), [])
                 later = [*review, copilot_review("10:30:00")]
                 self.assertEqual(self.sweep(argv, [pr], later, [failed_again]), rerun, "a later review")
+
+    def test_a_manual_run_for_one_pull_request_refreshes_no_other_fork(self):
+        head = "f" * 40
+        forks = [pull(number, head=head, repo="fork/repo") for number in (15, 16)]
+        runs = [dict(gates_run(number, "09:01:00", head=head, **FORK_RUN), pull_requests=[{"number": number}])
+                for number in (15, 16)]
+        review = [copilot_review("10:00:00")]
+        reruns = {number: ["run", "rerun", str(number), "--repo", REPO] for number in (15, 16)}
+        for target, expected in (("", [15, 16]), ("#15", [15]), ("016", [16])):
+            with self.subTest(target=target):
+                self.assertEqual(self.sweep(["triage_sweep.py", "--refresh-forks"], forks, review, runs, head,
+                                            target=target), [reruns[number] for number in expected])
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        for step in ("--resolve", "--refresh-forks"):
+            with self.subTest(step=step):
+                env = workflow.split(f"triage_sweep.py {step}\n", 1)[0].rsplit("\n        env:\n", 1)[1]
+                self.assertIn("          PR: ${{ inputs.pr }}\n", env)
 
     def test_fork_refresh_is_a_separate_check_only_job(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")

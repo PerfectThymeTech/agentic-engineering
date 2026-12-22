@@ -9,8 +9,9 @@ python3 tooling/ci/code_review.py request --number <PR> [--before <SHA> --after 
 ```
 
 - Triage's `request_review` job passes the round's starting head and pushed
-  commit; CI recovery passes neither. Both run in the Actions concurrency
-  group `sdd-code-review-pr-<PR>` (`cancel-in-progress: false`, `queue: max`).
+  commit; CI recovery passes neither, but binds its request and the budget
+  notice to the head it verified (`verified`), and refuses `moved`. Both run
+  in the Actions concurrency group `sdd-code-review-pr-<PR>` (`cancel-in-progress: false`, `queue: max`).
 
 - Needs `GH_TOKEN` (the workflow token), `GITHUB_REPOSITORY` and full Git
   history with file contents. The budget notice mentions the people in
@@ -25,12 +26,17 @@ python3 tooling/ci/code_review.py request --number <PR> [--before <SHA> --after 
   [research R4](../research.md#r4-how-to-request). An uncertain response is
   never retried in the same run.
 - Exits 0 for every outcome except `failed` (`moved`, `unproven`,
-  `bookkeeping` and `blocked` included). The triage step reports `failed`
+  `bookkeeping`, `blocked` and `attempted` included). The triage step reports `failed`
   as a warning, so it never blocks the rest of the finish job.
 - While Copilot's change request is outstanding, prints `blocked` and writes
   nothing unless the head proves a material repair since that request's
   commit (data model `Repair`). CI recovery treats `blocked` like any other
   outcome that requested nothing.
+- Prints `attempted` and writes nothing if an automatic request already led
+  to a failed review of the live head. Nothing counts as coverage, so SDD
+  gates stays red. CI recovery keeps waiting for a review until its deadline,
+  then tells the maintainers once. A person's own request, or a new material
+  head, gets a review as usual.
 
 SDD gates and CI recovery import the same functions.
 

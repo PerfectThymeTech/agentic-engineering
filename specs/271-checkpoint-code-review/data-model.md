@@ -84,12 +84,20 @@ Only for a triage round (`--before` and `--after` given).
 | `after` | The commit the round pushed; must equal the live head, or `moved` |
 | `material` | FR-004's comparison of `after` against `before` and `base` finds a path, or fails |
 
+## FailedAttempt
+
+A Copilot review of the live head that reports an error (`CompletedReview`'s
+`body` rule), isn't dismissed, and whose latest earlier Copilot
+`review_requested` event is by `github-actions[bot]`. It never counts as
+coverage. A person's own request that fails doesn't stop an automatic one.
+
 ## RequestOutcome
 
 One of `moved`, `unproven`, `draft`, `bookkeeping`, `pending`, `covered`,
-`blocked`, `exhausted`, `requested`, `failed`, checked in that order (`moved`,
-`unproven` and `bookkeeping` only with `RoundChange`). `blocked` means a
-`ChangeRequest` is outstanding and `Repair` isn't `proven`; it requests,
-counts and posts nothing. Before `exhausted`
+`blocked`, `exhausted`, `attempted`, `requested`, `failed`, checked in that
+order (`moved`, `unproven` and `bookkeeping` only with `RoundChange`; `moved`
+also when the live head isn't the one CI recovery verified). `blocked` means a
+`ChangeRequest` is outstanding and `Repair` isn't `proven`; `attempted` means
+`FailedAttempt` holds. Both request, count and post nothing. Before `exhausted`
 posts its notice and before `requested`, the evidence is read again and the
 order rechecked. `exhausted` posts one notice per `RequestBudget.since`.

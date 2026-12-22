@@ -12,7 +12,8 @@ read or compared means that a review is required.
 most LIMIT times since the pull request last became ready. After that, it tells
 the maintainers once and leaves the decision to them. While Copilot's change
 request is outstanding, it requests only after the head provably repaired
-something since the reviewed commit. It needs GH_TOKEN, GITHUB_REPOSITORY and
+something since the reviewed commit. An automatic review that failed with an
+error isn't requested again for the same head. It needs GH_TOKEN, GITHUB_REPOSITORY and
 the full Git history with file contents. A person's own request is never
 counted or blocked.
 """
@@ -230,12 +231,26 @@ def repaired(reviewed: str | None, base: str, head: str) -> bool:
         return False
 
 
-def evaluate(api: GitHub, number: int, before: str | None = None,
-             after: str | None = None) -> tuple[str, dict, list[dict]]:
-    """The outcome for the live pull request, or "request" when a request may follow."""
+def attempted(reviews: list[dict], timeline: list[dict], head: str) -> bool:
+    """Whether an automatic request already led to a failed review of `head`. A repeated delivery would only spend
+    the budget; a person can still request another review."""
+    requests = sorted((e.get("created_at") or "", (e.get("actor") or {}).get("login") or "") for e in timeline
+                      if e.get("event") == "review_requested"
+                      and (e.get("requested_reviewer") or {}).get("login") in sweep.COPILOT_REVIEWERS)
+    failed = [r["submitted_at"] for r in reviews if _copilot(r) and r.get("commit_id") == head
+              and r.get("state") != "DISMISSED" and REVIEW_ERROR.search(r.get("body") or "")]
+    return any([by for asked, by in requests if asked <= at][-1:] == [notify.NOTIFIER] for at in failed)
+
+
+def evaluate(api: GitHub, number: int, before: str | None = None, after: str | None = None,
+             verified: str | None = None) -> tuple[str, dict, list[dict]]:
+    """The outcome for the live pull request, or "request" when a request may follow. With `verified`, only for
+    that head."""
     pr = api.request([f"repos/{api.repo}/pulls/{number}"])
     timeline = api.pages(f"issues/{number}/timeline")
     head, base = pr["head"]["sha"], base_ref(pr["base"]["ref"])
+    if head != (verified or head):
+        return "moved", pr, timeline
     if after is not None:
         if head != after:
             return "moved", pr, timeline
@@ -257,18 +272,21 @@ def evaluate(api: GitHub, number: int, before: str | None = None,
         return "blocked", pr, timeline
     if automatic_requests(pr, timeline) >= LIMIT:
         return "exhausted", pr, timeline
+    if attempted(reviews, timeline, head):
+        return "attempted", pr, timeline
     return "request", pr, timeline
 
 
-def request(api: GitHub, number: int, before: str | None = None, after: str | None = None) -> str:
+def request(api: GitHub, number: int, before: str | None = None, after: str | None = None,
+            verified: str | None = None) -> str:
     """Request one review if the live head needs it. With `after`, only for the triage round that started at
-    `before` and pushed `after`. Returns the outcome; raises Ineligible when no request was made or confirmed.
-    Never retry after that: the request may have arrived."""
-    outcome, pr, _ = evaluate(api, number, before, after)
+    `before` and pushed `after`; with `verified`, only for the head that CI recovery verified. Returns the outcome;
+    raises Ineligible when no request was made or confirmed. Never retry after that: the request may have arrived."""
+    outcome, pr, _ = evaluate(api, number, before, after, verified)
     if outcome not in ("exhausted", "request"):
         return outcome
     # Read everything again right before writing: another requester or a review may have acted since.
-    fresh, live, timeline = evaluate(api, number, before, after)
+    fresh, live, timeline = evaluate(api, number, before, after, verified)
     if fresh != "moved" and live["head"]["sha"] != pr["head"]["sha"]:
         raise Ineligible("the pull request changed while checking; SDD gates checks its new state")
     if fresh == "exhausted":

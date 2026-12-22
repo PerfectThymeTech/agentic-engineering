@@ -240,6 +240,9 @@ class CoverageTest(Repository):
                              bool(gates.HISTORY_ENTRY_RE.fullmatch(line)), line)
 
 
+ERROR = "Copilot encountered an error and was unable to review this pull request."
+
+
 class FakeGitHub:
     """One live pull request behind `gh`. A review request appears in its timeline, as on GitHub."""
 
@@ -310,6 +313,9 @@ class RequestTest(Repository):
                         mock.patch.dict("os.environ", GITHUB_REPOSITORY="o/r", SDD_MAINTAINERS="ada, grace")):
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    def head(self):
+        return self.git("rev-parse", "HEAD")
 
     def push(self):
         """A material change that the last review doesn't cover."""
@@ -407,16 +413,16 @@ class RequestTest(Repository):
                 self.hub.ready(requested_by="github-actions[bot]")
                 for _ in range(2):
                     self.reviewed_then_pushed()
-                    self.assertFalse(recovery.code_review_exhausted(7))
+                    self.assertFalse(recovery.code_review_exhausted(7, self.head()))
                     self.request("requested", 1)
                 self.assertEqual(len(self.hub.notices), cycle - 1)
                 self.reviewed_then_pushed()
                 if cycle == 1:
                     self.request("exhausted")
-                self.assertTrue(recovery.code_review_exhausted(7))
+                self.assertTrue(recovery.code_review_exhausted(7, self.head()))
                 self.push()
                 self.request("exhausted")
-                self.assertTrue(recovery.code_review_exhausted(7))
+                self.assertTrue(recovery.code_review_exhausted(7, self.head()))
                 self.assertEqual(len(self.hub.notices), cycle)
                 self.hub.draft()
         self.assertEqual(self.hub.notices[0], self.hub.notices[1])
@@ -553,7 +559,7 @@ class RequestTest(Repository):
         self.hub.reviewed(state="CHANGES_REQUESTED")
         recovery = ci_recovery_github.GitHub("o/r", self.hub.gh, code_review.sweep)
         self.request("blocked")
-        recovery.request_review(7, "code")
+        recovery.request_review(7, "code", self.head())
         self.write(LEDGER, Path(LEDGER).read_text(encoding="utf-8") + "- 2026-12-03 — paused\n")
         self.commit("ledger")
         self.request("blocked")
@@ -568,11 +574,11 @@ class RequestTest(Repository):
             self.hub.asked("github-actions[bot]")
         self.hub.reviewed(state="CHANGES_REQUESTED")
         recovery = ci_recovery_github.GitHub("o/r", self.hub.gh, code_review.sweep)
-        self.assertFalse(recovery.code_review_exhausted(7))
-        self.assertFalse(recovery.request_review(7, "code"), "blocked asked nobody")
+        self.assertFalse(recovery.code_review_exhausted(7, self.head()))
+        self.assertFalse(recovery.request_review(7, "code", self.head()), "blocked asked nobody")
         self.assertEqual((self.hub.notices, self.hub.mutations), ([], []))
         self.push()
-        self.assertTrue(recovery.code_review_exhausted(7), "a proven repair is up to a person at the limit")
+        self.assertTrue(recovery.code_review_exhausted(7, self.head()), "a proven repair is up to a person at the limit")
         self.assertEqual(len(self.hub.notices), 1)
 
     def test_a_change_request_that_lands_before_the_write_blocks_the_request(self):
@@ -582,6 +588,75 @@ class RequestTest(Repository):
         self.request("blocked")
         self.hub.before_recheck = None
         self.assertEqual(self.hub.mutations, [])
+
+    def test_recovery_acts_only_on_the_head_it_verified(self):
+        self.hub.ready(requested_by="github-actions[bot]")
+        self.reviewed_then_pushed()
+        recovery = ci_recovery_github.GitHub("o/r", self.hub.gh, code_review.sweep)
+        verified = self.head()
+        self.push()
+        with self.assertRaisesRegex(ci_recovery_github.Ineligible, "moved"):
+            recovery.request_review(7, "code", verified)
+        self.hub.asked("github-actions[bot]")
+        self.reviewed_then_pushed()
+        self.hub.asked("github-actions[bot]")
+        self.reviewed_then_pushed()
+        verified = self.head()
+        self.push()
+        with self.assertRaisesRegex(ci_recovery_github.Ineligible, "moved"):
+            recovery.code_review_exhausted(7, verified)
+        with self.assertRaisesRegex(ci_recovery_github.Ineligible, "moved"):
+            recovery.request_review(7, "code", verified)
+        self.assertEqual((self.hub.mutations, self.hub.notices), ([], []))
+        self.assertTrue(recovery.code_review_exhausted(7, self.head()))
+
+    def test_a_push_between_recoverys_reads_stops_its_request(self):
+        self.hub.ready()
+        self.reviewed_then_pushed()
+        recovery = ci_recovery_github.GitHub("o/r", self.hub.gh, code_review.sweep)
+        self.hub.reads, self.hub.before_recheck = 0, self.push
+        with self.assertRaisesRegex(ci_recovery_github.Ineligible, "moved"):
+            recovery.request_review(7, "code", self.head())
+        self.assertEqual(self.hub.mutations, [])
+
+    def test_a_failed_review_is_not_requested_again_for_the_same_head(self):
+        self.hub.ready()
+        self.hub.reviewed()
+        start = self.head()
+        pushed = self.push()
+        delivery = ("--before", start, "--after", pushed)
+        self.request("requested", 1, *delivery)
+        self.hub.reviewed(body=ERROR)
+        recovery = ci_recovery_github.GitHub("o/r", self.hub.gh, code_review.sweep)
+        for options in (delivery, delivery, ()):
+            self.request("attempted", 0, *options)
+        self.assertFalse(recovery.request_review(7, "code", pushed), "nobody was asked")
+        with self.assertRaises(ci_recovery_github.Pending) as waiting:
+            recovery.code_review_exhausted(7, pushed)
+        self.assertEqual(waiting.exception.stage, "review")
+        self.assertFalse(code_review.coverage(self.hub.reviews, "main", pushed).covered, "an error isn't coverage")
+        self.hub.asked("marvinbuss")
+        self.request("pending", 0, *delivery)
+        self.hub.reviewed(body=ERROR)
+        self.request("attempted", 0, *delivery)
+        self.push()
+        self.request("requested", 1)
+        self.assertEqual(self.hub.notices, [])
+
+    def test_only_an_automatic_request_uses_up_a_heads_attempt(self):
+        self.hub.ready()
+        self.hub.reviewed(body=ERROR)
+        self.request("requested", 1)
+
+    def test_a_failed_last_automatic_review_still_asks_a_person_once(self):
+        self.hub.ready(requested_by="github-actions[bot]")
+        for _ in range(2):
+            self.reviewed_then_pushed()
+            self.request("requested", 1)
+        self.hub.reviewed(body=ERROR)
+        for _ in range(2):
+            self.request("exhausted")
+        self.assertEqual(len(self.hub.notices), 1)
 
     def test_a_native_readiness_request_already_present_is_pending(self):
         self.hub.reviewed()

@@ -1165,6 +1165,21 @@ def gates_stale(pr: dict, threads: list[dict], decides: Callable[[str], bool], l
     return NEEDS_INPUT not in labels and bool(review_thread_counts(threads, decides, locks)[1])
 
 
+def owns_run(repo: str, pr: dict, run: dict) -> bool:
+    """Whether an SDD gates run provably belongs to a fork's pull request. Runs of forks usually link no pull
+    request, and several can share one commit, so then only one pull request may have the run's branch and commit."""
+    head, links = pr["head"], run.get("pull_requests")
+    if links:
+        return all(link.get("number") == pr["number"] for link in links)
+    source = head["repo"]["full_name"]
+    if (run.get("head_repository") or {}).get("full_name") != source or run.get("head_branch") != head["ref"]:
+        return False
+    branch = quote(f"{source.partition('/')[0]}:{head['ref']}", safe=":/")
+    pages = gh_pages(f"repos/{repo}/pulls?state=all&head={branch}&per_page=100")
+    return [other["number"] for page in pages for other in page
+            if other["head"]["sha"] == head["sha"]] == [pr["number"]]
+
+
 def refresh_gates(repo: str, pr: dict, dry_run: bool, reviewed: str = "") -> None:
     """Refresh stale gates once, using the run-selection policy of triage's finish job. With `reviewed` (the
     time of a Copilot review), only rerun a run whose latest attempt started before it: a rerun moves
@@ -1201,6 +1216,9 @@ def refresh_gates(repo: str, pr: dict, dry_run: bool, reviewed: str = "") -> Non
         latest = json.loads(gh_text(["api", f"repos/{repo}/actions/runs/{rerun['id']}"]))
         if latest.get("status") != "completed" or not eligible(latest):
             print(f"PR #{number}: SDD gates run {rerun['id']} already ran again; deferring refresh.")
+            return
+        if ready_fork(pr, repo) and not owns_run(repo, pr, latest):
+            print(f"PR #{number}: SDD gates run {rerun['id']} may belong to another pull request; rerun it by hand.")
             return
     if rerun:
         print(f"PR #{number}: rerunning SDD gates run {rerun['id']} for the merge box.")

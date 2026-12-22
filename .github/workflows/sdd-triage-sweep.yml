@@ -465,5 +465,6 @@ jobs:
       - name: Rerun failed SDD gates of reviewed forks
         env:
           GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.event.check_run.head_sha || '' }}
         run: python3 tooling/ci/triage_sweep.py --refresh-forks

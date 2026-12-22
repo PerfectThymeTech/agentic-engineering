@@ -508,26 +508,32 @@ class GitHub:
         except (KeyError, TypeError, AttributeError):
             raise Ineligible("Missing independent review evidence") from None
 
-    def code_review_exhausted(self, number: int) -> bool:
-        """Whether only a person can request the next Copilot review. The notice tells the maintainers."""
+    def code_review_exhausted(self, number: int, head: str) -> bool:
+        """Whether only a person can request the next Copilot review of `head`. The notice tells the maintainers."""
         try:
-            outcome, pr, timeline = code_review.evaluate(self, number)
+            outcome, pr, timeline = code_review.evaluate(self, number, verified=head)
+            if outcome == "moved":
+                raise Ineligible("The head moved after CI recovery verified it")
             if outcome == "pending":
                 raise Pending("Pending Copilot review", "review")
+            if outcome == "attempted":
+                # The review's deadline tells the maintainers if nobody requests another one.
+                raise Pending("The automatic Copilot review failed", "review")
             return outcome == "exhausted" and code_review.exhausted(self, pr, timeline)
         except (KeyError, TypeError, AttributeError):
             raise Ineligible("Missing Copilot review requests") from None
 
-    def request_review(self, number: int, kind: recovery.Reviewer) -> bool:
-        """Whether a review is on its way or landed. False if Copilot's own change request blocks another one."""
+    def request_review(self, number: int, kind: recovery.Reviewer, head: str) -> bool:
+        """Whether a review is on its way or landed. False if Copilot's own change request or a failed review of
+        this head blocks another one."""
         if kind == "code":
             try:
-                outcome = code_review.request(self, number)
+                outcome = code_review.request(self, number, verified=head)
             except (KeyError, TypeError, AttributeError):
                 raise Ineligible("Copilot review request not confirmed") from None
-            if outcome not in ("requested", "pending", "covered", "blocked"):
+            if outcome not in ("requested", "pending", "covered", "blocked", "attempted"):
                 raise Ineligible(f"No Copilot review requested: {outcome}")
-            return outcome != "blocked"
+            return outcome not in ("blocked", "attempted")
         if kind == "spec":
             labels = self.request(["--method", "POST", f"repos/{self.repo}/issues/{number}/labels",
                                    "-f", "labels[]=sdd:re-review"], use_relay=True)
@@ -695,12 +701,12 @@ class RecoveryStore(BotCommentStore):
         self._reserve(state, reserved, f"CI recovery: {kind} review reserved")
         if self.api.relay_actor() != actor:
             raise Ineligible("Relay identity changed before review request")
-        requested = self.api.request_review(self.snapshot.number, kind)
+        requested = self.api.request_review(self.snapshot.number, kind, self.snapshot.head)
         self._compare(reserved)
         if not requested:
             self._persist(replace(state, edits=reserved.edits + 1, deadline=None),
                           f"CI recovery: no {kind} review requested. An outstanding change request needs a repair "
-                          "or a person.")
+                          "or a person; a failed review needs a person's request.")
             return False
         confirmed = replace(reserved, edits=reserved.edits + 1,
                             reviews=(*state.reviews, replace(request, confirmed=True)),
@@ -972,7 +978,7 @@ def reconcile_ci(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, rec
         return RetryResult("verified")
     if needed == "code":
         store._recheck()
-        if api.code_review_exhausted(snapshot.number):
+        if api.code_review_exhausted(snapshot.number, snapshot.head):
             # A person decides, without a deadline: the budget notice already mentions the maintainers.
             if state.deadline:
                 store._compare(state)

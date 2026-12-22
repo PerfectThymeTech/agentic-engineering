@@ -250,8 +250,9 @@ Where parts of the automation are missing:
   it failed before the review finished.
 - **Pull requests from forks:** after a completed Copilot review, the sweep
   only reruns the fork's existing failed `SDD gates` run, once per review;
-  overlapping sweeps queue. Forks never get
-  review triage, a review request or CI recovery.
+  overlapping sweeps queue. If it can't prove that the run belongs to this
+  pull request (for example, another one has the same branch and commit), it
+  leaves the rerun to you. Forks never get review triage, a review request or CI recovery.
 - **No ruleset:** request Copilot yourself when a pull request becomes ready,
   unless the spec-conformance review does it.
 - **No Copilot code review:** ready feature pull requests can't pass

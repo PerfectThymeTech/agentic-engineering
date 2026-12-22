@@ -1024,8 +1024,8 @@ class VerificationTest(unittest.TestCase):
         current = review and review["commit_id"] == head and base == "refs/remotes/origin/main"
         return github.code_review.Coverage(head, "" if current else "changed")
 
-    def request_code(self, api, number):
-        self.assertEqual((api, number), (self.api, 7))
+    def request_code(self, api, number, verified):
+        self.assertEqual((api, number, verified), (self.api, 7, FIX))
         self.requests.append("code")
         return self.outcome
 
@@ -1170,7 +1170,7 @@ class VerificationTest(unittest.TestCase):
     def test_a_blocked_request_leaves_no_reservation_or_clock(self):
         changes = dict(self.code, id=33, state="CHANGES_REQUESTED", submitted_at="2026-12-10T11:50:00Z")
 
-        def blocked(api, number):
+        def blocked(api, number, verified):
             self.reviews.append(changes)
             return "blocked"
 
@@ -1211,6 +1211,23 @@ class VerificationTest(unittest.TestCase):
         self.reviews.append(self.code)
         self.assertEqual(self.monitor("2026-12-12T18:10:00Z").outcome, "review_requested")
         self.assertEqual(self.requests, ["spec"])
+
+    def test_a_failed_automatic_review_keeps_its_deadline(self):
+        store = github.RecoveryStore(self.api, self.snapshot, b"fixture key", self.enabled)
+        self.assertEqual(self.monitor(LATER).outcome, "review_requested")
+        deadline = store.open().deadline
+        self.history.events.extend([
+            {"event": "review_requested", "created_at": "2026-12-10T11:30:00Z",
+             "actor": {"login": "github-actions[bot]"}, "requested_reviewer": {"login": "Copilot"}},
+            {"event": "reviewed", "submitted_at": self.code["submitted_at"], "user": self.code["user"]}])
+        self.reviews.append(dict(self.code, body="Copilot encountered an error and was unable to review this pull "
+                                                 "request."))
+        self.assertEqual(self.monitor(LATER).waiting_for, "review")
+        self.assertEqual(store.open().deadline, deadline)
+        with patch.object(github.RecoveryStore, "alert") as alert:
+            self.assertEqual(self.monitor("2026-12-10T18:00:00Z").outcome, "stopped")
+        self.assertEqual(alert.call_args.args[1], recovery.Stop.NO_START)
+        self.assertEqual(self.requests, ["code"])
 
     def test_a_pending_third_code_review_keeps_the_review_deadline(self):
         self.exhausted = True
@@ -1418,8 +1435,8 @@ class VerificationTest(unittest.TestCase):
         self.assertFalse(self.requests)
 
     def test_lost_review_receipt_cannot_trigger_another_request(self):
-        def lost(api, number):
-            self.request_code(api, number)
+        def lost(api, number, verified):
+            self.request_code(api, number, verified)
             raise recovery.Ineligible("GitHub CLI request failed")
 
         with patch.object(github.code_review, "request", lost):
@@ -1984,11 +2001,12 @@ class RecoveryReviewRequestTest(unittest.TestCase):
         for outcome in ("requested", "pending", "covered"):
             with self.subTest(outcome), patch.object(github.code_review, "request",
                                                      lambda *a, o=outcome, **k: calls.append((a, k)) or o):
-                self.assertTrue(api.request_review(7, "code"))
-        with patch.object(github.code_review, "request", lambda *a, **k: "blocked"):
-            self.assertFalse(api.request_review(7, "code"))
+                self.assertTrue(api.request_review(7, "code", HEAD))
+        for outcome in ("blocked", "attempted"):
+            with self.subTest(outcome), patch.object(github.code_review, "request", lambda *a, o=outcome, **k: o):
+                self.assertFalse(api.request_review(7, "code", HEAD))
         for outcome in ("draft", "exhausted", "moved", "unproven", "bookkeeping"):
             with self.subTest(outcome), patch.object(github.code_review, "request", lambda *a, o=outcome, **k: o):
                 with self.assertRaisesRegex(recovery.Ineligible, outcome):
-                    api.request_review(7, "code")
-        self.assertEqual(calls, [((api, 7), {})] * 3)
+                    api.request_review(7, "code", HEAD)
+        self.assertEqual(calls, [((api, 7), {"verified": HEAD})] * 3)

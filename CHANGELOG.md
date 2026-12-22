@@ -20,7 +20,8 @@ and how to upgrade a repository created from the template.
   or repair that pushed, if the head still needs it. Triage requests only when
   its own push changed reviewable files, and the two requesters take turns per
   pull request. While a Copilot change request is outstanding, they re-request
-  only after a proven repair since the commit it reviewed. After three
+  only after a proven repair since the commit it reviewed. They don't repeat a
+  request whose review of the same commit failed. After three
   automatic reviews since the pull request became ready, one 🔔 leaves the
   decision to the maintainers (#271).
 
