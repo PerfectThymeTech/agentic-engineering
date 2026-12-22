@@ -16,7 +16,7 @@ converge: pending
 converge_passes: 2
 converge_gap_passes: 1
 repair: none
-review_rounds: 10
+review_rounds: 12
 updated: 2026-12-22
 ---
 
@@ -133,3 +133,4 @@ on the human's behalf.
 - 2026-12-22 — tasks updated: T016 checks the writer before the question, stop and publication record comments
 - 2026-12-22 — analyze pass 8 on 5d50c06: no findings (writer check before comments traced to T016; FR-001..FR-012 and SC-001..SC-005 covered; 22 tasks, 3 story phases, largest 5; checklist 16/16)
 - 2026-12-22 — analyze passed after 8 pass(es); waiting for approval
+- 2026-12-22 — review round 12: 0 applied, 0 rejected, 7 escalated
