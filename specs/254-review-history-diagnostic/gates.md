@@ -15,7 +15,7 @@ implement: pending
 converge: pending
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 7
+review_rounds: 8
 updated: 2026-12-22
 ---
 
@@ -186,3 +186,4 @@ on the human's behalf.
 - 2026-12-22 — analyze pass 16: full rescan of the P254n design revision
 - 2026-12-22 — analyze pass 16 alignment within settled answers: plan.md Constraints and the R8 alternatives row now name the earliest applicable deadline (Q70); transport.md auxiliary row defers fault points to T019's matrix, R5 examples only (Q67). No new decision; tasks/analyze/approval already pending
 - 2026-12-22 — analyze passed after pass 16 at 8aa6a58: no unresolved findings, no accepted risks; implementation approval requested as Q71 for design revision 8aa6a58 (questions.md)
+- 2026-12-22 — review round 8: 0 applied, 0 rejected, 2 escalated
