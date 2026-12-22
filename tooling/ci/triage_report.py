@@ -603,7 +603,10 @@ def grouped(snapshot: Snapshot) -> list[Selection]:
             latest = event
     if not latest:
         return everyone(RECONFIRM, UNAUTHORIZED)
-    if claim is not None and (claim != latest.get("id") or latest["created_at"] > index["updated_at"]):
+    source = _number(latest.get("id"))
+    if source is None:
+        return everyone(RECONFIRM, INVALID, latest)
+    if claim is not None and (claim != source or latest["created_at"] > index["updated_at"]):
         return everyone(RECONFIRM, UNCLEAR)
     if latest.get("updated_at") != latest.get("created_at") or latest.get("minimized"):
         return everyone(RECONFIRM, STALE, latest)
@@ -615,7 +618,7 @@ def grouped(snapshot: Snapshot) -> list[Selection]:
     selectable = {e.get("key") for e in record["entries"] if isinstance(e, dict) and e.get("decision") == ""}
     if reused or not selectable.issuperset(winner.ids):
         return everyone(RECONFIRM, INVALID, latest if not reused else None)
-    found = Instruction(winner.id, winner.login, winner.action, winner.reason,
+    found = Instruction(source, winner.login, winner.action, winner.reason,
                         revision_at(snapshot, winner.created) or "", winner.ids, winner.created, True)
     issued_entries = {e["key"]: e for e in record["entries"]}
     observed_threads = {_text(t.get("id")): _raw_thread(t) for t in snapshot.history["threads"]}
@@ -738,14 +741,14 @@ def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | N
     if not reference or not _contains_commit(snapshot, instruction.revision, reference[0]):
         return None
     commit, (run, attempt) = reference
-    attempts = [r for r in snapshot.history["runs"] if r.get("id") == run]
-    current = [r for r in attempts if r.get("attempt") == attempt]
-    if (len(current) != 1 or any(type(r.get("attempt")) is not int or r["attempt"] > attempt for r in attempts)
+    attempts = [r for r in snapshot.history["runs"] if _number(r.get("id")) == run]
+    current = [r for r in attempts if _number(r.get("attempt")) == attempt]
+    if (len(current) != 1 or any(not _number(r.get("attempt")) or r["attempt"] > attempt for r in attempts)
             or current[0].get("head_sha") != instruction.revision
             or current[0].get("ref") != f"refs/heads/{snapshot.pr.branch}"
             or current[0].get("status") != "completed" or current[0].get("conclusion") != "success"):
         return None
-    jobs = [j for j in snapshot.history["jobs"] if j.get("run") == run and j.get("attempt") == attempt]
+    jobs = [j for j in snapshot.history["jobs"] if _number(j.get("run")) == run and _number(j.get("attempt")) == attempt]
     if not jobs or any(j.get("conclusion") != "success" or j.get("checkout") != "head"
                        or j.get("tested") != instruction.revision for j in jobs):
         return None

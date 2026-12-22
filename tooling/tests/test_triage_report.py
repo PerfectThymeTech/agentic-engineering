@@ -527,6 +527,17 @@ class GroupSelectionTest(unittest.TestCase):
                          [("E10", "", ("E10", "E30"), True), ("E30", "", ("E10", "E30"), True)])
         self.assertEqual(document, original)  # No claim, code or index mutation.
 
+    def test_grouped_response_requires_a_positive_integer_comment_id(self):
+        for source in (True, 901.0, "901", 0, -1, None):
+            with self.subTest(source=source):
+                document = acknowledged((10,))
+                document["history"]["timeline"][1]["id"] = source
+                result = report.render(report.load(document))
+                [item] = result["items"]
+                self.assertEqual((item["state"], item["reason"]), ("reconfirmation_required", "invalid_selection"))
+                self.assertNotIn("instruction", item["links"])
+                self.assertEqual(result["effects"], [])
+
     def test_shared_reason_for_grouped_rejection(self):
         [first, _] = selected(self.group(f"triage: reject E10 E30 @{CODE} -- covered by #12"))
         self.assertEqual((first.instruction.action, first.instruction.reason), ("reject", "covered by #12"))
@@ -838,6 +849,19 @@ class ProofTest(unittest.TestCase):
                 document = six(grouped=False)
                 document["history"]["jobs"][1] = {"run": 7, "attempt": 1, "conclusion": "success", **checkout}
                 self.assertEqual(classified(document), [(f"E{root}", "outstanding", "edit") for root in ROOTS])
+
+    def test_fix_proof_requires_positive_integer_run_and_attempt_ids(self):
+        for collection, field in (("runs", "id"), ("runs", "attempt"), ("jobs", "run"), ("jobs", "attempt")):
+            for value in (True, 1.0, "1", 0, -1, None):
+                with self.subTest(collection=collection, field=field, value=value):
+                    document = acknowledged((10,), grouped=False)
+                    records = document["history"]
+                    records["threads"][0]["comments"][2] = verdict(12, run=1)
+                    records["runs"][0]["id"] = 1
+                    records["jobs"] = [dict(records["jobs"][0], run=1)]
+                    self.assertEqual(classified(document), [("E10", "proven_fix", "matching_proof")])
+                    records[collection][0][field] = value
+                    self.assertEqual(classified(document), [("E10", "outstanding", "edit")])
 
     def test_dismissals_need_an_explicit_reason(self):
         threads = [thread(10, person(20, "triage: reject -- duplicate of E30", "2026-12-03T00:00:00Z")),
