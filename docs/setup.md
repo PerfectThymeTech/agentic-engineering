@@ -236,12 +236,20 @@ The template keeps it on. A maintainer can turn it off separately:
 3. To revert, turn *Review new pushes* back on in both. Nothing else changes:
    the gate accepts any completed review.
 
+Review triage's `request_review` job and the sweep's CI recovery share the
+concurrency group `sdd-code-review-pr-<N>` (`queue: max`), so they request
+reviews and post the budget notice one at a time per pull request. Neither
+has more permissions than before.
+
 Where parts of the automation are missing:
 
 - **`AGENTIC_WORKFLOWS` isn't `on`:** nothing requests a review after a repair
   or refreshes `SDD gates` after a review. Keep *Review new pushes* on, or
   re-request Copilot after the last material push. Then rerun `SDD gates` if
   it failed before the review finished.
+- **Pull requests from forks:** after a completed Copilot review, the sweep
+  only reruns the fork's existing failed `SDD gates` run. Forks never get
+  review triage, a review request or CI recovery.
 - **No ruleset:** request Copilot yourself when a pull request becomes ready,
   unless the spec-conformance review does it.
 - **No Copilot code review:** ready feature pull requests can't pass

@@ -451,8 +451,11 @@ and the human merge decision still apply.
    `REVIEW.md` and the repository instructions. When rulesets are available,
    the ruleset requests it when the pull request becomes ready and on every
    push ([optional: only at checkpoints](setup.md#copilot-review-only-at-checkpoints)).
-   After a triage round or a CI repair that pushed, the workflow requests one
-   review if the head still needs it. Workflows stop after three automatic
+   After a triage round whose own push changed reviewable files, or a CI
+   repair that pushed, the workflow requests one review if the head still
+   needs it. A round that only updated the ledger, or whose head someone else
+   moved, requests nothing. The two requesters take turns per pull request
+   and read the evidence again just before they write. Workflows stop after three automatic
    reviews since the pull request became ready, the first one included. One 🔔
    then asks the maintainers to re-request a review from Copilot or leave the
    pull request unmerged. Apart from the first one, only the workflows' own
@@ -462,7 +465,10 @@ and the human merge decision still apply.
    thread resolved, and no triage in progress. A feature pull request also
    needs a completed Copilot code review of its final material revision;
    merges of the base branch and the ledger's counters, date and new History
-   lines don't need another one. `CI` runs the harness tests and your
+   lines don't need another one. A Copilot review that requests changes
+   blocks until Copilot approves or a person dismisses it; a later review that
+   only reports an error doesn't count, and doesn't remove earlier coverage.
+   `CI` runs the harness tests and your
    project's build and tests.
 
 ### Automated review triage

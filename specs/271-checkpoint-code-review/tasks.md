@@ -169,7 +169,7 @@ replay first, then passes.
   dispatches no triage, wait or recovery; a fork with no eligible run, a
   draft fork and a moved head cause nothing; same-repository behavior is
   unchanged.
-- [ ] T014 Update `docs/process.md`, `docs/setup.md` and the **Unreleased**
+- [X] T014 Update `docs/process.md`, `docs/setup.md` and the **Unreleased**
   entry in `CHANGELOG.md` for change requests, round-bound requests, the shared
   group and fork refresh, then follow [quickstart.md](quickstart.md). Check:
   its commands pass, and the new cases are added to FR-011's mapping with

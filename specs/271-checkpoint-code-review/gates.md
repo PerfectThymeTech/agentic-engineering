@@ -11,7 +11,7 @@ analyze_passes: 4
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: done
 converge: pending
 converge_passes: 1
 converge_gap_passes: 0
@@ -88,3 +88,5 @@ on the human's behalf.
 - 2026-12-22 — triage run 51064600213 publication failed (signed push rebase conflict in gates.md onto d7f236c): its patch did not land; live files at d7f236c lack it, so E5017535775, E5017535786 and E5017661853 are reimplemented here, not replayed
 - 2026-12-22 — T010-T012 implemented together in tooling/ci/code_review.py (change request, round-bound --before/--after, evidence re-read); request_review runs beside finish, needing [lock, safe_outputs], because gh-aw v1.4.8 rejects a job that depends on finish's status-only detection gate; gh-aw kept queue: max in the compiled job
 - 2026-12-22 — T013 and review threads E5017535775 (a removed Copilot request isn't pending), E5017535786 (only completed Copilot reviews refresh gates) and E5017661853 (fork refresh): check-only refresh-forks job (actions: write, contents/issues/pull-requests: read, no secrets) reruns only a fork's failed SDD gates run
+- 2026-12-22 — FR-011 mapping (revision 2): change request = test_an_outstanding_change_request_blocks_until_an_approval_or_a_dismissal, test_ready_pull_requests_need_a_review_of_the_final_material_revision; later error review = test_a_later_error_review_keeps_the_earlier_coverage; round-bound request (bookkeeping, unproven, moved, material, failed comparison) = test_a_triage_round_requests_only_for_its_own_material_push, test_someone_elses_push_before_the_round_reads_or_writes_is_left_to_the_gates, test_a_round_that_pushed_requests_one_review_and_never_fails_for_it; serialized requesters = test_evidence_that_lands_before_the_write_prevents_the_request, test_a_native_readiness_request_already_present_is_pending, test_triage_and_recovery_post_one_budget_notice_per_ready_cycle, test_both_review_requesters_share_one_queued_group_without_new_permissions, test_recovery_accepts_evidence_that_landed_first_and_refuses_the_rest; withdrawn request, completed-only refresh, fork refresh = CheckpointRefreshTest in test_sweep_replay.py
+- 2026-12-22 — quickstart run: full offline suite 1340 tests, 2 failures only from tools missing in this sandbox (dependency review action fixture, PSScriptAnalyzer); gh aw compile --validate (v1.4.8) 5/5 succeeded with no lock diff; check_action_pins OK
