@@ -17,6 +17,7 @@
     "reviewIteration": { "type": "integer", "minimum": 1, "maximum": 3 },
     "reviewDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "findingDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "transfer": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
     "supersedes": { "$ref": "common.schema.json#/$defs/questionId" },
     "supersededBy": { "$ref": "common.schema.json#/$defs/questionId" },
     "answerEvents": {

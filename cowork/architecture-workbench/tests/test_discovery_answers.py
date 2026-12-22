@@ -1299,6 +1299,18 @@ class TransferApply(TransferCase):
         self.work.save_cycle_record(entry)
         self.assertRegex(str(wb.lint_tree(self.work)["problems"]), "transfer.*incomplete")
 
+    def test_an_interrupted_unanswered_question_is_detected_before_retry(self):
+        items = self.items()
+        items.update(sources=[], evidence=[], questions=items["questions"][1:], answers=[])
+        self.ready(items)
+        entry = self.work.cycle_record(self.work.open_cycle())
+        question, = self.apply()["created"]
+        self.work.save_cycle_record(entry)
+
+        self.assertIn(f"transfer of {question} is incomplete; discard this working copy and start again",
+                      wb.lint_tree(self.work)["problems"])
+        self.rejected("earlier transfer is incomplete; discard this working copy")
+
     def test_both_packages_give_the_transfer_steps_in_order(self):
         packager = load_tool("package_skills", "package-skills.py")
         packager.build_multi(self.tmp)

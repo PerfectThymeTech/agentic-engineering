@@ -8884,7 +8884,7 @@ def show_transfer(data: dict) -> dict:
 def _incomplete_transfers(project: Project) -> list[str]:
     """Items from a transfer that no cycle lists: its last file, the cycle record, was never replaced."""
     listed = {t["id"] for c in project.cycle_dirs() for t in (project.cycle_record(c) or {}).get("transfers", [])}
-    marked = [(i["id"], i.get("transfer")) for p in ("SRC", "EVD") for i in project.items(p)]
+    marked = [(i["id"], i.get("transfer")) for p in ("SRC", "EVD", "Q") for i in project.items(p)]
     marked += [(q["id"], e.get("transfer")) for q in project.items("Q") for e in q.get("answerEvents", [])]
     return sorted({i for i, transfer in marked if transfer and transfer not in listed})
 
@@ -8949,8 +8949,8 @@ def _add_transfer(staged: Project, data: dict, cycle: str, by: str) -> dict:
         add_item_with_rules(staged, "EVD", {
             **{k: v for k, v in item.items() if k not in ("key", "source")}, "sourceId": source,
             "sourceType": "web-public", "sourceTitle": staged.item(source)["title"]})
-    questions = {q["key"]: add_item_with_rules(staged, "Q", {k: v for k, v in q.items() if k != "key"})["id"]
-                 for q in data["questions"]}
+    questions = {q["key"]: add_item_with_rules(staged, "Q", {
+        **{k: v for k, v in q.items() if k != "key"}, "transfer": data["id"]})["id"] for q in data["questions"]}
     result: dict = {"answered": [], "notAnswered": [], "proposals": [], "followUpNeeded": []}
     for a in data["answers"]:
         identifier, free = questions.get(a["question"], a["question"]), a["choice"] == 6
