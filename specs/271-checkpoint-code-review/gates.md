@@ -11,8 +11,8 @@ analyze_passes: 3
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
-converge: pending
+implement: done
+converge: in-progress
 converge_passes: 0
 converge_gap_passes: 0
 review_rounds: 0
@@ -68,3 +68,4 @@ on the human's behalf.
 - 2026-12-22 — implement session: T009-T009 (Phase 6)
 - 2026-12-22 — T009 validation: all 24 test files pass on Linux (Ubuntu WSL, Python 3.12, Git 2.56.1, jq); ShellCheck, actionlint 1.7.12, action pins and gh aw compile --validate (5 of 5, no lock drift) pass. Two tests skip locally and run in CI (PSScriptAnalyzer, dependency review action). On Windows only two symlink tests error (WinError 1314). ruleset files and sdd-spec-review.md are unchanged against 8e65ebe
 - 2026-12-22 — FR-011 mapping: initial review = test_one_request_per_head_that_needs_it, test_the_readiness_request_counts_once_whoever_it_is_credited_to; intermediate pushes and one repair checkpoint = test_replay_readiness_bookkeeping_and_one_repair_make_two_automatic_requests, test_a_round_that_pushed_requests_one_review_and_never_fails_for_it; duplicate events = the same replay, test_a_review_found_while_requesting_counts_as_requested; bookkeeping-only = test_ledger_bookkeeping_is_covered; late material edit = test_a_later_edit_also_one_inside_a_merge_commit_is_material, test_ready_pull_requests_need_a_review_of_the_final_material_revision; exhausted budget = test_triage_and_recovery_post_one_budget_notice_per_ready_cycle, test_a_person_can_still_ask_after_the_budget_is_spent, test_a_spent_review_budget_waits_for_a_person_without_a_clock_or_a_second_alert
+- 2026-12-22 — implementation complete
