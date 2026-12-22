@@ -8916,7 +8916,8 @@ def _check_transfer_target(work: Project, data: dict) -> str:
         raise WorkbenchError("the transfer was packed from another base than this working copy; check the items "
                              "against the current record and pack them again")
     if (record.require_manifest()["state"]["currentCycle"] != entry["baseCycle"]
-            or _base_digest(record) != entry["baseDigest"]):
+            or _base_digest(record) != entry["baseDigest"]
+            or _fingerprint(_local_files(record)) != entry["baseFilesDigest"]):
         raise WorkbenchError("the record moved on since this cycle started; start a new cycle and pack again")
     done = [t for c in work.cycle_dirs() for t in (work.cycle_record(c) or {}).get("transfers", [])]
     if any(data["id"] == t["id"] or data["digest"] == t["digest"] for t in done):

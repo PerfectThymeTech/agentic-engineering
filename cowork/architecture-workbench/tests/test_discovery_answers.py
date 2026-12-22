@@ -1261,6 +1261,12 @@ class TransferApply(TransferCase):
         wb.write_json(self.root / wb.MANIFEST, manifest)
         self.rejected("moved on")
 
+    def test_a_record_edit_outside_its_registers_stops_the_set(self):
+        self.ready()
+        brief = self.root / wb.BRIEF
+        brief.write_text(brief.read_text("utf-8") + "\nEdited after the cycle started.\n", "utf-8")
+        self.rejected("moved on.*start a new cycle and pack again")
+
     def test_a_late_failure_restores_every_file(self):
         self.ready()
         before, replace, calls = self.files(), os.replace, []
