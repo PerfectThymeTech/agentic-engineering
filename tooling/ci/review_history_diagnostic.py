@@ -943,6 +943,14 @@ class _Read(dict):
         raise KeyError(key)
 
 
+class _Undefined(dict):
+    """A pre-check node whose missing key reads as JavaScript's `undefined`: it equals nothing, so `groupSource`'s
+    `!==` comparisons reject the source instead of throwing (R5, Q63)."""
+
+    def __missing__(self, key):
+        return object()
+
+
 def _check_auxiliary(records: list[Record], views: dict, reader, stage: str = "", thrown: bool = False) -> bool:
     """Access checks, then the shape faults the stage's own reader reaches (research.md R5, Q54, Q63).
 
@@ -1191,7 +1199,8 @@ def derive(transport: Transport, stage: str, reader, *, actors: dict | None = No
              and (stage == "precheck" or "node" in r.data["data"])}
     read = {(r.request or {}).get("variables", {}).get("id") for r in records
             if r.purpose == "auxiliary" and r.path == "/graphql"}
-    nodes = {key: _Read(node, "graphql", missing) if isinstance(node, dict) else None for key, node in nodes.items()}
+    node_view = _Undefined if stage == "precheck" else (lambda node: _Read(node, "graphql", missing))
+    nodes = {key: node_view(node) if isinstance(node, dict) else None for key, node in nodes.items()}
     timeline = [_Read(e, "rest", missing) if isinstance(e, dict) else e for r in records if r.view == "rest"
                 for e in r.data]
     if stage == "precheck":

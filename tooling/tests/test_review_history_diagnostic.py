@@ -2394,6 +2394,28 @@ class PrecheckStageTest(unittest.TestCase):
                 self.assertOutcome(result, "agree", "none")
 
     @needs_node
+    def test_a_node_key_the_script_finds_missing_is_a_rejection_not_a_fault(self):
+        # R5: `groupSource` compares each node key with `!==`, so a missing one rejects the source where
+        # `original_response` would raise; the pre-check's replay follows the script, not the gates reader.
+        isolated = control()
+        for thread in isolated["review_threads"]:
+            thread["isResolved"] = thread["id"] == "PRRT_T08"
+        ref_data = copy.deepcopy(isolated)
+        ref_data["issue_comment_nodes"]["IC_9401"]["lastEditedAt"] = "2000-01-03T04:35:00Z"
+        for key in ("databaseId", "body", "createdAt", "lastEditedAt", "isMinimized", "author", "all"):
+            with self.subTest(key):
+                data = copy.deepcopy(isolated)
+                node = data["issue_comment_nodes"]["IC_9401"]
+                if key == "all":
+                    node.clear()
+                else:
+                    del node[key]
+                result, _, report, derivation = self.staged(data, ref_data=ref_data)
+                self.assertNotEqual(report["timeline"], "not required")
+                self.assertEscalation(derivation, True)
+                self.assertOutcome(result, "agree", "none")
+
+    @needs_node
     def test_an_extra_author_field_the_script_accepts_is_a_reader_decision_difference(self):
         data = control()
         for thread in data["review_threads"]:
