@@ -130,3 +130,4 @@ on the human's behalf.
 - 2026-12-22 — resumed: implement session T006-T009 (Phase 3: User Story 1) from pushed checkpoint 1f7fbb6; head, sole writer and Q56 approval for design 1bd0d58 verified
 - 2026-12-22 — T006 done: gates and sweep stage runners; 14 new offline StageRunnerTest cases pass (54 in module), triage_sweep.py byte-identical; nothing run on GitHub
 - 2026-12-22 — T007 done: R6 precedence for gates and sweep (input changed hook added); 9 OutcomePrecedenceTest cases, each fault class in both stages, none yields agree; 63 module tests pass; nothing run on GitHub
+- 2026-12-22 — paused after T007: session time budget (T008 pre-check host does not fit the remaining budget above the reserve); next T008-T009
