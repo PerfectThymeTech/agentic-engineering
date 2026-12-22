@@ -27,6 +27,12 @@ required user action. Never overwrite or retry an uncertain upload.
 `bytes-match` and `cloudVerified: false` mean content comparison only.
 Never transcribe a version from chat as evidence. A cached download,
 separate metadata lookup or successful upload cannot verify a cycle.
+Before the person approves a sample, name the destination folder in the
+chat and have them check the approval card's details against it: the card
+may show only an identifier. Each file can need its own platform approval.
+If the name already exists, stop: never retry under another name. Only the
+first download in a conversation, or a separate read of the synced copy,
+is fresh proof; a repeated download can return the old copy.
 
 **Normal direct and draft requests only:**
 
@@ -115,6 +121,26 @@ retype them. An output-only request gets the items file and no PC commands.
 The digest shows that the file is unchanged since `pack`. It does not prove
 who wrote the items or that the chat recorded them correctly, so the person
 compares the summary with what was said.
+
+### Say what this access allows
+
+| Access in this session | What it allows | What it can't do | Next step |
+| --- | --- | --- | --- |
+| **Attached writable task folder** | Hold private output; hold a record only if the helper can read and write it there | Prove your rights, sync or a cloud copy | Check the exact folder, then use the mode rules below |
+| **Link or cloud reference without a folder** | Identify a destination | Give the helper files to read or write | Synced desktop handoff |
+| **Read-only copy** | Support reading, research and answers | Start or save a cycle | Transfer set (above), then the synced desktop handoff |
+| **Cowork's own file tools** (connector) | Create new files one at a time and refuse an existing name, once seen in this session | Replace a file safely, keep other writers out, save a cycle or verify it | Separately authorized synthetic sample only; otherwise the synced desktop handoff |
+
+Judge each row on its own evidence in this session and say what was
+verified and what wasn't. An empty or missing task folder says nothing
+about the connector, and a working connector says nothing about the folder.
+A link or a picked reference isn't a mounted folder. Offer a direct save
+only when its support is verified; otherwise recommend one reviewed handoff
+to the synced desktop route.
+
+Uploading files is never a save, even when each one matches and the manifest
+went last. It isn't an atomic replacement, an exclusive lock or one save of
+several files, and a single refused stale update doesn't make it one.
 
 ### Choose a mode
 

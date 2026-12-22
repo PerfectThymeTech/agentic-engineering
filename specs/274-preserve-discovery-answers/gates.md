@@ -69,3 +69,5 @@ on the human's behalf.
 - 2026-12-22 — T008: T008 done: transfer pack and show with 12 tests. Full suite of 355 tests passed, after updating the two schema counts from 15 to 16.
 - 2026-12-22 — T009: T009 done: 12 transfer apply tests and the full suite (367 tests, 8 modules) pass; schema self-check ok
 - 2026-12-22 — T010: T010 done: guidance in both package layouts, guide example runs; full suite (369 tests, 8 modules) and skill lint pass
+- 2026-12-22 — implement session: T011 (Phase 7)
+- 2026-12-22 — T011: T011 done: save choices per kind of access in commit-modes.md and the operating guide; full suite 371 tests passed, skill lint clean

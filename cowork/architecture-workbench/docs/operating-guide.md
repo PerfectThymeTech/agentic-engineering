@@ -197,6 +197,29 @@ proposals. Review and save the cycle as usual.
 The digest detects a file that changed after `pack`. It does not show who
 wrote the items or whether the chat recorded them correctly.
 
+## Know how you can save
+
+| Access in this session | What it allows | What it can't do | Next step |
+| --- | --- | --- | --- |
+| **Attached writable task folder** | Hold private output; hold a record only if the helper can read and write it there | Prove your rights, sync or a cloud copy | Check the exact folder, then follow [Run a cycle](#run-a-cycle) |
+| **Link or cloud reference without a folder** | Identify a destination | Give the helper files to read or write | Synced desktop handoff |
+| **Read-only copy** | Support reading, research and answers | Start or save a cycle | [Transfer set](#carry-work-out-of-a-read-only-chat), then the synced desktop handoff |
+| **Cowork's own file tools** (connector) | Create new files one at a time and refuse an existing name, once seen in this session | Replace a file safely, keep other writers out, save a cycle or verify it | A separately authorized synthetic sample only ([Agent-mediated saves](#agent-mediated-saves)); otherwise the synced desktop handoff |
+
+Cowork judges each row on its own evidence in this session and says what was
+verified and what wasn't. An empty or missing task folder says nothing
+about the connector, and a working connector says nothing about the folder.
+A link or a picked reference isn't a mounted folder. It offers a direct save
+only when its support is verified; otherwise it recommends one reviewed handoff
+to the synced desktop route.
+
+Uploading files is never a save, even when each one matches and the manifest
+went last. It isn't an atomic replacement, an exclusive lock or one save of
+several files, and a single refused stale update doesn't make it one.
+
+A local save and a cloud copy are reported separately. After a save, wait for
+sync and check the shared version online or in a fresh session.
+
 ## Start a project
 
 Initialize a shared project through the original group library, not a
@@ -275,9 +298,11 @@ Stop rather than starting a cycle, changing permissions or seeking confirmation.
 For an explicitly authorized sample only, keep the new file outside both
 the record and working copy. Use create-if-absent, never replace an existing
 item, and check the destination before retrying an uncertain operation.
-Cowork may require a person to approve the upload. The sample can remain
-until the owner removes it. Compare the generated file with a separate
-original download, not a preview:
+Cowork names the destination first; check the approval card's details
+against it, because the card may show only an identifier. Each file can need
+its own approval. If the name already exists, stop and don't use another
+name. The sample can remain until the owner removes it. Compare the
+generated file with a separate original download, not a preview:
 
 ```text
 python tools/workbench.py mediated compare --source original.md --download downloaded.md
@@ -286,8 +311,9 @@ python tools/workbench.py mediated compare --source original.md --download downl
 `bytes-match` (exit 0) reports byte count and SHA-256 with `cloudVerified`
 false. Different contents fail (exit 1); invalid or aliased inputs fail
 (exit 2). A controlled sample matched byte for byte, but a repeat download
-reused a cached copy. The version was available separately, not bound to
-the downloaded bytes. A matching metadata pair is not a version-pinned read.
+reused a cached copy. Only the first download in a conversation, or a
+separate read of the synced copy, counts as a fresh comparison. The version
+was available separately, not bound to the downloaded bytes. A matching metadata pair is not a version-pinned read.
 
 The local onboarding rehearsal inventories a ready C000 test tree against
 an explicitly empty simulated target, with the manifest last. It does not
