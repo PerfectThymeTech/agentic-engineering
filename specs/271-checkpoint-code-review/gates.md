@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 6
 converge_gap_passes: 3
-review_rounds: 9
+review_rounds: 10
 updated: 2026-12-22
 ---
 
@@ -133,3 +133,4 @@ on the human's behalf.
 - 2026-12-22 — review round 9: 5 applied (existing fixes verified on a0dbbe87a62f), 0 rejected, 0 escalated; no code changes
 - 2026-12-22 — converge pass 6 (full, final after the verification batch, 68 keys) on a0dbbe8 (tree faeeb12; base 51e397b; approval 88bdd46, no design drift): next=repair, no functional gap, two LOW gaps: T012 left the finish job's full-history checkout behind when the request moved to request_review; T014 left one sentence in docs/process.md naming the last job as the requester. pr_head: every applicable check passed in CI run 51116225578 attempt 1
 - 2026-12-22 — repair of both gaps on a98f2c4, chosen by @marvinbuss in the Project (no design change, no task reworded): T012: finish checks out only tooling/ci and .github/CODEOWNERS again, as on main, and the lock is recompiled with gh-aw v1.4.8; request_review keeps its full history; the finish assertion in test_a_round_that_pushed_requests_one_review_and_never_fails_for_it fails before the change and passes after. T014: docs/process.md names the request_review job and links to when it asks. Converge pass 7 runs on the pushed revision with pr_head checks and is reported to the maintainer without a ledger-only push, so converge still shows the result of pass 5
+- 2026-12-22 — review round 10: 0 applied, 1 rejected, 4 escalated
