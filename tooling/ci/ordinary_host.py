@@ -52,6 +52,16 @@ class Publisher(Protocol):
         or current attempt metadata cannot be established.
         """
 
+    def introducing_validation(self, repository: str, workflow: int, *, pr: int, head_ref: str, head_sha: str,
+                               base_ref: str, base_sha: str) -> dict | None:
+        """Independently read all Actions runs for a task's introducing commit and recorded base.
+
+        Like validation_runs, plus the jobs of each run's current attempt and their check runs, each
+        collection with its total (jobs_total_count, checks_total_count). Never reuse github(),
+        validation_runs, the checkpoint or child observations. Return None if complete scope cannot be
+        established.
+        """
+
     def local_checks(self) -> list[dict]:
         """Publisher's own pre-save test results bound to the tested task and local commit."""
 
@@ -263,12 +273,12 @@ def one_record(records, **keys):
     return matches[0]
 
 
-def validation_run_matches(run, pr, workflow):
+def validation_run_matches(run, pr, workflow, head=None, base=None):
     return (identifiers(run["id"], run["workflow_id"], run["run_attempt"], run["check_suite_id"], run["pr"])
             and run["workflow_id"] == workflow and run["event"] == "pull_request"
             and run["repository"] == pr["head"]["repo"]["full_name"] and run["pr"] == pr["number"]
-            and run["head_branch"] == pr["head"]["ref"] and run["head_sha"] == pr["head"]["sha"]
-            and run["base_branch"] == pr["base"]["ref"] and run["base_sha"] == pr["base"]["sha"])
+            and run["head_branch"] == pr["head"]["ref"] and run["head_sha"] == (head or pr["head"]["sha"])
+            and run["base_branch"] == pr["base"]["ref"] and run["base_sha"] == (base or pr["base"]["sha"]))
 
 
 def latest_validation_run(host, pr, workflow):
@@ -280,6 +290,10 @@ def latest_validation_run(host, pr, workflow):
     require(runs and all(validation_run_matches(run, pr, workflow) for run in runs)
             and len({run["id"] for run in runs}) == len(runs),
             "Verify the complete validation run listing for this PR and base")
+    return latest_attempt(runs)
+
+
+def latest_attempt(runs):
     try:
         starts = {run["id"]: auto_continue._stamp(run.get("run_started_at")) for run in runs}
     except (TypeError, ValueError):
@@ -326,14 +340,67 @@ def verify_validation(feature, github, evidence, rules, host):
             "Refresh the complete required checks and their validation results")
 
 
-def verify_transitions(evidence, rules):
-    """Introducing-commit results may come only from trusted published workflows; the child binds the commits."""
-    workflows = {rule["workflow"] for rule in rules if rule["gate"] == "published"}
+INTRODUCING = "Verify introducing-commit validation independently; inspect only"
+
+
+def introducing_checks(rules, task, commit, base):
+    """Published rules for the task and inputs changed between its introducing commit and recorded base."""
+    fork = git("merge-base", commit, base)
+    changed = set()
+    for start, end in ((fork, base), (fork, commit)):
+        changed.update(git("diff", "--no-ext-diff", "--no-textconv", "--no-renames",
+                           "--name-only", "-z", start, end, "--").split("\0")[:-1])
+    required = [(rule["workflow"], rule["name"]) for rule in rules
+                if rule["gate"] == "published" and (not rule["tasks"] or task in rule["tasks"])
+                and (not rule["paths"] or any(p == name or name.startswith(p.rstrip("/") + "/")
+                                              for p in rule["paths"] for name in changed))]
+    require(required and len(set(required)) == len(required), INTRODUCING)
+    return required
+
+
+def introducing_result(host, pr, workflow, name, commit, base):
+    """Bind one job and check of the newest run for the introducing commit from the host's own reads."""
+    page = host.introducing_validation(pr["head"]["repo"]["full_name"], workflow, pr=pr["number"],
+                                       head_ref=pr["head"]["ref"], head_sha=commit,
+                                       base_ref=pr["base"]["ref"], base_sha=base)
+    require(isinstance(page, dict), INTRODUCING)
+    runs = rows(page, "workflow_runs")
+    jobs = rows(page, "jobs", count_key="jobs_total_count")
+    checks = rows(page, "checks", count_key="checks_total_count")
+    require(runs and all(validation_run_matches(run, pr, workflow, commit, base) for run in runs)
+            and len({run["id"] for run in runs}) == len(runs), INTRODUCING)
+    run = latest_attempt(runs)
+    job = one_record(jobs, run_id=run["id"], name=name)
+    check = one_record(checks, id=job["check_id"])
+    tested = check["head_sha"]
+    require(identifiers(job["id"], job["run_attempt"], check["id"], check["suite_id"], check["job_id"])
+            and job["run_attempt"] == run["run_attempt"] and check["job_id"] == job["id"]
+            and check["suite_id"] == run["check_suite_id"] and check["name"] == name
+            and check["app"] == "github-actions" and isinstance(tested, str)
+            and re.fullmatch("[0-9a-f]{40}", tested) is not None, INTRODUCING)
+    require(git("show", "-s", "--format=%P", tested).split() == [base, commit] if tested != commit
+            else git("merge-base", base, commit) == base, INTRODUCING)
+    passed = all(row["status"] == "completed" and row["conclusion"] == "success" for row in (run, job, check))
+    return dict(origin=check["app"], workflow=workflow, run=run["id"], attempt=job["run_attempt"],
+                latest_attempt=run["run_attempt"], job=job["id"], check=check["id"], sha=tested, base=base,
+                result="success" if passed else str(check["conclusion"] or check["status"]))
+
+
+def verify_transitions(github, evidence, rules, host):
+    """Credit introducing-commit results only as the host itself observes them; the child binds the commits."""
+    pr = github["pr"]
     for transition in evidence["checkpoint"]["transitions"]:
-        records = transition.get("validation") or []
-        require(isinstance(records, list) and all(isinstance(record, dict) and record.get("workflow") in workflows
-                                                  and record.get("origin") == "github-actions" for record in records),
-                "Verify introducing-commit validation against the trusted policy; inspect only")
+        records = transition.get("validation")
+        if not records:
+            continue
+        require(isinstance(records, list) and all(isinstance(record, dict) for record in records)
+                and len({record.get("base") for record in records}) == 1, INTRODUCING)
+        commit, base = transition["commit"], records[0]["base"]
+        require(all(isinstance(sha, str) and re.fullmatch("[0-9a-f]{40}", sha) for sha in (commit, base))
+                and isinstance(transition["task"], str), INTRODUCING)
+        observed = [introducing_result(host, pr, workflow, name, commit, base)
+                    for workflow, name in introducing_checks(rules, transition["task"], commit, base)]
+        require(records == observed, INTRODUCING)
 
 
 def verify_relays(feature, assignment, github, policy):
@@ -421,7 +488,7 @@ def collect(feature, host):
     verify_approval(feature, github, evidence)
     rules = host.validation_policy()
     verify_validation(feature, github, evidence, rules, host)
-    verify_transitions(evidence, rules)
+    verify_transitions(github, evidence, rules, host)
     action = evidence["action"]
     if action["event"] == "save":
         required = applicable_checks(feature, github["pr"], evidence, rules, "pre-save")
@@ -522,6 +589,7 @@ def verify(feature, host, event, task):
                 and feature.resolve() == feature.absolute()
                 and all(not (feature / name).is_symlink() for name in (*sdd_gates.APPROVED_ARTIFACTS, "gates.md")),
                 "Use a regular feature directory in the checkout")
+        require(host is not None, "Native host binding unavailable; inspect only")
         trusted_dependencies()
         evidence, first = collect(feature, host)
         action = evidence["action"]

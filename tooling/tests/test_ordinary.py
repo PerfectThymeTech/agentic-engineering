@@ -11,6 +11,7 @@ import time
 import unittest
 from contextlib import chdir
 from copy import deepcopy
+from functools import partial
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
@@ -1230,12 +1231,27 @@ class OrdinaryResumeTest(unittest.TestCase):
         validation_runs = dict(total_count=1, workflow_runs=[dict(github["validation"]["runs"][0], run_number=2)])
         return assignment, github, deepcopy(self.evidence), validation_runs
 
+    def introducing_reads(self, repository, workflow, *, pr, head_ref, head_sha, base_ref, base_sha,
+                          names=("Harness",)):
+        """The host's own Actions reads for an introducing commit: one run, its jobs and check runs."""
+        run = dict(id=12, workflow_id=workflow, run_attempt=1, check_suite_id=15, event="pull_request",
+                   repository=repository, pr=pr, head_branch=head_ref, head_sha=head_sha, base_branch=base_ref,
+                   base_sha=base_sha, run_started_at="2026-12-21T00:01:00Z", status="completed",
+                   conclusion="success")
+        jobs = [dict(id=13 + 10 * index, run_id=12, run_attempt=1, name=name, check_id=14 + 10 * index,
+                     status="completed", conclusion="success") for index, name in enumerate(names)]
+        checks = [dict(id=job["check_id"], job_id=job["id"], name=job["name"], suite_id=15, app="github-actions",
+                       head_sha=head_sha, status="completed", conclusion="success") for job in jobs]
+        return dict(total_count=1, workflow_runs=[run], jobs_total_count=len(jobs), jobs=jobs,
+                    checks_total_count=len(checks), checks=checks)
+
     def verifier_source(self, root=None):
         root = root or self.trusted
         return dict(root=str(root), digests={str(path): hashlib.sha256((root / path).read_bytes()).hexdigest()
                                              for path in ordinary_host.VERIFIER})
 
-    def host_resume(self, first, last, *, rules=None, before=None, save=None, checks=None, verifier="trusted"):
+    def host_resume(self, first, last, *, rules=None, before=None, save=None, checks=None, verifier="trusted",
+                    introducing=("Harness",)):
         host = Mock()
         host.validation_policy.return_value = rules if rules is not None else [
             dict(workflow=11, name="Harness", gate="published", tasks=[], paths=[])]
@@ -1244,6 +1260,7 @@ class OrdinaryResumeTest(unittest.TestCase):
         host.observations.side_effect = [first[2], last[2]]
         host.validation_runs.side_effect = [first[3], last[3]]
         host.local_checks.side_effect = checks
+        host.introducing_validation.side_effect = partial(self.introducing_reads, names=introducing)
         host.verifier.return_value = self.verifier_source() if verifier == "trusted" else verifier
         with chdir(self.work), patch.dict(os.environ, self.env, clear=True):
             if save:
@@ -1616,6 +1633,60 @@ class OrdinaryResumeTest(unittest.TestCase):
                 self.assertEqual(("stop", "maintainer"), (result["result"], result["actor"]), result)
                 self.assertIn("introducing", result["reason"].lower(), result)
 
+    def test_host_corroborates_introducing_validation_with_its_own_reads(self):
+        commit = self.evidence["checkpoint"]["transitions"][0]["commit"]
+        base = self.evidence["action"]["base"]["sha"]
+        genuine = self.introduced(commit)[0]
+        merge = {order: self.git("commit-tree", f"{commit}^{{tree}}", "-p", order[0], "-p", order[1], "-m", "test")
+                 for order in ((base, commit), (commit, base))}
+        reads = self.introducing_reads
+
+        def altered(change):
+            def read(*args, **kwargs):
+                page = reads(*args, **kwargs)
+                return change(page) or page
+            return read
+
+        def newer(page):
+            page["workflow_runs"].append(dict(page["workflow_runs"][0], id=16, run_started_at="2026-12-21T00:03:00Z",
+                                              conclusion="failure"))
+            page["jobs"].append(dict(page["jobs"][0], id=33, run_id=16, check_id=34))
+            page["checks"].append(dict(page["checks"][0], id=34, job_id=33, conclusion="failure"))
+            page.update(total_count=2, jobs_total_count=2, checks_total_count=2)
+
+        forged = dict(run=dict(genuine, run=99), attempt=dict(genuine, attempt=2, latest_attempt=2),
+                      job=dict(genuine, job=99), check=dict(genuine, check=99), result=dict(genuine, result="failure"),
+                      merge=dict(genuine, sha=merge[(base, commit)]),
+                      unrelated_base=dict(genuine, base=merge[(base, commit)]))
+        observed = dict(missing=lambda *a, **k: None, truncated=altered(lambda page: page.update(total_count=2)),
+                        failed=altered(lambda page: page["checks"][0].update(conclusion="failure")),
+                        superseded=altered(newer),
+                        other_pr=altered(lambda page: page["workflow_runs"][0].update(pr=44)),
+                        attempt=altered(lambda page: page["jobs"][0].update(run_attempt=2)),
+                        reversed=altered(lambda page: page["checks"][0].update(head_sha=merge[(commit, base)])))
+        cases = [(name, [record], None) for name, record in forged.items()]
+        cases += [(name, [genuine], read) for name, read in observed.items()]
+        cases.append(("reversed merge", [dict(genuine, sha=merge[(commit, base)])], observed["reversed"]))
+        for name, records, read in cases:
+            with self.subTest(case=name), \
+                    patch.object(ordinary_host, "installed_resume", wraps=ordinary_host.installed_resume) as child:
+                first = self.host_reads()
+                first[2]["checkpoint"]["transitions"][0]["validation"] = records
+                with patch.object(self, "introducing_reads", read or reads):
+                    result, _ = self.host_resume(first, deepcopy(first))
+                child.assert_not_called()
+                self.assert_inspection(result)
+                self.assertEqual("maintainer", result["actor"])
+                self.assertIn(result["reason"], (ordinary_host.INTRODUCING, "Refresh incomplete GitHub pages"))
+        first = self.host_reads()
+        first[2]["checkpoint"]["transitions"][0]["validation"] = [dict(genuine, sha=merge[(base, commit)])]
+        with patch.object(self, "introducing_reads",
+                          altered(lambda page: page["checks"][0].update(head_sha=merge[(base, commit)]))):
+            result, host = self.host_resume(first, deepcopy(first))
+        self.assertEqual("consistent", result["result"], result)
+        host.introducing_validation.assert_called_with(REPO, 11, pr=43, head_ref=BRANCH, head_sha=commit,
+                                                       base_ref="main", base_sha=base)
+
     def test_host_accepts_current_successful_attempt_for_exact_pr_revisions(self):
         first = self.host_reads()
         validation, action, listing = first[1]["validation"], first[2]["action"], first[3]
@@ -1683,7 +1754,12 @@ class OrdinaryResumeTest(unittest.TestCase):
         for key in ("required", "validation"):
             records = first[2]["action"][key]
             records.append(dict(records[0], job=23, check=24))
-        result, _ = self.host_resume(first, deepcopy(first), rules=rules)
+        both = ("Harness", "First task")
+        result, _ = self.host_resume(first, deepcopy(first), rules=rules, introducing=both)
+        self.assertEqual(ordinary_host.INTRODUCING, result["reason"])
+        records = first[2]["checkpoint"]["transitions"][0]["validation"]
+        records.append(dict(records[0], job=23, check=24))
+        result, _ = self.host_resume(first, deepcopy(first), rules=rules, introducing=both)
         self.assertEqual("consistent", result["result"])
         self.assertEqual("T002", result["task"])
 
