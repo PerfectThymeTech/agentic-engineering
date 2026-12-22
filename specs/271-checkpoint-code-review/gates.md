@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: in-progress
-converge_passes: 8
+converge: converged
+converge_passes: 9
 converge_gap_passes: 3
 review_rounds: 11
 updated: 2026-12-22
@@ -158,3 +158,5 @@ on the human's behalf.
 - 2026-12-22 — T019 changed one case of test_only_a_completed_copilot_review_refreshes_gates: a run that failed before a Copilot change request now reruns once, as GatesRefresh requires while a change request is outstanding (approved in Q16). All other existing refresh and coverage cases pass unchanged
 - 2026-12-22 — FR-011 mapping, T019 in tooling/tests/test_sweep_replay.py: test_an_outstanding_change_request_reruns_the_newest_stale_run_once, test_a_dismissal_that_changes_the_decision_refreshes_gates_once and test_a_fork_with_a_change_request_ignores_runs_that_may_be_another_pull_requests. They failed before the change (31 subtests); afterwards 221 tests passed in test_sweep_replay, test_code_review, test_auto_continue and test_triage_decisions
 - 2026-12-22 — implementation complete
+- 2026-12-22 — converge pass 9 (full, initial after the Q16 approval, 75 keys) on a160e7c (tree ce1fafd; base 51e397b; approval 6ebfd36 of design 40917a6, no design drift): next=eligible, no gaps; 30 requirement, acceptance and success, 14 plan, 19 tasks, 7 constitution, 5 test groups checked. All checks local, before the push: python-unittest 1410 tests on Linux (Python 3.12, Git 2.56) with 1 skipped there, test_lint_step_on_fixture_scripts, which passed on Windows with PSScriptAnalyzer 1.24.0; shellcheck, action-pins, actionlint (pinned commit), gh-aw-compile v1.4.8, dependency-review-synthetic and powershell-lint passed; project-checks is still the template's placeholder. Not run locally: Dependency review, which needs the published head (no dependency or action reference changed). The pr_head checks are reported to the maintainer without a ledger-only push. The new fork refresh and readiness guard are live only after the merge
+- 2026-12-22 — converged after 9 pass(es); tests green
