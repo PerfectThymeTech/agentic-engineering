@@ -1519,6 +1519,19 @@ class PrecheckStageTest(unittest.TestCase):
         self.assertTrue(any("/issues/comments/" in r.path for r in transport.records))
         self.assertTrue(all(m in ("GET", "POST") for m, _, _ in calls))
 
+    @needs_node
+    def test_an_invalid_first_timeline_page_is_not_followed(self):
+        data, calls = control(), []
+        self.assertGreater(len(data["rest_timeline_pages"]), 1)
+        data["rest_timeline_pages"][0].insert(0, {"id": 8000, "event": ""})
+        transport = diagnostic.Transport("octo/repo", 14, opener=precheck_opener(data, calls))
+        hosted = diagnostic.host_precheck(transport, diagnostic.step_script(LOCK_TEXT),
+                                          {"GITHUB_WORKFLOW_SHA": REVISION, "GITHUB_SERVER_URL": "https://github.com",
+                                           "BLOCKED_USERS": ""})
+        self.assertTrue(hosted.failed)
+        self.assertEqual(hosted.report["reason"], "invalid timeline event")
+        self.assertEqual(sum(urlsplit(url).path.endswith("/timeline") for _, url, _ in calls), 1)
+
     def run_script(self, script, **changes):
         lock_text, source_text = step_texts(script)
         return self.run_stage(lock_text=lock_text, source_text=source_text,

@@ -86,7 +86,11 @@ const github = guard({
         throw new Error("refused");
       }
       return (async function* () {
-        for (const data of await call("timeline", {})) yield { data };
+        for (;;) {
+          const data = await call("timeline", {});
+          if (data === null) return;
+          yield { data };
+        }
       })();
     },
   }, "method"),

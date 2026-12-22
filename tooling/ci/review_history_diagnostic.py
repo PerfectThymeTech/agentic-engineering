@@ -22,6 +22,7 @@ import time
 import urllib.error
 import urllib.request
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -462,9 +463,12 @@ class Transport:
 
     def rest_pages(self, endpoint: str, *, purpose: str, view: str | None = None) -> list:
         """Follow `Link: rel="next"` on the same path to explicit exhaustion; the `--paginate --slurp` shape."""
+        return list(self.iter_rest_pages(endpoint, purpose=purpose, view=view))
+
+    def iter_rest_pages(self, endpoint: str, *, purpose: str, view: str | None = None) -> Iterator[list]:
         url = f"{self.api_url}/{endpoint}"
         first_path = urlsplit(url).path
-        seen, pages = set(), []
+        seen = set()
         while url:
             path = urlsplit(url).path
             if url in seen or path != first_path:
@@ -479,11 +483,10 @@ class Transport:
                 self._fault(purpose, view, "partial", path)
                 raise HttpError(response.status)
             self._record(view, purpose, "GET", path, data)
-            pages.append(data)
             url = urljoin(url, following) if following else None
-        if view:
-            self.view(view).complete = not self.view(view).faults
-        return pages
+            if view and url is None:
+                self.view(view).complete = not self.view(view).faults
+            yield data
 
     def graphql(self, query: str, variables: dict, *, purpose: str, view: str | None = None) -> dict:
         body = json.dumps({"query": query, "variables": variables}).encode()
@@ -1376,7 +1379,7 @@ class HostResult:
     violations: list
 
 
-def _serve(transport: Transport, name, args) -> dict:
+def _serve(transport: Transport, name, args, timeline: Iterator[list]) -> dict:
     """One client call of the pre-check script, sent only through the read-only transport."""
     repo = f"repos/{transport.repo}"
     try:
@@ -1392,9 +1395,7 @@ def _serve(transport: Transport, name, args) -> dict:
                 return {"ok": False, "status": 200}
             return {"ok": True, "value": data.get("data")}
         if name == "timeline":
-            pages = transport.rest_pages(f"{repo}/issues/{transport.pr}/timeline?per_page=100", purpose="reader",
-                                         view="rest")
-            return {"ok": True, "value": pages}
+            return {"ok": True, "value": next(timeline, None)}
         if name == "pull":
             path, purpose = f"{repo}/pulls/{transport.pr}", "reader"
         elif name == "permission" and isinstance(args.get("username"), str):
@@ -1433,6 +1434,8 @@ def host_precheck(transport: Transport, script: str, env: dict, *, node: str | N
     child = subprocess.Popen([node, str(PRECHECK_HOST)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL, env={}, cwd=str(PRECHECK_HOST.parent))
     lines: queue.Queue = queue.Queue()
+    timeline = transport.iter_rest_pages(f"repos/{transport.repo}/issues/{transport.pr}/timeline?per_page=100",
+                                         purpose="reader", view="rest")
 
     def pump():
         for line in child.stdout:
@@ -1459,7 +1462,7 @@ def host_precheck(transport: Transport, script: str, env: dict, *, node: str | N
             if kind == "hello" and names is None:
                 names = message.get("env")
             elif kind == "call" and names is not None:
-                write(dict(_serve(transport, message.get("name"), message.get("args")), id=message.get("id")))
+                write(dict(_serve(transport, message.get("name"), message.get("args"), timeline), id=message.get("id")))
             elif kind == "done" and names is not None:
                 report = message.get("report")
                 return HostResult(list(names), report if isinstance(report, dict) else None,
