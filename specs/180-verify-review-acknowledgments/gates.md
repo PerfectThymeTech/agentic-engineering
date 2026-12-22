@@ -11,7 +11,7 @@ analyze_passes: 5
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: done
 converge: pending
 converge_passes: 2
 converge_gap_passes: 1
@@ -135,3 +135,4 @@ on the human's behalf.
 - 2026-12-22 — analyze pass 5 at 84ed457: 0 findings (decisions.py clean; Q16–Q19 applied); analyze passed after 5 passes; waiting for approval
 - 2026-12-22 — Q20 implementation approval posted for design 84ed457 (round 5); awaiting human
 - 2026-12-22 — approved for implementation by @marvinbuss (PR #250 comment 7959991197, Q20: A, Project form; design revision 84ed457, spec/plan/tasks unchanged since; head 7ddf7b0, sole writer). Scope: T023 offline report, its tests and two fixtures; review-history hold unchanged
+- 2026-12-22 — implementation complete: T023 at b4f6fbc under approval 84ed457 (Q20). triage_report 119 OK (4 new TimelineMetadataTest cases failed before the fix); both fixtures add only minimized:false and last_edited_at:null and replay byte-identical with unchanged six proven_fix and confirmed reply/absent resolution; focused compatibility suite OK; harness 1466 run, 2 known env-only supply-chain failures; git diff --check clean
