@@ -509,6 +509,14 @@ class GitHub:
         except (KeyError, TypeError, AttributeError):
             raise Ineligible("Missing independent review evidence") from None
 
+    def code_review_exhausted(self, number: int) -> bool:
+        """Whether only a person can request the next Copilot review. The notice tells the maintainers."""
+        try:
+            pr = self.request([f"repos/{self.repo}/pulls/{number}"])
+            return code_review.exhausted(self, pr, self.pages(f"issues/{number}/timeline"))
+        except (KeyError, TypeError, AttributeError):
+            raise Ineligible("Missing Copilot review requests") from None
+
     def request_review(self, number: int, kind: recovery.Reviewer) -> None:
         if kind == "code":
             try:
@@ -952,6 +960,15 @@ def reconcile_ci(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, rec
     if needed is None:
         store.verified(state, observed)
         return RetryResult("verified")
+    if needed == "code":
+        store._recheck()
+        if api.code_review_exhausted(snapshot.number):
+            # A person decides, without a deadline: the budget notice already mentions the maintainers.
+            if state.deadline:
+                store._compare(state)
+                store._persist(replace(state, edits=state.edits + 1, deadline=None),
+                               "CI recovery: waiting for a person to request a Copilot review.")
+            return RetryResult("waiting", waiting_for="person")
     if any(review.head == snapshot.head and review.kind == needed for review in state.reviews):
         return RetryResult("waiting", waiting_for="review")
     store.review(state, needed, now)
@@ -1061,7 +1078,7 @@ def monitor(api: GitHub, number: int, policy: dict[str, recovery.Workflow], defa
             result = reconcile_ci(api, snapshot, policy, default_sha, settings, key, enabled, now)
         except Ineligible as problem:
             return _report(store, problem, now, people)
-        if result.outcome == "waiting":
+        if result.outcome == "waiting" and result.waiting_for != "person":
             return _report(store, Pending("Awaiting requested work", result.waiting_for), now, people)
         return result
     except Ineligible as error:

@@ -9,7 +9,8 @@ bookkeeping in the pull request's own feature ledger. Anything that can't be
 read or compared means that a review is required.
 
 `request` asks Copilot for at most one review with the workflow token, and at
-most LIMIT times since the pull request last became ready. It needs GH_TOKEN,
+most LIMIT times since the pull request last became ready. After that, it tells
+the maintainers once and leaves the decision to them. It needs GH_TOKEN,
 GITHUB_REPOSITORY and the full Git history with file contents. A person's own
 request is never counted or blocked.
 """
@@ -44,6 +45,7 @@ FRONT_MATTER = re.compile(r"---\n(.*?)\n---\n(.*)", re.DOTALL)
 HISTORY_ENTRY = re.compile(r"- \d{4}-\d{2}-\d{2} — (.+)")
 SHOWN_PATHS = 3
 LIMIT = 3
+BUDGET_NOTICE = "code-review-budget"
 REVIEWER = "users/copilot-pull-request-reviewer%5Bbot%5D"
 # The REST API can't request a review from a bot.
 REQUEST = """mutation($pullRequest: ID!, $bots: [ID!]!) {
@@ -151,6 +153,19 @@ def automatic_requests(pr: dict, timeline: list[dict]) -> int:
     return requesters.count(notify.NOTIFIER) + credited_to_person
 
 
+def exhausted(api: GitHub, pr: dict, timeline: list[dict]) -> bool:
+    """Whether no automatic request is left. If so, tell the maintainers once per ready cycle."""
+    if automatic_requests(pr, timeline) < LIMIT:
+        return False
+    if not notify.earlier(timeline, BUDGET_NOTICE, notify.ready_since(pr, timeline)):
+        people = notify.mention_line(notify.load_maintainers()) or "Maintainers"
+        body = (f"🔔 {people}: Three automatic Copilot reviews ran since this pull request became ready, and the "
+                "current head still needs one. Decide: re-request a review from Copilot, or leave the pull request "
+                f"unmerged.\n\n{notify.marker(BUDGET_NOTICE)}")
+        api.request(["--method", "POST", f"repos/{api.repo}/issues/{pr['number']}/comments", "-f", f"body={body}"])
+    return True
+
+
 def request(api: GitHub, number: int) -> str:
     """Request one review if the live head needs it. Returns the outcome; raises Ineligible when no request
     was made or confirmed. Never retry after that: the request may have arrived."""
@@ -163,7 +178,7 @@ def request(api: GitHub, number: int) -> str:
         return "pending"
     if coverage(api.pages(f"pulls/{number}/reviews"), base_ref(pr["base"]["ref"]), head).covered:
         return "covered"
-    if automatic_requests(pr, timeline) >= LIMIT:
+    if exhausted(api, pr, timeline):
         return "exhausted"
     bot = api.request([REVIEWER])["node_id"]
     live = api.request([f"repos/{api.repo}/pulls/{number}"])

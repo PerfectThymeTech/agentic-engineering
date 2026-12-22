@@ -12,6 +12,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tooling/ci"))
+import ci_recovery_github  # noqa: E402
 import code_review  # noqa: E402
 
 SPEC = importlib.util.spec_from_file_location(
@@ -203,7 +204,7 @@ class FakeGitHub:
         self.hour = 0
         self.pr = {"number": 7, "node_id": "PR_7", "state": "open", "draft": True, "created_at": self.now(),
                    "requested_reviewers": [], "base": {"ref": "main"}}
-        self.timeline, self.reviews, self.mutations = [], [], []
+        self.timeline, self.reviews, self.mutations, self.notices = [], [], [], []
         self.before_recheck = self.respond = None
         self.reads = 0
 
@@ -239,6 +240,12 @@ class FakeGitHub:
                 return self.respond()
             self.asked("github-actions[bot]")
             return json.dumps({"data": {"requestReviews": {"pullRequest": {"id": "PR_7"}}}})
+        if "POST" in args:
+            assert "repos/o/r/issues/7/comments" in args
+            body = args[-1].removeprefix("body=")
+            self.event("commented", "github-actions[bot]", user={"login": "github-actions[bot]"}, body=body)
+            self.notices.append(body)
+            return json.dumps({"id": 1, "body": body})
         path = args[-1].removeprefix("repos/o/r/").removesuffix("?per_page=100")
         if path == "pulls/7":
             self.reads += 1
@@ -256,7 +263,7 @@ class RequestTest(Repository):
         self.git("update-ref", "refs/remotes/origin/main", "main")
         self.hub = FakeGitHub(self.git)
         self.enterContext(mock.patch.object(code_review.sweep, "gh_text", self.hub.gh))
-        self.enterContext(mock.patch.dict("os.environ", GITHUB_REPOSITORY="o/r"))
+        self.enterContext(mock.patch.dict("os.environ", GITHUB_REPOSITORY="o/r", SDD_MAINTAINERS="ada, grace"))
 
     def push(self):
         """A material change that the last review doesn't cover."""
@@ -346,6 +353,60 @@ class RequestTest(Repository):
             self.request("requested", 1)
         self.reviewed_then_pushed()
         self.request("exhausted")
+
+    def test_triage_and_recovery_post_one_budget_notice_per_ready_cycle(self):
+        recovery = ci_recovery_github.GitHub("o/r", self.hub.gh, code_review.sweep)
+        for cycle in range(1, 3):
+            with self.subTest(cycle=cycle):
+                self.hub.ready(requested_by="github-actions[bot]")
+                for _ in range(2):
+                    self.reviewed_then_pushed()
+                    self.assertFalse(recovery.code_review_exhausted(7))
+                    self.request("requested", 1)
+                self.assertEqual(len(self.hub.notices), cycle - 1)
+                self.reviewed_then_pushed()
+                if cycle == 1:
+                    self.request("exhausted")
+                self.assertTrue(recovery.code_review_exhausted(7))
+                self.push()
+                self.request("exhausted")
+                self.assertTrue(recovery.code_review_exhausted(7))
+                self.assertEqual(len(self.hub.notices), cycle)
+                self.hub.draft()
+        self.assertEqual(self.hub.notices[0], self.hub.notices[1])
+        self.assertIn("@ada @grace: Three automatic Copilot reviews ran since", self.hub.notices[0])
+        self.assertIn("<!-- sdd-notify:code-review-budget -->", self.hub.notices[0])
+
+    def test_a_person_can_still_ask_after_the_budget_is_spent(self):
+        self.hub.ready()
+        for _ in range(2):
+            self.reviewed_then_pushed()
+            self.request("requested", 1)
+        self.reviewed_then_pushed()
+        self.request("exhausted")
+        self.assertFalse(code_review.coverage(self.hub.reviews, "main", self.git("rev-parse", "HEAD")).covered)
+        self.hub.asked("marvinbuss")
+        self.request("pending")
+        self.hub.reviewed()
+        self.request("covered")
+        self.assertEqual(len(self.hub.notices), 1)
+
+    def test_an_unconfirmed_notice_fails_and_is_posted_next_time(self):
+        self.hub.ready(requested_by="github-actions[bot]")
+        for _ in range(2):
+            self.hub.asked("github-actions[bot]")
+        self.reviewed_then_pushed()
+        gh = self.hub.gh
+
+        def rejected(args, *, timeout=None):
+            if "POST" in args:
+                raise subprocess.CalledProcessError(1, args)
+            return gh(args, timeout=timeout)
+
+        with mock.patch.object(code_review.sweep, "gh_text", rejected):
+            self.request("failed")
+        self.request("exhausted")
+        self.assertEqual(len(self.hub.notices), 1)
 
     def test_replay_readiness_bookkeeping_and_one_repair_make_two_automatic_requests(self):
         self.hub.ready()

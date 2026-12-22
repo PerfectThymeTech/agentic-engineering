@@ -101,7 +101,7 @@ change passes.
 
 **Independent test**: a fourth automatic request is suppressed with one notice.
 
-- [ ] T008 [US4] Post the
+- [X] T008 [US4] Post the
   [budget notice](contracts/code-review.md#messages) from
   `tooling/ci/code_review.py`, once per ready cycle, and make
   `tooling/ci/ci_recovery_github.py` wait for the review instead of raising a

@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from dataclasses import replace
+from functools import partial
 from io import StringIO
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -1008,8 +1009,9 @@ class VerificationTest(unittest.TestCase):
         del self.api.evidence
         self.enabled = Mock(return_value=True)
         # test_code_review.py covers both functions against real commits and the REST and GraphQL calls.
-        self.outcome = "requested"
-        for name, fake in (("coverage", self.coverage), ("request", self.request_code)):
+        self.outcome, self.exhausted = "requested", False
+        for name, fake in (("coverage", self.coverage), ("request", self.request_code),
+                           ("exhausted", lambda api, pr, timeline: self.exhausted)):
             patcher = patch.object(github.code_review, name, fake)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -1068,6 +1070,10 @@ class VerificationTest(unittest.TestCase):
     def reconcile(self):
         return github.reconcile_ci(self.api, self.snapshot, {PROJECT: self.workflow}, BASE,
                                    recovery.Settings(1, 3), b"fixture key", self.enabled, LATER)
+
+    def monitor(self, now):
+        return github.monitor(self.api, 7, {PROJECT: self.workflow}, BASE, recovery.Settings(1, 3),
+                              b"fixture key", self.enabled, now, "owner", "", self.fail)
 
     def rerun_repaired_head(self, contributor):
         self.ci.run.update(run_attempt=2, status="completed", conclusion="success")
@@ -1156,6 +1162,24 @@ class VerificationTest(unittest.TestCase):
         self.assertEqual(self.reconcile().outcome, "review_requested")
         self.assertEqual(self.reconcile().outcome, "waiting")
         self.assertEqual(self.requests, ["code"])
+
+    def test_a_spent_review_budget_waits_for_a_person_without_a_clock_or_a_second_alert(self):
+        self.reviews.append(dict(self.code, commit_id=HEAD, submitted_at="2026-12-10T10:00:00Z"))
+        self.exhausted = True
+        store = github.RecoveryStore(self.api, self.snapshot, b"fixture key", self.enabled)
+        store.wait(store.open(), recovery.Pending("CI still ran"), LATER)
+        self.assertEqual(self.monitor(LATER).outcome, "waiting")
+        self.assertIsNone(store.open().deadline)
+        self.assertIn("waiting for a person to request a Copilot review", self.history.comments[0]["body"])
+        writes = len(self.history.writes)
+        for later in ("2026-12-10T18:00:00Z", "2026-12-12T18:00:00Z"):
+            self.assertEqual(self.monitor(later).outcome, "waiting")
+        self.assertEqual(len(self.history.writes), writes)
+        self.assertFalse(self.requests or store.open().alerts)
+        # The person's review arrives. Only the independent spec review is missing now.
+        self.reviews.append(self.code)
+        self.assertEqual(self.monitor("2026-12-12T18:10:00Z").outcome, "review_requested")
+        self.assertEqual(self.requests, ["spec"])
 
     def test_repaired_revision_must_pass_the_originally_failed_job(self):
         self.reviews.extend([self.code, self.spec])
@@ -1377,11 +1401,7 @@ class VerificationTest(unittest.TestCase):
 
     def test_reverified_same_head_clears_waiting_status_and_deadline_once(self):
         self.reviews.extend([self.code, self.spec])
-
-        def watch():
-            return github.monitor(self.api, 7, {PROJECT: self.workflow}, BASE, recovery.Settings(1, 3),
-                                  b"fixture key", self.enabled, "2026-12-10T12:00:00Z", "owner", "", self.fail)
-
+        watch = partial(self.monitor, "2026-12-10T12:00:00Z")
         self.assertEqual(watch().outcome, "verified")
         self.ci.run.update(status="queued", run_attempt=2, conclusion=None)
         self.assertEqual(watch().outcome, "waiting")
