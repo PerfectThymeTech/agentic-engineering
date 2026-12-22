@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -51,3 +51,5 @@ on the human's behalf.
 - 2026-12-22 — tasks created or updated
 - 2026-12-22 — analyze passed after 1 pass(es) on f521555: 0 findings; Q4 waits for approval; Q1-Q3 answers recorded in questions.md at 8e7c535
 - 2026-12-22 — approved for implementation by @marvinbuss: Q4 A for design f521555 in the Project form (relayed); push and pull request allowed after validation
+- 2026-12-22 — implement session: T001-T003 (Phases 2 and 3; the assignment names all three tasks, 3 of at most 10)
+- 2026-12-22 — T001: 53 decision tests run, only the new test fails; E11 reads 'undecided · Next: maintainer' as expected

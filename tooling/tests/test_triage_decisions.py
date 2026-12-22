@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -130,6 +131,29 @@ class DecisionTest(unittest.TestCase):
         self.assertLess(view.render().index("[E11]"), view.render().index("[E22]"))
         self.assertIn("Next: triage", view.render())
         self.assertNotIn("[E33]", view.render())
+
+    def test_resolved_undecided_entry_says_resolving_is_not_a_decision(self):
+        owner = {"__typename": "User", "login": "owner"}
+        self.threads = [thread(number) for number in (11, 22, 33, 44, 55)]
+        _, opened, applied, explained, handoff = self.threads
+        for resolved in self.threads:
+            resolved["isResolved"] = resolved is not opened
+        applied["comments"].append(reply(401, "triage: apply", 4, owner))
+        explained["comments"].append(reply(402, "triage: explain why?", 4, owner))
+        handoff["comments"] += [
+            dict(reply(77, "triage: apply", 4, owner), url="https://github.com/octo/repo/pull/14#discussion_r77"),
+            reply(403, blocked(root=55) + FOOTER, 6)]
+        view = self.view()
+        states = dict(re.findall(r"^\*\*\[(E\d+)\]\([^)]*\)\*\* · (.+)$", view.render(), re.M))
+        self.assertEqual(states, {
+            "E11": "undecided · resolved on GitHub, not a decision · Next: maintainer",
+            "E22": "undecided · Next: maintainer",
+            "E33": "apply · Next: triage",
+            "E44": "explain · Next: triage",
+            "E55": "[handoff](https://github.com/octo/repo/pull/14#discussion_r403) · "
+                   "[decision](https://github.com/octo/repo/pull/14#discussion_r77) blocked on "
+                   f"`feature` at `{HEAD[:7]}` · Next: maintainer"})
+        self.assertIn("E11", view.selectable)
 
     def test_copies_and_untrusted_markdown_never_control_the_index(self):
         self.threads[0]["comments"][1]["body"] = (
