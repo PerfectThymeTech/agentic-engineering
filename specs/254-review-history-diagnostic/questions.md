@@ -1,61 +1,138 @@
 ---
 feature: 254-review-history-diagnostic
 gate: analyze
-round: 9
-status: answered
-presentation_id: P254k
+round: 10
+status: open
+presentation_id: P254l
 ---
 
-# Open questions: analyze round 9
+# Open questions: analyze round 10
 
-**Presentation ID: `P254k`**
+**Presentation ID: `P254l`**
 
-The agent paused because this decision needs a human. Answer it from any
+The agent paused because these decisions need a human. Answer them from any
 device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
 
 - **On the pull request**, add one comment that starts with `@copilot` and
-  names the presentation ID, for example: `@copilot P254k Q57: A`.
+  names the presentation ID, for example:
+  `@copilot P254l Q58: A, Q59: A, Q60: A, Q61: A, Q62: A`.
 - **In a live agent session**, answer in chat with the same ID.
 
-`Q57: yes` or `Q57: recommended` accepts the recommendation. A short answer
-allows ten words. Write `accept Q57: <reason>` to accept this MEDIUM
-finding as a known risk.
+Name any or all ready IDs in one reply. Omitted items stay open.
+`Q58: yes` or `Q58: recommended` accepts that recommendation. A short
+answer allows ten words. Write `accept Qn: <reason>` to accept a MEDIUM or
+LOW finding as a known risk.
 
-Revision: design at commit `4eb3747`, which applies the maintainer's
-decisions on review escalations E5015883375 and E5016249898
-([PR #257 comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7950059751)):
-an end-to-end request deadline with in-process cancellation
-([research.md R8](research.md#r8-caps-and-rate-limits),
-[contracts/transport.md](contracts/transport.md#caps-and-timeouts-fr-006)),
-the per-run rate-limit contract kept with a one-run-at-a-time operator
-precaution ([quickstart.md §3](quickstart.md#3-operator-procedure-only-after-section-2)),
-and Phase 8 (T016–T018) in [tasks.md](tasks.md). The spec didn't change.
-Pass 12 found 1 finding, ready; none is CRITICAL or blocked.
-Implementation approval is asked separately after a clean pass.
+Revision: design at commit `e3e7b62`, which settles Q57 (A) and applies
+reviews E5016787240, E5016787356, E5016787449 and E5016787546
+([PR #257 comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7950979126))
+as research.md R3–R5, R7 and R8 and tasks T019–T021. The spec didn't
+change. Pass 13 (an independent read-only rescan, checked against the
+reader code by the agent) found 10 findings in 5 decisions, all ready;
+none is CRITICAL or blocked. Implementation approval is asked separately
+after a clean pass.
 
 ### Analysis scan
 
 ```json
-{"revision": "4eb3747", "pass": 12, "finding_ids": ["G1"]}
+{"revision": "e3e7b62", "pass": 13, "finding_ids": ["H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8", "H9", "H10"]}
 ```
 
 | ID | Category | Severity | Location | Summary |
 | --- | --- | --- | --- | --- |
-| G1 | Underspecification | MEDIUM | research.md R8; contracts/transport.md Caps and timeouts; tasks.md T016 | Name resolution is abandoned at the deadline, not cancelled |
+| H1 | Inconsistency | MEDIUM | research.md R4; plan.md R4 row | The hosted sweep job checks out the default branch by name (sdd-triage-sweep.yml:383), not `github.sha` as R4 says |
+| H2 | Inconsistency | HIGH | research.md R5 *Auxiliary shape and acceptance*; quickstart.md; tasks.md T019 | The shared shape rule doesn't match the readers: `node_id` omitted; a different REST `id` is a pre-check rejection, not a shape fault; extra `author` fields pass the pre-check but fail Python's exact match |
+| H3 | Coverage gap | HIGH | research.md R5; tasks.md T019 | An uncredited source doesn't mean "no boundary" (it can leave an escalation boundary in place); the aggregate cross-check can mask it, so it doesn't catch every residual difference |
+| H4 | Underspecification | HIGH | research.md R7; contracts/dispatch-and-approval.md check 7 | Requiring this run's own ID in the listing makes ordinary listing lag refuse, and consume, an otherwise valid approval; the trade-off isn't stated |
+| H5 | Inconsistency | HIGH | contracts/transport.md Pagination; tasks.md T020 | The generic REST paginator rejects non-list bodies, but a runs page is an object (`total_count`, `workflow_runs`); two existing tests authorize an empty listing, so T020 can't keep them unchanged |
+| H6 | Ambiguity | LOW | research.md R8; contracts/transport.md Caps | "Remaining budget minus the exit reserve" can read as deducting the reserve twice from the already-net `created_at` + 10 minutes |
+| H7 | Underspecification | MEDIUM | plan.md Performance Goals; dispatch-and-approval.md; tasks.md T020 | A 20-page listing plus six other authorization reads leaves 174 requests for stages; the maxima aren't jointly available, and no test covers stage traffic hitting the run cap after a full listing |
+| H8 | Inconsistency | MEDIUM | tasks.md Phase 8 heading | `size.py measure` rejects Phase 8: `[USn]` tasks under an unrecognized heading (also true of the pass 12 heading) |
+| H9 | Coverage gap | MEDIUM | tasks.md T017 | T017 has no `Check:` |
+| H10 | Inconsistency | LOW | research.md introduction | The introduction cites analyze answers Q12–Q38 only; R8 now relies on Q57 |
 
-Checked and not raised: connect, TLS handshake, send, header wait and
-slow-progress body reads are cancelled by the socket watchdog and proved
-offline against loopback peers (T016); the token stays in the existing
-process and never reaches the lookup or watchdog thread; the read-only
-route, method and GraphQL checks run before resolution; no workflow file
-changes (the precaution is documentation, T017); FR-006 and SC-005 still
-map to tasks; every new task has a `Check:` or a stated outcome; tests
-come first in T016; no constitution conflict. Size: 18 tasks, largest
-phase 4, so there's no `SIZE` item.
+Checked and not raised: every FR and SC still maps to tasks; T016 and
+T019–T021 are test-first with a `Check:`; T018 stays last; the extracted
+pre-check's `GITHUB_WORKFLOW_SHA` input and the grouped-triage Python
+fetch's `GITHUB_SHA` agree with T021; no proxy, the token-free abandoned
+lookup and the one-run-at-a-time precaution are aligned across R8,
+transport.md, quickstart.md and T016/T017; the spec already requires
+stopping whenever prior use can't be established (spec.md:281-286,
+485-492), so "complete or refuse" needs no spec change. The rescan also
+noted that the first two requests are bounded only by the job timeout;
+that is the settled Q43 A decision and its premises didn't change, so it
+isn't raised again.
 
 ## Ready
 
-None. Q57 is settled (see [Settled](#settled)).
+### Q58: How exactly should auxiliary reads mirror each reader? (H2, H3)
+
+**Findings H2, H3 (HIGH).** The pre-check's `groupSource`
+(sdd-review-triage.md:179-197) reads `c.node_id`, returns `null` for a
+well-typed but different `id`, and accepts extra `author` fields, while
+Python's `original_response` (triage_sweep.py:854-867) requires
+`author == {"__typename": "User", "login": ...}` exactly. An uncredited
+source can also leave an escalation boundary in place, which the
+aggregate cross-check may not reveal.
+
+| Option | Description |
+| --- | --- |
+| A | **Recommended.** Stage-specific rules in the reader's own order: each stage's acceptance is its reader's (pre-check: all `groupSource` conditions including `node_id` and the `id` match; gates and sweep: `parse` and `original_response` as is). A shape fault is only a missing or wrongly typed field the reader dereferences; anything stricter is labeled diagnostic-only. T019 asserts the affected boundary for an accepted and a rejected source, including a fixture where the REST-read decision flips; drop the claim that the cross-check catches every residual difference. |
+| B | Keep one shared shape rule for all stages, labeled as stricter than the readers, and accept that it can report a fault where a reader would only skip the source. |
+
+Covers: [FR-002](spec.md#functional-requirements), [research.md R5](research.md), [tasks.md T019](tasks.md).
+
+### Q59: Should listing lag refuse a run? (H4, H5)
+
+**Findings H4, H5 (HIGH).** Requiring this run's own ID to appear makes
+an ordinary listing lag refuse a valid run, consuming its approval. A
+runs page is an object, not a list, and two existing tests authorize an
+empty listing.
+
+| Option | Description |
+| --- | --- |
+| A | **Recommended.** Keep "complete or refuse" as the maintainer asked: a listing without this run's ID is incomplete and refuses (`approval reused`); document in R7, quickstart §3 and the operator guide that lag consumes the approval, so the operator waits and requests a new one. T020 specifies envelope-aware pagination (`total_count`, `workflow_runs`), updates the two empty-listing tests in the same test-first task, and its positive two-page fixture contains this run's ID and no other run carrying the approval ID. No spec change (FR-008 already stops when prior use can't be established). |
+| B | Drop the own-ID requirement: completeness rests on `total_count`, page sizes and unique IDs only, so lag doesn't refuse; the same pagination and test fixes apply. |
+
+Covers: [FR-008](spec.md#functional-requirements), [SC-008](spec.md#measurable-outcomes), [research.md R7](research.md), [tasks.md T020](tasks.md).
+
+### Q60: What does the revision binding claim about hosted readers? (H1)
+
+**Finding H1 (MEDIUM).** The hosted sweep job checks out the default
+branch by name (sdd-triage-sweep.yml:378-389); only other jobs use
+`github.sha`. Pinning the diagnostic's bytes to `GITHUB_SHA` is correct,
+but it says nothing about the bytes a past hosted run used.
+
+| Option | Description |
+| --- | --- |
+| A | **Recommended.** Correct R4 and the plan row: the diagnostic runs the default-branch readers at its own checkout (`GITHUB_SHA`) and claims nothing about a past hosted run's bytes, consistent with "a match describes the current observation". T021 also sets `GITHUB_SHA` in the shared CLI test fixture. |
+| B | Also demonstrate the hosted readers' revision from past runs' head SHAs. This adds reads and a new claim beyond the spec. |
+
+Covers: [FR-002](spec.md#functional-requirements), [research.md R4](research.md), [tasks.md T021](tasks.md).
+
+### Q61: Document and test the combined request budget? (H7)
+
+**Finding H7 (MEDIUM).** The listing, authorization and stage maxima
+aren't jointly available within 200 requests and 10 minutes; the outer
+run cap wins.
+
+| Option | Description |
+| --- | --- |
+| A | **Recommended.** State in R7 and R8 that the run cap bounds them together, and add to T020 a test of a complete 20-page listing followed by stage traffic that reaches the run cap (`run request cap`), distinct from exhaustion during check 7 (refused). |
+| B | Document it only, without the extra test. |
+
+Covers: [FR-006](spec.md#functional-requirements), [SC-005](spec.md#measurable-outcomes), [tasks.md T020](tasks.md).
+
+### Q62: Apply the editorial fixes? (H6, H8, H9, H10)
+
+**Findings H6 (LOW), H8 (MEDIUM), H9 (MEDIUM), H10 (LOW).**
+
+| Option | Description |
+| --- | --- |
+| A | **Recommended.** Say each request's deadline is the earlier of stage start + 3 minutes and `created_at` + 10 minutes, with no further deduction (H6); rename Phase 8 to a shared title so `size.py measure` passes (H8); give T017 a manual `Check:` that the guide says not to approve or dispatch while another diagnostic is queued or running and that the reserve is per run, with no global enforcement (H9); point the research introduction at questions.md for current answers (H10). |
+| B | Apply H8 and H9 only; leave the wording of H6 and H10. |
+
+Covers: [FR-006](spec.md#functional-requirements), [tasks.md](tasks.md), [research.md](research.md).
 
 ## Blocked
 
