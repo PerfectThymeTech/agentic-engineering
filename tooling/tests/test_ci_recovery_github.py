@@ -974,6 +974,7 @@ class VerificationTest(unittest.TestCase):
         self.actor = repair.actor
         self.requests = []
         self.reviews = []
+        self.requested_reviewers = []
         self.active = []
         self.expected = [{"context": "Required summary", "integration_id": 15368}, {"context": "Build"}]
         self.classic = {"contexts": [], "checks": [], "enforcement_level": "off"}
@@ -1035,6 +1036,7 @@ class VerificationTest(unittest.TestCase):
         path = next(a for a in args if a.startswith("repos/")).split("?")[0].removeprefix(f"repos/{REPO}/")
         if path == "pulls/7":
             return json.dumps(dict(self.ci.pr, labels=self.history.labels, state="open", draft=False,
+                                   requested_reviewers=self.requested_reviewers,
                                    head={"sha": FIX, "repo": {"id": 18}, "ref": BRANCH}))
         if path == "actions/runs/56":
             return json.dumps(self.session)
@@ -1180,6 +1182,26 @@ class VerificationTest(unittest.TestCase):
         self.reviews.append(self.code)
         self.assertEqual(self.monitor("2026-12-12T18:10:00Z").outcome, "review_requested")
         self.assertEqual(self.requests, ["spec"])
+
+    def test_a_pending_third_code_review_keeps_the_review_deadline(self):
+        self.exhausted = True
+        store = github.RecoveryStore(self.api, self.snapshot, b"fixture key", self.enabled)
+        store.wait(store.open(), recovery.Pending("Copilot review pending", "review"), LATER)
+        deadline = store.open().deadline
+        requests = [{"event": "review_requested", "created_at": f"2026-12-10T1{i}:00:00Z",
+                     "actor": {"login": "github-actions[bot]"}, "requested_reviewer": {"login": "Copilot"}}
+                    for i in range(3)]
+        landed = {"event": "reviewed", "submitted_at": "2026-12-10T11:30:00Z", "user": self.code["user"]}
+        for events, reviewers in ((requests, []), ([*requests[:2], landed], [{"login": "Copilot"}])):
+            with self.subTest(reviewers=reviewers):
+                self.history.events.extend(events)
+                self.requested_reviewers = reviewers
+                writes = len(self.history.writes)
+                self.assertEqual(self.monitor(LATER).waiting_for, "review")
+                self.assertEqual(store.open().deadline, deadline)
+                self.assertEqual(len(self.history.writes), writes)
+                self.assertFalse(self.requests)
+                del self.history.events[-len(events):]
 
     def test_repaired_revision_must_pass_the_originally_failed_job(self):
         self.reviews.extend([self.code, self.spec])

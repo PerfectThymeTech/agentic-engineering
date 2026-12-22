@@ -168,6 +168,12 @@ def exhausted(api: GitHub, pr: dict, timeline: list[dict]) -> bool:
     return True
 
 
+def pending(pr: dict, timeline: list[dict]) -> bool:
+    """Whether either GitHub source shows an outstanding Copilot review request."""
+    return bool(sweep.review_pending(timeline)) or any(r["login"] in sweep.COPILOT_REVIEWERS
+                                                       for r in pr["requested_reviewers"])
+
+
 def request(api: GitHub, number: int) -> str:
     """Request one review if the live head needs it. Returns the outcome; raises Ineligible when no request
     was made or confirmed. Never retry after that: the request may have arrived."""
@@ -176,7 +182,7 @@ def request(api: GitHub, number: int) -> str:
     head = pr["head"]["sha"]
     if pr["draft"]:
         return "draft"
-    if sweep.review_pending(timeline) or any(r["login"] in sweep.COPILOT_REVIEWERS for r in pr["requested_reviewers"]):
+    if pending(pr, timeline):
         return "pending"
     if coverage(api.pages(f"pulls/{number}/reviews"), base_ref(pr["base"]["ref"]), head).covered:
         return "covered"

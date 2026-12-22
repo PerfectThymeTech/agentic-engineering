@@ -260,8 +260,7 @@ class GitHub:
                 raise Pending("Pending Copilot work", "repair", running=True)
             if paused:
                 raise Pending("Repair has not re-converged", "repair")
-            if (self.sweep.review_pending(timeline)
-                    or any(r["login"] in self.sweep.COPILOT_REVIEWERS for r in pr["requested_reviewers"])):
+            if code_review.pending(pr, timeline):
                 raise Pending("Pending Copilot review", "review")
             threads = self.sweep.with_group_history(self.repo, number, self.threads(number), timeline, can_write,
                                                     graphql=self.graphql)
@@ -513,7 +512,10 @@ class GitHub:
         """Whether only a person can request the next Copilot review. The notice tells the maintainers."""
         try:
             pr = self.request([f"repos/{self.repo}/pulls/{number}"])
-            return code_review.exhausted(self, pr, self.pages(f"issues/{number}/timeline"))
+            timeline = self.pages(f"issues/{number}/timeline")
+            if code_review.pending(pr, timeline):
+                raise Pending("Pending Copilot review", "review")
+            return code_review.exhausted(self, pr, timeline)
         except (KeyError, TypeError, AttributeError):
             raise Ineligible("Missing Copilot review requests") from None
 
