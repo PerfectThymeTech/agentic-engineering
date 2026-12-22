@@ -38,9 +38,9 @@ the same items in the same order.
 
 ```bash
 python3 - <<'PY'
-fixed = {"V0": 3, "V1": 7, "V2": 7, "V3": 10, "V4": 11}
-assert sum(fixed.values()) == 38 and 120 - 38 == 82
-assert 82 - 60 == 22
+fixed = {"V0": 3, "V1": 9, "V2": 7, "V3": 10, "V4": 11}
+assert sum(fixed.values()) == 40 and 120 - 40 == 80
+assert 80 - 60 == 20
 print("caps consistent")
 PY
 ```
@@ -55,15 +55,16 @@ R1–R9 in [contracts/review.md](contracts/review.md).
 
 Check by reading that [contracts/fixtures.md](contracts/fixtures.md) has at
 least one fixture for each case of SC-002, US2 AC1–AC3, US4 AC1–AC2, each
-FR-015 unsupported case, each FR-011 foreign-event rule and each FR-009a
-condition. Expected: every case maps to a fixture ID. Executing the
+FR-015 unsupported case, each FR-011 foreign-event rule, the `opening
+unverified` path, each FR-009a condition including overlap coverage, and
+each FR-012a post-run outcome. Expected: every case maps to a fixture ID. Executing the
 catalog belongs to the verification-round feature.
 
 ```bash
 grep -cE '^\| F[0-9]+ ' "$D/contracts/fixtures.md"
 ```
 
-Expected: 38.
+Expected: 45.
 
 ## 7. Non-claims (SC-006)
 

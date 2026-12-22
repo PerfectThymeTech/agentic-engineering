@@ -5,7 +5,7 @@ configuration and code on `main` at `8e65ebe` and #257 at `1bd0d58`.
 Nothing was run, locked, dispatched or collected. Statements tagged
 **ASSUMPTION** are unmeasured and are checked by the independent review
 (criterion R6) and measured by the verification-round feature. Headings
-D1–D10 name design decisions; R1–R9 always mean the review criteria of
+D1–D12 name design decisions; R1–R9 always mean the review criteria of
 [contracts/review.md](contracts/review.md) (Q17).
 
 ## D1. Deliverable form
@@ -28,28 +28,35 @@ D1–D10 name design decisions; R1–R9 always mean the review criteria of
 ## D2. Request accounting (Q6)
 
 - **Decision**: Three request kinds (verification, step, manual cleanup)
-  and a run cap of 120 verification requests. Fixed phases reserve 38
-  (V0 3, V1 7, V2 7, V3 10, V4 11); the two stages share at most 82 and each
+  and a run cap of 120 verification requests. Fixed phases reserve 40
+  (V0 3, V1 9, V2 7, V3 10, V4 11); the two stages share at most 80 and each
   keeps #257's 60 requests and 20 pages per view. Before each send:
   sent + 1 + unspent later fixed allowances ≤ 120.
 - **Derivation of the fixed phases** (one request each unless noted):
   - V0: `GET /rate_limit` (#257 Q43: first, counted in caps), run record,
     job record.
   - V1: authorization comment (body and edit state in one read), its
-    author's permission, PR record (state, draft, head, repository), three
-    run listings (triage, sweep, SDD gates for #185), and one spare for a
-    second listing page, as in V4 (Q18). The reviewed digest file comes
-    from the default-branch checkout. Total 6 + 1 spare = 7.
+    author's permission, PR record (state, draft, head, repository), and
+    five repository-wide lists of runs not completed, one per status
+    (`requested`, `pending`, `waiting`, `queued`, `in_progress`, in that
+    order; Q22). The competing triage, sweep and SDD gates runs for #185
+    and the FR-009a candidates are taken from these lists locally. One
+    spare, which never reads a second list page (a second page makes
+    coverage uncertain). The reviewed digest file comes from the
+    default-branch checkout. Total 8 + 1 spare = 9.
   - V2: REST timeline tail and GraphQL label-timeline tail (up to 3 pages
     each) for events after the cut-off, and the latest description edit
     as the FR-009a baseline (Q19). Total 7.
-  - V3: rate limit, job record, PR head, REST tail, GraphQL tail; for
-    FR-009a: description edit history, the lock step's gates run record,
-    runs created since the window start, runs in progress, runs queued.
+  - V3: rate limit, job record, PR head, REST tail, GraphQL tail, a second
+    tail page in each view; for FR-009a: description edit history, the
+    lock step's gates run job record, runs created since V1 started (Q22).
     Total 10.
   - V4: rate limit, job record, PR head and labels (one read), REST tail,
-    GraphQL tail, one spare for a second tail page; for FR-009a the same
-    five reads as V3, covering the time since V3. Total 11.
+    GraphQL tail, a second tail page in each view, one spare; for FR-009a
+    the same three reads as V3, covering the time since V3. Total 11.
+  - The Q22 change replaced V3's and V4's three run listings by one each;
+    the two freed reads per phase became the second tail pages, so the
+    fixed phases stay at the 40 the maintainer chose.
 - **Rationale**: Fixed reserves make the release confirmation impossible
   to starve, which Q6's "releases first" and FR-007 need.
 - **Alternatives considered**: A fixed split of 46/47 between the stages
@@ -168,19 +175,33 @@ D1–D10 name design decisions; R1–R9 always mean the review criteria of
 - **Decision**: Permit only the label sync and the status-block refresh
   (Q19 A), counted separately. Attribute a bot change to an FR-009 gates
   run only by FR-009a: allowed kind of change, inside that run's recorded
-  job interval, no other bot-writing run queued or in progress in that
-  interval, at most one change per label and one status-block edit per
-  gates run. Description edits are read from the GraphQL edit history of
+  job interval, no other bot-writing run overlapping that interval, at
+  most one change per label and one status-block edit per gates run. Description edits are read from the GraphQL edit history of
   the pull request body (**ASSUMPTION**: it exposes editor, time and the
   previous body for each edit within the cap). Comments, review requests
   and every unattributable change are `unexpected write`. The linked
-  issue's label sync is part of the same permitted sync and is reported as
-  `not observed`; the release's gates run acts after V4 and is reported
-  the same way.
+  issue's routine label sync is part of the same permitted sync (Q23);
+  it and every change after V4 are classified by the maintainer's
+  post-run check (D11), never merely reported as not observed.
+- **Overlap candidates (Q22)**: V1 lists every run that isn't completed,
+  repository-wide, one list per status, so runs created before the window
+  are included; V3, V4 and the post-run check list runs created since V1
+  started. A bot-writing run from V1's lists counts as overlapping,
+  because no later read bounds it. The lists are separate reads, not an
+  atomic snapshot: a run can change status between them. A second page,
+  a run in two lists or conflicting statuses make coverage uncertain,
+  and every change that needs attribution is then `unexpected write`. A
+  run that moves between statuses can also miss every list (statuses
+  aren't monotonic: a run can go from `in_progress` to `waiting` and
+  back), and nothing in the lists detects that. Until the independent
+  review accepts a method that rules it out, coverage counts as
+  uncertain, so every gates-run change stops the run.
 - **Feasibility (open blocker, FR-017)**: unknown. Bot-writing workflows
   (triage, sweep, SDD gates, notify and others with write permission) run
   for other pull requests; any overlap with the gates run's interval stops
-  the run. Whether #185's gates run would request reviews or post a notice
+  the run, and so does any run already active at V1. Whether a complete
+  overlap method exists (for example a per-workflow listing whose window
+  covers the longest possible run) is part of this blocker. Whether #185's gates run would request reviews or post a notice
   depends on live state the design doesn't read. The verification-round
   feature measures both, and if attribution is infeasible every gates-run
   write stops the run; FR-009a is never relaxed to make a run finish.
@@ -207,3 +228,41 @@ D1–D10 name design decisions; R1–R9 always mean the review criteria of
   exists only after dispatch, so the comment would have to be written
   during the run); a comment on #185 (rejected: it is itself a write on
   the held pull request).
+
+## D11. Post-run check (Q20, Q23)
+
+- **Observation**: two gates runs can act after V4, when the run reads
+  nothing: the release step's SDD gates rerun or dispatch, and the lock
+  step's gates run if it was still running when the opening step stopped
+  waiting after 240 s. Their *Notify* step can comment or request reviews.
+  The linked issue's label sync happens in the same step.
+- **Decision**: After every run, once the release job and every related
+  gates run (the FR-009 gates runs and any FR-012 rerun) have finished,
+  the authorizing maintainer makes one read-only check of at most five
+  single-page reads: runs created since V1 started; #185's timeline, its
+  description edit history and its record; the linked issue's timeline.
+  Bot changes after V4 and on the linked issue are attributed under
+  FR-009a with run intervals (run start to last update, a superset of the
+  job interval). Anything else is `unexpected write (after window)` or
+  `unexpected write (linked issue)`. The check is `complete` only when
+  every read fits one page, every related run has finished and #185's
+  window matches V3 and V4; an `incomplete` check or any unexpected
+  effect blocks approval of the run report. The check is never repeated.
+- **Rationale**: keeps the unchanged release step, adds no write and makes
+  every effect on #185 and the linked issue observed.
+- **Alternatives considered**: Q20 B, skipping the release's gates run
+  (not chosen; the lock step's late gates run would still need a check);
+  reporting post-window effects as `not observed` (rejected: the
+  bounded-effects claim couldn't be checked); Q23 B, refusing unless the
+  linked issue's labels already match (not chosen).
+
+## D12. Unverified opening (Q21)
+
+- **Observation**: the unchanged snapshot step runs only when the opening
+  step verified its gates run's completion within 240 s. Otherwise the
+  unchanged workflow also skips the agent and so publication.
+- **Decision**: both stages `stopped` (`opening unverified`); S1 and S2
+  don't run; V3, the release, V4 and attribution still run; the post-run
+  check covers the lock step's gates run if it finishes after V4.
+- **Alternatives considered**: Q21 B, running S2 anyway (not chosen: S2
+  wouldn't observe the real publication stage, R4).

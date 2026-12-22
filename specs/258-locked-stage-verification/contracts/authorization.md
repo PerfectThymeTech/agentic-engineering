@@ -29,11 +29,13 @@ attempt: 1 only
 effects permitted: own lock start; own release; one SDD gates dispatch from
   the lock step; at most one SDD gates rerun or dispatch at release; those
   gates runs' phase-label and sdd:needs-input sync and status-block refresh
-  on #185, attributed under FR-009a and counted separately; the same label
-  sync on the issue #185's ledger names (not observed); GitHub's
+  on #185, attributed under FR-009a and counted separately; the same
+  routine label sync on the issue #185's ledger names (checked after the
+  run); GitHub's
   notifications of these events; run metadata, logs and rate-limit use
 manual write permitted: removal of sdd:review-triage from #185 by me, only
   if the release is unconfirmed
+post-run check: I make it after the run (at most five reads, no write)
 known post-cut-off events on #185: <category and UTC time each, or none>
 Level 1 runs: <completed, or recorded as not running first>
 #185 hold: this run does not lift, narrow or change the hold

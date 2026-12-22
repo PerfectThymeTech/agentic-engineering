@@ -11,7 +11,7 @@ verification-round feature, and a written authorization
 
 | Role | Who | Does |
 | --- | --- | --- |
-| Authorizing maintainer | A repository maintainer | Writes the authorization, dispatches the run, watches it, cancels on any stop, performs FR-012 cleanup |
+| Authorizing maintainer | A repository maintainer | Writes the authorization, dispatches the run, watches it, cancels on any stop, performs FR-012 cleanup and the FR-012a post-run check |
 | Workflow bot | The trusted triage workflow's token | The only writer during the run, through the unchanged lock and release steps and the FR-009 gates runs they start (same bot identity; FR-009a attributes their writes) |
 | Agents | None | No agent runs in verification mode; no agent performs cleanup |
 
@@ -20,15 +20,16 @@ verification-round feature, and a written authorization
 | # | Job | Phase | Effect on #185 | On failure |
 | --- | --- | --- | --- | --- |
 | 1 | Lock | V0 run binding | none | refuse, no write |
-| 2 | Lock | V1 authorization and preconditions (FR-004, FR-013) | none | refuse, no write |
+| 2 | Lock | V1 authorization, preconditions (FR-004, FR-013) and the five status lists of runs not completed (FR-009a, Q22) | none | refuse, no write |
 | 3 | Lock | V2 pre-read | none | refuse, no write |
 | 4 | Lock | Unchanged opening step: own lock start, one SDD gates dispatch and wait | own start; one gates run and its gates-run effects (label sync, status-block refresh) | release runs |
-| 5 | Lock | S1 locked snapshot stage, own-start binding (FR-005, FR-006) | none | stage `stopped`; release runs |
-| 6 | Publication reader | V3 hand-off check and FR-009a attribution of every bot change since V2 | none | run stops; release runs |
-| 7 | Publication reader | S2 publication stage, own-start re-binding | none | stage `stopped`; release runs |
+| 5 | Lock | S1 locked snapshot stage, own-start binding (FR-005, FR-006); skipped when the opening is unverified | none | stage `stopped`; release runs |
+| 6 | Publication reader | V3 hand-off check and FR-009a attribution of every bot change since V2; runs even when the opening is unverified | none | run stops; release runs |
+| 7 | Publication reader | S2 publication stage, own-start re-binding; skipped when the opening is unverified | none | stage `stopped`; release runs |
 | 8 | Release | Unchanged label removal, first | own release | cleanup (FR-012) |
 | 9 | Release | V4 release confirmation (FR-007) and FR-009a attribution since V3 | none | `release unconfirmed` or `unexpected write`; cleanup if unconfirmed |
-| 10 | Release | At most one SDD gates rerun or dispatch | one gates run; its effects after V4 are `not observed` | warning only |
+| 10 | Release | At most one SDD gates rerun or dispatch | one gates run; its effects after V4 are classified in step 11 | warning only |
+| 11 | Maintainer, after the run | Post-run check (FR-012a): after the release job and every related gates run have finished, at most five single-page reads, no write | none | `incomplete` or an unexpected effect blocks approval of the run report |
 
 Verification mode skips the agent, activation, threat detection, safe
 outputs, held-run approval, CI dispatch, the spec-conformance restart and
@@ -57,6 +58,7 @@ differs from the reviewed digests.
 
 | Condition | Reported as |
 | --- | --- |
+| Opening step didn't verify its gates run (still queued or running after 240 s, cancelled, or unreadable) | `opening unverified` for both stages; S1 and S2 don't run (Q21) |
 | Own start not unique, foreign, tied or cross-view mismatched | `own lock unbound` |
 | Release not confirmed | `release unconfirmed` |
 | Missing or partial records, repeated cursor, drift | #257's fault outcome |
@@ -71,14 +73,18 @@ differs from the reviewed digests.
 2. If V4 didn't confirm the release, the maintainer, with their own
    credentials, removes `sdd:review-triage` from #185 once and confirms by
    read (labels, both views' tail, PR head).
-3. The maintainer may rerun the SDD gates check once on the unchanged head.
-4. Nothing else: no retry, no new lock, no agent, no publication, no change
+3. The maintainer may rerun the SDD gates check once on the unchanged head;
+   that rerun is a related gates run.
+4. After every run, cleanup or not, the maintainer makes the post-run
+   check (step 11) once all related gates runs have finished.
+5. Nothing else: no retry, no new lock, no agent, no publication, no change
    to the reference, digests or set H. A new run needs a new authorization.
 
 ## Output
 
 Only the sanitized per-stage log lines of FR-016, plus run-level lines for
-own start, release, unexpected writes and gates-run effect counts (with
-`not observed` for the linked issue and the release's gates run). No artifacts, caches or outputs
-used elsewhere. The maintainer copies these lines into a run report that
-needs its own approval (FR-017).
+own start, release, unexpected writes and gates-run effect counts in the
+window. No artifacts, caches or outputs used elsewhere. The maintainer
+copies these lines into a run report, adds the post-run check's state and
+result (FR-012a, FR-016), and asks for its own approval (FR-017), which an
+`incomplete` check or any unexpected effect blocks.

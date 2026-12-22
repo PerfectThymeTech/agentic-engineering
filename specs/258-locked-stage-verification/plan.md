@@ -15,17 +15,20 @@ observes the two locked review stages on #185 (locked snapshot and
 publication) under a real trusted lock. The run stays separate from the 19
 pinned starts and 7 boundaries (set P), the two historical observations
 (set H) and its own lock and release (set R). The approach (research
-D1–D10): reuse #257's Level 1 digests, transport, derivation and outcomes;
+D1–D12): reuse #257's Level 1 digests, transport, derivation and outcomes;
 add own-start and release binding, bounded effects with separately counted
 gates-run effects that must be attributed by more than the shared bot
-identity (FR-009a), a 120-request cap ledger with fixed reserves, a written
+identity (FR-009a) and whose overlap coverage is never assumed complete
+(Q22), an unverified-opening stop for both stages (Q21), a maintainer's
+read-only post-run check that gates the run report (FR-012a), a
+120-request cap ledger with fixed reserves, a written
 single-use authorization on a tracking issue bound to one `run_number`, a
 maintainer-owned cleanup runbook, an offline fixture catalog and an
 independent review by a different model family after #257 merges. The
 production verification mode, its runtime records and the fixture
 execution are a separate feature, which also owns the open feasibility
 blockers (rate-limit pre-funding, `run_number` availability, gates-run
-attribution).
+attribution, including overlap coverage and the post-run check).
 
 ## Technical Context
 
@@ -119,6 +122,9 @@ feature with its own issue, gates and pull request (Q1, FR-017).
 | A run-wide deadline from `created_at` | Cuts the release job; deadlines are per job (D5) |
 | A synthetic agent output for the publication reader | Substituted evidence (D6, FR-001) |
 | Attributing gates-run writes by the bot identity alone | The lock step, gates runs and other workflows share it (D9, FR-009a) |
+| Treating separate run-status lists as one snapshot | A run can change status between reads and miss every list (D9, FR-009a) |
+| Reporting post-window and linked-issue effects as not observed | The bounded-effects claim couldn't be checked (D11, FR-012a) |
+| Running S2 after an unverified opening | S2 wouldn't observe the real publication stage (D12, R4) |
 | Authorization on #185, on a pull request or bound by run ID | A write on the held pull request, or a binding that exists only after dispatch (D10, FR-013) |
 
 ## Complexity Tracking

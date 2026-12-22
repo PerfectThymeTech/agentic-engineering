@@ -5,12 +5,13 @@ IDs, logins, comment text, reference contents or digests (FR-016); those
 exist only inside the run's memory and the reviewed digest file.
 
 **Who implements what (Q12).** Entities marked *runtime* (Own start, Own
-release, Gates-run effect, Stage observation, Run authorization, Request
-ledger) are implemented and tested by the verification-round feature.
+release, Gates-run effect, Overlap coverage, Stage observation, Run
+authorization, Request ledger) are implemented and tested by the verification-round feature.
 This feature defines them as review scope: task T002 cites each of their
 fields as `Entity.field` in the procedure's review packet, so the
-independent review (R1–R9) checks every field. Evidence sets and the
-Review report are documents of this feature.
+independent review (R1–R9) checks every field. The Post-run check is a
+manual step that this feature defines; T002 cites its fields as well.
+Evidence sets and the Review report are documents of this feature.
 
 ## Evidence sets (FR-003)
 
@@ -48,14 +49,38 @@ lines and never counts toward `n/19` or `n/7`.
 | Field | Rule |
 | --- | --- |
 | kind | `label added`, `label removed` (a phase label or `sdd:needs-input`) or `status-block edit` (difference only between the `sdd-status` markers) |
-| gates run | Exactly one FR-009 gates run, by run ID, whose recorded job interval contains the change |
-| overlap | No other bot-writing run queued or in progress in that interval |
-| multiplicity | At most one add or remove per label and one status-block edit per gates run |
+| target | #185, or the linked issue (labels only) |
+| gates run | Exactly one related gates run, by run ID, whose recorded job interval (in the window) or run interval (post-run check) contains the change |
+| overlap | No other bot-writing run overlaps that interval; candidates are V1's lists of runs not completed (each counts as overlapping) and runs created since V1 started; uncertain coverage fails attribution (Q22) |
+| multiplicity | At most one add or remove per label and target, and one status-block edit, per related gates run |
 | state | `attributed` (counted, run continues) or `unattributed` (`unexpected write`) |
-| unobserved | The linked issue's label sync and the release's gates run (after V4): `not observed` |
+| classified by | V3 or V4 for changes in the window; the post-run check for changes after V4 and on the linked issue (Q20, Q23) |
 
 Never part of P, H or R; never counted in the request caps. Comments and
 review requests are never gates-run effects.
+
+## Overlap coverage (V1), runtime (FR-009a, Q22)
+
+| Field | Rule |
+| --- | --- |
+| lists | Five repository-wide lists of runs not completed, one per status, in the order `requested`, `pending`, `waiting`, `queued`, `in_progress`; one page each |
+| state | `certain` only if every list fits one page and no bot-writing run appears twice or with conflicting statuses, and an independently reviewed method rules out runs missing every list; otherwise `uncertain` |
+
+Separate lists are never an atomic snapshot. While coverage is
+`uncertain`, every change that needs attribution is an `unexpected write`.
+
+## Post-run check, manual (FR-012a, Q20, Q23)
+
+Made by the authorizing maintainer after the run; not runtime code. The
+verification-round feature supplies the checklist.
+
+| Field | Rule |
+| --- | --- |
+| start | After the release job and every related gates run have finished; read (1) is the only confirmation that counts |
+| reads | At most five, one page each: runs created since V1 started; #185's timeline, description edit history and record; the linked issue's timeline |
+| state | `complete` (all reads on one page, every related run finished, #185's window matches V3 and V4) or `incomplete` |
+| result | Unexpected writes after the window and on the linked issue, each none or a category; counts of attributed effects; other actors' changes as a count |
+| report approval | Blocked unless `complete` with no unexpected effect |
 
 ## Stage observation, runtime
 
@@ -64,12 +89,12 @@ head, read interval, run, attempt (always 1).
 
 | Field | Values |
 | --- | --- |
-| outcome | One of #257's fixed set; Level 2 reasons `own lock unbound`, `release unconfirmed`, `unexpected write`, `competing actor` |
+| outcome | One of #257's fixed set; Level 2 reasons `own lock unbound`, `release unconfirmed`, `unexpected write`, `competing actor`, `opening unverified` |
 | per view | pages, events, starts `n/19`, boundaries `n/7`, sources read or skipped |
 | own start | bound or unbound |
 | release | confirmed or unconfirmed |
 | unexpected writes | none or a category |
-| gates-run effects (run level) | counts of labels added, labels removed and status-block edits in the window; `not observed` for the linked issue and the release's gates run |
+| gates-run effects (run level) | counts of labels added, labels removed and status-block edits in the window; effects after V4 and on the linked issue come from the post-run check |
 
 Level 2 evidence for a stage = outcome `agree` in both views AND own start
 bound AND release confirmed. Nothing else counts.
@@ -98,7 +123,7 @@ A consumed authorization never validates another run or attempt.
 | verification requests | run | 120, with fixed-phase reserves |
 | verification requests | stage | 60 |
 | timeline pages | stage and view | 20 |
-| phase allowance | V0 3, V1 7, V2 7, V3 10, V4 11 (38 in total; stages share 82) | as listed |
+| phase allowance | V0 3, V1 9, V2 7, V3 10, V4 11 (40 in total; stages share 80) | as listed |
 
 Carried between the run's jobs only through job outputs of the same run
 (counts, never identities); never written as artifacts or caches.
