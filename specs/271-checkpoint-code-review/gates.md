@@ -2,8 +2,8 @@
 feature: 271-checkpoint-code-review
 issue: 271
 awaiting: agent
-clarify: in-progress
-clarify_rounds: 0
+clarify: passed
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -44,3 +44,5 @@ on the human's behalf.
 ## History
 
 - 2026-12-22 — clarify round 1: 5 question(s) posted (P271-c1, spec 4affed8)
+- 2026-12-22 — clarify round 1: 5 answered, 0 deferred (P271-c1: Q1 A, Q2 B, Q3 A, Q4 A, Q5 A, relayed from @marvinbuss)
+- 2026-12-22 — clarify passed after 1 round(s); fresh scan found no remaining questions
