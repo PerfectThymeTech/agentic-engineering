@@ -16,7 +16,7 @@ converge: pending
 converge_passes: 2
 converge_gap_passes: 1
 repair: none
-review_rounds: 16
+review_rounds: 17
 updated: 2026-12-22
 ---
 
@@ -138,3 +138,4 @@ on the human's behalf.
 - 2026-12-22 — approved for implementation by @marvinbuss (PR comment 7932194879, `approve`, 2026-12-22T00:50:53Z, Q23) on design 5d50c0690501bf94d79b5d8ce620c1af1bf89b65; spec, plan and tasks unchanged since. No live repair, readiness or merge authorized.
 - 2026-12-22 — paused after T013: session scope (phase 2 complete)
 - 2026-12-22 — review round 16: 0 applied, 0 rejected, 2 escalated
+- 2026-12-22 — review round 17: 0 applied, 0 rejected, 2 escalated
