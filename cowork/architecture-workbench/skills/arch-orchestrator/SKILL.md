@@ -107,6 +107,9 @@ If permitted, run `cycle preflight` on final output and base; else report unveri
 Otherwise use direct mode only with A4 and A8. Apply `commit-modes.md`
 before step 2. Without a receipt, stage privately on the PC and obtain fresh
 review. Verified draft handoff gives import and summary only. CP8 is separate.
+A chat that can only read the record hands its work over with `transfer`
+(`commit-modes.md`, "Carry work out of a read-only chat"); nobody retypes it.
+
 ## Locations
 
 Use the selected group-owned `Architecture/` folder as the record.

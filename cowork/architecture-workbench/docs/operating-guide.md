@@ -75,7 +75,9 @@ and record. Never use a personal site, a filesystem link or a copied tree.
 
 Keep the following verification JSON privately outside sync, the record,
 work and transfer folders. Replace **all** example values with verified
-facts; times are UTC and the window is at most one hour. Use `read` or
+facts; times are UTC and the window is at most one hour. Set `syncCurrent`
+and `singleWriter` only after the person answered Yes to: "Is OneDrive up to
+date, and is nobody else editing this project right now?" Use `read` or
 `write`, and `open-online` or `host-resolution`. Never put a token or
 sharing link here. This is an operator attestation, not a permission grant.
 
@@ -83,7 +85,7 @@ sharing link here. This is an operator attestation, not a permission grant.
 {
   "operator": "Example Operator", "method": "open-online", "access": "read",
   "observedAt": "2026-01-01T09:00:00Z", "validUntil": "2026-01-01T09:30:00Z",
-  "localRoot": "C:\\Example\\Team library\\Architecture", "syncCurrent": true,
+  "localRoot": "C:\\Example\\Team library\\Architecture", "syncCurrent": true, "singleWriter": true,
   "sharepointRoot": "https://example.sharepoint.com/sites/design/Documents/Example/Architecture",
   "recordId": "0123456789abcdef0123456789abcdef", "currentCycle": "C000"
 }
@@ -91,8 +93,19 @@ sharing link here. This is an operator attestation, not a permission grant.
 
 Append `--mapping-evidence "<private-file>"` to the shared-record examples
 in this guide, including readiness, lock, cycle, import and recovery commands.
-Recheck the mapping on every resume, change of participant or cycle, and
-after any change to access or sync. Discard stale evidence immediately.
+The same person can reuse the file for its hour until a save completes.
+Recheck and replace it after that, for another participant, and after any
+change to access or sync. Discard stale evidence immediately.
+
+Taking or releasing a lock, starting, importing, discarding and saving a
+cycle all need that Yes. Reading does not. A test record in a synced folder
+needs it too, without `method`, `access` and `sharepointRoot`; a test record
+elsewhere needs no file. A folder counts as synced when it is under a
+`OneDrive` folder, is registered with the sync client on this Windows PC or
+is in macOS cloud storage, or when the test record's own location says so. After a No, check the sync status, ask the other
+participants and answer again. Yes does not lock the folder on other devices
+and never overrides another owner, a pending verification or recovery.
+
 Run this read-only check first:
 
 ```text
@@ -106,11 +119,108 @@ brief and backlog before asking for missing information. A personal or
 local test record is not a shared project. If the helper cannot see the
 folder, use the host to read the manifest and work privately instead.
 
+A test record accepts only its own recorded web address and reports
+`location: test`. If it was created without a web address, open its local
+folder and leave out `--sharepoint-url`. A different record or folder is
+refused with the `expected` and `actual` values. A real record in personal
+storage is always refused: open the original group library folder with its
+owner.
+
 Only add `--access write` after checking your own write rights, group
 ownership and the current mapping. The helper reports a local candidate,
-not remote permission or sync success. Check sync and coordinate a single
-writer before starting. A lock, mismatch or incomplete folder needs the
+not remote permission or sync success. Answer the start question before
+starting. A lock, mismatch or incomplete folder needs the
 owner's attention, not a new initialization or permission change.
+
+## Carry work out of a read-only chat
+
+A chat that can only read the Architecture folder can still research and ask
+questions. Say "Prepare this work for transfer". Cowork writes one items file
+with the record ID and cycle it read. Keep it outside the record and synced
+storage. A question the record already holds is named by its ID; a new one
+gets a key and its full text:
+
+```json
+{
+  "recordId": "0123456789abcdef0123456789abcdef", "baseCycle": "C001",
+  "sources": [{
+    "key": "batching", "type": "web-public", "title": "Combine requests with JSON batching",
+    "location": "https://learn.microsoft.com/en-us/graph/json-batching",
+    "publisher": "Microsoft", "consulted": "2026-01-15"
+  }],
+  "evidence": [{
+    "key": "batch-limit", "source": "batching", "statement": "One batch supports 20 requests.",
+    "statementType": "fact", "topics": ["TOP-integration"], "sourceDate": "2025-02-26",
+    "confidence": "medium", "freshness": "current",
+    "research": {
+      "publisher": "Microsoft", "consulted": "2026-01-15", "scope": "Graph v1.0",
+      "conclusion": "supported", "limitations": "Tenant limits unverified."
+    }
+  }],
+  "questions": [{
+    "key": "peak-calls", "topic": "TOP-integration", "depthLevel": "L0",
+    "title": "How many calls arrive per second?", "whyItMatters": "It sets the call pattern.",
+    "audience": "customer",
+    "verifyWith": {"stakeholderRole": "Platform owner", "targetMeeting": "Next workshop"},
+    "forward": [{"label": "Under 20"}, {"label": "20 to 100"}, {"label": "Over 100"}]
+  }],
+  "answers": [{
+    "question": "peak-calls", "choice": 6, "text": "About 40 at month end.", "classification": "direct",
+    "by": "Example Operator", "at": "2026-01-15T09:30:00Z", "responseSource": "human"
+  }],
+  "open": []
+}
+```
+
+Pack the items against the record and read the summary. If the chat has no
+Python, do both on the PC:
+
+```text
+python tools/workbench.py transfer pack --root RECORD --file items.json --out transfer.json --mapping-evidence "<private-file>"
+python tools/workbench.py transfer show --file transfer.json
+```
+
+Compare every source, finding, answer and open item with what was said, then
+answer the one **Yes** or **No** question. Yes includes the listed sources.
+It approves no decision, review or save, and it is separate from any approval
+prompt Cowork itself shows. Then start a cycle and apply the set to its
+private working copy, with the digest from the summary:
+
+```text
+python tools/workbench.py cycle start --record RECORD --work WORK --user "Example Operator" --trigger "Continue the read-only discovery" --mapping-evidence "<private-file>"
+python tools/workbench.py transfer apply --root WORK --file transfer.json --digest DIGEST --confirmed-by "Example Operator" --mapping-evidence "<private-file>"
+```
+
+The whole set is added or nothing is. An altered, repeated or outdated set,
+or one for another record, is refused with the reason. Answers keep their
+respondent, time and response type. Delegated and scripted responses stay
+proposals. Review and save the cycle as usual.
+
+The digest detects a file that changed after `pack`. It does not show who
+wrote the items or whether the chat recorded them correctly.
+
+## Know how you can save
+
+| Access in this session | What it allows | What it can't do | Next step |
+| --- | --- | --- | --- |
+| **Attached writable task folder** | Hold private output; hold a record only if the helper can read and write it there | Prove your rights, sync or a cloud copy | Check the exact folder, then follow [Run a cycle](#run-a-cycle) |
+| **Link or cloud reference without a folder** | Identify a destination | Give the helper files to read or write | Synced desktop handoff |
+| **Read-only copy** | Support reading, research and answers | Start or save a cycle | [Transfer set](#carry-work-out-of-a-read-only-chat), then the synced desktop handoff |
+| **Cowork's own file tools** (connector) | Create new files one at a time and refuse an existing name, once seen in this session | Replace a file safely, keep other writers out, save a cycle or verify it | A separately authorized synthetic sample only ([Agent-mediated saves](#agent-mediated-saves)); otherwise the synced desktop handoff |
+
+Cowork judges each row on its own evidence in this session and says what was
+verified and what wasn't. An empty or missing task folder says nothing
+about the connector, and a working connector says nothing about the folder.
+A link or a picked reference isn't a mounted folder. It offers a direct save
+only when its support is verified; otherwise it recommends one reviewed handoff
+to the synced desktop route.
+
+Uploading files is never a save, even when each one matches and the manifest
+went last. It isn't an atomic replacement, an exclusive lock or one save of
+several files, and a single refused stale update doesn't make it one.
+
+A local save and a cloud copy are reported separately. After a save, wait for
+sync and check the shared version online or in a fresh session.
 
 ## Start a project
 
@@ -190,9 +300,11 @@ Stop rather than starting a cycle, changing permissions or seeking confirmation.
 For an explicitly authorized sample only, keep the new file outside both
 the record and working copy. Use create-if-absent, never replace an existing
 item, and check the destination before retrying an uncertain operation.
-Cowork may require a person to approve the upload. The sample can remain
-until the owner removes it. Compare the generated file with a separate
-original download, not a preview:
+Cowork names the destination first; check the approval card's details
+against it, because the card may show only an identifier. Each file can need
+its own approval. If the name already exists, stop and don't use another
+name. The sample can remain until the owner removes it. Compare the
+generated file with a separate original download, not a preview:
 
 ```text
 python tools/workbench.py mediated compare --source original.md --download downloaded.md
@@ -201,8 +313,9 @@ python tools/workbench.py mediated compare --source original.md --download downl
 `bytes-match` (exit 0) reports byte count and SHA-256 with `cloudVerified`
 false. Different contents fail (exit 1); invalid or aliased inputs fail
 (exit 2). A controlled sample matched byte for byte, but a repeat download
-reused a cached copy. The version was available separately, not bound to
-the downloaded bytes. A matching metadata pair is not a version-pinned read.
+reused a cached copy. Only the first download in a conversation, or a
+separate read of the synced copy, counts as a fresh comparison. The version
+was available separately, not bound to the downloaded bytes. A matching metadata pair is not a version-pinned read.
 
 The local onboarding rehearsal inventories a ready C000 test tree against
 an explicitly empty simulated target, with the manifest last. It does not
@@ -360,6 +473,13 @@ This protects operators viewing the same current record, not offline replicas.
 before review and after any answer, route, settlement or meeting change.
 The helper updates delimited sections of the brief, option pages, proposed
 decisions, pending summary and current agenda, question sheet and slides.
+The brief lists every current technical answer under **Answers from this
+project**, by topic: the question, the answer, who gave it and when,
+whether it was asked, volunteered or transferred, and whether a person
+answered. A partial answer also stays in **Open information**. A delegated
+or scripted response appears separately under **Proposals awaiting a
+person's confirmation** and never counts as an answer. Skipped, deferred,
+replaced and out-of-scope questions are not listed as answers.
 Keep notes outside `<!-- workbench:state -->` and its closing marker.
 Use `option recommendation --write` for the reserved recommendation
 section in an authored assessment. Only the current meeting is refreshed;
@@ -411,8 +531,11 @@ For blocking findings (CP6) record the actual respondent, prompted choice,
 finding and review together. `question answer --response-source human`
 records a named person's response; `finding dispose` checks it before
 acting. A fresh review requires a fresh response. In fictional tests use
-`--response-source scripted`: fix-now routes are listed separately under
-`scriptedRoutes`, not approvals. A recorded name and matching hashes do
+`--response-source scripted`: the response is a proposal on the same card,
+which stays pending. Fix-now routes are listed separately under
+`scriptedRoutes`, not approvals, until a person answers the card. Show it
+again with `question ask` (no `question reopen`); only the person's
+`--response-source human` answer records a disposition. A recorded name and matching hashes do
 not authenticate someone's identity.
 
 **Normal manual fallback, without a helper receipt:** use `cycle stage`
@@ -444,8 +567,9 @@ you're asked for, if any. IDs and logs stay in the record.
 Technical rounds start with `question start --root WORK` (five questions
 by default, `--round-size` 5–10). Each useful gap gets one card. You can
 stop early between cards. With further eligible questions, `question summary
---root WORK` shows destination, current access, findings and remaining
-gaps, then Stop or Continue. Pass `--access` from the current destination
+--root WORK` shows destination, current access, each finding with its
+respondent, date, response type and status, proposals still to confirm and
+remaining gaps, then Stop or Continue. Pass `--access` from the current destination
 check or leave it unverified. Only a named `question continue --root WORK
 --by "Lead Name"` starts the next round. `question stop --root WORK --reason
 person-stopped --by "Lead Name"` ends the interview, not the project. Resume
@@ -474,6 +598,15 @@ that card without spending another slot or starting a new round.
 "I don't know yet" never becomes an assumption. The verification backlog
 keeps the owner. Only customer questions go on the meeting sheet. If
 someone takes a question on, defer it to them with a date.
+
+**Who answered.** Every content answer is recorded with
+`--response-source human`, `delegated` or `scripted`. If you say "you
+choose", the choice is `delegated`: a proposal under your name. Proposals,
+and scripted replies in test records, leave the question open and create
+nothing until a person confirms them with `question answer --from-request
+--response-source human`. Answers from older versions have no type; they
+still count and show "response source unknown".
+
 Checkpoint questions (which sources to include, a blocking finding's
 disposition, a demo) are for you, not the customer: they never appear on the
 question sheet, and an unanswered one waits in `current-status.md`.

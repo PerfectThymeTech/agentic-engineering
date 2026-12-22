@@ -41,15 +41,21 @@ one (gap 15).
    fixed labels. After the review envelope is recorded, mark this card
    asked and persist the named response using `question answer --by
    "<respondent>" --response-source human`. Use that same name with
-   `finding dispose --id F-### --by "<respondent>"`. Never substitute a
+   `finding dispose --id F-### --by "<respondent>"`. A `delegated` response
+   is refused here. Never substitute a
    project owner, role, reviewer or task initiator. `approve --checkpoint
    CP6` cannot replace a card. A new review requires a fresh answer.
 
    **Scripted tests only:** use `--response-source scripted` on a test
-   record. A scripted choice 2 can route a correction with `--disposition
-   open`. No scripted response records an approval, accepts risk, defers
-   or resolves the blocker. Show `scriptedRoutes` separately and keep the
-   finding open. No verifiable card and receipt: keep the decision pending.
+   record. It is a proposal on the same card: the card stays pending and
+   the finding open. A scripted choice 2 can route a correction with
+   `--disposition open`. No scripted response records an approval, accepts
+   risk, defers or resolves the blocker. Show `scriptedRoutes` separately;
+   it lists the route until a person answers the card. For that answer, run
+   `question ask` on the same card (no `question reopen`), then `question
+   answer --response-source human`. Only that answer records a disposition.
+   A second scripted response is refused. No verifiable card and receipt:
+   keep the decision pending.
 
    | Choice | Effect |
    | --- | --- |

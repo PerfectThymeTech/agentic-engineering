@@ -19,7 +19,9 @@ supersedes: "implementation-design.md v3.1 (see change log); v2 in implementatio
 The [stabilization specification](../../../specs/169-stabilize-cowork-handoff/spec.md)
 and [operator guide](operating-guide.md) refine the contracts below. The PC
 overlay, original base fingerprint and receipt chain determine whether a
-draft transfers. A scripted response does not authorize a disposition.
+draft transfers. A scripted response does not authorize a disposition: on a
+CP6 card it is a proposal, the card is shown again with `question ask` and
+only the person's answer on that card records one.
 Skip is an explicit event, silence leaves a pending card, and a later
 recheck never overwrites the earlier resolution. For an uncommitted cycle
 use the decision-first pending summary, not the base record's entry pages.
@@ -536,7 +538,7 @@ cowork/architecture-workbench/
 │           ├── question-sheet.template.md
 │           ├── slide-outline.template.md
 │           └── cycle-summary.template.md
-├── schemas/                           # 14 entity schemas + common.schema.json; registers without their own file use $defs
+├── schemas/                           # 14 entity schemas + transfer and common schemas; registers without their own file use $defs
 │   ├── common.schema.json             # Shared definitions: IDs, approvals, history, register wrapper
 │   ├── project-manifest.schema.json
 │   ├── evidence.schema.json           # EVD; $defs source (SRC), conflict (CFL)
@@ -926,6 +928,7 @@ Notes (v3.1):
 Notes (v3):
 
 - `status`: `asked` once the card is shown. Choice 5 records the explanation (`explainCount` + 1, history "explained (n)") and re-presents the same card, so the status is `asked` again; `explained` is only the moment between the two (§8.11).
+- `answerEvents[].responseSource`: who gave the response: `human`, `delegated` (a named person asked the assistant to choose) or `scripted` (test records only). The CLI requires it for choices 2, 3, 4 and 6. Delegated and scripted responses are proposals: the question stays `unknown-verify` and nothing is created or unblocked until a person confirms. Older events have no value and still count.
 - `answer.confidence`: `user-stated` for an answer given in Cowork. It's allowed here only, never on evidence (§11.2).
 - `deferral`: `{ "owner": "<name>", "until": "<date or C###>" }`. It's set by `question defer --owner --until` after choice 1 and moves the question `unknown-verify → deferred`. Deferral is a follow-up, never a seventh choice (§13.1).
 - `variant`: `standard`, or one of the §13.6 variants. The checkpoint variants (`source-inclusion`, `finding-disposition`, `demo`) default to `"topic": "TOP-process"`, `"depthLevel": "L0"`, `"customerAnswerable": false`, and the role "Project owner" (§12.1).
@@ -1622,7 +1625,7 @@ sequenceDiagram
 
 Rules added in v3.1 (ask only what blocks):
 
-- **Known context first.** Before writing a question, `arch-clarify` checks the evidence, answered questions, and accepted decisions; a gap they already close needs no question. An answer the person gave unprompted in their request is recorded as theirs (`question answer --choice N --by "<name>" --from-request`), not as a question asked.
+- **Known context first.** Before writing a question, `arch-clarify` checks the evidence, answered questions, and accepted decisions; a gap they already close needs no question. An answer the person gave unprompted in their request is recorded as theirs (`question answer --choice N --by "<name>" --from-request --response-source human`), not as a question asked.
 - **What blocks.** `workbench.py question next` splits questions into `ask` and `forMeeting`. A fact or conflict must block an open or proposed decision point (`blocks` or `blockedBy`) or an open blocking finding (`raisedBy`). The mode alone isn't a dependency. `blockers` is computed before the live limit. Ask one card at a time, including gates; Explain repeats that card, Skip grants nothing. CP3 selection cards (`purpose: CP3`, `ref: DP-###`) don't count as prerequisites or information questions. Missing facts keep the recommendation conditional; CP5 and M3 require the same DP and option as the named CP3 selection.
 - **Marking a question asked.** `question card --mark-asked` records `askedInCycle` and `askedBecause` (§8.5). It refuses a non-blocking question unless the person asked to go through the open questions (`question next --include-non-blocking`, then `card --mark-asked --person-requested`), and it refuses once the sparse cap is reached.
 - **The budget.** `workbench.py question budget` counts the customer questions asked live this cycle, not the ones written. It counts checkpoint prompts, explanation repeats, and answers from the request apart, and returns the cap (8 in sparse context, otherwise none), the slots `remaining`, and one `statement` sentence. The cycle summary, the agenda, the question sheet, and envelope summaries use that sentence word for word when they say how many questions were asked or why questions stopped (§20.1).

@@ -26,6 +26,9 @@ At a round boundary, use `question summary --root <work> --access <access>`
 with the session's `destination` result, or omit access if unverified.
 Present **Destination and access · cycle and round** first. Summarize
 findings with sources, open lead gaps and customer follow-ups separately.
+Name who gave each finding, when, the response type and whether it is
+partial. List `proposals` apart from findings: a delegated or scripted
+response stays an open gap until a person confirms it.
 State the pending save status separately from the round decision.
 
 Only if `decision` is present, use one native process control with
@@ -35,6 +38,10 @@ If unavailable, ask for the word Stop or Continue. Skip, cancellation,
 silence or an unclear answer leaves the decision pending. Only an explicit
 Continue starts another round. An explicit Stop keeps outstanding questions,
 not permission to save. Never interrupt a pending information card.
+
+The start confirmation for a synced folder is the only other process
+control: exactly **Yes** and **No**, no default (`commit-modes.md`, *Open the
+exact folder first*). Anything but an explicit Yes changes no file.
 
 ## Ask with a native single-select question, one at a time
 
@@ -72,6 +79,11 @@ Cowork skills request it with the `ask_user` tool.
   positions and Skip handling local. Never pass the register's six rows,
   the Markdown template, or text fallback as the native options. Without
   Python, use this same field mapping and save the pending card first.
+- **Show public sources before the choice.** When the card returns
+  `sourceText`, post it unchanged as visible text immediately before the
+  card. The picker may not display the whole message. It names each public
+  source and its address, or why one is withheld. Never send it as an
+  option, shorten an address or show a withheld one.
 - **The six choices for registered cards, in order.** Options 1–5 are: (1) "I don't know yet –
   mark for verification (default)"; (2–4) the three options; (5) "Explain
   this question in more detail before I answer". The free-text field (shown
@@ -107,6 +119,10 @@ Cowork skills request it with the `ask_user` tool.
   consuming another slot: "I couldn't tell whether you skipped. Choose
   'I don't know yet' or type Skip to leave this open." If still ambiguous,
   wait for explicit input. Never run a bare `question answer` or advance.
+- **Say who answered.** Record `human`, `delegated` or `scripted` with every
+  content answer. If the person says "you choose", that is `delegated`: a
+  proposal under their name, not their answer. Say that it stays open until
+  a person confirms it. Never relabel it to finish a round.
 - **Explain keeps the question.** After choice 5, explain in plain language,
   then ask the same question again: the same `header`, the same options in
   the same order (contract test CT-04). Use the returned native `card`

@@ -12,7 +12,7 @@ import traceback
 from pathlib import Path
 from unittest.mock import patch
 
-from support import ProjectCase, deliver_review, disposition_card, load_tool, review_and_pack, wb
+from support import TOOLS, ProjectCase, deliver_review, disposition_card, load_tool, review_and_pack, wb
 
 
 class MediatedChecks(ProjectCase):
@@ -90,6 +90,47 @@ class MediatedChecks(ProjectCase):
                                         "mediated", "check"], capture_output=True, text=True)
                 self.assertEqual(check.returncode, wb.EXIT_FAIL, check.stderr)
                 self.assertEqual(json.loads(check.stdout)["status"], "unsupported")
+
+    def test_matching_uploads_with_the_manifest_last_are_not_a_cycle_save(self):
+        folder, sent, received = (self.tmp / name for name in ("task-folder", "sent", "received"))
+        for path in (folder, sent, received):
+            path.mkdir()
+        before = wb.package_files(self.root)
+        for name in ("brief.md", "answers.json", "project-manifest.json"):
+            (sent / name).write_bytes(name.encode())
+            (received / name).write_bytes(name.encode())
+            code, result = self.compare(sent / name, received / name)
+            self.assertEqual((code, result["status"], result["cloudVerified"]), (wb.EXIT_OK, "bytes-match", False))
+        code, result = self.cli("mediated", "check")
+        self.assertEqual((code, result["status"], result["cloudVerified"]), (wb.EXIT_FAIL, "unsupported", False))
+        self.assertNotIn("folder", str(result).lower())
+        self.assertEqual(list(folder.iterdir()), [])
+        self.assertEqual(before, wb.package_files(self.root))
+
+    def test_each_kind_of_access_has_its_own_limits_and_next_step(self):
+        root = TOOLS.parent
+        for path, heading in ((root / "skills/arch-orchestrator/commit-modes.md", "### Say what this access allows"),
+                              (root / "docs/operating-guide.md", "## Know how you can save")):
+            with self.subTest(path=path.name):
+                text = path.read_text(encoding="utf-8")
+                level = heading.split()[0]
+                section = text.split(heading)[1].split(f"\n{level} ")[0]
+                rows = [[cell.strip() for cell in line.strip("|").split("|")]
+                        for line in section.splitlines() if line.startswith("| **")]
+                self.assertEqual([row[0].split("**")[1] for row in rows],
+                                 ["Attached writable task folder", "Link or cloud reference without a folder",
+                                  "Read-only copy", "Cowork's own file tools"])
+                self.assertTrue(all(len(row) == 4 and all(row) for row in rows))
+                self.assertTrue(all("synced desktop handoff" in row[3].lower() for row in rows[1:]))
+                self.assertIn("save a cycle", rows[3][2])
+                rules, whole = " ".join(section.split()), " ".join(text.split())
+                for part in ("task folder says nothing about the connector", "isn't a mounted folder",
+                             "direct save only when its support is verified", "Uploading files is never a save",
+                             "isn't an atomic replacement, an exclusive lock or one save of several files"):
+                    self.assertIn(part, rules)
+                for part in ("approval card's details", "can need its own", "If the name already exists, stop",
+                             "separate read of the synced copy"):
+                    self.assertIn(part, whole)
 
 
 class OnboardingCase(ProjectCase):

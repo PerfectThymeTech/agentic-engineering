@@ -27,8 +27,34 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Require current `--mapping-evidence` for shared helper operations. Bind
   R5/R6 to the original group URL and record before reopening through an
   organizational shortcut. Personal storage remains test-only.
-- Routing and question contracts changed. Finish pending cycles on their
-  original build before moving to this 13-role candidate.
+- Keep every technical answer in the brief, grouped by topic, with its
+  question, respondent, date, source, status and ID. Content answers now
+  need `--response-source` (`human`, `delegated` or `scripted`). A delegated
+  or scripted response is a labelled proposal: its question stays open until
+  a named person confirms it. Older answers are not rewritten.
+- Show the title and address of every public source before a person includes
+  it or reads a finding from it. Unsafe or untitled sources are withheld.
+- Check a test record against its own location and ID. A mismatch or a real
+  record in personal storage is named with a next step.
+- Before a cycle in a synced folder, ask one Yes/No question: is OneDrive up
+  to date, and is nobody else editing? The answer lasts at most an hour and
+  only until a save completes. It never overrides an owner, a pending
+  verification or recovery.
+- Carry work out of a chat that can only read the record: `transfer pack`,
+  `show` and `apply` add the whole set after one named confirmation, or
+  nothing. It grants no decision, review or save approval. A record file
+  changed since the cycle started stops the set, and new questions carry
+  the transfer ID so an interrupted set is found.
+- A synced test record asks the same Yes/No question before
+  `readiness --write`.
+- A scripted CP6 response is a proposal on the same card. `question ask`
+  shows that card again without a reopen, and only the person's answer
+  records a disposition. `scriptedRoutes` lists a scripted fix route until
+  then; a second scripted response is refused.
+- Say what each kind of access allows: a writable task folder, a link, a
+  read-only copy or Cowork's own file tools. Uploaded files are never a save.
+- Routing, question and mapping evidence contracts changed. Finish pending
+  cycles on their original build before moving to this 13-role candidate.
 
 ### Workbench 1.3.1 candidate
 

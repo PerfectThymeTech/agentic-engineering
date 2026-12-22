@@ -18,7 +18,7 @@ FOLDER = "https://example.sharepoint.com/sites/design/Shared%20Documents/Example
 def mapping_evidence(path, root, identity, user, access="write", **changes):
     now = wb.now_utc()
     wb.write_json(path, {"operator": user, "method": "open-online", "access": access, "syncCurrent": True,
-                         "observedAt": wb.iso(now), "validUntil": wb.iso(now + dt.timedelta(hours=1)),
+                         "singleWriter": True, "observedAt": wb.iso(now), "validUntil": wb.iso(now + dt.timedelta(hours=1)),
                          "localRoot": str(root.resolve()), "sharepointRoot": FOLDER, "recordId": identity,
                          "currentCycle": "C000", **changes})
     return path
@@ -517,6 +517,11 @@ class Destinations(ProjectCase):
         self.assertEqual(self.cli(*args)[1]["access"], "read-only")
         self.assertNotEqual(self.cli(*start, "--mapping-evidence", str(proof))[0], 0)
         self.assertFalse(work.exists())
+        mapping_evidence(proof, mapping, self.identity, "Second Operator", singleWriter=False)
+        self.assertEqual(self.cli(*args)[0], 0)
+        self.assertEqual(self.cli(*start, "--mapping-evidence", str(proof))[1]["details"]["question"],
+                         wb.START_QUESTION)
+        self.assertFalse(work.exists())
         mapping_evidence(proof, mapping, self.identity, "Second Operator")
         self.assertEqual(self.cli(*start, "--mapping-evidence", str(proof))[0], 0)
         mapping_evidence(proof, mapping, self.identity, "Second Operator", "read")
@@ -664,7 +669,7 @@ class TechnicalRounds(ProjectCase):
         return self.command("card", "--id", qid, "--mark-asked", "--format", "native")
 
     def answer(self, qid, pos="2"):
-        self.command("answer", "--id", qid, "--by", self.lead, "--choice", pos)
+        self.command("answer", "--id", qid, "--by", self.lead, "--choice", pos, "--response-source", "human")
 
     def test_two_rounds_with_pending_card_and_decision_restored(self):
         ids = self.questions(11)
@@ -690,7 +695,8 @@ class TechnicalRounds(ProjectCase):
         self.assertNotIn("localPath", json.dumps(summary))
         self.assertEqual(self.command("next", "--include-non-blocking")["ask"], [])
         self.command("card", "--id", ids[5], "--mark-asked", "--person-requested", ok=False)
-        self.command("answer", "--id", ids[5], "--choice", "2", "--by", self.lead, ok=False)
+        self.command("answer", "--id", ids[5], "--choice", "2", "--by", self.lead,
+                     "--response-source", "human", ok=False)
         self.command("start", ok=False)
         self.command("continue", ok=False)
         budget = self.command("continue", "--by", self.lead)
@@ -731,7 +737,8 @@ class TechnicalRounds(ProjectCase):
         self.command("start")
         self.ask(gate)
         self.answer(gate, "1")
-        self.command("answer", "--id", volunteered, "--by", self.lead, "--choice", "3", "--from-request")
+        self.command("answer", "--id", volunteered, "--by", self.lead, "--choice", "3", "--from-request",
+                     "--response-source", "human")
         self.ask(qid)
         self.command("answer", "--id", qid, "--by", self.lead, "--skip")
         budget = self.command("stop", "--reason", "person-stopped", "--by", self.lead)
@@ -745,7 +752,7 @@ class TechnicalRounds(ProjectCase):
         qid = self.questions(1)[0]
         self.command("start")
         self.ask(qid)
-        result = self.command("answer", "--id", qid, "--by", self.lead, "--choice", "6",
+        result = self.command("answer", "--id", qid, "--by", self.lead, "--choice", "6", "--response-source", "human",
                               "--text", "We already run Azure API Management.", "--classification", "new-information")
         self.assertEqual(result["status"], "asked")
         self.assertIn("Azure API Management", result["card"]["message"])
@@ -761,7 +768,7 @@ class TechnicalRounds(ProjectCase):
     def test_volunteered_non_answer_keeps_an_unasked_lead_question_eligible(self):
         qid = self.questions(1)[0]
         self.command("start")
-        self.command("answer", "--id", qid, "--by", self.lead, "--choice", "6", "--from-request",
+        self.command("answer", "--id", qid, "--by", self.lead, "--choice", "6", "--response-source", "human", "--from-request",
                      "--text", "We already run Azure API Management.", "--classification", "new-information")
         result = self.command("next")
         self.assertEqual((result["roundState"], [q["id"] for q in result["ask"]]), ("active", [qid]))
@@ -778,7 +785,7 @@ class TechnicalRounds(ProjectCase):
         qid = self.add_question(title="Which pattern fits?", audience="technical-lead", whatWeKnow=known)
         self.command("start")
         original = self.ask(qid)
-        result = self.command("answer", "--id", qid, "--by", self.lead, "--choice", "6",
+        result = self.command("answer", "--id", qid, "--by", self.lead, "--choice", "6", "--response-source", "human",
                               "--text", fact, "--classification", "new-information")
         resumed = self.resume()
         self.assertEqual(resumed["pendingCard"], qid)
@@ -821,7 +828,8 @@ class TechnicalRounds(ProjectCase):
 
     def test_no_repeated_known_question_or_empty_round_prompt(self):
         qid = self.questions(1)[0]
-        self.command("answer", "--id", qid, "--by", self.lead, "--choice", "2", "--from-request")
+        self.command("answer", "--id", qid, "--by", self.lead, "--choice", "2", "--from-request",
+                     "--response-source", "human")
         self.command("start")
         self.assertEqual(self.command("next")["ask"], [])
         self.assertIsNone(self.command("summary")["decision"])

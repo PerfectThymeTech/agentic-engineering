@@ -37,6 +37,8 @@ Usage (ROOT is an Architecture folder: the record or a working copy):
   workbench.py lock        acquire|release|status --record RECORD [--user U]
   workbench.py cycle       start|status|summary|delta|commit|discard --record RECORD --work WORK ...
   workbench.py mediated    check | compare --source FILE --download FILE
+  workbench.py transfer    pack --root RECORD --file ITEMS --out FILE | show --file FILE
+                           | apply --root WORK --file FILE --digest DIGEST --confirmed-by NAME
   workbench.py render      start-here|current-status|backlog --root ROOT
 
 Most commands print JSON. Exit codes: 0 ok; 1 a check failed or a rule
@@ -198,6 +200,9 @@ M1_TOPICS = ("TOP-business", "TOP-users", "TOP-scope")
 # sheet (design v3, gap 33).
 PROCESS_TOPIC = "TOP-process"
 TOPIC_NAMES[PROCESS_TOPIC] = "Process checkpoint"
+PROPOSAL_SOURCES = ("delegated", "scripted")
+RESPONSE_SOURCES = ("human", *PROPOSAL_SOURCES)
+CONTENT_CHOICES = (2, 3, 4, 6)
 PROCESS_VARIANTS = ("source-inclusion", "finding-disposition", "demo")
 PROCESS_ROLE = "Project owner"
 
@@ -847,6 +852,52 @@ def checkpoint_card(q: dict) -> bool:
             or q.get("variant") in (*PROCESS_VARIANTS, "spike"))
 
 
+def proposal(question: dict) -> dict | None:
+    """The delegated or scripted response an open question carries until a person confirms it."""
+    event = (question.get("answerEvents") or [{}])[-1]
+    if (checkpoint_card(question) or question.get("status") in ("answered", "obsolete")
+            or event.get("responseSource") not in PROPOSAL_SOURCES or event.get("pos") not in CONTENT_CHOICES):
+        return None
+    return event
+
+
+def _attribution(question: dict, response: dict, status: str) -> dict:
+    """One answer or proposal, as the brief and the round summary both show it."""
+    events = question.get("answerEvents") or []
+    # The confirming event of a proposal has no card, but the question was still asked.
+    asked = question.get("askedBecause") != FROM_REQUEST or any(e.get("cardDigest") for e in events)
+    source = "transferred" if response.get("transfer") else "asked" if asked else "volunteered"
+    return {"id": question["id"], "question": question["title"], "answer": response["text"], "by": response["by"],
+            "at": response.get("respondedAt") or response["at"], "source": source,
+            "responseSource": response.get("responseSource") or "unknown", "status": status}
+
+
+def _by_topic(question: dict) -> tuple[int, int]:
+    order = list(TOPIC_NAMES)
+    topic = question.get("topic")
+    return (order.index(topic) if topic in order else len(order), id_number(question["id"]))
+
+
+def current_answers(project: Project) -> list[dict]:
+    """Every current technical answer, in taxonomy and ID order. Approvals and
+    skipped, deferred, replaced or out-of-scope questions are not answers."""
+    entries = []
+    for question in sorted(project.items("Q"), key=_by_topic):
+        answer = question.get("answer") or {}
+        if (checkpoint_card(question) or question.get("supersededBy") or question.get("status") != "answered"
+                or answer.get("pos") not in CONTENT_CHOICES):
+            continue
+        event = next((e for e in reversed(question.get("answerEvents") or [])
+                      if e.get("pos") in CONTENT_CHOICES), {})
+        status = "partial" if answer.get("classification") == "partial" else "complete"
+        entries.append({**_attribution(question, {**event, **answer}, status), "topic": question["topic"]})
+    return entries
+
+
+def current_proposals(project: Project) -> list[dict]:
+    return [_attribution(q, proposal(q), "open") for q in sorted(project.items("Q"), key=_by_topic) if proposal(q)]
+
+
 def _open_information(project: Project) -> list[dict]:
     return [q for q in project.items("Q") if not checkpoint_card(q) and _leaf(project, q["id"]) == q["id"]
             and not answered(project, q["id"])]
@@ -962,6 +1013,10 @@ def _legacy_recommendations(record: Project) -> dict:
             if dp.get("recommendation") and (old or saved.get(dp["id"]) == _recommendation_digest(record, dp))}
 
 
+def _plain_advice(project: Project, dp: dict) -> str:
+    return "\n".join(map(_plain, recommendation_text(project, dp).split("\n")))
+
+
 def _recommendation_section(project: Project, dp: dict, write: bool = False) -> str:
     text = recommendation_text(project, dp)
     if not dp.get("file"):
@@ -975,8 +1030,8 @@ def _recommendation_section(project: Project, dp: dict, write: bool = False) -> 
         raise WorkbenchError(f"{dp['id']}: need one conditional recommendation section")
     section = sections[0]
     if write:
-        write_text(path, body[:section.start(1)] + text + "\n\n" + body[section.end(1):])
-    elif section[1].strip() != text:
+        write_text(path, body[:section.start(1)] + _plain_advice(project, dp) + "\n\n" + body[section.end(1):])
+    elif section[1].strip() not in (text, _plain_advice(project, dp)):
         raise WorkbenchError(f"{dp['id']}: recommendation differs from structured routes")
     return text
 
@@ -1027,6 +1082,15 @@ def _matching_answer(card: dict) -> dict | None:
                                   ("by", "at", "pos", "text", "optionId", "classification")):
         return None
     return event
+
+
+def _cp6_proposal(card: dict) -> dict | None:
+    """The scripted CP6 response a card holds until a person answers it; it never fills `answer`."""
+    events = card.get("answerEvents") or []
+    if (card.get("variant") != "finding-disposition" or (card.get("answer") or {}).get("pos") or not events
+            or events[-1].get("responseSource") != "scripted" or events[-1].get("pos") not in CONTENT_CHOICES):
+        return None
+    return events[-1]
 
 
 def _preserve_dependencies(record: Project, work: Project, subject: dict) -> None:
@@ -1293,9 +1357,10 @@ def round_summary(project: Project, access: str) -> dict:
     manifest = project.require_manifest()
     destination = ("Test record: not a system of record" if manifest["project"].get("testRecord")
                    else _folder_url(manifest["locations"]["sharepointRoot"]))
-    findings = [{"id": q["id"], "question": q["title"], "answer": q["answer"]["text"]}
-                for q in project.items("Q") if _lead_question(q) and q.get("askedInCycle") == cycle
-                and q.get("technicalRound") == budget["round"] and answered(project, q["id"])]
+    asked = {q["id"] for q in project.items("Q") if _lead_question(q) and q.get("askedInCycle") == cycle
+             and q.get("technicalRound") == budget["round"]}
+    findings = [a for a in current_answers(project) if a["id"] in asked]
+    proposals = [p for p in current_proposals(project) if p["id"] in asked]
     lead, customers = [], []
     for q in _open_information(project):
         gaps = lead if _lead_question(q) else customers
@@ -1308,7 +1373,8 @@ def round_summary(project: Project, access: str) -> dict:
                     "options": ["Stop", "Continue"]}
     return {"destination": destination, "access": access, "cycle": cycle, "round": budget["round"],
             "roundState": budget["roundState"], "statement": budget["statement"], "findings": findings,
-            "leadGaps": lead, "customerGaps": customers, "decision": decision, "saveStatus": "pending: not committed"}
+            "proposals": proposals, "leadGaps": lead, "customerGaps": customers, "decision": decision,
+            "saveStatus": "pending: not committed"}
 
 
 def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = False) -> dict:
@@ -1354,7 +1420,8 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
                 and (e["id"] in budget["liveBlockers"] or include_non_blocking)]
     blockers = budget["unresolvedBlockers"]
     pending = [q["id"] for q in project.items("Q") if q.get("status") in ("asked", "explained")]
-    partial = [q["id"] for q in _open_information(project) if (q.get("answer") or {}).get("classification") == "partial"]
+    partial = [q["id"] for q in _open_information(project) if (q.get("answer") or {}).get("classification") == "partial"
+               and not proposal(q)]
     if len(pending) > 1:
         raise WorkbenchError("multiple pending cards: reconcile the working copy before asking")
     ask = [e for e in entries if e["id"] in pending] if pending else live[:1] if cap else []
@@ -1536,6 +1603,16 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
         raise WorkbenchError("another card is pending: wait for its answer or Skip before asking another")
     if question.get("status") in ("asked", "explained") and question.get("pendingCard") != _card_digest(question):
         raise WorkbenchError("pending card changed; restore the original question and choices before re-asking")
+    if question.get("status") == "unknown-verify" and _cp6_proposal(question):
+        if question.get("pendingCard") != _card_digest(question):
+            raise WorkbenchError("pending card changed; restore the original question and choices before re-asking")
+        cycle = project.current_cycle()
+        native = render_card(project, question, "native")
+        question.update(status="asked", presentationDigest=_fingerprint(native))
+        question.setdefault("history", []).append(history_entry(cycle, "shown again with a scripted proposal"))
+        touch(question, cycle)
+        _save_interaction(project, question, asking=True)
+        return {"question": question_id, "status": "asked", "askedBecause": question.get("askedBecause")}
     if question.get("status") != "open":
         if question.get("status") not in ("asked", "explained"):
             raise WorkbenchError("only a pending card can be re-asked; reopen it explicitly first")
@@ -1758,6 +1835,70 @@ def card_context(project: Project, question: dict) -> tuple[str, dict[str, str]]
     return known, sides
 
 
+def _unescaped(text: str) -> str:
+    """Percent-decoded until nothing is left to decode, so nesting can't hide a parameter."""
+    while (plain := unquote(text)) != text:
+        text = plain
+    return text
+
+
+def _source_reference(source: dict, evidence: dict | None = None) -> dict:
+    """A public source as a card shows it, or why it is withheld. The reason never repeats the address."""
+    title = " ".join(str(source.get("title") or "").split()).translate(str.maketrans("[]<>`\\", "()()'/"))
+    reason = None
+    if not title or re.search(r"://|\bwww\.", title, re.I):
+        reason = "it has no title of its own"
+    else:
+        try:
+            address = urlsplit(_public_reference(source))
+            if re.search(r"[?;=\\]", _unescaped(address.path)) or re.search(r"[?;=:&]", _unescaped(address.fragment)):
+                reason = "its address carries parameters; use the page address without them"
+            elif address.hostname.endswith((".home", ".home.arpa", ".intranet", ".intra", ".private", ".localdomain")):
+                reason = "its address belongs to a private network"
+        except WorkbenchError:
+            reason = "it has no safe public address"
+    if reason:
+        return {"sourceId": source["id"], "reason": reason}
+    research = (evidence or {}).get("research") or {}
+    publisher = " ".join(str(research.get("publisher") or "").split()).translate(str.maketrans("[]<>`\\", "()()'/"))
+    return {"sourceId": source["id"], "title": title, "url": source["location"],
+            **({"publisher": publisher, "consulted": research.get("consulted")} if publisher else {})}
+
+
+def card_sources(project: Project, question: dict) -> dict:
+    """The public sources a card asks to include or relies on, and the same
+    details as text the assistant can post before the card. Empty without one."""
+    gate = question.get("variant") == "source-inclusion"
+    if gate:
+        proposed = [s for s in project.items("SRC") if s.get("status") == "proposed"]
+        public = {s["id"]: _source_reference(s) for s in proposed if s.get("type") == "web-public"}
+    else:
+        public = {}
+        conflict = project.item(question.get("ref") or "") if question.get("variant") == "conflict" else None
+        for ref in [*question.get("currentEvidence", []), *(conflict or {}).get("evidence", [])]:
+            evidence = project.item(ref) or {}
+            source = project.item(evidence.get("sourceId") or "") or {}
+            if source.get("type") == "web-public":
+                shown = _source_reference(source, evidence)
+                earlier = public.get(source["id"])
+                if not earlier or (shown.get("consulted") or "") > (earlier.get("consulted") or ""):
+                    public[source["id"]] = shown
+    if not public:
+        return {}
+    sources = list(public.values())
+    if gate and len(public) == len(proposed) and all("reason" in s for s in sources):
+        raise WorkbenchError("no proposed source can be offered for approval; correct or exclude "
+                             + "; ".join(f"{s['sourceId']}: {s['reason']}" for s in sources))
+    lines = ["Public sources:"]
+    for s in sources:
+        if "reason" in s:
+            lines.append(f"- {s['sourceId']}: withheld{' and not offered for approval' if gate else ''}; {s['reason']}")
+        else:
+            lines.append(f"- {s['sourceId']}: {s['title']} - {s['url']}" + (
+                f" ({s['publisher']}, consulted {s['consulted']})" if s.get("publisher") else ""))
+    return {"sources": sources, "sourceText": "\n".join(lines)}
+
+
 def render_card(project: Project, question: dict, fmt: str = "markdown") -> str | dict:
     """The question card (§13.3). Positions and default never vary; `text` is the
     numbered fallback when Cowork can't show a choice list (A5)."""
@@ -1767,6 +1908,7 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
     options = question["options"]
     _check_presentable(options)
     known, sides = card_context(project, question)
+    shown = card_sources(project, question)
     if fmt == "json":
         return {"question": question["id"], "title": question["title"], "topic": question.get("topic"),
                 "depthLevel": question.get("depthLevel"), "default": 1,
@@ -1775,7 +1917,7 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
                 "choices": [{"pos": o["pos"], "kind": o["kind"], "label": o["label"],
                              "hint": (o.get("consequence") or sides.get(o.get("code", ""), "")) if o["kind"] == "option" else
                              (f"Nothing is assumed; it goes to the {role}." if o["kind"] == "unknown" else ""),
-                             "suggested": bool(o.get("suggested")), "default": o["pos"] == 1} for o in options]}
+                             "suggested": bool(o.get("suggested")), "default": o["pos"] == 1} for o in options], **shown}
     if fmt == "native":
         checkpoint = checkpoint_card(question)
         named = []
@@ -1803,11 +1945,12 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
         native = {"tool": "ask_user", "questionId": question["id"], "question": question["title"],
                   "header": question["title"],
                   "message": " ".join(p for p in (instruction, question.get("whyItMatters", ""),
-                                                  f"What we know: {known}" if known else "") if p),
+                                                  f"What we know: {known}" if known else "") if p)
+                             + (f"\n\n{shown['sourceText']}" if shown else ""),
                   "options": named, "allowFreeformInput": True,
                   "choiceMap": {**{str(i + 1): o["pos"] for i, o in enumerate(named)}, "freeform": 6},
                   "skip": ("no decision: the checkpoint stays pending" if checkpoint else
-                           "no answer: choice 1, marked for verification")}
+                           "no answer: choice 1, marked for verification"), **shown}
         if (question.get("status") in ("asked", "explained") and question.get("presentationDigest")
                 and question["presentationDigest"] != _fingerprint(native)):
             raise WorkbenchError("pending presentation changed; restore the original evidence and choices")
@@ -1817,6 +1960,8 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
                  f"Why it matters: {question.get('whyItMatters', '')}", ""]
         if sides:
             lines.append(known)
+        if shown:
+            lines += [shown["sourceText"], ""]
         for option in options:
             label = option["label"] if option["kind"] != "freetext" else "Other – type your own answer"
             if option["kind"] == "option" and option.get("suggested"):
@@ -1836,6 +1981,8 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
         blocks.append(f"{dp_id} {dp['title']}" if dp else dp_id)
     if blocks:
         lines.append(f"**Blocks:** {', '.join(blocks)}")
+    if shown:
+        lines += ["", shown["sourceText"]]
     lines.append("")
     for option in options:
         mark = "◉" if option["pos"] == 1 else "○"
@@ -1885,17 +2032,22 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
                  classification: str | None = None, record_assumption: bool = False,
                  impact: str = "medium", role: str | None = None, meeting: str | None = None,
                  deferral: tuple[str, str] | None = None, from_request: bool = False,
-                 response_source: str | None = None) -> dict:
+                 response_source: str | None = None, transferred: dict | None = None) -> dict:
     """Apply a person's answer (§13.1, §13.5). Submitting without a choice means
     position 1. Position 1 never creates an assumption. `from_request`: the
     person gave the answer in their own request, unprompted; it isn't counted
-    as a question asked live."""
+    as a question asked live. `transferred`: the original `respondedAt` time and
+    the `transfer` ID of an answer given in another chat."""
     question = project.item(question_id)
     if question is None:
         raise WorkbenchError(f"unknown question {question_id}", EXIT_USAGE)
     _check_choices(project, question)
     if question.get("status") in ("asked", "explained"):
         render_card(project, question, "native")
+    if _cp6_proposal(question) and response_source == "scripted":
+        raise WorkbenchError("this card already holds a scripted response; a person answers it")
+    if question.get("status") == "unknown-verify" and _cp6_proposal(question):
+        raise WorkbenchError("show the card again with `question ask` before a person answers it")
     if checkpoint_card(question) and question.get("status") in ("unknown-verify", "deferred"):
         raise WorkbenchError("reopen a skipped gate before answering; keep the original response")
     if question.get("supersededBy") or question.get("status") in ("answered", "obsolete"):
@@ -1914,8 +2066,15 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         if (question["status"] != "asked" or not question.get("pendingCard")
                 or any(question.get(k) != v for k, v in _cp6_context(project, question.get("ref")).items())):
             raise WorkbenchError("CP6 needs a current prompted card for this finding and review")
-    elif response_source:
-        raise WorkbenchError("--response-source applies to CP6 finding-disposition cards only")
+    else:
+        if response_source is None and choice in CONTENT_CHOICES:
+            response_source = "human"
+        if response_source not in (None, *RESPONSE_SOURCES):
+            raise WorkbenchError(f"unknown response source: use one of {', '.join(RESPONSE_SOURCES)}", EXIT_USAGE)
+        if checkpoint_card(question) and response_source not in (None, "human"):
+            raise WorkbenchError("approvals and decisions need a human response")
+        if response_source == "scripted" and not project.require_manifest()["project"].get("testRecord"):
+            raise WorkbenchError("scripted responses are only for test records")
     if question.get("pendingCard") and question["pendingCard"] != _card_digest(question):
         raise WorkbenchError("the pending card changed before the answer")
     if not from_request and any(q["id"] != question_id and q.get("status") in ("asked", "explained")
@@ -1935,6 +2094,7 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     stamp = iso(now_utc())
     event_id = uuid.uuid4().hex
     option = question["options"][pos - 1]
+    proposed = None
     verify = question.get("verifyWith") or {}
     if role and _lead_question(question) and role != "Technical lead":
         raise WorkbenchError("keep technical guidance with the current lead; create a separate customer requirement")
@@ -1950,6 +2110,12 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
                     "depth": None, "unblocked": []}
     if deferral and pos != 1:
         raise WorkbenchError("only an unknown (choice 1) can be deferred with an owner and date", EXIT_USAGE)
+    if option["kind"] == "freetext":
+        if not text or not text.strip():
+            raise WorkbenchError("choice 6 needs the person's own words (--text)", EXIT_USAGE)
+        if classification not in FREE_TEXT_CLASSES:
+            raise WorkbenchError(f"classify the free-text answer: one of {', '.join(FREE_TEXT_CLASSES)}",
+                                 EXIT_USAGE)
 
     if option["kind"] == "unknown":
         if not checkpoint_card(question) and not verify.get("targetMeeting"):
@@ -1970,6 +2136,23 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         change = "unknown-verify" if not deferral else f"deferred to {deferral[1]} ({deferral[0]})"
         if choice is None:
             change = f"Skip: {change}"
+    elif pos in CONTENT_CHOICES and response_source == "scripted" and question.get("variant") == "finding-disposition":
+        # A scripted CP6 response is a proposal on this card: no answer, approval or route decision.
+        question["status"] = "unknown-verify"
+        proposed = {"pos": pos, "text": text if pos == 6 else option["label"], "by": by, "at": stamp,
+                    "confidence": None, "classification": classification}
+        result["proposal"] = True
+        result["message"] = ("Scripted test response only, kept as a proposal on this card. No CP6 approval; "
+                             "the finding stays open until a person answers the same card.")
+        change = f"scripted proposal with choice {pos}"
+    elif pos in CONTENT_CHOICES and response_source in PROPOSAL_SOURCES and not checkpoint_card(question):
+        question["status"] = "unknown-verify"
+        question["answer"] = {"pos": pos, "text": text if pos == 6 else option["label"], "by": by, "at": stamp,
+                              "confidence": None, "classification": classification}
+        result["proposal"] = True
+        result["message"] = (f"Kept as a {response_source} proposal; the question stays open until a person "
+                             "confirms it.")
+        change = f"{response_source} proposal with choice {pos}"
     elif option["kind"] == "option":
         question["status"] = "answered"
         question["answer"] = {"pos": pos, "text": option["label"], "by": by, "at": stamp,
@@ -1997,11 +2180,6 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
                                   "verification without assuming anything.")
         change = "same card re-presented"
     else:
-        if not text or not text.strip():
-            raise WorkbenchError("choice 6 needs the person's own words (--text)", EXIT_USAGE)
-        if classification not in FREE_TEXT_CLASSES:
-            raise WorkbenchError(f"classify the free-text answer: one of {', '.join(FREE_TEXT_CLASSES)}",
-                                 EXIT_USAGE)
         answer = {"pos": 6, "text": text, "by": by, "at": stamp, "confidence": "user-stated",
                   "classification": classification}
         if classification in ("direct", "partial"):
@@ -2017,7 +2195,7 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
             evidence = _add_item(project, "EVD", {
                 "answerEvent": event_id, "answerQuestion": question_id,
                 "sourceId": source, "sourceType": "user", "sourceTitle": f"Statement by {by} in Cowork",
-                "sourceDate": today(), "speakerOrAuthor": by, "statement": text, "statementType": "fact",
+                "sourceDate": transferred["respondedAt"][:10] if transferred else today(), "speakerOrAuthor": by, "statement": text, "statementType": "fact",
                 "topics": [question["topic"]], "confidence": "medium", "freshness": "current",
                 "supersededBy": None, "conflictsWith": []}, cycle)
             question.setdefault("currentEvidence", []).append(evidence)
@@ -2047,14 +2225,17 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         question["answer"] = answer
         change = f"free-text answer ({classification})"
     if pos != 5:
-        event = {"id": event_id, "cycle": cycle, **question["answer"],
+        event = {"id": event_id, "cycle": cycle, **(proposed or question["answer"]),
                  "action": "skip" if choice is None else "freeform" if pos == 6 else "choice"}
         if question.get("pendingCard") and not from_request:
             event["cardDigest"] = question["pendingCard"]
         if response_source:
-            event.update(responseSource=response_source, cardDigest=question["pendingCard"],
-                         reviewDigest=question["reviewDigest"], findingDigest=question["findingDigest"])
-            if response_source == "scripted":
+            event["responseSource"] = response_source
+        event.update(transferred or {})
+        if question.get("variant") == "finding-disposition":
+            event.update(cardDigest=question["pendingCard"], reviewDigest=question["reviewDigest"],
+                         findingDigest=question["findingDigest"])
+            if response_source == "scripted" and not proposed:
                 result["message"] = "Scripted test response only. No CP6 approval; the finding stays open."
         question.setdefault("answerEvents", []).append(event)
     question.setdefault("history", []).append(history_entry(cycle, change, by if is_named_person(by) else "workbench"))
@@ -2072,7 +2253,8 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
 def link_follow_up(project: Project, parent: str, child: str) -> dict:
     question = project.item(parent) or {}
     answer = question.get("answer") or {}
-    if (answer.get("classification") != "partial" or answer.get("followUp") or not project.item(child)
+    if (answer.get("classification") != "partial" or proposal(question) or answer.get("followUp")
+            or not project.item(child)
             or prefix_of(child) != "Q"):
         raise WorkbenchError("link one outstanding partial answer to a follow-up question")
     answer["followUp"] = child
@@ -2271,6 +2453,9 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         if question and (question.get("answer") or {}).get("pos") == 1:
             raise WorkbenchError(f"{question['id']} was answered 'I don't know yet'; that never creates an "
                                  "assumption (contract rule, CT-06)")
+        if question and proposal(question):
+            raise WorkbenchError(f"{question['id']} has only a {proposal(question)['responseSource']} response; "
+                                 "a person must confirm it first")
         if item.get("origin") not in ("user-free-text", "user-option", "reviewer-accepted"):
             raise WorkbenchError("an assumption needs an origin a person chose: user-free-text, user-option, "
                                  "or reviewer-accepted")
@@ -2406,6 +2591,11 @@ APPROVAL_BASES = ("asked", "explicit-request", "prior-decision")
 REUSABLE_CHECKPOINTS = ("CP1",)
 
 
+def _includes(decision: str) -> bool:
+    return bool(re.fullmatch(r"include(?:d(?: as requested)?| all| all proposed| selected(?: only)?)?",
+                             decision.strip(), re.I))
+
+
 def _validate_approval(project: Project, base: Project, entry: dict) -> None:
     checkpoint, by = entry["checkpoint"], entry["by"]
     basis, quote, refs = entry.get("basis", "asked"), entry.get("quote"), entry.get("refs", [])
@@ -2432,6 +2622,11 @@ def _validate_approval(project: Project, base: Project, entry: dict) -> None:
         raise WorkbenchError(f"{checkpoint} applies to exactly one item")
     if checkpoint == "CP1" and any(prefix_of(r) != "SRC" for r in refs):
         raise WorkbenchError("CP1 references only sources")
+    if checkpoint == "CP1" and _includes(entry["decision"]):
+        for source in map(project.item, refs):
+            withheld = source.get("type") == "web-public" and _source_reference(source).get("reason")
+            if withheld:
+                raise WorkbenchError(f"{source['id']} can't be included: {withheld}; correct it or exclude it")
     if basis == "prior-decision":
         for ref in refs:
             source = project.item(ref)
@@ -2467,9 +2662,7 @@ def _source_permission(base: Project, project: Project, source: dict, cycle: str
     if entries:
         last = entries[-1]
         _validate_approval(project, base, last)
-        if (last["by"] == by and last.get("basis") != "prior-decision"
-                and re.fullmatch(r"include(?:d(?: as requested)?| all| all proposed| selected(?: only)?)?",
-                                 last["decision"].strip(), re.I)):
+        if last["by"] == by and last.get("basis") != "prior-decision" and _includes(last["decision"]):
             included = source["includedBy"]
             if (included.get("cycle") != cycle or not isinstance(included.get("at"), str)
                     or not _format_ok(included["at"], "date-time") or not re.search(r"(Z|[+-]\d\d:\d\d)$", included["at"])
@@ -3361,7 +3554,7 @@ def _cp6_context(project: Project, fid: str | None) -> dict:
 
 
 def _cp6_response(project: Project, card: dict, fid: str, cycle: str) -> tuple[dict, dict]:
-    event = _matching_answer(card) or {}
+    event = _matching_answer(card) or _cp6_proposal(card) or {}
     iteration = card.get("reviewIteration")
     if (not fid or prefix_of(fid) != "F" or card.get("variant") != "finding-disposition" or card.get("ref") != fid
             or card.get("askedBecause") != "checkpoint (finding-disposition)"
@@ -3421,9 +3614,11 @@ def _check_cp6(project: Project, entry: dict) -> list[str]:
     cycle = entry["id"]
     for card in project.items("Q"):
         if (card.get("variant") == "finding-disposition" and card.get("askedInCycle") == cycle
-                and card.get("status") not in ("open", "asked", "explained")):
+                and (card.get("status") not in ("open", "asked", "explained") or _cp6_proposal(card))):
             event, _ = _cp6_response(project, card, card.get("ref"), cycle)
-            if event["responseSource"] == "scripted" and event["pos"] == 2:
+            # A scripted fix route lasts until a person answers this card or a newer card replaces it.
+            if (event["responseSource"] == "scripted" and event["pos"] == 2
+                    and (_cp6_proposal(card) or card.get("status") == "answered") and not card.get("supersededBy")):
                 scripted.add(card["ref"])
     latest = {}
     for approval in entry["approvals"]:
@@ -4203,7 +4398,7 @@ def _managed_text(original: str, state: str, path: str) -> str:
 
 def _local_link(source: str, target: str, label: str) -> str:
     relative = posixpath.relpath(target, posixpath.dirname(source))
-    return f"[{_cell(label)}]({quote(relative)})"
+    return f"[{_plain(label)}]({quote(relative)})"
 
 
 def _must_count(project: Project) -> int:
@@ -4217,7 +4412,7 @@ def _comparison(project: Project, dp: dict) -> str:
     rows = ["| Criterion (weight) | " + " | ".join(totals) + " |", "| --- | --- | --- | --- |"]
     for name, weight in weights.items():
         values = [str(project.item(ref)["scores"][name]) for ref in totals]
-        rows.append(f"| {_cell(name)} ({weight}) | " + " | ".join(values) + " |")
+        rows.append(f"| {_plain(name)} ({weight}) | " + " | ".join(values) + " |")
     rows.append("| **Weighted total** | " + " | ".join(map(str, totals.values())) + " |")
     best = max(totals.values())
     leaders = [ref for ref, score in totals.items() if score == best]
@@ -4227,22 +4422,21 @@ def _comparison(project: Project, dp: dict) -> str:
             continue
         gains = {k: (3 - project.item(ref)["scores"][k]) * w for k, w in weights.items()}
         rows.append(f"- {ref}: needs {best - score + 1} more to lead with other scores fixed. "
-                    "Maximum gain per criterion: " + ", ".join(f"{_cell(k)} +{v}" for k, v in gains.items()) + ".")
+                    "Maximum gain per criterion: " + ", ".join(f"{_plain(k)} +{v}" for k, v in gains.items()) + ".")
     return "\n".join(rows)
 
 
 def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False) -> list[str]:
-    label = f"{dp['id']} {_cell(dp['title'])}"
-    if dp.get("file") and dp["file"] != source:
-        label = _local_link(source, dp["file"], label)
+    label = f"{dp['id']} {dp['title']}"
+    label = _local_link(source, dp["file"], label) if dp.get("file") and dp["file"] != source else _plain(label)
     choice = dp.get("selection") or {}
     replacement = dp.get("pendingSelection") or {}
     state = "Effective" if dp["status"] == "decided" else "Proposed"
-    selected = f"{state}: {choice['option']} by {_cell(choice['by'])}" if choice else "Awaiting CP3"
+    selected = f"{state}: {choice['option']} by {_plain(choice['by'])}" if choice else "Awaiting CP3"
     lines = [f"- {label} | {selected}"]
     if replacement:
-        lines.append(f"  - Proposed replacement: {replacement['option']} by {_cell(replacement['by'])}; not effective.")
-    advice = "Historical only; obtain fresh advice." if legacy else recommendation_text(project, dp)
+        lines.append(f"  - Proposed replacement: {replacement['option']} by {_plain(replacement['by'])}; not effective.")
+    advice = "Historical only; obtain fresh advice." if legacy else _plain_advice(project, dp)
     if not legacy and dp["status"] == "decided":
         _, totals = _weighted_scores(project, dp)
         recommended = (dp.get("recommendation") or {}).get("option")
@@ -4260,6 +4454,39 @@ def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False)
     return lines
 
 
+def _plain(value: object) -> str:
+    """One line of a person's text that can't become markup, a link or a generated-block marker."""
+    text = " ".join(str(value).split()).replace("&", "&amp;")
+    for char, code in (("<", "&lt;"), (">", "&gt;"), ("[", "&#91;"), ("]", "&#93;"), ("`", "&#96;"),
+                       ("*", "&#42;"), ("_", "&#95;"), ("~", "&#126;"), ("|", "&#124;"), ("\\", "&#92;"),
+                       ("://", "&#58;//"), ("@", "&#64;")):
+        text = text.replace(char, code)
+    return re.sub(r"(?i)\b(www)\.", r"\1&#46;", text)
+
+
+def _answer_lines(project: Project) -> list[str]:
+    lines, topic = [], None
+    for entry in current_answers(project):
+        if not lines:
+            lines.append("### Answers from this project")
+        if entry["topic"] != topic:
+            topic = entry["topic"]
+            lines.append(f"#### {TOPIC_NAMES.get(topic, topic)}")
+        source = entry["responseSource"]
+        source = "response source unknown" if source == "unknown" else f"{source} response"
+        lines += [f"- {entry['id']}: {_plain(entry['question'])}", f"  - Answer: {_plain(entry['answer'])}",
+                  f"  - {_plain(entry['by'])}, {entry['at'][:10]}; {entry['source']}, {source}; {entry['status']}"]
+    proposals = current_proposals(project)
+    if proposals:
+        lines.append("### Proposals awaiting a person's confirmation")
+    for entry in proposals:
+        origin = ("scripted test response in the name of" if entry["responseSource"] == "scripted"
+                  else "delegated to the assistant by")
+        lines += [f"- {entry['id']}: {_plain(entry['question'])}", f"  - Proposal: {_plain(entry['answer'])}",
+                  f"  - {origin} {_plain(entry['by'])}, {entry['at'][:10]}; not an answer, still open"]
+    return lines
+
+
 def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     entry = project.cycle_record(cycle)
     pack = latest_meeting_pack(project)
@@ -4274,10 +4501,10 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     if entry.get("provisionalEvidence"):
         item = _provisional_evidence(project, entry)
         owner = project.require_manifest()["people"]["primaryOwner"]
-        statement = _cell(_attributed(item)).replace("<", "&lt;").replace("[", "&#91;")
+        statement = _plain(_attributed(item))
         brief_context = [f"Initial brief ({item['id']}, {item['sourceId']}): {statement}"]
         facts[0] = (f"**Provisional discovery, not an accepted design.** The design and its views remain open.\n\n"
-                    f"**Next:** {_cell(owner)} to verify scope, constraints and success criteria "
+                    f"**Next:** {_plain(owner)} to verify scope, constraints and success criteria "
                     f"with the customer.\n\n{facts[0]}")
     caveats = []
     research = []
@@ -4287,16 +4514,17 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
             if citation.get("status") != "included":
                 continue
             _check_research(item, citation)
-            url = citation["location"]
+            shown = _source_reference(citation, item)
+            reference = (f"withheld; {shown['reason']}" if "reason" in shown else
+                         f"{_plain(citation['title'])}, <{shown['url']}>")
             detail = item["research"]
-            research.append(f"- {item['id']} ({item['sourceId']}, {detail['conclusion']}): {_cell(item['statement'])} "
-                            f"Scope: {_cell(detail['scope'])}. Limits: {_cell(detail['limitations'])} "
-                            f"Source: {_cell(detail['publisher'])}, {_cell(citation['title'])}, "
-                            f"<{url}> (consulted {detail['consulted']}).")
+            research.append(f"- {item['id']} ({item['sourceId']}, {detail['conclusion']}): {_plain(item['statement'])} "
+                            f"Scope: {_plain(detail['scope'])}. Limits: {_plain(detail['limitations'])} "
+                            f"Source: {_plain(detail['publisher'])}, {reference} (consulted {detail['consulted']}).")
         source = _evidence_source_text(project, item)
         additions = _unsupported_terms(item["statement"], source) if source else []
         if item.get("inferred") or additions:
-            detail = ", ".join(additions) or "inference"
+            detail = _plain(", ".join(additions)) or "inference"
             caveats.append(f"- {item['id']} ({item['sourceId']}): unverified {detail}; confirm attribution.")
     open_items = _open_information(project)
     blockers, questions = [], []
@@ -4304,7 +4532,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
         verify = q.get("verifyWith") or {}
         role = (q.get("deferral") or {}).get("owner") or verify.get("stakeholderRole") or UNASSIGNED_ROLE
         targets = [s["id"] for s in points + project.items("ADR") if q["id"] in prerequisites(project, s)]
-        topic = f"{q['id']} ({_cell(role)}; {q['status']}): {_cell(q['title'])}"
+        topic = f"{q['id']} ({_plain(role)}; {q['status']}): {_plain(q['title'])}"
         if targets:
             topic += " | Blocks: " + ", ".join(targets)
             blockers.append("- " + topic)
@@ -4315,11 +4543,11 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
             sides = [_attributed(project.item(ref)) for ref in conflict["evidence"] if project.item(ref)]
             if len(sides) < 2:
                 raise WorkbenchError(f"{conflict['id']}: retain both source statements")
-            verifiers = [f"{_cell(role)} ({q['id']})" for role, _, q in questions
+            verifiers = [f"{_plain(role)} ({q['id']})" for role, _, q in questions
                          if q["id"] == conflict.get("question")
                          or (q.get("variant") == "conflict" and q.get("ref") == conflict["id"])]
             owner = ", ".join(verifiers) or UNASSIGNED_ROLE
-            conflicts.append(f"- {conflict['id']} unresolved; verify with {owner}: " + " / ".join(map(_cell, sides)))
+            conflicts.append(f"- {conflict['id']} unresolved; verify with {owner}: " + " / ".join(map(_plain, sides)))
 
     def decisions(rel):
         return [line for dp in points for line in _choice_lines(project, dp, rel, dp["id"] in legacy)]
@@ -4345,19 +4573,19 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
         generated = not page.exists() or OPTION_PAGE in page.read_text(encoding="utf-8")
         lines = ["## Current decision", *_choice_lines(project, dp, rel)]
         if generated:
-            lines += [OPTION_PAGE, f"# {dp['id']} - {_cell(dp['title'])}", "## Criteria",
-                      *[f"- {_cell(c['name'] if isinstance(c, dict) else c)}" for c in dp["criteria"]], "## Options"]
+            lines += [OPTION_PAGE, f"# {dp['id']} - {_plain(dp['title'])}", "## Criteria",
+                      *[f"- {_plain(c['name'] if isinstance(c, dict) else c)}" for c in dp["criteria"]], "## Options"]
             for ref in dp["options"]:
                 option = project.item(ref)
-                lines.append(f"### {ref} - {_cell(option['name'])}")
+                lines.append(f"### {ref} - {_plain(option['name'])}")
                 for key in ("summary", "fitsWhen", "advantages", "disadvantages", "risks", "evidenceNeeded", "reversibility"):
                     if option.get(key):
                         values = option[key] if isinstance(option[key], list) else [option[key]]
-                        lines.append(f"- {key}: " + "; ".join(_cell(v) for v in values))
+                        lines.append(f"- {key}: " + "; ".join(_plain(v) for v in values))
             lines.append("## Comparison")
         lines += ["", _comparison(project, dp)]
         if generated:
-            lines += ["## Conditional recommendation", recommendation_text(project, dp),
+            lines += ["## Conditional recommendation", _plain_advice(project, dp),
                       "## What would change our mind", "Reassess the scores when the supporting evidence changes."]
         docs[rel] = "\n".join(lines)
     for adr in project.items("ADR"):
@@ -4375,7 +4603,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     if research:
         research.insert(0, "### Product research (not deployment verification)")
     docs[BRIEF] = "\n".join([f"## Current architecture - {cycle}", *brief_context, facts[0], *research, *decisions(BRIEF),
-                              "### Open information", *["- " + topic for _, topic, _ in questions],
+                              *_answer_lines(project), "### Open information", *["- " + topic for _, topic, _ in questions],
                               *conflicts, *caveats, "### Views", *views(BRIEF)])
     if not pack:
         return docs
@@ -4384,12 +4612,12 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     summary = f"11-Cycle-History/{cycle}/cycle-summary.md"
     review = project.path(f"{REVIEWS_DIR}/{cycle}/review.json")
     reviewed = read_json(review) if review.is_file() else {}
-    findings = [f"- {f['id']} ({f['severity']}; owner: {_cell(f.get('owner') or 'unassigned')}; "
-                f"route: {f['suggestedRoute']}): {_cell(f['consequence'])}"
+    findings = [f"- {f['id']} ({f['severity']}; owner: {_plain(f.get('owner') or 'unassigned')}; "
+                f"route: {f['suggestedRoute']}): {_plain(f['consequence'])}"
                 for f in open_findings(project, ("blocking", "major"))]
-    deferred = [f"- {f['id']}: {f['disposition']} - {_cell(f.get('dispositionNote') or '')}"
+    deferred = [f"- {f['id']}: {f['disposition']} - {_plain(f.get('dispositionNote') or '')}"
                 for f in project.items("F") if f["disposition"] in ("deferred", "accepted-risk")]
-    decisions_due = [f"- {q['id']} (checkpoint): {_cell(q['title'])}" for q in _pending_gates(project)]
+    decisions_due = [f"- {q['id']} (checkpoint): {_plain(q['title'])}" for q in _pending_gates(project)]
     outstanding = findings + blockers + conflicts + deferred
     review_status = (f"Review: {reviewed.get('outcome') or 'outstanding'} "
                      f"({reviewed.get('iteration', 0)}/3). Reviewer independence: unverified.")
@@ -4397,13 +4625,13 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     if scripts:
         review_status += f" Scripted routes only, not approvals: {', '.join(scripts)}."
     meeting = _meeting(project)
-    when = f"{_cell(meeting['title'])} - {meeting['date']}"
+    when = f"{_plain(meeting['title'])} - {meeting['date']}"
     docs[summary] = "\n".join([f"# {cycle} - pending: not committed", "## Blockers and owners",
         *(outstanding + decisions_due or ["No recorded blockers."]), "## Choices and proposals",
         *(decisions(summary) or ["No selection recorded."]), *caveats, "## Views", *views(summary), "## Next meeting", when,
         " | ".join(_local_link(summary, ref, label) for ref, label in
                    ((BRIEF, "Brief"), (agenda, "Agenda"), (sheet, "Questions"), (slides, "Slides"))),
-        *facts, review_status, *[f"- {s['id']}: {s['note']}" for s in auto_resolutions(project, cycle)]])
+        *facts, review_status, *[f"- {s['id']}: {_plain(s['note'])}" for s in auto_resolutions(project, cycle)]])
     docs[agenda] = "\n".join([f"## {cycle} - next decisions", when, *facts, review_status, *outstanding, *decisions(agenda)])
     rows = [f"## {cycle} - questions by stakeholder", *facts, *conflicts]
     questions = [row for row in questions if not _lead_question(row[2])]
@@ -4414,10 +4642,10 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
         previous = None
         for role, topic, q in sorted(group, key=lambda item: item[0].casefold()):
             if previous != role:
-                rows.append(f"#### For: {_cell(role)}")
+                rows.append(f"#### For: {_plain(role)}")
                 previous = role
-            rows += ["- " + topic, f"  - Why: {_cell(q['whyItMatters'])}",
-                     "  - Options: " + " / ".join(_cell(o["label"]) for o in q["options"][1:4])]
+            rows += ["- " + topic, f"  - Why: {_plain(q['whyItMatters'])}",
+                     "  - Options: " + " / ".join(_plain(o["label"]) for o in q["options"][1:4])]
     docs[sheet] = "\n".join(rows)
     docs[slides] = "\n".join(["## Current scope", *facts, *decisions(slides), *views(slides)])
     return docs
@@ -4576,6 +4804,9 @@ def lint_tree(project: Project) -> dict:
             for ref in set(_refs(item)):
                 if ref not in known and prefix_of(ref) != "ACT":
                     problems.append(f"{owner}: references unknown {ref}")
+    unlisted = _incomplete_transfers(project)
+    if unlisted:
+        problems.append(f"transfer of {', '.join(unlisted)} is incomplete; discard this working copy and start again")
     # Six-choice contract and variants (CT-01, CT-03, CT-05).
     for question in project.items("Q"):
         kinds = [o.get("kind") for o in question.get("options", [])]
@@ -4756,7 +4987,7 @@ def lint_tree(project: Project) -> dict:
                     continue
                 event = (q.get("answerEvents") or [{}])[-1]
                 if q.get("presentationDigest") and q["status"] not in ("asked", "explained"):
-                    if not _matching_answer(q):
+                    if not (_matching_answer(q) or _cp6_proposal(q)):
                         problems.append(f"{q['id']}: missing or mismatched answer event")
                     if any(h["cycle"] == open_cycle and h["change"].startswith("Skip:") for h in q.get("history", [])) \
                             and not any(e.get("cycle") == open_cycle and e.get("action") == "skip"
@@ -4901,6 +5132,10 @@ def _folder_url(value: str) -> str:
     return "https://" + url.netloc.lower() + "/" + "/".join(quote(part, safe="") for part in parts)
 
 
+def _personal_address(value: str) -> bool:
+    return bool(re.search(r"-my\.sharepoint\.|/personal/", unquote(value), re.IGNORECASE))
+
+
 def _group_folder(value: str) -> str:
     folder = _folder_url(value)
     url = urlsplit(folder)
@@ -4924,19 +5159,32 @@ def _check_mapping_path(root: Path) -> bool:
     return bool(parts)
 
 
+START_QUESTION = "Is OneDrive up to date, and is nobody else editing this project right now?"
+
+
 def _mapping_access(project: Project, manifest: dict, *, user: str | None = None, write: bool = False,
                     onboarding: bool = False, inspect_tree: bool = False) -> str:
     """Check independently supplied session evidence, never infer tenant rights from local bytes."""
-    if manifest["project"].get("testRecord"):
+    test = bool(manifest["project"].get("testRecord"))
+    if test and not (write and (_in_sync_folder(project.root.resolve())
+                                or (manifest["locations"].get("backend") in ("sharepoint", "onedrive-sync")
+                                    and not project.exists(WORK_MARKER)))):
         return "test"
     error = "verify the original group mapping, current sync and access with the owner; supply --mapping-evidence"
+    if test:
+        error = "confirm this synced test folder before changing it; supply --mapping-evidence"
+    unconfirmed = None
     try:
-        shortcut = _check_mapping_path(project.root)
-        folder = _group_folder(manifest["locations"]["sharepointRoot"])
+        shortcut = not test and _check_mapping_path(project.root)
+        folder = None if test else _group_folder(manifest["locations"]["sharepointRoot"])
+        if write:
+            unconfirmed = {"question": START_QUESTION, "choices": ["Yes", "No"],
+                           "next": "check the OneDrive sync status and ask the other participants, then answer again"}
         proof = project.mapping_evidence
-        if (manifest["locations"].get("backend") not in ("sharepoint", "onedrive-sync")
+        if ((not test and manifest["locations"].get("backend") not in ("sharepoint", "onedrive-sync"))
                 or project.exists(WORK_MARKER) or not proof or proof.is_symlink()
-                or proof.resolve().is_relative_to(project.root.resolve()) or _in_sync_folder(proof.resolve())
+                or _short_form(proof.resolve()).is_relative_to(_short_form(project.root.resolve()))
+                or _in_sync_folder(proof.resolve())
                 or not proof.is_file() or proof.stat().st_nlink != 1):
             raise WorkbenchError(error, EXIT_ONBOARDING)
         evidence = read_json(proof)
@@ -4949,12 +5197,17 @@ def _mapping_access(project: Project, manifest: dict, *, user: str | None = None
         identity = _identity(manifest)["recordId"]
         if (not is_named_person(operator) or (user is not None and user != operator)
                 or not observed <= now < expires <= observed + _dt.timedelta(hours=1)
-                or evidence["method"] not in ("open-online", "host-resolution")
-                or evidence["syncCurrent"] is not True or evidence["access"] not in ("read", "write")
-                or evidence["localRoot"] != str(project.root.resolve())
-                or _group_folder(evidence["sharepointRoot"]) != folder or evidence["recordId"] != identity
+                or evidence["syncCurrent"] is not True or (write and evidence.get("singleWriter") is not True)
+                or evidence["localRoot"] != str(project.root.resolve()) or evidence["recordId"] != identity
                 or evidence["currentCycle"] != manifest["state"]["currentCycle"]):
             raise WorkbenchError(error, EXIT_ONBOARDING)
+        if test:
+            return "test"
+        if (evidence["method"] not in ("open-online", "host-resolution")
+                or evidence["access"] not in ("read", "write")
+                or _group_folder(evidence["sharepointRoot"]) != folder):
+            raise WorkbenchError(error, EXIT_ONBOARDING)
+        unconfirmed = None
         if shortcut or not onboarding:
             for key in ("R5", "R6"):
                 att = manifest["onboarding"]["attestations"][key]
@@ -4964,7 +5217,7 @@ def _mapping_access(project: Project, manifest: dict, *, user: str | None = None
         if inspect_tree:
             _check_unlinked_tree(project.root)
     except (WorkbenchError, OSError, ValueError, TypeError, AttributeError, KeyError, OverflowError) as exc:
-        raise WorkbenchError(error, EXIT_ONBOARDING) from exc
+        raise WorkbenchError(error, EXIT_ONBOARDING, unconfirmed) from exc
     if evidence["access"] == "write" and os.access(project.root, os.W_OK):
         return "write"
     if write:
@@ -5006,7 +5259,7 @@ def evaluate_readiness(project: Project, manifest: dict) -> dict:
     url = locations.get("sharepointRoot") or ""
     backend = locations.get("backend") or "sharepoint"
     test_record = bool(info.get("testRecord"))
-    personal = bool(re.search(r"-my\.sharepoint\.|/personal/", unquote(url), re.IGNORECASE))
+    personal = _personal_address(url)
     mapping_problem = None
     if not test_record and not project.exists(WORK_MARKER):
         try:
@@ -5692,10 +5945,46 @@ def _base_digest(record: Project) -> str:
     return _fingerprint([manifest, {rel: _digest(record.path(rel)) for rel in REGISTERS if record.exists(rel)}])
 
 
+def _registered_sync_roots() -> list[Path]:
+    """Folders the Windows sync client registered, such as `<organization>\\<site> - <library>`.
+
+    Only for comparison: never print them, they name other sites and customers.
+    """
+    try:
+        import winreg
+    except ImportError:
+        return []
+    roots: list[Path] = []
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\SyncEngines\Providers\OneDrive") as providers:
+            for index in range(1000):
+                name = winreg.EnumKey(providers, index)
+                try:
+                    with winreg.OpenKey(providers, name) as entry:
+                        folder = winreg.QueryValueEx(entry, "MountPoint")[0]
+                except OSError:
+                    continue
+                if isinstance(folder, str) and Path(folder).is_absolute():
+                    roots.append(Path(folder))
+    except OSError:  # no such key, or no more entries
+        pass
+    return roots
+
+
+def _short_form(path: Path) -> Path:
+    """Drop the Windows extended-length prefix, which `resolve` keeps, so equal folders compare as equal."""
+    text = str(path)
+    if text.upper().startswith("\\\\?\\UNC\\"):
+        return Path("\\\\" + text[8:])
+    return Path(text[4:]) if text.startswith("\\\\?\\") else path
+
+
 def _in_sync_folder(target: Path) -> bool:
-    return is_personal_onedrive_path(str(target)) or any(
-        target.is_relative_to(Path(os.environ[k]).resolve())
-        for k in ("OneDrive", "OneDriveCommercial", "OneDriveConsumer") if os.environ.get(k))
+    if is_personal_onedrive_path(str(target)) or "/Library/CloudStorage/" in target.as_posix():
+        return True
+    roots = [Path(os.environ[k]) for k in ("OneDrive", "OneDriveCommercial", "OneDriveConsumer") if os.environ.get(k)]
+    return any(_short_form(target).is_relative_to(_short_form(root.resolve()))
+               for root in roots + _registered_sync_roots())
 
 
 def _check_staging_path(destination: Path, *inputs: Path) -> Path:
@@ -6639,7 +6928,8 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
         if (q.get("purpose") == "CP3" and q.get("askedInCycle") == cycle and not q.get("supersededBy")
                 and (q.get("decisionDigest") or q["status"] == "answered")):
             _check_choices(work, q)
-        if (q.get("answer") or {}).get("classification") == "partial" and not q["answer"].get("followUp"):
+        if ((q.get("answer") or {}).get("classification") == "partial" and not q["answer"].get("followUp")
+                and not proposal(q)):
             raise WorkbenchError(f"{q['id']}: link the outstanding follow-up before CP8")
     if set(work.cycle_dirs()) != set(record.cycle_dirs()) | {cycle}:
         raise WorkbenchError("only the next cycle may be added to the record")
@@ -7487,6 +7777,33 @@ def cmd_init(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _clean_folder(value: str) -> str | None:
+    """A folder address that is safe to repeat, or None."""
+    try:
+        return _folder_url(value)
+    except WorkbenchError:
+        return None
+
+
+def _match_destination(manifest: dict, folder: str | None, args: argparse.Namespace) -> None:
+    """Name both sides of a mismatch, but never repeat an address that isn't clean."""
+    test, record_id = manifest["project"].get("testRecord", False), _identity(manifest)["recordId"]
+    if args.record_id is not None and args.record_id != record_id:
+        wanted = args.record_id if re.fullmatch(r"[0-9a-f]{32}", args.record_id) else "not a valid record ID"
+        raise WorkbenchError("record identity mismatch; reopen the original folder and check its record ID",
+                             EXIT_LOCKED, {"expected": wanted, "actual": record_id})
+    if args.sharepoint_url is None:
+        return
+    wanted = _folder_url(args.sharepoint_url)
+    if folder is None:
+        raise WorkbenchError("this test record has no web location; open its recorded local folder and leave out "
+                             "the web address", EXIT_LOCKED, {"expected": wanted, "actual": "local test folder"})
+    if wanted != folder:
+        raise WorkbenchError("folder mismatch; select the record's own "
+                             + ("test location" if test else "shared location") + " and check again",
+                             EXIT_LOCKED, {"expected": wanted, "actual": folder})
+
+
 def cmd_destination(args: argparse.Namespace) -> int:
     project = _project(args)
     try:
@@ -7499,6 +7816,12 @@ def cmd_destination(args: argparse.Namespace) -> int:
         if terminal and terminal["state"] != "terminal-verified":
             emit(terminal)
             return EXIT_OK
+        recorded_url = manifest["locations"].get("sharepointRoot") or ""
+        if not manifest["project"].get("testRecord") and _personal_address(recorded_url):
+            raise WorkbenchError("a real record can't be in personal storage; open the original group-owned library "
+                                 "folder with its owner", EXIT_ONBOARDING,
+                                 {"expected": "group-owned library folder",
+                                  "actual": _clean_folder(recorded_url) or "personal storage"})
         capability = _mapping_access(project, manifest, inspect_tree=True)
         identity = _identity(manifest)
         current = manifest["state"]["currentCycle"]
@@ -7512,18 +7835,17 @@ def cmd_destination(args: argparse.Namespace) -> int:
         readiness = evaluate_readiness(project, manifest)
         lock = lock_status(project)
     except (WorkbenchError, OSError, UnicodeError) as exc:
+        details = getattr(exc, "details", None)
+        if isinstance(details, dict) and "expected" in details:
+            raise
         raise WorkbenchError("cannot open a complete record; verify the exact Architecture folder, "
                              "--mapping-evidence and R5/R6; use "
                              "diagnose or recover from backup, never reinitialize", EXIT_ONBOARDING) from exc
-    if args.record_id is not None and args.record_id != identity["recordId"]:
-        raise WorkbenchError("record identity mismatch; reopen the original shared folder", EXIT_LOCKED)
     test = manifest["project"].get("testRecord", False)
-    locations = manifest["locations"]
-    folder = None if test else _folder_url(locations["sharepointRoot"])
+    folder = _clean_folder(recorded_url) if test else _folder_url(recorded_url)
+    _match_destination(manifest, folder, args)
     if not test and any(c["id"] == "R5" for c in readiness["blocking"]):
         raise WorkbenchError("verify the group-owned library; personal folders are for tests only", EXIT_ONBOARDING)
-    if args.sharepoint_url is not None and _folder_url(args.sharepoint_url) != folder:
-        raise WorkbenchError("folder mismatch; verify the selected shared location", EXIT_LOCKED)
     access = "read-only"
     if lock["heldBy"] or lock["flag"]:
         action = "Check the existing lock with the owner; do not start a second writer."
@@ -7537,7 +7859,8 @@ def cmd_destination(args: argparse.Namespace) -> int:
     else:
         access = "local-write-candidate"
         action = "Check current sync and single-writer ownership before starting a cycle."
-    emit({**identity, "folder": folder, "testRecord": test, "currentCycle": current, "access": access,
+    emit({**identity, "folder": folder, "location": "test" if test else "shared-library", "testRecord": test,
+          "currentCycle": current, "access": access,
           "provisionalEvidence": entry.get("provisionalEvidence"),
           "cloudVerified": False, "context": context, "next": action})
     return EXIT_OK
@@ -7754,6 +8077,9 @@ def cmd_question(args: argparse.Namespace) -> int:
     deferral = (args.defer_owner, args.defer_until) if args.defer_owner or args.defer_until else None
     if deferral and not all(deferral):
         raise WorkbenchError("deferring needs --defer-owner and --defer-until", EXIT_USAGE)
+    if args.choice in CONTENT_CHOICES and not args.response_source:
+        raise WorkbenchError("say who gave the answer with --response-source "
+                             "human, delegated or scripted", EXIT_USAGE)
     emit(apply_answer(project, question["id"], args.choice, args.text, args.by, args.classification,
                       args.record_assumption, args.impact, args.role, args.meeting, deferral, args.from_request,
                       args.response_source))
@@ -8329,6 +8655,447 @@ def compare_download(source: Path, download: Path) -> dict:
             "next": "Check item identity and version independently. Matching bytes do not prove a save."}
 
 
+# ---------------------------------------------------------------------------
+# Transfer sets: discovery from a chat that could only read the record
+# ---------------------------------------------------------------------------
+
+TRANSFER_FORMAT = "workbench-transfer/1"
+TRANSFER_LISTS = ("sources", "evidence", "questions", "answers", "open")
+TRANSFER_LIMIT = ("The digest shows that the file is unchanged only since it was packed. It can't show that the chat "
+                  "was copied completely or correctly; the person who confirms this list checks that.")
+TRANSFER_STATUS = {None: "complete", "direct": "complete", "partial": "partial", "new-information": "open",
+                   "assumption": "open", "out-of-scope": "out of scope"}
+
+
+def _address(source: dict) -> str:
+    return str(source.get("location") or "").rstrip("/").casefold()
+
+
+def _title_key(title: str) -> str:
+    return " ".join(title.casefold().split())
+
+
+def _check_transfer(data: object, definition: str | None = None) -> None:
+    """Everything about a transfer set that the file alone can show. Any problem refuses the whole set."""
+    errors = schemas().validate(data, "transfer", definition)
+    if errors:
+        errors = [re.sub(r"(?i)https?://[^\s'\"]+", "(address withheld)", e) for e in errors]
+        raise WorkbenchError("the transfer items don't match transfer.schema.json", EXIT_USAGE, {"errors": errors})
+    if definition is None:
+        if data["counts"] != {k: len(data[k]) for k in TRANSFER_LISTS}:
+            raise WorkbenchError("the transfer counts don't match its lists; pack it again")
+        if data["digest"] != _fingerprint({k: v for k, v in data.items() if k != "digest"}):
+            raise WorkbenchError("the transfer file changed after it was packed; pack it again")
+    if not any(data[k] for k in TRANSFER_LISTS):
+        raise WorkbenchError("the transfer set is empty")
+    keys = [item["key"] for name in ("sources", "evidence", "questions") for item in data[name]]
+    repeated = sorted({k for k in keys if keys.count(k) > 1})
+    if repeated:
+        raise WorkbenchError(f"repeated keys: {', '.join(repeated)}")
+    sources, addresses = {s["key"]: s for s in data["sources"]}, {}
+    for key, source in sources.items():
+        reason = _source_reference({**source, "id": key}).get("reason")
+        if reason:
+            raise WorkbenchError(f"source {key}: {reason}")
+        if source["consulted"] > today():
+            raise WorkbenchError(f"source {key}: its consultation date is in the future")
+        first = addresses.setdefault(_address(source), key)
+        if first != key:
+            raise WorkbenchError(f"sources {first} and {key} have the same address")
+    findings: dict = {}
+    for item in data["evidence"]:
+        source = sources.get(item["source"])
+        if not source:
+            raise WorkbenchError(f"evidence {item['key']}: its source {item['source']} isn't in the set")
+        try:
+            _check_research({**item, "sourceType": "web-public"}, source)
+        except WorkbenchError as exc:
+            raise WorkbenchError(f"evidence {item['key']}: {exc}") from exc
+        if item["research"]["publisher"] != source["publisher"]:
+            raise WorkbenchError(f"evidence {item['key']}: its publisher differs from source {item['source']}")
+        first = findings.setdefault((item["source"], _title_key(item["statement"])), item["key"])
+        if first != item["key"]:
+            raise WorkbenchError(f"evidence {first} and {item['key']} are the same finding")
+    new, titles = {q["key"]: q for q in data["questions"]}, {}
+    for key, question in new.items():
+        try:
+            normalize_question(question)
+        except WorkbenchError as exc:
+            raise WorkbenchError(f"question {key}: {exc}") from exc
+        first = titles.setdefault((question["topic"], _title_key(question["title"])), key)
+        if first != key:
+            raise WorkbenchError(f"questions {first} and {key} have the same title")
+    used = [item["question"] for item in data["answers"] + data["open"]]
+    for ref in used:
+        if used.count(ref) > 1:
+            raise WorkbenchError(f"{ref} is answered or left open more than once")
+        if not ref.startswith("Q-") and ref not in new:
+            raise WorkbenchError(f"question {ref} isn't in the set")
+    missing = sorted(set(new) - set(used))
+    if missing:
+        raise WorkbenchError(f"say whether these questions were answered or left open: {', '.join(missing)}")
+    for item in data["answers"] + data["open"]:
+        if definition is None and item["question"].startswith("Q-") and not item.get("title"):
+            raise WorkbenchError(f"{item['question']}: its title is missing")
+    for answer in data["answers"]:
+        ref = answer["question"]
+        if not is_named_person(answer["by"]):
+            raise WorkbenchError(f"{ref}: name the person who answered")
+        if parse_ts(answer["at"]) > now_utc():
+            raise WorkbenchError(f"{ref}: its answer time is in the future")
+        if ref in new:
+            _check_transfer_choice(answer, normalize_question(new[ref]))
+
+
+def _check_transfer_choice(answer: dict, question: dict) -> None:
+    if answer["choice"] != 6 and answer["text"] != question["options"][answer["choice"] - 1]["label"]:
+        raise WorkbenchError(f"{answer['question']}: the text isn't the label of choice {answer['choice']}")
+
+
+def _check_transfer_items(project: Project, data: dict) -> None:
+    """The same set against the record or working copy it's for."""
+    manifest = project.require_manifest()
+    if data["recordId"] != _identity(manifest)["recordId"]:
+        raise WorkbenchError("the items belong to another record")
+    governance = manifest["governance"]
+    if data["sources"] and "web-public" not in governance["allowedSourceTypes"]:
+        raise WorkbenchError("this project doesn't allow public web sources")
+    pages, listed = {_address(s): s for s in project.items("SRC") if _address(s)}, {}
+    for source in data["sources"]:
+        old = pages.get(_address(source))
+        if not old:
+            continue
+        if old["status"] == "excluded" or old["id"] in governance["excludedSources"]:
+            raise WorkbenchError(f"source {source['key']}: the project excluded this page as {old['id']}")
+        if (old["type"], old["title"]) != (source["type"], source["title"]):
+            raise WorkbenchError(f"source {source['key']}: the project lists this page as {old['id']}; use its "
+                                 "recorded title and type")
+        listed[source["key"]] = old["id"]
+    recorded = {(e["sourceId"], _title_key(e["statement"])): e["id"] for e in project.items("EVD")}
+    for item in data["evidence"]:
+        old = recorded.get((listed.get(item["source"]), _title_key(item["statement"])))
+        if old:
+            raise WorkbenchError(f"evidence {item['key']}: already recorded as {old}")
+    topics = {**TOPIC_NAMES, **project.depth_map()}
+    for item in data["evidence"]:
+        unknown = [t for t in item["topics"] if t not in topics]
+        if unknown:
+            raise WorkbenchError(f"evidence {item['key']}: unknown topic {', '.join(unknown)}")
+    known = {(q["topic"], _title_key(q["title"])): q["id"] for q in project.items("Q")
+             if not checkpoint_card(q) and q["status"] != "obsolete"}
+    sparse = bool(select_mode(project).get("sparse")) if data["questions"] else False
+    for question in data["questions"]:
+        topic, key = question["topic"], question["key"]
+        if topic == PROCESS_TOPIC or topic not in topics or allowed_level(project, topic, sparse) is None:
+            raise WorkbenchError(f"question {key}: {topic} is unknown, closed or only for approvals")
+        old = known.get((topic, _title_key(question["title"])))
+        if old:
+            raise WorkbenchError(f"question {key}: use the existing question {old}")
+    for item in data["answers"] + data["open"]:
+        ref = item["question"]
+        if not ref.startswith("Q-"):
+            continue
+        question = project.item(ref)
+        if not question:
+            raise WorkbenchError(f"{ref} isn't in the record")
+        if checkpoint_card(question):
+            raise WorkbenchError(f"{ref} is an approval; it can't be transferred")
+        if question["status"] not in ("open", "unknown-verify", "deferred") or question.get("supersededBy"):
+            state = "replaced" if question.get("supersededBy") else question["status"]
+            raise WorkbenchError(f"{ref} is already {state} in the record")
+        if item.get("title", question["title"]) != question["title"]:
+            raise WorkbenchError(f"{ref} has another title in the record")
+        if "choice" in item:
+            _check_transfer_choice(item, question)
+            if any((e.get("text"), e.get("by"), e.get("responseSource"))
+                   == (item["text"], item["by"], item["responseSource"])
+                   and parse_ts(e.get("respondedAt") or e["at"]) == parse_ts(item["at"])
+                   for e in question.get("answerEvents", [])):
+                raise WorkbenchError(f"{ref} already has this answer in the record")
+    if (any(a["responseSource"] == "scripted" for a in data["answers"])
+            and not manifest["project"].get("testRecord")):
+        raise WorkbenchError("scripted responses are only for test records")
+
+
+def _check_transfer_output(out: Path) -> Path:
+    if out.exists() or out.is_symlink():
+        raise WorkbenchError("the output file already exists; choose a new name", EXIT_USAGE)
+    _check_staging_path(out)
+    target = out.resolve()
+    if any((p / name).exists() for p in target.parents for name in (MANIFEST, WORK_MARKER)):
+        raise WorkbenchError("choose a private folder outside every Architecture folder and working copy", EXIT_USAGE)
+    return target
+
+
+def pack_transfer(record: Project, items: object, out: Path) -> dict:
+    """Bind a chat's discovery to the record it read. Reads the record and writes only `out`."""
+    target = _check_transfer_output(out)
+    if record.exists(WORK_MARKER):
+        raise WorkbenchError("pack against the record, not a working copy", EXIT_USAGE)
+    manifest = record.require_manifest()
+    _guard_record(record, manifest)
+    _mapping_access(record, manifest, inspect_tree=True)
+    if isinstance(items, dict):
+        items = {**{k: [] for k in TRANSFER_LISTS}, **items}
+    _check_transfer(items, "items")
+    if items["baseCycle"] != manifest["state"]["currentCycle"]:
+        raise WorkbenchError(f"the items belong to cycle {items['baseCycle']}, but the record is at "
+                             f"{manifest['state']['currentCycle']}; check them against the current record")
+    _check_transfer_items(record, items)
+    for item in items["answers"] + items["open"]:
+        if item["question"].startswith("Q-"):
+            item["title"] = record.item(item["question"])["title"]
+    project = manifest["project"]
+    data = {"format": TRANSFER_FORMAT, "id": uuid.uuid4().hex, "createdAt": iso(now_utc()),
+            "buildId": build_info()["buildId"], **items, "project": project["name"], "customer": project["customer"],
+            "initiative": project["initiative"], "baseDigest": _base_digest(record),
+            "baseFilesDigest": _fingerprint(_local_files(record)), "counts": {k: len(items[k]) for k in TRANSFER_LISTS}}
+    data["digest"] = _fingerprint(data)
+    _check_transfer(data)
+    created = False
+    try:
+        payload = dump_json(data).encode("utf-8")
+        with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600),
+                       "wb") as stream:
+            created = True
+            stream.write(payload)
+    except (OSError, UnicodeError) as exc:
+        if created:
+            target.unlink(missing_ok=True)
+        raise WorkbenchError(f"cannot write the transfer file: {type(exc).__name__}", EXIT_USAGE) from exc
+    return {"id": data["id"], "digest": data["digest"], "counts": data["counts"], "file": str(target),
+            "digestLimit": TRANSFER_LIMIT, "next": "Run transfer show and let a person confirm the whole list once."}
+
+
+def show_transfer(data: dict) -> dict:
+    """The one list a person confirms."""
+    _check_transfer(data)
+    titles = {q["key"]: q["title"] for q in data["questions"]}
+    sources = [{"key": s["key"], "publisher": s["publisher"], "consulted": s["consulted"],
+                **{k: v for k, v in _source_reference({**s, "id": s["key"]}).items() if k in ("title", "url")}}
+               for s in data["sources"]]
+    by_key = {s["key"]: s["title"] for s in sources}
+    evidence = [{"key": e["key"], "statement": e["statement"], "source": by_key[e["source"]],
+                 "confidence": e["confidence"], "conclusion": e["research"]["conclusion"],
+                 "limitations": e["research"]["limitations"]} for e in data["evidence"]]
+    answers, proposals = [], []
+    for a in data["answers"]:
+        human = a["responseSource"] == "human"
+        (answers if human else proposals).append({
+            "ref": a["question"], "question": titles.get(a["question"]) or a["title"], "answer": a["text"], "by": a["by"],
+            "at": a["at"], "responseSource": a["responseSource"],
+            "status": TRANSFER_STATUS[a.get("classification")] if human else "open"})
+    left = [{"ref": o["question"], "question": titles.get(o["question"]) or o["title"], "note": o.get("note")}
+            for o in data["open"]]
+
+    def section(title: str, lines: list[str]) -> list[str]:
+        return ["", f"{title} ({len(lines)}):", *(lines or ["- None"])]
+
+    def said(a: dict) -> str:
+        return (f"- {a['ref']}: {_plain(a['question'])} Answer: {_plain(a['answer'])} "
+                f"({_plain(a['by'])}, {a['at']}, {a['responseSource']}, {a['status']})")
+
+    text = [f"Transfer to {_plain(data['project'])} for {_plain(data['customer'])}, based on {data['baseCycle']}",
+            *section("Public sources to include", [
+                f"- {s['title']} - {s['url']} ({_plain(s['publisher'])}, consulted {s['consulted']})" for s in sources]),
+            *section("Findings", [
+                f"- {_plain(e['statement'])} Source: {e['source']}. {e['conclusion'].capitalize()}, {e['confidence']} "
+                f"confidence. Limits: {_plain(e['limitations'])}" for e in evidence]),
+            *section("Answers", [said(a) for a in answers]),
+            *section("Proposals that still need a person's answer", [said(a) for a in proposals]),
+            *section("Still open", [f"- {o['ref']}: {_plain(o['question'])}"
+                                    + (f" {_plain(o['note'])}" if o["note"] else "") for o in left])]
+    return {**{k: data[k] for k in ("id", "digest", "recordId", "project", "customer", "initiative", "baseCycle", "counts")},
+            "sources": sources, "evidence": evidence, "answers": answers, "proposals": proposals, "open": left,
+            "summaryText": "\n".join(text),
+            "confirmation": {
+                "question": "Is this list complete and correct, and should I add all of it, including its sources?",
+                "choices": ["Yes", "No"],
+                "effect": "Yes adds the whole list to the private working copy and includes the listed sources in this "
+                          "cycle. It grants no decision, review or save approval."},
+            "digestLimit": TRANSFER_LIMIT}
+
+
+def _incomplete_transfers(project: Project) -> list[str]:
+    """Items from a transfer that no cycle lists: its last file, the cycle record, was never replaced."""
+    listed = {t["id"] for c in project.cycle_dirs() for t in (project.cycle_record(c) or {}).get("transfers", [])}
+    marked = [(i["id"], i.get("transfer")) for p in ("SRC", "EVD", "Q") for i in project.items(p)]
+    marked += [(q["id"], e.get("transfer")) for q in project.items("Q") for e in q.get("answerEvents", [])]
+    return sorted({i for i, transfer in marked if transfer and transfer not in listed})
+
+
+def _tree_digests(project: Project) -> dict[str, str]:
+    return {**_local_files(project), MANIFEST: _digest(project.path(MANIFEST))}
+
+
+def _check_transfer_target(work: Project, data: dict) -> str:
+    """The set belongs to this open working copy and to the base it started from."""
+    if not work.exists(WORK_MARKER):
+        raise WorkbenchError("apply a transfer only to an open private working copy, never to the record", EXIT_USAGE)
+    marker = read_json(work.path(WORK_MARKER))
+    record = Project(marker["record"])
+    _check_work_belongs(record, work)
+    cycle = work.open_cycle()
+    entry = work.cycle_record(cycle) if cycle else None
+    if not entry or entry["commit"]["status"] != "pending":
+        raise WorkbenchError("the working copy has no open cycle that can take a transfer")
+    _compatible_build(entry)
+    project = work.require_manifest()["project"]
+    if data["recordId"] != project["recordId"]:
+        raise WorkbenchError("the transfer belongs to another record")
+    for key, value in (("project", project["name"]), ("customer", project["customer"]),
+                       ("initiative", project["initiative"])):
+        if data[key] != value:
+            raise WorkbenchError(f"the transfer names another {key}")
+    if any(data[k] != entry.get(k) for k in ("baseCycle", "baseDigest", "baseFilesDigest")):
+        raise WorkbenchError("the transfer was packed from another base than this working copy; check the items "
+                             "against the current record and pack them again")
+    if (record.require_manifest()["state"]["currentCycle"] != entry["baseCycle"]
+            or _base_digest(record) != entry["baseDigest"]
+            or _fingerprint(_local_files(record)) != entry["baseFilesDigest"]):
+        raise WorkbenchError("the record moved on since this cycle started; start a new cycle and pack again")
+    done = [t for c in work.cycle_dirs() for t in (work.cycle_record(c) or {}).get("transfers", [])]
+    if any(data["id"] == t["id"] or data["digest"] == t["digest"] for t in done):
+        raise WorkbenchError("this transfer was already applied")
+    if _incomplete_transfers(work):
+        raise WorkbenchError("an earlier transfer is incomplete; discard this working copy and start again")
+    return cycle
+
+
+def _add_transfer(staged: Project, data: dict, cycle: str, by: str) -> dict:
+    """Write the set through the same rules as live work. Only the listed sources are approved."""
+    old = {i["id"] for p in ("SRC", "EVD") for i in staged.items(p)}
+    pages, sources, include = {_address(s): s for s in staged.items("SRC") if _address(s)}, {}, []
+    for source in data["sources"]:
+        found = pages.get(_address(source))
+        sources[source["key"]] = found["id"] if found else add_item_with_rules(staged, "SRC", {
+            **{k: source[k] for k in ("type", "title", "location", "publisher")}, "status": "proposed",
+            "addedCycle": cycle, "date": source["consulted"]})["id"]
+        if not found or found["status"] != "included":
+            include.append(sources[source["key"]])
+    if include:
+        record_approval(staged, "CP1", by, "include", include)
+        for identifier in include:
+            item = staged.item(identifier)
+            item.update(status="included", includedBy={"by": by, "at": iso(now_utc()), "cycle": cycle})
+            touch(item, cycle)
+        staged.save_register(PREFIX_REGISTER["SRC"])
+    for item in data["evidence"]:
+        source = sources[item["source"]]
+        add_item_with_rules(staged, "EVD", {
+            **{k: v for k, v in item.items() if k not in ("key", "source")}, "sourceId": source,
+            "sourceType": "web-public", "sourceTitle": staged.item(source)["title"]})
+    questions = {q["key"]: add_item_with_rules(staged, "Q", {
+        **{k: v for k, v in q.items() if k != "key"}, "transfer": data["id"]})["id"] for q in data["questions"]}
+    result: dict = {"answered": [], "notAnswered": [], "proposals": [], "followUpNeeded": []}
+    for a in data["answers"]:
+        identifier, free = questions.get(a["question"], a["question"]), a["choice"] == 6
+        outcome = apply_answer(staged, identifier, a["choice"], a["text"] if free else None, a["by"],
+                               a["classification"] if free else None, from_request=True,
+                               response_source=a["responseSource"],
+                               transferred={"respondedAt": a["at"], "transfer": data["id"]})
+        if outcome.get("proposal"):
+            result["proposals"].append(identifier)
+        elif outcome["status"] == "answered":
+            result["answered"].append(identifier)
+        else:
+            result["notAnswered"].append({"question": identifier, "status": outcome["status"]})
+        if outcome.get("followUpNeeded"):
+            result["followUpNeeded"].append({"question": identifier, "next": outcome["followUpNeeded"]})
+    created = []
+    for prefix in ("SRC", "EVD"):
+        for item in staged.items(prefix):
+            if item["id"] not in old:
+                item["transfer"] = data["id"]
+                created.append(item["id"])
+        staged.save_register(PREFIX_REGISTER[prefix])
+    created += questions.values()
+    entry = staged.cycle_record(cycle)
+    entry.setdefault("transfers", []).append({"id": data["id"], "digest": data["digest"], "by": by,
+                                              "at": iso(now_utc()), "created": created})
+    staged.save_cycle_record(entry)
+    return {"created": created, **result, "open": [questions.get(o["question"], o["question"]) for o in data["open"]]}
+
+
+def _replace_changed(work: Project, staged: Project, backup: Path, before: dict[str, str], last: str) -> None:
+    """Move the checked files into the working copy; on any failure put the originals back."""
+    after = _tree_digests(staged)
+    if set(before) - set(after):
+        raise WorkbenchError("the transfer would remove files; nothing changed")
+    if _tree_digests(work) != before:
+        raise WorkbenchError("the working copy changed during the transfer; check the change and apply it again")
+    replaced: list[str] = []
+    try:
+        for rel in sorted((r for r in after if after[r] != before.get(r)), key=lambda r: (r == last, r)):
+            target = work.path(rel)
+            if rel in before:
+                (backup / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(target, backup / rel)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(staged.path(rel), target)
+            replaced.append(rel)
+        if _tree_digests(work) != after:
+            raise WorkbenchError("the working copy doesn't match the checked transfer")
+    except BaseException as exc:
+        failed = []
+        for rel in reversed(replaced):
+            try:
+                if rel in before:
+                    os.replace(backup / rel, work.path(rel))
+                else:
+                    work.path(rel).unlink()
+            except OSError:
+                failed.append(rel)
+        if failed:
+            raise WorkbenchError("the transfer stopped halfway and some files couldn't be restored; discard this "
+                                 "working copy and start again. The record is unchanged.", EXIT_PARTIAL,
+                                 {"files": failed}) from exc
+        if isinstance(exc, OSError):
+            raise WorkbenchError(f"cannot write the working copy ({type(exc).__name__}); its files are restored and "
+                                 "nothing was transferred") from exc
+        raise
+
+
+def apply_transfer(work: Project, data: dict, digest: str, confirmed_by: str) -> dict:
+    """Apply a confirmed set as a whole to the private working copy, or change nothing."""
+    if not is_named_person(confirmed_by):
+        raise WorkbenchError("name the person who confirmed the list", EXIT_USAGE)
+    _check_transfer(data)
+    if digest != data["digest"]:
+        raise WorkbenchError("the confirmed digest isn't this file's digest; show the list again", EXIT_USAGE)
+    with _local_writer(work):
+        cycle = _check_transfer_target(work, data)
+        _check_transfer_items(work, data)
+        _check_staging_path(work.root, work.root)
+        with tempfile.TemporaryDirectory(dir=work.root.parent) as temp:
+            before = _tree_digests(work)
+            staged = Project(Path(temp) / "tree")
+            shutil.copytree(work.root, staged.root, ignore=_ignore_copy)
+            shutil.copy2(work.path(WORK_MARKER), staged.path(WORK_MARKER))
+            problems = set(lint_tree(staged)["problems"])
+            result = _add_transfer(staged, data, cycle, confirmed_by)
+            new = [p for p in lint_tree(Project(staged.root))["problems"] if p not in problems]
+            if new:
+                raise WorkbenchError("the transfer would leave the working copy inconsistent", EXIT_FAIL, new)
+            _replace_changed(work, staged, Path(temp) / "backup", before, f"11-Cycle-History/{cycle}/cycle.json")
+    return {"id": data["id"], "digest": digest, "cycle": cycle, "confirmedBy": confirmed_by, **result,
+            "next": "Continue the cycle in the working copy. Nothing was reviewed, approved or saved to the record."}
+
+
+def cmd_transfer(args: argparse.Namespace) -> int:
+    try:
+        data = _load_input(args.file)
+    except (OSError, UnicodeError) as exc:
+        raise WorkbenchError(f"cannot read the transfer file: {type(exc).__name__}", EXIT_USAGE) from exc
+    if args.action == "pack":
+        emit(pack_transfer(_project(args), data, args.out))
+    elif args.action == "apply":
+        emit(apply_transfer(_project(args), data, args.digest, args.confirmed_by))
+    else:
+        emit(show_transfer(data))
+    return EXIT_OK
+
+
 def cmd_mediated(args: argparse.Namespace) -> int:
     if args.action == "compare":
         emit(compare_download(args.source, args.download))
@@ -8547,6 +9314,21 @@ def build_parser() -> argparse.ArgumentParser:
     compare = actions.add_parser("compare", help="compare separate files, not cloud identity or version")
     compare.add_argument("--source", type=Path, required=True)
     compare.add_argument("--download", type=Path, required=True)
+    p = command("transfer", cmd_transfer, root=False, help="carry discovery from a read-only chat to a working copy")
+    actions = p.add_subparsers(dest="action", required=True)
+    pack = actions.add_parser("pack", help="check a chat's items against the record and write one private file")
+    pack.add_argument("--root", required=True, help="the Architecture record; it is only read")
+    pack.add_argument("--mapping-evidence", type=Path, help="private current group mapping verification JSON")
+    pack.add_argument("--file", required=True, help="the items file (transfer.schema.json, $defs.items)")
+    pack.add_argument("--out", type=Path, required=True, help="a new file in a private folder outside sync")
+    show = actions.add_parser("show", help="list everything in a transfer file for one confirmation")
+    show.add_argument("--file", required=True)
+    apply = actions.add_parser("apply", help="after one named confirmation, add the whole set or nothing")
+    apply.add_argument("--root", required=True, help="an open private working copy, never the record")
+    apply.add_argument("--mapping-evidence", type=Path, help="private current group mapping verification JSON")
+    apply.add_argument("--file", required=True)
+    apply.add_argument("--digest", required=True, help="the digest that `show` listed")
+    apply.add_argument("--confirmed-by", required=True, help="the person who confirmed the list")
     p = command("init", cmd_init, help="create the project tree, manifest, registers, and C000")
     p.add_argument("--name", required=True)
     p.add_argument("--customer", required=True)
@@ -8575,9 +9357,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = command("destination", cmd_destination, help="open the selected record read-only and check its identity",
                 epilog="Shared records: independently check the online folder and access. Supply a private JSON "
                        "object outside sync and work: operator (name), method (open-online or host-resolution), "
-                       "access (read or write), syncCurrent (true), observedAt and validUntil (UTC timestamps, "
+                       "access (read or write), syncCurrent (true), singleWriter (true for writes: nobody else "
+                       "is editing), observedAt and validUntil (UTC timestamps, "
                        "at most one hour apart), localRoot (absolute path), sharepointRoot (canonical folder URL), "
-                       "recordId and currentCycle. Refresh on change or resume. Never include credentials.")
+                       "recordId and currentCycle. Refresh once it expires, after a save or on any change. Never include "
+                       "credentials. Test records in a synced folder leave out method, access and sharepointRoot.")
     p.add_argument("--record-id", help="expected immutable record ID when known")
     p.add_argument("--sharepoint-url", help="resolved shared folder for the current mapping")
     p.add_argument("--access", choices=["read", "write"], default="read",
@@ -8627,8 +9411,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="card --mark-asked: the person asked for this non-blocking question")
     p.add_argument("--from-request", action="store_true",
                    help="answer: the person gave this answer in their own request, unprompted")
-    p.add_argument("--response-source", choices=("human", "scripted"),
-                   help="required for CP6 answers; scripted routes in test records confer no approval")
+    p.add_argument("--response-source", choices=RESPONSE_SOURCES,
+                   help="required for choices 2, 3, 4 and 6 and for CP6: who gave the answer; delegated and "
+                        "scripted responses stay proposals; scripted only in test records")
     p.add_argument("--reason", choices=STOP_REASONS, help="stop: why clarification stopped this cycle")
     p.add_argument("--choice", type=int, help="explicit choice 1–6; use --skip for an explicit Skip")
     p.add_argument("--skip", action="store_true", help="answer: persist an explicit native Skip on the pending card")
@@ -8752,7 +9537,7 @@ def main(argv: list[str] | None = None) -> int:
         read_only_render = args.command == "render" and getattr(args, "what", None) == "current-status"
         if getattr(args, "root", None) and not read_only_render and args.command not in ("destination", "diagnose", "init", "readiness"):
             project = _project(args)
-            _guard_record(project, writing=not read_only_render)
+            _guard_record(project, writing=(args.command, getattr(args, "action", None)) != ("transfer", "pack"))
         return args.func(args)
     except WorkbenchError as exc:
         payload = {"error": str(exc)}

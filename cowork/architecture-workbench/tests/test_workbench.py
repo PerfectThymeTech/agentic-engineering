@@ -22,9 +22,9 @@ class SchemaValidator(unittest.TestCase):
         with patch("sys.stdout"):
             self.assertEqual(validator.self_check(validator.load_workbench()), 0)
 
-    def test_fourteen_entity_schemas_plus_shared_definitions(self):
+    def test_fourteen_entity_schemas_plus_transfer_and_shared_definitions(self):
         names = sorted(p.name for p in (golden.WORKBENCH_ROOT / "schemas").glob("*.schema.json"))
-        self.assertEqual(len(names), 15)
+        self.assertEqual(len(names), 16)
         self.assertIn("common.schema.json", names)
 
     def test_rejects_wrong_types_enums_patterns_and_unknown_envelope_fields(self):
@@ -141,7 +141,7 @@ class Onboarding(unittest.TestCase):
         manifest = wb.Project(root).require_manifest()
         proof = self.tmp / "mapping.json"
         wb.write_json(proof, {"operator": "Marvin Buss", "method": "host-resolution", "access": "write",
-                              "syncCurrent": True, "observedAt": wb.iso(wb.now_utc()),
+                              "syncCurrent": True, "singleWriter": True, "observedAt": wb.iso(wb.now_utc()),
                               "validUntil": wb.iso(wb.now_utc() + dt.timedelta(minutes=30)),
                               "localRoot": str(root.resolve()), "sharepointRoot": manifest["locations"]["sharepointRoot"],
                               "recordId": manifest["project"]["recordId"], "currentCycle": "C000"})
@@ -619,7 +619,7 @@ class Tools(unittest.TestCase):
             spec = importlib.util.spec_from_file_location("installed_wb", installed)
             copy = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(copy)
-            self.assertEqual(len(copy.Schemas().docs), 15)
+            self.assertEqual(len(copy.Schemas().docs), 16)
 
     def test_both_package_layouts_stay_within_cowork_limits(self):
         packager = load_tool("package_skills", "package-skills.py")

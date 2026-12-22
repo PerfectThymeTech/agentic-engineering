@@ -17,6 +17,7 @@
     "reviewIteration": { "type": "integer", "minimum": 1, "maximum": 3 },
     "reviewDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "findingDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "transfer": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
     "supersedes": { "$ref": "common.schema.json#/$defs/questionId" },
     "supersededBy": { "$ref": "common.schema.json#/$defs/questionId" },
     "answerEvents": {
@@ -26,7 +27,10 @@
         "properties": {
           "id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
           "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
-          "responseSource": { "type": "string", "enum": ["human", "scripted"] },
+          "responseSource": {
+            "description": "Who gave the response. Missing on older events. Only human answers a question; delegated and scripted responses are proposals.",
+            "type": "string", "enum": ["human", "delegated", "scripted"]
+          },
           "action": { "type": "string", "enum": ["skip", "choice", "freeform"] },
           "cardDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
           "reviewDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
@@ -34,6 +38,11 @@
           "by": { "type": ["string", "null"] },
           "text": { "type": ["string", "null"] },
           "at": { "$ref": "common.schema.json#/$defs/dateTime" },
+          "respondedAt": {
+            "description": "Transferred answers only: when the person answered. `at` is when it was recorded.",
+            "$ref": "common.schema.json#/$defs/dateTime"
+          },
+          "transfer": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
           "pos": { "type": "integer", "minimum": 1, "maximum": 6 }
         }
       }

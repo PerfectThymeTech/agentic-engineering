@@ -1,0 +1,444 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "transfer.schema.json",
+  "title": "Transfer set",
+  "description": "Discovery from a chat that could only read the record, in one private file outside it. `workbench.py transfer pack` writes it from $defs.items, a person confirms the summary from `transfer show`, and `transfer apply` adds it to a private working copy. The digest shows that the file did not change after `pack`; it says nothing about the chat before it.",
+  "type": "object",
+  "required": [
+    "format",
+    "id",
+    "createdAt",
+    "buildId",
+    "recordId",
+    "project",
+    "customer",
+    "initiative",
+    "baseCycle",
+    "baseDigest",
+    "baseFilesDigest",
+    "sources",
+    "evidence",
+    "questions",
+    "answers",
+    "open",
+    "counts",
+    "digest"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "workbench-transfer/1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "createdAt": {
+      "$ref": "#/$defs/zonedTime"
+    },
+    "buildId": {
+      "description": "Information only.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "recordId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "project": {
+      "type": "string",
+      "minLength": 1
+    },
+    "customer": {
+      "type": "string",
+      "minLength": 1
+    },
+    "initiative": {
+      "type": "string",
+      "minLength": 1
+    },
+    "baseCycle": {
+      "$ref": "common.schema.json#/$defs/cycleId"
+    },
+    "baseDigest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "baseFilesDigest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "sources": {
+      "$ref": "#/$defs/sources"
+    },
+    "evidence": {
+      "$ref": "#/$defs/evidence"
+    },
+    "questions": {
+      "$ref": "#/$defs/questions"
+    },
+    "answers": {
+      "$ref": "#/$defs/answers"
+    },
+    "open": {
+      "$ref": "#/$defs/open"
+    },
+    "counts": {
+      "type": "object",
+      "required": [
+        "sources",
+        "evidence",
+        "questions",
+        "answers",
+        "open"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "sources": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "evidence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "questions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "answers": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "open": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "digest": {
+      "description": "SHA-256 of everything else.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "$defs": {
+    "items": {
+      "title": "Items file for `transfer pack`",
+      "type": "object",
+      "required": [
+        "recordId",
+        "baseCycle"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "recordId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "baseCycle": {
+          "$ref": "common.schema.json#/$defs/cycleId"
+        },
+        "sources": {
+          "$ref": "#/$defs/sources"
+        },
+        "evidence": {
+          "$ref": "#/$defs/evidence"
+        },
+        "questions": {
+          "$ref": "#/$defs/questions"
+        },
+        "answers": {
+          "$ref": "#/$defs/answers"
+        },
+        "open": {
+          "$ref": "#/$defs/open"
+        }
+      }
+    },
+    "zonedTime": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "T.*(Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "key": {
+      "description": "A name for one item, unique within the file.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,63}$"
+    },
+    "questionRef": {
+      "description": "A question ID from the record, or the key of a new question.",
+      "type": "string",
+      "pattern": "^(Q-[0-9]{3,}|[a-z][a-z0-9-]{0,63})$"
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "type",
+          "title",
+          "location",
+          "publisher",
+          "consulted"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "$ref": "#/$defs/key"
+          },
+          "type": {
+            "const": "web-public"
+          },
+          "title": {
+            "$ref": "evidence.schema.json#/$defs/source/properties/title"
+          },
+          "location": {
+            "description": "The clean public page address.",
+            "type": "string"
+          },
+          "publisher": {
+            "$ref": "evidence.schema.json#/properties/research/properties/publisher"
+          },
+          "consulted": {
+            "$ref": "evidence.schema.json#/properties/research/properties/consulted"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "source",
+          "statement",
+          "statementType",
+          "topics",
+          "sourceDate",
+          "confidence",
+          "freshness",
+          "research"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "$ref": "#/$defs/key"
+          },
+          "source": {
+            "$ref": "#/$defs/key"
+          },
+          "statement": {
+            "$ref": "evidence.schema.json#/properties/statement"
+          },
+          "statementType": {
+            "$ref": "evidence.schema.json#/properties/statementType"
+          },
+          "topics": {
+            "$ref": "evidence.schema.json#/properties/topics"
+          },
+          "sourceDate": {
+            "$ref": "evidence.schema.json#/properties/sourceDate"
+          },
+          "confidence": {
+            "$ref": "evidence.schema.json#/properties/confidence"
+          },
+          "freshness": {
+            "$ref": "evidence.schema.json#/properties/freshness"
+          },
+          "research": {
+            "$ref": "evidence.schema.json#/properties/research"
+          },
+          "inferred": {
+            "$ref": "evidence.schema.json#/properties/inferred"
+          },
+          "quote": {
+            "$ref": "evidence.schema.json#/properties/quote"
+          }
+        }
+      }
+    },
+    "questions": {
+      "description": "Only questions the record does not hold. Each one is also in answers or open.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "topic",
+          "depthLevel",
+          "title",
+          "whyItMatters",
+          "forward"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "$ref": "#/$defs/key"
+          },
+          "topic": {
+            "$ref": "question.schema.json#/properties/topic"
+          },
+          "depthLevel": {
+            "$ref": "question.schema.json#/properties/depthLevel"
+          },
+          "title": {
+            "$ref": "question.schema.json#/properties/title"
+          },
+          "whyItMatters": {
+            "$ref": "question.schema.json#/properties/whyItMatters"
+          },
+          "whatWeKnow": {
+            "$ref": "question.schema.json#/properties/whatWeKnow"
+          },
+          "audience": {
+            "$ref": "question.schema.json#/properties/audience"
+          },
+          "verifyWith": {
+            "$ref": "question.schema.json#/properties/verifyWith"
+          },
+          "forward": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "required": [
+                "label"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "$ref": "question.schema.json#/$defs/forwardChoice/properties/label"
+                },
+                "pros": {
+                  "$ref": "question.schema.json#/$defs/forwardChoice/properties/pros"
+                },
+                "cons": {
+                  "$ref": "question.schema.json#/$defs/forwardChoice/properties/cons"
+                },
+                "consequence": {
+                  "$ref": "question.schema.json#/$defs/forwardChoice/properties/consequence"
+                },
+                "suggested": {
+                  "$ref": "question.schema.json#/$defs/forwardChoice/properties/suggested"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "answers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "question",
+          "choice",
+          "text",
+          "by",
+          "at",
+          "responseSource"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "question": {
+            "$ref": "#/$defs/questionRef"
+          },
+          "title": {
+            "description": "The record question's title. `pack` adds it.",
+            "type": "string",
+            "minLength": 1
+          },
+          "choice": {
+            "description": "A forward option or a direct answer. A skipped question belongs in open.",
+            "enum": [
+              2,
+              3,
+              4,
+              6
+            ]
+          },
+          "text": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "classification": {
+            "enum": [
+              "direct",
+              "partial",
+              "new-information",
+              "assumption",
+              "out-of-scope"
+            ]
+          },
+          "by": {
+            "type": "string",
+            "minLength": 1
+          },
+          "at": {
+            "$ref": "#/$defs/zonedTime"
+          },
+          "responseSource": {
+            "enum": [
+              "human",
+              "delegated",
+              "scripted"
+            ]
+          }
+        },
+        "if": {
+          "properties": {
+            "choice": {
+              "const": 6
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "classification"
+          ]
+        },
+        "else": {
+          "properties": {
+            "classification": false
+          }
+        }
+      }
+    },
+    "open": {
+      "description": "Questions left unanswered, for the summary.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "question"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "question": {
+            "$ref": "#/$defs/questionRef"
+          },
+          "title": {
+            "description": "The record question's title. `pack` adds it.",
+            "type": "string",
+            "minLength": 1
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}

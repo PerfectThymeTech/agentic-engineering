@@ -157,6 +157,21 @@
         }
       }
     },
+    "transfers": {
+      "description": "Transfer sets applied in this cycle, each confirmed once as a whole.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "digest", "by", "at", "created"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+          "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "by": { "type": "string", "minLength": 1 },
+          "at": { "type": "string", "format": "date-time" },
+          "created": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/anyId" } }
+        }
+      }
+    },
     "skillVersions": { "type": "object", "additionalProperties": { "$ref": "common.schema.json#/$defs/semver" } },
     "commit": {
       "type": "object",

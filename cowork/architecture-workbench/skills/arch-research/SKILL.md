@@ -62,7 +62,8 @@ spike, execute a sample, inspect a tenant, grant access or approve anything.
    `location` and `status: proposed`. Use clean public page links without
    tokens, redirects or query strings. A request to research is not approval
    of every search result. Reuse explicit or prior permission only for
-   qualifying sources. Resume with the included IDs. Read the actual relevant
+   qualifying sources. The generated card shows each title and address;
+   a source without both is withheld. Resume with the included IDs. Read the actual relevant
    section; check date, qualifications, exceptions and feature availability.
    If blocked, excluded, stale, inaccessible or offline, state what could
    not be checked. Use already authorized material or leave an owner and a
@@ -104,6 +105,8 @@ spike, execute a sample, inspect a tenant, grant access or approve anything.
    source title, publisher, URL, date consulted and evidence ID next to the
    claim. Explain the Microsoft fit, limitation and alternative. For example,
    a documented batch size is not proof a host offers bulk approval.
+   If a question relies on the claim, list its evidence ID in
+   `currentEvidence` so the card shows the page, publisher and date.
    If the documentation answers the question, return it to options or
    review without a spike. If it contradicts the option, revise the option.
    Route customer constraints to the customer, and deployment settings to
