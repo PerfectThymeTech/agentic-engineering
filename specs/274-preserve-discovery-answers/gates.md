@@ -11,9 +11,9 @@ analyze_passes: 4
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
-converge: pending
-converge_passes: 5
+implement: done
+converge: converged
+converge_passes: 6
 converge_gap_passes: 3
 review_rounds: 1
 updated: 2026-12-22
@@ -97,3 +97,4 @@ on the human's behalf.
 - 2026-12-22 — analyze passed after 4 pass(es); waiting for approval
 - 2026-12-22 — approved for implementation by @marvinbuss (PR comment 7965272833, analyze round 4 Q1: A, at 8e5bb3c; scope T021-T023)
 - 2026-12-22 — T023 quickstart rerun on Linux at 04bd503: full Workbench suite 391 tests OK (2 Windows-only skips), test_discovery_answers 80 OK incl. ScriptedCheckpoint CP6 row and PackagedJourney in both layouts, test_research_saves 52 OK, golden list and prepare+expect OK for all four projects, schema self-check OK, skill lint OK, package-skills --layout both no problems; 14 extracted helpers (13 roles + single) share build ebb055cc4dc684be12714f271d9e2230f5c8e026f311a1d992f975e0e0043c50 and skill versions 2.0.0
+- 2026-12-22 — converged after 6 pass(es); tests green (pass 6 after T021-T023: 391 Workbench tests OK, 2 skips; skill lint and schema self-check OK)
