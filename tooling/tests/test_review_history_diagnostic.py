@@ -2287,6 +2287,32 @@ UTC_TEXT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 
 APPROVAL_ID = "9001"
 WORKFLOW = ".github/workflows/review-history-diagnostic.yml"
+CI_WORKFLOW = ".github/workflows/ci.yml"
+# actions/setup-node v7.2.0 (research.md R3 Node runtime, Q73 B).
+SETUP_NODE_USES = "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce"
+SETUP_NODE_INPUTS = {"node-version": "24", "package-manager-cache": "false", "token": "''"}
+
+
+def setup_node_inputs(step):
+    """The `with:` inputs of one setup-node step's text, comments removed."""
+    lines = [re.sub(r"\s+#.*$", "", line).rstrip() for line in step.splitlines()]
+    start = next(i for i, line in enumerate(lines) if line.strip() == "with:")
+    indent = len(lines[start]) - len(lines[start].lstrip(" "))
+    inputs = {}
+    for line in lines[start + 1:]:
+        if line.strip() and len(line) - len(line.lstrip(" ")) <= indent:
+            break
+        if line.strip():
+            key, value = line.strip().split(":", 1)
+            inputs[key] = value.strip()
+    return inputs
+
+
+def workflow_diff_skip_reason(name_status):
+    """Q74 A: why the merge-base workflow comparison doesn't apply, or None while the feature adds the workflow."""
+    if f"A\t{WORKFLOW}" in name_status.splitlines():
+        return None
+    return f"the diff from the merge base doesn't add {WORKFLOW} (feature merged)"
 INPUTS = {"pr": "14", "approval": APPROVAL_ID, "reference": "185-v2"}
 AUTH_ENV = {"GITHUB_REPOSITORY": "octo/repo", "GITHUB_ACTOR": "maintainer-a", "GITHUB_REF": "refs/heads/main",
             "DEFAULT_BRANCH": "main", "GITHUB_RUN_ID": "7", "GITHUB_RUN_NUMBER": "42", "GITHUB_RUN_ATTEMPT": "1",
@@ -3262,9 +3288,15 @@ class WorkflowInspectionTest(unittest.TestCase):
 
     def test_trusted_checkout_and_one_step_with_the_trust_inputs(self):
         uses = [line.strip() for line in self.code if line.strip().startswith(("uses:", "- uses:"))]
-        self.assertEqual(uses, ["uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"])
+        self.assertEqual(uses, ["uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", f"uses: {SETUP_NODE_USES}"])
         self.assertIn("uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", self.text)
+        self.assertIn(f"uses: {SETUP_NODE_USES} # v7.2.0", self.text)
         self.assertIn("          persist-credentials: false", self.code)
+        # Node 24 for the pre-check's restricted context (research.md R3 Node runtime, Q73 B): exactly these inputs.
+        steps = "\n".join(self.code).split("      - name: ")
+        node = next(step for step in steps if SETUP_NODE_USES in step)
+        self.assertEqual(setup_node_inputs(node), SETUP_NODE_INPUTS)
+        self.assertLess(self.text.index(SETUP_NODE_USES), self.text.index("run: python3 tooling/ci/review_history_diagnostic.py"))
         runs = [line.strip() for line in self.code if line.strip().startswith("run:")]
         self.assertEqual(runs, ["run: python3 tooling/ci/review_history_diagnostic.py"])
         env = {line.strip() for line in self.block("env", 8)}
@@ -3276,8 +3308,9 @@ class WorkflowInspectionTest(unittest.TestCase):
         self.assertEqual(set(diagnostic.INPUT_ENV.values()) - {name.split(":")[0] for name in env}, set())
 
     def test_no_effect_beyond_disclosed_run_metadata(self):
-        lowered = "\n".join(self.code).lower()
-        for word in ("concurrency", "outputs", "needs:", "services", "upload-artifact", "download-artifact", "cache",
+        # The only allowed mention of a cache turns setup-node's package manager cache off (T026).
+        lowered = "\n".join(line for line in self.code if line.strip() != "package-manager-cache: false").lower()
+        for word in ("concurrency", "cache-dependency-path", "outputs", "needs:", "services", "upload-artifact", "download-artifact", "cache",
                      "github_output", "github_step_summary", "github_env", "github_path", "dispatches",
                      "repository_dispatch", "workflow_run", "gh workflow", "gh api", "secrets.", "write",
                      "pull_request", "schedule", "issue_comment", "continue-on-error", "strategy", "container"):
@@ -3298,10 +3331,50 @@ class WorkflowInspectionTest(unittest.TestCase):
         found = subprocess.run(["git", "merge-base", "HEAD", "origin/main"], cwd=ROOT, capture_output=True, text=True)
         if found.returncode:
             self.skipTest("no merge base with origin/main in this clone")
-        diff = subprocess.run(["git", "diff", "--name-status", found.stdout.strip(), "--", ".github/workflows"],
+        base = found.stdout.strip()
+        diff = subprocess.run(["git", "diff", "--name-status", base, "--", ".github/workflows"],
                               cwd=ROOT, capture_output=True, text=True, check=True)
-        # The new file is listed once committed; nothing else under .github/workflows may differ.
-        self.assertLessEqual(set(diff.stdout.splitlines()), {f"A\t{WORKFLOW}"})
+        reason = workflow_diff_skip_reason(diff.stdout)
+        if reason:
+            self.skipTest(reason)
+        # The new file is added; ci.yml gains only the setup-node step (Q73 B); nothing else may differ.
+        self.assertLessEqual(set(diff.stdout.splitlines()), {f"A\t{WORKFLOW}", f"M\t{CI_WORKFLOW}"})
+        if f"M\t{CI_WORKFLOW}" in diff.stdout.splitlines():
+            ci = subprocess.run(["git", "diff", "--unified=0", base, "--", CI_WORKFLOW],
+                                cwd=ROOT, capture_output=True, text=True, check=True).stdout
+            self.assert_only_setup_node_added(ci, (ROOT / CI_WORKFLOW).read_text(encoding="utf-8"))
+
+    def assert_only_setup_node_added(self, patch, text):
+        changed = [line for line in patch.splitlines()
+                   if line[:1] in "+-" and not line.startswith(("+++", "---"))]
+        self.assertEqual([line for line in changed if line.startswith("-")], [])
+        added = [line[1:] for line in changed if line.strip("+").strip()]
+        self.assertEqual([line.strip() for line in added],
+                         ["- name: Set up Node 24", f"uses: {SETUP_NODE_USES} # v7.2.0", "with:",
+                          "node-version: 24", "package-manager-cache: false", "token: ''"])
+        self.assertLess(text.index(SETUP_NODE_USES), text.index("run: python3 -m unittest discover -s tooling/tests -v"))
+
+    def test_workflow_diff_guard_skips_once_the_workflow_is_merged(self):
+        """Q74 A: the merge-base comparison applies only while this feature adds the diagnostic workflow."""
+        for listing in ("", f"M\t{CI_WORKFLOW}\n", f"M\t{WORKFLOW}\n", f"A\t{WORKFLOW}.bak\n"):
+            with self.subTest(listing=listing):
+                self.assertEqual(workflow_diff_skip_reason(listing),
+                                 f"the diff from the merge base doesn't add {WORKFLOW} (feature merged)")
+        self.assertIsNone(workflow_diff_skip_reason(f"A\t{WORKFLOW}\nM\t{CI_WORKFLOW}\n"))
+        self.assertIsNone(workflow_diff_skip_reason(f"A\t{WORKFLOW}\n"))
+
+    def test_ci_harness_job_selects_node_24_before_the_unit_tests(self):
+        text = (ROOT / CI_WORKFLOW).read_text(encoding="utf-8")
+        self.assertEqual(text.count(SETUP_NODE_USES), 1)
+        harness = text[text.index("    name: Harness checks"):]
+        node = harness[harness.index("      - name: Set up Node 24"):]
+        node = node[:node.index("\n      - name: ", 1)]
+        self.assertEqual(setup_node_inputs(node), SETUP_NODE_INPUTS)
+        self.assertLess(text.index("    name: Harness checks"), text.index(SETUP_NODE_USES))
+        self.assertLess(text.index("uses: actions/checkout@", text.index("    name: Harness checks")),
+                        text.index(SETUP_NODE_USES))
+        self.assertLess(text.index(SETUP_NODE_USES), text.index("run: python3 -m unittest discover -s tooling/tests -v"))
+        self.assertNotIn("review-history-diagnostic", text)
 
 
 if __name__ == "__main__":

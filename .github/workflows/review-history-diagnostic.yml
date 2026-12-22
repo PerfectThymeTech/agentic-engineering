@@ -9,7 +9,9 @@
 # nothing.
 #
 # Isolation (research.md R9): manual trigger only, default-branch code only,
-# read scopes only, one job with one step, no other job reads its results.
+# read scopes only, one job: the checkout, the Node 24 selection for the
+# pre-check's restricted context (research.md R3 Node runtime) and one run
+# step. No other job reads its results.
 # The diagnostic's transport refuses every state-changing request.
 # tooling/tests/test_review_history_diagnostic.py (WorkflowInspectionTest)
 # checks each property of this file.
@@ -50,6 +52,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Set up Node 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+          token: ''
 
       # Inputs reach the script only through the environment, never the
       # command line. The script checks them before any API call.
