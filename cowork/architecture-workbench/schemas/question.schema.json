@@ -19,6 +19,7 @@
     "findingDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "supersedes": { "$ref": "common.schema.json#/$defs/questionId" },
     "supersededBy": { "$ref": "common.schema.json#/$defs/questionId" },
+    "transfer": { "description": "The transfer set that created this question.", "type": "string", "pattern": "^[0-9a-f]{32}$" },
     "answerEvents": {
       "type": "array",
       "items": {

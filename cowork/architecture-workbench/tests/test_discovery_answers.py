@@ -788,6 +788,14 @@ class StartConfirmation(ProjectCase):
         self.synced = self.root
         self.assertEqual(self.start(proof=False)["cycle"], "C001")
 
+    def test_a_synced_test_record_readiness_write_needs_the_same_answer(self):
+        readiness = ("readiness", "--root", str(self.synced), "--by", self.lead)
+        self.refused(lambda: self.cli(*readiness, "--write")[1])
+        self.assertEqual(self.cli(*readiness)[0], 0)
+        self.confirm()
+        code, result = self.cli(*readiness, "--write", "--mapping-evidence", str(self.proof))
+        self.assertEqual(code, 0, result)
+
 
 class TransferCase(ProjectCase):
     """A discovery held in a chat that could only read the record."""
@@ -1238,6 +1246,27 @@ class TransferApply(TransferCase):
         manifest["state"]["currentCycle"] = "C009"
         wb.write_json(self.root / wb.MANIFEST, manifest)
         self.rejected("moved on")
+
+    def test_a_changed_record_file_outside_the_registers_stops_the_set(self):
+        self.ready()
+        brief = self.root / wb.BRIEF
+        self.assertTrue(brief.is_file())
+        brief.write_text(brief.read_text("utf-8") + "\nEdited elsewhere.\n", "utf-8", newline="\n")
+        self.rejected("moved on")
+
+    def test_an_interrupted_set_of_new_questions_is_found(self):
+        self.ready({**self.items(), "sources": [], "evidence": [], "answers": [],
+                    "open": [{"question": "peak-calls"}, {"question": "payload"}]})
+        result = self.apply()
+        saved = json.loads(self.out.read_text("utf-8"))
+        self.assertEqual(len(result["created"]), 2)
+        self.assertEqual({self.work.item(q)["transfer"] for q in result["created"]}, {saved["id"]})
+        entry = self.work.cycle_record(self.work.open_cycle())
+        self.assertEqual(entry["transfers"][0]["created"], result["created"])
+        del entry["transfers"]
+        self.work.save_cycle_record(entry)
+        self.assertEqual(wb._incomplete_transfers(self.work), sorted(result["created"]))
+        self.assertRegex(str(wb.lint_tree(self.work)["problems"]), "transfer.*incomplete")
 
     def test_a_late_failure_restores_every_file(self):
         self.ready()

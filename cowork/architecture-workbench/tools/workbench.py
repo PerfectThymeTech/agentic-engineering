@@ -2120,6 +2120,13 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         result["message"] = (f"Kept as a {response_source} proposal; the question stays open until a person "
                              "confirms it.")
         change = f"{response_source} proposal with choice {pos}"
+    elif pos in CONTENT_CHOICES and response_source == "scripted":
+        # A scripted CP6 response is a test route only: the gate stays pending for a person.
+        question["status"] = "unknown-verify"
+        question["answer"] = {"pos": pos, "text": text if pos == 6 else option["label"], "by": by, "at": stamp,
+                              "confidence": None, "classification": classification}
+        result["message"] = "Scripted test response only. No CP6 approval; the finding and this gate stay open."
+        change = f"scripted test response with choice {pos}"
     elif option["kind"] == "option":
         question["status"] = "answered"
         question["answer"] = {"pos": pos, "text": option["label"], "by": by, "at": stamp,
@@ -2202,8 +2209,6 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         if question.get("variant") == "finding-disposition":
             event.update(cardDigest=question["pendingCard"], reviewDigest=question["reviewDigest"],
                          findingDigest=question["findingDigest"])
-            if response_source == "scripted":
-                result["message"] = "Scripted test response only. No CP6 approval; the finding stays open."
         question.setdefault("answerEvents", []).append(event)
     question.setdefault("history", []).append(history_entry(cycle, change, by if is_named_person(by) else "workbench"))
     touch(question, cycle)
@@ -7857,8 +7862,7 @@ def _readiness(project: Project, args: argparse.Namespace) -> int:
         raise WorkbenchError("no manifest", EXIT_ONBOARDING)
     if args.write:
         _guard_record(project, manifest)
-    test = bool(manifest["project"].get("testRecord"))
-    _mapping_access(project, manifest, user=args.by or None, write=args.write and not test,
+    _mapping_access(project, manifest, user=args.by or None, write=args.write,
                     onboarding=bool(args.attest), inspect_tree=True)
     attestations = manifest.setdefault("onboarding", {}).setdefault("attestations", {})
     for pair in args.attest or []:
@@ -8885,7 +8889,7 @@ def show_transfer(data: dict) -> dict:
 def _incomplete_transfers(project: Project) -> list[str]:
     """Items from a transfer that no cycle lists: its last file, the cycle record, was never replaced."""
     listed = {t["id"] for c in project.cycle_dirs() for t in (project.cycle_record(c) or {}).get("transfers", [])}
-    marked = [(i["id"], i.get("transfer")) for p in ("SRC", "EVD") for i in project.items(p)]
+    marked = [(i["id"], i.get("transfer")) for p in ("SRC", "EVD", "Q") for i in project.items(p)]
     marked += [(q["id"], e.get("transfer")) for q in project.items("Q") for e in q.get("answerEvents", [])]
     return sorted({i for i, transfer in marked if transfer and transfer not in listed})
 
@@ -8917,7 +8921,8 @@ def _check_transfer_target(work: Project, data: dict) -> str:
         raise WorkbenchError("the transfer was packed from another base than this working copy; check the items "
                              "against the current record and pack them again")
     if (record.require_manifest()["state"]["currentCycle"] != entry["baseCycle"]
-            or _base_digest(record) != entry["baseDigest"]):
+            or _base_digest(record) != entry["baseDigest"]
+            or _fingerprint(_local_files(record)) != entry["baseFilesDigest"]):
         raise WorkbenchError("the record moved on since this cycle started; start a new cycle and pack again")
     done = [t for c in work.cycle_dirs() for t in (work.cycle_record(c) or {}).get("transfers", [])]
     if any(data["id"] == t["id"] or data["digest"] == t["digest"] for t in done):
@@ -8968,6 +8973,9 @@ def _add_transfer(staged: Project, data: dict, cycle: str, by: str) -> dict:
         if outcome.get("followUpNeeded"):
             result["followUpNeeded"].append({"question": identifier, "next": outcome["followUpNeeded"]})
     created = []
+    for identifier in questions.values():
+        staged.item(identifier)["transfer"] = data["id"]
+    staged.save_register(PREFIX_REGISTER["Q"])
     for prefix in ("SRC", "EVD"):
         for item in staged.items(prefix):
             if item["id"] not in old:

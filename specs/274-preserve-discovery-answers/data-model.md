@@ -87,8 +87,8 @@ the base differs, the ID or digest was applied before or an item breaks an
 existing rule.
 
 **Trace** (`TransferSet.transfers`): the open cycle records `transfers[]` with the ID, digest,
-confirming person, time and created IDs. Created sources, evidence and answer
-events carry the transfer ID.
+confirming person, time and created IDs. Created sources, evidence, questions
+and answer events carry the transfer ID.
 
 ## Save choice
 

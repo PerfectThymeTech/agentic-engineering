@@ -86,3 +86,4 @@ on the human's behalf.
 - 2026-12-22 — converge pass 3: T019 closed; 383 tests pass; one Low gap in the confirmation file check appended as T020
 - 2026-12-22 — T020: T020 done: a confirmation file inside the record is refused in both path forms; start confirmation tests pass
 - 2026-12-22 — converged after 4 pass(es); tests green
+- 2026-12-22 — review repair (maintainer-authorized batch): E5020900844 scripted CP6 now unknown-verify/pending; E5020900944 synced test-record readiness --write needs singleWriter Yes; E5020901111 transferred questions carry the transfer ID and recovery scans Q; E5020901176 apply rechecks baseFilesDigest; E5020901016 not reproduced (list += dict_values extends; created asserted). 4 failing-then-passing tests; 387 Workbench tests OK (2 skipped), skill lint, schema self-check, 4 golden prepares, both package layouts OK

@@ -42,7 +42,11 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   verification or recovery.
 - Carry work out of a chat that can only read the record: `transfer pack`,
   `show` and `apply` add the whole set after one named confirmation, or
-  nothing. It grants no decision, review or save approval.
+  nothing. It grants no decision, review or save approval. A record file
+  changed since the cycle started stops the set, and new questions carry
+  the transfer ID so an interrupted set is found.
+- A scripted CP6 response keeps its gate pending for a person. A synced test
+  record asks the same Yes/No question before `readiness --write`.
 - Say what each kind of access allows: a writable task folder, a link, a
   read-only copy or Cowork's own file tools. Uploaded files are never a save.
 - Routing, question and mapping evidence contracts changed. Finish pending
