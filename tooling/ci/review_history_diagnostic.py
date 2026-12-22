@@ -21,7 +21,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1593,6 +1593,15 @@ def validate_inputs(inputs: dict) -> dict:
     return values
 
 
+def check_dispatch(inputs: dict, env: dict) -> dict:
+    """Check 1: the inputs match their formats and the job runs on the default branch; no API call."""
+    values = validate_inputs(inputs)
+    branch = env.get("DEFAULT_BRANCH") or ""
+    if not branch or env.get("GITHUB_REF") != f"refs/heads/{branch}":
+        raise AuthorizationRefused("not default branch")
+    return values
+
+
 def parse_approval(body) -> dict:
     """The one approval block in a comment body: each key once, in order, nothing else (`approval malformed`)."""
     if not isinstance(body, str):
@@ -1658,10 +1667,7 @@ def authorize(transport: Transport, inputs: dict, env: dict, *, codeowners: str 
     Every read is a diagnostic read sent before any history read. An empty or lagging run listing is never
     proof of single use: single use rests on the approval naming this run's workflow and number (Q11).
     """
-    values = validate_inputs(inputs)
-    branch = env.get("DEFAULT_BRANCH") or ""
-    if not branch or env.get("GITHUB_REF") != f"refs/heads/{branch}":
-        raise AuthorizationRefused("not default branch")
+    values = check_dispatch(inputs, env)
     if values["pr"] != str(transport.pr):
         raise AuthorizationRefused("bad input")
     run_id = env.get("GITHUB_RUN_ID") or ""
@@ -1838,3 +1844,131 @@ def error_line(run: str, reason: str) -> str:
     if run not in ("refused", "stopped"):
         raise ValueError("only a refused or stopped run reports an error")
     return f"::error::review history diagnostic {run}: {_reason(reason)}"
+
+
+# Entry point (contracts/outcome-log.md, data-model.md Run log shape) -------------------------------------------
+
+ROOT = Path(__file__).resolve().parents[2]
+REFERENCES = Path(__file__).with_name("review_history_references")
+LEVEL1 = ("gates", "sweep", "precheck")
+INPUT_ENV = {"pr": "INPUT_PR", "approval": "INPUT_APPROVAL", "reference": "INPUT_REFERENCE"}
+
+
+def _identity_unproved(transport: Transport) -> bool:
+    """Identity is never assumed (research.md R4): without a demonstration every stage is `identity unknown`."""
+    return False
+
+
+def _file_digest(path: Path) -> str | None:
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def _execute(state: dict, results: dict, env: dict, *, opener: Opener, clock: Callable[[], float],
+             references: Path, identify: Callable[[Transport], bool], node: str | None) -> None:
+    """Validate, load the reviewed digests, authorize, then run each Level 1 stage under the run caps."""
+    inputs = {name: env.get(variable) for name, variable in INPUT_ENV.items()}
+    values = check_dispatch(inputs, env)
+    repo = env.get("GITHUB_REPOSITORY") or ""
+    if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo):
+        raise AuthorizationRefused("bad input")
+    path = Path(references) / f"{values['reference']}.json"
+    bound = _file_digest(path)
+    digests = load_reference(references, values["reference"], repository=repo, pr=int(values["pr"]))
+    if bound is None or _file_digest(path) != bound:
+        raise ReferenceRejected()
+    state["reference"] = values["reference"]
+    transport = Transport(repo, int(values["pr"]), token=env.get("GITHUB_TOKEN") or "", opener=opener,
+                          budget=Budget(clock))
+    state["transport"] = transport
+    reader_path = Path(__file__).with_name("triage_sweep.py")
+    reader_digest = _file_digest(reader_path) or ""
+    authorization = authorize(transport, inputs, env, codeowners=_text(ROOT / ".github/CODEOWNERS"))
+    reader = _sibling("triage_sweep")
+    if Path(reader.__file__).resolve() != reader_path.resolve():
+        reader_digest = ""
+    identity = identify(transport) is True
+    revision = env.get("GITHUB_WORKFLOW_SHA") or ""
+    bound_inputs = dict(inputs)
+
+    def unchanged() -> bool:
+        return _file_digest(path) == bound and all(
+            os.environ.get(variable) == bound_inputs[name] for name, variable in INPUT_ENV.items())
+
+    def utc_clock() -> str:
+        return datetime.fromtimestamp(clock(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    approved_head = authorization.named["head"]
+    for stage in LEVEL1:
+        state["stage"] = stage
+        if stage == "precheck":
+            results[stage] = run_precheck_stage(
+                transport, reader, digests, approved_head=approved_head, revision=revision, identity=identity,
+                lock_text=_text(ROOT / PRECHECK_LOCK), source_text=_text(ROOT / PRECHECK_SOURCE),
+                blocked_users=env.get("BLOCKED_USERS") or "",
+                server_url=env.get("GITHUB_SERVER_URL") or "https://github.com", clock=utc_clock,
+                unchanged=unchanged, node=node)
+        else:
+            results[stage] = run_python_stage(transport, stage, reader, digests, approved_head=approved_head,
+                                              revision=revision, pinned_digest=reader_digest, identity=identity,
+                                              clock=utc_clock, unchanged=unchanged)
+    state["stage"] = ""
+
+
+def _result_line(result: StageResult, reference: str | None) -> str:
+    revision = result.binding.get("revision")
+    return stage_line(result.stage, result.outcome, result.reason,
+                      revision=revision if isinstance(revision, str) and HEX40.fullmatch(revision) else None,
+                      reference=reference, counts=result.counts, observed=result.observed)
+
+
+def main(*, opener: Opener = urllib_opener, clock: Callable[[], float] = time.time, references: Path = REFERENCES,
+         identify: Callable[[Transport], bool] = _identity_unproved, node: str | None = None) -> int:
+    """Print exactly five stage lines and one run line (plus `::error::` when not complete); return the exit code.
+
+    Everything else the run or a reader prints is captured and discarded; nothing is written to any file.
+    """
+    out, started = sys.stdout, clock()
+    state: dict = {"reference": None, "transport": None, "stage": ""}
+    results: dict[str, StageResult] = {}
+    with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+        try:
+            _execute(state, results, dict(os.environ), opener=opener, clock=clock, references=references,
+                     identify=identify, node=node)
+            run, reason = "complete", "none"
+        except ReferenceRejected:
+            state["reference"] = None
+            run, reason = "refused", "reference rejected"
+        except AuthorizationRefused as refusal:
+            run, reason = "refused", refusal.reason if refusal.reason in REASONS else "diagnostic error"
+        except Stop as stop:
+            run, reason = "stopped", stop.reason if stop.reason in REASONS else "diagnostic error"
+        except Exception:
+            run, reason = "stopped", "diagnostic error"
+        lines = []
+        for stage in LEVEL1:
+            found = results.get(stage)
+            if found is None:
+                found = StageResult(stage, "stopped", reason, {})
+            lines.append(_result_line(found, state["reference"]))
+        lines += level2_lines(state["reference"])
+        transport = state["transport"]
+        elapsed = max(0, int(clock() - started))
+        lines.append(run_line(run, reason, transport.sent if transport else 0, elapsed))
+        if run != "complete":
+            lines.append(error_line(run, reason))
+    print("\n".join(lines), file=out)
+    return 0 if run == "complete" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

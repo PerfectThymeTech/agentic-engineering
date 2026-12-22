@@ -2084,5 +2084,213 @@ class AuthorizationTest(unittest.TestCase):
                                     for _, path in opener.calls))
 
 
+
+TOKEN = "ghs_PlantedTokenValue0123456789abcdef"
+AUTH_PATHS = re.compile(r"/rate_limit|/repos/octo/repo/actions/(?:runs/7|workflows/[^/]+/runs)"
+                        rf"|/repos/octo/repo/issues/comments/{APPROVAL_ID}")
+
+
+def cli_opener(data, calls, auth=None, override=None):
+    """Authorization reads from AuthOpener, everything else from the control; every API response carries rate
+    headers, as GitHub's do."""
+    auth = auth or AuthOpener()
+    stage = precheck_opener(data, [], override)
+
+    def opener(method, url, headers, body, timeout):
+        calls.append((method, url, body))
+        path = urlsplit(url).path
+        found = auth(method, url, headers, body, timeout) if AUTH_PATHS.fullmatch(path) else \
+            stage(method, url, headers, body, timeout)
+        if path != "/rate_limit":
+            found.headers.setdefault("x-ratelimit-remaining", "4000")
+            found.headers.setdefault("x-ratelimit-limit", "5000")
+        return found
+    return opener
+
+
+class CliTest(unittest.TestCase):
+    """T011: the CLI entry point and its output (contracts/outcome-log.md, data-model.md Run log shape)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.reference = control_reference()
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        (self.dir / "refs").mkdir()
+        (self.dir / "refs" / "185-v2.json").write_text(json.dumps(self.reference), encoding="utf-8")
+        self.output, self.summary = self.dir / "output", self.dir / "summary"
+        self.output.write_text("kept\n")
+        self.summary.write_text("kept\n")
+
+    def env(self, **changes):
+        env = dict(AUTH_ENV, **STAGE_ENV, GITHUB_TOKEN=TOKEN, GITHUB_WORKFLOW_SHA=REVISION,
+                   INPUT_PR="14", INPUT_APPROVAL=APPROVAL_ID, INPUT_REFERENCE="185-v2",
+                   GITHUB_OUTPUT=str(self.output), GITHUB_STEP_SUMMARY=str(self.summary), PATH=os.environ.get("PATH"))
+        env.update(changes)
+        return {k: v for k, v in env.items() if v is not None}
+
+    def main(self, data=None, auth=None, override=None, env=None, identify=lambda transport: True, **options):
+        data = data or control()
+        calls = []
+        before = sorted(str(path) for path in self.dir.rglob("*"))
+        out, err = io.StringIO(), io.StringIO()
+        with patch.dict(os.environ, self.env(**(env or {})), clear=True), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = diagnostic.main(opener=cli_opener(data, calls, auth, override), clock=Clock(),
+                                   references=self.dir / "refs", identify=identify, **options)
+        self.assertEqual(sorted(str(path) for path in self.dir.rglob("*")), before)
+        self.assertEqual((self.output.read_text(), self.summary.read_text()), ("kept\n", "kept\n"))
+        text = out.getvalue() + err.getvalue()
+        planted = control_secrets(data) + [TOKEN, approval_body().split("\n")[0], "a" * 40]
+        self.assertEqual(leaks(text, planted), [])
+        self.assertEqual(err.getvalue(), "")
+        lines = out.getvalue().splitlines()
+        self.assertTrue(all(contract_line(line) for line in lines), lines)
+        stages = [STAGE_LINE.fullmatch(line) for line in lines[:5]]
+        self.assertTrue(all(stages), lines)
+        self.assertEqual([m["stage"] for m in stages], ["gates", "sweep", "precheck", "snapshot", "publication"])
+        for match in stages[3:]:
+            self.assertEqual((match["outcome"], match["reason"]),
+                             ("unverified", "needs controlled integration verification (#258)"))
+        run = RUN_LINE.fullmatch(lines[5])
+        self.assertTrue(run, lines)
+        self.assertEqual(code == 0, run["run"] == "complete")
+        if run["run"] == "complete":
+            self.assertEqual(len(lines), 6)
+        else:
+            self.assertEqual(lines[6:], [f"::error::review history diagnostic {run['run']}: {run['reason']}"])
+        return code, lines, stages, run, calls
+
+    def assertNotRun(self, match, reason):
+        self.assertEqual((match["outcome"], match["reason"]), ("stopped", reason))
+        self.assertIn("rest=-/- starts,-/- boundaries graphql=-/- starts,-/- boundaries observed=-", match[0])
+
+    @needs_node
+    def test_control_end_to_end_completes_and_exits_zero(self):
+        code, lines, stages, run, calls = self.main()
+        self.assertEqual(code, 0)
+        self.assertEqual((run["run"], run["reason"]), ("complete", "none"))
+        for match in stages[:3]:
+            self.assertEqual((match["outcome"], match["reason"]), ("agree", "none"))
+            self.assertIn("reference=185-v2 rest=19/19 starts,7/7 boundaries graphql=19/19 starts,7/7 boundaries",
+                          match[0])
+            self.assertIn(f"revision={REVISION[:7]}", match[0])
+        self.assertEqual(lines[3].count("reference=185-v2"), 1)
+        self.assertTrue(all(method in ("GET", "POST") for method, _, _ in calls))
+        self.assertEqual(f"requests={len(calls)}", re.search(r"requests=\d+", lines[5])[0])
+
+    @needs_node
+    def test_identity_is_not_assumed(self):
+        code, _, stages, run, _ = self.main(identify=lambda transport: False)
+        self.assertEqual((code, run["run"]), (0, "complete"))
+        for match in stages[:3]:
+            self.assertEqual((match["outcome"], match["reason"]), ("equivalence-not-established", "identity unknown"))
+
+    def test_a_refused_authorization_prints_five_stage_lines_and_reads_no_history(self):
+        cases = [("actor not maintainer", dict(env={"GITHUB_ACTOR": "outsider"})),
+                 ("approval edited", dict(auth=AuthOpener(comment={"updated_at": utc(NOW - 10)}))),
+                 ("approval reused", dict(auth=AuthOpener(runs=[dict(AuthOpener().run, id=5)]))),
+                 ("rerun", dict(env={"GITHUB_RUN_ATTEMPT": "2"})),
+                 ("not default branch", dict(env={"GITHUB_REF": "refs/heads/topic"})),
+                 ("bad input", dict(env={"INPUT_PR": "14; echo"})),
+                 ("bad input", dict(env={"INPUT_APPROVAL": None})),
+                 ("reference rejected", dict(env={"INPUT_PR": "15"}))]
+        for reason, kwargs in cases:
+            with self.subTest(reason=reason):
+                code, _, stages, run, calls = self.main(**kwargs)
+                self.assertNotEqual(code, 0)
+                self.assertEqual((run["run"], run["reason"]), ("refused", reason))
+                for match in stages[:3]:
+                    self.assertNotRun(match, reason)
+                self.assertEqual([c for c in calls if re.search(r"/timeline$|/graphql$|/files$", c[1])], [])
+
+    def test_a_rejected_reference_refuses_with_no_reads_and_no_reference(self):
+        broken = dict(self.reference, report=self.reference["report"])
+        broken.pop("cutoff")
+        (self.dir / "refs" / "185-v3.json").write_text(json.dumps(broken), encoding="utf-8")
+        for name in ("185-v3", "185-missing", "185-replay-v1"):
+            with self.subTest(name):
+                code, lines, stages, run, calls = self.main(env={"INPUT_REFERENCE": name})
+                self.assertNotEqual(code, 0)
+                self.assertEqual((run["run"], run["reason"]), ("refused", "reference rejected"))
+                for match in stages[:3]:
+                    self.assertNotRun(match, "reference rejected")
+                self.assertTrue(all("reference=-" in line for line in lines[:5]))
+                self.assertEqual(calls, [])
+
+    def stage_starts(self):
+        """How many requests the control run has sent when each stage begins."""
+        starts, begin = {}, diagnostic.Transport.begin_stage
+
+        def record(transport, stage):
+            starts[stage] = transport.sent
+            return begin(transport, stage)
+        with patch.object(diagnostic.Transport, "begin_stage", record):
+            self.main()
+        return starts
+
+    @needs_node
+    def test_run_cap_mid_run_keeps_finished_stages_and_stops_the_rest(self):
+        cap = self.stage_starts()["sweep"] + 2
+        with patch.object(diagnostic, "RUN_REQUESTS", cap):
+            code, _, stages, run, _ = self.main()
+        self.assertNotEqual(code, 0)
+        self.assertEqual((run["run"], run["reason"]), ("stopped", "run request cap"))
+        self.assertEqual((stages[0]["outcome"], stages[0]["reason"]), ("agree", "none"))
+        self.assertEqual((stages[1]["outcome"], stages[1]["reason"]), ("stopped", "run request cap"))
+        self.assertNotRun(stages[2], "run request cap")
+
+    @needs_node
+    def test_a_stage_local_cap_still_completes_the_run(self):
+        with patch.object(diagnostic, "STAGE_REQUESTS", 3):
+            code, _, stages, run, _ = self.main()
+        self.assertEqual((code, run["run"], run["reason"]), (0, "complete", "none"))
+        for match in stages[:3]:
+            self.assertEqual((match["outcome"], match["reason"]), ("stopped", "stage request cap"))
+
+    @needs_node
+    def test_an_unexpected_exception_is_a_diagnostic_error_and_its_text_is_never_printed(self):
+        derive = diagnostic.derive
+        calls = []
+
+        def broken(transport, stage, *args, **kwargs):
+            calls.append(stage)
+            if stage == "sweep":
+                raise RuntimeError(f"maintainer-a {TOKEN} boom-text")
+            return derive(transport, stage, *args, **kwargs)
+        with patch.object(diagnostic, "derive", broken):
+            code, lines, stages, run, _ = self.main()
+        self.assertNotEqual(code, 0)
+        self.assertEqual((run["run"], run["reason"]), ("stopped", "diagnostic error"))
+        self.assertEqual(stages[0]["outcome"], "agree")
+        self.assertEqual((stages[1]["outcome"], stages[1]["reason"]), ("stopped", "diagnostic error"))
+        self.assertNotRun(stages[2], "diagnostic error")
+        self.assertNotIn("boom-text", "\n".join(lines))
+        with patch.object(diagnostic, "authorize", side_effect=ValueError("boom-text")):
+            code, lines, stages, run, _ = self.main()
+        self.assertEqual((run["run"], run["reason"]), ("stopped", "diagnostic error"))
+        for match in stages[:3]:
+            self.assertNotRun(match, "diagnostic error")
+
+    def test_node_failures_print_only_contract_lines(self):
+        # A missing Node binary ends the run; a host that fails to start the protocol ends only the stage.
+        for node, outcome in ((str(self.dir / "missing-node"), ("stopped", "diagnostic error")),
+                              (sys.executable, ("complete", "none"))):
+            with self.subTest(node=node):
+                code, _, stages, run, _ = self.main(node=node)
+                self.assertEqual((run["run"], run["reason"]), outcome)
+                self.assertEqual((stages[2]["outcome"], stages[2]["reason"]), ("stopped", "diagnostic error"))
+
+    @needs_node
+    def test_readers_output_is_discarded(self):
+        def noisy(method, path, request):
+            print("reader says maintainer-a", file=sys.stderr)
+            print("reader says maintainer-a")
+            return None
+        code, _, _, run, _ = self.main(override=noisy)
+        self.assertEqual((code, run["run"]), (0, "complete"))
+
 if __name__ == "__main__":
     unittest.main()

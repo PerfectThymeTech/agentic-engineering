@@ -137,3 +137,4 @@ on the human's behalf.
 - 2026-12-22 — paused after T009: Phase 3 done (one-phase limit)
 - 2026-12-22 — resumed: implement T010-T011 from 07e4845
 - 2026-12-22 — T010 done: authorize() checks 1-7 in contract order; 14 SC-008 tests, zero history reads on every refusal
+- 2026-12-22 — T011 done: one CLI entry point prints 5 stage lines, the run line and an error line only when refused or stopped; reader output discarded; 113 module tests pass offline
