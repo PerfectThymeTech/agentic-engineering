@@ -2,11 +2,11 @@
 feature: 254-review-history-diagnostic
 issue: 254
 awaiting: agent
-clarify: pending
+clarify: passed
 clarify_rounds: 3
-plan: pending
-tasks: pending
-analyze: pending
+plan: done
+tasks: done
+analyze: in-progress
 analyze_passes: 14
 accepted_risks: 0
 approval: pending
@@ -172,3 +172,7 @@ on the human's behalf.
 - 2026-12-22 — resumed at cda7330, read-only while triage run 51073104256 held the lock; fast-forwarded to its round-7 ledger commit c8518c3 (sole writer after): P254m answers per PR #257 comment 7953237054
 - 2026-12-22 — P254m Q63-Q65 answered A by @marvinbuss (PR #257 comment 7953237054); decisions.py settled 3/3, 6/6 findings (J1-J6) dispositioned, no reply issues
 - 2026-12-22 — design revised per P254m: Q63 per-reader rejection, shape fault and API error points (R5 table, transport, quickstart), pre-check verdict consumed as is, groupCompleted only suppresses; Q64 FR-006 earlier of stage and run deadlines, reserve deducted once (spec, R8); Q65 last runs page 1-100 (R7, check 7, transport, data-model, quickstart); plan rejected alternatives; spec changed: clarify, plan, tasks, analyze and approval reset
+- 2026-12-22 — clarify passed after a fresh scan of the analyze pass 14 spec change (FR-006, Q64 clarification) at 3b831bc (no new questions; decisions.py: 0 ready, 0 blocked)
+- 2026-12-22 — plan updated for P254m (R5 per-reader failure table, R7 last page 1-100, R8 FR-006 reference, plan rejected alternatives Q63 B, Q64 B, Q65 B)
+- 2026-12-22 — tasks: T019 and T020 reworded for P254m in existing Phase 8; no tasks added (IDs stable); 15/21 done
+- 2026-12-22 — P254m round closed (questions.md status answered, Q63-Q65 settled); analyze pass 15 started
