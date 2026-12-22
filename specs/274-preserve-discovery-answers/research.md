@@ -1,0 +1,84 @@
+# Research: discovery answers and safe saves
+
+Findings come from the code at `eb92edf5`, the settled decisions in
+[#233](../233-cowork-research-shared-saves/plan.md) and the maintainer's
+clarify answers. No live session was used.
+
+## Reported gaps checked against the code
+
+| Report | Verdict | Evidence in `tools/workbench.py` |
+| --- | --- | --- |
+| The brief has no answers | Confirmed | `_handoff_documents` adds research and open questions, never answered ones. |
+| A valid test URL is rejected | Confirmed | `cmd_destination` sets the folder to `None` for test records, then compares it with the supplied URL. |
+| Every answer is `user-stated` | Confirmed | `apply_answer` sets it for choices 2 to 4 and 6, and refuses a response source outside CP6. |
+| A cycle can start without a sync check | Partly | Real records already need one-hour evidence with `syncCurrent` before the lock. Nothing asks about other writers, and test records skip the check entirely. |
+| The source card lacks title and URL | Confirmed | `_attributed` prefers the publisher, and the CP1 card lists no sources. |
+| Read-only work cannot be moved | Confirmed | `cycle import` takes a complete draft folder. Nothing carries only sources and answers with attribution. |
+
+## Decisions
+
+### Store delegated and scripted responses as proposals
+
+- **Decision**: Keep the event, leave the question `unknown-verify`.
+- **Rationale**: Budget, prerequisites, open information and maturity all use
+  `answered()`. An unanswered status is safe in every one of them.
+- **Alternatives**: A new question status needs changes in every reader. A
+  lower confidence on an accepted answer would still unblock decisions.
+
+### Require the response type on the command line
+
+- **Decision**: Refuse a content answer without `--response-source`.
+- **Rationale**: A default of `human` would repeat today's problem quietly.
+- **Alternatives**: Record `unknown` for new answers. This fails FR-003.
+  Internal Python calls keep an explicit named-person default, because they
+  are the helper's own interface and not a conversation.
+
+### Extend the existing evidence file
+
+- **Decision**: Add `singleWriter` to `--mapping-evidence`.
+- **Rationale**: The hour limit, person, record, location and cycle binding
+  exist, and every lock and cycle change already calls the check.
+- **Alternatives**: A second confirmation file or a stored flag in the record
+  would mean two answers to one question. A flag in the shared record would
+  also be a write before the check. A technical exclusivity test is not
+  possible: sync clients give no cross-device lock.
+
+### Put source details in the message and in a separate text field
+
+- **Decision**: The same generated text appears in both.
+- **Rationale**: The pilot showed that a card may not display everything. The
+  assistant can post the field before the card without rewriting it.
+- **Alternatives**: Put addresses in the choices. Choices have fixed meaning
+  and length limits, and one choice may cover several sources.
+
+### Move one JSON transfer set
+
+- **Decision**: One file with a digest, applied to a private working copy.
+- **Rationale**: Reuses the normal start, source, evidence and answer rules,
+  then the normal review and save.
+- **Alternatives**: Reuse `cycle import`. It needs a complete drafted record
+  and a build-compatible helper in the chat, and gives no per-item
+  attribution. Writing into the shared record is excluded by the spec. An
+  archive with attachments adds unpacking risks and is not needed for public
+  sources and answers.
+
+### Limit transferred sources to public pages
+
+- **Decision**: Refuse customer and private sources in a transfer set.
+- **Rationale**: Their permission checks need the person's access at the
+  destination. A person's own statements still transfer as answers.
+- **Alternatives**: Transfer private references. That would carry locations
+  outside their protected context.
+
+### Keep the version
+
+- **Decision**: Stay on the unreleased 2.0.0 candidate.
+- **Rationale**: The build ID already separates builds and pins open cycles.
+- **Alternatives**: 2.1.0 changes 13 roles without a release to compare with.
+
+## Limits that only a live session can settle
+
+- Whether Cowork shows the full card message, or needs the separate text.
+- Whether a two-option question renders with only Yes and No.
+- Which file tools and writable folders a given session offers.
+- Whether the assistant posts the source text immediately before the card.
