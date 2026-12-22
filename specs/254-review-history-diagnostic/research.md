@@ -129,9 +129,11 @@ applies), `core` (`info`, `setOutput`,
 `GITHUB_WORKFLOW_SHA` (set to the checkout revision R4 binds, the
 revision the extracted lock file comes from; never the diagnostic's own
 workflow-file revision), `GITHUB_SERVER_URL` and `BLOCKED_USERS`. The Node
-process gets no token and no network use: every client call is a JSON line
-to the Python parent, which applies the transport rules. Any other global,
-method or environment read makes the stage `equivalence not established`.
+process gets no token, and the script's only route out is the host's
+bridge: every client call is a JSON line to the Python parent, which
+applies the transport rules. Any other global, method, environment read
+or code-generation attempt makes the stage `equivalence not established`
+(`unexpected script global`).
 `process.env.BLOCKED_USERS` carries the same `GH_AW_GITHUB_BLOCKED_USERS`
 variable the hosted step receives (R9). The Node child runs under a
 timeout equal to the remaining stage or run budget (R8). For the Q28
@@ -140,13 +142,78 @@ and `locks` counts of the script's captured `Review history:` line and
 whether its `timeline` field says `not required`, in memory; none of it
 is printed. `needs_triage` is kept in memory but not compared.
 
+**Execution context (Q72 A, review E5018654019)**: The host runs the
+script, unchanged, as a `vm.Script` in a fresh context created with
+`vm.createContext(vm.constants.DONT_CONTEXTIFY, { codeGeneration: {
+strings: false, wasm: false } })`, so the context's global belongs to its
+own realm and no host object backs it.
+
+- A bootstrap script compiled in that context, before the pre-check
+  script, builds every value the script can reach: the `github`,
+  `context`, `core` and `process.env` stubs, the guard proxies, the
+  `with (scope)` free-identifier proxy and the frozen `this` receiver.
+- The host passes the bootstrap exactly one host function, the bridge,
+  which the bootstrap keeps in a closure the script can't name. The bridge
+  takes only strings (JSON text), never throws and returns `undefined`.
+  The host answers each call by invoking an in-context `deliver` function
+  with primitives only, and the bootstrap parses the reply with the
+  `JSON.parse` it captured before the script ran. No host object,
+  function, `Promise` or `Error` enters the context: any host function the
+  script could reach would expose the host's `Function` through
+  `constructor`.
+- Before the script runs, the bootstrap replaces `constructor` on the
+  prototypes of ordinary, async, generator and async generator functions
+  with a non-configurable accessor that records a violation, so an attempt
+  the script catches is still reported. Code generation from strings
+  (`eval`, `Function`, the constructor chain) then throws `EvalError` and
+  Wasm compilation throws `CompileError`, as a backstop.
+- Free identifiers outside the allowed set, including `eval`, `Function`,
+  `WebAssembly` and `globalThis`, stay violations through the scope proxy.
+- The script bytes, the digest pin, the empty child environment, the
+  JSON-line protocol, the R8 deadline and the outcome for a violation are
+  unchanged.
+
+Offline probes on Node v24.22.1, the runner's version (design evidence,
+not tests): in such a context the constructor chain through `{}`, `this`,
+`globalThis` and a stub method, direct and indirect `eval`, `Function`,
+the async and generator function constructors and `WebAssembly.Module`
+all throw; ordinary async functions and async generators run unchanged;
+and a caught constructor-chain attempt is recorded by the accessor. A
+host function placed in the context reaches the host `process`, which is
+why the bridge stays closure-held.
+
+**Limitations (Q72 A)**: Node documents `node:vm` as not a security
+mechanism. The restricted context detects unexpected use by the reviewed,
+digest-pinned script: a global, method, environment read or
+code-generation attempt that this section doesn't list. It isn't a
+security boundary for untrusted code, and the isolation review (FR-012)
+must not treat it as one. It doesn't contain a script that exploits a V8
+or Node defect, uses engine hooks such as stack-trace customization to
+reach host frames, or exhausts memory or CPU; only the R8 deadline bounds
+the last. What keeps the token and state-changing requests out of reach
+lies outside the context: the Node child gets an empty environment and no
+token, every client call goes through the Python parent's read-only
+transport (contracts/transport.md), and the digest pin admits only the
+reviewed bytes.
+
 **Rationale**: Q2 A. The script runs unchanged; its client can't send a
 state-changing request because the only route out is the read-only
-transport.
+transport. Q72 A: the restricted context makes the "any other global"
+rule checkable for built-in constructor chains without a new process or
+OS boundary.
 
 **Alternatives considered**: `actions/github-script` with `base-url`
 pointing to a local proxy (full Octokit with write methods in reach, no
 offline test path; rejected). Python port (reimplementation; rejected).
+A `with (scope)` wrapper in the host realm (review E5018654019: an
+offline probe reached the host `process` and `net.connect` through
+`({}).constructor.constructor` with no recorded violation; rejected).
+Stubs built in the host and copied into the context (any host function
+exposes the host `Function`; rejected). Node's `--permission` model (it
+doesn't restrict network access in Node 24; rejected). Unprivileged
+`unshare -n` (refused on the hosted runner; rejected). OS-level isolation
+such as a network-less container (Q72 B; a new trust boundary outside
+this feature; not chosen).
 
 ## R4. Identity, effective access and scope per stage
 

@@ -36,7 +36,10 @@ during development (FR-015).
 **Language/Version**: Python 3.12 standard library only (repository rule
 for helper scripts; same interpreter as `tooling/ci/`). Node.js as
 preinstalled on GitHub-hosted Ubuntu runners, built-in modules only, solely
-to host the pre-check's extracted inline JavaScript unchanged (R3).
+to host the pre-check's extracted inline JavaScript unchanged in a
+restricted `node:vm` context (R3, Q72 A). That context detects unexpected
+use by the reviewed script; it isn't a security boundary for untrusted
+code (R3 *Limitations*).
 
 **Primary Dependencies**: None new. Reuses `tooling/ci/triage_sweep.py`
 (reader logic, imported from the trusted checkout) and the existing
@@ -134,7 +137,7 @@ specs/254-review-history-diagnostic/
 tooling/ci/
 ├── review_history_diagnostic.py         # NEW: authorization, transport, stage runners,
 │                                        #      canonicalization, comparison, outcomes
-├── review_history_precheck.mjs          # NEW: Node host for the extracted pre-check script
+├── review_history_precheck.mjs          # NEW: Node host for the extracted pre-check script (restricted vm context, R3)
 └── review_history_references/
     └── README.md                        # NEW: format pointer; digest files arrive in their own PR
 
@@ -175,6 +178,10 @@ the reason it was rejected (constitution VII). R10 has none.
 | R2 | Fork the reader | Reimplementation, forbidden by FR-002. |
 | R3 | `actions/github-script` with `base-url` pointing to a local proxy | Gives the script a full Octokit with write methods in reach and no offline test path. |
 | R3 | Port the pre-check to Python | Reimplementation, forbidden by FR-002 and Q2. |
+| R3 | A `with (scope)` wrapper in the host realm (review E5018654019) | The built-in constructor chain reaches the host `process` and `net.connect` with no recorded violation. |
+| R3 | Build the stubs in the host and copy them into the `vm` context | Any host function in the context exposes the host `Function` through `constructor`. |
+| R3 | Node's `--permission` model or unprivileged `unshare -n` | `--permission` doesn't restrict network access in Node 24; `unshare -n` is refused on the hosted runner. |
+| R3 | OS-level isolation such as a network-less container (Q72 B) | A new trust boundary outside this feature; not chosen. |
 | R4 | Bind the readers to the diagnostic's own `GITHUB_WORKFLOW_SHA` (review E5016787546) | It names the diagnostic's workflow file, not the checkout the reader bytes come from; the diagnostic runs the default-branch readers at its own checkout, `GITHUB_SHA`. |
 | R4 | Demonstrate the bytes a past hosted run loaded (Q60 B) | The hosted sweep checks out the default branch by name, so no past run's bytes are pinned; a match describes the current observation only. |
 | R4 | Reuse the stages' own reported `revision` field | Self-reported by the reader; insufficient alone. |

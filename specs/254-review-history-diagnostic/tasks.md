@@ -164,13 +164,32 @@ No workflow change.
 
 ---
 
+## Phase 9: Pre-check execution context (review E5018654019)
+
+**Purpose**: Converge answer Q72 A (PR #257 comment 7957527543): run the
+unchanged, digest-pinned pre-check script in the restricted `node:vm`
+context of research.md R3 *Execution context*, and state its limitations.
+No workflow change, no new process or OS boundary.
+
+- [ ] T022 [US2] Tests first in `tooling/tests/test_review_history_diagnostic.py`, through the real `tooling/ci/review_history_precheck.mjs` host and the pre-check stage runner (research.md R3 *Execution context*, quickstart.md §1 escape row): for each escape probe, both uncaught and caught by the script itself, the host reports a violation, the stage gives `equivalence not established` (`unexpected script global`) with no history read after the script, and the probe never reaches the host `process` (a probe that would print a marker through `process.stdout` or call `process.getBuiltinModule("node:net").connect` produces neither). Probes: the constructor chain through `{}`, the `this` receiver, `globalThis`, a `github` stub method, a delivered response object and a refused call's error; direct and indirect `eval`; `Function`; the async, generator and async generator function constructors; `WebAssembly.Module` and `WebAssembly.compile`. Also assert: the review E5018654019 probe (`({}).constructor.constructor("return process")()` reporting `typeof pid` and `net.connect`) no longer yields a report; the real extracted script from the pinned lock file runs with no violation and the unchanged control still gives `agree` in every stage; the child environment stays empty. These tests must fail on the current host.
+  Check: every probe fails on the current `with (scope)` host and passes after T023; no existing test is weakened.
+- [ ] T023 [US2] Rewrite the host in `tooling/ci/review_history_precheck.mjs` per research.md R3 *Execution context* and `contracts/transport.md`: a context from `vm.createContext(vm.constants.DONT_CONTEXTIFY, { codeGeneration: { strings: false, wasm: false } })`; a bootstrap `vm.Script` compiled in that context that builds the `github`, `context`, `core` and `process.env` stubs, the guard proxies, the scope proxy and the frozen receiver, captures `JSON.parse` and `JSON.stringify` before the script runs, and installs the non-configurable `constructor` accessors on the four function-kind prototypes; one closure-held host bridge that takes only strings, never throws and returns `undefined`; replies delivered by calling an in-context `deliver` with primitives only; the script wrapped and run as before, byte-for-byte, its completion and captured report sent through the bridge. Node built-ins only (`node:vm`, `node:readline`); the stdin/stdout protocol, the empty child environment, the digest pin and the Python parent stay unchanged. Update the file's header comment to state the R3 *Limitations*. Depends on T022.
+  Check: the T022 tests and the existing pre-check tests pass; `git diff` shows no change to the extracted script's handling, the parent protocol or any existing workflow.
+- [ ] T024 [US4] State the limitation in `docs/review-history-diagnostic.md` (isolation review precondition): the pre-check's `vm` context detects unexpected use by the reviewed, digest-pinned script; Node documents `node:vm` as not a security mechanism, so it isn't a security boundary for untrusted code and doesn't contain an engine or Node exploit, stack-trace hooks or resource exhaustion; the empty child environment, the read-only transport and the digest pin keep the token and state-changing requests out of reach (research.md R3 *Limitations*). The isolation review treats it that way (quickstart.md §2 item 2). Depends on T023.
+  Check: the page's statement matches research.md R3 *Limitations* and claims no containment.
+- [ ] T025 Repeat the T015 validation for the changed files. Record the observed results with `gates.py log`, not here. Depends on T022–T024.
+  Check: all commands pass; no existing workflow, reader or test file changed (SC-006, SC-007).
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
 
 - Setup (T001) → Foundational (T002–T005, in order) → US1 (T006–T009) →
   US2 (T010–T011) → US3 (T013, then T012) → US4 (T014) → Polish (T015)
-  → Cross-cutting review follow-up (T016, T017, T019, T020, T021, then T018).
+  → Cross-cutting review follow-up (T016, T017, T019, T020, T021, then T018)
+  → Pre-check execution context (T022, T023, T024, then T025).
 - US2's CLI (T011) needs the stage runners from US1; US3 (T013) extends the
   binding from T006 and T008 and the CLI from T011.
 - T012 (the workflow entry point) depends on T013, so every push that has

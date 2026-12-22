@@ -39,6 +39,7 @@ Expected results:
 | REST reader response without a read-only `x-accepted-github-permissions` header, or a GraphQL reader response with `errors` | `equivalence-not-established` (`access differs`), never `agree` |
 | `GET /installation/repositories` fails or doesn't list the repository | every Level 1 stage `equivalence-not-established` (`identity unknown`) |
 | Derived boundaries or counts differ from the reader's own decision (reply-time set; pre-check per-view report counts or REST read vs `not required`) | `equivalence-not-established` (`reader decision differs`); in the pre-check only a difference the report shows, not one hidden behind another boundary that already needs REST (Q66) |
+| Hosted script attempts code generation or reaches outside its stubs: the constructor chain through `{}`, `this`, `globalThis`, a stub method, a delivered response or a refused call's error; direct or indirect `eval`; `Function`; the async or generator function constructors; `WebAssembly` compilation; caught by the script or not | precheck `equivalence-not-established` (`unexpected script global`), no host `process` reached, no further history read (R3, Q72 A) |
 | Pre-check `needs_triage` differs from anything derived | not compared; no effect on the outcome (Q39) |
 | Latest start removed before a boundary reply (reader raises `missing round start` or `round starts disagree`) | `rest-incomplete` or `graphql-inconsistent` for the view whose starts differ, not `reader decision differs` (Q40) |
 | Pre-check on a closed, draft or fork PR (early return) | precheck `source-skipped` (`not read`) in both views (Q40) |
@@ -95,7 +96,9 @@ Contracts: [dispatch-and-approval](contracts/dispatch-and-approval.md),
    review; #247's two-level contract is merged and reconciled (FR-014).
 2. An independent reviewer (not the implementing agent) has reviewed the
    isolation design from the docs, the workflow file and the offline tests
-   and recorded the review (FR-012, SC-006).
+   and recorded the review (FR-012, SC-006). The review treats the
+   pre-check's `vm` context as detection of unexpected use by the reviewed
+   script, not as a security boundary (research.md R3 *Limitations*).
 3. The reference version is accepted under #241's offline reference
    acceptance, and the reviewed digest file computed from it is on the
    default branch through its own reviewed PR (Q9, FR-004).

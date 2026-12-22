@@ -1,20 +1,20 @@
 ---
 feature: 254-review-history-diagnostic
 issue: 254
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
-analyze: passed
+analyze: in-progress
 analyze_passes: 16
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: in-progress
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 2
-converge_gap_passes: 1
+converge_gap_passes: 0
 review_rounds: 10
 updated: 2026-12-22
 ---
@@ -194,3 +194,6 @@ on the human's behalf.
 - 2026-12-22 — T018 validation at 995e523+: module 155 tests OK (1 skipped, needs_node ran on Node v24); full harness 1502 OK (2 skipped: DEPENDENCY_REVIEW_ACTION and PSScriptAnalyzer are CI-only, they fail only under GITHUB_ACTIONS=true without the CI setup); check_action_pins OK (19 files); actionlint v1.7.12 clean on review-history-diagnostic.yml; diff vs origin/main adds only the feature's new files under .github/workflows, tooling/ci and tooling/tests: no existing workflow, reader or test file changed (SC-006, SC-007). Test-first: T020 17 failing subtests, T016 4, T019 16 failures + 2 errors before the fix.
 - 2026-12-22 — converge pass 2 (full, initial) at 534e77e (tree 0965e0b, approval design 8aa6a58, base 51e397b): 76/76 keys checked (FR-001..015, US1-4 ACs, SC-001..008, plan R1-R10, T001..T021, constitution I-VII, 2 test groups); 0 open tasks; checks all local success at this snapshot: module unittest 155 (1 skipped), full harness 1502 (2 CI-only skips), check_action_pins, actionlint v1.7.12, node --check; CI not yet run on this head (unpushed). 1 gap: plan:R3 HIGH, out of the approved design: the pre-check host doesn't detect or prevent global access through the constructor chain, so R3's no-network and unexpected-global guarantees are unenforced (review E5018654019); offline probe: an extracted script reached the real process and net.connect with violations []. Child env stays empty (no token). next=reopen_gates; not applied: per PR #257 comment 7955624229 the approval doesn't authorize a new isolation mechanism, so converge question Q72 asks the maintainer for direction (awaiting=human)
 - 2026-12-22 — CodeQL py/insecure-protocol on _tls: pinned minimum TLS 1.2; module tests 155 OK
+- 2026-12-22 — converge Q72 answered A by @marvinbuss (Project form at d9a8707, PR #257 comment 7957527543): R3 pre-check host moves to a restricted node:vm context, detection only, not a security boundary; plan.md, research.md R3, contracts/transport.md, quickstart.md changed, Phase 9 T022-T025 added; tasks, analyze, approval, implement, converge reopened; converge_gap_passes reset after the human decision
+- 2026-12-22 — tasks regenerated: Phase 9 T022-T025 appended for Q72 A; T001-T021 unchanged
+- 2026-12-22 — analyze reset for the Q72 A revision; prior approval (Q71 at 8aa6a58) superseded, not carried into this cycle

@@ -2,7 +2,13 @@
 
 The only path from any reader to GitHub during a run. Lives in the Python
 process that holds `GITHUB_TOKEN`; the Node host and imported readers never
-see the token.
+see the token. The pre-check script reaches it only through the Node
+host's closure-held bridge, from a restricted `node:vm` context with code
+generation from strings and Wasm disabled (research.md R3, Q72 A). That
+context detects unexpected use by the reviewed, digest-pinned script and
+isn't a security boundary for untrusted code (R3 *Limitations*): the
+empty child environment, this transport and the digest pin are what keep
+the token and state-changing requests out of reach.
 
 ## Allowed requests (everything else is refused before sending)
 
