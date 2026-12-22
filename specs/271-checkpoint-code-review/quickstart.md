@@ -26,6 +26,9 @@ gh aw compile --validate --no-check-update   # gh-aw v1.4.8; then: git diff --ex
 | Push by someone else before triage requests | `moved`; no request |
 | Triage finish and CI recovery at the same time | One at a time in `sdd-code-review-pr-<N>`; at most one request or notice |
 | Clean review on a ready fork pull request | Its failed SDD gates run reruns if it is proven to be its own; no triage, wait or recovery |
+| Copilot change request after SDD gates passed, also on a fork | The newest run reruns once and fails; later sweeps rerun nothing |
+| That change request is dismissed | The failed run reruns once |
+| Change request on a fork whose run may belong to another pull request | No rerun; the log asks a person to rerun it |
 | Head moved after CI recovery verified it | `moved`; no request or notice |
 | Automatic request whose review of this head failed | `attempted`; not repeated, not coverage |
 

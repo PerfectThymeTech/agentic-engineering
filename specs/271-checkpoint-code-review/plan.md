@@ -83,7 +83,8 @@ Rules live in [data-model.md](data-model.md), the command and messages in
    After a return to draft, a person's request is never counted.
 6. **Sweep.** After a completed Copilot review on a ready pull request, each
    sweep reruns the oldest failed or cancelled SDD gates run whose latest
-   attempt started before that review, until none is left.
+   attempt started before that review, until none is left. Item 14 adds change
+   requests.
 
 Both requesting jobs need file contents for the comparison. A sparse
 `actions/checkout` skips them, so those two checkouts become full
@@ -126,6 +127,7 @@ Both requesting jobs need file contents for the comparison. A sparse
     current head that started before that review. Forks never enter the
     triage, wait or recovery matrices; no dispatch, checkout of fork code or
     permission is added. A rerun that still needs an approval stays held.
+    Item 14 adds change requests.
 
 ### Revision 3: review round 6 decision
 
@@ -171,6 +173,40 @@ Both requesting jobs need file contents for the comparison. A sparse
     otherwise a person reruns it. A manual sweep for one pull request
     refreshes no other fork.
 
+### Revision 5: review finding E5023292708
+
+14. **Refresh after a change request** (FR-005, US3.6). The refresh in items 6
+    and 10 starts only after a completed review and reruns only failed or
+    cancelled runs, so a pass from before a change request stays green. The
+    sweep reads the timeline it already loads and follows data model
+    `GatesRefresh`:
+    - **While a change request is outstanding**, it reruns the newest SDD gates
+      run of the pull request once if that run started before the change
+      request became outstanding, whether it passed, failed or was cancelled.
+      The rerun fails, which blocks merging. One run is enough: rerunning older
+      passes too would only add failures to clear later, one per sweep.
+    - **Otherwise** item 6's rule stays, but it also starts from the dismissal
+      of a Copilot change request. No completed review follows a dismissal, so
+      the run that failed above would otherwise stay red.
+
+    One function in `tooling/ci/triage_sweep.py` serves forks and
+    same-repository pull requests, because the finding names both call sites.
+    A rerun moves `run_started_at`, so each change repeats a run at most once
+    without stored state. Everything else in items 10 and 13 stays: no rerun
+    beside an active run, the head and the chosen run are read again first,
+    proven ownership for forks, one targeted pull request on a manual sweep,
+    never a dispatch, no fork code and no permission. A fork's run that isn't
+    provably its own is neither rerun nor taken as proof of a fresh check.
+    Coverage (item 7) and the request rule (item 11) don't change. The existing
+    refresh for escalated threads still goes first on same-repository pull
+    requests; this rule applies from the next sweep.
+
+    Limits: a stale pass stays green until the next sweep, about 15 minutes
+    later, and only where the sweep runs (`AGENTIC_WORKFLOWS`). A fork rerun
+    that needs an approval stays held. When GitHub itself dismisses a Copilot
+    approval because a new review was requested, and no change request is
+    outstanding, an earlier pass stays green until the next SDD gates run.
+
 ## Rollout and revert
 
 Merging this change turns on the coverage check and the two requesters. It
@@ -195,7 +231,7 @@ To revert everything, revert the pull request. No data needs migrating.
 ```text
 tooling/ci/code_review.py              new: coverage, change requests, budget, round-bound request, notice
 tooling/ci/sdd_gates.py                coverage check on ready SDD pull requests
-tooling/ci/triage_sweep.py             gates refresh after a completed review, also for forks (check only)
+tooling/ci/triage_sweep.py             gates refresh after a completed review or change request, also for forks (check only)
 tooling/ci/ci_recovery.py              shared completed-review rule
 tooling/ci/ci_recovery_github.py       check order, shared request, budget
 .github/workflows/sdd-gates.yml        load the reviews
@@ -231,6 +267,11 @@ CHANGELOG.md                           entry under Unreleased
 | A lock label or new state for the writers | Actions concurrency with `queue: max` already serializes per pull request |
 | Reword the spec review's prompt | The agent still couldn't see a pending request, and minutes pass before its output is applied (E5021437724) |
 | Remove the spec-review fallback | FR-001 requires it; a pull request without the native request would get no review at readiness |
+| Only stop excluding change requests from the refresh's review time | Would still skip a stale pass, the case E5023292708 reports |
+| Count a change request as a completed review | It would become coverage, which FR-005 forbids |
+| Rerun every stale pass after a change request | One failed run already blocks; each further one must be cleared later, one per sweep |
+| Refresh forks only | Same-repository pull requests have the same stale pass (the finding's second location), and forks-only needs an extra condition |
+| Dispatch SDD gates for a stale pass | A dispatched run doesn't change the merge box |
 | Send forks through the sweep's candidate matrix | Would admit forks to triage and recovery paths (E5017285043) |
 
 ## Complexity Tracking

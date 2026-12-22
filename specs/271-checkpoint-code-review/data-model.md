@@ -74,6 +74,27 @@ An added, deleted, renamed or mode-changed ledger is material.
 | `count` | Copilot `review_requested` events after `since` by `github-actions[bot]`, plus 1 for the readiness request if the first Copilot request after `since` is by another account and the pull request has no `convert_to_draft` event |
 | `limit` | 3 |
 
+## GatesRefresh
+
+Which SDD gates run a sweep reruns for a ready pull request, at most one.
+Times come from the pull request's timeline.
+
+| Field | While a `ChangeRequest` is outstanding | Otherwise |
+| --- | --- | --- |
+| `since` | The later of its submission and the latest dismissal of a Copilot approval | The later of the latest `CompletedReview` and the latest dismissal of a Copilot change request; none means no rerun |
+| `run` | The newest candidate by `created_at`, if its latest attempt started before `since`; else none | The oldest candidate that failed or was cancelled and whose latest attempt started before `since` |
+
+A candidate is a completed run on the current head that a `pull_request` or
+`pull_request_review` event started, that belongs to the pull request, and
+that ended in `success`, `failure` or `cancelled`. For a fork, belonging must
+be proven ([plan item 13](plan.md#revision-4-spec-review-6465362733)); an
+unproven run is neither rerun nor taken as the newest. While a change request
+is outstanding, a `pull_request_review` run whose actor is Copilot isn't a
+candidate either: GitHub usually holds it or runs no job, so it proves nothing.
+
+A dismissal is a `review_dismissed` event whose `dismissed_review` names a
+Copilot review and its earlier state.
+
 ## RoundChange
 
 Only for a triage round (`--before` and `--after` given).

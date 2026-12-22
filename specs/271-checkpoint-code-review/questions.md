@@ -193,6 +193,23 @@ there is no presentation ID and `decisions.py` wasn't used.
 - The same comment asks for one consolidated approval of the revised design
   before implementation (Q14).
 
+### Clarify round 4
+
+Decision on review finding E5023292708, escalated in review round 11
+([thread](https://github.com/PerfectThymeTech/agentic-engineering/pull/273#discussion_r5023292708)),
+from @marvinbuss on 2026-12-22. The coordinator session
+`f757d6ec-331a-4d20-ae2d-591a64c78444` relayed it to this session; there is no
+pull request comment to link. It answers the escalation, not a clarify
+presentation, so there is no presentation ID and `decisions.py` wasn't used.
+
+- E5023292708: revise the design for a check-only refresh of a fork's SDD
+  gates after a decisive Copilot change request. Keep the ownership and pull
+  request targeting checks, add no permission, never count a change request as
+  coverage, and cover stale successful checks as well as failed and cancelled
+  ones. Include related gaps from the current review.
+- It is a design choice. The revised design needs its own approval before
+  implementation (Q16).
+
 ### Implementation approval for the change-request rule
 
 Reply to Q14 (design revision `88bdd4650f18f89ceb657bb6fcb70aa728107b81`):

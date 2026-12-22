@@ -127,3 +127,23 @@ changed.
   output file as the review triage's own `safe-outputs.steps` guard.
 - **Not proven live**: only a new readiness event exercises both outcomes.
   Offline tests run the workflow's own script.
+
+## R11. A change request leaves an earlier pass in place
+
+- **Finding** (E5023292708): the refresh ignores change requests, for forks
+  and in the same-repository branch. Including them in its review time isn't
+  enough: `refresh_gates` picks only failed or cancelled runs, and so does
+  triage's finish step, which otherwise dispatches a run that the merge box
+  doesn't use.
+- **Copilot's own review events don't help**: of 72 such SDD gates runs, 53
+  were `action_required`, 13 failed (10 without a job) and 6 were cancelled.
+  They appear about three seconds after the review, so counting one as the
+  newest run would hide the stale pass. A person's dismissal does start a run.
+- **Timeline**: a dismissed review's `reviewed` event has state `dismissed`;
+  the time and the earlier state are only in `review_dismissed`
+  (`dismissed_review.review_id` and `.state`). GitHub also dismisses Copilot's
+  approval when a new Copilot review is requested, which can make an older
+  change request outstanding again.
+- **Decision**: [plan item 14](plan.md#revision-5-review-finding-e5023292708).
+- **Not proven live**: in the last 60 pull requests Copilot only commented or
+  approved, and no fork pull request is open. Offline replays cover it.

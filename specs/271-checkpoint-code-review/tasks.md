@@ -250,3 +250,31 @@ committed before this phase; T017 waits for approval.
   what a person does with an ambiguous fork run in `docs/setup.md`, add the
   **Unreleased** entry in `CHANGELOG.md`, and add the cases to FR-011's
   mapping with `gates.py log`.
+
+## Phase 11: Remediation of review finding E5023292708
+
+T019 waits for approval. It extends T007 and T013: their check that a pull
+request without a failed or cancelled run gets no rerun still holds unless a
+Copilot change request is outstanding.
+
+- [ ] T019 [US3] Refresh SDD gates after a Copilot change request and after
+  its dismissal (plan item 14) in `tooling/ci/triage_sweep.py`, for forks and
+  same-repository pull requests, following [data-model.md](data-model.md)
+  `GatesRefresh.since` and `GatesRefresh.run` (FR-005, US3.6). Write the
+  failing cases first in `tooling/tests/test_sweep_replay.py`. Check, for a
+  fork and a same-repository pull request: a change request after a passed run
+  reruns the newest run once, and the next sweep reruns nothing, also after a
+  later comment-only or error review; a newest failed or cancelled run from
+  before the change request also reruns once; a newest run that started after
+  it, an active run and a moved head cause none; a Copilot-started review run
+  doesn't count as the newest; dismissing the change request reruns the failed
+  run once; dismissing the approval that superseded it reruns the passed run
+  once; a dismissed person's review changes nothing; a draft causes none and
+  this refresh never dispatches a run. For a fork also: another pull request's newer
+  run, or one that may be another's, is neither rerun nor hides the stale
+  pass, and a manual run for one pull request reruns no other fork's gates.
+  Existing refresh and coverage tests pass unchanged, and
+  `python3 -m unittest discover -s tooling/tests` passes. Describe the refresh
+  and its limits in `docs/setup.md` and `docs/process.md`, extend the
+  **Unreleased** entry in `CHANGELOG.md`, and add the cases to FR-011's
+  mapping with `gates.py log`.

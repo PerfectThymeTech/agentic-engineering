@@ -106,6 +106,18 @@ changes the design, so implementing it needs a fresh approval.
   still apply, and a request never clears the blocking verdict (FR-003,
   FR-005).
 
+### Session 2026-12-22 (review round 11 handoff)
+
+Decision by @marvinbuss on the escalated review thread
+[E5023292708](https://github.com/PerfectThymeTech/agentic-engineering/pull/273#discussion_r5023292708).
+The [answer record](questions.md#clarify-round-4) has the provenance. It
+changes the design, so implementing it needs a fresh approval.
+
+- E5023292708: Does SDD gates refresh after a decisive Copilot change request?
+  → Yes, check only: an earlier pass is evaluated again, not only a failed or
+  cancelled run. The ownership and targeting checks stay, no permission is
+  added, and a change request never counts as coverage (US3.6, FR-005).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - One review per completed increment (Priority: P1)
@@ -192,6 +204,10 @@ change after it yields "covered".
    ready pull request is evaluated, **Then** it is "review required" even if an
    earlier review covers the head, until a later Copilot approval supersedes
    the change request or it is dismissed.
+6. **Given** SDD gates passed on the current head, **When** a Copilot review
+   then requests changes, **Then** the check is evaluated again and fails
+   without a person or a push, also on a pull request from a fork; **When**
+   that change request is later dismissed, **Then** it is evaluated again.
 
 ---
 
@@ -235,6 +251,11 @@ one decision notice is produced; a person's request is never suppressed.
 - A Copilot review requests changes after an earlier clean review: the change
   request blocks until a later Copilot approval or a dismissal; a later
   comment-only review doesn't supersede it.
+- A Copilot review requests changes after SDD gates passed: the pass is stale.
+  Until the check is evaluated again it still shows green; coverage and
+  requests already treat the change request as outstanding.
+- A Copilot approval that superseded a change request is dismissed: the change
+  request is outstanding again, and a pass from in between is stale.
 - A checkpoint arrives while a Copilot change request is outstanding: it
   requests nothing, uses no slot and posts no budget notice unless the head
   provably changed material content since the commit that change request
@@ -248,9 +269,9 @@ one decision notice is produced; a person's request is never suppressed.
   round requests nothing for the newer head; SDD gates evaluates it.
 - Triage's finish step and CI recovery reach the same pull request at the
   same time: one acts at a time, and each re-reads the evidence first.
-- A ready pull request from a fork: the refresh after a clean review only
-  reruns its existing SDD gates run; triage, CI recovery and every write path
-  stay closed to it.
+- A ready pull request from a fork: a refresh only reruns its own existing SDD
+  gates run; triage, CI recovery and every write path stay closed to it. If
+  the run may belong to another pull request, a person reruns it.
 - GitHub dismisses an earlier Copilot approval when a new Copilot review is
   requested: the dismissed review no longer covers anything, so an unneeded
   request would remove coverage. Requests are skipped when the head is covered.
@@ -316,9 +337,12 @@ one decision notice is produced; a person's request is never suppressed.
   An outstanding Copilot change request MUST block coverage until a later
   Copilot approval supersedes it or it is dismissed. The reviewed commit MUST
   be an ancestor of the head. The check MUST refresh after a review without
-  findings, also for a ready pull request from a fork through check-only
-  logic that grants forks no write, triage or CI-recovery path and no added
-  permission, and MUST apply in the merge queue to the pull request's own head.
+  findings, after a Copilot change request becomes outstanding, also when the
+  check had passed, and after that change request is dismissed. Each such
+  change MUST repeat any one run at most once. This includes a ready pull request
+  from a fork, through check-only logic that grants forks no write, triage or
+  CI-recovery path and no added permission. The check MUST apply in the merge
+  queue to the pull request's own head.
 - **FR-006**: Automatic Copilot review requests MUST stop after three for the
   increment, counted since the pull request last became ready for review. The
   request made at readiness counts as one. At the limit
@@ -342,9 +366,11 @@ one decision notice is produced; a person's request is never suppressed.
   revert it.
 - **FR-011**: Focused offline tests MUST demonstrate: initial review,
   several intermediate pushes, one repair checkpoint, duplicate events, a
-  bookkeeping-only change, a late material edit, an exhausted budget, and a
+  bookkeeping-only change, a late material edit, an exhausted budget, a
   checkpoint during an outstanding change request (unchanged, bookkeeping-only,
-  unproven, moved and proven repair).
+  unproven, moved and proven repair), and a refresh after a change request
+  (stale pass, repeated sweep, dismissal, and a fork run that isn't provably
+  its own).
 
 ### Key Entities
 
