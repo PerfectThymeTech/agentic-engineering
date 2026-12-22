@@ -139,3 +139,5 @@ on the human's behalf.
 - 2026-12-22 — T010 done: authorize() checks 1-7 in contract order; 14 SC-008 tests, zero history reads on every refusal
 - 2026-12-22 — T011 done: one CLI entry point prints 5 stage lines, the run line and an error line only when refused or stopped; reader output discarded; 113 module tests pass offline
 - 2026-12-22 — paused after T011: Phase 4 done (one-phase limit)
+- 2026-12-22 — resumed: implement T013-T012 from 5bcd4d1
+- 2026-12-22 — T013 done: identity by installation listing (default identify), accepted-permission header check per stage job, STAGE_PERMISSIONS parity test; fixed the test accepted() helper, which never matched, so fixtures now serve GitHub's header; 126 module tests pass

@@ -3,6 +3,7 @@ import contextlib
 import copy
 import hashlib
 import importlib.util
+import inspect
 import io
 import json
 import os
@@ -129,7 +130,7 @@ def accepted(path):
     """GitHub's documented accepted permission sets for a REST path (fixtures/accepted_permissions.json)."""
     table = json.loads((FIXTURES / "accepted_permissions.json").read_text(encoding="utf-8"))["endpoints"]
     for entry in table:
-        pattern = re.sub(r"\\{[a-z_]+\\}", "[^/]+", re.escape(entry["path"]).replace(r"\{", "{").replace(r"\}", "}"))
+        pattern = re.sub(r"\\\{[a-z_]+\\\}", "[^/]+", re.escape(entry["path"]))
         if re.fullmatch(pattern, path):
             return entry["accepted"]
     return None
@@ -1371,7 +1372,7 @@ class OutcomePrecedenceTest(unittest.TestCase):
                     pull = control()["pull"]
                     if len(reads) > 1:
                         pull["head"]["sha"] = "b" * 40
-                    return response(200, pull)
+                    return response(200, pull, x_accepted_github_permissions=accepted(path))
             return override
         for stage in self.STAGES:
             result, _, _ = self.runner.run_stage(stage, override=moving([]), ref=flipped_reference())
@@ -2188,6 +2189,41 @@ class CliTest(unittest.TestCase):
         for match in stages[:3]:
             self.assertEqual((match["outcome"], match["reason"]), ("equivalence-not-established", "identity unknown"))
 
+    @needs_node
+    def test_identity_is_demonstrated_by_the_installation_listing_by_default(self):
+        # T013: the default `identify` is the real read; a failing or non-listing read is `identity unknown`.
+        self.assertIs(inspect.signature(diagnostic.main).parameters["identify"].default,
+                      diagnostic.demonstrate_identity)
+
+        def listing(repositories, status=200):
+            def override(method, path, request):
+                if path == "/installation/repositories":
+                    return response(status, {"total_count": len(repositories),
+                                             "repositories": [{"full_name": name} for name in repositories]})
+            return override
+        code, _, stages, run, calls = self.main(override=listing(["other/repo", "Octo/Repo"]),
+                                                identify=diagnostic.demonstrate_identity)
+        self.assertEqual((code, run["run"]), (0, "complete"))
+        for match in stages[:3]:
+            self.assertEqual((match["outcome"], match["reason"]), ("agree", "none"))
+        self.assertEqual(sum(urlsplit(url).path == "/installation/repositories" for _, url, _ in calls), 1)
+        for override in (listing(["other/repo"]), listing([]), listing(["octo/repo"], 403), listing(["octo/repo"], 500)):
+            code, _, stages, run, _ = self.main(override=override, identify=diagnostic.demonstrate_identity)
+            self.assertEqual((code, run["run"]), (0, "complete"))
+            for match in stages[:3]:
+                self.assertEqual((match["outcome"], match["reason"]),
+                                 ("equivalence-not-established", "identity unknown"))
+
+    @needs_node
+    def test_an_unreadable_rate_limit_header_during_a_stage_stops_only_that_stage(self):
+        def unreadable(method, path, request):
+            if path.endswith("/issues/14/timeline"):
+                return response(200, [], x_ratelimit_remaining="many", x_ratelimit_limit="5000")
+        code, _, stages, run, _ = self.main(override=unreadable)
+        self.assertEqual((code, run["run"]), (0, "complete"))
+        for match in stages[:2]:
+            self.assertEqual((match["outcome"], match["reason"]), ("stopped", "visibility uncertain"))
+
     def test_a_refused_authorization_prints_five_stage_lines_and_reads_no_history(self):
         cases = [("actor not maintainer", dict(env={"GITHUB_ACTOR": "outsider"})),
                  ("approval edited", dict(auth=AuthOpener(comment={"updated_at": utc(NOW - 10)}))),
@@ -2291,6 +2327,250 @@ class CliTest(unittest.TestCase):
             return None
         code, _, _, run, _ = self.main(override=noisy)
         self.assertEqual((code, run["run"]), (0, "complete"))
+
+
+def job_permissions(text, job):
+    """A job's `permissions`, else the workflow-level block: GitHub's rule, read with the standard library."""
+    lines = ["" if line.lstrip().startswith("#") else re.sub(r"\s+#.*$", "", line).rstrip()
+             for line in text.splitlines()]
+
+    def width(line):
+        return len(line) - len(line.lstrip(" "))
+
+    def block(index):
+        inline = lines[index].split(":", 1)[1].strip()
+        if inline:
+            if inline != "{}":
+                raise ValueError(inline)
+            return {}
+        found = {}
+        for line in lines[index + 1:]:
+            if not line:
+                continue
+            if width(line) <= width(lines[index]):
+                break
+            if width(line) != width(lines[index]) + 2:
+                raise ValueError(line)
+            name, value = (part.strip() for part in line.split(":", 1))
+            found[name] = value
+        return found
+
+    jobs = lines.index("jobs:")
+    start = lines.index(f"  {job}:", jobs)
+    end = next((i for i in range(start + 1, len(lines)) if lines[i] and width(lines[i]) <= 2), len(lines))
+    for index in range(start + 1, end):
+        if width(lines[index]) == 4 and lines[index].lstrip().startswith("permissions:"):
+            return block(index)
+    workflow = [i for i in range(jobs) if lines[i].startswith("permissions:")]
+    return block(workflow[0]) if workflow else {}
+
+
+STAGE_JOBS = {"gates": (".github/workflows/sdd-gates.yml", "gates"),
+              "sweep": (".github/workflows/sdd-triage-sweep.yml", "sweep"),
+              "precheck": (".github/workflows/sdd-review-triage.lock.yml", "pre_activation")}
+
+
+class AccessIdentityTest(unittest.TestCase):
+    """T013: identity and effective access per stage (research.md R4, contracts/transport.md, Q29, Q41, Q46, Q47)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.python = StageRunnerTest()
+        cls.python.reference = control_reference()
+
+    def stages(self):
+        return ("gates", "sweep", "precheck") if NODE else ("gates", "sweep")
+
+    def run_stage(self, stage, data=None, override=None):
+        if stage == "precheck":
+            return PrecheckRunner().run_stage(stage, data, override)
+        return self.python.run_stage(stage, data, override)
+
+    def assertOutcome(self, result, outcome, reason):
+        self.assertEqual((result.outcome, result.reason), (outcome, reason))
+
+    # Identity ------------------------------------------------------------------------------------------------
+    def identity(self, pages, status=200):
+        calls = []
+
+        def opener(method, url, headers, body, timeout):
+            calls.append((method, url))
+            self.assertEqual(method, "GET")
+            parts = urlsplit(url)
+            self.assertEqual(parts.path, "/installation/repositories")
+            index = int(dict(parse_qsl(parts.query)).get("page", "1")) - 1
+            more = {"link": f'<{API}/installation/repositories?per_page=100&page={index + 2}>; rel="next"'} \
+                if index + 1 < len(pages) else {}
+            return response(status, pages[index], **more)
+        transport = diagnostic.Transport("octo/repo", 14, opener=opener)
+        return diagnostic.demonstrate_identity(transport), transport, calls
+
+    def test_identity_needs_the_installation_listing_to_name_this_repository(self):
+        def page(*names):
+            return {"total_count": 2, "repositories": [{"full_name": name} for name in names]}
+        found, transport, calls = self.identity([page("other/a"), page("octo/repo")])
+        self.assertTrue(found)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual({r.purpose for r in transport.records}, {"identity"})
+        for pages, status in (([page("other/a")], 200), ([page()], 200), ([page("octo/repo")], 403),
+                              ([page("octo/repo")], 404), ([page("octo/repo")], 502), ([{"repositories": None}], 200),
+                              ([[{"full_name": "octo/repo"}]], 200), ([page("octo/repo2")], 200),
+                              ([b"not json"], 200)):
+            with self.subTest(pages=pages, status=status):
+                found, _, _ = self.identity(pages, status)
+                self.assertFalse(found)
+
+    def test_identity_stops_follow_their_scope(self):
+        transport = diagnostic.Transport("octo/repo", 14, opener=RefusingOpener(self))
+        with patch.object(transport, "send", side_effect=diagnostic.Stop("visibility uncertain")):
+            self.assertFalse(diagnostic.demonstrate_identity(transport))
+        with patch.object(transport, "send", side_effect=diagnostic.Stop("run request cap", "run")):
+            with self.assertRaises(diagnostic.Stop):
+                diagnostic.demonstrate_identity(transport)
+
+    def test_identity_unknown_stops_every_stage_before_history(self):
+        for stage in self.stages():
+            with self.subTest(stage=stage):
+                if stage == "precheck":
+                    result, _, calls = PrecheckRunner().runner.run_stage(identity=False)
+                else:
+                    result, _, calls = self.python.run_stage(stage, identity=False)
+                self.assertOutcome(result, "equivalence not established", "identity unknown")
+                self.assertEqual(result.binding["identity"], "unknown")
+                self.assertEqual(history_calls(calls), [])
+
+    # REST accepted permissions -----------------------------------------------------------------------------
+    def with_timeline_header(self, value):
+        real = accepted
+        return patch.object(sys.modules[__name__], "accepted",
+                            side_effect=lambda path: value if path.endswith("/issues/14/timeline") else real(path))
+
+    def test_accepted_permission_headers_must_be_read_only_and_fit_the_stage_job(self):
+        cases = {
+            None: (),
+            "": (),
+            "issues": (),
+            "issues=write; pull_requests=read": (),
+            "issues=read,contents=write": (),
+            "issues=read; ": (),
+            "issues=read": ("gates", "sweep"),
+            "checks=read": ("gates",),
+            "actions=read,contents=read": ("gates", "sweep"),
+            "metadata=read": ("gates", "sweep", "precheck"),
+            "pull_requests=read": ("gates", "sweep", "precheck"),
+            "issues=read; pull_requests=read": ("gates", "sweep", "precheck"),
+        }
+        for value, fits in cases.items():
+            for stage in self.stages():
+                with self.subTest(header=value, stage=stage), self.with_timeline_header(value):
+                    result, _, _ = self.run_stage(stage)
+                    if stage in fits:
+                        self.assertOutcome(result, "agree", "none")
+                        self.assertEqual(result.binding["access"], "demonstrated")
+                    else:
+                        self.assertOutcome(result, "equivalence not established", "access differs")
+                        self.assertEqual(result.binding["access"], "unknown")
+
+    def test_auxiliary_reads_need_a_fitting_header_too(self):
+        def bare(method, path, request):
+            if path.endswith("/permission"):
+                return response(200, {"permission": "admin", "user": {"login": "x"}})
+        for stage in ("gates", "sweep"):
+            with self.subTest(stage=stage):
+                result, transport, _ = self.run_stage(stage, override=bare)
+                self.assertOutcome(result, "equivalence not established", "access differs")
+                self.assertTrue(any(f["kind"] == "access" and f["purpose"] == "auxiliary" for f in transport.faults))
+
+    def test_fit_rules(self):
+        fits = diagnostic.accepted_fits
+        self.assertTrue(fits("pull_requests=read", {"pull-requests": "write"}))
+        self.assertTrue(fits("metadata=read", {}))
+        self.assertTrue(fits("issues=read; pull_requests=read", {"pull-requests": "read"}))
+        self.assertFalse(fits("issues=read", {"pull-requests": "read"}))
+        self.assertFalse(fits("pull_requests=write", {"pull-requests": "write"}))
+        self.assertFalse(fits("pull_requests=read", {"pull-requests": "none"}))
+        self.assertFalse(fits("Pull_Requests=read", {"pull-requests": "read"}))
+        self.assertFalse(fits(None, {"pull-requests": "read"}))
+
+    def test_diagnostic_reads_are_not_held_to_a_stage_job(self):
+        # The diagnostic's own `pulls/{pr}` and `pulls/{pr}/files` reads use its own job's scopes (R9).
+        result, transport, _ = self.run_stage("gates", override=lambda method, path, request: response(
+            200, control()["pull"]) if path == "/repos/octo/repo/pulls/14" else None)
+        self.assertOutcome(result, "equivalence not established", "access differs")
+        self.assertEqual({f["purpose"] for f in transport.faults if f["kind"] == "access"}, {"reader"})
+        transport = diagnostic.Transport("octo/repo", 14, opener=lambda *args: response(200, control()["pull"]))
+        transport.begin_stage("gates")
+        transport.get_json(f"{API}/repos/octo/repo/pulls/14", purpose="diagnostic")
+        self.assertEqual(transport.faults, [])
+
+    # GitHub showing less -------------------------------------------------------------------------------------
+    def test_hidden_reads_are_access_differs_never_a_comparison(self):
+        def status(code):
+            return lambda method, path, request: response(code, {"message": "x"}) \
+                if path.endswith("/issues/14/timeline") else None
+
+        def null_comment(method, path, request):
+            if "IssueComment" in request.get("query", ""):
+                return response(200, {"data": {"node": None}})
+
+        def errors(method, path, request):
+            if "reviewThreads" in request.get("query", ""):
+                return response(200, {"data": None, "errors": [{"type": "NOT_FOUND"}]})
+        ghost = control()
+        event = next(e for e in ghost["rest_timeline_pages"][0] if e["event"] == "labeled")
+        event["actor"] = {"login": "ghost", "type": "User"}
+        cases = {"403": (None, status(403)), "404": (None, status(404)), "null node": (None, null_comment),
+                 "graphql errors": (None, errors), "ghost actor": (ghost, None)}
+        for name, (data, override) in cases.items():
+            for stage in ("gates", "sweep"):
+                with self.subTest(name, stage=stage):
+                    result, _, _ = self.run_stage(stage, data, override)
+                    self.assertOutcome(result, "equivalence not established", "access differs")
+
+    def test_an_unreadable_head_re_read_stops_the_stage(self):
+        # The actor query runs after the reader and before the diagnostic re-reads the head.
+        for stage in ("gates", "sweep"):
+            for denied in (response(403, {"message": "x"}), response(200, {"head": {}})):
+                seen = []
+
+                def later(method, path, request, denied=denied):
+                    if "nodes(ids:" in request.get("query", ""):
+                        seen.append(1)
+                    if path == "/repos/octo/repo/pulls/14" and seen:
+                        return denied
+                with self.subTest(stage=stage, status=denied.status):
+                    result, _, _ = self.run_stage(stage, override=later)
+                    self.assertTrue(seen)
+                    self.assertOutcome(result, "stopped", "visibility uncertain")
+
+    # Stage job permissions -----------------------------------------------------------------------------------
+    def test_stage_permissions_equal_the_compiled_workflows(self):
+        self.assertEqual(set(diagnostic.STAGE_PERMISSIONS), set(STAGE_JOBS))
+        for stage, (path, job) in STAGE_JOBS.items():
+            with self.subTest(stage=stage):
+                text = (ROOT / path).read_text(encoding="utf-8")
+                self.assertEqual(job_permissions(text, job), diagnostic.STAGE_PERMISSIONS[stage])
+
+    def test_the_parity_check_catches_a_changed_copy(self):
+        changes = {
+            "gates": [("\n  issues: write\n", "\n  issues: read\n"),
+                      ("    name: SDD gates\n", "    name: SDD gates\n    permissions:\n      contents: read\n")],
+            "sweep": [("      actions: write\n      contents: read\n      # The stop notice",
+                       "      actions: read\n      contents: read\n      # The stop notice")],
+            "precheck": [("    # Includes permissions declared in on.permissions.\n    permissions:\n",
+                          "    permissions:\n      issues: read\n"),
+                         ("    # Includes permissions declared in on.permissions.\n    permissions:\n",
+                          "    # Includes permissions declared in on.permissions.\n    environment: x\n")],
+        }
+        for stage, edits in changes.items():
+            path, job = STAGE_JOBS[stage]
+            text = (ROOT / path).read_text(encoding="utf-8")
+            for old, new in edits:
+                with self.subTest(stage=stage, old=old):
+                    self.assertEqual(text.count(old), 1)
+                    self.assertNotEqual(job_permissions(text.replace(old, new), job),
+                                        diagnostic.STAGE_PERMISSIONS[stage])
+
 
 if __name__ == "__main__":
     unittest.main()

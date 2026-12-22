@@ -40,6 +40,13 @@ RUN_REQUESTS = 200
 STAGE_SECONDS = 3 * 60
 RUN_SECONDS = 10 * 60
 RESERVE = 0.5
+# Each stage job's effective permissions: the job's `permissions`, else the workflow block (contracts/transport.md,
+# Q47). The offline parity test checks them against the workflow files.
+STAGE_PERMISSIONS = {
+    "gates": {"actions": "read", "checks": "read", "contents": "read", "pull-requests": "write", "issues": "write"},
+    "sweep": {"actions": "write", "contents": "read", "issues": "read", "pull-requests": "write"},
+    "precheck": {"pull-requests": "read"},
+}
 
 
 class Stop(Exception):
@@ -262,6 +269,27 @@ def _next_link(headers: dict) -> str | None:
     return None
 
 
+def accepted_fits(header, granted: dict) -> bool:
+    """`x-accepted-github-permissions` names only `read` pairs and one set fits the job (R4, Q41, Q46, Q47).
+
+    Sets are `;`-separated, pairs within a set `,`-separated. The header writes `pull_requests` where workflows
+    write `pull-requests`; `write` covers `read`; `metadata: read` comes with every `GITHUB_TOKEN`.
+    """
+    if not isinstance(header, str):
+        return False
+    sets = []
+    for part in header.split(";"):
+        names = []
+        for pair in part.split(","):
+            name, sep, level = (item.strip() for item in pair.partition("="))
+            if not sep or level != "read" or not re.fullmatch(r"[a-z_]+", name):
+                return False
+            names.append(name.replace("_", "-"))
+        sets.append(names)
+    return any(all(name == "metadata" or granted.get(name) in ("read", "write") for name in names)
+               for names in sets)
+
+
 class Transport:
     """The only path from a reader to GitHub during a run (contracts/transport.md)."""
 
@@ -387,12 +415,21 @@ class Transport:
             self.sent += 1
             self._observe(response, path)
             if response.status not in (301, 302, 303, 307, 308):
+                self._check_accepted(response, purpose, path)
                 return response
             location = (response.headers or {}).get("location")
             if method != "GET" or not location:
                 raise Refused()
             url = urljoin(url, location)
         raise Refused()
+
+    def _check_accepted(self, response: Response, purpose: str, path: str) -> None:
+        """A REST reader or auxiliary read the stage job couldn't make with the same access is `access differs`."""
+        if (purpose in ("reader", "auxiliary") and path != "/graphql" and 200 <= response.status < 300
+                and self.stage in STAGE_PERMISSIONS
+                and not accepted_fits((response.headers or {}).get("x-accepted-github-permissions"),
+                                      STAGE_PERMISSIONS[self.stage])):
+            self._fault(purpose, None, "access", path)
 
     def get_json(self, url: str, *, purpose: str, view: str | None = None):
         response = self.send("GET", url, purpose=purpose)
@@ -1854,8 +1891,33 @@ LEVEL1 = ("gates", "sweep", "precheck")
 INPUT_ENV = {"pr": "INPUT_PR", "approval": "INPUT_APPROVAL", "reference": "INPUT_REFERENCE"}
 
 
-def _identity_unproved(transport: Transport) -> bool:
-    """Identity is never assumed (research.md R4): without a demonstration every stage is `identity unknown`."""
+def demonstrate_identity(transport: Transport) -> bool:
+    """The token is this repository's installation token: `GET /installation/repositories` lists it (R4, Q29).
+
+    Identity is never assumed: any fault or a listing without the repository is `identity unknown` for every
+    stage. Only a run-scope stop (a run cap) ends the run.
+    """
+    url, seen = f"{transport.api_url}/installation/repositories?per_page=100", set()
+    try:
+        while url and url not in seen and len(seen) < PAGE_CAP:
+            seen.add(url)
+            response = transport.send("GET", url, purpose="identity")
+            data = transport._json(response, "identity", None, urlsplit(url).path)
+            repositories = data.get("repositories") if isinstance(data, dict) else None
+            if not isinstance(repositories, list):
+                return False
+            transport._record(None, "identity", "GET", urlsplit(url).path, data)
+            if any(isinstance(r, dict) and isinstance(r.get("full_name"), str)
+                   and r["full_name"].lower() == transport.repo.lower() for r in repositories):
+                return True
+            following = _next_link(response.headers or {})
+            url = urljoin(url, following) if following else None
+    except HttpError:
+        return False
+    except Stop as stop:
+        if stop.scope == "run":
+            raise
+        return False
     return False
 
 
@@ -1932,7 +1994,7 @@ def _result_line(result: StageResult, reference: str | None) -> str:
 
 
 def main(*, opener: Opener = urllib_opener, clock: Callable[[], float] = time.time, references: Path = REFERENCES,
-         identify: Callable[[Transport], bool] = _identity_unproved, node: str | None = None) -> int:
+         identify: Callable[[Transport], bool] = demonstrate_identity, node: str | None = None) -> int:
     """Print exactly five stage lines and one run line (plus `::error::` when not complete); return the exit code.
 
     Everything else the run or a reader prints is captured and discarded; nothing is written to any file.
