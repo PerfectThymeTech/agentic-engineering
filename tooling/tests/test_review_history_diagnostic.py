@@ -669,6 +669,23 @@ class DerivationTest(unittest.TestCase):
                              [("802", "803", True)])
             self.assertEqual(len(view.boundaries), 8)
 
+    def test_a_newer_non_writer_does_not_replace_the_boundary_instruction(self):
+        data = control()
+        data["issue_comment_nodes"]["IC_9401"]["lastEditedAt"] = "2000-01-03T04:35:00Z"
+        data["collaborator_permissions"]["reader-a"] = {"permission": "read", "role_name": "read"}
+        threads = {t["id"]: t["comments"]["nodes"] for t in data["review_threads"]}
+        for tid, index, cid, stamp in (("PRRT_T01", 3, 1101, "00:26:00"), ("PRRT_T08", 2, 1801, "04:31:30")):
+            comments = threads[tid]
+            comments.insert(index, dict(comments[index - 1], databaseId=str(cid),
+                                        url=f"https://github.com/octo/repo/pull/14#discussion_r{cid}",
+                                        createdAt=f"2000-01-03T{stamp}Z",
+                                        author={"__typename": "User", "login": "reader-a"}))
+        for source, view in derived(data).views.items():
+            with self.subTest(source=source):
+                found = {(b["thread_id"], b["instruction_id"], b["reply_id"], b["eligible"]) for b in view.boundaries
+                         if b["thread_id"] in ("PRRT_T01", "PRRT_T08")}
+                self.assertEqual(found, {("PRRT_T01", "103", "104", True), ("PRRT_T08", "802", "803", True)})
+
     def test_auxiliary_read_faults(self):
         data = control()
         data["issue_comment_nodes"]["IC_9401"]["body"] = 123

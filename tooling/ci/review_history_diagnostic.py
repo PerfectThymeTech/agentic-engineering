@@ -932,34 +932,41 @@ def _starts(view: str, records: list[Record], actors: dict | None, state: View) 
     return starts
 
 
-def _instruction(reader, thread: dict, reply: dict) -> dict | None:
-    found = reader.awaited_decision(thread, lambda login: True, [""])
-    if found:
-        return found
-    earlier = [c for c in thread["comments"][1:] if c["createdAt"] <= reply["createdAt"] and c is not reply
-               and (c.get("author") or {}).get("__typename") == "User" and reader.DECISION.search(c.get("body") or "")]
-    return earlier[-1] if earlier else None
+def _boundary_pairs(reader, thread: dict, replies: list[dict], decides) -> dict:
+    """Keep the instruction and reply that make each of the reader's two boundary rules sensitive."""
+    pairs = {}
+    decision = reader.awaited_decision(thread, decides, [""])
+    if decision and decision["createdAt"] <= replies[-1]["createdAt"]:
+        pairs[replies[-1]["databaseId"]] = (decision, replies[-1])
+    escalation = next((reply for reply in reversed(replies) if reader.ESCALATION.match(reply["body"])), None)
+    if escalation and (reader.pending_escalation(thread, decides, [""])
+                       != reader.pending_escalation(thread, decides, [escalation["createdAt"]])):
+        decision = reader._newest_decision(thread["comments"], "", decides)
+        pairs[escalation["databaseId"]] = (decision, escalation)
+    return pairs
 
 
 def _boundaries(reader, threads: list[dict], decides, starts: list[dict], state: View) -> tuple[list[dict], set]:
-    locks = [s["utc"] for s in starts]
     boundaries, eligible_times = [], set()
     for thread in threads:
         if not thread.get("isResolved"):
             continue
-        real = reader.decisive_boundaries([thread], decides, locks)
-        candidates = real | reader.decisive_boundaries([thread], lambda login: True, locks)
-        eligible_times |= real
-        for at in sorted(candidates):
-            replies = [c for c in thread["comments"][1:] if reader.is_triage_reply(c) and c["createdAt"] == at]
+        replies = [c for c in thread["comments"][1:] if reader.is_triage_reply(c)]
+        if not replies:
+            continue
+        real = _boundary_pairs(reader, thread, replies, decides)
+        # A hypothetical boundary is ineligible; it can't replace the actual instruction for the same reply.
+        candidates = _boundary_pairs(reader, thread, replies, lambda login: True) | real
+        eligible_times.update(reply["createdAt"] for _, reply in real.values())
+        for reply_id, (instruction, reply) in sorted(candidates.items(), key=lambda item: item[1][1]["createdAt"]):
+            at = reply["createdAt"]
             prior = [s for s in starts if s["utc"] <= at]
-            instruction = _instruction(reader, thread, replies[-1]) if replies else None
             try:
-                if not replies or not prior or not instruction:
+                if not prior or not instruction:
                     raise InvalidRecord("boundary")
                 boundaries.append({"thread_id": _id(thread["id"]), "instruction_id": _id(instruction["databaseId"]),
-                                   "reply_id": _id(replies[-1]["databaseId"]), "start_event_id": prior[-1]["event_id"],
-                                   "eligible": at in real, "utc": at})
+                                   "reply_id": _id(reply_id), "start_event_id": prior[-1]["event_id"],
+                                   "eligible": reply_id in real, "utc": at})
             except InvalidRecord:
                 state.faults.add("invalid")
     return boundaries, eligible_times
