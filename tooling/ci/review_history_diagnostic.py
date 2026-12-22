@@ -185,6 +185,8 @@ class Budget:
         state = self.rate.setdefault(api, {"remaining": remaining, "limit": limit, "cost": 1})
         drop = state["remaining"] - remaining
         state.update(remaining=remaining, limit=limit, cost=max(state["cost"], drop, 1))
+        if self.stage_deadline is not None and remaining < RESERVE * limit:
+            raise Stop("rate limit reserve")
 
     def start(self, created_at: str) -> None:
         created = datetime.strptime(created_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)

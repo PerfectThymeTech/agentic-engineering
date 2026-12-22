@@ -573,13 +573,12 @@ class CapsTest(unittest.TestCase):
         transport, opener = self.started(limits=(1000, 1000), remaining=(1000, 1000))
         opener.step["core"] = 600
         transport.begin_stage("gates")
-        transport.gh_text(self.HEAD)
-        self.assertLess(transport.budget.rate["core"]["remaining"], 500)
-        before = len(opener.calls)
         with self.assertRaises(diagnostic.Stop) as stop:
             transport.gh_text(self.HEAD)
-        self.assertEqual(stop.exception.reason, "rate limit reserve")
-        self.assertEqual(len(opener.calls), before)
+            transport.graphql("query { viewer { login } }", {}, purpose="reader")
+        self.assertEqual((stop.exception.reason, stop.exception.scope), ("rate limit reserve", "stage"))
+        self.assertLess(transport.budget.rate["core"]["remaining"], 500)
+        self.assertEqual(self.sent(opener), ["/repos/octo/repo/pulls/14"])
 
     def test_missing_rate_limit_header_is_visibility_uncertain(self):
         transport, opener = self.started()
