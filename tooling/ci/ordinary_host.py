@@ -1,15 +1,17 @@
 """Read-only checks for the trusted publisher, not a CLI or a source of writer authority.
 
-Load this module and the installed companion from a trusted distribution.
-Run from the inspected checkout. No native assignment provider is verified
+Load this module from a trusted distribution outside the inspected checkout. The installed
+companion runs only from a private copy of digest-verified bytes. Run from the inspected checkout. No native assignment provider is verified
 yet: do not substitute environment variables, branch data or a run lookup.
 """
 
+import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,7 +20,9 @@ from typing import Protocol
 from tooling.ci import auto_continue, sdd_gates
 from tooling.speckit.extensions.agentic.scripts.python import gates, ordinary
 
-INSTALLED = Path(__file__).resolve().parents[2] / sdd_gates.GATES.with_name("ordinary.py")
+INSTALLED = sdd_gates.GATES.with_name("ordinary.py")
+# The installed check imports only its sibling gates.py; a private copy leaves nothing else to shadow.
+VERIFIER = (INSTALLED, sdd_gates.GATES)
 
 
 class Publisher(Protocol):
@@ -53,6 +57,13 @@ class Publisher(Protocol):
 
     def observations(self) -> dict:
         """The minimal observation projection for the installed consistency check."""
+
+    def verifier(self) -> dict | None:
+        """Trusted verifier distribution, never from the PR or the inspected checkout.
+
+        root is its absolute directory; digests maps each VERIFIER path to its approved SHA-256.
+        Return None if that provenance cannot be established.
+        """
 
 
 class Stop(Exception):
@@ -416,11 +427,40 @@ def collect(feature, host):
     return evidence, snapshot
 
 
-def installed_resume(feature, evidence, task=None):
+def contains(outer, inner):
+    return outer == inner or outer in inner.parents
+
+
+def trusted_verifier(host, private):
+    """Copy approved verifier bytes from a trusted root outside the checkout; never run checkout code."""
+    source = host.verifier()
+    require(isinstance(source, dict) and source.keys() == {"root", "digests"}
+            and isinstance(source["root"], str) and isinstance(source["digests"], dict)
+            and source["digests"].keys() == {str(path) for path in VERIFIER},
+            "Verify the trusted verifier source; inspect only")
+    root, checkout = Path(source["root"]), Path(git("rev-parse", "--show-toplevel")).resolve()
+    loaded = [Path(module.__file__).resolve() for module in (sys.modules[__name__], auto_continue, sdd_gates)]
+    require(root.is_absolute() and root.resolve() == root
+            and not any(contains(checkout, path) or contains(path, checkout) for path in (root, *loaded)),
+            "Load the host and verifier outside the inspected checkout; inspect only")
+    for path in VERIFIER:
+        origin = root / path
+        require(not origin.is_symlink() and origin.resolve() == origin and origin.is_file(),
+                "Verify the trusted verifier source; inspect only")
+        data = origin.read_bytes()
+        require(re.fullmatch("[0-9a-f]{64}", str(source["digests"][str(path)]))
+                and hashlib.sha256(data).hexdigest() == source["digests"][str(path)],
+                "Verify the approved verifier digests; inspect only")
+        (private / path.name).write_bytes(data)
+    return private / INSTALLED.name
+
+
+def installed_resume(feature, evidence, task=None, verifier=None):
+    require(verifier is not None, "Verify the trusted verifier source; inspect only")
     env = {key: os.environ[key] for key in ("PATH", "SDD_SESSION_START", "COPILOT_AGENT_TIMEOUT_MIN")
            if key in os.environ}
     command = ["resume"] if task is None else [evidence["action"]["event"], "--task", task]
-    return subprocess.run([sys.executable, "-EsB", INSTALLED, *command, "--feature-dir", feature, "--format", "json"],
+    return subprocess.run([sys.executable, "-EsB", verifier, *command, "--feature-dir", feature, "--format", "json"],
                           input=json.dumps(evidence), capture_output=True, text=True, timeout=15, env=env)
 
 
@@ -460,7 +500,8 @@ def verify(feature, host, event, task):
         action = evidence["action"]
         require(action["event"] == event and (event == "resume" or task == action["task"]),
                 "Match the requested event and task")
-        child = installed_resume(feature, evidence, task)
+        with tempfile.TemporaryDirectory() as private:
+            child = installed_resume(feature, evidence, task, trusted_verifier(host, Path(private)))
         if child.returncode != 0:
             raise refusal(child, event)
         report = json.loads(child.stdout)

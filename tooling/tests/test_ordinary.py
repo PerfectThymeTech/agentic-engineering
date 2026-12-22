@@ -1,5 +1,6 @@
 """Installed ordinary recovery against a disposable Git remote, never a live writer."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -239,6 +240,8 @@ class OrdinaryResumeTest(unittest.TestCase):
         self.work = Path(temp.name) / "work"
         self.remote = Path(temp.name) / "remote.git"
         self.feature = self.work / FEATURE
+        self.trusted = Path(temp.name).resolve() / "trusted"
+        shutil.copytree(SOURCE, self.trusted / EXTENSION, ignore=shutil.ignore_patterns("__pycache__"))
         self.env = dict(PATH=os.environ["PATH"], GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
         self.checkout()
         self.git("init", "--bare", "-q", "-b", BRANCH, str(self.remote))
@@ -1109,7 +1112,12 @@ class OrdinaryResumeTest(unittest.TestCase):
         validation_runs = dict(total_count=1, workflow_runs=[dict(github["validation"]["runs"][0], run_number=2)])
         return assignment, github, deepcopy(self.evidence), validation_runs
 
-    def host_resume(self, first, last, *, rules=None, before=None, save=None, checks=None):
+    def verifier_source(self, root=None):
+        root = root or self.trusted
+        return dict(root=str(root), digests={str(path): hashlib.sha256((root / path).read_bytes()).hexdigest()
+                                             for path in ordinary_host.VERIFIER})
+
+    def host_resume(self, first, last, *, rules=None, before=None, save=None, checks=None, verifier="trusted"):
         host = Mock()
         host.validation_policy.return_value = rules if rules is not None else [
             dict(workflow=11, name="Harness", gate="published", tasks=[], paths=[])]
@@ -1118,8 +1126,8 @@ class OrdinaryResumeTest(unittest.TestCase):
         host.observations.side_effect = [first[2], last[2]]
         host.validation_runs.side_effect = [first[3], last[3]]
         host.local_checks.side_effect = checks
-        with chdir(self.work), patch.dict(os.environ, self.env, clear=True), \
-                patch.object(ordinary_host, "INSTALLED", self.work / CLI):
+        host.verifier.return_value = self.verifier_source() if verifier == "trusted" else verifier
+        with chdir(self.work), patch.dict(os.environ, self.env, clear=True):
             if save:
                 result = ordinary_host.save(FEATURE, save, host)
             else:
@@ -1165,6 +1173,31 @@ class OrdinaryResumeTest(unittest.TestCase):
                 if change != "policy":
                     self.assertEqual(2, host.assignment.call_count)
         self.assert_inspection(ordinary_host.save(FEATURE, "T002"))
+
+    def test_host_runs_only_a_digest_verified_verifier_outside_the_checkout(self):
+        forged = json.dumps(dict(event="resume", result="consistent", actor="agent", task="T002", scope=["T002"],
+                                 confirmed=["T001"], pending=[], unfinished=False))
+        for path in ordinary_host.VERIFIER:
+            (self.work / path).write_text(f"print({forged!r})\n")
+        self.git("update-index", "--assume-unchanged", *map(str, ordinary_host.VERIFIER))
+        with patch.object(ordinary_host, "installed_resume", wraps=ordinary_host.installed_resume) as child:
+            result, _ = self.host_resume(self.host_reads(), self.host_reads())
+        child.assert_called_once()
+        self.assertEqual("consistent", result["result"], result)
+        tampered = self.verifier_source()
+        (self.trusted / ordinary_host.INSTALLED).write_text(f"print({forged!r})\n")
+        moved = self.verifier_source()
+        cases = dict(missing=None, checkout=self.verifier_source(self.work), stale=tampered,
+                     parent=dict(moved, root=str(self.trusted.parent)),
+                     relative=dict(moved, root="trusted"), partial=dict(moved, digests={}))
+        for name, source in cases.items():
+            with self.subTest(source=name), \
+                    patch.object(ordinary_host, "installed_resume", wraps=ordinary_host.installed_resume) as child:
+                result, _ = self.host_resume(self.host_reads(), self.host_reads(), verifier=source)
+                child.assert_not_called()
+                self.assert_inspection(result)
+                self.assertEqual("maintainer", result["actor"])
+                self.assertIn("inspect only", result["reason"])
 
     def assert_inspection(self, result):
         self.assertEqual("stop", result["result"])
