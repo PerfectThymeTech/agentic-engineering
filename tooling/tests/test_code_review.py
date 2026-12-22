@@ -2,11 +2,11 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import chdir
 from pathlib import Path
 from unittest import mock
 
@@ -39,7 +39,10 @@ class Repository(unittest.TestCase):
     """A pull request branch `pr` with a reviewed commit, in a real temporary repository."""
 
     def setUp(self):
-        self.enterContext(chdir(self.enterContext(tempfile.TemporaryDirectory())))
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(directory.name)
         self.git("init", "-q", "-b", "main")
         for key, value in (("user.email", "t@example.com"), ("user.name", "T"), ("commit.gpgsign", "false"),
                            ("core.autocrlf", "false")):
@@ -262,8 +265,10 @@ class RequestTest(Repository):
         super().setUp()
         self.git("update-ref", "refs/remotes/origin/main", "main")
         self.hub = FakeGitHub(self.git)
-        self.enterContext(mock.patch.object(code_review.sweep, "gh_text", self.hub.gh))
-        self.enterContext(mock.patch.dict("os.environ", GITHUB_REPOSITORY="o/r", SDD_MAINTAINERS="ada, grace"))
+        for patcher in (mock.patch.object(code_review.sweep, "gh_text", self.hub.gh),
+                        mock.patch.dict("os.environ", GITHUB_REPOSITORY="o/r", SDD_MAINTAINERS="ada, grace")):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def push(self):
         """A material change that the last review doesn't cover."""
