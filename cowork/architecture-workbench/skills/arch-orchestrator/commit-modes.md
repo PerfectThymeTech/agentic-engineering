@@ -115,8 +115,8 @@ retype them. An output-only request gets the items file and no PC commands.
    `transfer apply --root "<work>" --file FILE --digest DIGEST --confirmed-by "<name>"`
    with the digest that was shown. It applies the whole set or nothing.
    On a refusal, give the reason and pack again from the current record;
-   never add the items by hand. Follow `followUpNeeded`, `proposals` and
-   `open`, then continue with the normal review and CP8.
+   never add the items by hand. Follow `followUpNeeded`, `proposals`,
+   `notAnswered` and `open`, then continue with the normal review and CP8.
 
 The digest shows that the file is unchanged since `pack`. It does not prove
 who wrote the items or that the chat recorded them correctly, so the person

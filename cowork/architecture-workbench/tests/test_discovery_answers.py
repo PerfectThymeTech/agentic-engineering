@@ -884,6 +884,7 @@ class TransferPack(TransferCase):
             "another publisher": lambda i: i["evidence"][0]["research"].update(publisher="Another"),
             "unknown topic": change("evidence", 0, topics=["TOP-nothing"]),
             "repeated key": repeat("evidence"),
+            "repeated finding": repeat("evidence", key="again", statement="one batch  supports 20 requests."),
             "key used twice": change("evidence", 0, key="batching"),
             "answered twice": repeat("answers"),
             "answered and open": lambda i: i["open"].append({"question": self.known}),
@@ -920,6 +921,26 @@ class TransferPack(TransferCase):
             "variant": "source-inclusion", "title": "Which sources may I use?", "whyItMatters": "Scope."})["id"]
         items["answers"][0]["question"] = gate
         self.refused(items, gate)
+
+    def test_an_answer_the_record_already_has_is_refused(self):
+        said = {"choice": 6, "text": "Calls double at month end.", "classification": "new-information",
+                "responseSource": "human"}
+        for index, transferred in enumerate((None, {"respondedAt": self.at, "transfer": "0" * 32})):
+            with self.subTest(transferred=transferred):
+                items = self.items()
+                answer = items["answers"][index]
+                answer.update(said)
+                with mock.patch.object(wb, "iso", return_value=self.at if transferred is None else wb.iso(wb.now_utc())):
+                    wb.apply_answer(self.record, answer["question"], 6, said["text"], self.lead, "new-information",
+                                    from_request=True, response_source="human", transferred=transferred)
+                self.reload()
+                self.assertEqual(self.record.item(answer["question"])["status"], "open")
+                self.refused(items, f"{answer['question']}.*already")
+                for values in ({"text": "Calls triple."}, {"by": "Second Operator"},
+                               {"at": "2026-01-15T10:45:00+01:00"}):
+                    items["answers"][index] = {**answer, **values}
+                    self.pack(items)
+                    self.out.unlink()
 
     def test_scripted_responses_need_a_test_record(self):
         items = self.items()
@@ -1066,6 +1087,9 @@ class TransferApply(TransferCase):
         items["answers"][2].update(classification="new-information", text="Calls double at month end.")
         self.ready(items)
         result = self.apply()
+        asked = next(q for q in self.work.items("Q") if q["title"] == "How many calls arrive per second?")["id"]
+        self.assertEqual((result["answered"], result["notAnswered"]),
+                         ([self.known], [{"question": asked, "status": "open"}]))
         said = [i for i in map(self.work.item, result["created"]) if i.get("answerQuestion")]
         self.assertEqual([(i["statement"], i["speakerOrAuthor"], i["sourceDate"]) for i in said],
                          [("Calls double at month end.", self.lead, "2026-01-15")])

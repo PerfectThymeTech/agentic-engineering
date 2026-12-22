@@ -8629,6 +8629,7 @@ def _check_transfer(data: object, definition: str | None = None) -> None:
         first = addresses.setdefault(_address(source), key)
         if first != key:
             raise WorkbenchError(f"sources {first} and {key} have the same address")
+    findings: dict = {}
     for item in data["evidence"]:
         source = sources.get(item["source"])
         if not source:
@@ -8639,6 +8640,9 @@ def _check_transfer(data: object, definition: str | None = None) -> None:
             raise WorkbenchError(f"evidence {item['key']}: {exc}") from exc
         if item["research"]["publisher"] != source["publisher"]:
             raise WorkbenchError(f"evidence {item['key']}: its publisher differs from source {item['source']}")
+        first = findings.setdefault((item["source"], _title_key(item["statement"])), item["key"])
+        if first != item["key"]:
+            raise WorkbenchError(f"evidence {first} and {item['key']} are the same finding")
     new, titles = {q["key"]: q for q in data["questions"]}, {}
     for key, question in new.items():
         try:
@@ -8730,6 +8734,11 @@ def _check_transfer_items(project: Project, data: dict) -> None:
             raise WorkbenchError(f"{ref} has another title in the record")
         if "choice" in item:
             _check_transfer_choice(item, question)
+            if any((e.get("text"), e.get("by"), e.get("responseSource"))
+                   == (item["text"], item["by"], item["responseSource"])
+                   and parse_ts(e.get("respondedAt") or e["at"]) == parse_ts(item["at"])
+                   for e in question.get("answerEvents", [])):
+                raise WorkbenchError(f"{ref} already has this answer in the record")
     if (any(a["responseSource"] == "scripted" for a in data["answers"])
             and not manifest["project"].get("testRecord")):
         raise WorkbenchError("scripted responses are only for test records")
@@ -8904,14 +8913,19 @@ def _add_transfer(staged: Project, data: dict, cycle: str, by: str) -> dict:
             "sourceType": "web-public", "sourceTitle": staged.item(source)["title"]})
     questions = {q["key"]: add_item_with_rules(staged, "Q", {k: v for k, v in q.items() if k != "key"})["id"]
                  for q in data["questions"]}
-    result: dict = {"answered": [], "proposals": [], "followUpNeeded": []}
+    result: dict = {"answered": [], "notAnswered": [], "proposals": [], "followUpNeeded": []}
     for a in data["answers"]:
         identifier, free = questions.get(a["question"], a["question"]), a["choice"] == 6
         outcome = apply_answer(staged, identifier, a["choice"], a["text"] if free else None, a["by"],
                                a["classification"] if free else None, from_request=True,
                                response_source=a["responseSource"],
                                transferred={"respondedAt": a["at"], "transfer": data["id"]})
-        result["proposals" if outcome.get("proposal") else "answered"].append(identifier)
+        if outcome.get("proposal"):
+            result["proposals"].append(identifier)
+        elif outcome["status"] == "answered":
+            result["answered"].append(identifier)
+        else:
+            result["notAnswered"].append({"question": identifier, "status": outcome["status"]})
         if outcome.get("followUpNeeded"):
             result["followUpNeeded"].append({"question": identifier, "next": outcome["followUpNeeded"]})
     created = []

@@ -79,3 +79,4 @@ on the human's behalf.
 - 2026-12-22 — T014: generated blocks escape all register text; hostile text covered for the brief, meeting pack and decision pages
 - 2026-12-22 — T015: CP1 order is ask, answer, approve, then source status; the documented order is tested end to end
 - 2026-12-22 — T016: one address check for cards, approvals, transfers and the brief; hidden parameters and private networks withheld
+- 2026-12-22 — T017: T017 done: repeated findings and already recorded answers are refused; open outcomes listed as notAnswered; 27 transfer tests and the packaged journey pass
