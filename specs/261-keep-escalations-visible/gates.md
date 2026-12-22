@@ -1,13 +1,13 @@
 ---
 feature: 261-keep-escalations-visible
 issue: 261
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: passed
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -49,3 +49,4 @@ on the human's behalf.
 - 2026-12-22 — clarify passed: fresh scan after round 1 found nothing left to ask
 - 2026-12-22 — plan created or updated
 - 2026-12-22 — tasks created or updated
+- 2026-12-22 — analyze passed after 1 pass(es) on f521555: 0 findings; Q4 waits for approval; Q1-Q3 answers recorded in questions.md at 8e7c535
