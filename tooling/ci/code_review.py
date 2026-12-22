@@ -133,6 +133,11 @@ def coverage(reviews: list[dict], base: str, head: str) -> Coverage:
     return Coverage(reviewed, f"{since}{shown}{more} changed since")
 
 
+def base_ref(branch: str) -> str:
+    """The fetched tip of the pull request's base branch."""
+    return f"refs/remotes/origin/{branch}"
+
+
 def automatic_requests(pr: dict, timeline: list[dict]) -> int:
     """Automatic Copilot requests since the pull request last became ready: the workflow token's, and the
     readiness request, which GitHub credits to a person. That one exists only the first time a pull request
@@ -156,7 +161,7 @@ def request(api: GitHub, number: int) -> str:
         return "draft"
     if sweep.review_pending(timeline) or any(r["login"] in sweep.COPILOT_REVIEWERS for r in pr["requested_reviewers"]):
         return "pending"
-    if coverage(api.pages(f"pulls/{number}/reviews"), f"refs/remotes/origin/{pr['base']['ref']}", head).covered:
+    if coverage(api.pages(f"pulls/{number}/reviews"), base_ref(pr["base"]["ref"]), head).covered:
         return "covered"
     if automatic_requests(pr, timeline) >= LIMIT:
         return "exhausted"

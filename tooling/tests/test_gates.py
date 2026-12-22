@@ -1477,7 +1477,7 @@ class TriageSweepTest(unittest.TestCase):
                       "github.event_name != 'pull_request'", "!inputs.wait",
                       "group: sdd-ci-recovery-pr-${{ matrix.pr }}", "cancel-in-progress: false",
                       "name: sdd-ci-recovery", "deployment: false", "persist-credentials: false",
-                      "ref: ${{ github.sha }}", "SDD_CI_STATE_KEY: ${{ secrets.SDD_CI_STATE_KEY }}",
+                      "ref: ${{ github.sha }}", "fetch-depth: 0", "SDD_CI_STATE_KEY: ${{ secrets.SDD_CI_STATE_KEY }}",
                       "python3 tooling/ci/triage_sweep.py --recover-ci"):
             self.assertIn(guard, job)
         self.assertNotIn("contents: write", job)

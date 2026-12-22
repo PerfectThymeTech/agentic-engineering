@@ -57,7 +57,7 @@ only replied gives none.
   `gh aw compile --validate --no-check-update` (CI's gh-aw version) leaves no
   diff; no push means no call, and a failed request leaves the job's result
   unchanged.
-- [ ] T005 [US2] Use the shared coverage and request in `tooling/ci/ci_recovery.py`
+- [X] T005 [US2] Use the shared coverage and request in `tooling/ci/ci_recovery.py`
   and `tooling/ci/ci_recovery_github.py`, and make the recover job's checkout
   in `.github/workflows/sdd-triage-sweep.yml` full. While the code review is
   missing, skip only the `SDD gates` check

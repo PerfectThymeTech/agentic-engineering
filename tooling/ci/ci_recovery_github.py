@@ -18,10 +18,12 @@ from urllib.parse import quote
 
 import auto_continue
 import ci_recovery as recovery
+import code_review
 import notify
 from ci_recovery import Ineligible, Pending, Stop, Unavailable
 
 POLICY_PATH = Path(".github/sdd-ci-recovery.json")
+GATES_CHECK = "SDD gates"
 TRUSTED_EVENTS = {"workflow_run", "check_run", "issue_comment", "schedule", "workflow_dispatch"}
 
 FEATURE_QUERY = """query($owner:String!, $name:String!, $pr:Int!, $gates:String!, $tasks:String!, $questions:String!) {
@@ -494,21 +496,27 @@ class GitHub:
             commit = self.request([f"repos/{self.repo}/git/commits/{merge}"])
             if commit["sha"] != merge or [p["sha"] for p in commit["parents"]] != [snapshot.base, snapshot.head]:
                 raise Ineligible("Required checks are not for the current test merge")
-            effective = recovery.effective_checks(expected, self._checks(snapshot.number, snapshot.head),
-                                                  self._checks(snapshot.number, merge))
-            recovery.require_passing_checks(effective)
-            self.check_spec_activity(snapshot.number)
             reviews = self.pages(f"pulls/{snapshot.number}/reviews")
-            return recovery.missing_review(snapshot.head, reviews, self.sweep.GH_AW_FOOTER)
+            covered = code_review.coverage(reviews, code_review.base_ref(snapshot.base_ref), snapshot.head).covered
+            checks = [self._checks(snapshot.number, sha) for sha in (snapshot.head, merge)]
+            if not covered:
+                # SDD gates fails until this review covers the head. Waiting for it here would never end.
+                expected.pop(GATES_CHECK, None)
+                checks = [[check for check in found if check.get("name") != GATES_CHECK] for found in checks]
+            recovery.require_passing_checks(recovery.effective_checks(expected, *checks))
+            self.check_spec_activity(snapshot.number)
+            return recovery.missing_review(snapshot.head, reviews, self.sweep.GH_AW_FOOTER, covered)
         except (KeyError, TypeError, AttributeError):
             raise Ineligible("Missing independent review evidence") from None
 
     def request_review(self, number: int, kind: recovery.Reviewer) -> None:
         if kind == "code":
-            response = self._command(["pr", "edit", str(number), "--repo", self.repo,
-                                      "--add-reviewer", "@copilot"], use_relay=True)
-            if response.strip() != f"https://github.com/{self.repo}/pull/{number}":
-                raise Ineligible("Copilot review request not confirmed")
+            try:
+                outcome = code_review.request(self, number)
+            except (KeyError, TypeError, AttributeError):
+                raise Ineligible("Copilot review request not confirmed") from None
+            if outcome not in ("requested", "pending", "covered"):
+                raise Ineligible(f"No Copilot review requested: {outcome}")
         elif kind == "spec":
             labels = self.request(["--method", "POST", f"repos/{self.repo}/issues/{number}/labels",
                                    "-f", "labels[]=sdd:re-review"], use_relay=True)
