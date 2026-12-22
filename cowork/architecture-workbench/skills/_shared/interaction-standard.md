@@ -26,6 +26,9 @@ At a round boundary, use `question summary --root <work> --access <access>`
 with the session's `destination` result, or omit access if unverified.
 Present **Destination and access · cycle and round** first. Summarize
 findings with sources, open lead gaps and customer follow-ups separately.
+Name who gave each finding, when, the response type and whether it is
+partial. List `proposals` apart from findings: a delegated or scripted
+response stays an open gap until a person confirms it.
 State the pending save status separately from the round decision.
 
 Only if `decision` is present, use one native process control with

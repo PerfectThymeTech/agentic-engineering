@@ -1342,9 +1342,10 @@ def round_summary(project: Project, access: str) -> dict:
     manifest = project.require_manifest()
     destination = ("Test record: not a system of record" if manifest["project"].get("testRecord")
                    else _folder_url(manifest["locations"]["sharepointRoot"]))
-    findings = [{"id": q["id"], "question": q["title"], "answer": q["answer"]["text"]}
-                for q in project.items("Q") if _lead_question(q) and q.get("askedInCycle") == cycle
-                and q.get("technicalRound") == budget["round"] and answered(project, q["id"])]
+    asked = {q["id"] for q in project.items("Q") if _lead_question(q) and q.get("askedInCycle") == cycle
+             and q.get("technicalRound") == budget["round"]}
+    findings = [a for a in current_answers(project) if a["id"] in asked]
+    proposals = [p for p in current_proposals(project) if p["id"] in asked]
     lead, customers = [], []
     for q in _open_information(project):
         gaps = lead if _lead_question(q) else customers
@@ -1357,7 +1358,8 @@ def round_summary(project: Project, access: str) -> dict:
                     "options": ["Stop", "Continue"]}
     return {"destination": destination, "access": access, "cycle": cycle, "round": budget["round"],
             "roundState": budget["roundState"], "statement": budget["statement"], "findings": findings,
-            "leadGaps": lead, "customerGaps": customers, "decision": decision, "saveStatus": "pending: not committed"}
+            "proposals": proposals, "leadGaps": lead, "customerGaps": customers, "decision": decision,
+            "saveStatus": "pending: not committed"}
 
 
 def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = False) -> dict:

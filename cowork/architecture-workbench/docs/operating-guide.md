@@ -451,8 +451,9 @@ you're asked for, if any. IDs and logs stay in the record.
 Technical rounds start with `question start --root WORK` (five questions
 by default, `--round-size` 5–10). Each useful gap gets one card. You can
 stop early between cards. With further eligible questions, `question summary
---root WORK` shows destination, current access, findings and remaining
-gaps, then Stop or Continue. Pass `--access` from the current destination
+--root WORK` shows destination, current access, each finding with its
+respondent, date, response type and status, proposals still to confirm and
+remaining gaps, then Stop or Continue. Pass `--access` from the current destination
 check or leave it unverified. Only a named `question continue --root WORK
 --by "Lead Name"` starts the next round. `question stop --root WORK --reason
 person-stopped --by "Lead Name"` ends the interview, not the project. Resume

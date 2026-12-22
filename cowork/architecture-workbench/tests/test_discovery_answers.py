@@ -283,6 +283,33 @@ class BriefAnswers(DiscoveryCase):
         self.assertIn(f"- {second}:".encode(), path.read_bytes())
         self.assertFalse([p for p in wb.check_handoff(self.project)["problems"] if "stale" in p])
 
+    def test_round_summary_matches_the_brief(self):
+        qids = self.two_rounds()
+        first, second = self.first_round, self.question("summary")
+        answers = self.section(self.brief(), "Answers from this project")
+        findings = {f["id"]: f for f in first["findings"] + second["findings"]}
+        self.assertEqual(set(findings), set(re.findall(r"^- (Q-\d+):", answers, re.M)))
+        for qid, finding in findings.items():
+            saved = self.project.item(qid)
+            self.assertEqual({k: finding[k] for k in ("question", "answer", "by", "at", "responseSource")}, {
+                "question": saved["title"], "answer": saved["answer"]["text"], "by": self.lead,
+                "at": saved["answer"]["at"], "responseSource": "human"})
+        self.assertEqual((findings[qids[7]]["status"], findings[qids[0]]["status"]), ("partial", "complete"))
+        proposals = {p["id"]: p["responseSource"] for p in first["proposals"] + second["proposals"]}
+        self.assertEqual(proposals, {qids[2]: "delegated", qids[5]: "scripted"})
+        gaps = [g["id"] for g in second["leadGaps"]]
+        for index in (2, 3, 5, 7):
+            self.assertIn(qids[index], gaps)
+
+    def test_a_round_of_skips_has_no_findings(self):
+        self.technical(5)
+        self.question("start")
+        for _ in range(5):
+            asked = self.question("next")["ask"][0]["id"]
+            self.ask(asked)
+            self.question("answer", "--id", asked, "--by", self.lead, "--skip")
+        summary = self.question("summary")
+        self.assertEqual((summary["findings"], summary["proposals"], len(summary["leadGaps"])), ([], [], 5))
 
 
 if __name__ == "__main__":
