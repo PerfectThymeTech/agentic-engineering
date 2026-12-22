@@ -16,9 +16,10 @@ fails the rule then gets a new **Manual action required** handoff kind,
 status and tracking notice) instead of silence.
 
 If a maintainer marks the draft ready while the sweep is writing that
-notice, the sweep removes only the exact handoff it just wrote and keeps
-every other edit (research R7). When it can't confirm that cleanup, it
-writes nothing more and tells the maintainer in the sweep summary.
+notice, the sweep doesn't write again. It records no tracking notice and
+reports the race in the sweep summary, so the maintainer can remove the
+stale notice (research R7, Q8: B). When it can't confirm the pull request
+state after the write, it prints neutral guidance instead.
 
 ## Technical Context
 
@@ -38,9 +39,9 @@ writes nothing more and tells the maintainer in the sweep summary.
 
 **Performance Goals**: No added API reads beyond the issue labels the sweep already reads
 
-**Constraints**: No change to workflow permissions, tokens, trusted events, policy or merge controls (FR-007, SC-004). Publication keeps every existing trust check (default-branch checkout, same repository, status-region ownership). GitHub can't make the body PATCH conditional on the draft state, so a race is reconciled after the write, only for bytes this call owns (R7)
+**Constraints**: No change to workflow permissions, tokens, trusted events, policy or merge controls (FR-007, SC-004). Publication keeps every existing trust check (default-branch checkout, same repository, status-region ownership). GitHub can't make the body PATCH conditional on the draft state. Each publication sends at most one body PATCH, and a race is reported, never cleaned up by a second write (R7, Q8: B)
 
-**Scale/Scope**: Two decision sites, one new handoff reason, one guarded cleanup in `status_block.publish_handoff`, about eight regression tests and two documentation passages
+**Scale/Scope**: Two decision sites, one new handoff reason, one write-free race report in `status_block.publish_handoff`, about ten regression tests and two documentation passages
 
 ## Constitution Check
 
@@ -54,7 +55,7 @@ writes nothing more and tells the maintainer in the sweep summary.
 | IV. One issue, one feature, one branch, one PR | Pass | Issue #260, `specs/260-ready-bug-drafts/`, PR #262. Restores FR-001 and FR-005 of `specs/182-promote-cloud-drafts` without editing that directory |
 | V. Separation of duties | Pass | No self-review; readiness isn't approval |
 | VI. Secure by default | Pass | No permission, token or trigger change. The `bug` label needs triage access to change after the form sets it. Idea assessments stay excluded |
-| VII. Simplicity and traceability | Pass | One shared predicate, one manual reason and one guarded cleanup; no new state, label or workflow. Rejected alternatives are listed below |
+| VII. Simplicity and traceability | Pass | One shared predicate, one manual reason and one write-free race report; no new state, label or workflow. Rejected alternatives are listed below |
 
 Post-design re-check: still passes. The design adds no dependency, permission or new publication path.
 
@@ -83,7 +84,7 @@ tooling/ci/
 ├── readiness.py           # eligible_request(labels): shared request-type rule
 ├── readiness_github.py    # candidate() and sweep() use the rule; sweep publishes the `issue` handoff
 ├── notify.py              # MANUAL_REASONS["issue"]
-└── status_block.py        # publish_handoff: reconcile an `issue` handoff written as the PR became ready
+└── status_block.py        # publish_handoff: report an `issue` handoff written as the PR became ready
 tooling/tests/
 └── test_readiness.py      # regression coverage (FR-008)
 docs/
@@ -101,24 +102,51 @@ maintainer readies it, as for any gate-script change.
 Review threads E5009379866 and E5009459585 describe one race. A draft
 becomes ready between `publish_handoff`'s pre-write read and its body
 PATCH, so the draft-only `issue` advice lands on a ready pull request.
-The fix (T005, research R7) stays inside `publish_handoff`:
+GitHub offers no conditional write, and the maintainer chose no automatic
+cleanup write (P260-a4, Q8: B). The fix (T005, research R7) stays inside
+`publish_handoff` and only changes what is reported:
 
-1. Writing is unchanged: the pre-write read must match, then the PATCH.
-2. If the original kind is `issue` and the post-write read shows a ready
-   pull request, check ownership: open, same repository, head and closing
-   issue, one status region, one handoff region, and that region equal
-   byte for byte to the one this call wrote.
-3. Replace only that region with the pre-write body's handoff region (or
-   none). Re-read and write only if the revision hasn't moved since the
-   post-write read; re-read after the write and require the cleaned body.
-4. Never record a tracking notice for the round; print nothing on a
-   verified cleanup.
-5. On any failed check or error, write nothing more and print one
-   summary-only **Manual action required** line asking the maintainer to
-   remove the notice if it's still there. If the pull request is a draft
-   again, the existing draft fallback applies.
+1. Writing is unchanged: the pre-write read must match, then exactly one
+   body PATCH. If the pull request is already ready at the pre-write read,
+   nothing is written or printed (unchanged).
+2. Once the `issue` PATCH has been sent, including a PATCH call that
+   raises, the call never writes the body again, never restores an
+   earlier body or handoff and never records a tracking notice unless the
+   post-write read confirms a draft exactly as today.
+3. If the post-write read fails, or the PATCH raised, the state is
+   unknown (Q9: A): print only the neutral line from the contract.
+4. If the post-write read shows a ready pull request, print the race line
+   only when both hold (Q10: A, Q11: A):
+   - the live revision equals the pre-write `revision()` snapshot except
+     `draft`, `body` and `updated_at` (number, state, labels, title, head
+     repository and SHA, base SHA and ref unchanged), and
+   - one shared region helper, also used by `with_handoff`, returns the
+     exact handoff slice, separators included, and the live slice equals
+     byte for byte the slice in the body this call wrote (this covers the
+     `hold` and `return` renderings and CRLF bodies).
 
-`disputed` and `uncertain` handoffs are never reconciled or suppressed.
+   Otherwise print the neutral line.
+5. If the post-write read shows a draft, the existing draft path applies
+   unchanged (Q12: A): a confirmed draft records the tracking notice, and
+   a changed draft raises and prints the text rendered for its current
+   or held state, with no tracking notice for the old round.
+
+`disputed` and `uncertain` handoffs keep their behavior. Restoring or
+removing a handoff (Q13) and counting a cleanup write (Q14) only applied
+to a cleanup, so they don't apply here. Acceptance stays in the tasks
+(Q14: A): T005 counts body PATCHes and requires exactly one per
+publication and no tracking write on new and tracked pull requests.
+
+**Residual stale guidance.** After the race line, the `issue` notice stays
+in the ready pull request's status until a maintainer removes it or a
+later SDD gates status refresh rebuilds the block. That refresh rebuilds
+the handoff from the tracking record (`status_block.tracked_notice`), which
+has no notice for the round, so it normally drops the stale notice.
+Nothing guarantees such a refresh runs soon: the sweep writes with
+`GITHUB_TOKEN`, which starts no workflow, a `ready_for_review` refresh can
+run before the PATCH lands, and the refresh skips ambiguous or moving pull
+requests. Later sweeps stay silent on a ready pull request. The summary
+line is the only report, so the maintainer may see the stale notice first.
 
 ## Rejected alternatives
 
@@ -137,7 +165,8 @@ Details and evidence are in [research.md](research.md).
 | Conditional GraphQL `updatePullRequest` | The mutation has no precondition input (R7) |
 | Restore the whole pre-write body | It would overwrite concurrent edits (R7) |
 | Remove any `issue` handoff on a ready PR | It could remove a notice this call didn't write or a person edited (R7) |
-| Leave the body and only warn in the summary | The ready row requires the PR status unchanged when cleanup is verifiable (R7) |
+| Reconcile the exact written handoff with a second, guarded PATCH | Without a conditional write it can still overwrite an edit made between its read and its write; the maintainer chose no automatic cleanup write (R7, Q8: B) |
+| Record a tracking notice or print the draft `issue` text after an unconfirmed write | Neither the draft nor the race advice is known to be accurate (R7, Q9: A) |
 | Only re-read again just before the PATCH | It narrows the window but can't close it (R7) |
 
 ## Complexity Tracking

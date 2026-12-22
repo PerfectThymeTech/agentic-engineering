@@ -19,10 +19,10 @@ Expected: every test passes, including:
   or has `assess:idea`, gets **Manual action required** with the `issue`
   reason in both the summary and the PR status, and is not promoted;
 - closed, local, exempt and paused cases stay silent;
-- a draft made ready at the `issue` PATCH boundary ends with the pre-write
-  handoff region and every concurrent edit, an empty summary and no
-  tracking notice; an edited notice or a moved revision is left alone and
-  gets the summary-only race line.
+- a draft made ready at the `issue` PATCH boundary gets exactly one body
+  PATCH, no cleanup write and no tracking notice, and the summary-only
+  race line; a moved revision, an edited or moved notice, a failed
+  post-write read or a PATCH that raised gets the neutral line instead.
 
 ## 2. Full tooling suite
 

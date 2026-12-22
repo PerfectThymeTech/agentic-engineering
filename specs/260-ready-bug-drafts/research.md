@@ -88,58 +88,59 @@
   PATCHes the body. If a maintainer selects **Ready for review** after
   that read and before the PATCH, the PATCH installs the draft-only
   `issue` handoff on a ready pull request. The post-write read sees the
-  transition and suppresses the summary (6de8648), but the body keeps the
-  stale advice. That breaks the contract's ready row: summary nothing, PR
-  status unchanged.
-- **Decision**: Reconcile only the exact handoff this call installed.
-  When the original handoff kind is `issue` and the post-write read shows
-  the pull request is no longer a draft, `publish_handoff`:
-  1. Confirms ownership on that read: the same number, open, same
-     repository, the same head SHA, the same closing issue
-     (`matches_issue`), exactly one status region and one handoff region,
-     and a handoff region that is byte for byte the one this call wrote
-     into `updated`. This covers the `issue` notice and its `hold` or
-     `return` rendering.
-  2. Builds the cleaned body from that live body: it replaces only the
-     handoff region with the pre-write body's handoff region, or removes
-     it when the pre-write body had none. Every other byte of the live
-     body, including concurrent edits, stays.
-  3. Re-reads immediately before the cleanup PATCH and writes only if the
-     revision equals the post-write read's revision. After the PATCH it
-     re-reads again and requires the cleaned body with an otherwise
-     unchanged revision, apart from `updated_at`.
-  4. Never calls the tracking `notice`, so the `sdd:ready-tracked` record
-     gets no notice for that round, and prints nothing to the summary
-     when the cleanup is verified.
-  5. When any check fails, a read or write raises, or the revision moves
-     again, it writes nothing more and prints one summary-only line:
-     `**Manual action required** · <head12> · Maintainer: this pull
-     request became ready while the sweep published the ineligible-issue
-     notice, and the sweep couldn't confirm removing it. Remove that
-     notice from the pull request status if it's still there.` If the
-     last read shows a draft again, the existing draft fallback applies
-     instead (the `issue` text in the summary).
-  `disputed` and `uncertain` handoffs are never reconciled or suppressed,
-  and their behavior stays as tested today.
+  transition and suppresses the summary (6de8648), so the stale advice
+  stays in the body with no report at all. If the post-write read fails,
+  the fallback prints the draft `issue` text, which may be wrong too.
+- **Decision** (analyze round 4, P260-a4: Q8: B, which controls; Q9–Q12
+  and Q14: A where consistent with it): report the race and never write
+  again. Once the `issue` PATCH has been sent, `publish_handoff`:
+  1. Never sends another body PATCH, never restores an earlier body or
+     handoff and records a tracking notice only when the post-write read
+     confirms a draft, as today.
+  2. Prints a neutral summary-only line when the PATCH raised or the
+     post-write read fails (Q9: A), because the state is unknown.
+  3. Prints the summary-only race line when the post-write read shows a
+     ready pull request whose revision equals the pre-write snapshot
+     except `draft`, `body` and `updated_at` (Q10: A), and whose handoff
+     region, located by the one helper `with_handoff` also uses, equals
+     byte for byte the region this call wrote (Q11: A). Any other ready
+     result gets the neutral line.
+  4. Keeps the existing draft path when the post-write read shows a draft
+     (Q12: A): it prints the text rendered for the current or held state
+     and records no tracking notice for the old round when the revision
+     moved.
+  `disputed` and `uncertain` handoffs keep their behavior. Q13 (restore or
+  remove) and the cleanup-write count in Q14 only applied to a cleanup
+  write, so they don't apply. Acceptance stays in T005 (Q14: A).
+- **Residual stale guidance**: the race line leaves the `issue` notice in
+  the ready pull request's status. It stays until a maintainer removes it
+  or a later SDD gates status refresh rebuilds the block from the tracking
+  record (`status_block.tracked_notice`), which has no notice for the
+  round, so the refresh normally drops it. No refresh is guaranteed soon:
+  the sweep's `GITHUB_TOKEN` write starts no workflow, a `ready_for_review`
+  refresh can run before the PATCH lands, the refresh skips a changed head,
+  ambiguous markers or a pull request that changed during the refresh, and
+  later sweeps stay silent on a ready pull request. The neutral line can
+  leave the same stale notice, and the summary is the only report.
 - **Rationale**: The write can't be made conditional on the draft state.
   The REST `PATCH /repos/{owner}/{repo}/pulls/{n}` ignores `If-Match`: it
   answers 412 but still applies the body
   ([community discussion #50084](https://github.com/orgs/community/discussions/50084)),
   and the GraphQL `updatePullRequest` mutation has no precondition input.
-  Exact-match reconciliation removes only bytes this call owns, so a
-  concurrent author edit survives, and an edited or moved notice is left
-  for a person rather than overwritten. The remaining window between the
-  pre-cleanup read and the cleanup PATCH is the same bounded window every
-  status write already accepts; the post-cleanup read detects a loss and
-  reports it.
+  Any cleanup write therefore has its own unguarded window in which it
+  could overwrite a person's edit without anyone noticing. The maintainer
+  preferred a stale but reported notice over that risk (Q8: B). The trust
+  and region checks keep the race line from naming a notice the sweep
+  didn't write, or from claiming a race after unrelated changes.
 - **Alternatives considered**: An `If-Match` conditional PATCH (rejected:
   GitHub applies the write despite the 412). A GraphQL conditional update
   (rejected: no such input). Restoring the whole pre-write body (rejected:
   it overwrites concurrent edits to the title area, author text and
   checklists). Removing any `issue` handoff found on a ready pull request
   (rejected: it could remove a notice this call didn't write, or one a
-  person edited). Leaving the body and only printing a summary warning
-  (rejected: the ready row requires the PR status to stay unchanged when
-  the cleanup can be verified). Re-reading once more just before the first
-  PATCH (rejected: it narrows the window but can't close it, so the
-  reconciliation is still needed).
+  person edited). Reconciling only the exact written handoff with a
+  second, re-read-guarded PATCH (the pass 4 design; rejected by Q8: B
+  because the window between its read and write stays unguarded).
+  Printing the draft `issue` text or recording a tracking notice after an
+  unconfirmed write (rejected by Q9: A). Re-reading once more just before
+  the first PATCH (rejected: it narrows the window but can't close it).

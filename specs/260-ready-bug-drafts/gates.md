@@ -1,7 +1,7 @@
 ---
 feature: 260-ready-bug-drafts
 issue: 260
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -101,3 +101,8 @@ on the human's behalf.
 - 2026-12-22 — tasks: Phase 5 heading names User Story 2 so size.py can group T005 [US2] (no task wording change)
 - 2026-12-22 — approval round 3 record (Q7, design revision ebe52b0, approval PR #262 comment 7929025698, ledger commit c14f5b5) preserved before the analyze round 4 questions replace questions.md
 - 2026-12-22 — analyze pass 4: 7 finding(s) posted as questions (P260-a4, Q8-Q14, revision c9dcedd)
+- 2026-12-22 — analyze round 4 answers (P260-a4 Q8: B, Q9: A, Q10: A, Q11: A, Q12: A, Q13: A, Q14: A by @marvinbuss, PR #262 comment 7942831493, presented revision c9dcedd); decisions.py: 7 settled, 0 reply issues; Q8 B controls: no automatic cleanup write; Q9-Q12 and Q14 apply only where consistent with no second write; Q13 and the cleanup parts of Q14 are inapplicable
+- 2026-12-22 — analyze round 4 record (P260-a4, revision c9dcedd, scan pass 4 D1 U1 D2 U2 I1 D3 C1, answers PR #262 comment 7942831493) preserved in commit 391ddd3 before analyze round 5 replaces questions.md
+- 2026-12-22 — plan changed (Q8: B): publication race is reported, never cleaned up; at most one body PATCH, race line only on a confirmed trust snapshot and exact handoff region, neutral line on unknown state; residual stale notice documented in plan, research R7, contract, data model and quickstart; spec unchanged; tasks, analyze, approval, implement and converge reopened, Q7 approval for ebe52b0 stays superseded
+- 2026-12-22 — T005 reworded for the race report (one PATCH, zero cleanup writes, no tracking write on untracked and tracked PRs, retarget, exemption, CRLF, hold, return, moved region, failed read, applied-then-raised PATCH, return to draft)
+- 2026-12-22 — tasks regenerated: T001-T004 done, T005 open
