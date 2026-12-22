@@ -636,25 +636,30 @@ lists every code with its next actor and action. In short:
   or the claim no longer matches this round. Answer the refreshed index with
   its new code, or reply inline.
 - **Restore evidence** (`history_incomplete`, `authority_unavailable`,
-  `lock_incomplete`, `lock_disagrees`, `original_unverified` at selection,
-  `index_unreadable`). The review or lock history, the response or the index
-  can't be read. Nothing was claimed or written. Restore access and refresh
+  `lock_incomplete`, `lock_disagrees`, `original_unverified` at selection).
+  The review or lock history or the response can't be read. Nothing was
+  claimed or written. Restore access and refresh
   on a stable head. While the two lock histories disagree (#241), reply
   inline or use the reset below.
 - **Check what landed** (`outputs_invalid`). Publication stopped before
   this check published anything more. Read the round summary and the
   thread replies, then use the reset below for anything left.
-- **Completed.** When the claimed round published successfully, the sweep
-  rereads the index and then posts a fresh one with a new code, once. If
-  the index changed in the meantime, it leaves the newer one alone.
+- **Completed** (`rotation_unproven`). The claimed round published
+  successfully. The claim stays in place and the sweep doesn't touch the
+  index: GitHub can't update a comment only if nobody edited it, so any
+  rewrite could overwrite a person's newer edit. Confirm the round's
+  replies, then delete the **Review decisions** comment; the next sweep
+  posts a fresh one with a new code. A repeated sweep reports the same line
+  and writes nothing.
 
-The sweep never retires a failed claim itself. It can't prove which claim a
-failed round checked, or keep other triage rounds out while it writes, so
-automatic recovery is a separate proposal
+The sweep never rewrites a claimed index and never retires a failed claim
+itself. It can't prove which claim a failed round checked, or keep other
+triage rounds and people out while it writes, so automatic recovery is a
+separate proposal
 ([#267](https://github.com/PerfectThymeTech/agentic-engineering/issues/267)).
-A run whose kind (grouped or inline) can't be determined blocks every
-rotation as `publication_possible` once its publisher ran in any attempt,
-even successfully.
+A run whose kind (grouped or inline) can't be determined reports a
+completed round as `publication_possible` instead once its publisher ran in
+any attempt, even successfully.
 
 **Manual reset.** After the three-hour window, a failed claim stays in
 place and its line names the reset: `reset_required` when nothing else is
