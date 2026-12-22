@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 4
 converge_gap_passes: 3
-review_rounds: 0
+review_rounds: 1
 updated: 2026-12-22
 ---
 
@@ -86,3 +86,5 @@ on the human's behalf.
 - 2026-12-22 — converge pass 3: T019 closed; 383 tests pass; one Low gap in the confirmation file check appended as T020
 - 2026-12-22 — T020: T020 done: a confirmation file inside the record is refused in both path forms; start confirmation tests pass
 - 2026-12-22 — converged after 4 pass(es); tests green
+- 2026-12-22 — review round 1: 3 applied, 1 rejected, 1 escalated
+- 2026-12-22 — review round 1 verification: offline Linux Workbench unittest suite passed (386 run, 2 Windows-only skips), including both packaged layouts and golden-cycle tests; schema self-check and skills lint passed. Live Cowork and connector behavior were not tested.
