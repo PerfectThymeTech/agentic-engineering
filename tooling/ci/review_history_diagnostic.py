@@ -225,7 +225,9 @@ class _Watchdog:
 
 
 def _tls(sock, host: str):
-    return ssl.create_default_context().wrap_socket(sock, server_hostname=host, do_handshake_on_connect=False)
+    context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return context.wrap_socket(sock, server_hostname=host, do_handshake_on_connect=False)
 
 
 def deadline_opener(method: str, url: str, headers: dict, body: bytes | None, timeout: float | None, *,
