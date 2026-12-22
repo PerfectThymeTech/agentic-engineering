@@ -1,13 +1,13 @@
 ---
 feature: 271-checkpoint-code-review
 issue: 271
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 2
+analyze: passed
+analyze_passes: 3
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -57,3 +57,5 @@ on the human's behalf.
 - 2026-12-22 — analyze round 2: 2 answered (P271-a2: Q9 A, Q10 A, relayed from @marvinbuss; see questions.md at 4c75fb5)
 - 2026-12-22 — plan updated: the sweep reruns every failed or cancelled pre-review gates run, one per sweep; changelog listed
 - 2026-12-22 — tasks updated: T007 and T009 reworded, T006 rewrapped; no task added or removed
+- 2026-12-22 — analyze passed after 3 pass(es); waiting for approval
+- 2026-12-22 — implementation approval asked (Q11, design 58b8793)

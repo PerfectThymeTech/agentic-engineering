@@ -1,91 +1,49 @@
 ---
 feature: 271-checkpoint-code-review
 gate: analyze
-round: 2
-status: answered
-presentation_id: P271-a2
+round: 3
+status: open
 ---
 
-# Open questions: analyze round 2
+# Open question: approval
 
-**Presentation ID: `P271-a2`** (design revision `c4da8e3`)
+Analyze pass 3 at design revision `58b8793` found nothing left to resolve
+(`{"revision": "58b8793", "pass": 3, "finding_ids": []}`). Answer from any
+device:
 
-The agent paused because these decisions need a human. Answer them from any
-device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
+- **On the pull request**, comment `@copilot approve`.
+- **In a live agent session**, answer `approve`, or describe the changes.
 
-- **On the pull request**, add one comment that starts with `@copilot`, for
-  example: `@copilot P271-a2 Q9: A, Q10: A`.
-- **In a live agent session**, answer in chat with the same form, including
-  `P271-a2`.
+## Q11: Implementation approval
 
-Name either or both in one reply. Omitted items stay open. `Q9: yes` or
-`Q9: recommended` accepts that recommendation. Short answers allow ten words.
-Write `accept Qn: <reason>` to accept a finding as a known risk.
+**Question:** Do you approve the spec, plan, and tasks for implementation?
 
-These answers don't approve implementation. Approval is a separate question
-after a clean rescan.
-
-Frozen presentation:
-
-```json
-{"gate": "analyze", "revision": "c4da8e3", "presentation_id": "P271-a2", "ready_ids": ["Q9", "Q10"], "prior_ids": ["P271-c1", "P271-a1"]}
-```
-
-### Analysis scan
-
-```json
-{"revision": "c4da8e3", "pass": 2, "finding_ids": ["C3", "G1"]}
-```
-
-## Ready
-
-## Q9: Several failed gates runs
-
-**Question:** What should the sweep do when a head has more than one failed or cancelled SDD gates run? (C3, MEDIUM)
-
-Why it matters: Rerunning only the oldest run, as Q7 A's wording implies, can leave the merge box blocked after a clean review until a person reruns the rest.
-
-**Recommended:** Option A: It replaces a rule with a simpler one, and each run is rerun at most once per review, because a rerun updates its start time.
+Why it matters: implementation starts automatically once you approve. The
+approval covers `spec.md`, `plan.md` and `tasks.md` at `58b8793`. It doesn't
+authorize publishing, merging or the ruleset switch.
 
 | Option | Description |
 | --- | --- |
-| A | Each sweep reruns the oldest failed or cancelled pull request run that started before the latest completed Copilot review, until none is left. This replaces the "no gates run that passed or failed started after the review" rule. Update T007, research R6 and design item 6 |
-| B | One sweep reruns all of them, one at a time, and waits for each, as triage's finish job does. Clears sooner, but needs more code and holds the sweep job for minutes |
-| C | Accept as a known risk (reply `accept Q9: <reason>`): a person reruns the remaining runs |
-| Short | Your own resolution (10 words or fewer) |
+| A | Approve: start implementation |
+| B | Request changes (describe them) |
 
-Depends on: none. Covers: [FR-005](spec.md#functional-requirements), [US3](spec.md#user-story-3---the-final-material-revision-is-always-reviewed-priority-p1); [C3](research.md#r6-refresh-after-a-clean-review) (MEDIUM).
-Finding: The refresh reruns only the oldest failed or cancelled run. Once it passes, the rule about newer runs stops any further rerun, so other failed runs stay. Location: tasks.md:86-95 (T007); research.md:63-71 (R6); plan.md:80-82 (design item 6).
-Scope: The sweep's refresh of SDD gates after a completed Copilot review. Premises: The merge box counts every failed or cancelled SDD gates run from pull request events, as docs/process.md (troubleshooting) documents; On PR 45, three failed runs had to be rerun by hand before it could merge; 29 of the 501 heads in the latest 1,000 SDD gates runs have more than one failed pull request run. Consequences: In A each further run waits for the next sweep, normally up to about 15 minutes. A pull request that isn't SDD can get one harmless rerun per such run and review, not one per review as Q7 stated.
-Escalation: Q7 A's approved wording misses this case.
+What to know before you approve:
 
-## Q10: Changelog entry
-
-**Question:** Where should the required changelog entry be added? (G1, LOW)
-
-Why it matters: Harness changes need a line under Unreleased in `CHANGELOG.md`, and no task or file list names it, so the upgrade notice could be missed.
-
-**Recommended:** Option A: T009 already writes the upgrade note, so both can say the same thing in one commit.
-
-| Option | Description |
-| --- | --- |
-| A | Add an Unreleased entry in `CHANGELOG.md` to T009, and list the file in the plan's project structure |
-| B | Add it to T006, with the blocking check itself |
-| C | Accept as a known risk (reply `accept Q10: <reason>`) |
-| Short | Your own resolution (10 words or fewer) |
-
-Depends on: none. Covers: [FR-011](spec.md#functional-requirements); [G1](tasks.md#phase-6-documentation-and-final-check) (LOW).
-Finding: No task or file list includes the changelog entry that CONTRIBUTING.md:49 and docs/versioning.md:24 require. Location: tasks.md:113-119 (T009); plan.md:109-120 (project structure).
-Scope: The documentation this feature ships. Premises: This feature changes the harness. Consequences: Every option leaves the behavior unchanged.
-
-## Blocked
-
-None.
-
-## Settled
-
-Q1–Q5 from clarify and Q6–Q8 from analyze round 1; see [Answers](#answers).
-Q9 reopens only the run selection in Q7 A.
+- **Blocking after merge**: every ready SDD pull request then waits for a
+  completed Copilot review that covers its final material revision.
+- **No savings yet**: `review_on_push` stays on, so the number of reviews drops
+  only after the separately authorized ruleset switch.
+- **Readiness request**: the first Copilot request after a pull request first
+  becomes ready counts toward the budget, even if a person made it, because
+  GitHub shows native requests under a person's account.
+- **Back to draft and ready again**: automation doesn't request a review; the
+  check asks a person to.
+- **CI recovery**: it may request a review while SDD gates is red for another
+  reason, within the budget of three.
+- **Unproven until rollout**: that a second Copilot request made with the
+  workflow token starts a review, and that the runner has Git 2.38 or later.
+  If either fails, the check stays red. A failed request needs a manual
+  re-request; an older Git needs a fix.
 
 ## Answers
 
