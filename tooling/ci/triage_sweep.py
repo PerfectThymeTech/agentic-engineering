@@ -940,7 +940,8 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
 def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool],
                           locks: list[str] = ()) -> list[dict]:
     """Resolved threads that still wait on a person (pending_escalation): Copilot code review resolves its
-    own threads once a push makes them outdated, and a person can select Resolve; neither decides.
+    own threads when a re-review finds them addressed, outdated or not, and a person can select Resolve;
+    neither decides.
     (The workflows' GITHUB_TOKEN can't unresolve a thread someone else resolved, so they're flagged
     instead: SDD gates keeps counting them.)"""
     return [t for t in threads if t.get("isResolved") and pending_escalation(t, decides, list(locks))]

@@ -23,7 +23,7 @@ only the resolved, undecided entry has the new state text.
 **Independent test:** read both passages; they name the re-review as the
 usual cause and don't limit it to outdated threads.
 
-- [ ] T003 [US2] Correct "once a push makes them outdated" in `docs/process.md` (the inline replies paragraph), `docs/setup.md` (the `SDD gates` counting rules) and the `undecided_resolutions` docstring in `tooling/ci/triage_sweep.py`: Copilot code review resolves its own threads when a re-review finds them addressed, outdated or not (FR-004). In `docs/process.md`, also say that the index marks such an entry as `resolved on GitHub, not a decision`. Leave `docs/versioning.md` and released changelog entries unchanged.
+- [X] T003 [US2] Correct "once a push makes them outdated" in `docs/process.md` (the inline replies paragraph), `docs/setup.md` (the `SDD gates` counting rules) and the `undecided_resolutions` docstring in `tooling/ci/triage_sweep.py`: Copilot code review resolves its own threads when a re-review finds them addressed, outdated or not (FR-004). In `docs/process.md`, also say that the index marks such an entry as `resolved on GitHub, not a decision`. Leave `docs/versioning.md` and released changelog entries unchanged.
   Check: `python3 -m unittest discover -s tooling/tests -v` and `python3 tooling/ci/check_action_pins.py` (Harness checks in `.github/workflows/ci.yml`) pass, and quickstart steps 3 and 4 hold (FR-003, FR-005).
 
 ## Dependencies and strategy

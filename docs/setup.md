@@ -380,10 +380,11 @@ secret:
   `triage:` decision since the round that wrote the latest escalation started
   (as in the triage's pre-check); a newer `triage: explain` waits again, even
   after triage answers it. An escalation resolved without such a decision
-  (Copilot code review resolves its own threads once a push makes them
-  outdated, and a person's **Resolve** doesn't decide either) still counts as
-  unresolved and escalated. The workflows' `GITHUB_TOKEN` can't unresolve a
-  thread that someone else resolved, so it's flagged instead of reopened. A
+  (Copilot code review resolves its own threads when a re-review finds them
+  addressed, outdated or not, and a person's **Resolve** doesn't decide
+  either) still counts as unresolved and escalated. The workflows'
+  `GITHUB_TOKEN` can't unresolve a thread that someone else resolved, so it's
+  flagged instead of reopened. A
   resolved thread with a decision that triage hasn't carried out yet (any
   but `triage: reject`) also counts as unresolved, until a triage reply
   follows it (#109).

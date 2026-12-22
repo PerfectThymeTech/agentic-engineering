@@ -736,11 +736,12 @@ in the thread wins. A newer question supersedes an earlier decision
 even if triage already applied or rejected the finding, and answering the
 question doesn't change that. Triage resolves the thread once it carries out
 the decision. Anyone else's **Resolve** doesn't decide the escalation:
-Copilot code review, for one, resolves its own threads once a push makes them
-outdated (seen on #88). `SDD gates` keeps counting such a thread as
-escalated, so the check fails and `sdd:needs-input` stays set, until a person
-decides it inline or through the current index. You don't
-need to unresolve it first: triage carries out a `triage: apply` or
+usually, Copilot code review resolved its own thread because a re-review
+found the comment addressed, outdated or not (seen on #88). The index marks
+such an entry as `resolved on GitHub, not a decision`. `SDD gates` keeps
+counting the thread as escalated, so the check fails and `sdd:needs-input`
+stays set, until a person decides it inline or through the current index. You
+don't need to unresolve it first: triage carries out a `triage: apply` or
 `triage: <instructions>` in a resolved thread too, and answers a
 `triage: explain`. It replies there without resolving it again, and
 `SDD gates` keeps failing until that reply is there (#109). A

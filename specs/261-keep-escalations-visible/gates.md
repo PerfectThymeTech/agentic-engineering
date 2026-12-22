@@ -54,3 +54,4 @@ on the human's behalf.
 - 2026-12-22 — implement session: T001-T003 (Phases 2 and 3; the assignment names all three tasks, 3 of at most 10)
 - 2026-12-22 — T001: 53 decision tests run, only the new test fails; E11 reads 'undecided · Next: maintainer' as expected
 - 2026-12-22 — T002: 53 decision tests pass, no existing test edited
+- 2026-12-22 — T003: corrected who resolves escalated threads in docs/process.md, docs/setup.md and the undecided_resolutions docstring; action-pin check passed
