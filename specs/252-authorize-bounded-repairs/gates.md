@@ -6,8 +6,8 @@ clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 7
+analyze: passed
+analyze_passes: 8
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -131,3 +131,5 @@ on the human's behalf.
 - 2026-12-22 — review round 11 folded without a new decision: every PR comment the repair path posts (question, stop, publication record) runs after the fresh writer check (contract, T016; E5009718078); E5009717971 is by design under Q14 (hosted proof during verification); E5009559417 and E5009718040 map to Q13 (T018) and Q11 (T020). Approval prompt Q22 for 3baab4e superseded unanswered.
 - 2026-12-22 — plan created or updated: contract requires the writer check before every PR comment
 - 2026-12-22 — tasks updated: T016 checks the writer before the question, stop and publication record comments
+- 2026-12-22 — analyze pass 8 on 5d50c06: no findings (writer check before comments traced to T016; FR-001..FR-012 and SC-001..SC-005 covered; 22 tasks, 3 story phases, largest 5; checklist 16/16)
+- 2026-12-22 — analyze passed after 8 pass(es); waiting for approval
