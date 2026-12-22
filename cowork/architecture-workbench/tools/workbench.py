@@ -1816,6 +1816,13 @@ def card_context(project: Project, question: dict) -> tuple[str, dict[str, str]]
     return known, sides
 
 
+def _unescaped(text: str) -> str:
+    """Percent-decoded until nothing is left to decode, so nesting can't hide a parameter."""
+    while (plain := unquote(text)) != text:
+        text = plain
+    return text
+
+
 def _source_reference(source: dict, evidence: dict | None = None) -> dict:
     """A public source as a card shows it, or why it is withheld. The reason never repeats the address."""
     title = " ".join(str(source.get("title") or "").split()).translate(str.maketrans("[]<>`\\", "()()'/"))
@@ -1824,8 +1831,11 @@ def _source_reference(source: dict, evidence: dict | None = None) -> dict:
         reason = "it has no title of its own"
     else:
         try:
-            if "=" in urlsplit(_public_reference(source)).fragment:
-                reason = "its address carries parameters after the page"
+            address = urlsplit(_public_reference(source))
+            if re.search(r"[?;=\\]", _unescaped(address.path)) or re.search(r"[?;=:&]", _unescaped(address.fragment)):
+                reason = "its address carries parameters; use the page address without them"
+            elif address.hostname.endswith((".home", ".home.arpa", ".intranet", ".intra", ".private", ".localdomain")):
+                reason = "its address belongs to a private network"
         except WorkbenchError:
             reason = "it has no safe public address"
     if reason:
@@ -4469,12 +4479,13 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
             if citation.get("status") != "included":
                 continue
             _check_research(item, citation)
-            url = citation["location"]
+            shown = _source_reference(citation, item)
+            reference = (f"withheld; {shown['reason']}" if "reason" in shown else
+                         f"{_plain(citation['title'])}, <{shown['url']}>")
             detail = item["research"]
             research.append(f"- {item['id']} ({item['sourceId']}, {detail['conclusion']}): {_plain(item['statement'])} "
                             f"Scope: {_plain(detail['scope'])}. Limits: {_plain(detail['limitations'])} "
-                            f"Source: {_plain(detail['publisher'])}, {_plain(citation['title'])}, "
-                            f"<{url}> (consulted {detail['consulted']}).")
+                            f"Source: {_plain(detail['publisher'])}, {reference} (consulted {detail['consulted']}).")
         source = _evidence_source_text(project, item)
         additions = _unsupported_terms(item["statement"], source) if source else []
         if item.get("inferred") or additions:

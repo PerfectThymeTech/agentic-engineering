@@ -444,6 +444,43 @@ class SourceCards(DiscoveryCase):
         self.assertEqual(self.project.item(qid)["status"], "answered")
         self.assertTrue(wb.validate_tree(self.project)["ok"])
 
+    hidden = tuple(f"https://example.org/{tail}" for tail in (
+        "doc;token=secret-value", "doc%3Ftoken%3Dsecret-value", "doc%253Ftoken%253Dsecret-value",
+        "doc%5Csecret-value", "token=secret-value", "doc#access_token%3Dsecret-value", "doc#access_token%253Dsecret-value",
+        "doc#token:secret-value", "doc#a&secret-value", "doc#/page?secret-value")) + tuple(
+        f"https://wiki.{name}/secret-value" for name in (
+            "home", "home.arpa", "intranet", "intra", "private", "localdomain", "corp", "contoso.internal"))
+
+    def test_hidden_parameters_and_private_networks_are_withheld(self):
+        good, bad, qid = self.source(), self.source("Release notes"), self.gate()
+        for location in self.hidden:
+            with self.subTest(location=location):
+                self.edit(bad, location=location)
+                self.assertIn(f"{bad}: withheld", self.assert_shown(qid, good)["sourceText"])
+                self.assertNotIn("secret-value", str(self.card(qid)))
+                with self.assertRaises(wb.WorkbenchError) as refused:
+                    wb.record_approval(self.project, "CP1", self.lead, "include", [bad])
+                self.assertNotIn("secret-value", str(refused.exception))
+        for location in ("https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens#token-lifetimes",
+                         "https://example.org/@user/a%20page", "https://example.org/wiki/C%23_language",
+                         "https://example.org/v1.0/caf%C3%A9:notes", "https://homepage.example.org/private"):
+            with self.subTest(location=location):
+                self.edit(bad, location=location)
+                self.assertIn(location, self.card(qid)["sourceText"])
+
+    def test_the_brief_withholds_the_same_addresses_without_failing(self):
+        sid = self.source()
+        self.include(sid)
+        evidence = self.research(sid)
+        for location in (self.hidden[0], self.hidden[5], self.hidden[10]):
+            with self.subTest(location=location):
+                self.edit(sid, location=location)
+                wb.render_handoff(self.project)
+                text = self.project.path(wb.BRIEF).read_text("utf-8")
+                self.assertIn(evidence, text)
+                self.assertRegex(text, f"{sid}.*withheld")
+                self.assertNotIn("secret-value", text)
+
     def test_an_inclusion_card_with_only_withheld_sources_is_refused(self):
         sid, qid = self.source(), self.gate()
         self.edit(sid, location="https://example.org/doc?token=secret-value")
