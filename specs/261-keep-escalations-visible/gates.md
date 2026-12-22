@@ -11,8 +11,8 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
-converge: pending
+implement: done
+converge: in-progress
 converge_passes: 0
 converge_gap_passes: 0
 review_rounds: 0
@@ -55,3 +55,4 @@ on the human's behalf.
 - 2026-12-22 — T001: 53 decision tests run, only the new test fails; E11 reads 'undecided · Next: maintainer' as expected
 - 2026-12-22 — T002: 53 decision tests pass, no existing test edited
 - 2026-12-22 — T003: corrected who resolves escalated threads in docs/process.md, docs/setup.md and the undecided_resolutions docstring; action-pin check passed
+- 2026-12-22 — implementation complete
