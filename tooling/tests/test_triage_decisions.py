@@ -899,6 +899,13 @@ class DecisionTest(unittest.TestCase):
                 self.assertEqual(view.claim, 401)
                 self.assertEqual(view.status, sweep.group_status("recovery", "run_unverifiable"))
 
+    def test_recovery_rejects_an_oversized_attempt_count_before_listing_jobs(self):
+        events, locks = self.failed_round()
+        # An empty jobs fixture makes any attempt lookup fail this test.
+        view, write = self.recover(events, locks, runs=[triage_run(50, attempts=52)], jobs={})
+        write.assert_not_called()
+        self.assertEqual((view.claim, view.status), (401, sweep.group_status("recovery", "run_unverifiable")))
+
     def test_completed_round_keeps_its_claim_and_never_reads_or_writes_the_index(self):
         """Quickstart scenarios 12, 13, 17 and 21 (Q23): no claimed-index read-back or write, only the manual step."""
         events, locks = self.failed_round()
@@ -2043,6 +2050,14 @@ class RunEvidenceTest(unittest.TestCase):
         found, read = self.evidence(runs, {(3, 1): attempt_jobs()})
         self.assertEqual(list(found), [3])
         read.assert_called_once_with(REPO, 3, 1)
+
+    def test_attempt_count_at_the_recovery_limit_is_read_in_full(self):
+        jobs = {(1, n): attempt_jobs() for n in range(1, 51)}
+        jobs[1, 51] = attempt_jobs("success", "success")
+        found, read = self.evidence([triage_run(1, attempts=51)], jobs)
+        self.assertEqual([call.args for call in read.call_args_list], [(REPO, 1, n) for n in range(1, 52)])
+        self.assertTrue(found[1]["complete"])
+        self.assertEqual(found[1]["publication"], "succeeded")
 
     def test_incomplete_job_listings_are_never_complete(self):
         runs = [triage_run(1), triage_run(2), triage_run(3, attempts=2), dict(triage_run(4), run_attempt="1"),

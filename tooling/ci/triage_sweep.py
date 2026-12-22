@@ -1522,6 +1522,8 @@ def fetch_recent_triage_runs(repo: str, since: str, *, verify: bool = False) -> 
 # Only a round dispatched with a grouped decision runs this step (sdd-review-triage.md); safe_outputs publishes.
 GROUP_BINDING_STEP = "Bind the original grouped response to the locked threads"
 PUBLISH_JOB = "safe_outputs"
+# Local job-listing budget per run, matching the ceiling used by CI recovery.
+MAX_RECOVERY_ATTEMPTS = 51
 
 
 def fetch_attempt_jobs(repo: str, run_id: int, attempt: int) -> list:
@@ -1532,7 +1534,7 @@ def run_evidence(repo: str, number: int, claimed_at: str, runs: list[dict]) -> l
     """What each #N triage run created since the claim did, from every attempt's jobs (data-model RunEvidence).
     Each attempt is classified on its own: `grouped` is None when no attempt shows the binding step, or when an
     attempt without it ran the publisher (another attempt's marker never masks it); `complete` is False on any
-    missing listing."""
+    missing listing or an attempt count outside the read budget."""
     evidence = []
     for run in _runs_for(runs, number):
         created = run.get("created_at")
@@ -1542,7 +1544,8 @@ def run_evidence(repo: str, number: int, claimed_at: str, runs: list[dict]) -> l
         item.update(grouped=None, publication="none", complete=False)
         evidence.append(item)
         attempts = item["run_attempt"]
-        if type(item["id"]) is not int or item["id"] < 1 or type(attempts) is not int or attempts < 1:
+        if (type(item["id"]) is not int or item["id"] < 1
+                or type(attempts) is not int or not 1 <= attempts <= MAX_RECOVERY_ATTEMPTS):
             continue
         bound = skipped = succeeded = started = unclassified = False
         try:
