@@ -66,9 +66,12 @@ its own read scopes (R9).
 The run's first request is `GET /rate_limit`, which gives REST (`resources.core`) and GraphQL (`resources.graphql`) headroom; the second is the run record, which gives `created_at` and so the run deadline. No other request is sent before both (Q43).
 
 Caps are checked before each request, including actor queries and
-diagnostic reads. Each request, and the pre-check's Node child, has a
-deadline equal to the earlier of the stage deadline (stage start + 3
-minutes) and the run deadline (`created_at` + 10 minutes), with no
+diagnostic reads. Each request, and the pre-check's Node child, has its
+earliest applicable deadline (Q70): the two bootstrap reads above have
+only the job timeout (research.md R8, *Bootstrap rule*); an
+authorization request has the run deadline (`created_at` + 10 minutes);
+a stage request or the Node child has the earlier of the stage deadline
+(stage start + 3 minutes) and the run deadline, with no
 further deduction (the exit reserve is already outside the run
 deadline; Q62), so it can't outlive either cap (Q26). That deadline is
 one end-to-end deadline per request, enforced

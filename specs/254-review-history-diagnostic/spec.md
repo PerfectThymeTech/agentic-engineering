@@ -121,6 +121,12 @@ Q63 and Q65 change only the design and tasks; they are applied there.
 
 - Q64: Should FR-006 state the request deadline as the earlier of the stage and run deadlines? → A: Option A. Each request, and the pre-check's Node child, ends at the earlier of its stage deadline (stage start plus 3 minutes) and the run deadline (`created_at` plus 10 minutes). The 2-minute exit reserve is the gap to the job's 12-minute limit, deducted once inside the job, never from a stage. Covers FR-006, SC-005.
 
+Analyze pass 15 answers (presentation `P254n`, design revision `6da9441`),
+from @marvinbuss on [PR #257](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7953849400).
+Q66–Q69 change only the design and tasks; they are applied there.
+
+- Q70: How should FR-006 state the request deadline given the two bootstrap reads? → A: Option B. Each request, and the pre-check's Node child, ends at its earliest applicable deadline, with one cross-reference to research.md R8's bootstrap rule from FR-006, SC-005 and contracts/transport.md: until `GET /rate_limit` and the run record are read, only the job's 12-minute timeout bounds them and nothing else is sent; authorization requests then end at the run deadline, and stage requests and the Node child at the earlier of the stage and run deadlines. Covers FR-006, SC-005.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Tell an incomplete read from a changed observation (Priority: P1)
@@ -442,9 +448,13 @@ explicitly checked by the operator.
   Stop when REST or GraphQL rate-limit headroom falls below 50% of the
   hourly limit, keeping that reserve for normal automation, and reserve
   2 minutes of the run for clean exit. Each request, and the pre-check's
-  Node child, ends at the earlier of its stage deadline (the stage's
-  start plus 3 minutes) and the run deadline (the run's `created_at` plus
-  10 minutes), so no request outlives a cap; the 2-minute exit reserve
+  Node child, ends at its earliest applicable deadline, so no request
+  outlives a cap: an authorization request at the run deadline (the
+  run's `created_at` plus 10 minutes), and a stage request or the Node
+  child at the earlier of its stage deadline (the stage's start plus 3
+  minutes) and the run deadline. The two bootstrap reads below come
+  before `created_at` is known, so only the job's timeout bounds them
+  (research.md R8, *Bootstrap rule*); the 2-minute exit reserve
   is the gap between the run deadline and the job's 12-minute limit,
   deducted once, never from a stage's 3 minutes. Before each send, require the
   last observed headroom minus one request's cost to be at least 50%:
@@ -585,7 +595,9 @@ explicitly checked by the operator.
 - **SC-005**: Every cap exhaustion (20 pages per view, 60 requests or
   3 minutes per stage, 200 requests or 10 minutes per run) stops within
   its cap, keeps the 2-minute exit reserve, and reports a fixed reason:
-  a slow request ends at its stage or run deadline. The diagnostic never
+  a slow request ends at its earliest applicable deadline, the stage or
+  run deadline (the two bootstrap reads are bounded by the job timeout,
+  research.md R8, *Bootstrap rule*). The diagnostic never
   sends a request when its last observed REST or GraphQL headroom minus
   that request's cost would fall below 50%.
 - **SC-006**: An independent reviewer can verify isolation and stage

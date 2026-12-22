@@ -20,8 +20,8 @@ also call `verified_review_history`, but only inside a real lock; they are
 Level 2 and always `unverified`, naming #258 as owner (FR-001).
 
 **Entry-point skips** (Q55 A): the hosted sweep calls the module's own
-`precheck(pr)` before `verified_review_history` (triage_sweep.py:1412,
-defined at :162-172) and reads no history for a closed, draft or fork PR
+`precheck(pr)` before `verified_review_history` (triage_sweep.py:1799,
+defined at :216) and reads no history for a closed, draft or fork PR
 or one labeled `sdd:review-triage` or `sdd:re-triage`
 (`auto_continue.TRIAGE_BUSY_LABELS`). Before the sweep stage reads
 history, the diagnostic evaluates that unchanged `precheck(pr)` on a
@@ -301,7 +301,7 @@ precedence over `source skipped` for the GraphQL view).
 views: the collaborator-permission read (`collaborators/{user}/permission`,
 all three readers, for `decides`), the grouped-decision IssueComment
 `node(id:)` query (gates and sweep through `with_group_history` →
-`original_response`, triage_sweep.py:861; the pre-check's `graphql` call,
+`original_response`, triage_sweep.py:1004-1017; the pre-check's `graphql` call,
 sdd-review-triage.md:189) and the pre-check's `issues/comments/{id}` read
 (`getComment`, :181). They decide escalation boundaries, so the
 derivation uses their responses. They count only in the request caps and
@@ -322,7 +322,7 @@ gates open-thread grouped completion whose IssueComment node read has a
 shape fault the reader reaches (*Auxiliary shape and acceptance* below,
 Q63), with no decisive boundary, is `graphql inconsistent`. The same fault therefore gives the same outcome in
 every stage: gates and sweep raise `partial review history response` for
-IssueComment `errors` (triage_sweep.py:861,1011-1012), the pre-check
+IssueComment `errors` (triage_sweep.py:1181-1188), the pre-check
 throws an untyped error, and both reach `access differs` through the
 access fault the transport recorded.
 
@@ -344,10 +344,15 @@ rule.
   groupCompleted(cs, prior)`); it adds no boundary of its own. Where the
   script's acceptance and the derivation's differ for a source the stage
   reaches (for example an `author` with an extra field, which the script
-  accepts and `original_response` rejects), the cross-check reports
-  `reader decision differs`, the existing mismatch outcome; the
-  diagnostic doesn't reconcile it. The script's conditions, for
-  reference, on the REST comment: the
+  accepts and `original_response` rejects), the diagnostic doesn't
+  reconcile it, and the cross-check reports `reader decision differs`
+  only when the difference changes a value it compares in the report
+  (Q66): whether REST was read or `not required`, the per-view `pages`,
+  `events` and `locks` counts, or the outcome class. A difference the
+  report can't show isn't detected: for example, when another boundary
+  already needs REST, crediting or rejecting one source changes no
+  compared value, and the stage can still `agree`. The script's
+  conditions, for reference, on the REST comment: the
   command grammar on `body`, unique entry IDs, a reason exactly for
   `reject`, `String(c.id)` equal to the requested ID, `html_url` equal
   to `{GITHUB_SERVER_URL}/{repo}/pull/{pr}#issuecomment-{id}`, no
@@ -360,13 +365,14 @@ rule.
   `author.login` equal to the REST login. Extra `author` fields pass. A
   different well-typed `id` is a rejection, not a fault.
 - **Gates and sweep**: the reader module's own functions as they are,
-  through `with_group_history` (triage_sweep.py:697-741,854-867,
+  through `with_group_history` (triage_sweep.py:780-824,1004-1017,
   triage_decisions.py:65-75): `triage_decisions.parse` on the timeline
   comment, then `decides(login)`, then `original_response`, which reads
   the node by the timeline comment's `node_id` and short-circuits in
-  order on `str(databaseId)`, `body`, `createdAt`, `not lastEditedAt`,
-  `not isMinimized` and `author == {"__typename": "User", "login": …}`
-  exactly, so extra `author` fields reject. These stages make no
+  order on `str(databaseId)`, `body`, `createdAt`, `lastEditedAt is
+  None`, `isMinimized is False` (strict since #266) and `author ==
+  {"__typename": "User", "login": …}` exactly, so extra `author` fields
+  reject. These stages make no
   auxiliary REST read and don't check `html_url`.
 
 Each auxiliary input has three separate results per reader (Q63): a
@@ -377,14 +383,18 @@ it, and an escalation boundary it would have closed stays in place); a
 dereferencing the input); and an **API error** (the request itself
 fails, which is the access path of R4, with its existing precedence over
 every fault). A field the reader never reaches, because an earlier
-condition already rejected the source, gives neither. The actual points,
-in each reader's order:
+condition already rejected the source, gives neither. The table below is
+illustrative, not normative (Q67): T019's test matrix, run against the
+unchanged readers, decides each case, and where the two differ the
+readers' observed behavior wins. Envelope shapes (GraphQL `data` that is
+`null` or has no `node`) and non-string field types other than the
+examples are left to T019. The points, in each reader's order:
 
 | Input | Pre-check (`groupSource`) | Gates and sweep (`parse`, `original_response`, `with_group_history`) |
 | --- | --- | --- |
-| Timeline item | not read (the pre-check reads the REST comment by ID) | shape fault: a truthy non-string `body` (`COMMAND.fullmatch` raises `TypeError`); a truthy `user` that isn't an object (`.get` raises); a missing `node_id` on a parsed, decider-accepted source (`source["node_id"]` raises `KeyError` before any node request); a `created` time `_ordered_time` rejects after the node matched (`invalid review history time`). Rejection: every other `parse` condition and `decides(login)` false |
-| REST comment | shape fault: `null` response data (`c.body` throws); a truthy non-string `user.login` (`.toLowerCase()` throws); a `created_at` that `stamp()` rejects once every condition passed (`invalid time`). Rejection: a non-string `body` (`.exec` coerces it and the grammar fails) and every other condition | not read |
-| GraphQL node | API error: a `node_id` the API refuses as a variable, `errors`, or a `null` node (`access differs`, R4); shape fault: `null` `data` (the `{ node }` destructuring throws). Rejection: a node value that fails a comparison, including a numeric `body` (`!==`) | API error as for the pre-check; shape fault: `data` without `node`, or a node key that `original_response` reaches and finds missing, in order `databaseId`, `body`, `createdAt`, `lastEditedAt`, `isMinimized`, `author` (`KeyError`). Rejection: a value that fails a comparison, including a numeric `body` (`==`) and an `author` with an extra field |
+| Timeline item | not read (the pre-check reads the REST comment by ID) | shape fault: a truthy non-string `body` (`COMMAND.fullmatch` raises `TypeError`); a truthy `user` that isn't an object (`.get` raises); a missing `node_id` on a parsed, decider-accepted source (`source["node_id"]` raises `KeyError` before any node request); a `created` time `_ordered_time` rejects after the node matched (`invalid review history time`). Rejection: a `parse` condition that fails and `decides(login)` false |
+| REST comment | shape fault: `null` response data (`c.body` throws); a truthy non-string `user.login` (`.toLowerCase()` throws); a `created_at` that `stamp()` rejects once every condition passed (`invalid time`). Rejection: a numeric `body` (`.exec` coerces it and the grammar fails) and a condition that fails | not read |
+| GraphQL node | API error: a `node_id` the API refuses as a variable, `errors`, or a `null` node (`access differs`, R4). Rejection: a node value that fails a comparison, including a numeric `body` (`!==`) | API error as for the pre-check; shape fault: a node key that `original_response` reaches and finds missing, in order `databaseId`, `body`, `createdAt`, `lastEditedAt`, `isMinimized`, `author` (`KeyError`). Rejection: a value that fails a comparison, including a numeric `body` (`==`), a `lastEditedAt` other than `None`, an `isMinimized` other than `False` and an `author` with an extra field |
 
 A shape fault takes the Q54 outcome of the view whose record the reader
 dereferenced (GraphQL → `graphql inconsistent`, REST → `rest
@@ -420,7 +430,7 @@ ordinary source fault in the table and over `source skipped` (Q48).
 The table lists only categories the Level 1 readers can raise inside
 `verified_review_history` or the pre-check script. `invalid grouped
 response time` and `missing grouped response author` come only from
-`_choose_group` (triage_sweep.py:793-815), which runs after
+`_choose_group` (triage_sweep.py:879-901), which runs after
 `verified_review_history` returns (the sweep's grouped decision) or in
 Level 2 (`validate_group`), so they aren't listed (Q53).
 
@@ -607,18 +617,21 @@ after lag.
 the request caps but not against the rate limit), which gives the REST
 (`resources.core`) and GraphQL (`resources.graphql`) headroom before
 anything else is sent; the second is the run record, which gives
-`created_at` (Q43). Until both are read, only the job timeout bounds
-time, and no other request is sent. The transport counts requests per stage and per run and pages
+`created_at` (Q43). **Bootstrap rule** (Q70): until both are read, only
+the job timeout bounds time, and no other request is sent; this is the
+one rule FR-006, SC-005 and transport.md refer to. The transport counts requests per stage and per run and pages
 per view, and checks before each request that a page or request cap
 isn't reached and that the stage and run deadlines haven't passed. The
 run budget starts at the run's `created_at` (read second, R7): the
 job's `timeout-minutes: 12` is the run budget, and after the 2-minute
 exit reserve the run deadline is `created_at` + 10 minutes; each stage's
 deadline is its start + 3 minutes. Each request, and the pre-check's Node
-child, gets a deadline equal to the earlier of the stage deadline
-(stage start + 3 minutes) and the run deadline (`created_at` + 10
-minutes), with no further deduction: the exit reserve is already
-outside the run deadline (Q62, H6; FR-006 states it so, Q64). So
+child, gets the earliest applicable deadline (Q70): after the bootstrap,
+an authorization request gets the run deadline (`created_at` + 10
+minutes), and a stage request or the Node child gets the earlier of the
+stage deadline (stage start + 3 minutes) and the run deadline, with no
+further deduction: the exit reserve is already outside the run deadline
+(Q62, H6; FR-006 states it so, Q64, Q70). So
 a slow request ends at its deadline (`stage time cap` or `run time cap`)
 instead of overrunning it (Q26 A). That deadline covers the whole
 request end to end, not a per-socket-operation timeout

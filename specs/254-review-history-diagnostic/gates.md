@@ -1,13 +1,13 @@
 ---
 feature: 254-review-history-diagnostic
 issue: 254
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 15
+analyze: in-progress
+analyze_passes: 16
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -180,3 +180,7 @@ on the human's behalf.
 - 2026-12-22 — merged main at 027bdc2 (#253 grouped-claim recovery changed triage_sweep.py and triage_decisions.py after pass 15 scanned); 142 feature tests pass; next analyze pass rescans the merged readers
 - 2026-12-22 — resumed at 7393af2 for P254n (PR #257 comment 7953849400); sole writer: origin at 7393af2, triage run 51075747016 finished, no PR #257 triage in progress
 - 2026-12-22 — P254n Q66: A, Q67: B, Q68: A, Q69: A, Q70: B answered by @marvinbuss (PR #257 comment 7953849400); decisions.py settled 5/5 (K1-K5 dispositioned, no reply issues)
+- 2026-12-22 — P254n applied as one design revision: spec.md FR-006/SC-005 now use the earliest applicable deadline and reference the one R8 bootstrap rule (Q70 B); research.md R5 limits reader decision differs to observable differences (Q66 A) and marks the per-reader table illustrative with T019 authoritative (Q67 B); T019 splits rejection and reached-fault fixtures (Q68 A); T020 corrects test_two_concurrent_dispatches_naming_one_approval (Q69 A); quickstart and transport.md aligned. The spec change reopens clarify and every later gate. Correction: the merged main reader change is #266 (45fb216), not #253; its only Level 1 effect is original_response's strict lastEditedAt is None / isMinimized is False, recorded in R5 as a binding fact.
+- 2026-12-22 — clarify passed after a fresh scan of the analyze pass 15 spec change (FR-006, SC-005, Q70 clarification) (no new questions; decisions.py: 0 ready, 0 blocked)
+- 2026-12-22 — plan and tasks done again: research.md R5/R8, transport.md and quickstart.md revised for Q66-Q70; T019 and T020 reworded, no task added or removed (IDs stable, 15/21 done)
+- 2026-12-22 — analyze pass 16: full rescan of the P254n design revision
