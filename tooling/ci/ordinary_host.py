@@ -442,6 +442,21 @@ def contains(outer, inner):
     return outer == inner or outer in inner.parents
 
 
+def trusted_dependencies():
+    """Every host verifier module must come from the host's own distribution, outside the checkout."""
+    checkout = Path(git("rev-parse", "--show-toplevel")).resolve()
+    distribution = Path(__file__).resolve().parents[2]
+    required = (sys.modules[__name__], auto_continue, sdd_gates, gates, ordinary)
+    loaded = [module for name, module in list(sys.modules.items()) if name.split(".")[0] == "tooling"]
+    paths = [getattr(module, "__file__", None) for module in required]
+    paths += [path for path in (getattr(module, "__file__", None) for module in loaded) if path is not None]
+    require(all(isinstance(path, str) for path in paths)
+            and not contains(checkout, distribution) and not contains(distribution, checkout)
+            and all(contains(distribution, Path(path).resolve()) and not contains(checkout, Path(path).resolve())
+                    for path in paths),
+            "Load every host verifier dependency from the trusted distribution; inspect only")
+
+
 def trusted_verifier(host, private):
     """Copy approved verifier bytes from a trusted root outside the checkout; never run checkout code."""
     source = host.verifier()
@@ -507,6 +522,7 @@ def verify(feature, host, event, task):
                 and feature.resolve() == feature.absolute()
                 and all(not (feature / name).is_symlink() for name in (*sdd_gates.APPROVED_ARTIFACTS, "gates.md")),
                 "Use a regular feature directory in the checkout")
+        trusted_dependencies()
         evidence, first = collect(feature, host)
         action = evidence["action"]
         require(action["event"] == event and (event == "resume" or task == action["task"]),

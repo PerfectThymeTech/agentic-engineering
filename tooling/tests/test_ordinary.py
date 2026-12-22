@@ -1317,6 +1317,31 @@ class OrdinaryResumeTest(unittest.TestCase):
                 self.assertEqual("maintainer", result["actor"])
                 self.assertIn("inspect only", result["reason"])
 
+    def test_host_uses_only_verifier_dependencies_from_its_trusted_distribution(self):
+        imported = Path(ordinary_host.ordinary.__file__).relative_to(ROOT)
+        (self.work / imported).parent.mkdir(parents=True, exist_ok=True)
+        cases = dict(gates=(ordinary_host.gates, self.work / imported.with_name("gates.py")),
+                     ordinary=(ordinary_host.ordinary, self.work / imported),
+                     sdd_gates=(ordinary_host.sdd_gates, self.work / "tooling/ci/sdd_gates.py"),
+                     elsewhere=(ordinary_host.gates, self.work.parent / "elsewhere/gates.py"),
+                     unlocated=(ordinary_host.ordinary, None))
+        for name, (module, path) in cases.items():
+            with self.subTest(module=name), patch.object(module, "__file__", None if path is None else str(path)), \
+                    patch.object(ordinary_host, "installed_resume") as child:
+                result, host = self.host_resume(self.host_reads(), self.host_reads())
+                child.assert_not_called()
+                host.github.assert_not_called()
+                host.verifier.assert_not_called()
+                self.assert_inspection(result)
+                self.assertEqual(("maintainer", "Load every host verifier dependency from the trusted distribution; "
+                                  "inspect only"), (result["actor"], result["reason"]))
+        with patch.dict(sys.modules, {"tooling.forged": type(sys)("tooling.forged")}):
+            sys.modules["tooling.forged"].__file__ = str(self.work / "tooling/forged.py")
+            result, host = self.host_resume(self.host_reads(), self.host_reads())
+        host.github.assert_not_called()
+        self.assertIn("trusted distribution", result["reason"])
+        self.assertEqual("consistent", self.host_resume(self.host_reads(), self.host_reads())[0]["result"])
+
     def assert_inspection(self, result):
         self.assertEqual("stop", result["result"])
         self.assertTrue(result["reason"])
