@@ -2,13 +2,19 @@
 from __future__ import annotations
 
 import datetime as dt
+import importlib.util
 import json
 import os
 import re
+import shutil
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
 
+import support
+import test_research_saves
 from support import TOOLS, ProjectCase, load_tool, review_and_pack, wb
 
 WORKBENCH = TOOLS.parent
@@ -1118,6 +1124,104 @@ class TransferApply(TransferCase):
         self.ready(items)
         result = self.apply()
         self.assertEqual(len(result["answered"]), 1)
+
+
+class PackagedJourney(TransferCase):
+    """The whole discovery with the helper people get from each package layout."""
+
+    second = "Second Operator"
+
+    def run_helper(self, *args, ok=True):
+        result = subprocess.run([sys.executable, "-B", str(self.helper), *map(str, args)],
+                                capture_output=True, text=True, encoding="utf-8", timeout=300)
+        self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
+        return json.loads(result.stdout or result.stderr)
+
+    def cycle(self, action, work, *args, **kwargs):
+        return self.run_helper("cycle", action, "--record", self.root, "--work", work, *args, **kwargs)
+
+    def test_a_discovery_survives_from_answer_to_recovered_save_in_both_packages(self):
+        packager = load_tool("package_skills", "package-skills.py")
+        packager.build_multi(self.tmp / "built")
+        packager.build_single(self.tmp / "built")
+        multi, = (self.tmp / "built").rglob("arch-orchestrator.zip")
+        single, = (self.tmp / "built").rglob("arch-workbench-single-*.zip")
+        source, builds = self.root, set()
+        for layout, archive in (("multi", multi), ("single", single)):
+            with self.subTest(layout=layout):
+                shutil.unpack_archive(archive, self.tmp / layout / "helper")
+                self.helper, = (self.tmp / layout / "helper").rglob("workbench.py")
+                self.root = self.tmp / layout / "record"
+                shutil.copytree(source, self.root)
+                spec = importlib.util.spec_from_file_location(f"packaged_{layout}", self.helper)
+                packaged = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(packaged)
+                with mock.patch.object(support, "wb", packaged), mock.patch.object(test_research_saves, "wb", packaged):
+                    self.journey(packaged, self.tmp / layout)
+                builds.add(self.run_helper("build-info")["buildId"])
+        self.assertEqual(builds, {wb.build_info()["buildId"]})
+
+    def journey(self, helper, folder):
+        items, chat = folder / "items.json", folder / "transfer.json"
+        given = self.items()
+        given["answers"] = given["answers"][1:]
+        items.write_text(json.dumps(given), "utf-8")
+        self.run_helper("transfer", "pack", "--root", self.root, "--file", items, "--out", chat)
+        shown = self.run_helper("transfer", "show", "--file", chat)
+        self.assertEqual(len(shown["confirmation"]["choices"]), 2)
+
+        # Answer a question on the PC and read it back in the brief.
+        work = folder / "work"
+        self.cycle("start", work, "--user", self.lead, "--trigger", "test")
+        self.run_helper("question", "start", "--root", work, "--by", self.lead)
+        self.run_helper("question", "card", "--root", work, "--id", self.known, "--mark-asked", "--format", "native")
+        self.run_helper("question", "answer", "--root", work, "--id", self.known, "--by", self.lead,
+                        "--choice", "2", "--response-source", "human")
+
+        # Bring in the rest from the read-only chat, then review it as one brief.
+        applied = self.run_helper("transfer", "apply", "--root", work, "--file", chat, "--digest", shown["digest"],
+                                  "--confirmed-by", self.lead)
+        self.run_helper("question", "follow-up", "--root", work, "--id", applied["followUpNeeded"][0]["question"],
+                        "--follow-up", applied["open"][0])
+        self.run_helper("question", "stop", "--root", work, "--reason", "person-stopped", "--by", self.lead)
+        support.review_and_pack(helper.Project(work))
+        cycle = helper.Project(work).open_cycle()
+        brief = "\n".join(p.read_text("utf-8") for p in work.rglob("*.md") if "Queues" in p.read_text("utf-8"))
+        for part in ("Queues", "About 40 at month end.", "delegated", self.lead, self.page):
+            self.assertIn(part, brief)
+
+        # An interrupted save finishes for the same person only, with one approval.
+        test_research_saves.crash_commit(self, helper.Project(self.root), helper.Project(work), self.lead, "after-write")
+        self.assertIn("confirmer", str(self.cycle("commit", work, "--confirmed-by", self.second, ok=False)))
+        self.assertEqual(self.cycle("commit", work, "--confirmed-by", self.lead)["order"][-1], wb.MANIFEST)
+        record = helper.Project(self.root)
+        entry = record.cycle_record(cycle)
+        self.assertEqual([a["by"] for a in entry["approvals"] if a["checkpoint"] == "CP8"], [self.lead])
+        self.assertEqual(entry["transfers"][0]["digest"], shown["digest"])
+
+        # A second participant sees every answer and is asked only what is open.
+        answers = helper.current_answers(record)
+        self.assertEqual({(a["question"], a["by"], a["responseSource"]) for a in answers},
+                         {("How do services exchange work?", self.lead, "human"),
+                          ("How many calls arrive per second?", self.lead, "human")})
+        self.assertEqual([p["id"] for p in helper.current_proposals(record)], [self.proposed])
+        again = folder / "again"
+        self.cycle("start", again, "--user", self.second, "--trigger", "test")
+        self.assertEqual(helper.current_answers(helper.Project(again)), answers)
+        offered = json.dumps([self.run_helper("question", "start", "--root", again, "--by", self.second),
+                              self.run_helper("question", "next", "--root", again, "--include-non-blocking")])
+        for answer in answers:
+            self.assertNotIn(f'"{answer["id"]}"', offered)
+        self.assertIn(f'"{applied["open"][0]}"', offered)
+
+        # Work begun by another build stops, and the record stays as it was.
+        state = helper.Project(again)
+        entry = state.cycle_record(state.open_cycle())
+        entry["buildId"] = "f" * 64
+        state.save_cycle_record(entry)
+        before = self.files(self.root)
+        self.assertIn("original build", str(self.cycle("start", again, "--user", self.second, "--resume", ok=False)))
+        self.assertEqual(self.files(self.root), before)
 
 
 if __name__ == "__main__":
