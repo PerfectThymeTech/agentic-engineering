@@ -89,3 +89,6 @@ window. No artifacts, caches or outputs used elsewhere. The maintainer
 copies these lines into a run report, adds the post-run check's state and
 result (FR-012a, FR-016), and asks for its own approval (FR-017), which an
 `incomplete` check or any unexpected effect blocks.
+
+The separate future approvals and the open blockers, each with its owner,
+are listed in [blockers.md](../blockers.md) (FR-017).

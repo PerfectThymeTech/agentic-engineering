@@ -39,7 +39,7 @@ separate approval a future run needs (FR-017).
 each FR-017 approval once, sees that none implies another, and finds an
 owner for every blocker.
 
-- [ ] T001 [US1] Create `specs/258-locked-stage-verification/blockers.md`
+- [X] T001 [US1] Create `specs/258-locked-stage-verification/blockers.md`
   with two tables. Approvals: each FR-017 item as its own row (design
   approval; review-report approval; the verification-round feature with
   its own issue, gates and merge; #257 merge, implementation and digest
