@@ -47,7 +47,7 @@ dispatch (FR-015), a lock or change to #185, the reviewed digest file
 escalated review threads still wait for your `triage:` decisions in
 those threads; they aren't analyze findings.
 
-## Earlier rounds
+## Superseded and earlier rounds
 
 
 ## Q56: Implementation approval (design `1bd0d58`, superseded by the Phase 8 design change)
