@@ -178,3 +178,5 @@ on the human's behalf.
 - 2026-12-22 — P254m round closed (questions.md status answered, Q63-Q65 settled); analyze pass 15 started
 - 2026-12-22 — analyze pass 15 at 6da9441 (independent read-only rescan, each finding checked against reader code and tests): K1-K5 (4 HIGH, 1 MEDIUM); decisions.py: 5 ready, 0 blocked, 5/5 dispositioned; published as P254n (Q66-Q70), round 12
 - 2026-12-22 — merged main at 027bdc2 (#253 grouped-claim recovery changed triage_sweep.py and triage_decisions.py after pass 15 scanned); 142 feature tests pass; next analyze pass rescans the merged readers
+- 2026-12-22 — resumed at 7393af2 for P254n (PR #257 comment 7953849400); sole writer: origin at 7393af2, triage run 51075747016 finished, no PR #257 triage in progress
+- 2026-12-22 — P254n Q66: A, Q67: B, Q68: A, Q69: A, Q70: B answered by @marvinbuss (PR #257 comment 7953849400); decisions.py settled 5/5 (K1-K5 dispositioned, no reply issues)
