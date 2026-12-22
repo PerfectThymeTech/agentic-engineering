@@ -1,13 +1,13 @@
 ---
 feature: 254-review-history-diagnostic
 issue: 254
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 16
+analyze_passes: 17
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -197,3 +197,4 @@ on the human's behalf.
 - 2026-12-22 — converge Q72 answered A by @marvinbuss (Project form at d9a8707, PR #257 comment 7957527543): R3 pre-check host moves to a restricted node:vm context, detection only, not a security boundary; plan.md, research.md R3, contracts/transport.md, quickstart.md changed, Phase 9 T022-T025 added; tasks, analyze, approval, implement, converge reopened; converge_gap_passes reset after the human decision
 - 2026-12-22 — tasks regenerated: Phase 9 T022-T025 appended for Q72 A; T001-T021 unchanged
 - 2026-12-22 — analyze reset for the Q72 A revision; prior approval (Q71 at 8aa6a58) superseded, not carried into this cycle
+- 2026-12-22 — analyze pass 17 (full, read-only) at 856f4d2: 1 finding posted as questions (F1 HIGH: no minimum Node or fail-closed check for vm.constants.DONT_CONTEXTIFY) as Q73, presentation P254o, round 17; size 24 tasks, 4 story phases, largest 6; Q72 A provenance PR #257 comment 7957527543

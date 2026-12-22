@@ -1,55 +1,77 @@
 ---
 feature: 254-review-history-diagnostic
-gate: converge
-round: 2
+gate: analyze
+round: 17
 status: open
-revision: 534e77e4dcc3efdc9ef103f047b7e45103d84c19
+presentation_id: P254o
 ---
 
-# Converge: pre-check isolation (E5018654019)
+# Open questions: analyze round 17
+
+Presentation **`P254o`** · design revision `856f4d2`. Answer on
+[PR #257](https://github.com/PerfectThymeTech/agentic-engineering/pull/257)
+with one comment such as `@copilot P254o Q73: A`. Omitted items stay open.
+
+### Analysis scan
+
+```json
+{"revision": "856f4d2310fb945997ff81c24bb09b0286d76094", "pass": 17, "finding_ids": ["F1"]}
+```
 
 ## Ready
 
-## Q72: How should convergence proceed on the pre-check isolation gap?
+## Q73: Minimum Node for the pre-check vm context
 
-**Question:** Do you approve a narrow research.md R3 correction for the pre-check host, or do you want a different direction? (plan:R3, E5018654019)
+**Question:** How should the pre-check host behave on a Node without `vm.constants.DONT_CONTEXTIFY`? (F1, HIGH)
 
-Why it matters: converge pass 2 (full, 76/76 keys, every local check green
-at `534e77e`) found one gap that the approved design can't close. The
-host's `with (scope)` wrapper only sees free identifiers, so
-`({}).constructor.constructor("return process")()` reaches the real Node
-process. An offline probe of `review_history_precheck.mjs` reached
-`process` and `net.connect` with no recorded violation. The child's
-environment stays empty, so it holds no token, but R3's "no network use"
-and "any other global … `equivalence not established`" are not enforced.
-Node 24's `--permission` doesn't restrict network, and unprivileged
-`unshare -n` is refused on this runner.
+Why it matters: the Q72 A context depends on
+`vm.constants.DONT_CONTEXTIFY`, which Node added in 22.8. CI and the
+hosted job both run on `ubuntu-latest` with the image's preinstalled Node,
+and no artifact states a minimum or what happens below it. On Node 20,
+`vm.constants` is missing and the host crashes. On 21.7–22.7 the constant
+reads `undefined` and `vm.createContext` silently builds an ordinary
+contextified context, which the T022 probes would never have exercised.
 
-**Recommended:** Option A: the smallest change that makes R3's guarantee
-checkable without a new process or OS boundary.
+**Recommended:** Option A: it fails closed through an outcome that already
+exists and adds no dependency or workflow change.
 
 | Option | Description |
 | --- | --- |
-| A | Amend R3 and contracts/transport.md: run the unchanged script as a `vm.Script` in a fresh `vm` context created with `codeGeneration: { strings: false, wasm: false }`; build `github`, `context`, `core` and `process.env` stubs inside that context so no host function or constructor is reachable, with one guarded bridge to the parent; keep the empty child environment, the digest pin and the existing violation outcome. Node documents `vm` as not a security boundary, so the doc states it detects unreviewed access by the pinned script rather than containing a hostile one. This plan change reopens tasks, analyze and approval; one test-first task adds the constructor-chain, `eval`, `Function` and Wasm escape probes. |
-| B | Keep the approved design and track isolation separately: E5018654019 stays a blocker before merge or any live use, converge stays open, and a separate issue designs OS-level isolation (for example a network-less container). |
-| Short | Give different direction (10 words) |
+| A | Amend research.md R3, plan.md Technical Context (Node 22.8 or later) and contracts/transport.md: before reading the start message the host checks that `vm.constants?.DONT_CONTEXTIFY` is a symbol and otherwise exits without `done`, so the stage is `stopped` (`diagnostic error`) through the existing host-failure path and the script never runs. T022 adds a test with the constant absent. |
+| B | A's check, plus pin Node 24 with a SHA-pinned `actions/setup-node` step in `review-history-diagnostic.yml` and the CI job that runs the tests. That adds an action dependency and a workflow change outside Phase 9's stated scope. |
+| Short | Your own resolution (10 words or fewer) |
 
-Depends on: none. Covers: plan:R3, FR-002, US2, SC-006, review
-[E5018654019](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#discussion_r5018654019) (HIGH).
-Scope, premises and consequences: this approval round didn't authorize a
-new isolation mechanism, so I haven't implemented one or reset any gate.
-A changes plan.md artifacts only after your answer, then reopens tasks,
-analyze, approval, implement and converge as the ledger rules require.
-Neither option authorizes a hosted run, dispatch, digest PR, lock, change
-to #185, thread closure, setting change, ready-for-review or merge.
-
-Answer on
-[PR #257](https://github.com/PerfectThymeTech/agentic-engineering/pull/257)
-with `@copilot Q72: A`, `@copilot Q72: B`, or `@copilot Q72: <direction>`.
+Depends on: none. Covers: [FR-002](spec.md#functional-requirements),
+[research.md R3](research.md), F1 (HIGH, pass 17, research.md R3
+*Execution context*, plan.md Technical Context, tasks.md T022).
+Scope, premises and consequences: applies only to the Q72 A host; Q72 A
+chose the `DONT_CONTEXTIFY` context, and a host that exits without `done`
+already gives stage `stopped` (`diagnostic error`) in
+`review_history_diagnostic.py`. Either option changes plan.md, which keeps
+tasks, analyze and approval pending until a clean rescan. Neither option
+authorizes implementation, a hosted run, dispatch, a digest change, a lock,
+a change to #185, thread closure, setting changes, ready-for-review or
+merge.
 
 ## Blocked
 
 ## Settled
+
+- Q72 (converge gate, round 2, pre-check isolation, E5018654019): **A.**
+  @marvinbuss selected Q72: A at `d9a8707` in the GitHub Copilot app
+  Project form, relayed in
+  [PR #257 comment 7957527543](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7957527543)
+  on 2026-12-22. The offline design changed to run the unchanged,
+  digest-pinned script in a restricted `node:vm` context, documented as
+  detection of unexpected use by the reviewed script and not as a security
+  boundary for untrusted code: research.md R3 *Execution context* and
+  *Limitations*, plan.md, contracts/transport.md, quickstart.md and Phase 9
+  (T022–T024) in `fc7513c` and `856f4d2`. The plan change reopened tasks,
+  analyze, approval, implement and converge. It doesn't authorize
+  implementation, a hosted diagnostic, dispatch, a digest update, a change
+  to #185, thread closure, settings or permission changes, ready-for-review
+  or merge. The question as asked, with options A and B, is preserved at
+  [`d9a8707`](https://github.com/PerfectThymeTech/agentic-engineering/blob/d9a87074d7cd5e75f82562ba1fbb37297b550b55/specs/254-review-history-diagnostic/questions.md).
 
 - Q71 (analyze gate, implementation approval): **Question:** Do you approve the spec, plan, and tasks for implementation?
 
