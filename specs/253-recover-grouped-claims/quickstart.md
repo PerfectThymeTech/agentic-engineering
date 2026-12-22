@@ -34,12 +34,12 @@ python3 -m unittest discover -s tooling/tests -v
 | 9 | After expiry: one grouped failed run, publisher never started in any attempt, acquire/release, no citing reply | `reset_required`, claim kept, no write (Q18) |
 | 10 | Same as 9 with a new head, an edited, hidden or unreadable response or lost access | Same as 9; the original is never looked up (E8) |
 | 11 | Active run, held lock, missing or ambiguous grouped run, incomplete jobs, a grouped run that succeeded without publishing, publisher started, citing reply | Matching blocked or waiting code and next actor, no write |
-| 12 | Grouped round published successfully; index unchanged at the reread | Rotates once |
-| 13 | Completed round repeated, delayed or after a lost confirmation; index replaced before the write | No second write and no status line |
+| 12 | Grouped round published successfully | `rotation_unproven`, claim kept, no index read-back or write (Q23) |
+| 13 | Completed round evaluated again by a repeated or delayed sweep, or after a person edited the index | `rotation_unproven` again, zero writes |
 | 14 | Index deleted by a maintainer | Preparation and publication refuse; next sweep posts a fresh index |
 | 15 | Hostile history: repeated IDs, same-second events, missing identities | `lock_incomplete` |
 | 16 | Lock history whose tenth page reports more | Exactly 10 requests, `lock_incomplete` (E7) |
-| 17 | Completed round, but the reread fails or returns malformed data | `index_unreadable`, claim kept, no write (E6) |
+| 17 | Completed round, then the maintainer deletes the index | Next sweep posts one fresh index; the old response is not selectable (Q23) |
 | 18 | A run of unknown kind whose publisher succeeded, or started, in any attempt, alongside a completed or failed grouped run | `publication_possible`, no rotation (Q19, E2) |
 | 19 | A run of unknown kind whose publisher never ran | Does not block; the other rows decide |
 | 20 | New selection whose original lookup fails or is malformed | `original_unverified` at selection, nothing claimed or written (Q20, E8) |

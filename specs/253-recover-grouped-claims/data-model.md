@@ -13,9 +13,10 @@ From the decision index header and comment metadata.
 | issued | header time | The code's issue time; unchanged |
 | code | nonce + view digest | Never printed in diagnostics |
 
-States: `selectable` → `claimed` → `completed`, `retired`
-(new code issued) or `blocked` (manual reset required). A claim is never
-selectable again.
+States: `selectable` → `claimed` → `completed` or `blocked`; both keep the
+claim until a maintainer deletes the index (manual reset), and the next
+sweep then issues a new code. The sweep never writes a claimed index (Q23).
+A claim is never selectable again.
 
 ## LockEvent
 
@@ -57,8 +58,7 @@ Subclass of `ValueError`; `str()` is the one-line status.
 
 ## RecoveryOutcome
 
-`waiting`, `rotate_completed` or `blocked(code)`. There is no automatic
-retirement of a failed claim (Q18, #267). `rotate_completed` writes only
-after the index reread: `unchanged` rotates, `replaced` skips silently,
-`unreadable` becomes `blocked(index_unreadable)`. Derived by
+`waiting` or `blocked(code)`. There is no automatic retirement of a failed
+claim (Q18, #267) and no write for a completed round, which is
+`blocked(rotation_unproven)` (Q23). No outcome writes. Derived by
 [the recovery rules](contracts/recovery-rules.md).

@@ -46,8 +46,8 @@ Grouped decision <stage>: <code>. Next: <actor>. <action>
 | `run_ambiguous` | recovery | More than one grouped run since the claim | maintainer | Confirm nothing was published, then delete the index. |
 | `run_unverifiable` | recovery | Run or job data incomplete, or the grouped run did not end in failure | maintainer | Confirm nothing was published, then delete the index. |
 | `publication_possible` | recovery | A grouped publisher started without success, a run of unknown kind ran its publisher in any attempt (success included, Q19), or a triage reply cites the claim | maintainer | Check the cited threads and branch, then delete the index. |
-| `index_unreadable` | recovery | The live index reread before a completed-round rotation failed or was malformed | maintainer | Restore access; the claim is kept and nothing was written. |
+| `rotation_unproven` | recovery | A grouped round completed; the sweep never rewrites a claimed index (Q23) | maintainer | Confirm the round's replies, then delete the index; the next sweep posts a fresh one. |
 | `reset_required` | recovery | Expired failed claim with no other blocker; the sweep never retires it (Q18) | maintainer | Confirm nothing was published, then delete the index. Automatic recovery is tracked in #267. |
 
-`waiting` is a status, not a refusal. A verified replacement index found by
-the reread produces no line: the newer index is evaluated on its own.
+`waiting` is a status, not a refusal. `index_unreadable` is removed with
+the completed-round reread (Q23).

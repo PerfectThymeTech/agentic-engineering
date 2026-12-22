@@ -18,10 +18,13 @@ exclusive writer control. It keeps the claim, waits while a round is
 unfinished or inside the three-hour window, and then names the manual reset:
 delete the decision index after confirming that nothing was published.
 Automatic retirement is [#267](https://github.com/PerfectThymeTech/agentic-engineering/issues/267).
-A completed round still rotates once, after rereading the live index.
-Answers Q2, Q4 and Q18–Q20 are recorded in the spec (Q1 and Q3 are
-superseded by Q18); the evidence, including the nine PR #266 review
-findings, is in [research.md](research.md#pr-266-review-findings).
+The sweep never rewrites a claimed index either (Q23): GitHub has no
+conditional comment update, so a write after any reread could overwrite a
+person's newer edit. A completed round keeps its claim and reports
+`rotation_unproven`; the maintainer confirms the round's replies and
+deletes the index. Answers Q2, Q4, Q18–Q20 and Q23 are recorded in the
+spec (Q1 and Q3 are superseded by Q18); the evidence, including the PR #266
+review findings, is in [research.md](research.md#pr-266-review-findings).
 
 ## Technical Context
 
@@ -50,12 +53,12 @@ findings, is in [research.md](research.md#pr-266-review-findings).
 | Principle | Check | Status |
 | --- | --- | --- |
 | I. Specification before code | Bug #253 → `specs/253-recover-grouped-claims/`; restores FR-003, FR-004, FR-008 of #154 | Pass |
-| II. Humans own decisions | Clarify Q1–Q4 and Q18–Q20 answered by a human (Q1, Q3 superseded); analyze and approval pending for this revision. The sweep never retires a failed claim; a maintainer decides the reset | Pass |
+| II. Humans own decisions | Clarify Q1–Q4, Q18–Q20 and Q23 answered by a human (Q1, Q3 superseded); analyze and approval pending for this revision. The sweep never retires a failed claim or rewrites a claimed index; a maintainer decides the reset | Pass |
 | III. Test-first | Each behavior gets a failing offline test before the change (tasks.md) | Pass |
 | IV. One issue, one branch | Only this feature directory plus the tooling and docs that are the fix itself, as in #215 | Pass |
 | V. Separation of duties | Copilot code review, spec review and CI remain independent | Pass |
 | VI. Secure by default | No new permissions or secrets; hostile and malformed history tests; no sensitive output | Pass |
-| VII. Simplicity | Reuses existing readers, writer controls and index rotation; rejected alternatives in research.md | Pass |
+| VII. Simplicity | Reuses existing readers and writer controls; removes the completed-round reread and rotation; rejected alternatives in research.md | Pass |
 | Technology constraints | Python 3 stdlib, `unittest`, CI `python3 -m unittest discover -s tooling/tests -v`; no Python linter runs in CI, so follow existing style | Pass |
 
 Post-design re-check: Pass. The design adds no dependency, permission or
@@ -90,9 +93,10 @@ shared-asset change outside the fix (see Project Structure).
    refusal in the existing order: selection, claim, response, lock history,
    original, checkout, threads. The step error and the sweep row show one
    line ([status contract](contracts/grouped-status.md)). New codes:
-   `reset_required` and `index_unreadable` at recovery; `original_unverified`
-   also at selection (Q20). `recovered` is removed.
-3. **Claim evaluation (FR-005, FR-006, Q18, Q19).** The sweep's claim
+   `reset_required` and `rotation_unproven` at recovery; `original_unverified`
+   also at selection (Q20). `recovered` and `index_unreadable` (the reread
+   that Q23 removes) are removed.
+3. **Claim evaluation (FR-005, FR-006, Q18, Q19, Q23).** The sweep's claim
    branch runs before any selection work and uses only recovery evidence
    ([recovery rules](contracts/recovery-rules.md)):
    - Block on unreadable or disagreeing lock history; wait while the lock is
@@ -101,13 +105,13 @@ shared-asset change outside the fix (see Project Structure).
    - Block as `publication_possible` when a run of unknown kind ran its
      publisher in any attempt, success included (Q19, E2). This comes before
      the completed-round check.
-   - Rotate once for a completed round: exactly one grouped run whose
-     `safe_outputs` succeeded and never ran without success. The
-     live-decision check inside `safe_outputs` validated this claim, so the
-     binding is proven. Reread the live index first (E6): unchanged means
-     rotate; a readable, changed index is a verified replacement, skipped
-     with no write and no status; an unreadable or malformed reread keeps
-     the claim and reports `index_unreadable`.
+   - Report a completed round without writing (Q23, E5009900275): exactly
+     one grouped run whose `safe_outputs` succeeded and never ran without
+     success. The claim stays, nothing is read again or written, and the
+     line is `rotation_unproven` with the manual step: confirm the round's
+     replies, then delete the index. The sweep makes no claimed-index write
+     at all, so a person's edit can never be overwritten; the
+     `fetch_index_comment` reread goes.
    - Block as `publication_possible` when a grouped publisher started
      without success or a trusted triage reply cites the claim.
    - Wait inside the three-hour window (`waiting` with the recheck time).
@@ -115,8 +119,12 @@ shared-asset change outside the fix (see Project Structure).
      `run_ambiguous`, `lock_missing`, `run_unverifiable`), otherwise
      `reset_required`. None of them writes; every one names the manual
      reset. There is no automatic retirement (Q18, E1, E3, E4, E5, E9).
-4. **Manual reset (Q4, FR-007).** Document it: after confirming the round
-   published nothing, delete the **Review decisions** comment; the next
+   - A claimed index reaches no `refresh_index` call: every claimed outcome
+     returns before it. Only an unclaimed index is refreshed or rotated, and
+     the dispatch path writes the claim to an unclaimed index as before.
+4. **Manual reset (Q4, Q23, FR-007).** Document it: after confirming the
+   round published nothing, or for `rotation_unproven` after confirming the
+   round's replies, delete the **Review decisions** comment; the next
    sweep posts a fresh one. Preparation and publication already refuse a
    claim whose index is gone. Tests pin that. The guide links #267 for
    automatic retirement.
@@ -135,7 +143,7 @@ shared-asset change outside the fix (see Project Structure).
 | Expired claim, no run evidence | Rotates | Blocked: `run_missing`, reset |
 | Grouped publication started, then failed | Rotates | Blocked: `publication_possible`, reset |
 | Run of unknown kind whose publisher ran (even successfully) | Rotates | Blocked: `publication_possible`, reset |
-| Grouped round published successfully | Rotates | Rereads the index, then rotates once; skips a verified replacement; `index_unreadable` if the reread fails |
+| Grouped round published successfully | Rotates | Keeps the claim, no write: `rotation_unproven`, manual reset after confirming the replies (Q23) |
 | Hosted histories disagree about lock events | Generic refusal at preparation; later time-based rotation | Not claimed at selection, or a coded refusal and a block |
 | Hidden second acquisition since the claim | Accepted (REST count 1) | Refused: `lock_disagrees` |
 | Original unreadable while selecting | Sweep error or abort | No claim: `original_unverified` at selection |

@@ -107,10 +107,24 @@ Repository automation: `tooling/ci/` (code), `tooling/tests/` (tests),
 
 **Checkpoint**: No failed claim is retired by the sweep; every stopped claim has one line and a safe next action.
 
+## Phase 8: Completed rounds without a claimed-index write (Q23, E5009900275)
+
+**Goal**: Never rewrite a claimed index. A completed grouped round keeps its claim, makes no index read-back or write and reports `rotation_unproven` with the manual step ([research.md R11](research.md#completed-round-index-write)). T013's completed-round rotation and reread are replaced; its other rows stay as delivered.
+
+**Independent Test**: Quickstart scenarios 12, 13 and 17 pass offline, and no claimed-index outcome issues a `PATCH` or `POST` to the index.
+
+- [ ] T015 [US3] In tooling/ci/triage_sweep.py, make recovery-rules row 5 `blocked(rotation_unproven)` with no write: replace `index_unreadable` with `rotation_unproven` in the status table (stage `recovery`, actor `maintainer`, the [status contract](contracts/grouped-status.md) action), remove the live-index reread (`fetch_index_comment`) and the claim-branch `view.rotate(True)`, so every claimed outcome returns before `refresh_index`. Failed-claim rows and the dispatch path's claim write to an unclaimed index stay unchanged. Tests first in tooling/tests/test_triage_decisions.py (quickstart 12, 13 and 17): a completed round keeps the claim, reports exactly `Grouped decision recovery: rotation_unproven. Next: maintainer. <contract action>` and makes zero index writes and no index read-back, including on a repeated sweep and after a person edited the index; after the index is deleted the next sweep posts one fresh index and the old response is not selectable; `index_unreadable` is rejected as an unknown code. Update the existing completed-round, reread and status-table tests (including `test_completed_round_rereads_the_live_index_before_its_one_write` and `test_completed_round_still_rotates_at_once`) to these outcomes, and any `fetch_index_comment` patches that no longer apply.
+  Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py` and `python3 -m unittest discover -s tooling/tests -p test_sweep_replay.py` pass.
+- [ ] T016 Update the grouped-decision guidance in docs/process.md: a completed grouped round reports `rotation_unproven` and keeps its claim; the manual step is to confirm the round's replies, then delete the **Review decisions** comment so the next sweep posts a fresh one; remove the reread and `index_unreadable` guidance; keep #267 as the home of automatic recovery (FR-007, SC-004).
+  Check: `python3 -m unittest discover -s tooling/tests -v` (Harness checks) passes; manually, each code in the [status contract](contracts/grouped-status.md) maps to one documented action.
+
+**Checkpoint**: The sweep writes no claimed index; every completed or failed claim has one line naming the manual reset.
+
 ## Dependencies & Execution Order
 
 - T001 → T002 → T003 → T004 → T005 → T006 → T007 → T008 → T009.
 - T009 → T010 → T011 → T012 → T013 → T014. T012 restructures `grouped_decision` before T013 changes its claim branch; T014 documents T010–T013.
+- T014 → T015 → T016. T015 changes T013's row 5; T016 documents T015.
 - Every code task edits tooling/ci/triage_sweep.py and tooling/tests/test_triage_decisions.py, so none runs in parallel.
 - US2 (T006) and US3 (T007–T008) need T002 and T003; US3's rows 1 and 9 also use T004's lock checks.
 
@@ -125,6 +139,7 @@ None: all tasks share the two modules and their test file. T009 is documentation
 3. **US3**: T007–T008. Proven-safe recovery and explicit reset guidance.
 4. **Polish**: T009.
 5. **Review revision**: T010–T014. Q18–Q20 and findings E1–E9 ([research.md](research.md#pr-266-review-findings)).
+6. **Completed-round write**: T015–T016. Q23 and finding E5009900275 ([research.md R11](research.md#completed-round-index-write)).
 
 Record observed check results and any evidence in ledger history
 (`gates.py log`) or the pull request, never in this file.

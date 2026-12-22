@@ -132,6 +132,9 @@ rotation (FR-006).
 > Revised by Q18 A (R10): the claim branch never retires a failed claim; it
 > waits or names the reset. Q1 is superseded. Completed rounds still rotate,
 > after the index reread.
+>
+> Revised again by Q23 A (R11): a completed round no longer rotates. The
+> claim stays, nothing is written and the status is `rotation_unproven`.
 
 ## R7. Manual reset
 
@@ -213,3 +216,43 @@ contracts and tasks T010–T014 carry every finding. The alternatives R3 rejecte
 timing and recording the run in the index) remain rejected as proof on
 their own. Recording the dispatched run in the index binds the run but not
 its lock pair, and gives no exclusive control.
+
+## R11. Completed-round index write (Q23)
+
+<a id="completed-round-index-write"></a>
+
+**Decision**: Never rewrite a claimed index. A completed grouped round
+keeps its claim, makes no index read-back or write and reports
+`Grouped decision recovery: rotation_unproven` with the manual step:
+confirm the round's replies, then delete the decision index so the next
+sweep posts a fresh one. Answer: Q23 A by `marvinbuss`
+([PR #266 comment 7942986301](https://github.com/PerfectThymeTech/agentic-engineering/pull/266#issuecomment-7942986301),
+presentation Pf7ad17c9). This replaces the R10 E6 reread outcomes: with no
+write there is nothing to reread, so `index_unreadable` goes.
+
+**Evidence (read-only, at `c9fcd11`)**:
+
+- GitHub's issue-comment update (REST `PATCH /issues/comments/{id}` and
+  GraphQL `updateIssueComment`) has no conditional or versioned form, so a
+  reread followed by a write can overwrite a person's edit made in between
+  (review finding E5009900275).
+- The only automated index writer is the sweep's `--sweep-one` job in the
+  per-PR concurrency group `sdd-triage-sweep-pr-<N>`; review triage never
+  writes the index. That serializes automated writers but not people.
+
+**Alternatives considered**: B, rotate only inside the `--sweep-one`
+concurrency group and accept the hand-edit window as a risk. Rejected by
+Q23: it can still overwrite a newer decision. Exclusive coordination for
+automatic handling stays with
+[#267](https://github.com/PerfectThymeTech/agentic-engineering/issues/267).
+
+**Boundary**: Writing the claim to an unclaimed index on dispatch (FR-001,
+from #154) is unchanged; Q23 covers claimed indexes only.
+
+**Later review findings (rounds 10–12)**:
+
+| ID | Finding (sanitized) | Outcome | Artifacts and task |
+| --- | --- | --- | --- |
+| E5009710492 | A recovery-blocked claim might reach the dispatch path and replay a consumed grouped decision | No path: offline regression `test_consumed_grouped_command_never_drives_a_later_inline_dispatch` (commit c9fcd11) | T013 behavior, regression kept |
+| E5010131829 | A skipped binding step in one attempt masked an unclassified publishing attempt | Fixed per attempt (commit e4f2d42); contract row 4 and data-model `RunEvidence.grouped` aligned | T013 behavior, regressions kept |
+| E5009900275 | The completed-round reread and PATCH are not atomic | Q23 A: no claimed-index write at all | spec FR-006, plan 3, recovery-rules row 5, grouped-status `rotation_unproven`, quickstart 12, 13 and 17, T015, T016 |

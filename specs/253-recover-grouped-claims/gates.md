@@ -4,8 +4,8 @@ issue: 253
 awaiting: agent
 clarify: passed
 clarify_rounds: 4
-plan: pending
-tasks: pending
+plan: done
+tasks: done
 analyze: pending
 analyze_passes: 7
 accepted_risks: 0
@@ -155,3 +155,5 @@ on the human's behalf.
 - 2026-12-22 — resumed: Q23 answered A by marvinbuss (PR comment 7942986301, presentation Pf7ad17c9 verified, decisions.py settled Q23 with no reply issues); sole writer verified (only run 51009269447 on head 4700922)
 - 2026-12-22 — clarify round 4: 1 answered, 0 deferred (Q23 A integrated: FR-003, FR-006, US3 scenario 4, Edge Cases, SC-003, Key Entities, Assumptions)
 - 2026-12-22 — clarify passed after 4 round(s); fresh scan found no remaining questions
+- 2026-12-22 — plan revised for Q23 A: plan summary and design 2-4, research R6 note and R11, recovery-rules row 5 (blocked rotation_unproven, no write; reread removed), grouped-status rotation_unproven replaces index_unreadable, data-model Claim and RecoveryOutcome, quickstart 12, 13, 17
+- 2026-12-22 — tasks: Phase 8 added (T015 code and regressions, T016 docs) for Q23 A; T001-T014 unchanged
