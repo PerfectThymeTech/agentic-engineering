@@ -93,7 +93,7 @@ and Q38 only the tasks; they are applied there.
 - Q23: How should single use hold when an approval is edited between two runs? → A: Option A. Refuse any approval that was ever edited (its `updated_at` differs from its `created_at`), with reason `approval edited`, even if the edit came before the run was created. Test an edit between runs that names a later run number, and a lagging listing. Covers FR-008, SC-008.
 - Q24: How should faults be classified by request purpose, and how is the actor query batched? → A: Option A. Three purposes. Reader read (a request the stage's reader itself makes): 403/404, a hidden or `ghost` actor or a `null` node is `access differs`. Actor enrichment (one reviewed query document, sent as one request per batch of at most 100 event IDs, outside the reader-equivalence evidence): 403/404 is `access differs`; a missing node or actor is `graphql inconsistent` (`invalid record`). Diagnostic reads: a value unreadable at authorization refuses the run with that check's fixed reason; one unreadable during a stage (the head re-read, rate-limit headers) stops the stage (`visibility uncertain`). Test 101 IDs, cap accounting and unchanged reader traffic. Covers FR-002, FR-004, FR-006.
 - Q25: How should FR-005 name the qualifying outcome and the Q13 clarification be reconciled with Q17? → A: Option A. Only `agree`, from an authorized run after the independent review, is that stage's read-only diagnostic evidence under #241 FR-007. The Q13 clarification is marked as refined by Q17, and the reviewed digest set entity no longer calls the incident head metadata. Covers FR-005, Key entities.
-- Q26: How should the caps be guaranteed when a request in flight can cross them? → A: Option A. Each request and the pre-check's Node child get a timeout equal to the remaining stage or run budget minus the exit reserve; the run budget starts at the run's `created_at`. (The run budget is the job's 12 minutes, so after the 2-minute exit reserve every request ends by the 10-minute run deadline; a stage's timeout also ends by its own 3-minute deadline.) Before each send, the last observed headroom minus one request's cost must be at least 50%. The rate-limit guarantee is stated as "never sends when its last observation would fall below the reserve". Test a slow request and a response crossing the reserve. Covers FR-006, SC-005.
+- Q26: How should the caps be guaranteed when a request in flight can cross them? → A: Option A. Each request and the pre-check's Node child get a timeout equal to the remaining stage or run budget minus the exit reserve; the run budget starts at the run's `created_at`. (The run budget is the job's 12 minutes, so after the 2-minute exit reserve every request ends by the 10-minute run deadline; a stage's timeout also ends by its own 3-minute deadline.) Before each send, the last observed headroom minus one request's cost must be at least 50%. The rate-limit guarantee is stated as "never sends when its last observation would fall below the reserve". Test a slow request and a response crossing the reserve. (Refined by Q64 below: the earlier of the stage and run deadlines, with the exit reserve deducted once.) Covers FR-006, SC-005.
 - Q28: How should the diagnostic obtain each reader's start and boundary records, which neither reader returns? → A: Option A, with the short qualifier "pre-check cross-check uses needs_triage and its report counts". Derive records from the transport-recorded pages with one reviewed derivation of #215's and #241's rules, then cross-check them against the reader's own decision: for gates and sweep, the reply-time set the reader computes; for the pre-check, `needs_triage` and the counts in its `Review history:` report (refined by Q39 below: the per-view counts and whether REST was read; `needs_triage` isn't compared). Any disagreement is `equivalence not established` (`reader decision differs`). A start is eligible when the reader's start rule accepts the event. Covers FR-003, FR-004.
 - Q29: What evidence demonstrates a stage's identity and equal read visibility? → A: Option A, with the short qualifier "A but header check REST only; GraphQL needs error-free success". Identity: `GET /installation/repositories` succeeds and lists this repository (only installation tokens can make it). Visibility: every REST reader request succeeds and its `x-accepted-github-permissions` header names only read permissions; every GraphQL reader request succeeds without `errors`. Missing evidence is `equivalence not established` (`identity unknown` or `access differs`), never `agree`. Covers FR-002.
 - Q33: Should FR-003 require exhausting only the sources the reader requests? → A: Option A. Exhaust only the sources the unchanged reader requests; never fetch a skipped source to complete the comparison. Covers FR-003.
@@ -114,6 +114,12 @@ Q46, Q47, Q48 and Q50 change only the design; they are applied there.
 
 - Q49: Should the cross-check compare the view outcome class or the exact fault, and what do catch-all categories expect? → A: Option A. It compares the view and outcome class, never the reason; the printed reason comes from the derivation. `review data unavailable or invalid`, `permission unavailable` and the pre-check's untyped errors with no recorded transport fault expect a fault in the source's view. Covers FR-004, SC-001.
 - Q51: Should the pre-check's `not required` match no derived eligible boundaries rather than no derived boundaries? → A: Option A. `not required` ⇔ no derived eligible boundaries; a case where every boundary is ineligible is tested. Covers FR-004.
+
+Analyze pass 14 answers (presentation `P254m`, design revision `2759580`),
+from @marvinbuss on [PR #257](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7953237054).
+Q63 and Q65 change only the design and tasks; they are applied there.
+
+- Q64: Should FR-006 state the request deadline as the earlier of the stage and run deadlines? → A: Option A. Each request, and the pre-check's Node child, ends at the earlier of its stage deadline (stage start plus 3 minutes) and the run deadline (`created_at` plus 10 minutes). The 2-minute exit reserve is the gap to the job's 12-minute limit, deducted once inside the job, never from a stage. Covers FR-006, SC-005.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -435,10 +441,12 @@ explicitly checked by the operator.
   requests and 3 minutes per stage; 200 requests and 10 minutes per run.
   Stop when REST or GraphQL rate-limit headroom falls below 50% of the
   hourly limit, keeping that reserve for normal automation, and reserve
-  2 minutes of the run for clean exit. Give each request, and the
-  pre-check's Node child, a timeout equal to the remaining stage or run
-  budget minus the exit reserve, so no request outlives a cap; the run
-  budget starts at the run's `created_at`. Before each send, require the
+  2 minutes of the run for clean exit. Each request, and the pre-check's
+  Node child, ends at the earlier of its stage deadline (the stage's
+  start plus 3 minutes) and the run deadline (the run's `created_at` plus
+  10 minutes), so no request outlives a cap; the 2-minute exit reserve
+  is the gap between the run deadline and the job's 12-minute limit,
+  deducted once, never from a stage's 3 minutes. Before each send, require the
   last observed headroom minus one request's cost to be at least 50%:
   the diagnostic never sends when its last observation would fall below
   the reserve (it can't bound other workflows' API use). The run's first

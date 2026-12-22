@@ -2,107 +2,13 @@
 feature: 254-review-history-diagnostic
 gate: analyze
 round: 11
-status: open
-presentation_id: P254m
+status: answered
 ---
 
-# Open questions: analyze round 11
+# Questions: analyze round 11 answered
 
-**Presentation ID: `P254m`**
-
-The agent paused because these decisions need a human. Answer them from any
-device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
-
-- **On the pull request**, add one comment that starts with `@copilot` and
-  names the presentation ID, for example:
-  `@copilot P254m Q63: A, Q64: A, Q65: A`.
-- **In a live agent session**, answer in chat with the same ID.
-
-Name any or all ready IDs in one reply. Omitted items stay open.
-`Q63: yes` or `Q63: recommended` accepts that recommendation. A short
-answer allows ten words. Write `accept Qn: <reason>` to accept a MEDIUM or
-LOW finding as a known risk.
-
-Revision: design at commit `2759580`, which applies the `P254l` answers
-(Q58–Q62, all A;
-[PR #257 comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7951538281))
-to research.md R4, R5, R7 and R8, the contracts, data-model.md,
-quickstart.md, plan.md and tasks T017 and T019–T021. The spec didn't
-change. Pass 14 (an independent read-only rescan, checked against the
-reader code and tests by the agent) found 6 findings in 3 decisions, all
-ready; none is CRITICAL or blocked. Implementation approval is asked
-separately after a clean pass.
-
-### Analysis scan
-
-```json
-{"revision": "2759580", "pass": 14, "finding_ids": ["J1", "J2", "J3", "J4", "J5", "J6"]}
-```
-
-| ID | Category | Severity | Location | Summary |
-| --- | --- | --- | --- | --- |
-| J1 | Inconsistency | HIGH | research.md R5 *Auxiliary shape and acceptance*; quickstart.md rows 61–62; tasks.md T019 | The named shape-fault points don't match where the readers fail: the pre-check's `.exec(c.body)` coerces a non-string body and doesn't throw, while `c.user.login.toLowerCase()` and `stamp(c.created_at)` can; Python's `node["body"] == source["body"]` rejects a numeric body without throwing, and a missing timeline `source["node_id"]` raises before any node request |
-| J2 | Inconsistency | HIGH | research.md R5; tasks.md T019 | Replaying the pre-check through a `groupSource` prefilter and then `with_group_history` re-applies Python's exact `author` match and re-rejects sources the pre-check accepts; and `groupCompleted` suppresses an escalation (sdd-review-triage.md:288), it doesn't create a completion boundary |
-| J3 | Inconsistency | HIGH | tasks.md T019 `Check:`; tooling/tests/test_review_history_diagnostic.py:692, 1281, 1312, 1732 | Four feature-owned tests set a node `body` to `123` and expect `graphql inconsistent`, but both readers reject that value (source uncredited), so under R5 it isn't a fault |
-| J4 | Inconsistency | HIGH | spec.md FR-006; research.md R8; contracts/transport.md Caps | FR-006 gives each request "the remaining stage or run budget minus the exit reserve", which would shorten a 3-minute stage to 1; R8 (Q62 A) deducts the reserve once, in the run deadline only |
-| J5 | Underspecification | MEDIUM | research.md R7; contracts/transport.md Pagination; contracts/dispatch-and-approval.md check 7; tasks.md T020 | The last runs page is unconstrained: with `per_page=100`, a last page over 100 entries, or an empty page linked after a full one, still satisfies the count rules |
-| J6 | Coverage gap | MEDIUM | tasks.md T020; tooling/tests/test_review_history_diagnostic.py:2029-2037 | `test_a_listing_showing_prior_use_refuses` lists only the earlier run, so under complete-or-refuse it refuses for the missing own ID, not for reuse |
-
-Checked and not raised: H1, H4 and H7–H10 are resolved; H2, H3, H5 and
-H6 are resolved except as J1–J4 say. The joint budget is right
-(200 − 20 listing pages − 6 other authorization reads = 174). Every FR and
-SC still maps to tasks, T016 and T019–T021 stay test-first with a
-`Check:`, T018 stays last, and no constitution principle conflicts.
-Review thread E5017341800 (round 6: keep the workflow non-dispatchable
-until T016 passes) waits for your `triage:` decision in that thread; it
-isn't an analyze finding and isn't raised here.
-
-## Ready
-
-### Q63: How precise should reader parity be? (J1, J2, J3)
-
-**Findings J1, J2, J3 (HIGH).** The settled Q58 A rule (each stage uses
-its own reader's acceptance, in its own order) is right, but R5 and T019
-name failure points the readers don't have, replay the pre-check through
-Python's stricter `author` check, and keep four tests that call a
-reader-rejected value a fault.
-
-| Option | Description |
-| --- | --- |
-| A | **Recommended.** Name the actual failure point per input and reader in R5 (timeline item, REST comment, GraphQL node), separating a rejection (source uncredited), a local throw (shape fault) and an API error, with the existing access precedence. The pre-check derivation consumes the JS acceptance result as is, without Python revalidation, and treats an accepted `groupCompleted` as suppressing that escalation. T019 turns the numeric-body fixtures at lines 692, 1281, 1312 and 1732 into rejection tests, uses a genuine reached failure (for example a missing timeline `node_id`, or a non-string `login` or `created_at` for the pre-check) for fault and precedence tests, and asserts exact boundary identities on an isolated thread so the REST-read flip is observable. |
-| B | Fix only the J1 and J2 wording; keep the numeric-body tests by labeling a wrong field type a diagnostic-only fault, stricter than both readers (Q58 A allows stricter checks only when labeled). |
-
-Covers: [FR-002](spec.md#functional-requirements), [research.md R5](research.md), [quickstart.md](quickstart.md), [tasks.md T019](tasks.md).
-
-### Q64: Align FR-006 with the request deadline? (J4)
-
-**Finding J4 (HIGH).** FR-006 reads "a timeout equal to the remaining
-stage or run budget minus the exit reserve". R8 and transport.md (Q62 A)
-use the earlier of stage start + 3 minutes and `created_at` + 10 minutes,
-because the 2-minute exit reserve is already the gap between the
-10-minute run cap and the job's `timeout-minutes: 12`.
-
-| Option | Description |
-| --- | --- |
-| A | **Recommended.** Reword FR-006 to say each request, and the Node child, ends at the earlier of its stage deadline and the run deadline, the run deadline being `created_at` + 10 minutes, which leaves the 2-minute exit reserve inside the 12-minute job. This is a spec change: clarify and every later gate reopen; the plan and tasks need no other change. |
-| B | Keep FR-006 as written and record in R8 how it's read (the "run budget" is the 12-minute job, so the reserve is deducted once; stage deadlines aren't shortened). No gate reopens, but the spec text still reads as deducting the reserve from each stage. |
-
-Covers: [FR-006](spec.md#functional-requirements), [SC-005](spec.md#measurable-outcomes), [research.md R8](research.md), [contracts/transport.md](contracts/transport.md).
-
-### Q65: Constrain the last runs page and fix the reuse fixtures? (J5, J6)
-
-**Findings J5, J6 (MEDIUM).**
-
-| Option | Description |
-| --- | --- |
-| A | **Recommended.** In R7, transport.md and check 7, require the last page to hold 1–100 runs (otherwise refuse with `approval reused`). T020 adds refusal tests for an oversized and an empty last page, and builds the prior-use tests as paired listings that both contain this run and differ only in the earlier run's approval ID. |
-| B | Fix only the J6 fixtures and accept J5 as a known risk (`accept Q65: <reason>`). |
-
-Covers: [FR-008](spec.md#functional-requirements), [SC-008](spec.md#measurable-outcomes), [research.md R7](research.md), [tasks.md T020](tasks.md).
-
-## Blocked
-
-None.
+The `P254m` decisions (Q63–Q65) are answered and applied; see
+[Settled](#settled). Analyze pass 15 runs on the updated artifacts.
 
 ## Earlier rounds
 
@@ -212,6 +118,22 @@ P254f Q22: A, Q23: A, Q24: A, Q25: A, Q26: A, Q27: A, Q28: A; pre-check cross-ch
 ```
 
 ## Settled
+
+Q63–Q65 were answered (all A) by @marvinbuss in
+[one reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7953237054)
+to presentation `P254m` at design revision `2759580`. `decisions.py`
+verified the presentation and settled all three (6/6 findings
+dispositioned, no reply issues). The pass-14 scan (J1–J6) is preserved
+at [`cda7330`](https://github.com/PerfectThymeTech/agentic-engineering/blob/cda7330b51b21ff64fed13c5be4071ea4b2e8866/specs/254-review-history-diagnostic/questions.md#analysis-scan).
+Applied in one revision to the spec (FR-006), the design and the
+existing tasks (T019, T020); the spec change reopened clarify and every
+later gate, and analyze reruns on the updated artifacts. Open review
+threads on the same points (the last runs page, the numeric-body
+fixture) are covered by these answers, not reopened.
+
+- Q63 (reader parity precision, J1, J2, J3): A. R5 names the actual failure point per input and reader, separating a rejection, a local throw (shape fault) and an API error with the existing access precedence; the pre-check's acceptance is the unchanged script's own, consumed as is through its verdict, with no Python revalidation, and an accepted `groupCompleted` only suppresses that escalation; T019 turns the numeric-body fixtures into rejection tests, uses genuine reached faults and asserts exact boundary identities on an isolated thread. Covers: [research.md R5](research.md), [contracts/transport.md](contracts/transport.md), [quickstart.md](quickstart.md), [tasks.md T019](tasks.md).
+- Q64 (FR-006 request deadline, J4): A. Each request, and the Node child, ends at the earlier of its stage deadline and the run deadline (`created_at` + 10 minutes); the 2-minute exit reserve is deducted once, inside the 12-minute job. Covers: [FR-006](spec.md#functional-requirements), [SC-005](spec.md#measurable-outcomes), [research.md R8](research.md).
+- Q65 (last runs page and reuse fixtures, J5, J6): A. The last page must hold 1–100 runs, otherwise `approval reused`; T020 adds oversized and empty last-page refusals and builds the prior-use tests as paired listings that both contain this run and differ only in the earlier run's approval ID. Covers: [research.md R7](research.md), [contracts/transport.md](contracts/transport.md), [contracts/dispatch-and-approval.md](contracts/dispatch-and-approval.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md), [tasks.md T020](tasks.md).
 
 Q58–Q62 were answered (all A) by @marvinbuss in
 [one reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7951538281)

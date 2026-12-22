@@ -87,7 +87,7 @@ or version mismatch stops the run before any history read.
 | `named` | parsed comment body | Repository, PR, head SHA, reference version, workflow file, run number |
 | `created_at`, `updated_at` | comment | `created_at` < run `created_at`; `updated_at` = `created_at` (never edited, Q23), otherwise reason `approval edited` |
 | `run_number`, `run_attempt`, `workflow` | `GITHUB_RUN_NUMBER`, `GITHUB_RUN_ATTEMPT`, `GITHUB_WORKFLOW_REF` | Equal the named values; attempt `1` |
-| `prior_use` | workflow run listing, every page | Another run naming the ID → refuse; an incomplete listing (not every page within 20 pages and the run caps, a page that isn't a `total_count` and `workflow_runs` object, a changed `total_count`, a duplicate or missing ID, this run not listed because the listing lags, which consumes the approval) → refuse (R7, review E5016787449, Q59); a complete listing without that ID still proves nothing alone |
+| `prior_use` | workflow run listing, every page | Another run naming the ID → refuse; an incomplete listing (not every page within 20 pages and the run caps, a page that isn't a `total_count` and `workflow_runs` object, a short middle page, an empty or oversized last page (it must hold 1–100 runs, Q65), a changed `total_count`, a duplicate or missing ID, this run not listed because the listing lags, which consumes the approval) → refuse (R7, review E5016787449, Q59); a complete listing without that ID still proves nothing alone |
 
 State: `unchecked → authorized | refused(reason)`. Only `authorized`
 allows any history read.

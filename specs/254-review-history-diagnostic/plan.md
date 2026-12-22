@@ -195,14 +195,17 @@ the reason it was rejected (constitution VII). R10 has none.
 | R6 | Report `source skipped` whenever a fail-closed reader leaves the other view unread (Q52 B) | A fault in a read the reader made would print as a skipped source, the outcome Q50 rejected. |
 | R5 | Classify every non-access auxiliary-read fault as `reader decision differs` (Q54 B) | Hides which view's data failed. |
 | R5 | One shared auxiliary shape rule, labeled stricter than the readers (Q58 B) | It would credit or fault sources differently from a stage's own reader; each stage uses its reader's rule in its own order. |
+| R5 | Keep the numeric-body fixtures as diagnostic-only faults stricter than both readers (Q63 B) | Both readers reject that value without throwing; the tests would assert a fault no reader has. The pre-check's acceptance is its own script's, consumed as is, not re-evaluated in Python. |
 | R1 | Leave the sweep's selection skip out of scope (Q55 B) | Sweep could print `agree` for a PR the hosted sweep would skip. |
 | R6 | Refused run prints only the run line; stopped run prints only started stages (Q27 B) | Drops the Level 2 lines SC-004 requires and makes the log shape depend on the failure. |
 | R7 | Prove single use from the run listing only | A listing can't prove absence; rejected by the maintainer (Q10, Q11). |
 | R7 | Read only the listing's first 100 runs (review E5016787449) | An earlier use of the approval can sit on a later page. |
 | R7 | Accept a listing that lags behind this run (Q59 B) | Complete or refuse stays; a lagging listing refuses and the operator re-approves. |
+| R7 | Leave the last runs page unconstrained (Q65 B) | An empty or oversized last page could satisfy the count rules; the last page must hold 1–100 runs. |
 | R7 | A second confirmation comment (Q11 B) | Not chosen; the run number and attempt prove single use without it. |
 | R7 | Read the approval's edit history (`userContentEdits`) and refuse only if an earlier version named another run number (Q23 B) | Adds a query and a parse surface to prove what refusing any edit proves with values the run already reads. |
 | R8 | Keep check-before-send only and restate SC-005 as "never starts a request past a cap" (Q26 B) | A slow request could overrun the stage or run cap, weakening a fail-closed bound. |
+| R8 | Keep FR-006's "remaining budget minus the exit reserve" and explain its reading in R8 (Q64 B) | The spec text would still read as shortening each 3-minute stage by the reserve; FR-006 now names the earlier of the stage and run deadlines. |
 | R8 | Send each API's first request without a headroom check and the authorization reads under the job timeout only (Q43 B) | SC-005's guarantee would be empty for exactly those requests. |
 | R8 | Keep `urllib` with its socket timeout (review E5015883375) | Bounds each blocking operation, not name resolution or the whole request; a slow body can overrun the cap. |
 | R8 | Wait for the request in a thread and return at the deadline | A caller timeout isn't cancellation; the request keeps running with the token. |

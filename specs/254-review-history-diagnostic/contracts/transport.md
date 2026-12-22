@@ -27,7 +27,7 @@ diagnostic reads never change the reader's own request sequence.
 | --- | --- | --- | --- |
 | Reader read | `access differs` | hidden or `ghost` actor, `null` node → `access differs`; GraphQL `errors` → `access differs` (R4) | — |
 | Actor enrichment | `access differs` | missing node or actor, unrequested ID, other shape → `graphql inconsistent` (`invalid record`) | — |
-| Auxiliary reader read (collaborator permission, grouped-decision IssueComment `node(id:)`, pre-check `issues/comments/{id}`; research.md R5, Q54) | `access differs` | first the Reader read access checks (GraphQL `errors`, `null` node, hidden or `ghost` author, missing or non-fitting REST permissions header → `access differs`); then shape faults (a field the stage's reader dereferences, missing or of a type it can't evaluate, at the point in the reader's own order where it dereferences it; research.md R5 *Auxiliary shape and acceptance*, Q58): GraphQL → `graphql inconsistent`, REST `issues/comments/{id}` → `rest incomplete`, unclassifiable permission body → `access differs`; each outranks `source skipped` for its view (Q50, Q54). A well-shaped value the stage's reader rejects (its own `groupSource`, or `parse`/`original_response`) isn't a fault: the source isn't credited, and an escalation boundary it would have closed stays in place | same |
+| Auxiliary reader read (collaborator permission, grouped-decision IssueComment `node(id:)`, pre-check `issues/comments/{id}`; research.md R5, Q54) | `access differs` | first the Reader read access checks (GraphQL `errors`, `null` node, hidden or `ghost` author, missing or non-fitting REST permissions header → `access differs`); then shape faults (the reader's own code throws locally while dereferencing the input, at the point in its own order named in research.md R5 *Auxiliary shape and acceptance*, Q58, Q63; an API error stays on the access path): GraphQL → `graphql inconsistent`, REST `issues/comments/{id}` → `rest incomplete`, unclassifiable permission body → `access differs`; each outranks `source skipped` for its view (Q50, Q54). A value the stage's reader rejects without throwing (its own `groupSource`, or `parse`/`original_response`), such as a numeric node `body`, isn't a fault: the source isn't credited, and an escalation boundary it would have closed stays in place. The pre-check's acceptance is the unchanged script's own, consumed as is through its verdict; it isn't re-evaluated in Python | same |
 | Diagnostic read at authorization (`/rate_limit`, run record, approval, permission, listing) | run `refused` with that check's fixed reason (`visibility uncertain` for `/rate_limit`) | same | same (`run values missing` for run values); headroom below the reserve at `/rate_limit` → run `refused` (`rate limit reserve`) |
 | Identity read | `identity unknown` | repository not listed → `identity unknown` | same |
 | Diagnostic read during a stage (head re-read, the sweep stage's `pulls/{pr}` read for its `precheck`, where any exception `precheck` raises counts as unreadable, `pulls/{pr}/files`, rate-limit headers) | stage `stopped` (`visibility uncertain`); `pulls/{pr}/files` → `gates ran PR code` | same | same |
@@ -115,8 +115,9 @@ an integer `total_count` and a `workflow_runs` list, not the bare list the
 generic REST rule above accepts (Q59). At most 20 pages, each counted in
 the run request cap. It is complete only when
 every page has the same `total_count`, the pages hold exactly
-`total_count` unique run IDs, every page but the last holds 100 and this
-run's ID is listed; anything else refuses the run (`approval reused`,
+`total_count` unique run IDs, every page but the last holds 100, the
+last page holds 1–100 runs (an empty or oversized last page refuses,
+Q65) and this run's ID is listed; anything else refuses the run (`approval reused`,
 research.md R7). A listing that lags behind this run refuses it too, and
 consumes the approval (Q59).
 

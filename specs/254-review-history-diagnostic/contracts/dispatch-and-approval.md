@@ -68,10 +68,11 @@ compared at check 6.
    review E5016787449): follow `Link: rel="next"` to exhaustion, at most
    20 pages within the run request cap and deadline; every page has the
    same `total_count`, the pages hold exactly `total_count` unique run
-   IDs, every page but the last holds 100, and this run's own ID is
-   listed. Each page is an object with `total_count` and a
+   IDs, every page but the last holds 100, the last page holds 1–100
+   (Q65), and this run's own ID is listed. Each page is an object with `total_count` and a
    `workflow_runs` list. A repeated or foreign `next` URL, a page of
-   another shape, a short middle page, a changed count, a duplicate or
+   another shape, a short middle page, an empty or oversized last
+   page, a changed count, a duplicate or
    missing ID or a limit reached first refuses (research.md R7,
    transport.md Pagination). A listing that doesn't yet show this run
    refuses too and consumes the approval: the operator waits until the

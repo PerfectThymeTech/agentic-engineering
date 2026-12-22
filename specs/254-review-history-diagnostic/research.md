@@ -326,13 +326,27 @@ throws an untyped error, and both reach `access differs` through the
 access fault the transport recorded.
 
 **Auxiliary shape and acceptance** (reviews E5016787240 and E5016787356,
-maintainer: match the readers' existing validation, no new policy; Q58).
-Each stage accepts or rejects an auxiliary source with its own reader's
-rule, evaluated in that reader's own order; there is no shared rule.
+maintainer: match the readers' existing validation, no new policy; Q58,
+Q63). Each stage accepts or rejects an auxiliary source with its own
+reader's rule, evaluated in that reader's own order; there is no shared
+rule.
 
-- **Pre-check**: every condition of the script's `groupSource`
-  (sdd-review-triage.md:179-197), in its order, before
-  `with_group_history` sees the source. On the REST comment: the
+- **Pre-check**: the unchanged script's own `groupSource` and
+  `groupCompleted` (sdd-review-triage.md:179-213), run inside the script
+  (R3). The diagnostic doesn't re-evaluate them in Python: no port of
+  `groupSource` runs in front of `with_group_history`, and Python's
+  rules never re-reject a source the script accepted. The stage's
+  verdict is the script's own `Review history:` report and the REST reads
+  it made, consumed as is by the Q28/Q39 cross-check against the one
+  reviewed derivation. An accepted `groupCompleted` only suppresses that
+  thread's escalation boundary (sdd-review-triage.md:288, `!await
+  groupCompleted(cs, prior)`); it adds no boundary of its own. Where the
+  script's acceptance and the derivation's differ for a source the stage
+  reaches (for example an `author` with an extra field, which the script
+  accepts and `original_response` rejects), the cross-check reports
+  `reader decision differs`, the existing mismatch outcome; the
+  diagnostic doesn't reconcile it. The script's conditions, for
+  reference, on the REST comment: the
   command grammar on `body`, unique entry IDs, a reason exactly for
   `reject`, `String(c.id)` equal to the requested ID, `html_url` equal
   to `{GITHUB_SERVER_URL}/{repo}/pull/{pr}#issuecomment-{id}`, no
@@ -354,24 +368,32 @@ rule, evaluated in that reader's own order; there is no shared rule.
   exactly, so extra `author` fields reject. These stages make no
   auxiliary REST read and don't check `html_url`.
 
-A shape fault is only a missing or wrongly typed field that the stage's
-reader dereferences, at the point in its order where it dereferences
-it: for the pre-check, a REST body that isn't an object, a truthy
-`user.login` that isn't a string (`.toLowerCase()` would throw) or a
-`node_id` that isn't a string; for gates and sweep, a key that
-`original_response` reaches in its order and finds missing (`node`,
-then each node field), which raises `KeyError` in the reader. A shape
-fault is the auxiliary outcome above (GraphQL → `graphql inconsistent`,
-REST → `rest incomplete`). A field the reader never reaches, because an
-earlier condition already rejected the source, is no fault. A
-well-shaped response whose values the stage's reader rejects isn't a
-fault either: the source isn't credited, as in the reader, so no
-completion or handoff rests on it, and an escalation boundary it would
-have closed stays in place. Any check stricter than the reader is
-diagnostic-only: it never changes which source is credited or the
-stage's outcome. The aggregate cross-check compares only the view and
-the outcome class, so it can miss a per-boundary difference; parity is
-shown by T019's per-boundary tests, not by the cross-check.
+Each auxiliary input has three separate results per reader (Q63): a
+**rejection** (a well-shaped value the reader's rule declines: the source
+isn't credited, as in the reader, so no completion or handoff rests on
+it, and an escalation boundary it would have closed stays in place); a
+**shape fault** (the reader's own code throws locally while
+dereferencing the input); and an **API error** (the request itself
+fails, which is the access path of R4, with its existing precedence over
+every fault). A field the reader never reaches, because an earlier
+condition already rejected the source, gives neither. The actual points,
+in each reader's order:
+
+| Input | Pre-check (`groupSource`) | Gates and sweep (`parse`, `original_response`, `with_group_history`) |
+| --- | --- | --- |
+| Timeline item | not read (the pre-check reads the REST comment by ID) | shape fault: a truthy non-string `body` (`COMMAND.fullmatch` raises `TypeError`); a truthy `user` that isn't an object (`.get` raises); a missing `node_id` on a parsed, decider-accepted source (`source["node_id"]` raises `KeyError` before any node request); a `created` time `_ordered_time` rejects after the node matched (`invalid review history time`). Rejection: every other `parse` condition and `decides(login)` false |
+| REST comment | shape fault: `null` response data (`c.body` throws); a truthy non-string `user.login` (`.toLowerCase()` throws); a `created_at` that `stamp()` rejects once every condition passed (`invalid time`). Rejection: a non-string `body` (`.exec` coerces it and the grammar fails) and every other condition | not read |
+| GraphQL node | API error: a `node_id` the API refuses as a variable, `errors`, or a `null` node (`access differs`, R4); shape fault: `null` `data` (the `{ node }` destructuring throws). Rejection: a node value that fails a comparison, including a numeric `body` (`!==`) | API error as for the pre-check; shape fault: `data` without `node`, or a node key that `original_response` reaches and finds missing, in order `databaseId`, `body`, `createdAt`, `lastEditedAt`, `isMinimized`, `author` (`KeyError`). Rejection: a value that fails a comparison, including a numeric `body` (`==`) and an `author` with an extra field |
+
+A shape fault takes the Q54 outcome of the view whose record the reader
+dereferenced (GraphQL → `graphql inconsistent`, REST → `rest
+incomplete`), whatever exception type the reader raises. Any check
+stricter than the reader is diagnostic-only: it never changes which
+source is credited or the stage's outcome. The aggregate cross-check
+compares only the view and the outcome class, so it can miss a
+per-boundary difference; parity is shown by T019's per-boundary tests on
+an isolated thread, where crediting or rejecting the one source decides
+whether the pre-check reads REST, not by the cross-check alone.
 
 The cross-check compares the view and the outcome class (`rest
 incomplete` or `graphql inconsistent`, `observation changed`, `source
@@ -531,10 +553,12 @@ page cap's number, so 2,000 runs), every page counted in the run
 request cap and bounded by the run deadline. The listing is complete
 only when every page has the same `total_count`, the pages hold
 exactly `total_count` runs with unique IDs, every page but the last
-holds 100, and this run's own ID is among them (so the listing doesn't
+holds 100, the last page holds 1–100 (Q65), and this run's own ID is
+among them (so the listing doesn't
 lag behind it, and earlier runs come before it). A repeated or
 foreign `next` URL, a page that isn't that object or whose
-`workflow_runs` isn't a list, a short middle page, a changed
+`workflow_runs` isn't a list, a short middle page, an empty or
+oversized last page, a changed
 `total_count`, a duplicate or missing ID, the 20-page limit or a cap
 reached first refuses the run with check 7's fixed reason, `approval
 reused`, before any history read. A complete listing is still only an
@@ -593,7 +617,7 @@ deadline is its start + 3 minutes. Each request, and the pre-check's Node
 child, gets a deadline equal to the earlier of the stage deadline
 (stage start + 3 minutes) and the run deadline (`created_at` + 10
 minutes), with no further deduction: the exit reserve is already
-outside the run deadline (Q62, H6). So
+outside the run deadline (Q62, H6; FR-006 states it so, Q64). So
 a slow request ends at its deadline (`stage time cap` or `run time cap`)
 instead of overrunning it (Q26 A). That deadline covers the whole
 request end to end, not a per-socket-operation timeout
