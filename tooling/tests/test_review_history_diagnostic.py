@@ -1135,6 +1135,25 @@ class StageRunnerTest(unittest.TestCase):
                                                    diagnostic.Evidence(views={"graphql": True}, access=False, head=False)))
         self.assertEqual(set(diagnostic.CATEGORY_VIEWS) & diagnostic.ACCESS_CATEGORIES, set())
 
+    def test_a_single_view_category_cannot_supply_its_own_fault(self):
+        # Fetch the complete, matching control with the real reader before supplying an unsupported verdict.
+        read = triage_sweep.verified_review_history
+
+        def incorrect_verdict(*args, **kwargs):
+            read(*args, **kwargs)
+            raise triage_sweep.HistoryIncomplete("invalid review comment")
+
+        with patch.object(triage_sweep, "verified_review_history", side_effect=incorrect_verdict):
+            result, _, _ = self.run_stage("sweep")
+        self.assertOutcome(result, "equivalence not established", "reader decision differs")
+        self.assertEqual(result.binding["decision"], "unknown")
+
+    def test_a_malformed_review_comment_is_independent_graphql_evidence(self):
+        data = control()
+        data["review_threads"][0]["comments"]["nodes"][0]["url"] = ""
+        result, _, _ = self.run_stage("sweep", data)
+        self.assertOutcome(result, "graphql inconsistent", "invalid record")
+
     def test_a_rest_duplicate_is_rest_incomplete_not_a_skip(self):
         data = control()
         page = data["rest_timeline_pages"][0]

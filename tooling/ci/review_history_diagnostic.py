@@ -640,7 +640,10 @@ def _utc(value) -> str:
     """The same UTC second the readers compare (triage_sweep._ordered_time without the ordering check)."""
     if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(Z|[+-]\d\d:\d\d)", value):
         raise InvalidRecord("time")
-    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%S%z").astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        return datetime.strptime(value, "%Y-%m-%dT%H:%M:%S%z").astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (ValueError, OverflowError):
+        raise InvalidRecord("time") from None
 
 
 def _id(value) -> str:
@@ -772,19 +775,32 @@ def _threads(records: list[Record]) -> list[dict]:
         node = data.get("node")
         if isinstance(node, dict) and "comments" in node:
             extra.setdefault((record.request or {}).get("variables", {}).get("id"), []).extend(node["comments"]["nodes"])
-    shaped = []
+    shaped, thread_ids, comment_ids = [], set(), set()
     for thread in threads:
+        thread_id = _id(thread["id"])
+        if thread_id in thread_ids or not isinstance(thread["isResolved"], bool):
+            raise InvalidRecord("thread")
+        thread_ids.add(thread_id)
         comments, previous = [], ""
         for comment in list(thread["comments"]["nodes"]) + extra.get(thread["id"], []):
+            if not isinstance(comment, dict):
+                raise InvalidRecord("comment")
             comment = dict(comment)
             if isinstance(comment.get("databaseId"), str) and comment["databaseId"].isdigit():
                 comment["databaseId"] = int(comment["databaseId"])
+            cid = comment.get("databaseId")
+            if (type(cid) is not int or cid <= 0 or cid in comment_ids or not isinstance(comment.get("body"), str)
+                    or not isinstance(comment.get("url"), str) or not comment["url"]):
+                raise InvalidRecord("comment")
+            comment_ids.add(cid)
             comment["createdAt"] = _utc(comment.get("createdAt"))
             # The readers' own rule: a thread's comments never go back in time (Q49).
             if comment["createdAt"] < previous:
                 raise InvalidRecord("comment order")
             previous = comment["createdAt"]
             comments.append(comment)
+        if not comments:
+            raise InvalidRecord("missing comments")
         shaped.append(dict(thread, comments=comments))
     return shaped
 
@@ -857,9 +873,23 @@ def _safe_pull(data) -> dict:
 def _starts(view: str, records: list[Record], actors: dict | None, state: View) -> list[dict]:
     starts = []
     if view == "rest":
-        events = [e for r in records if r.view == "rest" and isinstance(r.data, list) for e in r.data]
-        items = [e for e in events if isinstance(e, dict)]
-        candidates = [(e, e.get("id"), (e.get("actor") or {}).get("id"), e.get("created_at"))
+        items, seen = [], set()
+        for record in (r for r in records if r.view == "rest"):
+            if not record.data:
+                state.faults.add("partial")
+            for event in record.data:
+                if (not isinstance(event, dict) or not isinstance(event.get("event"), str) or not event["event"]
+                        or (event.get("id") is not None and type(event["id"]) not in (int, str))):
+                    state.faults.add("invalid")
+                    continue
+                if event.get("id") is not None:
+                    key = (event["event"], event["id"])
+                    if key in seen:
+                        state.faults.add("duplicate")
+                    seen.add(key)
+                items.append(event)
+        candidates = [(e, e.get("id"), e["actor"].get("id") if isinstance(e.get("actor"), dict) else None,
+                       e.get("created_at"))
                       for e in items if e.get("event") == "labeled"]
     else:
         items = []
@@ -868,21 +898,30 @@ def _starts(view: str, records: list[Record], actors: dict | None, state: View) 
             if not isinstance(nodes, list):
                 state.faults.add("invalid")
                 continue
-            items += [n for n in nodes if isinstance(n, dict)]
+            for node in nodes:
+                if not isinstance(node, dict) or not isinstance(node.get("id"), str) or not node["id"]:
+                    state.faults.add("invalid")
+                else:
+                    items.append(node)
+        ids = [n["id"] for n in items]
+        if len(ids) != len(set(ids)):
+            state.faults.add("duplicate")
         candidates = [(n, n.get("id"), (actors or {}).get(n.get("id")), n.get("createdAt")) for n in items]
-    ids = [item.get("id") for item in items if item.get("id") is not None]
-    if len(ids) != len(set(map(str, ids))):
-        state.faults.add("duplicate")
+    previous = ""
     for item, event_id, actor_id, created in candidates:
         label = item.get("label")
-        if not isinstance(label, dict) or not isinstance(label.get("name"), str):
+        if not isinstance(label, dict) or not isinstance(label.get("name"), str) or not label["name"]:
             state.faults.add("invalid")
             continue
-        if label["name"] != LOCK_LABEL:
-            continue
         try:
+            stamp = _utc(created)
+            if stamp < previous:
+                state.faults.add("ambiguous")
+            previous = stamp
+            if label["name"] != LOCK_LABEL:
+                continue
             starts.append({"event_id": _id(event_id), "actor_id": _id(actor_id), "action": "labeled",
-                           "label": label["name"], "utc": _utc(created), "order": len(starts), "eligible": True})
+                           "label": label["name"], "utc": stamp, "order": len(starts), "eligible": True})
         except InvalidRecord:
             state.faults.add("invalid")
     seconds = [s["utc"] for s in starts]
@@ -928,23 +967,37 @@ def _boundaries(reader, threads: list[dict], decides, starts: list[dict], state:
 
 def _thread_page_faults(records: list[Record]) -> set:
     """Review-thread pages that don't hold a whole, advancing page; the reader's own page reads (Q50)."""
-    faults, cursors = set(), set()
-    for record in records:
-        if record.purpose != "reader" or record.view or record.path != "/graphql":
-            continue
-        pull = _safe_pull(record.data)
-        if "reviewThreads" not in pull:
-            continue
+    faults, seen = set(), {}
+
+    def page_nodes(page, cursors):
         try:
-            page = pull["reviewThreads"]
             nodes, more, cursor = page["nodes"], page["pageInfo"]["hasNextPage"], page["pageInfo"].get("endCursor")
         except (KeyError, TypeError, AttributeError):
             faults.add("invalid")
-            continue
-        if not isinstance(nodes, list) or not isinstance(more, bool) or (cursor is not None and cursor in cursors) \
-                or (more and (not isinstance(cursor, str) or not cursor)):
+            return []
+        if (not isinstance(nodes, list) or not isinstance(more, bool) or (not nodes and (cursors or more))
+                or (isinstance(cursor, str) and cursor in cursors)
+                or (more and (not isinstance(cursor, str) or not cursor))):
             faults.add("partial")
-        cursors.add(cursor)
+            return []
+        if more:
+            cursors.add(cursor)
+        return nodes
+
+    for record in records:
+        if record.purpose != "reader" or record.view or record.path != "/graphql":
+            continue
+        query = (record.request or {}).get("query", "")
+        if "reviewThreads" in query:
+            for thread in page_nodes(_safe_pull(record.data).get("reviewThreads"), seen.setdefault(None, set())):
+                if isinstance(thread, dict) and isinstance(thread.get("id"), str):
+                    page_nodes(thread.get("comments"), seen.setdefault(thread["id"], set()))
+        elif "on PullRequestReviewThread" in query:
+            data = record.data.get("data") or {}
+            node = data.get("node")
+            tid = record.request["variables"].get("id")
+            if node is not None:
+                page_nodes(node.get("comments"), seen.setdefault(tid, set()))
     return faults
 
 
@@ -1044,10 +1097,6 @@ CATEGORY_VIEWS = {
 ACCESS_CATEGORIES = frozenset({"partial review history response", "missing triage reply author",
                                "missing decision author", "permission unavailable"})
 HEAD_CATEGORIES = frozenset({"PR head changed", "missing PR head"})
-CATEGORY_REASON = {"missing timeline page": "partial page", "repeated review history cursor": "partial page",
-                   "review history cursor did not advance": "partial page", "missing review history page": "partial page",
-                   "invalid review history page": "partial page", "repeated timeline event": "duplicate event",
-                   "review history out of order": "ambiguous order"}
 FAULT_REASON = (("partial", "partial page"), ("unavailable", "partial page"), ("duplicate", "duplicate event"),
                 ("ambiguous", "ambiguous order"), ("invalid", "invalid record"))
 BINDING = ("scope", "revision", "reader_digest", "identity", "access", "decision")
@@ -1166,8 +1215,7 @@ def _thread_faults(transport: Transport, stage: str) -> set:
     return faults
 
 
-def _view_reason(view: View, faults: set, compared: dict | None, reviewed: dict, category: str,
-                 table: dict = CATEGORY_VIEWS) -> str:
+def _view_reason(view: View, faults: set, compared: dict | None, reviewed: dict) -> str:
     kinds = view.faults | faults
     for kind, reason in FAULT_REASON:
         if kind in kinds:
@@ -1179,8 +1227,6 @@ def _view_reason(view: View, faults: set, compared: dict | None, reviewed: dict,
             return "count mismatch"
         if any(compared[k] != reviewed[k] for k in ("start_digest", "boundary_digest", "boundary_id_digest")):
             return "digest mismatch"
-    if category and table.get(category) == (view.source,):
-        return CATEGORY_REASON.get(category, "invalid record")
     return ""
 
 
@@ -1195,8 +1241,7 @@ def classify(transport: Transport, stage: str, reader, derivation: Derivation, d
         view = derivation.views[source]
         compared[source] = (digest_view(view.starts, view.boundaries, digests["cutoff"])
                             if view.read and derivation.boundaries_known else None)
-        reasons[source] = _view_reason(view, extra[source], compared[source], digests["views"][source], category,
-                                       table)
+        reasons[source] = _view_reason(view, extra[source], compared[source], digests["views"][source])
     if _access_differs(transport, stage, derivation):
         return "equivalence not established", "access differs"
     binding["access"] = "demonstrated"
