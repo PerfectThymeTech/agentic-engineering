@@ -1,7 +1,7 @@
 ---
 feature: 261-keep-escalations-visible
 issue: 261
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -9,9 +9,9 @@ tasks: done
 analyze: passed
 analyze_passes: 3
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
+approval: approved
+approved_by: marvinbuss
+implement: in-progress
 converge: pending
 converge_passes: 1
 converge_gap_passes: 0
@@ -75,3 +75,5 @@ on the human's behalf.
 - 2026-12-22 — analyze pass 3 at 07ec6e8: no findings (size.py: 5 tasks, nothing exceeded; checklists complete)
 - 2026-12-22 — analyze passed after 3 pass(es); waiting for approval
 - 2026-12-22 — approval requested as Q6 for design revision 07ec6e8, with one direct confirmation of Q1-Q3 by @marvinbuss
+- 2026-12-22 — approved for implementation by @marvinbuss: Q6 A for design revision 07ec6e8, which also confirms Q1-Q3 A (https://github.com/PerfectThymeTech/agentic-engineering/pull/272#issuecomment-7949991903); design files unchanged since 07ec6e8
+- 2026-12-22 — implement session: T004-T005 (Phase 4: US1 - Keep near-limit indexes whole)
