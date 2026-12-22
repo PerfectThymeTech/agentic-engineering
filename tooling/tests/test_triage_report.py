@@ -1119,7 +1119,9 @@ class EffectTest(unittest.TestCase):
                 document = interrupted()
                 self.resolve(document)
                 change(document["history"])
-                self.assertEqual(effects(document), [self.CONFIRMED, ("E10", "resolution", "uncertain", ("transition",))])
+                original = [e for e in report.effects(report.load(document)) if e.source == 901]
+                self.assertEqual([(e.kind, e.state, e.missing) for e in original],
+                                 [("reply", "confirmed", ()), ("resolution", "uncertain", ("transition",))])
 
     def test_malformed_matching_transition_cannot_prove_resolution_absent(self):
         transition = {"event": "review_thread_resolution", "source": 901, "root": 10,
@@ -1519,6 +1521,27 @@ class EffectReportTest(unittest.TestCase):
                                       effect["revision"], effect["missing"]),
                                      (kind, "uncertain", True, False, HEAD, ["history"]))
                     self.assertTrue(effect["links"]["instruction"].endswith("#issuecomment-901"))
+
+    def test_superseded_instruction_keeps_transition_without_reply_or_receipt(self):
+        for grouped, source, anchor in ((False, 13, "discussion_r"), (True, 901, "issuecomment-"), (False, 99, None)):
+            with self.subTest(grouped=grouped, source=source):
+                document = acknowledged((10,), grouped=grouped)
+                history = document["history"]
+                thread = history["threads"][0]
+                thread.update(isResolved=True, resolvedBy=dict(BOT))
+                thread["comments"].append(person(17, "triage: reject -- another reason", "2026-12-05T00:00:00Z"))
+                if grouped:
+                    history["timeline"].append(comment(902, "triage: explain why", "2026-12-05T00:00:00Z"))
+                history["timeline"].append({"event": "review_thread_resolution", "source": source, "root": 10,
+                                            "thread": "PRRT_10", "revision": HEAD, "run": RUN, "attempt": 1,
+                                            "before": False, "after": True})
+                result = self.moved(document)
+                [resolution] = [e for e in result["effects"] if e["kind"] == "resolution" and e["revision"] == HEAD]
+                self.assertEqual((resolution["state"], resolution["blocking"], resolution["current"]),
+                                 ("uncertain", True, False))
+                self.assertNotIn("item", resolution)
+                expected_link = f"https://github.com/octo/repo/pull/14#{anchor}{source}" if anchor else None
+                self.assertEqual(resolution["links"].get("instruction"), expected_link)
 
     def test_gaps_or_untrusted_history_block_with_the_missing_observation(self):
         for source in ("threads", "publications", "runs"):

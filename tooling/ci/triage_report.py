@@ -1054,7 +1054,7 @@ def _observed_instructions(snapshot: Snapshot, selections: Mapping[tuple[int, st
 
 
 def effects(snapshot: Snapshot) -> list[Effect]:
-    """Read both kinds independently for publishable acknowledgments, receipts and attributed replies.
+    """Read both kinds independently for acknowledgments, receipts, replies and resolution observations.
     Repeated observations count once; an earlier revision stays history, never current credit."""
     selections = select(snapshot)
     instructions: dict[tuple[int, str], Instruction] = {}
@@ -1080,6 +1080,19 @@ def effects(snapshot: Snapshot) -> list[Effect]:
     observed = dict(_observed_instructions(snapshot, instructions))
     for target in observed:
         targets.setdefault(target, None)
+    transition_targets = set()
+    for event in snapshot.history["timeline"]:
+        if event.get("event") != "review_thread_resolution":
+            continue
+        source, root = _number(event.get("source")), _number(event.get("root"))
+        node, revision = _text(event.get("thread")), _text(event.get("revision"))
+        if source and root and node and _HEAD.fullmatch(revision):
+            entry = f"E{root}"
+            thread = _thread(snapshot, entry)
+            if not thread or thread["id"] == node:
+                target = (source, entry, revision)
+                transition_targets.add(target)
+                targets.setdefault(target, None)
     results = []
     for target in targets:
         source, entry, revision = target
@@ -1089,6 +1102,9 @@ def effects(snapshot: Snapshot) -> list[Effect]:
             instruction = (instructions.get((source, entry))
                            or _historical_inline(snapshot, source, _thread(snapshot, entry)))
             context_missing = False
+            if not instruction and target in transition_targets:
+                instruction = _historical_grouped(snapshot, source, entry)
+                context_missing = bool(instruction)
         if instruction and instruction.revision != revision:
             instruction = None
         for kind in KINDS:
