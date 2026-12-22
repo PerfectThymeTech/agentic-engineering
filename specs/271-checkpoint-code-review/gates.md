@@ -15,7 +15,7 @@ implement: pending
 converge: pending
 converge_passes: 2
 converge_gap_passes: 1
-review_rounds: 3
+review_rounds: 4
 updated: 2026-12-22
 ---
 
@@ -97,3 +97,4 @@ on the human's behalf.
 - 2026-12-22 — converge pass 2 reopened the design: plan item 9 amended (request_review runs beside finish because gh-aw rejects dependents of its status-only gate; the request reads no triage label); tasks, analyze, approval, implement and converge reset
 - 2026-12-22 — tasks rechecked against the amended plan: T012 names no job order, so tasks.md is unchanged
 - 2026-12-22 — analyze pass 5 (amended plan item 9): no new conflict with FR-003, FR-006, FR-007 or T012; FR-003's 'finish step' reads as the round's closing jobs, noted in Q13; approval question Q13 posted
+- 2026-12-22 — review round 4: 0 applied, 0 rejected, 4 escalated
