@@ -130,6 +130,73 @@ not remote permission or sync success. Answer the start question before
 starting. A lock, mismatch or incomplete folder needs the
 owner's attention, not a new initialization or permission change.
 
+## Carry work out of a read-only chat
+
+A chat that can only read the Architecture folder can still research and ask
+questions. Say "Prepare this work for transfer". Cowork writes one items file
+with the record ID and cycle it read. Keep it outside the record and synced
+storage. A question the record already holds is named by its ID; a new one
+gets a key and its full text:
+
+```json
+{
+  "recordId": "0123456789abcdef0123456789abcdef", "baseCycle": "C001",
+  "sources": [{
+    "key": "batching", "type": "web-public", "title": "Combine requests with JSON batching",
+    "location": "https://learn.microsoft.com/en-us/graph/json-batching",
+    "publisher": "Microsoft", "consulted": "2026-01-15"
+  }],
+  "evidence": [{
+    "key": "batch-limit", "source": "batching", "statement": "One batch supports 20 requests.",
+    "statementType": "fact", "topics": ["TOP-integration"], "sourceDate": "2025-02-26",
+    "confidence": "medium", "freshness": "current",
+    "research": {
+      "publisher": "Microsoft", "consulted": "2026-01-15", "scope": "Graph v1.0",
+      "conclusion": "supported", "limitations": "Tenant limits unverified."
+    }
+  }],
+  "questions": [{
+    "key": "peak-calls", "topic": "TOP-integration", "depthLevel": "L0",
+    "title": "How many calls arrive per second?", "whyItMatters": "It sets the call pattern.",
+    "audience": "customer",
+    "verifyWith": {"stakeholderRole": "Platform owner", "targetMeeting": "Next workshop"},
+    "forward": [{"label": "Under 20"}, {"label": "20 to 100"}, {"label": "Over 100"}]
+  }],
+  "answers": [{
+    "question": "peak-calls", "choice": 6, "text": "About 40 at month end.", "classification": "direct",
+    "by": "Example Operator", "at": "2026-01-15T09:30:00Z", "responseSource": "human"
+  }],
+  "open": []
+}
+```
+
+Pack the items against the record and read the summary. If the chat has no
+Python, do both on the PC:
+
+```text
+python tools/workbench.py transfer pack --root RECORD --file items.json --out transfer.json --mapping-evidence "<private-file>"
+python tools/workbench.py transfer show --file transfer.json
+```
+
+Compare every source, finding, answer and open item with what was said, then
+answer the one **Yes** or **No** question. Yes includes the listed sources.
+It approves no decision, review or save, and it is separate from any approval
+prompt Cowork itself shows. Then start a cycle and apply the set to its
+private working copy, with the digest from the summary:
+
+```text
+python tools/workbench.py cycle start --record RECORD --work WORK --user "Example Operator" --trigger "Continue the read-only discovery" --mapping-evidence "<private-file>"
+python tools/workbench.py transfer apply --root WORK --file transfer.json --digest DIGEST --confirmed-by "Example Operator" --mapping-evidence "<private-file>"
+```
+
+The whole set is added or nothing is. An altered, repeated or outdated set,
+or one for another record, is refused with the reason. Answers keep their
+respondent, time and response type. Delegated and scripted responses stay
+proposals. Review and save the cycle as usual.
+
+The digest detects a file that changed after `pack`. It does not show who
+wrote the items or whether the chat recorded them correctly.
+
 ## Start a project
 
 Initialize a shared project through the original group library, not a

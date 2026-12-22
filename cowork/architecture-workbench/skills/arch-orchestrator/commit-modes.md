@@ -86,6 +86,36 @@ verification or recovery, and changed files still stop the save.
    cycle and exclusive ownership before writing. Use only current access,
    never the previous operator's attestation or chat.
 
+### Carry work out of a read-only chat
+
+Use this when the chat can read the record but can't start a cycle, and the
+person wants to keep the sources, findings and answers. Never ask anyone to
+retype them. An output-only request gets the items file and no PC commands.
+
+1. **Pack.** Write one items file outside the record, work and sync, with
+   the record ID and current cycle you read. Copy each source, finding and
+   answer as recorded: respondent, time and response type included. A
+   delegated or scripted response stays a proposal. Then run
+   `transfer pack --root "<Architecture>" --file ITEMS --out FILE`.
+   If this chat can't run Python, hand over the items file; the person
+   runs `pack` on the PC against the synced record.
+2. **Show.** Run `transfer show --file FILE`. Give the person the complete
+   `summaryText`, then its one **Yes** or **No** question.
+3. **Confirm.** Only a named person's explicit Yes to that summary counts.
+   It includes the listed sources and grants no decision, review or save
+   approval. It is separate from any approval prompt the platform shows:
+   neither replaces the other. On No, correct the items and pack again.
+4. **Apply.** Start the cycle as usual in a private working copy, then run
+   `transfer apply --root "<work>" --file FILE --digest DIGEST --confirmed-by "<name>"`
+   with the digest that was shown. It applies the whole set or nothing.
+   On a refusal, give the reason and pack again from the current record;
+   never add the items by hand. Follow `followUpNeeded`, `proposals` and
+   `open`, then continue with the normal review and CP8.
+
+The digest shows that the file is unchanged since `pack`. It does not prove
+who wrote the items or that the chat recorded them correctly, so the person
+compares the summary with what was said.
+
 ### Choose a mode
 
 Prefer a confirmed local commit on a verified synced library over per-file

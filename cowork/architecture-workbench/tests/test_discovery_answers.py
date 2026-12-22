@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import TOOLS, ProjectCase, review_and_pack, wb
+from support import TOOLS, ProjectCase, load_tool, review_and_pack, wb
 
 WORKBENCH = TOOLS.parent
 
@@ -1089,6 +1089,35 @@ class TransferApply(TransferCase):
         del entry["transfers"]
         self.work.save_cycle_record(entry)
         self.assertRegex(str(wb.lint_tree(self.work)["problems"]), "transfer.*incomplete")
+
+    def test_both_packages_give_the_transfer_steps_in_order(self):
+        packager = load_tool("package_skills", "package-skills.py")
+        packager.build_multi(self.tmp)
+        packager.build_single(self.tmp)
+        for package, reference in (("multi/arch-orchestrator", "commit-modes.md"),
+                                   ("single/arch-workbench", "references/arch-orchestrator-commit-modes.md")):
+            folder = self.tmp / package
+            with self.subTest(package=package):
+                self.assertEqual(packager.check_package(folder), [])
+                self.assertIn("`transfer`", (folder / "SKILL.md").read_text("utf-8"))
+                route = (folder / reference).read_text("utf-8").split("### Carry work out of a read-only chat")[1]
+                route = " ".join(route.split("\n### ")[0].split())
+                steps = [route.index(part) for part in (
+                    "transfer pack --root", "transfer show --file", "named person's explicit Yes",
+                    "transfer apply --root")]
+                self.assertEqual(steps, sorted(steps))
+                for part in ("can't run Python", "separate from any approval prompt the platform shows",
+                             "no decision, review or save approval", "It does not prove who wrote the items"):
+                    self.assertIn(part, route)
+
+    def test_the_guide_example_packs_and_applies(self):
+        guide = (WORKBENCH / "docs" / "operating-guide.md").read_text("utf-8")
+        section = guide.split("## Carry work out of a read-only chat")[1].split("\n## ")[0]
+        items = json.loads(section.split("```json")[1].split("```")[0])
+        items.update({k: self.items()[k] for k in ("recordId", "baseCycle")})
+        self.ready(items)
+        result = self.apply()
+        self.assertEqual(len(result["answered"]), 1)
 
 
 if __name__ == "__main__":
