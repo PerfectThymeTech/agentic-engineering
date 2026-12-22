@@ -47,6 +47,10 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   the transfer ID so an interrupted set is found.
 - A synced test record asks the same Yes/No question before
   `readiness --write`.
+- A scripted CP6 response is a proposal on the same card. `question ask`
+  shows that card again without a reopen, and only the person's answer
+  records a disposition. `scriptedRoutes` lists a scripted fix route until
+  then; a second scripted response is refused.
 - Say what each kind of access allows: a writable task folder, a link, a
   read-only copy or Cowork's own file tools. Uploaded files are never a save.
 - Routing, question and mapping evidence contracts changed. Finish pending

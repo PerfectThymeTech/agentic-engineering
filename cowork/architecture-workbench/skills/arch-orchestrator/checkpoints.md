@@ -21,7 +21,9 @@ default. It never becomes an assumption or a yes.
 For CP6, `routing-table.md` defines how to bind `question answer
 --response-source human` to the named actor, review and finding. A scripted
 response on a test record is explicitly `--response-source scripted`; never
-put it in `approvals`. A project role is not evidence of the respondent.
+put it in `approvals`. It stays a proposal on the same card: show that card
+again with `question ask`, without a reopen, and only the person's answer
+records a disposition. A project role is not evidence of the respondent.
 Source, decision and demo questions accept only `--response-source human`;
 a delegated or scripted reply never approves anything.
 

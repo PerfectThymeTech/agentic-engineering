@@ -19,7 +19,9 @@ supersedes: "implementation-design.md v3.1 (see change log); v2 in implementatio
 The [stabilization specification](../../../specs/169-stabilize-cowork-handoff/spec.md)
 and [operator guide](operating-guide.md) refine the contracts below. The PC
 overlay, original base fingerprint and receipt chain determine whether a
-draft transfers. A scripted response does not authorize a disposition.
+draft transfers. A scripted response does not authorize a disposition: on a
+CP6 card it is a proposal, the card is shown again with `question ask` and
+only the person's answer on that card records one.
 Skip is an explicit event, silence leaves a pending card, and a later
 recheck never overwrites the earlier resolution. For an uncommitted cycle
 use the decision-first pending summary, not the base record's entry pages.

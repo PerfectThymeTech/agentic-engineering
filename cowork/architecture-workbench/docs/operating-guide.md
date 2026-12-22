@@ -531,8 +531,11 @@ For blocking findings (CP6) record the actual respondent, prompted choice,
 finding and review together. `question answer --response-source human`
 records a named person's response; `finding dispose` checks it before
 acting. A fresh review requires a fresh response. In fictional tests use
-`--response-source scripted`: fix-now routes are listed separately under
-`scriptedRoutes`, not approvals. A recorded name and matching hashes do
+`--response-source scripted`: the response is a proposal on the same card,
+which stays pending. Fix-now routes are listed separately under
+`scriptedRoutes`, not approvals, until a person answers the card. Show it
+again with `question ask` (no `question reopen`); only the person's
+`--response-source human` answer records a disposition. A recorded name and matching hashes do
 not authenticate someone's identity.
 
 **Normal manual fallback, without a helper receipt:** use `cycle stage`

@@ -144,7 +144,10 @@ labels.
 For a finding disposition, give the card its actual `ref: F-###`. Record
 the response with explicit `--response-source human` and the respondent's
 name, never the default owner or `delegated`. Use `--response-source
-scripted` only for fictional tests; it grants no approval. Follow the orchestrator's routing
+scripted` only for fictional tests; it grants no approval. It is a proposal on
+the same card: the card stays `unknown-verify` with no answer. `question ask`
+shows that card again, without a reopen, and the person answers it with
+`--response-source human`. Follow the orchestrator's routing
 table for confirmation of a correction after re-review.
 
 ## Priority (§13.4)
