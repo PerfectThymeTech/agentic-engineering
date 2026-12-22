@@ -709,6 +709,53 @@ class StartConfirmation(ProjectCase):
             self.assertEqual(self.files(), before)
         self.assertTrue(self.work.exists())
 
+    def test_a_library_registered_with_the_sync_client_counts_as_synced(self):
+        library = self.tmp / "Example" / "Design - Documents"
+        self.synced = self.copy_tree("Example/Design - Documents/Tests/Architecture")
+        with mock.patch.object(wb, "_registered_sync_roots", return_value=[library]):
+            self.refused(lambda: self.start(proof=False, ok=False))
+            self.confirm()
+            private, self.work = self.work, library / "work"
+            refused = self.start(ok=False)
+            self.assertIn("outside sync", refused["error"])
+            self.assertNotIn(str(library), str(refused))
+            self.assertFalse(self.work.exists())
+            self.work = private
+            self.assertEqual(self.start()["cycle"], "C001")
+
+    @unittest.skipUnless(os.name == "nt", "the sync client's registry exists only on Windows")
+    def test_registered_locations_are_read_without_failing(self):
+        import winreg
+        accounts = {"one": r"C:\Example\Design - Documents", "two": None, "three": 7, "four": ""}
+        opened = mock.MagicMock()
+        opened.__enter__.return_value = opened
+        with mock.patch.object(winreg, "OpenKey", return_value=opened) as opener, \
+                mock.patch.object(winreg, "EnumKey", side_effect=[*accounts, OSError]), \
+                mock.patch.object(winreg, "QueryValueEx", side_effect=[(accounts["one"], 1), OSError, (7, 4), ("", 1)]):
+            self.assertEqual(wb._registered_sync_roots(), [Path(accounts["one"])])
+        self.assertEqual({c.args[0] for c in opener.call_args_list}, {winreg.HKEY_CURRENT_USER, opened})
+        with mock.patch.object(winreg, "OpenKey", side_effect=OSError):
+            self.assertEqual(wb._registered_sync_roots(), [])
+
+    def test_mac_cloud_storage_counts_as_synced(self):
+        for folder in ("OneDrive-Example", "OneDrive-SharedLibraries-Example"):
+            self.assertTrue(wb._in_sync_folder(self.tmp / "Library" / "CloudStorage" / folder / "Tests"))
+        self.assertFalse(wb._in_sync_folder(self.tmp / "Library" / "Tests"))
+
+    def test_a_test_record_that_says_it_is_synced_is_asked(self):
+        self.synced = self.root
+        manifest = wb.Project(self.synced).require_manifest()
+        for backend in ("onedrive-sync", "sharepoint"):
+            with self.subTest(backend=backend):
+                manifest["locations"]["backend"] = backend
+                wb.write_json(self.synced / wb.MANIFEST, manifest)
+                self.refused(lambda: self.start(proof=False, ok=False))
+        self.confirm()
+        self.start()
+        review_and_pack(wb.Project(self.work))
+        self.assertEqual(wb.commit_cycle(wb.Project(self.synced, self.proof), wb.Project(self.work),
+                                         self.lead)["status"], "committed")
+
     def test_a_test_record_outside_sync_is_never_asked(self):
         self.synced = self.root
         self.assertEqual(self.start(proof=False)["cycle"], "C001")

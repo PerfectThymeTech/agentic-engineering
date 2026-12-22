@@ -5131,7 +5131,9 @@ def _mapping_access(project: Project, manifest: dict, *, user: str | None = None
                     onboarding: bool = False, inspect_tree: bool = False) -> str:
     """Check independently supplied session evidence, never infer tenant rights from local bytes."""
     test = bool(manifest["project"].get("testRecord"))
-    if test and not (write and _in_sync_folder(project.root.resolve())):
+    if test and not (write and (_in_sync_folder(project.root.resolve())
+                                or (manifest["locations"].get("backend") in ("sharepoint", "onedrive-sync")
+                                    and not project.exists(WORK_MARKER)))):
         return "test"
     error = "verify the original group mapping, current sync and access with the owner; supply --mapping-evidence"
     if test:
@@ -5907,10 +5909,37 @@ def _base_digest(record: Project) -> str:
     return _fingerprint([manifest, {rel: _digest(record.path(rel)) for rel in REGISTERS if record.exists(rel)}])
 
 
+def _registered_sync_roots() -> list[Path]:
+    """Folders the Windows sync client registered, such as `<organization>\\<site> - <library>`.
+
+    Only for comparison: never print them, they name other sites and customers.
+    """
+    try:
+        import winreg
+    except ImportError:
+        return []
+    roots: list[Path] = []
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\SyncEngines\Providers\OneDrive") as providers:
+            for index in range(1000):
+                name = winreg.EnumKey(providers, index)
+                try:
+                    with winreg.OpenKey(providers, name) as entry:
+                        folder = winreg.QueryValueEx(entry, "MountPoint")[0]
+                except OSError:
+                    continue
+                if isinstance(folder, str) and Path(folder).is_absolute():
+                    roots.append(Path(folder))
+    except OSError:  # no such key, or no more entries
+        pass
+    return roots
+
+
 def _in_sync_folder(target: Path) -> bool:
-    return is_personal_onedrive_path(str(target)) or any(
-        target.is_relative_to(Path(os.environ[k]).resolve())
-        for k in ("OneDrive", "OneDriveCommercial", "OneDriveConsumer") if os.environ.get(k))
+    if is_personal_onedrive_path(str(target)) or "/Library/CloudStorage/" in target.as_posix():
+        return True
+    roots = [Path(os.environ[k]) for k in ("OneDrive", "OneDriveCommercial", "OneDriveConsumer") if os.environ.get(k)]
+    return any(target.is_relative_to(root.resolve()) for root in roots + _registered_sync_roots())
 
 
 def _check_staging_path(destination: Path, *inputs: Path) -> Path:

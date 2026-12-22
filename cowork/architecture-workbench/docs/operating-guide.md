@@ -100,7 +100,9 @@ change to access or sync. Discard stale evidence immediately.
 Taking or releasing a lock, starting, importing, discarding and saving a
 cycle all need that Yes. Reading does not. A test record in a synced folder
 needs it too, without `method`, `access` and `sharepointRoot`; a test record
-elsewhere needs no file. After a No, check the sync status, ask the other
+elsewhere needs no file. A folder counts as synced when it is under a
+`OneDrive` folder, is registered with the sync client on this Windows PC or
+is in macOS cloud storage, or when the test record's own location says so. After a No, check the sync status, ask the other
 participants and answer again. Yes does not lock the folder on other devices
 and never overrides another owner, a pending verification or recovery.
 
