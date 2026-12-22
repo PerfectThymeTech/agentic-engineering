@@ -184,3 +184,11 @@ pushes unhelpful, so no task is marked `[P]`. The whole set ships in one pull
 request: the blocking check (T006) without the recovery fix (T005) would
 deadlock CI recovery. US3 is the smallest useful part on its own; US1's saving
 starts only with the separately authorized ruleset switch.
+
+## Phase 8: Convergence
+
+- [ ] T015 CRITICAL: Make triage's write-enabled `request_review` job check
+  out and run only the default branch's `tooling/ci/code_review.py`, never the
+  pull request's copy, in `.github/workflows/sdd-review-triage.md` and its
+  lock, with a regression test in `tooling/tests/test_gates.py` per
+  Constitution VI (contradicts)

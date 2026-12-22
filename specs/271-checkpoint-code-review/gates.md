@@ -11,10 +11,10 @@ analyze_passes: 5
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
-converge: pending
-converge_passes: 2
-converge_gap_passes: 1
+implement: in-progress
+converge: in-progress
+converge_passes: 3
+converge_gap_passes: 2
 review_rounds: 5
 updated: 2026-12-22
 ---
@@ -101,3 +101,7 @@ on the human's behalf.
 - 2026-12-22 — review round 5: 0 applied, 0 rejected, 2 escalated
 - 2026-12-22 — analyze passed after 5 pass(es); waiting for approval (recorded late: pass 5 found no finding when Q13 was posted)
 - 2026-12-22 — approved for implementation by @marvinbuss (Q13: A, amended plan item 9 at design a0e0a859304d7247859020893306932b3b9d196b, PR #273 comment 7954532018; no merge, settings or ruleset change, live experiment, thread closure or history rewrite)
+- 2026-12-22 — implement done: T001-T014 ticked and unchanged since the Q12 implementation; Q13 approved their amended plan item 9 as built
+- 2026-12-22 — converge pass 3 (full, initial after the Q13 approval): head 8519868, tree 97dd3d3+ledger, base 51e397b, approval a0e0a85, no artifact drift; 65 of 65 keys checked (29 requirement, acceptance and success, 10 plan, 14 tasks, 7 constitution, 5 test groups); 1 gap: constitution:VI (HIGH, in scope) - the write-enabled request_review job checks out the pull request merge ref and runs its tooling/ci/code_review.py (E5018464825); next=repair, appended T015
+- 2026-12-22 — converge pass 3 checks (local, on 8519868): Python suite 1387 tests OK (2 CI-only skips), ShellCheck, action pins, actionlint v1.7.12, gh aw compile --validate v1.4.8 release build (5 of 5, no drift) pass; dependency review synthetic and PSScriptAnalyzer 1.24.0 lint unavailable here - CI Harness checks must confirm
+- 2026-12-22 — not gaps in pass 3: E5018566993 (a request after an outstanding change request) - FR-003 permits one request when no completed review covers the head and FR-005 keeps the gate blocked, so whether to suppress it is the escalated person's decision; E5018378872 - gh api writes compact JSON, one value per line, when stdout isn't a terminal (cli/cli pkg/cmd/api), so the reviews file is valid JSON Lines
