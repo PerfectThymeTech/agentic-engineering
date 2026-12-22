@@ -2,10 +2,10 @@
 feature: 261-keep-escalations-visible
 issue: 261
 awaiting: agent
-clarify: in-progress
-clarify_rounds: 1
-plan: pending
-tasks: pending
+clarify: passed
+clarify_rounds: 2
+plan: done
+tasks: done
 analyze: pending
 analyze_passes: 2
 accepted_risks: 0
@@ -69,3 +69,6 @@ on the human's behalf.
 - 2026-12-22 — review round 3: 0 applied, 0 rejected, 1 escalated
 - 2026-12-22 — analyze pass 2 answers: Q5 A by @marvinbuss for presentation P261-A2 at 4713c56 (https://github.com/PerfectThymeTech/agentic-engineering/pull/272#issuecomment-7949322028); decisions.py: Q5 settled, F1 disposed, no reply issues
 - 2026-12-22 — spec changed for Q5 A: size boundary edge case (only case without the marker), FR-001 pointer, SC-004 and assumption; contract step 3 and research cite it; reopens clarify and every later gate
+- 2026-12-22 — clarify passed after 2 round(s); fresh scan found no remaining questions (round 2 integrated Q5 A from analyze; SC-004 ordered after SC-003)
+- 2026-12-22 — plan rechecked for Q5 A: unchanged; research and contract cite the human decision, quickstart maps SC-004
+- 2026-12-22 — tasks rechecked for Q5 A: unchanged; T004 covers contract steps 1-3 (SC-004), T005 implements them

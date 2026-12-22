@@ -182,11 +182,11 @@ agent session that closed them.
 
 - **SC-001**: Every resolved, undecided escalation's index entry says so,
   except in the size boundary edge case (regression test).
-- **SC-004**: An index that fit before this fix keeps every entry and reply
-  option within 60,000 UTF-8 bytes (near-limit regression test).
 - **SC-002**: Entries for open, decided, handoff and resolution-pending
   threads are unchanged (regression test).
 - **SC-003**: Existing gate, sweep, notice and decision tests pass unchanged.
+- **SC-004**: An index that fit before this fix keeps every entry and reply
+  option within 60,000 UTF-8 bytes (near-limit regression test).
 
 ## Assumptions
 

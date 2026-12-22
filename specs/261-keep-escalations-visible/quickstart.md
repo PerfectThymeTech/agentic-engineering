@@ -3,14 +3,14 @@
 Run from the repository root. Python 3 is the only requirement; every check
 is offline.
 
-1. **Decision index** (FR-001, FR-002, SC-001, SC-002):
+1. **Decision index** (FR-001, FR-002, SC-001, SC-002,
+   SC-004):
 
    ```bash
    python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py -v
    ```
 
-   Expected: all pass. Without the fix, only the new test fails. The
-   near-limit test checks the
+   Expected: all pass. The near-limit test checks the
    [size boundary](contracts/decision-index.md#size-boundary): an index
    that fit before the marker keeps every entry within 60,000 UTF-8 bytes.
 
