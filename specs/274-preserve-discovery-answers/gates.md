@@ -11,9 +11,9 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
-converge: in-progress
-converge_passes: 3
+implement: done
+converge: converged
+converge_passes: 4
 converge_gap_passes: 3
 review_rounds: 0
 updated: 2026-12-22
@@ -85,3 +85,4 @@ on the human's behalf.
 - 2026-12-22 — T019: T019 done: extended-length and share paths compare as equal; 11 start confirmation tests pass
 - 2026-12-22 — converge pass 3: T019 closed; 383 tests pass; one Low gap in the confirmation file check appended as T020
 - 2026-12-22 — T020: T020 done: a confirmation file inside the record is refused in both path forms; start confirmation tests pass
+- 2026-12-22 — converged after 4 pass(es); tests green
