@@ -430,6 +430,28 @@ class SourceCards(DiscoveryCase):
         self.assertNotIn("secret-value", str(result))
         self.assertEqual(self.snapshot(), before)
 
+    def test_register_text_stays_plain_in_generated_blocks(self):
+        hostile = f"Text {wb.HANDOFF_END} <script>x</script> [link](https://example.com/x) **bold** | cell"
+        sid = self.source(hostile.replace("https://", ""))
+        self.include(sid)
+        evidence = self.research(sid, hostile)
+        item = self.project.item(evidence)
+        item["research"].update(limitations=hostile, scope=hostile, publisher=hostile)
+        self.project.save_register(wb.PREFIX_REGISTER["EVD"])
+        qid = self.add_question(title=hostile, whyItMatters=hostile, labels=(hostile, "Two", "Three"),
+                                verifyWith={"stakeholderRole": hostile, "targetMeeting": "TBD"})
+        for rel, block in wb._handoff_documents(self.reload(), "C001").items():
+            with self.subTest(rel):
+                for markup in ("<!--", "<script", "[link]", "**bold**", "https://example.com"):
+                    self.assertNotIn(markup, block)
+        wb.render_handoff(self.project)
+        text = self.project.path(wb.BRIEF).read_text("utf-8")
+        for ref in (sid, evidence, qid, self.page):
+            self.assertIn(ref, text)
+        wb.render_handoff(self.reload())
+        self.assertEqual(self.project.path(wb.BRIEF).read_text("utf-8"), text)
+        self.assertEqual((self.project.item(evidence)["statement"], self.project.item(qid)["title"]), (hostile, hostile))
+
     def test_private_and_plain_cards_are_unchanged(self):
         qid = self.add_question(title="Plain question?")
         for fmt in ("native", "json"):

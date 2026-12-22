@@ -76,3 +76,4 @@ on the human's behalf.
 - 2026-12-22 — T013: T013 done: full suite 372 tests passed; four golden projects prepare; schema self-check, skill lint and both package layouts pass; one build ID across 13 role archives, the single fallback and the combined archive
 - 2026-12-22 — implementation complete
 - 2026-12-22 — converge pass 1: 5 gaps confirmed from independent read-only review; T014 to T018 appended
+- 2026-12-22 — T014: generated blocks escape all register text; hostile text covered for the brief, meeting pack and decision pages

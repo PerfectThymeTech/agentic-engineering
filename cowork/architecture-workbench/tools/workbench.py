@@ -1013,6 +1013,10 @@ def _legacy_recommendations(record: Project) -> dict:
             if dp.get("recommendation") and (old or saved.get(dp["id"]) == _recommendation_digest(record, dp))}
 
 
+def _plain_advice(project: Project, dp: dict) -> str:
+    return "\n".join(map(_plain, recommendation_text(project, dp).split("\n")))
+
+
 def _recommendation_section(project: Project, dp: dict, write: bool = False) -> str:
     text = recommendation_text(project, dp)
     if not dp.get("file"):
@@ -1026,8 +1030,8 @@ def _recommendation_section(project: Project, dp: dict, write: bool = False) -> 
         raise WorkbenchError(f"{dp['id']}: need one conditional recommendation section")
     section = sections[0]
     if write:
-        write_text(path, body[:section.start(1)] + text + "\n\n" + body[section.end(1):])
-    elif section[1].strip() != text:
+        write_text(path, body[:section.start(1)] + _plain_advice(project, dp) + "\n\n" + body[section.end(1):])
+    elif section[1].strip() not in (text, _plain_advice(project, dp)):
         raise WorkbenchError(f"{dp['id']}: recommendation differs from structured routes")
     return text
 
@@ -4349,7 +4353,7 @@ def _managed_text(original: str, state: str, path: str) -> str:
 
 def _local_link(source: str, target: str, label: str) -> str:
     relative = posixpath.relpath(target, posixpath.dirname(source))
-    return f"[{_cell(label)}]({quote(relative)})"
+    return f"[{_plain(label)}]({quote(relative)})"
 
 
 def _must_count(project: Project) -> int:
@@ -4363,7 +4367,7 @@ def _comparison(project: Project, dp: dict) -> str:
     rows = ["| Criterion (weight) | " + " | ".join(totals) + " |", "| --- | --- | --- | --- |"]
     for name, weight in weights.items():
         values = [str(project.item(ref)["scores"][name]) for ref in totals]
-        rows.append(f"| {_cell(name)} ({weight}) | " + " | ".join(values) + " |")
+        rows.append(f"| {_plain(name)} ({weight}) | " + " | ".join(values) + " |")
     rows.append("| **Weighted total** | " + " | ".join(map(str, totals.values())) + " |")
     best = max(totals.values())
     leaders = [ref for ref, score in totals.items() if score == best]
@@ -4373,22 +4377,21 @@ def _comparison(project: Project, dp: dict) -> str:
             continue
         gains = {k: (3 - project.item(ref)["scores"][k]) * w for k, w in weights.items()}
         rows.append(f"- {ref}: needs {best - score + 1} more to lead with other scores fixed. "
-                    "Maximum gain per criterion: " + ", ".join(f"{_cell(k)} +{v}" for k, v in gains.items()) + ".")
+                    "Maximum gain per criterion: " + ", ".join(f"{_plain(k)} +{v}" for k, v in gains.items()) + ".")
     return "\n".join(rows)
 
 
 def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False) -> list[str]:
-    label = f"{dp['id']} {_cell(dp['title'])}"
-    if dp.get("file") and dp["file"] != source:
-        label = _local_link(source, dp["file"], label)
+    label = f"{dp['id']} {dp['title']}"
+    label = _local_link(source, dp["file"], label) if dp.get("file") and dp["file"] != source else _plain(label)
     choice = dp.get("selection") or {}
     replacement = dp.get("pendingSelection") or {}
     state = "Effective" if dp["status"] == "decided" else "Proposed"
-    selected = f"{state}: {choice['option']} by {_cell(choice['by'])}" if choice else "Awaiting CP3"
+    selected = f"{state}: {choice['option']} by {_plain(choice['by'])}" if choice else "Awaiting CP3"
     lines = [f"- {label} | {selected}"]
     if replacement:
-        lines.append(f"  - Proposed replacement: {replacement['option']} by {_cell(replacement['by'])}; not effective.")
-    advice = "Historical only; obtain fresh advice." if legacy else recommendation_text(project, dp)
+        lines.append(f"  - Proposed replacement: {replacement['option']} by {_plain(replacement['by'])}; not effective.")
+    advice = "Historical only; obtain fresh advice." if legacy else _plain_advice(project, dp)
     if not legacy and dp["status"] == "decided":
         _, totals = _weighted_scores(project, dp)
         recommended = (dp.get("recommendation") or {}).get("option")
@@ -4453,10 +4456,10 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     if entry.get("provisionalEvidence"):
         item = _provisional_evidence(project, entry)
         owner = project.require_manifest()["people"]["primaryOwner"]
-        statement = _cell(_attributed(item)).replace("<", "&lt;").replace("[", "&#91;")
+        statement = _plain(_attributed(item))
         brief_context = [f"Initial brief ({item['id']}, {item['sourceId']}): {statement}"]
         facts[0] = (f"**Provisional discovery, not an accepted design.** The design and its views remain open.\n\n"
-                    f"**Next:** {_cell(owner)} to verify scope, constraints and success criteria "
+                    f"**Next:** {_plain(owner)} to verify scope, constraints and success criteria "
                     f"with the customer.\n\n{facts[0]}")
     caveats = []
     research = []
@@ -4468,14 +4471,14 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
             _check_research(item, citation)
             url = citation["location"]
             detail = item["research"]
-            research.append(f"- {item['id']} ({item['sourceId']}, {detail['conclusion']}): {_cell(item['statement'])} "
-                            f"Scope: {_cell(detail['scope'])}. Limits: {_cell(detail['limitations'])} "
-                            f"Source: {_cell(detail['publisher'])}, {_cell(citation['title'])}, "
+            research.append(f"- {item['id']} ({item['sourceId']}, {detail['conclusion']}): {_plain(item['statement'])} "
+                            f"Scope: {_plain(detail['scope'])}. Limits: {_plain(detail['limitations'])} "
+                            f"Source: {_plain(detail['publisher'])}, {_plain(citation['title'])}, "
                             f"<{url}> (consulted {detail['consulted']}).")
         source = _evidence_source_text(project, item)
         additions = _unsupported_terms(item["statement"], source) if source else []
         if item.get("inferred") or additions:
-            detail = ", ".join(additions) or "inference"
+            detail = _plain(", ".join(additions)) or "inference"
             caveats.append(f"- {item['id']} ({item['sourceId']}): unverified {detail}; confirm attribution.")
     open_items = _open_information(project)
     blockers, questions = [], []
@@ -4483,7 +4486,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
         verify = q.get("verifyWith") or {}
         role = (q.get("deferral") or {}).get("owner") or verify.get("stakeholderRole") or UNASSIGNED_ROLE
         targets = [s["id"] for s in points + project.items("ADR") if q["id"] in prerequisites(project, s)]
-        topic = f"{q['id']} ({_cell(role)}; {q['status']}): {_cell(q['title'])}"
+        topic = f"{q['id']} ({_plain(role)}; {q['status']}): {_plain(q['title'])}"
         if targets:
             topic += " | Blocks: " + ", ".join(targets)
             blockers.append("- " + topic)
@@ -4494,11 +4497,11 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
             sides = [_attributed(project.item(ref)) for ref in conflict["evidence"] if project.item(ref)]
             if len(sides) < 2:
                 raise WorkbenchError(f"{conflict['id']}: retain both source statements")
-            verifiers = [f"{_cell(role)} ({q['id']})" for role, _, q in questions
+            verifiers = [f"{_plain(role)} ({q['id']})" for role, _, q in questions
                          if q["id"] == conflict.get("question")
                          or (q.get("variant") == "conflict" and q.get("ref") == conflict["id"])]
             owner = ", ".join(verifiers) or UNASSIGNED_ROLE
-            conflicts.append(f"- {conflict['id']} unresolved; verify with {owner}: " + " / ".join(map(_cell, sides)))
+            conflicts.append(f"- {conflict['id']} unresolved; verify with {owner}: " + " / ".join(map(_plain, sides)))
 
     def decisions(rel):
         return [line for dp in points for line in _choice_lines(project, dp, rel, dp["id"] in legacy)]
@@ -4524,19 +4527,19 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
         generated = not page.exists() or OPTION_PAGE in page.read_text(encoding="utf-8")
         lines = ["## Current decision", *_choice_lines(project, dp, rel)]
         if generated:
-            lines += [OPTION_PAGE, f"# {dp['id']} - {_cell(dp['title'])}", "## Criteria",
-                      *[f"- {_cell(c['name'] if isinstance(c, dict) else c)}" for c in dp["criteria"]], "## Options"]
+            lines += [OPTION_PAGE, f"# {dp['id']} - {_plain(dp['title'])}", "## Criteria",
+                      *[f"- {_plain(c['name'] if isinstance(c, dict) else c)}" for c in dp["criteria"]], "## Options"]
             for ref in dp["options"]:
                 option = project.item(ref)
-                lines.append(f"### {ref} - {_cell(option['name'])}")
+                lines.append(f"### {ref} - {_plain(option['name'])}")
                 for key in ("summary", "fitsWhen", "advantages", "disadvantages", "risks", "evidenceNeeded", "reversibility"):
                     if option.get(key):
                         values = option[key] if isinstance(option[key], list) else [option[key]]
-                        lines.append(f"- {key}: " + "; ".join(_cell(v) for v in values))
+                        lines.append(f"- {key}: " + "; ".join(_plain(v) for v in values))
             lines.append("## Comparison")
         lines += ["", _comparison(project, dp)]
         if generated:
-            lines += ["## Conditional recommendation", recommendation_text(project, dp),
+            lines += ["## Conditional recommendation", _plain_advice(project, dp),
                       "## What would change our mind", "Reassess the scores when the supporting evidence changes."]
         docs[rel] = "\n".join(lines)
     for adr in project.items("ADR"):
@@ -4563,12 +4566,12 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     summary = f"11-Cycle-History/{cycle}/cycle-summary.md"
     review = project.path(f"{REVIEWS_DIR}/{cycle}/review.json")
     reviewed = read_json(review) if review.is_file() else {}
-    findings = [f"- {f['id']} ({f['severity']}; owner: {_cell(f.get('owner') or 'unassigned')}; "
-                f"route: {f['suggestedRoute']}): {_cell(f['consequence'])}"
+    findings = [f"- {f['id']} ({f['severity']}; owner: {_plain(f.get('owner') or 'unassigned')}; "
+                f"route: {f['suggestedRoute']}): {_plain(f['consequence'])}"
                 for f in open_findings(project, ("blocking", "major"))]
-    deferred = [f"- {f['id']}: {f['disposition']} - {_cell(f.get('dispositionNote') or '')}"
+    deferred = [f"- {f['id']}: {f['disposition']} - {_plain(f.get('dispositionNote') or '')}"
                 for f in project.items("F") if f["disposition"] in ("deferred", "accepted-risk")]
-    decisions_due = [f"- {q['id']} (checkpoint): {_cell(q['title'])}" for q in _pending_gates(project)]
+    decisions_due = [f"- {q['id']} (checkpoint): {_plain(q['title'])}" for q in _pending_gates(project)]
     outstanding = findings + blockers + conflicts + deferred
     review_status = (f"Review: {reviewed.get('outcome') or 'outstanding'} "
                      f"({reviewed.get('iteration', 0)}/3). Reviewer independence: unverified.")
@@ -4576,13 +4579,13 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     if scripts:
         review_status += f" Scripted routes only, not approvals: {', '.join(scripts)}."
     meeting = _meeting(project)
-    when = f"{_cell(meeting['title'])} - {meeting['date']}"
+    when = f"{_plain(meeting['title'])} - {meeting['date']}"
     docs[summary] = "\n".join([f"# {cycle} - pending: not committed", "## Blockers and owners",
         *(outstanding + decisions_due or ["No recorded blockers."]), "## Choices and proposals",
         *(decisions(summary) or ["No selection recorded."]), *caveats, "## Views", *views(summary), "## Next meeting", when,
         " | ".join(_local_link(summary, ref, label) for ref, label in
                    ((BRIEF, "Brief"), (agenda, "Agenda"), (sheet, "Questions"), (slides, "Slides"))),
-        *facts, review_status, *[f"- {s['id']}: {s['note']}" for s in auto_resolutions(project, cycle)]])
+        *facts, review_status, *[f"- {s['id']}: {_plain(s['note'])}" for s in auto_resolutions(project, cycle)]])
     docs[agenda] = "\n".join([f"## {cycle} - next decisions", when, *facts, review_status, *outstanding, *decisions(agenda)])
     rows = [f"## {cycle} - questions by stakeholder", *facts, *conflicts]
     questions = [row for row in questions if not _lead_question(row[2])]
@@ -4593,10 +4596,10 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
         previous = None
         for role, topic, q in sorted(group, key=lambda item: item[0].casefold()):
             if previous != role:
-                rows.append(f"#### For: {_cell(role)}")
+                rows.append(f"#### For: {_plain(role)}")
                 previous = role
-            rows += ["- " + topic, f"  - Why: {_cell(q['whyItMatters'])}",
-                     "  - Options: " + " / ".join(_cell(o["label"]) for o in q["options"][1:4])]
+            rows += ["- " + topic, f"  - Why: {_plain(q['whyItMatters'])}",
+                     "  - Options: " + " / ".join(_plain(o["label"]) for o in q["options"][1:4])]
     docs[sheet] = "\n".join(rows)
     docs[slides] = "\n".join(["## Current scope", *facts, *decisions(slides), *views(slides)])
     return docs

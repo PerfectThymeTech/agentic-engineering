@@ -302,6 +302,29 @@ class Decisions(ProjectCase):
         wb.select_option(self.work, self.dp, "OPT-002", PERSON)
         self.assertIn("Recommended: OPT-002.", path.read_text(encoding="utf-8"))
 
+    def test_decision_text_stays_plain_and_the_page_still_matches(self):
+        hostile = f"Text {wb.HANDOFF_END} <b>x</b> [link](https://example.com/x) **bold**"
+        work, dp = self.work, self.work.item(self.dp)
+        dp.update(title=hostile, file="03-Options/DP-001-hosting.md", recommendation={
+            "option": "OPT-001", "conditional": True, "conditions": ["Q-001"],
+            "routes": [{"when": f"{hostile} {ref}", "option": ref} for ref in ("OPT-001", "OPT-003", "OPT-002")]})
+        for ref in dp["options"]:
+            work.item(ref).update(name=hostile, summary=hostile)
+        for prefix in ("DP", "OPT"):
+            work.save_register(wb.PREFIX_REGISTER[prefix])
+        path = work.path(dp["file"])
+        for _ in range(2):
+            wb.render_handoff(work)
+            text = path.read_text("utf-8")
+            self.assertEqual((text.count(wb.HANDOFF_START), text.count(wb.HANDOFF_END)), (1, 1))
+            for markup in ("<b>", "[link]", "**bold**", "https://example.com"):
+                self.assertNotIn(markup, text)
+            wb._recommendation_section(work, dp)
+        wb._recommendation_section(work, dp, write=True)
+        self.assertEqual(path.read_text("utf-8").count(wb.HANDOFF_END), 1)
+        wb.write_text(path, "## Conditional recommendation\n" + wb.recommendation_text(work, dp) + "\n")
+        wb._recommendation_section(work, dp)
+
     def test_resume_preserves_handoff_and_pending_gate(self):
         qid = self.gate()
         wb.mark_asked(self.work, qid)
