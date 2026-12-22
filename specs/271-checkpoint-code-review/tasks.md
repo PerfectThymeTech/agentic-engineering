@@ -35,7 +35,7 @@ cases. No task changes a live setting, review or ruleset.
 **Independent test**: replay one readiness and several bookkeeping pushes; one
 automatic request exists.
 
-- [ ] T003 [US1] Add the replay of [SC-001](spec.md#measurable-outcomes) and
+- [X] T003 [US1] Add the replay of [SC-001](spec.md#measurable-outcomes) and
   duplicate events to `tooling/tests/test_code_review.py`, and document in
   `docs/setup.md` (default-branch ruleset) the optional *Review new pushes*
   switch, its proof and its revert from

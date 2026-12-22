@@ -148,7 +148,8 @@ intended policy. It:
 
 - requires a pull request with resolved review threads and squash merges;
 - requires the `SDD gates`, `Harness checks`, `Dependency review`, and `Project checks` checks;
-- turns on automatic Copilot code review on every push;
+- turns on automatic Copilot code review on every push
+  ([optional: only at checkpoints](#copilot-review-only-at-checkpoints));
 - requires a **merge queue**: squash, up to 5 entries built and merged
   together, at least 1, a 1-minute wait for more, and a 30-minute timeout
   for the checks. Only pull requests whose own checks passed are merged
@@ -214,6 +215,26 @@ commit, and the person who started the first run. gh-aw checks out the pull
 request for a dispatched run only on behalf of a person with write access. If
 no person can be named, the workflow comments instead and asks you to add
 `sdd:re-triage` or `sdd:re-review`.
+
+#### Copilot review only at checkpoints
+
+The ruleset requests a Copilot review when a pull request becomes ready and
+after every push (*Review new pushes*, `review_on_push`). `SDD gates` needs a
+completed review of the final material revision, and review triage and CI
+recovery request one after a repair, so the review of every push is optional.
+The template keeps it on. A maintainer can turn it off separately:
+
+1. In a test repository, turn *Review new pushes* off. Check that you get:
+   - one review when a pull request becomes ready;
+   - none after a push that only changes ledger bookkeeping;
+   - one, requested by `github-actions[bot]`, after a triage round that pushed;
+   - a new `SDD gates` result after a review without findings.
+2. When all four work, a maintainer decides, then turns *Review new pushes*
+   off in the live ruleset (**Settings → Rules → Rulesets**). Make the same
+   change in your copy of the checked-in ruleset, or the next
+   `setup-repo.sh` run turns it on again.
+3. To revert, turn *Review new pushes* back on in both. Nothing else changes:
+   the gate accepts any completed review.
 
 ### Tag ruleset and immutable releases
 

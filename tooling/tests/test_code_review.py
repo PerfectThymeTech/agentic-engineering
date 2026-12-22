@@ -347,6 +347,29 @@ class RequestTest(Repository):
         self.reviewed_then_pushed()
         self.request("exhausted")
 
+    def test_replay_readiness_bookkeeping_and_one_repair_make_two_automatic_requests(self):
+        self.hub.ready()
+        self.hub.reviewed()
+        ledger = Path(LEDGER).read_text(encoding="utf-8")
+        for push in range(3):
+            ledger += f"- 2026-12-03 — paused {push}\n"
+            self.write(LEDGER, ledger)
+            self.commit("ledger")
+            self.request("covered")
+        for push in range(2):
+            self.main_changes(f"other{push}.py", "from main\n")
+            self.git("update-ref", "refs/remotes/origin/main", "main")
+            self.git("merge", "-q", "--no-edit", "main")
+            self.request("covered")
+        self.push()
+        self.request("requested", 1)
+        for _ in range(2):
+            self.request("pending")
+        self.hub.reviewed()
+        for _ in range(2):
+            self.request("covered")
+        self.assertEqual([e["event"] for e in self.hub.timeline].count("review_requested"), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
