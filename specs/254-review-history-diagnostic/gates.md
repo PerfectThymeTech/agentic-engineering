@@ -15,7 +15,7 @@ implement: pending
 converge: pending
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 5
+review_rounds: 6
 updated: 2026-12-22
 ---
 
@@ -162,3 +162,4 @@ on the human's behalf.
 - 2026-12-22 — design revised per PR #257 comment 7950979126: Q57 A in R8/transport; E5016787240/E5016787356 auxiliary shape faults vs reader-rejected values (R5); E5016787449 complete run listing or refuse (R7, check 7); E5016787546 readers bound to GITHUB_SHA, not GITHUB_WORKFLOW_SHA (R3, R4, data-model); E5017077029 no proxy in T016; E5017077125 covered by T016; spec unchanged, so clarify stays passed; plan change keeps analyze and approval pending
 - 2026-12-22 — tasks: added T019-T021 (reader parity, complete listing, revision binding), T016 gains the no-proxy test; Phase 8 order T016, T017, T019-T021, then T018
 - 2026-12-22 — analyze pass 13 at e3e7b62 (independent read-only rescan, verified against reader code): 10 findings H1-H10 in 5 ready decisions Q58-Q62, published as P254l (round 10); round 9 (P254k, Q57) preserved in Settled; Q43 A bootstrap bound not re-raised
+- 2026-12-22 — review round 6: 0 applied, 0 rejected, 1 escalated
