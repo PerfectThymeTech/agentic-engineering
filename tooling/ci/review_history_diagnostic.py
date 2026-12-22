@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -1535,6 +1536,212 @@ def run_precheck_stage(transport: Transport, reader, digests: dict, *, approved_
             raise
         return result("stopped", stop.reason)
 
+
+
+# Authorization and single use (contracts/dispatch-and-approval.md, research.md R7) -----------------------------
+
+WORKFLOW_PATH = ".github/workflows/review-history-diagnostic.yml"
+APPROVAL_HEADER = "review-history-diagnostic approval"
+APPROVAL_KEYS = ("repository", "pr", "head", "reference", "workflow", "run-number")
+INPUT_FORMATS = {"pr": r"[1-9][0-9]{0,6}", "approval": r"[1-9][0-9]{0,19}", "reference": r"[a-z0-9][a-z0-9.-]{0,63}"}
+APPROVAL_FORMATS = {"repository": r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", "pr": INPUT_FORMATS["pr"], "head": r"[0-9a-f]{40}",
+                    "reference": INPUT_FORMATS["reference"], "workflow": r"[A-Za-z0-9._/-]{1,200}",
+                    "run-number": r"[1-9][0-9]{0,19}"}
+LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
+
+
+class AuthorizationRefused(Stop):
+    """Ends the run at authorization with one fixed refusal reason, before any history read (Q24)."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason, "run")
+
+
+@dataclass
+class Authorization:
+    """data-model.md Run authorization: what the run established before its first history read."""
+    comment_id: int
+    author: str
+    named: dict
+    created_at: str
+    updated_at: str
+    run_number: int
+    run_attempt: int
+    workflow: str
+    prior_use: bool
+    run: dict = field(repr=False, default_factory=dict)
+
+
+def _sibling(name: str):
+    """A reviewed module next to this one, loaded unchanged (the existing maintainer rule, never a copy)."""
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(f"{name}.py"))
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
+
+def validate_inputs(inputs: dict) -> dict:
+    """Check 1 (inputs): every dispatch input matches its format, or `bad input` before any API call."""
+    values = {}
+    for name, pattern in INPUT_FORMATS.items():
+        value = inputs.get(name)
+        if not isinstance(value, str) or not re.fullmatch(pattern, value):
+            raise AuthorizationRefused("bad input")
+        values[name] = value
+    return values
+
+
+def parse_approval(body) -> dict:
+    """The one approval block in a comment body: each key once, in order, nothing else (`approval malformed`)."""
+    if not isinstance(body, str):
+        raise AuthorizationRefused("approval malformed")
+    lines = [line.rstrip("\r").strip() for line in body.split("\n")]
+    starts = [index for index, line in enumerate(lines) if line == APPROVAL_HEADER]
+    if len(starts) != 1:
+        raise AuthorizationRefused("approval malformed")
+    block = lines[starts[0] + 1:starts[0] + 1 + len(APPROVAL_KEYS)]
+    after = lines[starts[0] + 1 + len(APPROVAL_KEYS):]
+    named = {}
+    for key, line in zip(APPROVAL_KEYS, block):
+        match = re.fullmatch(r"([a-z-]+): (\S+)", line)
+        if not match or match[1] != key or not re.fullmatch(APPROVAL_FORMATS[key], match[2]):
+            raise AuthorizationRefused("approval malformed")
+        named[key] = match[2]
+    if len(named) != len(APPROVAL_KEYS) or (after and re.fullmatch(r"[a-z-]+:.*", after[0])):
+        raise AuthorizationRefused("approval malformed")
+    return named
+
+
+def _diagnostic_gh(transport: Transport):
+    """The permission read of the reused rule, sent as a diagnostic read; a failure is what `gh` would raise."""
+
+    def gh_text(args: list[str], **_) -> str:
+        if len(args) != 2 or args[0] != "api" or not isinstance(args[1], str) or args[1].startswith("/"):
+            raise Refused()
+        try:
+            return json.dumps(transport.get_json(f"{transport.api_url}/{args[1]}", purpose="diagnostic"))
+        except (HttpError, Stop) as err:
+            raise subprocess.CalledProcessError(1, ["gh", *args]) from err
+
+    return gh_text
+
+
+def _is_maintainer(transport: Transport, login, people: list[str], blocked: str) -> bool:
+    """Listed (SDD_MAINTAINERS, else CODEOWNERS), not blocked, and holding write, maintain or admin."""
+    if not isinstance(login, str) or not LOGIN.fullmatch(login) or login.lower() not in {p.lower() for p in people}:
+        return False
+    sweep = _sibling("triage_sweep")
+    with mock.patch.object(sweep, "gh_text", side_effect=_diagnostic_gh(transport)), \
+            mock.patch.dict(os.environ, {"BLOCKED_USERS": blocked}):
+        try:
+            return sweep.decision_checker(transport.repo)(login) is True
+        except Exception:
+            return False
+
+
+def _time(value) -> datetime:
+    return datetime.strptime(_utc(value), "%Y-%m-%dT%H:%M:%SZ")
+
+
+def _read(transport: Transport, path: str, reason: str):
+    try:
+        return transport.get_json(f"{transport.api_url}/repos/{transport.repo}/{path}", purpose="diagnostic")
+    except (HttpError, Stop):
+        raise AuthorizationRefused(reason) from None
+
+
+def authorize(transport: Transport, inputs: dict, env: dict, *, codeowners: str = "") -> Authorization:
+    """Checks 1-7 of contracts/dispatch-and-approval.md, in order; the first failure refuses the run.
+
+    Every read is a diagnostic read sent before any history read. An empty or lagging run listing is never
+    proof of single use: single use rests on the approval naming this run's workflow and number (Q11).
+    """
+    values = validate_inputs(inputs)
+    branch = env.get("DEFAULT_BRANCH") or ""
+    if not branch or env.get("GITHUB_REF") != f"refs/heads/{branch}":
+        raise AuthorizationRefused("not default branch")
+    if values["pr"] != str(transport.pr):
+        raise AuthorizationRefused("bad input")
+    run_id = env.get("GITHUB_RUN_ID") or ""
+    if not re.fullmatch(r"[1-9][0-9]{0,19}", run_id):
+        raise AuthorizationRefused("run values missing")
+    try:
+        run = transport.start_run(int(run_id))
+    except Stop as stop:
+        raise AuthorizationRefused(stop.reason if stop.reason in ("visibility uncertain", "rate limit reserve")
+                                   else "run values missing") from None
+    notify = _sibling("notify")
+    people = notify.maintainers(env.get("SDD_MAINTAINERS") or "", codeowners or "")
+    blocked = env.get("BLOCKED_USERS") or ""
+    # Check 2: the actor.
+    if not _is_maintainer(transport, env.get("GITHUB_ACTOR"), people, blocked):
+        raise AuthorizationRefused("actor not maintainer")
+    # Check 3: the approval comment, its author and its block.
+    comment = _read(transport, f"issues/comments/{values['approval']}", "approval missing")
+    if not isinstance(comment, dict) or comment.get("id") != int(values["approval"]):
+        raise AuthorizationRefused("approval missing")
+    user = comment.get("user")
+    author = user.get("login") if isinstance(user, dict) else None
+    if (not isinstance(user, dict) or user.get("type") != "User" or not notify.is_person(author or "")
+            or not _is_maintainer(transport, author, people, blocked)):
+        raise AuthorizationRefused("approval author not maintainer")
+    named = parse_approval(comment.get("body"))
+    # Check 4: the named scope.
+    if (named["repository"] != transport.repo or named["pr"] != values["pr"]
+            or named["reference"] != values["reference"]):
+        raise AuthorizationRefused("approval mismatch")
+    pull = _read(transport, f"pulls/{transport.pr}", "approval mismatch")
+    head = pull.get("head") if isinstance(pull, dict) else None
+    if not isinstance(head, dict) or head.get("sha") != named["head"]:
+        raise AuthorizationRefused("approval mismatch")
+    # Check 5: this run's workflow, number and attempt.
+    number, attempt = env.get("GITHUB_RUN_NUMBER") or "", env.get("GITHUB_RUN_ATTEMPT") or ""
+    ref = re.fullmatch(rf"{re.escape(transport.repo)}/([^@]+)@(refs/[^@]+)", env.get("GITHUB_WORKFLOW_REF") or "")
+    if not ref or not re.fullmatch(r"[1-9][0-9]{0,19}", number) or not re.fullmatch(r"[1-9][0-9]{0,4}", attempt):
+        raise AuthorizationRefused("run values missing")
+    if attempt != "1":
+        raise AuthorizationRefused("rerun")
+    workflow = ref[1]
+    if workflow != WORKFLOW_PATH or named["workflow"] != workflow or named["run-number"] != number:
+        raise AuthorizationRefused("run number mismatch")
+    # Check 6: the run record, and the comment's times.
+    try:
+        recorded = (run["run_number"], run["run_attempt"], run["path"])
+        run_created, created, updated = _time(run["created_at"]), _time(comment["created_at"]), \
+            _time(comment["updated_at"])
+        if type(recorded[0]) is not int or type(recorded[1]) is not int or not isinstance(recorded[2], str):
+            raise TypeError()
+    except (InvalidRecord, KeyError, TypeError, ValueError):
+        raise AuthorizationRefused("run values missing") from None
+    if recorded[1] != 1:
+        raise AuthorizationRefused("rerun")
+    if str(recorded[0]) != number or recorded[2] != workflow:
+        raise AuthorizationRefused("run number mismatch")
+    if not created < run_created:
+        raise AuthorizationRefused("approval predates run check failed")
+    if updated != created:
+        raise AuthorizationRefused("approval edited")
+    # Check 7: the listing, an extra refusal only.
+    listing = _read(transport, f"actions/workflows/{WORKFLOW_PATH.rsplit('/', 1)[1]}/runs?per_page=100",
+                    "approval reused")
+    runs = listing.get("workflow_runs") if isinstance(listing, dict) else None
+    if not isinstance(runs, list):
+        raise AuthorizationRefused("approval reused")
+    carries = re.compile(rf"\bapproval {values['approval']}\)")
+    for other in runs:
+        if not isinstance(other, dict) or type(other.get("id")) is not int:
+            raise AuthorizationRefused("approval reused")
+        if other["id"] == int(run_id):
+            continue
+        titles = [other.get(key) for key in ("display_title", "name")]
+        if not any(isinstance(title, str) for title in titles):
+            raise AuthorizationRefused("approval reused")
+        if any(isinstance(title, str) and carries.search(title) for title in titles):
+            raise AuthorizationRefused("approval reused")
+    return Authorization(int(values["approval"]), author, named, comment["created_at"], comment["updated_at"],
+                         recorded[0], recorded[1], workflow, False, run)
 
 
 # Output (contracts/outcome-log.md): the only lines a run prints -------------------------------------------------

@@ -1838,5 +1838,251 @@ class PrecheckPrecedenceTest(OutcomePrecedenceTest):
 UTC_TEXT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 
 
+APPROVAL_ID = "9001"
+WORKFLOW = ".github/workflows/review-history-diagnostic.yml"
+INPUTS = {"pr": "14", "approval": APPROVAL_ID, "reference": "185-v2"}
+AUTH_ENV = {"GITHUB_REPOSITORY": "octo/repo", "GITHUB_ACTOR": "maintainer-a", "GITHUB_REF": "refs/heads/main",
+            "DEFAULT_BRANCH": "main", "GITHUB_RUN_ID": "7", "GITHUB_RUN_NUMBER": "42", "GITHUB_RUN_ATTEMPT": "1",
+            "GITHUB_WORKFLOW_REF": f"octo/repo/{WORKFLOW}@refs/heads/main", "SDD_MAINTAINERS": "maintainer-a",
+            "BLOCKED_USERS": ""}
+
+
+def approval_body(**changes):
+    named = {"repository": "octo/repo", "pr": "14", "head": "a" * 40, "reference": "185-v2", "workflow": WORKFLOW,
+             "run-number": "42"}
+    named.update(changes)
+    lines = [f"{key}: {value}" for key, value in named.items() if value is not None]
+    return "Approved for exactly one run.\n\nreview-history-diagnostic approval\n" + "\n".join(lines) + "\n\nThanks."
+
+
+class AuthOpener:
+    """The authorization reads (contracts/dispatch-and-approval.md); anything else is recorded as a history read."""
+
+    def __init__(self, *, comment=None, run=None, runs=None, permissions=None, head="a" * 40, status=None):
+        self.calls, self.status = [], status or {}
+        self.comment = {"id": int(APPROVAL_ID), "user": {"login": "maintainer-a", "type": "User"},
+                        "body": approval_body(), "created_at": utc(NOW - 3600), "updated_at": utc(NOW - 3600)}
+        self.comment.update(comment or {})
+        self.run = {"id": 7, "run_number": 42, "run_attempt": 1, "path": WORKFLOW, "created_at": utc(NOW - 60),
+                    "display_title": f"Review history diagnostic (PR 14, approval {APPROVAL_ID})"}
+        self.run.update(run or {})
+        self.runs = [self.run] if runs is None else runs
+        self.permissions = {"maintainer-a": {"permission": "admin", "role_name": "admin"},
+                            "reader-b": {"permission": "read", "role_name": "read"}}
+        self.permissions.update(permissions or {})
+        self.head = head
+
+    def __call__(self, method, url, headers, body, timeout):
+        path = urlsplit(url).path
+        self.calls.append((method, path))
+        rate = {"x_ratelimit_remaining": "4000", "x_ratelimit_limit": "5000"}
+        if path in self.status:
+            found = self.status[path]
+            return found if isinstance(found, diagnostic.Response) else response(found, {"message": "x"}, **rate)
+        if path == "/rate_limit":
+            return response(200, {"resources": {api: {"remaining": 4000, "limit": 5000} for api in ("core", "graphql")}})
+        if path == "/repos/octo/repo/actions/runs/7":
+            return response(200, self.run, **rate)
+        if path == f"/repos/octo/repo/issues/comments/{APPROVAL_ID}":
+            return response(200, self.comment, **rate)
+        if path == "/repos/octo/repo/pulls/14":
+            return response(200, {"head": {"sha": self.head}, "state": "open"}, **rate)
+        if path == f"/repos/octo/repo/actions/workflows/{WORKFLOW.rsplit('/', 1)[1]}/runs":
+            return response(200, {"total_count": len(self.runs), "workflow_runs": self.runs}, **rate)
+        prefix = "/repos/octo/repo/collaborators/"
+        if path.startswith(prefix):
+            found = self.permissions.get(path[len(prefix):-len("/permission")])
+            return response(200, found, **rate) if found else response(404, {"message": "Not Found"}, **rate)
+        return response(500, {"message": "not an authorization read"}, **rate)
+
+    def history(self):
+        return [c for c in self.calls if c[1].endswith("/timeline") or c[1] == "/graphql"]
+
+
+class AuthorizationTest(unittest.TestCase):
+    """T010: authorization and single use (contracts/dispatch-and-approval.md, research.md R7, SC-008)."""
+
+    def authorize(self, opener=None, env=None, inputs=None, codeowners=""):
+        opener = opener or AuthOpener()
+        transport = diagnostic.Transport("octo/repo", 14, opener=opener, budget=diagnostic.Budget(Clock()))
+        values = dict(AUTH_ENV, **(env or {}))
+        try:
+            found = diagnostic.authorize(transport, dict(INPUTS, **(inputs or {})), values, codeowners=codeowners)
+        except diagnostic.AuthorizationRefused as refusal:
+            self.assertEqual(refusal.scope, "run")
+            self.assertIn(refusal.reason, diagnostic.REASONS)
+            found = refusal.reason
+        self.assertEqual(opener.history(), [])
+        return found, opener
+
+    def refused(self, reason, **kwargs):
+        found, opener = self.authorize(**kwargs)
+        self.assertEqual(found, reason)
+        return opener
+
+    def test_the_control_approval_authorizes_and_reads_in_contract_order(self):
+        found, opener = self.authorize()
+        self.assertIsInstance(found, diagnostic.Authorization)
+        self.assertEqual((found.comment_id, found.author, found.run_number, found.run_attempt, found.workflow,
+                          found.prior_use), (9001, "maintainer-a", 42, 1, WORKFLOW, False))
+        self.assertEqual(found.named["head"], "a" * 40)
+        self.assertEqual([path for _, path in opener.calls], [
+            "/rate_limit", "/repos/octo/repo/actions/runs/7", "/repos/octo/repo/collaborators/maintainer-a/permission",
+            f"/repos/octo/repo/issues/comments/{APPROVAL_ID}", "/repos/octo/repo/collaborators/maintainer-a/permission",
+            "/repos/octo/repo/pulls/14", "/repos/octo/repo/actions/workflows/review-history-diagnostic.yml/runs"])
+        self.assertTrue(all(method == "GET" for method, _ in opener.calls))
+
+    def test_bad_inputs_and_branch_refuse_before_any_api_call(self):
+        for inputs in ({"pr": "014"}, {"pr": "x"}, {"approval": "0"}, {"approval": "1" * 21}, {"reference": "Bad"},
+                       {"reference": "../x"}, {"pr": None}):
+            with self.subTest(inputs=inputs):
+                self.assertEqual(self.refused("bad input", inputs=inputs).calls, [])
+        for env in ({"GITHUB_REF": "refs/heads/feature"}, {"DEFAULT_BRANCH": ""}, {"GITHUB_REF": "refs/pull/14/merge"}):
+            with self.subTest(env=env):
+                self.assertEqual(self.refused("not default branch", env=env).calls, [])
+
+    def test_two_concurrent_dispatches_naming_one_approval(self):
+        other = {"id": 8, "run_number": 43, "run_attempt": 1, "path": WORKFLOW, "created_at": utc(NOW - 50),
+                 "display_title": f"Review history diagnostic (PR 14, approval {APPROVAL_ID})"}
+        # The second dispatch got run number 43: it never matches the approval, whatever the listing shows.
+        self.refused("run number mismatch", env={"GITHUB_RUN_NUMBER": "43", "GITHUB_RUN_ID": "7"},
+                     opener=AuthOpener(run={"run_number": 43}))
+        # The matching run proceeds while the other run isn't listed yet ...
+        found, _ = self.authorize(opener=AuthOpener(runs=[]))
+        self.assertIsInstance(found, diagnostic.Authorization)
+        # ... and refuses once the listing shows it, so at most one run per approval proceeds.
+        self.refused("approval reused", opener=AuthOpener(runs=[other, AuthOpener().run]))
+
+    def test_a_rerun_is_refused_even_when_everything_else_matches(self):
+        self.refused("rerun", env={"GITHUB_RUN_ATTEMPT": "2"}, opener=AuthOpener(run={"run_attempt": 2}))
+        self.refused("rerun", env={"GITHUB_RUN_ATTEMPT": "2"})
+
+    def test_a_lagging_or_empty_listing_is_never_proof(self):
+        for runs in ([], [AuthOpener().run]):
+            with self.subTest(len(runs)):
+                found, _ = self.authorize(opener=AuthOpener(runs=runs))
+                self.assertIsInstance(found, diagnostic.Authorization)
+        # An empty listing doesn't rescue a run that failed an earlier check.
+        self.refused("rerun", env={"GITHUB_RUN_ATTEMPT": "2"}, opener=AuthOpener(runs=[]))
+        self.refused("approval edited", opener=AuthOpener(runs=[], comment={"updated_at": utc(NOW - 1800)}))
+
+    def test_a_listing_showing_prior_use_refuses(self):
+        earlier = dict(AuthOpener().run, id=5, run_number=40, created_at=utc(NOW - 3000))
+        for title in (f"Review history diagnostic (PR 14, approval {APPROVAL_ID})",
+                      f"Review history diagnostic (PR 99, approval {APPROVAL_ID})"):
+            with self.subTest(title):
+                self.refused("approval reused", opener=AuthOpener(runs=[dict(earlier, display_title=title)]))
+        unrelated = dict(earlier, display_title="Review history diagnostic (PR 14, approval 90011)")
+        found, _ = self.authorize(opener=AuthOpener(runs=[unrelated]))
+        self.assertIsInstance(found, diagnostic.Authorization)
+
+    def test_a_wrong_run_number_or_workflow_refuses(self):
+        self.refused("run number mismatch", opener=AuthOpener(comment={"body": approval_body(**{"run-number": "41"})}))
+        self.refused("run number mismatch", opener=AuthOpener(comment={"body": approval_body(workflow=".github/workflows/ci.yml")}))
+        self.refused("run number mismatch", env={"GITHUB_WORKFLOW_REF": "octo/repo/.github/workflows/ci.yml@refs/heads/main"})
+        self.refused("run number mismatch", opener=AuthOpener(run={"run_number": 41}))
+        self.refused("run number mismatch", opener=AuthOpener(run={"path": ".github/workflows/ci.yml"}))
+        self.refused("rerun", opener=AuthOpener(run={"run_attempt": 2}))
+
+    def test_a_run_created_before_its_approval_refuses(self):
+        # The run record is created at NOW - 60; an approval written at or after that can't have preceded it.
+        for created in (utc(NOW - 60), utc(NOW - 30)):
+            with self.subTest(created):
+                self.refused("approval predates run check failed",
+                             opener=AuthOpener(comment={"created_at": created, "updated_at": created}))
+
+    def test_an_edited_approval_refuses(self):
+        # Edited after the run was created, and edited between two runs to name a later run number while the
+        # listing lags (Q23).
+        self.refused("approval edited", opener=AuthOpener(comment={"updated_at": utc(NOW - 10)}))
+        self.refused("approval edited", opener=AuthOpener(runs=[], comment={"updated_at": utc(NOW - 1800)}))
+
+    def test_unreadable_values_refuse_with_their_checks_reason_never_stopped(self):
+        run_path, comment_path = "/repos/octo/repo/actions/runs/7", f"/repos/octo/repo/issues/comments/{APPROVAL_ID}"
+        permission = "/repos/octo/repo/collaborators/maintainer-a/permission"
+        cases = [
+            ("run values missing", dict(env={"GITHUB_RUN_NUMBER": ""})),
+            ("run values missing", dict(env={"GITHUB_RUN_ATTEMPT": "one"})),
+            ("run values missing", dict(env={"GITHUB_WORKFLOW_REF": ""})),
+            ("run values missing", dict(env={"GITHUB_RUN_ID": "x"})),
+            ("run values missing", dict(opener=AuthOpener(status={run_path: 404}))),
+            ("run values missing", dict(opener=AuthOpener(run={"run_attempt": None}))),
+            ("run values missing", dict(opener=AuthOpener(run={"path": None}))),
+            ("run values missing", dict(opener=AuthOpener(comment={"created_at": "yesterday"}))),
+            ("run values missing", dict(opener=AuthOpener(comment={"updated_at": None}))),
+            ("visibility uncertain", dict(opener=AuthOpener(status={"/rate_limit": 403}))),
+            ("actor not maintainer", dict(opener=AuthOpener(status={permission: 403}))),
+            ("actor not maintainer", dict(opener=AuthOpener(permissions={"maintainer-a": {"permission": "odd"}}))),
+            ("approval missing", dict(opener=AuthOpener(status={comment_path: 404}))),
+            ("approval missing", dict(opener=AuthOpener(status={comment_path: response(200, b"not json")}))),
+            ("approval malformed", dict(opener=AuthOpener(comment={"body": None}))),
+            ("approval mismatch", dict(opener=AuthOpener(status={"/repos/octo/repo/pulls/14": 404}))),
+            ("approval mismatch", dict(opener=AuthOpener(head=None))),
+            ("approval reused", dict(opener=AuthOpener(status={
+                "/repos/octo/repo/actions/workflows/review-history-diagnostic.yml/runs": 403}))),
+            ("approval reused", dict(opener=AuthOpener(runs=[{"id": 9, "display_title": None}]))),
+        ]
+        for reason, kwargs in cases:
+            with self.subTest(reason=reason, kwargs=kwargs):
+                self.refused(reason, **kwargs)
+
+    def test_maintainer_rule_reuses_sdd_maintainers_codeowners_permission_and_blocked_users(self):
+        owners = "* @maintainer-a @org/team\n"
+        found, _ = self.authorize(env={"SDD_MAINTAINERS": ""}, codeowners=owners)
+        self.assertIsInstance(found, diagnostic.Authorization)
+        self.refused("actor not maintainer", env={"SDD_MAINTAINERS": ""}, codeowners="")
+        self.refused("actor not maintainer", env={"SDD_MAINTAINERS": "someone-else"}, codeowners=owners)
+        for blocked in ("maintainer-a", "x, Maintainer-A", "maintainer-a[bot]"):
+            with self.subTest(blocked=blocked):
+                self.refused("actor not maintainer", env={"BLOCKED_USERS": blocked})
+        self.refused("actor not maintainer", env={"GITHUB_ACTOR": "reader-b", "SDD_MAINTAINERS": "maintainer-a reader-b"})
+        self.refused("actor not maintainer", env={"GITHUB_ACTOR": "outsider"})
+        self.refused("actor not maintainer", env={"GITHUB_ACTOR": ""})
+
+    def test_the_approval_author_must_be_a_maintainer(self):
+        env = {"SDD_MAINTAINERS": "maintainer-a reader-b"}
+        for user in ({"login": "reader-b", "type": "User"}, {"login": "outsider", "type": "User"},
+                     {"login": "maintainer-a[bot]", "type": "Bot"}, None, {"login": None}):
+            with self.subTest(user=user):
+                self.refused("approval author not maintainer", env=env, opener=AuthOpener(comment={"user": user}))
+        self.refused("approval author not maintainer", env={"BLOCKED_USERS": "reader-b", **env},
+                     opener=AuthOpener(comment={"user": {"login": "reader-b", "type": "User"}},
+                                       permissions={"reader-b": {"permission": "write", "role_name": "write"}}))
+
+    def test_malformed_duplicated_or_mismatched_approval_blocks(self):
+        block = approval_body().split("\n\n")[1]
+        malformed = [
+            "no block here",
+            approval_body() + "\n\n" + block,
+            approval_body(head=None),
+            approval_body(**{"run-number": None}),
+            approval_body().replace("pr: 14\n", "pr: 14\npr: 14\n"),
+            approval_body().replace("run-number: 42", "run-number: 42\nextra: 1"),
+            approval_body().replace("repository: octo/repo\npr: 14", "pr: 14\nrepository: octo/repo"),
+            approval_body(head="A" * 40), approval_body(head="a" * 39), approval_body(pr="014"),
+            approval_body(**{"run-number": "x"}), approval_body(reference="Bad"),
+            approval_body().replace("head: ", "head:"),
+        ]
+        for body in malformed:
+            with self.subTest(body=body):
+                self.refused("approval malformed", opener=AuthOpener(comment={"body": body}))
+        for change in ({"repository": "octo/other"}, {"pr": "15"}, {"reference": "185-v3"}, {"head": "b" * 40}):
+            with self.subTest(change=change):
+                self.refused("approval mismatch", opener=AuthOpener(comment={"body": approval_body(**change)}))
+        self.refused("approval mismatch", opener=AuthOpener(head="b" * 40))
+        found, _ = self.authorize(opener=AuthOpener(comment={"body": approval_body().replace("\n", "\r\n")}))
+        self.assertIsInstance(found, diagnostic.Authorization)
+
+    def test_rate_limit_and_run_record_come_before_every_other_authorization_read(self):
+        for reason, opener in (
+                ("rate limit reserve", AuthOpener(status={"/rate_limit": response(200, {"resources": {
+                    api: {"remaining": 100, "limit": 5000} for api in ("core", "graphql")}})})),
+                ("run values missing", AuthOpener(status={"/repos/octo/repo/actions/runs/7": 404}))):
+            with self.subTest(reason):
+                self.refused(reason, opener=opener)
+                self.assertTrue(all(path in ("/rate_limit", "/repos/octo/repo/actions/runs/7")
+                                    for _, path in opener.calls))
+
+
 if __name__ == "__main__":
     unittest.main()

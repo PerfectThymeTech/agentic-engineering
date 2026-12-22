@@ -135,3 +135,5 @@ on the human's behalf.
 - 2026-12-22 — T008 done: pre-check stage hosts the reviewed script byte-for-byte in a token-less Node child; 77/77 module tests pass offline; derivation now applies the readers' per-thread comment order rule (Q49)
 - 2026-12-22 — T009 done: pre-check stage inherits R6 precedence tests; a single-view reader category now uses the stage's own view table (pre-check duplicate label node -> graphql inconsistent); added removed-latest-start, access-fault precedence, thread fault before REST read and REST-unread cases; 90 module tests pass, offline fixtures only
 - 2026-12-22 — paused after T009: Phase 3 done (one-phase limit)
+- 2026-12-22 — resumed: implement T010-T011 from 07e4845
+- 2026-12-22 — T010 done: authorize() checks 1-7 in contract order; 14 SC-008 tests, zero history reads on every refusal
