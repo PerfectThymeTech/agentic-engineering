@@ -26,6 +26,12 @@ added), or where the triage was already dispatched since that review (a
 dispatch that failed is retried, up to 3 times). The triage's own guards
 (roles, pre-check, lock label, round limit) still apply.
 
+A ready pull request from a fork gets only a check-only refresh
+(`--refresh-forks`, its own job): an existing SDD gates run on its head is
+rerun when a Copilot review, or the dismissal of one, made its result stale
+(gates_refresh_point, refresh_gates). Nothing is dispatched for it, and it
+never reaches triage, a waiter or CI recovery.
+
 gh-aw runs a dispatched pull request round only on behalf of a person with
 write access, named in `aw_context`. The sweep names the first of these with
 write access: whoever requested the Copilot review, the pull request's
@@ -97,6 +103,8 @@ import triage_decisions  # noqa: E402
 # Copilot code review's identity: `Copilot` in REST timelines, the app login in
 # GraphQL, and the app's bot login in REST reviews.
 COPILOT_REVIEWERS = frozenset({"Copilot", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]"})
+# Copilot posts its failures as ordinary COMMENTED reviews (also code_review.REVIEW_ERROR).
+REVIEW_ERROR = re.compile(r"^\W*copilot encountered an error and was unable to review", re.I | re.M)
 # gh-aw strips HTML comments that agents write (outside code) and adds its own
 # footer, which names the workflow. A triage reply is a bot reply whose last
 # footer names sdd-review-triage (an earlier one could be quoted in code).
@@ -249,9 +257,40 @@ def review_landed(timeline: list[dict], not_before: str = "") -> bool:
     return bool(requested) and latest_copilot_review(timeline) >= max(requested, not_before)
 
 
+def latest_completed_copilot_review(timeline: list[dict]) -> str:
+    """Submission time of the latest Copilot review that completed: not an error, a change request or dismissed."""
+    times = [event.get("submitted_at") or "" for event in timeline
+             if event.get("event") == "reviewed" and _login(event.get("user")) in COPILOT_REVIEWERS
+             and str(event.get("state") or "").lower() in ("commented", "approved")
+             and not REVIEW_ERROR.search(event.get("body") or "")]
+    return max(times, default="")
+
+
+def gates_refresh_point(timeline: list[dict]) -> tuple[str, bool]:
+    """When Copilot's reviews last changed what SDD gates decides (empty: never), and whether its change request is
+    outstanding: only a later approval or a dismissal ends one (the rule of code_review.change_request)."""
+    reviews = [event for event in timeline
+               if event.get("event") == "reviewed" and _login(event.get("user")) in COPILOT_REVIEWERS]
+    ids = {event["id"] for event in reviews if event.get("id")}
+    decisions = [(event.get("submitted_at") or "", str(event["state"]).lower()) for event in reviews
+                 if str(event.get("state") or "").lower() in ("approved", "changes_requested")]
+    decided, state = max(decisions, key=lambda decision: decision[0], default=("", ""))
+    outstanding = state == "changes_requested"
+    undone = "approved" if outstanding else "changes_requested"
+    dismissed = [event.get("created_at") or "" for event in timeline if event.get("event") == "review_dismissed"
+                 and (event.get("dismissed_review") or {}).get("review_id") in ids
+                 and str(event["dismissed_review"].get("state") or "").lower() == undone]
+    return max([decided if outstanding else latest_completed_copilot_review(timeline), *dismissed]), outstanding
+
+
 def review_pending(timeline: list[dict]) -> str:
-    """The latest Copilot review request when no Copilot review followed it, else empty."""
-    requested = latest_copilot_request(timeline)
+    """The latest Copilot review request when no Copilot review followed it and nobody removed it, else empty."""
+    changes = [((event.get("created_at") or "", index), event["event"]) for index, event in enumerate(timeline)
+               if event.get("event") in ("review_requested", "review_request_removed")
+               and _login(event.get("requested_reviewer")) in COPILOT_REVIEWERS]
+    if not changes or max(changes)[1] != "review_requested":
+        return ""
+    requested = max(changes)[0][0]
     return requested if requested and latest_copilot_review(timeline) < requested else ""
 
 
@@ -1136,16 +1175,62 @@ def review_thread_counts(threads: list[dict], decides: Callable[[str], bool],
     return len(open_threads) + len(undecided) + len(awaiting), sorted(escalated)
 
 
-def gates_stale(pr: dict, threads: list[dict], decides: Callable[[str], bool], locks: list[str]) -> bool:
-    """Whether SDD gates should run again: a thread waits on a person (also one resolved without a
-    decision), but `sdd:needs-input` isn't set, because SDD gates' last run predates it (no event runs it
-    when Copilot resolves a thread) or a dispatch was lost. Checked on every sweep."""
+def gates_stale_since(pr: dict, threads: list[dict], decides: Callable[[str], bool], locks: list[str]) -> str:
+    """The latest escalation still waiting on a person without `sdd:needs-input`, or empty."""
     labels = {label.get("name") for label in pr.get("labels") or []}
-    return NEEDS_INPUT not in labels and bool(review_thread_counts(threads, decides, locks)[1])
+    if NEEDS_INPUT in labels:
+        return ""
+    return max((reply["createdAt"] for thread in threads if (reply := pending_escalation(thread, decides, locks))),
+               default="")
 
 
-def refresh_gates(repo: str, pr: dict, dry_run: bool) -> None:
-    """Refresh stale gates once, using the run-selection policy of triage's finish job."""
+def owns_run(repo: str, pr: dict, run: dict) -> bool:
+    """Whether an SDD gates run provably belongs to a fork's pull request. Runs of forks usually link no pull
+    request, and several can share one commit, so then only one pull request may have the run's branch and commit."""
+    head, links = pr["head"], run.get("pull_requests")
+    if links:
+        return all(link.get("number") == pr["number"] for link in links)
+    source = head["repo"]["full_name"]
+    if (run.get("head_repository") or {}).get("full_name") != source or run.get("head_branch") != head["ref"]:
+        return False
+    branch = quote(f"{source.partition('/')[0]}:{head['ref']}", safe=":/")
+    pages = gh_pages(f"repos/{repo}/pulls?state=all&head={branch}&per_page=100")
+    return [other["number"] for page in pages for other in page
+            if other["head"]["sha"] == head["sha"]] == [pr["number"]]
+
+
+def copilot_review_run(run: dict) -> bool:
+    return run.get("event") == "pull_request_review" and _login(run.get("actor")) in COPILOT_REVIEWERS
+
+
+def tried_thread_refresh(repo: str, pr: dict, runs: list[dict], escalated_since: str) -> bool:
+    """A check ran after the latest escalation, even if its label sync failed."""
+    for run in runs:
+        if ((run.get("run_started_at") or "") < escalated_since or run.get("conclusion") not in ("success", "failure")
+                or copilot_review_run(run)):
+            continue
+        if run.get("event") in ("pull_request", "pull_request_review") and owns_run(repo, pr, run):
+            return True
+        if run.get("event") == "workflow_dispatch" and (attempt := run.get("run_attempt")):
+            # A dispatch on the same commit can name another PR. Use its attempt-specific input marker.
+            marker = f"Load the pull request (run {run['id']}, PR {pr['number']})"
+            for page in fetch_attempt_jobs(repo, run["id"], attempt):
+                for job in page["jobs"]:
+                    if (job.get("name") == "SDD gates" and job.get("run_id") == run["id"]
+                            and job.get("run_attempt") == attempt and job.get("head_sha") == pr["head"]["sha"]
+                            and any(step.get("name") == marker and step.get("conclusion") == "success"
+                                    for step in job.get("steps") or [])):
+                        return True
+    return False
+
+
+def refresh_gates(repo: str, pr: dict, dry_run: bool, since: str = "", outstanding: bool = False,
+                  *, escalated_since: str = "") -> None:
+    """Refresh stale gates once, using the run-selection policy of triage's finish job. With `since` (from
+    gates_refresh_point), only rerun a run whose latest attempt started before it: a rerun moves
+    `run_started_at`, so each run is repeated at most once per change, and the next sweep takes the next one.
+    While a change request is `outstanding`, a pass is stale too, but only the newest run decides the check.
+    The list can lag behind an overlapping sweep's rerun, so the chosen run is read again on its own."""
     number, head_sha = pr["number"], pr["head"]["sha"]
     pages = gh_pages(f"repos/{repo}/actions/workflows/sdd-gates.yml/runs?head_sha={head_sha}&per_page=100")
     if not pages or any(not isinstance(page, dict) or not isinstance(page.get("workflow_runs"), list)
@@ -1157,19 +1242,50 @@ def refresh_gates(repo: str, pr: dict, dry_run: bool) -> None:
         print(f"PR #{number}: an SDD gates run is already going; deferring refresh.")
         return
 
+    if escalated_since and not (outstanding and tried_thread_refresh(repo, pr, runs, escalated_since)):
+        # Give the thread refresh first chance. Once a check ran for it, don't keep preferring it
+        # over a stale green check just because the needs-input label is still missing.
+        since, outstanding = "", False
+
     # A dispatch can't repair the merge-box check. Prefer rerunning a failed or cancelled PR event.
-    eligible = (
-        run for run in runs
-        if run.get("event") in ("pull_request", "pull_request_review")
-        and run.get("conclusion") in ("failure", "cancelled")
-        and (not run.get("pull_requests") or any(link.get("number") == number for link in run["pull_requests"]))
-    )
-    rerun = min(eligible, key=lambda run: run.get("created_at", ""), default=None)
+    def candidate(run: dict) -> bool:
+        # GitHub holds the runs of Copilot's own reviews or gives them no job, so they don't hide a stale pass.
+        return (run.get("event") in ("pull_request", "pull_request_review")
+                and run.get("conclusion") in ("failure", "cancelled", *(["success"] if outstanding else []))
+                and (not run.get("pull_requests")
+                     or any(link.get("number") == number for link in run["pull_requests"]))
+                and not (outstanding and copilot_review_run(run)))
+
+    def stale(run: dict) -> bool:
+        return not since or (run.get("run_started_at") or since) < since
+
+    def owned(run: dict) -> bool:
+        return not since or not ready_fork(pr, repo) or owns_run(repo, pr, run)
+
+    rerun = None
+    for run in sorted(filter(candidate, runs), key=lambda run: run.get("created_at", ""), reverse=outstanding):
+        if not outstanding and not stale(run):
+            continue
+        if owned(run):
+            rerun = run if stale(run) else None
+            break
+        print(f"PR #{number}: SDD gates run {run['id']} may belong to another pull request; skipping it. "
+              "Rerun it by hand if the check stays stale.")
+    if since and not rerun:
+        return
     # Both actions share the PR's cancel-in-progress group, including with runs on a newer head.
     current = gh_text(["api", f"repos/{repo}/pulls/{number}", "--jq", ".head.sha"]).strip()
     if not current or current != head_sha:
         print(f"PR #{number}: couldn't confirm the head is still {head_sha[:7]}; deferring SDD gates refresh.")
         return
+    if since:
+        latest = json.loads(gh_text(["api", f"repos/{repo}/actions/runs/{rerun['id']}"]))
+        if latest.get("status") != "completed" or not candidate(latest) or not stale(latest):
+            print(f"PR #{number}: SDD gates run {rerun['id']} already ran again; deferring refresh.")
+            return
+        if not owned(latest):
+            print(f"PR #{number}: SDD gates run {rerun['id']} may belong to another pull request; rerun it by hand.")
+            return
     if rerun:
         print(f"PR #{number}: rerunning SDD gates run {rerun['id']} for the merge box.")
         run_gh(["run", "rerun", str(rerun["id"]), "--repo", repo], dry_run)
@@ -1177,6 +1293,26 @@ def refresh_gates(repo: str, pr: dict, dry_run: bool) -> None:
         print(f"PR #{number}: no PR run to rerun; dispatching SDD gates.")
         run_gh(["workflow", "run", "sdd-gates.yml", "--repo", repo, "--ref", pr["head"]["ref"],
                 "-f", f"pr={number}"], dry_run)
+
+
+def ready_fork(pr: dict, repo: str) -> bool:
+    """An open, non-draft pull request whose branch is in another, still existing repository."""
+    head = ((pr.get("head") or {}).get("repo") or {}).get("full_name")
+    base = ((pr.get("base") or {}).get("repo") or {}).get("full_name")
+    return pr.get("state") == "open" and pr.get("draft") is False and base == repo and bool(head) and head != base
+
+
+def refresh_fork(repo: str, pr: dict, dry_run: bool) -> None:
+    """Check only: a fork never gets triage, a waiter or CI recovery, just a rerun of an existing SDD
+    gates run that a Copilot review or its dismissal made stale. With such a time, refresh_gates never dispatches."""
+    number = pr["number"]
+    try:
+        since, outstanding = gates_refresh_point(fetch_timeline(repo, number))
+        if since:
+            refresh_gates(repo, pr, dry_run, since, outstanding)
+    except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
+        print(f"::warning::PR #{number}: couldn't rerun SDD gates: "
+              f"{(getattr(err, 'stderr', None) or '').strip() or err}")
 
 
 def _review_query(query: str, args: list[str], after: str | None) -> dict:
@@ -1765,6 +1901,12 @@ def _main() -> int:
         write_output(f"prs={json.dumps(sorted(set(numbers)))}")
         return 0
     dry_run = os.environ.get("DRY_RUN", "") in ("1", "true")
+    if "--refresh-forks" in sys.argv[1:]:
+        # Forks stay out of the candidates (`--resolve`), so they never reach triage or CI recovery.
+        for pr in select_prs(repo, only, head_sha):
+            if ready_fork(pr, repo):
+                refresh_fork(repo, pr, dry_run)
+        return 0
     has_write = decision_checker(repo)
 
     if "--prepare-group" in sys.argv or "--verify-decisions" in sys.argv:
@@ -1799,11 +1941,11 @@ def _main() -> int:
         number = int(pr["number"])
         action, reason, actor = "skip", precheck(pr), ""
         grouped = None
-        waiting_for_input = False
+        escalated_since = ""
         if not reason:
             try:
                 timeline, threads = verified_review_history(repo, number, has_write, head=pr["head"].get("sha") or "")
-                waiting_for_input = gates_stale(pr, threads, has_write, lock_times(timeline))
+                escalated_since = gates_stale_since(pr, threads, has_write, lock_times(timeline))
                 action, reason, actor = plan(pr, timeline, lambda: threads, load_runs, has_write,
                                              lambda since: fetch_recent_triage_runs(repo, since))
             except (HistoryIncomplete, PermissionUnavailable) as err:
@@ -1813,9 +1955,10 @@ def _main() -> int:
                 rows.append(f"| #{number} | blocked | {reason} |")
                 continue
             try:
-                if waiting_for_input:
-                    # SDD gates counts the threads, sets sdd:needs-input, and mentions the people it waits on.
-                    refresh_gates(repo, pr, dry_run)
+                # SDD gates depends on Copilot's reviews, but their own events can't start it.
+                since, outstanding = gates_refresh_point(timeline)
+                if escalated_since or since:
+                    refresh_gates(repo, pr, dry_run, since, outstanding, escalated_since=escalated_since)
             except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
                 # Retried on the next sweep; triage dispatch below doesn't depend on it.
                 print(f"::warning::PR #{number}: couldn't rerun SDD gates: "
@@ -1915,7 +2058,7 @@ def _main() -> int:
             try:
                 if action == "dispatch":
                     why = "review triage was dispatched in this sweep"
-                elif waiting_for_input:
+                elif escalated_since:
                     why = "an escalated review thread waits for a human decision"
                 elif not (why := auto_continue.pr_skip_reason(repo, pr)):
                     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
