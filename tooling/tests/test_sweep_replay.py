@@ -1530,6 +1530,63 @@ class ReviewRecoveryTest(unittest.TestCase):
                         self.assertIn("E22", update[-1])
                         self.assertEqual(rerun, ["run", "rerun", "91", "--repo", REPO])
 
+    def test_a_review_without_findings_refreshes_each_blocking_gates_run_once(self):
+        def gates(number, created, conclusion="failure", **changes):
+            return {"id": number, "status": "completed", "event": "pull_request", "conclusion": conclusion,
+                    "created_at": f"2026-12-20T{created}Z", "run_started_at": f"2026-12-20T{created}Z", **changes}
+
+        def review(at):
+            return {"event": "reviewed", "id": at, "submitted_at": f"2026-12-20T{at}Z", "state": "commented",
+                    "user": {"login": "copilot-pull-request-reviewer[bot]", "type": "Bot"}}
+
+        def sweep(runs, timeline, now, result="success", live=HEAD, **changes):
+            """The runs one sweep reran; each gets `result` and a newer start, like a second attempt."""
+            started = []
+
+            def run_gh(args, dry_run):
+                self.assertEqual(args[:2], ["run", "rerun"], "nothing is dispatched")
+                run, = [run for run in runs if str(run["id"]) == args[2]]
+                run.update(run_started_at=f"2026-12-20T{now}Z", conclusion=result)
+                started.append(run["id"])
+
+            pr = {**pull(14), **changes}
+            with patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO, "PR": "14"}), \
+                    patch.object(sys, "argv", ["triage_sweep.py"]), redirect_stdout(None), \
+                    patch.object(triage_sweep, "select_prs", return_value=[pr]), \
+                    patch.object(triage_sweep, "fetch_timeline", return_value=timeline), \
+                    patch.object(triage_sweep, "fetch_threads", return_value=[]), \
+                    patch.object(triage_sweep, "fetch_triage_runs", return_value=[]), \
+                    patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=[]), \
+                    patch.object(triage_sweep, "gh_pages", return_value=[{"workflow_runs": runs}]), \
+                    patch.object(triage_sweep, "_review_head", return_value=HEAD), \
+                    patch.object(triage_sweep, "gh_text", return_value=live), \
+                    patch.object(triage_sweep, "run_gh", side_effect=run_gh):
+                self.assertEqual(triage_sweep.main(), 0)
+            return started
+
+        first = [review("10:00:00")]
+        runs = [gates(3, "09:03:00"), gates(1, "09:01:00"), gates(2, "09:02:00", "cancelled"),
+                gates(4, "09:04:00", "success"), gates(5, "09:00:00", event="workflow_dispatch")]
+        self.assertEqual(sweep(runs, [], "10:01:00"), [], "no review yet")
+        swept = [sweep(runs, first, f"10:0{minute}:00", result)
+                 for minute, result in enumerate(("success", "failure", "cancelled", "success"), 1)]
+        self.assertEqual(swept, [[1], [2], [3], []], "oldest first, and a repeated failure waits for a new review")
+        newer = [*first, review("11:00:00")]
+        self.assertEqual([sweep(runs, newer, f"11:0{minute}:00") for minute in (1, 2, 3)], [[2], [3], []])
+
+        failed = gates(1, "09:01:00")
+        for label, others, changes in (
+            ("draft", [], {"draft": True}),
+            ("gates still run", [gates(2, "10:00:01", None, status="in_progress")], {}),
+            ("moved head", [], {"live": "b" * 40}),
+        ):
+            with self.subTest(label=label):
+                self.assertEqual(sweep([dict(failed), *others], first, "10:01:00", **changes), [])
+        for label, runs in (("held", [gates(1, "09:01:00", "action_required")]),
+                            ("passed", [gates(1, "09:01:00", "success")]), ("none", [])):
+            with self.subTest(label=label):
+                self.assertEqual(sweep(runs, first, "10:01:00"), [])
+
     def test_notice_and_dispatch_visibility_across_overlapping_checks(self):
         for source in SOURCES:
             for trace in completion_pair(source, "delivered"):

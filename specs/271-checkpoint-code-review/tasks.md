@@ -84,7 +84,7 @@ change passes.
   requests, assessments and pull requests without a feature directory are
   unaffected; the merge queue uses the pull request's head; every other gate
   still fails on its own.
-- [ ] T007 [US3] In `tooling/ci/triage_sweep.py`, rerun SDD gates after a
+- [X] T007 [US3] In `tooling/ci/triage_sweep.py`, rerun SDD gates after a
   completed Copilot review on a ready pull request. Each sweep reruns the
   oldest failed or cancelled gates run from a pull request event whose latest
   attempt started before the latest completed Copilot review, until none is

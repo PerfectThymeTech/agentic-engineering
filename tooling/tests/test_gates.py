@@ -1300,6 +1300,8 @@ class TriageSweepTest(unittest.TestCase):
             ("api", "repos/octo/repo/pulls/14", "--jq", ".head.sha"): self.HEAD,
             ("api", "repos/octo/repo", "--jq", ".default_branch"): "main\n",
             ("api", "repos/octo/repo/collaborators/maintainer/permission"): '{"permission":"admin"}',
+            ("api", "--paginate", "--slurp", "repos/octo/repo/actions/workflows/sdd-gates.yml/runs"
+             f"?head_sha={self.HEAD}&per_page=100"): json.dumps([{"workflow_runs": []}]),
         }
         for blocked, dispatched in (("", True), ("someone, Maintainer", False)):
             env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", "BLOCKED_USERS": blocked}
@@ -1912,6 +1914,8 @@ class TriageSweepTest(unittest.TestCase):
             ("api", "repos/octo/repo/pulls/14", "--jq", ".head.sha"): sha,
             ("api", "repos/octo/repo", "--jq", ".default_branch"): "main\n",
             ("api", "repos/octo/repo/collaborators/requester/permission"): '{"permission":"write"}',
+            ("api", "--paginate", "--slurp", "repos/octo/repo/actions/workflows/sdd-gates.yml/runs"
+             f"?head_sha={sha}&per_page=100"): json.dumps([{"workflow_runs": []}]),
         }
         runs = []
         env = {"GITHUB_REPOSITORY": "octo/repo", "HEAD_SHA": sha}
@@ -1961,6 +1965,8 @@ class TriageSweepTest(unittest.TestCase):
             ("api", "--paginate", "--slurp", "repos/octo/repo/issues/14/timeline?per_page=100"):
                 json.dumps([self.timeline()]),
             ("api", "repos/octo/repo/pulls/14", "--jq", ".head.sha"): self.HEAD,
+            ("api", "--paginate", "--slurp", "repos/octo/repo/actions/workflows/sdd-gates.yml/runs"
+             f"?head_sha={self.HEAD}&per_page=100"): json.dumps([{"workflow_runs": []}]),
         }
         with patch.object(triage_sweep.os, "environ", env), redirect_stdout(StringIO()) as out, \
                 patch.object(triage_sweep, "fetch_triage_runs", side_effect=AssertionError("unexpected run lookup")), \
