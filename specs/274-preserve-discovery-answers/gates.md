@@ -1,13 +1,13 @@
 ---
 feature: 274-preserve-discovery-answers
 issue: 274
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: in-progress
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -50,3 +50,4 @@ on the human's behalf.
 - 2026-12-22 — plan updated: pilot evidence that a connector can create one file without a mounted folder; spec unchanged
 - 2026-12-22 — tasks created or updated
 - 2026-12-22 — tasks completed: guidance files, field citations and rejected alternatives added before analysis
+- 2026-12-22 — analyze pass 1: 6 findings (2 high, 3 medium, 1 low) put to the maintainer
