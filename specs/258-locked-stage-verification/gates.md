@@ -85,3 +85,4 @@ on the human's behalf.
 - 2026-12-22 — paused after T001: Phase 1 done
 - 2026-12-22 — implement session: T002–T002 (Phase 2: Review packet)
 - 2026-12-22 — T002 done: review/packet.md; skeleton has R1-R9 once each; review-scope table cites all 38 runtime and post-run field rows of data-model.md once; quickstart §2 no long IDs, no credentials; §7 only negations
+- 2026-12-22 — paused after T002: Phase 2 done; Phase 3 waits for #257 approval and merge (Q9) and separate reviewer initiation
