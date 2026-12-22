@@ -36,7 +36,8 @@ check and its inline-only fallback.
    link still leads to the full text. Unmarked entries, IDs, links, order, state texts and reply
    options don't change.
 3. Otherwise (still over the limit at N = 0), render every entry without
-   the marker and with full excerpts: the text from before this fix.
+   the marker and with full excerpts: the text from before this fix. The
+   spec's size boundary edge case states this exception (Q5 A).
 4. If that is still over the limit, the existing inline-only fallback
    applies, as it did before this fix.
 

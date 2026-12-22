@@ -17,7 +17,8 @@
 - [x] Requirements identify observable outcomes
 - [x] Success criteria are measurable
 - [x] Acceptance scenarios cover resolved, open and decided threads
-- [x] Edge cases include manual resolution, unresolving and index refresh
+- [x] Edge cases include manual resolution, unresolving, index refresh and
+  the size boundary
 - [x] Scope excludes new state, unresolve automation and settings changes
 - [x] Restored requirement named (154 FR-003 edge case, 191 edge case)
 
@@ -28,5 +29,6 @@
 
 ## Notes
 
-FR-001–002 map to SC-001–002; FR-003 maps to SC-003; FR-004 to User Story 2.
+FR-001–002 map to SC-001–002; the size boundary edge case maps to SC-004;
+FR-003 maps to SC-003; FR-004 to User Story 2.
 FR-005 is a scope limit, checked against the final diff.

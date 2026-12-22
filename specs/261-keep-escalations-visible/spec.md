@@ -74,6 +74,16 @@ commit `8e7c535`.
   (Q3) → A: The same entry, with the state `undecided · resolved on GitHub,
   not a decision · Next: maintainer` (option A).
 
+Answered by @marvinbuss on the pull request for analyze presentation
+`P261-A2`
+([reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/272#issuecomment-7949322028)),
+for design revision 2 at `4713c56`:
+
+- Q: When marked entries' excerpts are too short to make room under the
+  60,000-byte limit, what should the index show? (Q5, analyze finding F1)
+  → A: Every entry unmarked with full excerpts, as before this fix; the
+  spec states the whole size boundary as an edge case (option A).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - See which pending decisions GitHub hides (Priority: P1)
@@ -129,6 +139,15 @@ agent session that closed them.
   its current state text.
 - Changing the entry text changes the rendered index; the existing refresh
   and single-use code rules still decide whether a grouped reply is valid.
+- **Size boundary** (Q5): the index keeps its 60,000-byte UTF-8 limit. An
+  index that fit before this fix keeps every entry, ID, link and reply
+  option. If the marker takes it over the limit, only marked entries'
+  Recommended and Evidence excerpts get shorter, all to the same length;
+  other entries don't change. If it's still over the limit with those
+  excerpts empty, every entry renders as before this fix: unmarked, with
+  full excerpts. This is the only case where a resolved, undecided entry
+  isn't marked. An index that was already over the limit keeps the
+  existing inline-only fallback.
 
 ## Requirements *(mandatory)*
 
@@ -137,7 +156,8 @@ agent session that closed them.
 - **FR-001**: The **Review decisions** index MUST show the state of each
   undecided entry whose thread GitHub shows as resolved as `undecided ·
   resolved on GitHub, not a decision · Next: maintainer`. The entry keeps its
-  ID, position, links and reply options.
+  ID, position, links and reply options. Near the size limit, the
+  size boundary edge case applies.
 - **FR-002**: Entries for open threads and for decided, handoff or
   resolution-pending threads MUST keep their current text.
 - **FR-003**: Gate counts, the 🔔 notice, recipients, timing, labels,
@@ -160,8 +180,10 @@ agent session that closed them.
 
 ### Measurable Outcomes
 
-- **SC-001**: Every resolved, undecided escalation's index entry says so
-  (regression test).
+- **SC-001**: Every resolved, undecided escalation's index entry says so,
+  except in the size boundary edge case (regression test).
+- **SC-004**: An index that fit before this fix keeps every entry and reply
+  option within 60,000 UTF-8 bytes (near-limit regression test).
 - **SC-002**: Entries for open, decided, handoff and resolution-pending
   threads are unchanged (regression test).
 - **SC-003**: Existing gate, sweep, notice and decision tests pass unchanged.
@@ -171,6 +193,7 @@ agent session that closed them.
 - The cloud agent does not resolve escalated threads; no instruction change
   for it is needed (see Evidence).
 - Escalation handling from #181 is unaffected; this fix only adds text to an
-  existing entry state.
+  existing entry state and, near the size limit, shortens that entry's
+  excerpts.
 - No live experiment is run; the native "leave open" behavior stays
   unverified.

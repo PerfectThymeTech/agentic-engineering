@@ -2,7 +2,7 @@
 feature: 261-keep-escalations-visible
 gate: analyze
 round: 2
-status: open
+status: answered
 presentation_id: P261-A2
 ---
 
@@ -30,7 +30,11 @@ recommendation, and `accept Q5: <reason>` accepts F1 as a known risk.
 
 ## Ready
 
-## Q5: Residual size fallback
+None. @marvinbuss answered Q5 on the pull request
+([reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/272#issuecomment-7949322028)):
+`P261-A2 Q5: A`. The presented question stays below for the record.
+
+### Q5: Residual size fallback (answered: A)
 
 **Question:** When marked entries' excerpts are too short to make room
 under the 60,000-byte limit, what should the index show? (FR-001, F1)

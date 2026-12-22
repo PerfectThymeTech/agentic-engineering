@@ -55,10 +55,11 @@ threads. This file covers only the design choices.
   A common length cut by characters and measured in UTF-8 bytes is
   deterministic, never splits a character and needs no stored state.
 - **Trade-off:** Room isn't guaranteed: an entry may quote one-word excerpts
-  that free fewer than 38 bytes. Then the plan keeps every entry and reply
-  option but shows no marker, which FR-001 doesn't allow. The gates and the
-  🔔 notice still flag those threads. This needs a human decision (analyze
-  pass 2).
+  that free fewer than 38 bytes. Then every entry and reply option stays,
+  but no entry is marked. The gates and the 🔔 notice still flag those
+  threads. A human chose this over the inline-only fallback (Q5 A,
+  [reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/272#issuecomment-7949322028)),
+  and the spec states it as the size boundary edge case.
 - **Alternatives considered:** Raising the limit, shortening every entry,
   dropping markers first and storing the length; see the
   [plan](plan.md#rejected-alternatives).
