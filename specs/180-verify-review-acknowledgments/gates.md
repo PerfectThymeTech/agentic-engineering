@@ -1,7 +1,7 @@
 ---
 feature: 180-verify-review-acknowledgments
 issue: 180
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 5
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 2
@@ -134,3 +134,4 @@ on the human's behalf.
 - 2026-12-22 — tasks updated: T023 reworded for Q16–Q19 with per-case outcomes (four six.json removals, two interrupted.json removals, recorded edits, both claim paths, link gating); T015–T022 unchanged. Size 9 tasks, 2 story phases, largest 3; no limit exceeded. Analysis and approval pending.
 - 2026-12-22 — analyze pass 5 at 84ed457: 0 findings (decisions.py clean; Q16–Q19 applied); analyze passed after 5 passes; waiting for approval
 - 2026-12-22 — Q20 implementation approval posted for design 84ed457 (round 5); awaiting human
+- 2026-12-22 — approved for implementation by @marvinbuss (PR #250 comment 7959991197, Q20: A, Project form; design revision 84ed457, spec/plan/tasks unchanged since; head 7ddf7b0, sole writer). Scope: T023 offline report, its tests and two fixtures; review-history hold unchanged
