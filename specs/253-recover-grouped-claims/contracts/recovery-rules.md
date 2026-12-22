@@ -46,6 +46,10 @@ Notes:
 - After row 5, the claim stays and the old response is never selectable; a
   repeated or delayed sweep reports row 5 again and writes nothing. Only
   deleting the index ends the claim.
+- A person's edit to a claimed index moves `claimed_at` (the index
+  `updated_at`) past the round, so row 5 no longer matches: row 7 waits
+  until three hours after the edit, then row 8 reports `run_missing`. The
+  claim stays and nothing is read back or written (quickstart 21).
 - Blocked and waiting outcomes print the [status line](grouped-status.md)
   and do not fail the sweep job. Routine `HistoryIncomplete` keeps its
   existing behavior.

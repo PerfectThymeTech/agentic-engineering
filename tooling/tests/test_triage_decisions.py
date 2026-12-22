@@ -900,7 +900,7 @@ class DecisionTest(unittest.TestCase):
                 self.assertEqual(view.status, sweep.group_status("recovery", "run_unverifiable"))
 
     def test_completed_round_keeps_its_claim_and_never_reads_or_writes_the_index(self):
-        """Quickstart scenarios 12, 13 and 17 (Q23): no claimed-index read-back or write, only the manual step."""
+        """Quickstart scenarios 12, 13, 17 and 21 (Q23): no claimed-index read-back or write, only the manual step."""
         events, locks = self.failed_round()
         completed = {"runs": [triage_run(50, conclusion="success")], "jobs": {(50, 1): attempt_jobs("success", "success")}}
         expected = sweep.group_status("recovery", "rotation_unproven")

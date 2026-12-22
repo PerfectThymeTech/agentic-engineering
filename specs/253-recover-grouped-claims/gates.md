@@ -1,7 +1,7 @@
 ---
 feature: 253-recover-grouped-claims
 issue: 253
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 4
 plan: done
@@ -167,3 +167,6 @@ on the human's behalf.
 - 2026-12-22 — implementation complete: T015-T016 (16/16)
 - 2026-12-22 — review fixes under FR-002 and contracts/lock-sequence.md (no design change, maintainer-requested batch in PR comment 7943938848): E5013817169 a REST timeline event of unknown kind carrying the lock label is lock_incomplete (unrelated unknown events and other labels still ignored); E5013817261 fetch_lock_events rejects a missing or invalid PR head (reuses the 40-hex _revision check) before any read, so both callers report lock_incomplete instead of an unbound read. Regressions failed first (13 subtests); test_triage_decisions 94, test_sweep_replay 48, test_gates 200 pass
 - 2026-12-22 — converge not started: decision needed. quickstart 13 expects rotation_unproven after a person edits a completed claim's index, but data-model.md makes claimed_at the index updated_at, so an edit moves the watermark past the round and recovery reports waiting (1h) then run_missing (48h). Zero writes hold either way. Either resolution changes the approved design (quickstart 13 or the claimed_at source), so it waits for the maintainer
+- 2026-12-22 — resumed: quickstart 13 answered A by marvinbuss (PR comment 7947799111); sole writer verified (only run 51038221197 on head c4c0331), main already merged
+- 2026-12-22 — quickstart 13 A integrated: claimed_at stays the index updated_at; quickstart 13 now covers a repeated or delayed sweep of an unedited completed claim (rotation_unproven, zero writes) and new quickstart 21 an edited index (waiting until three hours after the edit, then run_missing; claim kept, zero writes, no read-back); recovery-rules note, research R11 row, docs/process.md (don't edit, delete) and the test docstring aligned; code and assertions unchanged
+- 2026-12-22 — design recheck: spec.md, plan.md and tasks.md unchanged since approval fce55b0 (approval_drift empty; tasks ticks only). FR-006 defines a completed round as one grouped run since the claim, and data-model.md makes the claim time the index updated_at, so an edited index has no completed round and US3 scenario 4 and SC-003 do not cover it; the manual reset and no-overwrite rule hold; no gate reopened

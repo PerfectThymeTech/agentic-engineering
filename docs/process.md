@@ -650,7 +650,10 @@ lists every code with its next actor and action. In short:
   rewrite could overwrite a person's newer edit. Confirm the round's
   replies, then delete the **Review decisions** comment; the next sweep
   posts a fresh one with a new code. A repeated sweep reports the same line
-  and writes nothing.
+  and writes nothing. Don't edit the comment instead: an edit restarts the
+  claim's clock, so the line shows `waiting` for three hours and then
+  `run_missing`, though the round's replies are still there. Nothing is
+  written either way; confirm the replies and delete the comment.
 
 The sweep never rewrites a claimed index and never retires a failed claim
 itself. It can't prove which claim a failed round checked, or keep other
