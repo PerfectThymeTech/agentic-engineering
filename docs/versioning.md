@@ -85,6 +85,23 @@ changes in GitHub even if all workflow runs passed.
 
 Upgrading across several releases? Follow every section from your version on.
 
+### 1.6.0 to the next release
+
+- **Ready SDD feature pull requests now need a covering Copilot review.**
+  `SDD gates` fails until a completed Copilot code review covers the final
+  material revision. Merges of the base branch and ledger bookkeeping don't
+  need another review. Turn on Copilot code review before upgrading, or see
+  [what to do without it](setup.md#copilot-review-only-at-checkpoints). Drafts,
+  assessments and `sdd:exempt` pull requests are unaffected.
+- **Upgrade these together:** `sdd-gates.yml`, `sdd-triage-sweep.yml`,
+  `sdd-review-triage.md` with its lock file, and all of `tooling/ci/`, which
+  includes the new `code_review.py`. Then update open feature pull requests
+  from the default branch. On an older branch, `SDD gates` runs that a
+  workflow dispatches fail and say so.
+- **The ruleset is unchanged.** Copilot still reviews every push.
+  [Reviewing only at checkpoints](setup.md#copilot-review-only-at-checkpoints)
+  is a separate choice.
+
 ### 1.5.0 to 1.6.0
 
 This minor release adds no required check or human gate. Keep existing

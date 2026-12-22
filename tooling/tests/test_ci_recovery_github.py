@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from dataclasses import replace
+from functools import partial
 from io import StringIO
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -973,6 +974,7 @@ class VerificationTest(unittest.TestCase):
         self.actor = repair.actor
         self.requests = []
         self.reviews = []
+        self.requested_reviewers = []
         self.active = []
         self.expected = [{"context": "Required summary", "integration_id": 15368}, {"context": "Build"}]
         self.classic = {"contexts": [], "checks": [], "enforcement_level": "off"}
@@ -989,7 +991,7 @@ class VerificationTest(unittest.TestCase):
         self.comparison["commits"][0]["parents"] = [{"sha": HEAD}]
         self.changes = {FIX: self.comparison["files"]}
         self.code = {"id": 31, "user": {"type": "Bot", "login": "copilot-pull-request-reviewer[bot]"},
-                     "body": "Reviewed", "commit_id": FIX, "state": "COMMENTED"}
+                     "body": "Reviewed", "commit_id": FIX, "state": "COMMENTED", "submitted_at": "2026-12-10T11:40:00Z"}
         self.spec = {"id": 32, "user": self.history.agent, "commit_id": FIX, "state": "COMMENTED",
                      "body": "**Verdict:** ✅ Conforms\n<!-- gh-aw-agentic-workflow: workflow_id: sdd-spec-review, x -->"}
         self.workflow = repair.ci.workflow
@@ -1007,6 +1009,25 @@ class VerificationTest(unittest.TestCase):
                                 for job in self.ci.jobs[1][2:]], FIX_MERGE: []}
         del self.api.evidence
         self.enabled = Mock(return_value=True)
+        # test_code_review.py covers both functions against real commits and the REST and GraphQL calls.
+        self.outcome, self.exhausted = "requested", False
+        for name, fake in (("coverage", self.coverage), ("request", self.request_code),
+                           ("automatic_requests", lambda pr, timeline: github.code_review.LIMIT * self.exhausted),
+                           ("exhausted", lambda api, pr, timeline: self.exhausted)):
+            patcher = patch.object(github.code_review, name, fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def coverage(reviews, base, head):
+        review = github.code_review.completed_review(reviews)
+        current = review and review["commit_id"] == head and base == "refs/remotes/origin/main"
+        return github.code_review.Coverage(head, "" if current else "changed")
+
+    def request_code(self, api, number, verified):
+        self.assertEqual((api, number, verified), (self.api, 7, FIX))
+        self.requests.append("code")
+        return self.outcome
 
     def respond(self, args, *, timeout):
         if args[1] == "graphql":
@@ -1016,6 +1037,8 @@ class VerificationTest(unittest.TestCase):
         path = next(a for a in args if a.startswith("repos/")).split("?")[0].removeprefix(f"repos/{REPO}/")
         if path == "pulls/7":
             return json.dumps(dict(self.ci.pr, labels=self.history.labels, state="open", draft=False,
+                                   requested_reviewers=self.requested_reviewers,
+                                   base=dict(self.ci.pr["base"], ref="main"),
                                    head={"sha": FIX, "repo": {"id": 18}, "ref": BRANCH}))
         if path == "actions/runs/56":
             return json.dumps(self.session)
@@ -1043,10 +1066,6 @@ class VerificationTest(unittest.TestCase):
     def relay(self, args, *, timeout):
         if args == ["api", "user"]:
             return json.dumps(self.actor)
-        if args[:2] == ["pr", "edit"]:
-            self.assertEqual(args, ["pr", "edit", "7", "--repo", REPO, "--add-reviewer", "@copilot"])
-            self.requests.append("code")
-            return f"https://github.com/{REPO}/pull/7\n"
         self.assertIn(f"repos/{REPO}/issues/7/labels", args)
         self.assertIn("labels[]=sdd:re-review", args)
         self.requests.append("spec")
@@ -1055,6 +1074,10 @@ class VerificationTest(unittest.TestCase):
     def reconcile(self):
         return github.reconcile_ci(self.api, self.snapshot, {PROJECT: self.workflow}, BASE,
                                    recovery.Settings(1, 3), b"fixture key", self.enabled, LATER)
+
+    def monitor(self, now):
+        return github.monitor(self.api, 7, {PROJECT: self.workflow}, BASE, recovery.Settings(1, 3),
+                              b"fixture key", self.enabled, now, "owner", "", self.fail)
 
     def rerun_repaired_head(self, contributor):
         self.ci.run.update(run_attempt=2, status="completed", conclusion="success")
@@ -1086,7 +1109,8 @@ class VerificationTest(unittest.TestCase):
         self.assertEqual(self.reconcile().outcome, "verified")
 
     def test_only_current_reviews_clear_repair_and_missing_reviews_requested_once(self):
-        self.reviews.extend([dict(self.code, commit_id=HEAD), dict(self.spec, commit_id=HEAD)])
+        self.reviews.extend([dict(self.code, commit_id=HEAD, submitted_at="2026-12-10T10:00:00Z"),
+                             dict(self.spec, commit_id=HEAD)])
         self.assertEqual(self.reconcile().outcome, "review_requested")
         self.assertEqual(self.reconcile().outcome, "waiting")
         self.assertEqual(self.requests, ["code"])
@@ -1100,6 +1124,130 @@ class VerificationTest(unittest.TestCase):
         count = len(self.history.writes)
         self.assertEqual(self.reconcile().outcome, "verified")
         self.assertEqual(len(self.history.writes), count)
+
+    def gates_check(self, conclusion):
+        return {"name": "SDD gates", "isRequired": True, "status": "COMPLETED", "conclusion": conclusion,
+                "checkSuite": {"app": {"slug": "github-actions", "databaseId": 15368}}}
+
+    def test_only_sdd_gates_may_wait_for_the_missing_code_review(self):
+        self.expected.append({"context": "SDD gates", "integration_id": 15368})
+        checks = self.ci.checks[FIX]
+        store = github.RecoveryStore(self.api, self.snapshot, b"fixture key", self.enabled)
+        actions = store.open().actions
+        gates = self.gates_check("FAILURE")
+        for other in ({"name": "Dependency review", "isRequired": True, "status": "COMPLETED", "conclusion": "FAILURE"},
+                      {"context": "SDD gates", "isRequired": True, "state": "FAILURE"}):
+            self.ci.checks[FIX] = [*checks, gates, other]
+            with self.subTest(other=other), self.assertRaises(recovery.Ineligible):
+                self.reconcile()
+        self.ci.checks[FIX] = [*checks, gates]
+        self.expected.append({"context": "Dependency review"})
+        with self.assertRaises(recovery.Pending):
+            self.reconcile()
+        self.expected.pop()
+        self.assertFalse(self.requests)
+        self.assertEqual(self.reconcile().outcome, "review_requested")
+        self.assertEqual(self.requests, ["code"])
+        self.assertEqual(store.open().actions, actions, "a coverage failure starts no CI repair")
+        # With the code covered, the spec review and the final state need every check again.
+        self.reviews.append(self.code)
+        for reported in ([gates], []):
+            self.ci.checks[FIX] = [*checks, *reported]
+            for reviews in ([self.code], [self.code, self.spec]):
+                self.reviews = reviews
+                with self.subTest(reported=reported, reviews=len(reviews)), self.assertRaises(recovery.Ineligible):
+                    self.reconcile()
+        self.assertEqual(self.requests, ["code"])
+        self.ci.checks[FIX] = [*checks, self.gates_check("SUCCESS")]
+        self.assertEqual(self.reconcile().outcome, "verified")
+
+    def test_a_review_found_while_requesting_counts_as_requested(self):
+        self.outcome = "pending"
+        self.assertEqual(self.reconcile().outcome, "review_requested")
+        self.assertEqual(self.reconcile().outcome, "waiting")
+        self.assertEqual(self.requests, ["code"])
+
+    def test_a_blocked_request_leaves_no_reservation_or_clock(self):
+        changes = dict(self.code, id=33, state="CHANGES_REQUESTED", submitted_at="2026-12-10T11:50:00Z")
+
+        def blocked(api, number, verified):
+            self.reviews.append(changes)
+            return "blocked"
+
+        store = github.RecoveryStore(self.api, self.snapshot, b"fixture key", self.enabled)
+        store.wait(store.open(), recovery.Pending("CI still ran"), LATER)
+        for later, dismissed in ((LATER, True), ("2026-12-10T18:00:00Z", False)):
+            with self.subTest(dismissed=dismissed), patch.object(github.code_review, "request", blocked):
+                result = self.monitor(later)
+                self.assertEqual((result.outcome, result.waiting_for), ("waiting", "person"))
+                state = store.open()
+                self.assertEqual((state.reviews, state.deadline, state.alerts), ((), None, ()))
+                self.assertNotIn("waiting for code review", self.history.comments[0]["body"])
+                self.assertIn("no code review requested", self.history.comments[0]["body"])
+            if dismissed:
+                self.reviews.clear()
+        with self.assertRaises(recovery.Ineligible) as stopped:
+            self.reconcile()
+        self.assertEqual(stopped.exception.stop, recovery.Stop.REVIEW, "an outstanding request still stops recovery")
+        self.reviews.clear()
+        self.assertEqual(self.reconcile().outcome, "review_requested", "a dismissal frees the same head")
+        self.assertEqual(self.requests, ["code"])
+        self.assertTrue(store.open().reviews[0].confirmed)
+
+    def test_a_spent_review_budget_waits_for_a_person_without_a_clock_or_a_second_alert(self):
+        self.reviews.append(dict(self.code, commit_id=HEAD, submitted_at="2026-12-10T10:00:00Z"))
+        self.exhausted = True
+        store = github.RecoveryStore(self.api, self.snapshot, b"fixture key", self.enabled)
+        store.wait(store.open(), recovery.Pending("CI still ran"), LATER)
+        self.assertEqual(self.monitor(LATER).outcome, "waiting")
+        self.assertIsNone(store.open().deadline)
+        self.assertIn("waiting for a person to request a Copilot review", self.history.comments[0]["body"])
+        writes = len(self.history.writes)
+        for later in ("2026-12-10T18:00:00Z", "2026-12-12T18:00:00Z"):
+            self.assertEqual(self.monitor(later).outcome, "waiting")
+        self.assertEqual(len(self.history.writes), writes)
+        self.assertFalse(self.requests or store.open().alerts)
+        # The person's review arrives. Only the independent spec review is missing now.
+        self.reviews.append(self.code)
+        self.assertEqual(self.monitor("2026-12-12T18:10:00Z").outcome, "review_requested")
+        self.assertEqual(self.requests, ["spec"])
+
+    def test_a_failed_automatic_review_keeps_its_deadline(self):
+        store = github.RecoveryStore(self.api, self.snapshot, b"fixture key", self.enabled)
+        self.assertEqual(self.monitor(LATER).outcome, "review_requested")
+        deadline = store.open().deadline
+        self.history.events.extend([
+            {"event": "review_requested", "created_at": "2026-12-10T11:30:00Z",
+             "actor": {"login": "github-actions[bot]"}, "requested_reviewer": {"login": "Copilot"}},
+            {"event": "reviewed", "submitted_at": self.code["submitted_at"], "user": self.code["user"]}])
+        self.reviews.append(dict(self.code, body="Copilot encountered an error and was unable to review this pull "
+                                                 "request."))
+        self.assertEqual(self.monitor(LATER).waiting_for, "review")
+        self.assertEqual(store.open().deadline, deadline)
+        with patch.object(github.RecoveryStore, "alert") as alert:
+            self.assertEqual(self.monitor("2026-12-10T18:00:00Z").outcome, "stopped")
+        self.assertEqual(alert.call_args.args[1], recovery.Stop.NO_START)
+        self.assertEqual(self.requests, ["code"])
+
+    def test_a_pending_third_code_review_keeps_the_review_deadline(self):
+        self.exhausted = True
+        store = github.RecoveryStore(self.api, self.snapshot, b"fixture key", self.enabled)
+        store.wait(store.open(), recovery.Pending("Copilot review pending", "review"), LATER)
+        deadline = store.open().deadline
+        requests = [{"event": "review_requested", "created_at": f"2026-12-10T1{i}:00:00Z",
+                     "actor": {"login": "github-actions[bot]"}, "requested_reviewer": {"login": "Copilot"}}
+                    for i in range(3)]
+        landed = {"event": "reviewed", "submitted_at": "2026-12-10T11:30:00Z", "user": self.code["user"]}
+        for events, reviewers in ((requests, []), ([*requests[:2], landed], [{"login": "Copilot"}])):
+            with self.subTest(reviewers=reviewers):
+                self.history.events.extend(events)
+                self.requested_reviewers = reviewers
+                writes = len(self.history.writes)
+                self.assertEqual(self.monitor(LATER).waiting_for, "review")
+                self.assertEqual(store.open().deadline, deadline)
+                self.assertEqual(len(self.history.writes), writes)
+                self.assertFalse(self.requests)
+                del self.history.events[-len(events):]
 
     def test_repaired_revision_must_pass_the_originally_failed_job(self):
         self.reviews.extend([self.code, self.spec])
@@ -1287,16 +1435,14 @@ class VerificationTest(unittest.TestCase):
         self.assertFalse(self.requests)
 
     def test_lost_review_receipt_cannot_trigger_another_request(self):
-        def lost(args, *, timeout):
-            response = self.relay(args, timeout=timeout)
-            if args[:2] == ["pr", "edit"]:
-                raise subprocess.TimeoutExpired("gh", 1)
-            return response
+        def lost(api, number, verified):
+            self.request_code(api, number, verified)
+            raise recovery.Ineligible("GitHub CLI request failed")
 
-        self.api.relay = lost
-        for _ in range(2):
-            with self.assertRaises(recovery.Ineligible):
-                self.reconcile()
+        with patch.object(github.code_review, "request", lost):
+            for _ in range(2):
+                with self.assertRaises(recovery.Ineligible):
+                    self.reconcile()
         self.assertEqual(self.requests, ["code"])
 
     def test_verification_rechecks_eligibility_and_a_later_attempt(self):
@@ -1323,11 +1469,7 @@ class VerificationTest(unittest.TestCase):
 
     def test_reverified_same_head_clears_waiting_status_and_deadline_once(self):
         self.reviews.extend([self.code, self.spec])
-
-        def watch():
-            return github.monitor(self.api, 7, {PROJECT: self.workflow}, BASE, recovery.Settings(1, 3),
-                                  b"fixture key", self.enabled, "2026-12-10T12:00:00Z", "owner", "", self.fail)
-
+        watch = partial(self.monitor, "2026-12-10T12:00:00Z")
         self.assertEqual(watch().outcome, "verified")
         self.ci.run.update(status="queued", run_attempt=2, conclusion=None)
         self.assertEqual(watch().outcome, "waiting")
@@ -1848,3 +1990,23 @@ class SweepIntegrationTest(unittest.TestCase):
         self.assertEqual(reads, ["reader-fixture"])
         self.assertNotIn("PRIVATE", output)
         self.assertFalse(self.history.writes or self.retry.endpoints or self.relay_comments)
+
+
+class RecoveryReviewRequestTest(unittest.TestCase):
+    """Recovery calls the shared request without round options and accepts only its re-read outcomes."""
+
+    def test_recovery_accepts_evidence_that_landed_first_and_refuses_the_rest(self):
+        api = github.GitHub("o/r", Mock(), triage_sweep)
+        calls = []
+        for outcome in ("requested", "pending", "covered"):
+            with self.subTest(outcome), patch.object(github.code_review, "request",
+                                                     lambda *a, o=outcome, **k: calls.append((a, k)) or o):
+                self.assertTrue(api.request_review(7, "code", HEAD))
+        for outcome in ("blocked", "attempted"):
+            with self.subTest(outcome), patch.object(github.code_review, "request", lambda *a, o=outcome, **k: o):
+                self.assertFalse(api.request_review(7, "code", HEAD))
+        for outcome in ("draft", "exhausted", "moved", "unproven", "bookkeeping"):
+            with self.subTest(outcome), patch.object(github.code_review, "request", lambda *a, o=outcome, **k: o):
+                with self.assertRaisesRegex(recovery.Ineligible, outcome):
+                    api.request_review(7, "code", HEAD)
+        self.assertEqual(calls, [((api, 7), {"verified": HEAD})] * 3)

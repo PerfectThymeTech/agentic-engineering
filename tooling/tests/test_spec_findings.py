@@ -1603,7 +1603,10 @@ class SpecFindingsTest(unittest.TestCase):
             "GITHUB_STEP_SUMMARY": str(summary),
             **env_overrides,
         }
-        result = subprocess.run([sys.executable, ROOT / "tooling/ci/sdd_gates.py"], cwd=self.root,
+        # The Copilot code review coverage check (test_gates) is independent: treat the head as covered here.
+        run = ("import sys; sys.path.insert(0, sys.argv[1]); import sdd_gates; "
+               "sdd_gates.review_required = lambda *_: ''; sys.exit(sdd_gates.main())")
+        result = subprocess.run([sys.executable, "-c", run, ROOT / "tooling/ci"], cwd=self.root,
                                 env=env, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(result.stderr, "")
         return result.returncode, summary.read_text(encoding="utf-8")
@@ -1626,6 +1629,10 @@ class SpecFindingsTest(unittest.TestCase):
         tree = subprocess.check_output(["git", "write-tree"], cwd=self.root, text=True).strip()
         subprocess.run(["git", "update-ref", "refs/remotes/origin/main", tree], cwd=self.root, check=True)
         (harness / "spec_findings.py").write_text('raise AssertionError("unexpected PR reader")\n')
+        (harness / "code_review.py").write_text(
+            'import types\nbase_ref = str\n'
+            'def coverage(reviews, base, head): return types.SimpleNamespace(covered=True, reason="")\n')
+        (self.root / "reviews.jsonl").write_text("")
         output = self.root / "out"
         pr = dict(draft=False, labels=[], body="Closes #7", base={"repo": {"id": 42}},
                   head={"repo": {"id": 42}, "ref": "topic", "sha": HEAD})

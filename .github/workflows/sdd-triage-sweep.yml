@@ -293,9 +293,12 @@ jobs:
     environment:
       name: sdd-ci-recovery
       deployment: false
+    # Shared with review triage's request_review job: one review requester per
+    # pull request at a time, queued without replacing (plan item 9 of #271).
     concurrency:
-      group: sdd-ci-recovery-pr-${{ matrix.pr }}
+      group: sdd-code-review-pr-${{ matrix.pr }}
       cancel-in-progress: false
+      queue: max
     strategy:
       fail-fast: false
       matrix:
@@ -315,11 +318,8 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
-          sparse-checkout: |
-            tooling/ci
-            .github/CODEOWNERS
-            .github/sdd-ci-recovery.json
-          sparse-checkout-cone-mode: false
+          # Comparing the head with the last reviewed revision needs full history.
+          fetch-depth: 0
       - name: Verify eligibility, current CI and prior recovery requests
         env:
           PR: ${{ matrix.pr }}
@@ -451,3 +451,39 @@ jobs:
           # do, so a review that never lands can't start them in a loop.
           START_WAITER: ${{ contains(fromJSON('["workflow_run", "check_run", "issue_comment", "schedule"]'), github.event_name) }}
         run: python3 tooling/ci/triage_sweep.py --sweep-one
+
+  # Forks stay out of `prs`, so they never reach the triage, wait or recovery
+  # jobs. This job only reruns a fork's existing SDD gates run that a Copilot
+  # review or its dismissal made stale, which its held review events can't
+  # do. It dispatches nothing and never checks out fork code. Overlapping
+  # wake-ups queue, so each one sees the reruns before it.
+  refresh-forks:
+    name: Refresh SDD gates for ready fork pull requests
+    needs: resolve
+    if: >-
+      vars.AGENTIC_WORKFLOWS == 'on' && !cancelled() && needs.resolve.result == 'success'
+    concurrency:
+      group: sdd-refresh-fork-gates
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - name: Check out the sweep script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: tooling/ci
+
+      - name: Rerun stale SDD gates of reviewed forks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.event.check_run.head_sha || '' }}
+        run: python3 tooling/ci/triage_sweep.py --refresh-forks

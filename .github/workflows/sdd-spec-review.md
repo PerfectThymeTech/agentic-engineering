@@ -244,6 +244,31 @@ safe-outputs:
         name: sdd-manifest-${{ github.run_id }}-${{ github.run_attempt }}
         path: ${{ runner.temp }}/manifest.json
         if-no-files-found: error
+    - name: Keep the Copilot request only when it is the first
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}
+        PR: ${{ github.event.pull_request.number || inputs.item_number }}
+      run: |
+        set -euo pipefail
+        # The agent can't see requested reviewers, and time passes before its
+        # output is applied. Without this check it repeats the ruleset's request.
+        [ -s "$GH_AW_AGENT_OUTPUT" ] || exit 0
+        proposal='((.type? // "") | gsub("-"; "_")) == "add_reviewer"'
+        jq -e "any(.items[]?; $proposal)" "$GH_AW_AGENT_OUTPUT" > /dev/null || exit 0
+        pull="repos/$GITHUB_REPOSITORY/pulls/$PR"
+        work="$RUNNER_TEMP/copilot-request"
+        mkdir -p "$work"
+        if gh api "$pull" --jq '.requested_reviewers[].login' > "$work/logins" &&
+          gh api --paginate "$pull/reviews?per_page=100" --jq '.[].user.login // empty' >> "$work/logins"; then
+          # Same logins as COPILOT_REVIEWERS in tooling/ci/triage_sweep.py.
+          grep -qxE 'Copilot|copilot-pull-request-reviewer(\[bot\])?' "$work/logins" || exit 0
+          echo "::notice::Copilot was already requested or has reviewed this pull request, so the spec review doesn't request it again."
+        else
+          echo "::warning::Copilot's requests and reviews couldn't be read, so the spec review doesn't request Copilot. If SDD gates asks for a Copilot code review, request it by hand."
+        fi
+        jq -c "del(.items[] | select($proposal))" "$GH_AW_AGENT_OUTPUT" > "$work/output.json"
+        cp "$work/output.json" "$GH_AW_AGENT_OUTPUT"
   create-pull-request-review-comment:
     target: ${{ github.event.pull_request.number || inputs.item_number }}
     max: 30
