@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 0
+review_rounds: 1
 updated: 2026-12-22
 ---
 
@@ -75,3 +75,4 @@ on the human's behalf.
 - 2026-12-22 — push and draft pull request authorized by @marvinbuss (relayed by coordinator session f757d6ec); no merge, rollout or live settings
 - 2026-12-22 — converged after 1 pass(es); tests green
 - 2026-12-22 — correction: @marvinbuss authorized pushing and opening a pull request; opening it as a draft is this repository's default, not part of that decision
+- 2026-12-22 — review round 1: 3 applied, 1 rejected, 4 escalated
