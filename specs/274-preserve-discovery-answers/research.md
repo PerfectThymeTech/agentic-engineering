@@ -43,6 +43,11 @@ these [observations](#pilot-observation-created-files).
   pending card that `mark_asked` won't show and `add_item_with_rules` won't
   replace. Requiring `question reopen` adds a second card, which the
   maintainer ruled out. The withheld fix in `da0451d` needed it.
+- **Confirmed**: In analyze round 3 on 2026-12-22 the maintainer chose the
+  card shown again with the same ID and digest (Q1: A). The maintainer also
+  kept the proposal out of the brief, on the card, among pending gates and in
+  `scriptedRoutes` (Q2: A). Because `_check_cp6` skips `asked` cards today,
+  T021 keeps a route listed while its card is shown again.
 
 ### Require the response type on the command line
 

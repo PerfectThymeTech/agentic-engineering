@@ -129,9 +129,13 @@ Under `cowork/architecture-workbench/`:
    skipped-gate rules. After a new review, the next CP6 card for the finding
    supersedes this one through the existing rule. A scripted choice 2 still
    routes a fix with `--disposition open` and appears in `scriptedRoutes`
-   until a person answers the card. Like other approval responses (FR-001),
-   it stays out of the brief's answers and proposals. Other cards, response
-   types and routes are unchanged.
+   until a person answers the card, including while the card is shown again.
+   Like other approval responses (FR-001), it stays out of the brief's
+   answers and proposals and out of the `question summary` `proposals` list.
+   It stays visible on the card, in `pendingGates` and, for a choice 2, in
+   the review's `scriptedRoutes`. Other cards, response types and routes are
+   unchanged. The maintainer confirmed the same card shown again (Q1: A) and
+   this placement (Q2: A) in analyze round 3 on 2026-12-22.
 
 ## Rejected alternatives
 

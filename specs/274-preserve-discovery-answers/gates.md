@@ -6,8 +6,8 @@ clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 3
+analyze: passed
+analyze_passes: 4
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -93,3 +93,5 @@ on the human's behalf.
 - 2026-12-22 — maintainer design revision for E5020900844 (PR comment 7961553122): scripted CP6 response becomes a proposal on the same card; plan decision 9, data model, contract, research and quickstart updated; tasks, analyze, approval, implement and converge reopened
 - 2026-12-22 — tasks: added Phase 12 (T021-T023) for the scripted CP6 proposal
 - 2026-12-22 — analyze pass 3: 2 finding(s) posted as questions
+- 2026-12-22 — analyze round 3 answered by @marvinbuss: Q1 A (same CP6 card shown again, no reopen), Q2 A (proposal on the card, pendingGates and scriptedRoutes, not the brief); applied to plan decision 9, contract, research and T021
+- 2026-12-22 — analyze passed after 4 pass(es); waiting for approval

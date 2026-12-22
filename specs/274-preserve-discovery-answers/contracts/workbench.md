@@ -21,7 +21,8 @@ step.
   CP6 rules.
 - `finding dispose` accepts only a human CP6 answer. A scripted choice 2 with
   `--disposition open` still returns `scripted: true` and no approval.
-  `scriptedRoutes` lists the finding until a person answers its card.
+  `scriptedRoutes` lists the finding until a person answers its card,
+  including while the card is shown again.
 - `scripted` is refused outside test records.
 - Confirming a proposal uses `--from-request --response-source human`.
 
@@ -29,7 +30,8 @@ step.
 
 Each finding adds `by`, `at`, `responseSource` and `status`. A new
 `proposals` list holds delegated and scripted responses. They also stay in
-their existing gap list.
+their existing gap list. Checkpoint cards are never in `proposals`: a CP6
+card that holds a scripted proposal is listed in `pendingGates` instead.
 
 ## `question card`
 
