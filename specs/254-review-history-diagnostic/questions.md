@@ -1,64 +1,67 @@
 ---
 feature: 254-review-history-diagnostic
 gate: analyze
-round: 18
+round: 19
 status: open
-presentation_id: P254p
+revision: f1f7fb22916c4306e3f66c98837eadd7d19e1fc8
 ---
 
-# Open questions: analyze round 18
+# Implementation approval
 
-Presentation **`P254p`** · design revision `f796929`. Answer on
-[PR #257](https://github.com/PerfectThymeTech/agentic-engineering/pull/257)
-with one comment such as `@copilot P254p Q74: A`. Omitted items stay open.
+## Q75: Implementation approval
 
-### Analysis scan
+**Question:** Do you approve the spec, plan, and tasks for implementation?
 
-```json
-{"revision": "f79692942876c9de49c35d58037ebb0d8f1795e5", "pass": 18, "finding_ids": ["F1"]}
-```
+Why it matters: implementation of the open Phase 9 tasks (T026, T022,
+T023 and T024) starts automatically once you approve.
 
-## Ready
-
-## Q74: Lifetime of the merge-base workflow diff test
-
-**Question:** How should the merge-base workflow diff test behave once this feature is on the default branch? (F1, MEDIUM)
-
-Why it matters: `test_no_existing_workflow_file_changed`
-(`tooling/tests/test_review_history_diagnostic.py:3297-3304`, from T012)
-compares `.github/workflows` with the merge base of `HEAD` and
-`origin/main` and allows only the added diagnostic workflow; T026 widens
-it to allow `ci.yml` changed by exactly the `setup-node` step. CI's
-shallow checkout has no `origin/main`, so CI skips the test, but full
-clones (developers, Copilot cloud agent sessions) run it. After this
-feature merges, a local harness run on any later branch that changes a
-workflow, including a Dependabot-style bump of `setup-node` in `ci.yml`,
-fails this test even though nothing is wrong.
-
-**Recommended:** Option A: it keeps the FR-013 check for as long as this
-feature's pull request is open and stops it from failing unrelated
-branches, with a one-line guard in a test T026 already rewrites.
+Review revision [`f1f7fb2`](https://github.com/PerfectThymeTech/agentic-engineering/tree/f1f7fb22916c4306e3f66c98837eadd7d19e1fc8/specs/254-review-history-diagnostic):
+[spec](spec.md), [plan](plan.md), [25 tasks](tasks.md) in 9 phases
+(21 done under the earlier approvals, 4 open in Phase 9). It includes
+the Q72 A restricted `node:vm` context (`fc7513c`, `856f4d2`), the Q73 B
+Node 24 selection through `actions/setup-node` pinned to the v7.2.0
+commit SHA in the diagnostic job and `ci.yml`'s `Harness checks` job,
+with the fail-closed `vm.constants.DONT_CONTEXTIFY` check kept
+(`5a089fd`, `f796929`), and the Q74 A guard on the merge-base workflow
+diff test (`f1f7fb2`). The `ci.yml` step is the only change to an
+existing workflow; you chose it in Q73 B, and it's recorded as a
+Constitution IV note in [plan.md](plan.md). Analysis pass 19 (an
+independent read-only rescan of every artifact) found no unresolved
+findings and no accepted risks. All 16 specification checklist items
+are complete. Size: 25 tasks, 4 story phases, largest phase 6.
 
 | Option | Description |
 | --- | --- |
-| A | Amend T026: the test runs only while the diff from the merge base adds the diagnostic workflow (`A` for it); otherwise it skips with a reason. Its assertions stay as T026 states while it runs. |
-| B | Amend T026 to delete the test; the FR-013 diff check stays in T024's validation and in review. |
-| C | Accept as a known risk (MEDIUM): later workflow-changing branches see a local failure and must ignore it. |
-| Short | Your own resolution (10 words or fewer) |
+| A | Approve: start implementation |
+| B | Request changes (describe them) |
 
-Depends on: none. Covers: [FR-013](spec.md#functional-requirements),
-[tasks.md](tasks.md) T026 (and the test T012 added), F1 (MEDIUM, pass 18,
-tasks.md T026; `tooling/tests/test_review_history_diagnostic.py:3297-3304`).
-Scope, premises and consequences: only this feature's own test file;
-CI behavior is unchanged under every option. A or B rewords T026, which
-keeps analyze and approval pending until a clean rescan. No option
-authorizes implementation, a hosted run, dispatch, a digest change, a
-lock, a change to #185, thread closure, settings changes,
-ready-for-review or merge.
-
-## Blocked
+Answer on
+[PR #257](https://github.com/PerfectThymeTech/agentic-engineering/pull/257)
+with `@copilot approve` (or `@copilot Q75: A`), or `@copilot Q75: B`
+followed by the changes, or in a live agent session. The `P254a`–`P254p`
+answers settled design questions only; they don't approve
+implementation. Approval doesn't authorize a hosted diagnostic run or
+dispatch (FR-015), a lock or change to #185, the reviewed digest file
+(its own PR), settings or permission changes, thread closures,
+ready-for-review or merging. The isolation thread E5018654019 and the
+other escalated review threads still wait for your decisions in those
+threads; they aren't analyze findings.
 
 ## Settled
+
+- Q74 (analyze gate, round 18, presentation `P254p`, lifetime of the
+  merge-base workflow diff test, F1 MEDIUM at `f796929`): **A.**
+  @marvinbuss selected Q74: A in the GitHub Copilot app Project form for
+  design `f796929`, relayed in
+  [PR #257 comment 7959990964](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7959990964)
+  on 2026-12-22; `decisions.py` matched it to `P254p` with no reply
+  issues. Applied in `f1f7fb2`: T026 now runs
+  `test_no_existing_workflow_file_changed` only while the diff from the
+  merge base adds the diagnostic workflow, skips with a reason otherwise,
+  keeps its assertions while it runs and adds a guard-skip test;
+  research.md R9 says the same. The Q73 B Node 24 decision is unchanged.
+  The question as asked is preserved at
+  [`fd4cf85`](https://github.com/PerfectThymeTech/agentic-engineering/blob/fd4cf85d58faf36a02ecd8bdd7e7d4f961633002/specs/254-review-history-diagnostic/questions.md).
 
 - Q73 (analyze gate, round 17, presentation `P254o`, minimum Node for the
   pre-check `vm` context, F1 HIGH at `856f4d2`): **B.** @marvinbuss
