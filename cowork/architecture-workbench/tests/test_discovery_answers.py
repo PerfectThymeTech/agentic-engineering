@@ -322,6 +322,115 @@ class BriefAnswers(DiscoveryCase):
         self.assertEqual((summary["findings"], summary["proposals"], len(summary["leadGaps"])), ([], [], 5))
 
 
+class ScriptedCheckpoint(ProjectCase):
+    """A scripted CP6 response is a proposal on the same card until a person answers it (plan decision 9)."""
+
+    by = "Taylor Example"
+
+    def setUp(self):
+        super().setUp()
+        self.work = self.start_cycle(self.by)
+        self.fid = wb.add_item_with_rules(self.work, "F", {
+            "type": "MISSING_EVIDENCE", "severity": "blocking", "dimension": "evidence",
+            "description": "Permission unproven", "evidence": ["EVD-001"],
+            "affectedArtifacts": ["EVD-001"], "consequence": "Delay"})["id"]
+        self.other = wb.add_item_with_rules(self.work, "F", {
+            "type": "MISSING_EVIDENCE", "severity": "blocking", "dimension": "evidence",
+            "description": "Retention unproven", "evidence": ["EVD-001"],
+            "affectedArtifacts": ["EVD-001"], "consequence": "Rework"})["id"]
+        support.deliver_review(self.work)
+
+    def dispose(self, action="deferred"):
+        return wb.dispose_finding(self.work, self.fid, action, self.by, "Test only", None, "Service owner", "C002")
+
+    def routes(self):
+        return wb._check_cp6(self.work, self.work.cycle_record(self.work.open_cycle()))
+
+    def scripted(self, choice=2):
+        before = (json.dumps(self.work.item(self.fid), sort_keys=True), list(self.work.items("RSK")))
+        card = support.disposition_card(self.work, self.fid, self.by, choice, source="scripted")
+        self.assertEqual(before, (json.dumps(self.work.item(self.fid), sort_keys=True),
+                                  list(self.work.items("RSK"))))
+        return card
+
+    def test_a_scripted_response_stays_a_proposal_on_the_same_card(self):
+        card = self.scripted()
+        event = card["answerEvents"][-1]
+        self.assertEqual((card["status"], card["answer"]["pos"], card["answer"]["by"]), ("unknown-verify", None, None))
+        self.assertEqual((event["responseSource"], event["pos"], event["cardDigest"]),
+                         ("scripted", 2, card["pendingCard"]))
+        self.assertIn(card["id"], wb.question_budget(self.work)["pendingGates"])
+        self.assertEqual(self.work.cycle_record("C001")["approvals"], [])
+        self.assertNotIn(card["id"], [p["id"] for p in wb.current_proposals(self.work)])
+        self.assertNotIn(card["id"], [a["id"] for a in wb.current_answers(self.work)])
+        wb.render_handoff(self.work)
+        self.assertNotIn(card["id"], self.work.path(wb.BRIEF).read_text("utf-8"))
+        self.assertNotIn(card["id"], str(wb.lint_tree(self.work)["problems"]))
+        routed = self.dispose("open")
+        self.assertEqual((routed["scripted"], routed["approval"]), (True, None))
+        self.assertEqual(self.routes(), [self.fid])
+        with self.assertRaisesRegex(wb.WorkbenchError, "scripted"):
+            wb.apply_answer(self.work, card["id"], 3, None, self.by, response_source="scripted")
+        with self.assertRaisesRegex(wb.WorkbenchError, "scripted"):
+            self.dispose()
+
+    def test_the_person_answers_the_same_card_without_a_reopen(self):
+        card = self.scripted()
+        other = support.disposition_card(self.work, self.other, self.by, 4)
+        self.assertEqual(other["status"], "answered")
+        cards = len(self.work.items("Q"))
+        shown = wb.mark_asked(self.work, card["id"])
+        again = self.work.item(card["id"])
+        self.assertEqual((shown["question"], shown["status"]), (card["id"], "asked"))
+        self.assertEqual(again["pendingCard"], card["pendingCard"])
+        self.assertEqual(len(self.work.items("Q")), cards)
+        self.assertEqual(self.routes(), [self.fid])
+        self.assertEqual(self.dispose("open")["scripted"], True)
+        with self.assertRaisesRegex(wb.WorkbenchError, "scripted"):
+            wb.apply_answer(self.work, card["id"], 4, None, self.by, response_source="scripted")
+        result = wb.apply_answer(self.work, card["id"], 4, None, self.by, response_source="human")
+        self.assertEqual(result["status"], "answered")
+        answered = self.work.item(card["id"])
+        self.assertEqual([e["responseSource"] for e in answered["answerEvents"]], ["scripted", "human"])
+        self.assertEqual(self.routes(), [])
+        approval = self.dispose()["approval"]
+        self.assertEqual((approval["question"], approval["answerEvent"], approval["responseSource"]),
+                         (card["id"], answered["answerEvents"][-1]["id"], "human"))
+        self.assertEqual(self.work.item(self.fid)["disposition"], "deferred")
+
+    def test_a_person_can_route_the_fix_on_that_card(self):
+        card = self.scripted()
+        wb.mark_asked(self.work, card["id"])
+        wb.apply_answer(self.work, card["id"], 2, None, self.by, response_source="human")
+        approval = self.dispose("open")["approval"]
+        self.assertEqual((approval["decision"], approval["responseSource"]), ("open", "human"))
+        self.assertEqual(self.routes(), [])
+
+    def test_a_skip_replaces_the_proposal_and_needs_a_reopen(self):
+        card = self.scripted()
+        wb.mark_asked(self.work, card["id"])
+        wb.apply_answer(self.work, card["id"], None, None, self.by, response_source="human")
+        skipped = self.work.item(card["id"])
+        self.assertEqual((skipped["status"], skipped["answer"]["pos"]), ("unknown-verify", 1))
+        self.assertEqual(self.routes(), [])
+        with self.assertRaisesRegex(wb.WorkbenchError, "reopen"):
+            wb.mark_asked(self.work, card["id"])
+        with self.assertRaisesRegex(wb.WorkbenchError, "reopen"):
+            wb.apply_answer(self.work, card["id"], 4, None, self.by, response_source="human")
+        again = wb.reopen_gate(self.work, card["id"])["id"]
+        self.assertNotEqual(again, card["id"])
+
+    def test_a_new_review_lets_the_next_card_supersede_the_proposal(self):
+        card = self.scripted()
+        support.deliver_review(self.work, "affected")
+        with self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
+            wb.mark_asked(self.work, card["id"])
+        fresh = support.disposition_card(self.work, self.fid, self.by, 4)
+        self.assertEqual(self.work.item(card["id"])["supersededBy"], fresh["id"])
+        self.assertEqual(self.routes(), [])
+        self.assertEqual(self.dispose()["approval"]["question"], fresh["id"])
+
+
 class SourceCards(DiscoveryCase):
     page = "https://learn.microsoft.com/en-us/graph/json-batching"
 

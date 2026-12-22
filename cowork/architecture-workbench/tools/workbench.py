@@ -1084,6 +1084,15 @@ def _matching_answer(card: dict) -> dict | None:
     return event
 
 
+def _cp6_proposal(card: dict) -> dict | None:
+    """The scripted CP6 response a card holds until a person answers it; it never fills `answer`."""
+    events = card.get("answerEvents") or []
+    if (card.get("variant") != "finding-disposition" or (card.get("answer") or {}).get("pos") or not events
+            or events[-1].get("responseSource") != "scripted" or events[-1].get("pos") not in CONTENT_CHOICES):
+        return None
+    return events[-1]
+
+
 def _preserve_dependencies(record: Project, work: Project, subject: dict) -> None:
     previous = record.item(subject["id"])
     if not previous:
@@ -1594,6 +1603,16 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
         raise WorkbenchError("another card is pending: wait for its answer or Skip before asking another")
     if question.get("status") in ("asked", "explained") and question.get("pendingCard") != _card_digest(question):
         raise WorkbenchError("pending card changed; restore the original question and choices before re-asking")
+    if question.get("status") == "unknown-verify" and _cp6_proposal(question):
+        if question.get("pendingCard") != _card_digest(question):
+            raise WorkbenchError("pending card changed; restore the original question and choices before re-asking")
+        cycle = project.current_cycle()
+        native = render_card(project, question, "native")
+        question.update(status="asked", presentationDigest=_fingerprint(native))
+        question.setdefault("history", []).append(history_entry(cycle, "shown again with a scripted proposal"))
+        touch(question, cycle)
+        _save_interaction(project, question, asking=True)
+        return {"question": question_id, "status": "asked", "askedBecause": question.get("askedBecause")}
     if question.get("status") != "open":
         if question.get("status") not in ("asked", "explained"):
             raise WorkbenchError("only a pending card can be re-asked; reopen it explicitly first")
@@ -2025,6 +2044,10 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     _check_choices(project, question)
     if question.get("status") in ("asked", "explained"):
         render_card(project, question, "native")
+    if _cp6_proposal(question) and response_source == "scripted":
+        raise WorkbenchError("this card already holds a scripted response; a person answers it")
+    if question.get("status") == "unknown-verify" and _cp6_proposal(question):
+        raise WorkbenchError("show the card again with `question ask` before a person answers it")
     if checkpoint_card(question) and question.get("status") in ("unknown-verify", "deferred"):
         raise WorkbenchError("reopen a skipped gate before answering; keep the original response")
     if question.get("supersededBy") or question.get("status") in ("answered", "obsolete"):
@@ -2071,6 +2094,7 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     stamp = iso(now_utc())
     event_id = uuid.uuid4().hex
     option = question["options"][pos - 1]
+    proposed = None
     verify = question.get("verifyWith") or {}
     if role and _lead_question(question) and role != "Technical lead":
         raise WorkbenchError("keep technical guidance with the current lead; create a separate customer requirement")
@@ -2112,6 +2136,15 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         change = "unknown-verify" if not deferral else f"deferred to {deferral[1]} ({deferral[0]})"
         if choice is None:
             change = f"Skip: {change}"
+    elif pos in CONTENT_CHOICES and response_source == "scripted" and question.get("variant") == "finding-disposition":
+        # A scripted CP6 response is a proposal on this card: no answer, approval or route decision.
+        question["status"] = "unknown-verify"
+        proposed = {"pos": pos, "text": text if pos == 6 else option["label"], "by": by, "at": stamp,
+                    "confidence": None, "classification": classification}
+        result["proposal"] = True
+        result["message"] = ("Scripted test response only, kept as a proposal on this card. No CP6 approval; "
+                             "the finding stays open until a person answers the same card.")
+        change = f"scripted proposal with choice {pos}"
     elif pos in CONTENT_CHOICES and response_source in PROPOSAL_SOURCES and not checkpoint_card(question):
         question["status"] = "unknown-verify"
         question["answer"] = {"pos": pos, "text": text if pos == 6 else option["label"], "by": by, "at": stamp,
@@ -2192,7 +2225,7 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         question["answer"] = answer
         change = f"free-text answer ({classification})"
     if pos != 5:
-        event = {"id": event_id, "cycle": cycle, **question["answer"],
+        event = {"id": event_id, "cycle": cycle, **(proposed or question["answer"]),
                  "action": "skip" if choice is None else "freeform" if pos == 6 else "choice"}
         if question.get("pendingCard") and not from_request:
             event["cardDigest"] = question["pendingCard"]
@@ -2202,7 +2235,7 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         if question.get("variant") == "finding-disposition":
             event.update(cardDigest=question["pendingCard"], reviewDigest=question["reviewDigest"],
                          findingDigest=question["findingDigest"])
-            if response_source == "scripted":
+            if response_source == "scripted" and not proposed:
                 result["message"] = "Scripted test response only. No CP6 approval; the finding stays open."
         question.setdefault("answerEvents", []).append(event)
     question.setdefault("history", []).append(history_entry(cycle, change, by if is_named_person(by) else "workbench"))
@@ -3521,7 +3554,7 @@ def _cp6_context(project: Project, fid: str | None) -> dict:
 
 
 def _cp6_response(project: Project, card: dict, fid: str, cycle: str) -> tuple[dict, dict]:
-    event = _matching_answer(card) or {}
+    event = _matching_answer(card) or _cp6_proposal(card) or {}
     iteration = card.get("reviewIteration")
     if (not fid or prefix_of(fid) != "F" or card.get("variant") != "finding-disposition" or card.get("ref") != fid
             or card.get("askedBecause") != "checkpoint (finding-disposition)"
@@ -3581,9 +3614,11 @@ def _check_cp6(project: Project, entry: dict) -> list[str]:
     cycle = entry["id"]
     for card in project.items("Q"):
         if (card.get("variant") == "finding-disposition" and card.get("askedInCycle") == cycle
-                and card.get("status") not in ("open", "asked", "explained")):
+                and (card.get("status") not in ("open", "asked", "explained") or _cp6_proposal(card))):
             event, _ = _cp6_response(project, card, card.get("ref"), cycle)
-            if event["responseSource"] == "scripted" and event["pos"] == 2:
+            # A scripted fix route lasts until a person answers this card or a newer card replaces it.
+            if (event["responseSource"] == "scripted" and event["pos"] == 2
+                    and (_cp6_proposal(card) or card.get("status") == "answered") and not card.get("supersededBy")):
                 scripted.add(card["ref"])
     latest = {}
     for approval in entry["approvals"]:
@@ -4952,7 +4987,7 @@ def lint_tree(project: Project) -> dict:
                     continue
                 event = (q.get("answerEvents") or [{}])[-1]
                 if q.get("presentationDigest") and q["status"] not in ("asked", "explained"):
-                    if not _matching_answer(q):
+                    if not (_matching_answer(q) or _cp6_proposal(q)):
                         problems.append(f"{q['id']}: missing or mismatched answer event")
                     if any(h["cycle"] == open_cycle and h["change"].startswith("Skip:") for h in q.get("history", [])) \
                             and not any(e.get("cycle") == open_cycle and e.get("action") == "skip"

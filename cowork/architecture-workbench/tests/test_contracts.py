@@ -638,6 +638,7 @@ class DispositionBinding(ProjectCase):
     def test_scripted_routing_never_becomes_a_disposition(self):
         card = disposition_card(self.work, self.fid, self.by, 2, source="scripted")
         self.assertEqual(card["answerEvents"][-1]["responseSource"], "scripted")
+        self.assertEqual((card["status"], card["answer"]["pos"]), ("unknown-verify", None))
         self.assertIsNone(self.dispose("open")["approval"])
         self.assertEqual(self.work.item(self.fid)["disposition"], "open")
         self.assertFalse(self.work.item(self.fid).get("dispositionBy"))

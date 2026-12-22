@@ -1,7 +1,7 @@
 ---
 feature: 274-preserve-discovery-answers
 issue: 274
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,9 +9,9 @@ tasks: done
 analyze: passed
 analyze_passes: 4
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
+approval: approved
+approved_by: marvinbuss
+implement: in-progress
 converge: pending
 converge_passes: 5
 converge_gap_passes: 3
@@ -95,3 +95,4 @@ on the human's behalf.
 - 2026-12-22 — analyze pass 3: 2 finding(s) posted as questions
 - 2026-12-22 — analyze round 3 answered by @marvinbuss: Q1 A (same CP6 card shown again, no reopen), Q2 A (proposal on the card, pendingGates and scriptedRoutes, not the brief); applied to plan decision 9, contract, research and T021
 - 2026-12-22 — analyze passed after 4 pass(es); waiting for approval
+- 2026-12-22 — approved for implementation by @marvinbuss (PR comment 7965272833, analyze round 4 Q1: A, at 8e5bb3c; scope T021-T023)

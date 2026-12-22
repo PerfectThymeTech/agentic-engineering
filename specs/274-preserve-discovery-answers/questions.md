@@ -2,7 +2,7 @@
 feature: 274-preserve-discovery-answers
 gate: analyze
 round: 4
-status: open
+status: answered
 ---
 
 # Open questions: analyze round 4
