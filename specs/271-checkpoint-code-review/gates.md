@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: pending
-converge_passes: 6
+converge: converged
+converge_passes: 8
 converge_gap_passes: 3
 review_rounds: 10
 updated: 2026-12-22
@@ -142,3 +142,5 @@ on the human's behalf.
 - 2026-12-22 — approved for implementation by @marvinbuss (Q15: A in the live session's ask_user form, design 72ace4945101fd4afe25ea06c3fad3cd0a27fa37): plan items 12 and 13, T003's changed check, T017 and T018; permissions unchanged; no live experiment, settings or ruleset change, rollout, thread closure, force-push or merge
 - 2026-12-22 — T017 done: the readiness guard in sdd-spec-review.md and its lock (gh aw compile v1.4.8, only that step and the hash differ). FR-011 mapping, readiness: SpecReviewGuardTest runs the workflow's own script for no request, people or other bots only (kept), a pending request, a completed review, a second page, a dismissed review, every COPILOT_REVIEWERS login (removed) and failed reads (removed with a warning); other outputs stay equal, and without a proposal nothing is read. In WSL (Python 3.12) 5 tests pass; five mutations of the script fail 2 to 9 cases each. Without jq on this Windows machine they skip; hosted CI runs them
 - 2026-12-22 — T018 done (code and tests in 12f3f1c, authorized before its plan text and now approved as Q15). FR-011 mapping: test_code_review (moved head, attempted), test_ci_recovery_github (verified head for request and notice, attempted with its deadline) and test_sweep_replay (fork ownership, targeted sweep)
+- 2026-12-22 — converge pass 8 (full, initial after the Q15 approval, 72 keys; pass 7 was only logged, so the counter moves from 6 to 8) on 24e89db (tree e51b632 + converge state in the ledger; base 51e397b; approval ff4b8b5 of design 72ace49, no design drift): next=eligible, no gaps; 29 requirement, acceptance and success, 13 plan, 18 tasks, 7 constitution, 5 test groups checked. All checks local, before the push: python-unittest 1407 tests on Linux (Python 3.12, Git 2.56) with 1 skipped there, test_lint_step_on_fixture_scripts, which passed on Windows with PSScriptAnalyzer 1.24.0; shellcheck, action-pins, actionlint (pinned commit), gh-aw-compile v1.4.8, dependency-review-synthetic and powershell-lint passed; project-checks is still the template's placeholder. Not run locally: Dependency review, which needs the published head (no dependency or action reference changed). The pr_head checks are reported to the maintainer without a ledger-only push. The readiness guard is live only after the merge
+- 2026-12-22 — converged after 8 pass(es); tests green
