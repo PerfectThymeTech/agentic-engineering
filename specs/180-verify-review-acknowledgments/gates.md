@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 2
 converge_gap_passes: 1
-review_rounds: 28
+review_rounds: 29
 updated: 2026-12-22
 ---
 
@@ -122,3 +122,4 @@ on the human's behalf.
 - 2026-12-22 — review round 26: 0 applied, 0 rejected, 2 escalated
 - 2026-12-22 — review round 27: 0 applied, 0 rejected, 2 escalated; triage round limit reached
 - 2026-12-22 — review round 28: 5 applied, 0 rejected, 0 escalated; 108 offline report tests (317 with focused compatibility checks) passed on the matching patch; both offline CLI fixtures returned the expected results
+- 2026-12-22 — review round 29: 0 applied, 0 rejected, 1 escalated; triage round limit reached
