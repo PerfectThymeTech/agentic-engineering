@@ -107,9 +107,9 @@
      byte for byte the region this call wrote (Q11: A). Any other ready
      result gets the neutral line.
   4. Keeps the existing draft path when the post-write read shows a draft
-     (Q12: A): when the revision moved it raises before holds are re-read,
-     prints the text rendered at the pre-write read and records no
-     tracking notice for the old round.
+     (Q12: A): when the revision moved, or the round changed even with a
+     matching revision, it raises, prints the text rendered at the
+     pre-write read and records no tracking notice for the old round.
   An unchanged body sends no PATCH and keeps today's path. A post-write
   read that returns unusable data counts as a failed read (step 2).
   `disputed` and `uncertain` handoffs keep their behavior. Q13 (restore or

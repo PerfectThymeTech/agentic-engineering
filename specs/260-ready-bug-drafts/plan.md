@@ -131,11 +131,12 @@ cleanup write (P260-a4, Q8: B). The fix (T005, research R7) stays inside
    Otherwise print the neutral line.
 5. If the post-write read shows a draft, the existing draft path applies
    unchanged (Q12: A): a confirmed draft records the tracking notice. A
-   changed draft raises before holds are re-read and prints the text
-   rendered at the pre-write read (the `issue` notice or its `hold` or
-   `return` rendering); only a hold change on an otherwise confirmed
-   draft prints the re-rendered text. Either way no tracking notice is
-   recorded for the old round.
+   changed revision, or a changed round even when the revision matches
+   (a return to draft), raises and prints the text rendered at the
+   pre-write read (the `issue` notice or its `hold` or `return`
+   rendering); only a same-round hold change prints the re-rendered
+   text. In none of these cases is a tracking notice recorded for the old
+   round.
 
 `disputed` and `uncertain` handoffs keep their behavior. Restoring or
 removing a handoff (Q13) and counting a cleanup write (Q14) only applied

@@ -7,7 +7,7 @@ clarify_rounds: 1
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 5
+analyze_passes: 6
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -108,3 +108,4 @@ on the human's behalf.
 - 2026-12-22 — tasks regenerated: T001-T004 done, T005 open
 - 2026-12-22 — analyze pass 5 (revision 0da8e41, independent review): 7 finding(s) I1 I2 I3 U1 I4 I5 C1; I2 fixed per Q12 A (existing draft fallback prints the pre-write rendering), I3 and U1 per Q9 A (attempted PATCH, unusable readback = unknown state), I4 and C1 per Q14, Q10 and Q11 A (at most one PATCH, independent guard tests, controls), I5 per the maintainer's honest-residual instruction (comment 7942831493); I1 (SC-002 vs a failed or unconfirmed write) needs a human
 - 2026-12-22 — T005 reworded for pass 5 fixes (independent guard tests, unusable readback, unapplied PATCH, controls); analyze and approval stay pending
+- 2026-12-22 — analyze pass 6 (revision 01bc86c, independent review): U1 I4 I5 resolved; I2 (changed round with matching revision) fixed per Q12 A, I3 (Held rendering) and new I6 (exempt draft no longer in scope) per Q9 A, C1 (no tracking-label or comment write) per Q14 A; T005 reworded; I1 still needs a human

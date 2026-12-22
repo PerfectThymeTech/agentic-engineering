@@ -53,10 +53,11 @@ conditional write, and no cleanup write is made (P260-a4, Q8: B):
   `with_handoff` uses, equals byte for byte the region this call wrote.
   Otherwise the neutral line.
 - The post-write read shows a draft: the existing draft path. A changed
-  revision raises before holds are re-read and prints the text rendered
-  at the pre-write read (the `issue` notice or its `hold` or `return`
-  rendering); a hold change alone prints the re-rendered text. Neither
-  records a tracking notice for the old round.
+  revision, or a changed round even when the revision matches, raises and
+  prints the text rendered at the pre-write read (the `issue` notice or
+  its `hold` or `return` rendering); a same-round hold change prints the
+  re-rendered text. None of these records a tracking notice for the old
+  round.
 - A pull request already ready at the pre-write read: nothing is written
   or printed (unchanged).
 
@@ -72,13 +73,13 @@ ineligible issue stays silent (research R7).
 Race line (summary only):
 
 ```text
-**Manual action required** · `<head12>` · Maintainer: this pull request became ready while the sweep published the draft-only ineligible-issue notice, so that notice no longer applies. Remove it from the pull request status; the sweep doesn't remove it.
+**Manual action required** · `<head12>` · Maintainer: this pull request became ready while the sweep published the draft-only notice about its ineligible closing issue (shown as **Manual action required** or **Held**), so that notice no longer applies. Remove it from the pull request status; the sweep doesn't remove it.
 ```
 
 Neutral line (summary only):
 
 ```text
-**Manual action required** · `<head12>` · Maintainer: the sweep tried to publish the draft-only ineligible-issue notice but couldn't confirm the result. If the pull request is ready, remove that notice from its status if it's there; if it's still a draft, the next sweep checks it again.
+**Manual action required** · `<head12>` · Maintainer: the sweep tried to publish the draft-only notice about this pull request's ineligible closing issue (shown as **Manual action required** or **Held**) but couldn't confirm the result. If the pull request is ready, remove that notice from its status if it's there; if it's still a draft, a later sweep rechecks it while it stays in scope.
 ```
 
 ## Notice text (`issue`)
