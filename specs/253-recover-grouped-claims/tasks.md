@@ -107,7 +107,7 @@ Repository automation: `tooling/ci/` (code), `tooling/tests/` (tests),
 
 **Checkpoint**: No failed claim is retired by the sweep; every stopped claim has one line and a safe next action.
 
-## Phase 8: Completed rounds without a claimed-index write (Q23, E5009900275)
+## Phase 8: Cross-cutting completed-round revision (Q23, E5009900275)
 
 **Goal**: Never rewrite a claimed index. A completed grouped round keeps its claim, makes no index read-back or write and reports `rotation_unproven` with the manual step ([research.md R11](research.md#completed-round-index-write)). T013's completed-round rotation and reread are replaced; its other rows stay as delivered.
 
