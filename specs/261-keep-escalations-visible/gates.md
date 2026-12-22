@@ -11,7 +11,7 @@ analyze_passes: 3
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 2
 converge_gap_passes: 1
@@ -89,3 +89,4 @@ on the human's behalf.
 - 2026-12-22 — resumed: T006 (Phase 5), per maintainer direction https://github.com/PerfectThymeTech/agentic-engineering/pull/272#issuecomment-7950979197; sole writer checked: no other run in progress on the branch, no sdd:review-triage label, head 7552881
 - 2026-12-22 — T006: new test_marked_index_that_was_already_oversized_keeps_inline_fallback failed before the fix (only it, at assertFalse(view.complete) for the marked view; 55 decision tests); after the fix all 55 pass with no existing test edited; full harness 1301 of 1303 pass on local Linux, Python 3.12, git 2.56 (the other two, dependency-review checkout and PSScriptAnalyzer, need CI-only fixtures, as before); action pins OK; 300 random near-limit indexes keep complete and selectable unchanged when threads are resolved and stay within LIMIT (the same check fails at index 1 without the fix)
 - 2026-12-22 — contract size boundary step 2 now applies only when the index fits without markers, and step 3 names that case, per maintainer direction https://github.com/PerfectThymeTech/agentic-engineering/pull/272#issuecomment-7950979197; it restates the approved spec's size boundary edge case (Q5 A, FR-001, SC-004), so spec, plan and tasks are unchanged and no gate reopens
+- 2026-12-22 — implementation complete
