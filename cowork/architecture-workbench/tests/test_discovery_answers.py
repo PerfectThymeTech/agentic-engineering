@@ -788,13 +788,27 @@ class StartConfirmation(ProjectCase):
         self.synced = self.root
         self.assertEqual(self.start(proof=False)["cycle"], "C001")
 
-    def test_a_synced_test_record_readiness_write_needs_the_same_answer(self):
-        readiness = ("readiness", "--root", str(self.synced), "--by", self.lead)
-        self.refused(lambda: self.cli(*readiness, "--write")[1])
-        self.assertEqual(self.cli(*readiness)[0], 0)
+    def test_readiness_write_requires_confirmation_only_for_a_synced_test_record(self):
+        args = ("readiness", "--root", str(self.synced), "--by", self.lead)
+        before = self.files()
+        code, result = self.cli(*args)
+        self.assertEqual(code, wb.EXIT_OK, result)
+        self.assertEqual(self.files(), before)
+
+        self.confirm(singleWriter=False)
+        proof = ("--mapping-evidence", str(self.proof))
+        for extra in ((), proof):
+            with self.subTest(extra=extra):
+                code, result = self.cli(*args, "--write", *extra)
+                self.assertEqual(code, wb.EXIT_ONBOARDING, result)
+                self.assertEqual(result["details"]["question"], wb.START_QUESTION)
+                self.assertEqual(self.files(), before)
+
         self.confirm()
-        code, result = self.cli(*readiness, "--write", "--mapping-evidence", str(self.proof))
-        self.assertEqual(code, 0, result)
+        code, result = self.cli(*args, "--write", *proof)
+        self.assertEqual(code, wb.EXIT_OK, result)
+        code, result = self.cli("readiness", "--root", str(self.root), "--write")
+        self.assertEqual(code, wb.EXIT_OK, result)
 
 
 class TransferCase(ProjectCase):
@@ -1247,26 +1261,11 @@ class TransferApply(TransferCase):
         wb.write_json(self.root / wb.MANIFEST, manifest)
         self.rejected("moved on")
 
-    def test_a_changed_record_file_outside_the_registers_stops_the_set(self):
+    def test_a_record_edit_outside_its_registers_stops_the_set(self):
         self.ready()
         brief = self.root / wb.BRIEF
-        self.assertTrue(brief.is_file())
-        brief.write_text(brief.read_text("utf-8") + "\nEdited elsewhere.\n", "utf-8", newline="\n")
-        self.rejected("moved on")
-
-    def test_an_interrupted_set_of_new_questions_is_found(self):
-        self.ready({**self.items(), "sources": [], "evidence": [], "answers": [],
-                    "open": [{"question": "peak-calls"}, {"question": "payload"}]})
-        result = self.apply()
-        saved = json.loads(self.out.read_text("utf-8"))
-        self.assertEqual(len(result["created"]), 2)
-        self.assertEqual({self.work.item(q)["transfer"] for q in result["created"]}, {saved["id"]})
-        entry = self.work.cycle_record(self.work.open_cycle())
-        self.assertEqual(entry["transfers"][0]["created"], result["created"])
-        del entry["transfers"]
-        self.work.save_cycle_record(entry)
-        self.assertEqual(wb._incomplete_transfers(self.work), sorted(result["created"]))
-        self.assertRegex(str(wb.lint_tree(self.work)["problems"]), "transfer.*incomplete")
+        brief.write_text(brief.read_text("utf-8") + "\nEdited after the cycle started.\n", "utf-8")
+        self.rejected("moved on.*start a new cycle and pack again")
 
     def test_a_late_failure_restores_every_file(self):
         self.ready()
@@ -1305,6 +1304,18 @@ class TransferApply(TransferCase):
         del entry["transfers"]
         self.work.save_cycle_record(entry)
         self.assertRegex(str(wb.lint_tree(self.work)["problems"]), "transfer.*incomplete")
+
+    def test_an_interrupted_unanswered_question_is_detected_before_retry(self):
+        items = self.items()
+        items.update(sources=[], evidence=[], questions=items["questions"][1:], answers=[])
+        self.ready(items)
+        entry = self.work.cycle_record(self.work.open_cycle())
+        question, = self.apply()["created"]
+        self.work.save_cycle_record(entry)
+
+        self.assertIn(f"transfer of {question} is incomplete; discard this working copy and start again",
+                      wb.lint_tree(self.work)["problems"])
+        self.rejected("earlier transfer is incomplete; discard this working copy")
 
     def test_both_packages_give_the_transfer_steps_in_order(self):
         packager = load_tool("package_skills", "package-skills.py")

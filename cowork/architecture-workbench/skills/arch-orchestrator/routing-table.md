@@ -50,9 +50,7 @@ one (gap 15).
    record. A scripted choice 2 can route a correction with `--disposition
    open`. No scripted response records an approval, accepts risk, defers
    or resolves the blocker. Show `scriptedRoutes` separately and keep the
-   finding open. A scripted response leaves its card `unknown-verify`, a
-   pending gate: for a person's answer, run `question reopen --id Q-###`
-   and ask the new card. No verifiable card and receipt: keep the decision pending.
+   finding open. No verifiable card and receipt: keep the decision pending.
 
    | Choice | Effect |
    | --- | --- |

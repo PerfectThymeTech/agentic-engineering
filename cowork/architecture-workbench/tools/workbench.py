@@ -2120,13 +2120,6 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         result["message"] = (f"Kept as a {response_source} proposal; the question stays open until a person "
                              "confirms it.")
         change = f"{response_source} proposal with choice {pos}"
-    elif pos in CONTENT_CHOICES and response_source == "scripted":
-        # A scripted CP6 response is a test route only: the gate stays pending for a person.
-        question["status"] = "unknown-verify"
-        question["answer"] = {"pos": pos, "text": text if pos == 6 else option["label"], "by": by, "at": stamp,
-                              "confidence": None, "classification": classification}
-        result["message"] = "Scripted test response only. No CP6 approval; the finding and this gate stay open."
-        change = f"scripted test response with choice {pos}"
     elif option["kind"] == "option":
         question["status"] = "answered"
         question["answer"] = {"pos": pos, "text": option["label"], "by": by, "at": stamp,
@@ -2209,6 +2202,8 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         if question.get("variant") == "finding-disposition":
             event.update(cardDigest=question["pendingCard"], reviewDigest=question["reviewDigest"],
                          findingDigest=question["findingDigest"])
+            if response_source == "scripted":
+                result["message"] = "Scripted test response only. No CP6 approval; the finding stays open."
         question.setdefault("answerEvents", []).append(event)
     question.setdefault("history", []).append(history_entry(cycle, change, by if is_named_person(by) else "workbench"))
     touch(question, cycle)
@@ -8955,8 +8950,8 @@ def _add_transfer(staged: Project, data: dict, cycle: str, by: str) -> dict:
         add_item_with_rules(staged, "EVD", {
             **{k: v for k, v in item.items() if k not in ("key", "source")}, "sourceId": source,
             "sourceType": "web-public", "sourceTitle": staged.item(source)["title"]})
-    questions = {q["key"]: add_item_with_rules(staged, "Q", {k: v for k, v in q.items() if k != "key"})["id"]
-                 for q in data["questions"]}
+    questions = {q["key"]: add_item_with_rules(staged, "Q", {
+        **{k: v for k, v in q.items() if k != "key"}, "transfer": data["id"]})["id"] for q in data["questions"]}
     result: dict = {"answered": [], "notAnswered": [], "proposals": [], "followUpNeeded": []}
     for a in data["answers"]:
         identifier, free = questions.get(a["question"], a["question"]), a["choice"] == 6
@@ -8973,9 +8968,6 @@ def _add_transfer(staged: Project, data: dict, cycle: str, by: str) -> dict:
         if outcome.get("followUpNeeded"):
             result["followUpNeeded"].append({"question": identifier, "next": outcome["followUpNeeded"]})
     created = []
-    for identifier in questions.values():
-        staged.item(identifier)["transfer"] = data["id"]
-    staged.save_register(PREFIX_REGISTER["Q"])
     for prefix in ("SRC", "EVD"):
         for item in staged.items(prefix):
             if item["id"] not in old:

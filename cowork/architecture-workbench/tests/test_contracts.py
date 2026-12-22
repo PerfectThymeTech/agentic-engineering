@@ -647,19 +647,6 @@ class DispositionBinding(ProjectCase):
         with self.assertRaisesRegex(wb.WorkbenchError, "scripted"):
             self.dispose()
 
-    def test_a_scripted_response_keeps_the_gate_open_for_a_person(self):
-        card = disposition_card(self.work, self.fid, self.by, 4, source="scripted")
-        self.assertEqual(card["status"], "unknown-verify")
-        self.assertIn(card["id"], wb.question_budget(self.work)["pendingGates"])
-        self.assertEqual(self.work.item(self.fid)["disposition"], "open")
-        with self.assertRaisesRegex(wb.WorkbenchError, "scripted"):
-            self.dispose()
-        again = wb.reopen_gate(self.work, card["id"])["id"]
-        wb.mark_asked(self.work, again)
-        wb.apply_answer(self.work, again, 4, None, self.by, response_source="human")
-        self.assertEqual(self.work.item(again)["status"], "answered")
-        self.assertEqual(self.dispose()["approval"]["question"], again)
-
     def test_fix_now_is_not_confirmation_of_resolution(self):
         disposition_card(self.work, self.fid, self.by, 2)
         self.assertEqual(self.dispose("open")["disposition"], "open")

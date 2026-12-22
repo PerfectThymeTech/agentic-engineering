@@ -88,7 +88,8 @@ existing rule.
 
 **Trace** (`TransferSet.transfers`): the open cycle records `transfers[]` with the ID, digest,
 confirming person, time and created IDs. Created sources, evidence, questions
-and answer events carry the transfer ID.
+and answer events carry the transfer ID. This lets recovery detect an
+interrupted transfer even when it only added an unanswered question.
 
 ## Save choice
 
