@@ -380,10 +380,15 @@ def introducing_result(host, pr, workflow, name, commit, base):
             and re.fullmatch("[0-9a-f]{40}", tested) is not None, INTRODUCING)
     require(git("show", "-s", "--format=%P", tested).split() == [base, commit] if tested != commit
             else git("merge-base", base, commit) == base, INTRODUCING)
-    passed = all(row["status"] == "completed" and row["conclusion"] == "success" for row in (run, job, check))
+    # GitHub can report a successful check while its run or job failed or is unfinished: credit only full agreement.
+    unmet = [row for row in (check, job, run) if (row["status"], row["conclusion"]) != ("completed", "success")]
+    result = "success"
+    if unmet:
+        state = unmet[0]["conclusion"] if unmet[0]["status"] == "completed" else unmet[0]["status"]
+        result = str(state) if state and state != "success" else "unknown"
     return dict(origin=check["app"], workflow=workflow, run=run["id"], attempt=job["run_attempt"],
                 latest_attempt=run["run_attempt"], job=job["id"], check=check["id"], sha=tested, base=base,
-                result="success" if passed else str(check["conclusion"] or check["status"]))
+                result=result)
 
 
 def verify_transitions(github, evidence, rules, host):

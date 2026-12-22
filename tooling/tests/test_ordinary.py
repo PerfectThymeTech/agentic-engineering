@@ -1687,6 +1687,44 @@ class OrdinaryResumeTest(unittest.TestCase):
         host.introducing_validation.assert_called_with(REPO, 11, pr=43, head_ref=BRANCH, head_sha=commit,
                                                        base_ref="main", base_sha=base)
 
+    def test_host_credits_introducing_results_only_when_run_job_and_check_all_succeed(self):
+        commit = self.evidence["checkpoint"]["transitions"][0]["commit"]
+        base = self.evidence["action"]["base"]["sha"]
+        genuine = self.introduced(commit)[0]
+        states = dict(failed=("completed", "failure"), cancelled=("completed", "cancelled"),
+                      pending=("in_progress", None), unfinished=("in_progress", "success"),
+                      unknown=("completed", None))
+        reads = self.introducing_reads
+        for row in ("workflow_runs", "jobs", "checks"):
+            for state, (status, conclusion) in states.items():
+                def contradictory(*args, **kwargs):
+                    page = reads(*args, **kwargs)
+                    page[row][0].update(status=status, conclusion=conclusion)
+                    return page
+
+                with self.subTest(row=row, state=state), \
+                        patch.object(self, "introducing_reads", contradictory), \
+                        patch.object(ordinary_host, "installed_resume", wraps=ordinary_host.installed_resume) as child:
+                    first = self.host_reads()
+                    host = Mock()
+                    host.introducing_validation.side_effect = contradictory
+                    with chdir(self.work):
+                        observed = ordinary_host.introducing_result(host, first[1]["pr"], 11, "Harness", commit, base)
+                    self.assertNotEqual("success", observed["result"])
+
+                    first[2]["checkpoint"]["transitions"][0]["validation"] = [genuine]
+                    result, _ = self.host_resume(first, deepcopy(first))
+                    self.assert_inspection(result)
+                    self.assertEqual(ordinary_host.INTRODUCING, result["reason"])
+                    child.assert_not_called()
+
+                    # An accurate unsuccessful record still reaches the installed check, which leaves it unproven.
+                    first = self.host_reads()
+                    first[2]["checkpoint"]["transitions"][0]["validation"] = [observed]
+                    result, _ = self.host_resume(first, deepcopy(first))
+                    self.assert_inspection(result)
+                    child.assert_called_once()
+
     def test_host_accepts_current_successful_attempt_for_exact_pr_revisions(self):
         first = self.host_reads()
         validation, action, listing = first[1]["validation"], first[2]["action"], first[3]
