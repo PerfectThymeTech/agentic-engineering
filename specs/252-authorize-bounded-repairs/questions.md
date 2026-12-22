@@ -1,26 +1,23 @@
 ---
 feature: 252-authorize-bounded-repairs
 gate: analyze
-round: 6
-status: superseded
-revision: ac38d9b7a107dc0c7e7c119a22f32b168ba5428a
+round: 7
+status: open
+revision: 3baab4efaebd609ffa0afb950392535660b2b4ba
 ---
 
 # Implementation approval for #252 (revision 2)
 
-**Design revision:** `ac38d9b7a107dc0c7e7c119a22f32b168ba5428a` ·
+**Design revision:** `3baab4efaebd609ffa0afb950392535660b2b4ba` ·
 [Spec](spec.md) · [Plan](plan.md) · [Tasks](tasks.md) ·
 [Contract](contracts/repair.md)
 
-Analysis pass 6 on this revision found no remaining findings. FR-001 to
+Analysis pass 7 on this revision found no remaining findings. FR-001 to
 FR-012 and SC-001 to SC-005 map to tasks T012-T022; T001-T011 stay done. No
 risk was accepted. All 16 checklist items are complete. This replaces the
-unanswered Q20 prompt for `8913939`, superseded by review round 9.
+unanswered prompts Q20 and Q21, superseded by review rounds 9 and 10.
 
-## Q21: Implementation approval (superseded)
-
-Superseded before any answer: review round 10 changed the contract and tasks
-after this prompt was written.
+## Q22: Implementation approval
 
 **Question:** Do you approve the spec, plan, and tasks for implementation?
 
@@ -33,7 +30,10 @@ CodeQL disposition remain yours.
 | --- | --- |
 | A | Approve: start implementation |
 | B | Request changes (describe them) |
+
 ## Settled
+
+- Q21 (approval of `ac38d9b`): superseded unanswered by review round 10.
 
 - Q20 (approval of `8913939`): superseded unanswered by review round 9.
 
