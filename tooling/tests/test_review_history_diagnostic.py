@@ -1,5 +1,6 @@
 """Offline tests for the read-only review-history diagnostic (specs/254-review-history-diagnostic)."""
 import contextlib
+import copy
 import hashlib
 import importlib.util
 import io
@@ -1267,6 +1268,163 @@ class StageRunnerTest(unittest.TestCase):
         result, transport, _ = self.run_stage("gates", quiet, ref=ref)
         self.assertOutcome(result, "graphql inconsistent", "invalid record")
         self.assertFalse(transport.views["gates", "graphql"].read)
+
+
+def flipped_reference(index=3, views=("rest", "graphql"), **changes):
+    """The control's reference with one boundary's eligibility flipped in the named views."""
+    ref = control_reference(**changes)
+    for source, view in derived().views.items():
+        if source in views:
+            boundaries = [dict(b) for b in view.boundaries]
+            boundaries[index]["eligible"] = not boundaries[index]["eligible"]
+            digest = diagnostic.digest_view(view.starts, boundaries, CUTOFF)
+            digest.pop("drift")
+            ref["views"][source] = digest
+    return ref
+
+
+def lock_events(data):
+    return [e for page in data["rest_timeline_pages"] for e in page
+            if e["event"] == "labeled" and e["label"]["name"] == "sdd:review-triage"]
+
+
+def lock_nodes(data):
+    return [n for page in data["graphql_label_pages"] for n in page["nodes"]
+            if n["label"]["name"] == "sdd:review-triage"]
+
+
+class OutcomePrecedenceTest(unittest.TestCase):
+    """T007: research.md R6 and the data-model.md Outcome state machine, per fault class, for gates and sweep."""
+
+    STAGES = ("gates", "sweep")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.runner = StageRunnerTest()
+        cls.runner.reference = control_reference()
+
+    def outcomes(self, data=None, override=None, ref=None, **changes):
+        found = {}
+        for stage in self.STAGES:
+            result, _, _ = self.runner.run_stage(stage, copy.deepcopy(data) if data else None, override, ref,
+                                                 **changes)
+            self.assertNotEqual(result.outcome, "agree", stage)
+            found[stage] = (result.outcome, result.reason)
+        return found
+
+    def assertBoth(self, expected, **kwargs):
+        self.assertEqual(self.outcomes(**kwargs), {stage: expected for stage in self.STAGES})
+
+    def test_rest_omission_is_rest_incomplete_never_a_decision_difference(self):
+        for index in range(len(lock_events(control()))):
+            data = control()
+            event = lock_events(data)[index]
+            for page in data["rest_timeline_pages"]:
+                if event in page:
+                    page.remove(event)
+            with self.subTest(index=index):
+                for stage, (outcome, reason) in self.outcomes(data=data).items():
+                    self.assertEqual(outcome, "rest incomplete", (stage, reason))
+
+    def test_a_rest_duplicate_is_rest_incomplete(self):
+        data = control()
+        page = data["rest_timeline_pages"][0]
+        page.insert(3, dict(page[2]))
+        self.assertBoth(("rest incomplete", "duplicate event"), data=data)
+
+    def test_graphql_substitution_at_an_equal_second(self):
+        data = control()
+        lock_nodes(data)[5]["id"] = "LE_OTHER"
+        self.assertBoth(("graphql inconsistent", "digest mismatch"), data=data)
+
+    def test_graphql_duplicates_and_ambiguous_order_are_the_faulted_views_outcome(self):
+        data = control()
+        nodes = data["graphql_label_pages"][0]["nodes"]
+        nodes.insert(1, dict(nodes[0]))
+        self.assertBoth(("graphql inconsistent", "duplicate event"), data=data)
+        data = control()
+        locks = lock_nodes(data)
+        locks[1]["createdAt"] = locks[0]["createdAt"]
+        found = self.outcomes(data=data)
+        self.assertEqual({o for o, _ in found.values()}, {"graphql inconsistent"})
+        data = control()
+        events = lock_events(data)
+        events[1]["created_at"] = events[0]["created_at"]
+        self.assertEqual({o for o, _ in self.outcomes(data=data).values()}, {"rest incomplete"})
+
+    def test_drift_head_change_and_input_change_are_observation_changed(self):
+        data = control()
+        data["rest_timeline_pages"][-1].append({"id": 6999, "node_id": "LE_S99", "event": "labeled",
+                                                "created_at": "2000-01-05T00:00:00Z",
+                                                "actor": dict(lock_events(data)[0]["actor"]),
+                                                "label": {"name": "sdd:review-triage", "color": "ededed"}})
+        data["graphql_label_pages"][-1]["nodes"].append({"id": "LE_S99", "createdAt": "2000-01-05T00:00:00Z",
+                                                         "label": {"name": "sdd:review-triage"}})
+        self.assertBoth(("observation changed", "drift"), data=data)
+        self.assertBoth(("observation changed", "drift"), data=data, ref=flipped_reference())
+
+        def moving(reads=[]):
+            def override(method, path, request):
+                if path == "/repos/octo/repo/pulls/14":
+                    reads.append(1)
+                    pull = control()["pull"]
+                    if len(reads) > 1:
+                        pull["head"]["sha"] = "b" * 40
+                    return response(200, pull)
+            return override
+        for stage in self.STAGES:
+            result, _, _ = self.runner.run_stage(stage, override=moving([]), ref=flipped_reference())
+            self.assertEqual((result.outcome, result.reason), ("observation changed", "head changed"))
+        self.assertBoth(("observation changed", "input changed"), unchanged=lambda: False)
+        self.assertBoth(("observation changed", "input changed"), unchanged=lambda: 1 / 0)
+
+    def test_graphql_unread_by_the_readers_own_rule_is_source_skipped(self):
+        quiet = control()
+        for thread in quiet["review_threads"]:
+            thread["isResolved"] = False
+        self.assertBoth(("source skipped", "not read"), data=quiet, ref=control_reference(quiet))
+
+    def test_partial_pages_are_the_faulted_views_outcome(self):
+        calls = {"n": 0}
+
+        def rest_partial(method, path, request):
+            if path == "/repos/octo/repo/issues/14/timeline":
+                calls["n"] += 1
+                if calls["n"] % 2 == 0:
+                    return response(502, {"message": "bad gateway"})
+        self.assertEqual({o for o, _ in self.outcomes(override=rest_partial).values()}, {"rest incomplete"})
+        data = control()
+        data["graphql_label_pages"][0]["pageInfo"]["endCursor"] = None
+        self.assertBoth(("graphql inconsistent", "partial page"), data=data)
+
+    def test_one_flipped_eligibility_at_a_later_head(self):
+        self.assertBoth(("equivalence not established", "eligibility at later head"), ref=flipped_reference())
+        self.assertBoth(("rest incomplete", "digest mismatch"), ref=flipped_reference(incident_head="a" * 40))
+        only_graphql = flipped_reference(views=("graphql",))
+        self.assertBoth(("equivalence not established", "eligibility at later head"), ref=only_graphql)
+
+    def test_eligibility_precedence_and_guards(self):
+        same_view = flipped_reference(views=("rest",))
+        same_view["views"]["rest"]["start_digest"] = "1" * 64
+        self.assertBoth(("rest incomplete", "digest mismatch"), ref=same_view)
+        counted = flipped_reference(views=("rest",))
+        counted["views"]["rest"]["starts"] = 18
+        self.assertBoth(("rest incomplete", "count mismatch"), ref=counted)
+        other_view = flipped_reference(views=("rest",))
+        other_view["views"]["graphql"]["start_digest"] = "1" * 64
+        self.assertBoth(("equivalence not established", "eligibility at later head"), ref=other_view)
+        substituted = flipped_reference(views=("rest",))
+        substituted["views"]["rest"]["boundary_id_digest"] = "3" * 64
+        self.assertBoth(("rest incomplete", "digest mismatch"), ref=substituted)
+        real = diagnostic.derive
+
+        def faulted(*args, **kwargs):
+            derivation = real(*args, **kwargs)
+            derivation.views["rest"].faults.add("partial")
+            derivation.views["rest"].complete = False
+            return derivation
+        with patch.object(diagnostic, "derive", side_effect=faulted):
+            self.assertBoth(("rest incomplete", "partial page"), ref=flipped_reference(views=("rest",)))
 
 
 UTC_TEXT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")

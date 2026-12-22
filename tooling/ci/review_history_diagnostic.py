@@ -1130,7 +1130,8 @@ def _view_reason(view: View, faults: set, compared: dict | None, reviewed: dict,
 
 
 def classify(transport: Transport, stage: str, reader, derivation: Derivation, digests: dict, *, category: str,
-             reader_times: set | None, live_head: str, head_changed: bool, binding: dict) -> tuple[str, str]:
+             reader_times: set | None, live_head: str, head_changed: bool, binding: dict,
+             input_changed: bool = False) -> tuple[str, str]:
     """research.md R6 from the bound stage onward: access, decision, observation, skip, eligibility, views."""
     extra = _thread_faults(transport, stage)
     compared, reasons = {}, {}
@@ -1152,6 +1153,8 @@ def classify(transport: Transport, stage: str, reader, derivation: Derivation, d
     binding["decision"] = "demonstrated"
     if head:
         return "observation changed", "head changed"
+    if input_changed:
+        return "observation changed", "input changed"
     if any(c and c["drift"] for c in compared.values()):
         return "observation changed", "drift"
     if not category and any(not derivation.views[s].read and not reasons[s] for s in VIEWS):
@@ -1183,9 +1186,11 @@ def _counts(derivation: Derivation, digests: dict) -> dict:
 
 
 def run_python_stage(transport: Transport, stage: str, reader, digests: dict, *, approved_head: str, revision: str,
-                     pinned_digest: str, identity: bool, clock: Callable[[], str] = _utc_now) -> StageResult:
+                     pinned_digest: str, identity: bool, clock: Callable[[], str] = _utc_now,
+                     unchanged: Callable[[], bool] = lambda: True) -> StageResult:
     """Run one Python Level 1 stage (gates or sweep) through the read-only transport; exactly one outcome.
 
+    `unchanged` reports whether the digest file and dispatch inputs still hold what the run bound (R6).
     A stage-scope stop ends only this stage; a run-scope stop propagates to the run.
     """
     if stage not in READER_ARGV:
@@ -1198,7 +1203,7 @@ def run_python_stage(transport: Transport, stage: str, reader, digests: dict, *,
         return StageResult(stage, outcome, reason, binding, counts or {}, (started, clock()))
     try:
         return _python_stage(transport, stage, reader, digests, binding, result, approved_head=approved_head,
-                             revision=revision, pinned_digest=pinned_digest, identity=identity)
+                             revision=revision, pinned_digest=pinned_digest, identity=identity, unchanged=unchanged)
     except Stop as stop:
         if stop.scope == "run":
             raise
@@ -1206,7 +1211,7 @@ def run_python_stage(transport: Transport, stage: str, reader, digests: dict, *,
 
 
 def _python_stage(transport, stage, reader, digests, binding, result, *, approved_head, revision, pinned_digest,
-                  identity) -> StageResult:
+                  identity, unchanged) -> StageResult:
     pull = _live_pull(transport)
     live_head = pull["head"]["sha"]
     if live_head != approved_head:
@@ -1244,9 +1249,13 @@ def _python_stage(transport, stage, reader, digests, binding, result, *, approve
     actors = _actors(transport)
     head_changed = _live_pull(transport)["head"]["sha"] != live_head
     derivation = derive(transport, stage, reader, actors=actors)
+    try:
+        input_changed = unchanged() is not True
+    except Exception:
+        input_changed = True
     outcome, reason = classify(transport, stage, reader, derivation, digests, category=category,
                                reader_times=reader_times, live_head=live_head, head_changed=head_changed,
-                               binding=binding)
+                               binding=binding, input_changed=input_changed)
     return result(outcome, reason, _counts(derivation, digests))
 
 
