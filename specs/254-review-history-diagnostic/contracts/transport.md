@@ -70,13 +70,24 @@ diagnostic reads. Each request, and the pre-check's Node child, has a
 timeout equal to the remaining stage or run budget minus the exit
 reserve: it ends at the earlier of the stage deadline and the run
 deadline (`created_at` + 10 minutes), so it can't outlive either cap
-(Q26). A timed-out request reports the cap whose deadline it hit. One
+(Q26). That timeout is one end-to-end deadline per request, enforced
+in this process by cancellation, not a socket timeout: name resolution
+waits no later than the deadline and a late lookup opens no connection;
+a watchdog shuts down the TCP socket at the deadline whether the
+request is connecting, in the TLS handshake, sending, waiting for
+headers or reading a body that keeps making slow progress (research.md
+R8). A timed-out or cancelled request reports the cap whose deadline it
+hit, and its partial response is never recorded. Any other connection
+failure (resolution error, refused connection, TLS error, truncated
+body) is `visibility uncertain`, as before. One
 request's cost is the largest drop in `x-ratelimit-remaining` seen
 between consecutive responses of that API in this run, and at least 1.
 The transport never sends when its last observation, minus that cost,
 would fall below the reserve; it can't bound other workflows' use
-between observations. A missing rate-limit header is `visibility
-uncertain`.
+between observations, including another diagnostic run's. Approving
+and dispatching one diagnostic at a time is an operator precaution
+(quickstart.md §3), not a guarantee. A missing rate-limit header is
+`visibility uncertain`.
 
 ## Pagination
 

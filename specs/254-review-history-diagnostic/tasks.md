@@ -139,12 +139,26 @@ and finds every precondition enforced or explicitly operator-checked.
 
 ---
 
+## Phase 8: Review follow-up — end-to-end request deadline and one run at a time
+
+**Purpose**: Maintainer decisions on review escalations E5015883375 and
+E5016249898 (PR #257 comment 7950059751). No workflow change.
+
+- [ ] T016 [US1] Replace `urllib_opener` in `tooling/ci/review_history_diagnostic.py` with the end-to-end deadline opener of research.md R8 and `contracts/transport.md` Caps and timeouts: an absolute monotonic deadline per request; name resolution in a daemon thread awaited no later than the deadline; TLS with certificate and host-name verification for `api.github.com`, no proxy, no redirect following; a watchdog that shuts down the TCP socket at the deadline; each socket operation given only the remaining time; a cancelled or late request raises the timeout the transport maps to its cap; other connection failures map to `visibility uncertain` in `Transport.send`. Resolver, TLS wrapping and clock are injectable for tests only. Tests first, offline against loopback peers with real sub-second deadlines: a blocked resolver stops at the deadline and its late result opens no connection; a peer that accepts TCP but never completes the TLS handshake, one that never sends headers, and one that sends a body byte well inside every socket timeout each return within the deadline plus a small tolerance with the cap, the peer observes the connection close, and no partial response is recorded; a resolution error, refused connection and truncated body are `visibility uncertain`; no request thread other than an abandoned lookup outlives the call, and the token never reaches the lookup or watchdog thread.
+  Check: the new tests fail with the current `urllib_opener` (at least the slow-body and blocked-resolver cases) and pass with the new opener; all existing module tests pass unchanged.
+- [ ] T017 [US4] Add the operator precaution to `docs/review-history-diagnostic.md` (stop conditions or procedure): approve and dispatch one diagnostic at a time, never while another is queued or running; each run's rate-limit reserve is per run, so this is a precaution, not a guarantee (quickstart.md §3).
+- [ ] T018 Repeat the T015 validation for the changed files. Record the observed results with `gates.py log`, not here.
+  Check: all commands pass; no existing workflow, reader or test file changed (SC-006, SC-007).
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
 
 - Setup (T001) → Foundational (T002–T005, in order) → US1 (T006–T009) →
-  US2 (T010–T011) → US3 (T013, then T012) → US4 (T014) → Polish (T015).
+  US2 (T010–T011) → US3 (T013, then T012) → US4 (T014) → Polish (T015)
+  → Review follow-up (T016, T017, then T018).
 - US2's CLI (T011) needs the stage runners from US1; US3 (T013) extends the
   binding from T006 and T008 and the CLI from T011.
 - T012 (the workflow entry point) depends on T013, so every push that has

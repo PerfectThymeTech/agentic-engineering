@@ -68,6 +68,7 @@ Expected results:
 | Every state-changing request type (`PUT`, `PATCH`, `DELETE`, REST `POST`, GraphQL mutation, other host) | refused before sending (SC-002) |
 | Each cap and the rate-limit reserve | `stopped` with its fixed reason, within the cap (SC-005) |
 | A request that is still running at its stage or run deadline | ends at the deadline with `stage time cap` or `run time cap` |
+| Real opener against a loopback peer, deadline reached while resolving the name (blocked resolver), connecting, in the TLS handshake (peer never answers), waiting for headers, or reading a body that sends a byte well inside every socket timeout | returns within the deadline plus a small tolerance with the cap; the peer sees the connection close; a late lookup result opens no connection; no partial response recorded (review E5015883375) |
 | A response whose headroom is already below the reserve | no further send; `stopped` (`rate limit reserve`) |
 | Concurrent dispatches, rerun (attempt 2), lagging listing, wrong run number or workflow, run created before approval, approval ever edited (including between two runs), unreadable run values | refused before any history read (SC-008) |
 | Configured `SDD_MAINTAINERS` list; an actor or approval author in `BLOCKED_USERS` | the list decides who is a maintainer; a blocked user is refused |
@@ -106,6 +107,9 @@ Contracts: [dispatch-and-approval](contracts/dispatch-and-approval.md),
    new approval.
 2. Actions → *Review history diagnostic* → *Run workflow* on the default
    branch with `pr`, `approval`, `reference`. Dispatch once; never rerun.
+   Approve and dispatch only one diagnostic at a time: don't start one
+   while another is queued or running. Each run's rate-limit reserve is
+   per run, so this is a precaution, not a guarantee.
 3. To stop: cancel the run. A cancelled or refused run consumes the
    approval; a new run needs a new approval.
 4. Read the five `review-history-diagnostic stage=` lines and the run line

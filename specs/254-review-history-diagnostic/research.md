@@ -474,7 +474,32 @@ deadline is its start + 3 minutes. Each request, and the pre-check's Node
 child, gets a timeout equal to the remaining stage or run budget minus
 the exit reserve, that is, the earlier of the two deadlines minus now, so
 a slow request ends at its deadline (`stage time cap` or `run time cap`)
-instead of overrunning it (Q26 A). The transport reads
+instead of overrunning it (Q26 A). That timeout is one end-to-end
+deadline for the whole request, not a per-socket-operation timeout
+(review E5015883375). The opener fixes it as an absolute monotonic
+deadline when the request starts and enforces it in the existing
+Python process across every phase: name resolution, connect, TLS
+handshake, sending, response headers and body consumption. Name
+resolution runs in a daemon thread that gets only the host name; the
+opener waits for it no later than the deadline and, when it's late,
+stops with the cap before any connection opens, so no request byte or
+credential is sent and a late result is discarded. The connection then
+goes to the resolved address with the same certificate and host-name
+verification for the API host, no proxy and no redirect following (the
+transport still routes every hop). A per-request watchdog timer shuts
+down the TCP socket under TLS at the deadline, so a phase blocked in
+connect, handshake, send or a read that keeps making slow progress
+returns at once; each blocking socket operation also gets only the time
+left to the deadline. A request cancelled this way reports the cap
+whose deadline it hit, and its partial response is never recorded or
+classified. The token stays in this process's request headers; the
+lookup and watchdog threads never see it, and the route, method and
+GraphQL checks still run before resolution. Trade-off: CPython can't
+interrupt a running `getaddrinfo`, so a late lookup is abandoned, not
+killed. It holds no credential, sends no API request and ends with the
+process. A caller that only stops waiting isn't cancellation: the
+offline tests prove the peer sees the connection close at the deadline.
+The transport reads
 `x-ratelimit-remaining` / `x-ratelimit-limit` from every response
 (REST and GraphQL separately) and, before each send, requires the last
 observed headroom minus one request's cost to be at least 50% of the
@@ -484,7 +509,12 @@ least 1 (REST and GraphQL separately). It never sends when its last
 observation would fall below the reserve; other workflows' use between
 observations can't be bounded, and the guarantee is stated that way. A
 response that shows headroom already below the reserve stops the stage
-before the next send (`rate limit reserve`).
+before the next send (`rate limit reserve`). Another diagnostic run is
+one of those other workflows: the reserve is per run, not global.
+Operators approve and dispatch one diagnostic at a time (quickstart.md
+§3); that's a precaution, not a guarantee, and the workflow adds no
+concurrency group or shared budget (review E5016249898, maintainer
+decision).
 
 **Rationale**: Q6 A, Q26 A, FR-006, SC-005.
 
@@ -494,6 +524,15 @@ a slow request could overrun the stage or run cap, weakening a
 fail-closed bound. Send each API's first request without a headroom
 check and the authorization reads under the job timeout only (Q43 B):
 rejected; SC-005's guarantee would be empty for exactly those requests.
+Keep `urllib` with its socket timeout (review E5015883375): rejected; it
+bounds each blocking operation, not name resolution or the whole
+request, so a slowly streaming body can overrun the cap. Wait for the
+request in a thread and return at the deadline: rejected; a caller
+timeout isn't cancellation, and the request keeps running with the
+token. Send authenticated requests from a terminable child process:
+rejected; it moves the token across the process boundary. A concurrency
+group or a shared cross-run rate-limit budget (review E5016249898):
+rejected by the maintainer; the per-run contract stays.
 
 ## R9. Workflow isolation
 

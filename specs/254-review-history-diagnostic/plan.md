@@ -73,8 +73,10 @@ only, default branch only.
 
 **Constraints**: Read-only transport; `GITHUB_TOKEN` read scopes only;
 ≥50% REST and GraphQL rate-limit headroom kept before every send;
-`GET /rate_limit` and the run record read first, then per-request and
-Node-child timeouts ending at the stage or run deadline;
+`GET /rate_limit` and the run record read first, then an end-to-end
+per-request deadline (resolution through body, cancelled in-process,
+research.md R8) and a Node-child timeout, both ending at the stage or
+run deadline;
 run budget counted from the run's `created_at`, with a 2-minute exit
 reserve (job `timeout-minutes: 12`); trust inputs from the existing
 `SDD_MAINTAINERS` and `GH_AW_GITHUB_BLOCKED_USERS` repository variables;
@@ -193,4 +195,8 @@ the reason it was rejected (constitution VII). R10 has none.
 | R7 | Read the approval's edit history (`userContentEdits`) and refuse only if an earlier version named another run number (Q23 B) | Adds a query and a parse surface to prove what refusing any edit proves with values the run already reads. |
 | R8 | Keep check-before-send only and restate SC-005 as "never starts a request past a cap" (Q26 B) | A slow request could overrun the stage or run cap, weakening a fail-closed bound. |
 | R8 | Send each API's first request without a headroom check and the authorization reads under the job timeout only (Q43 B) | SC-005's guarantee would be empty for exactly those requests. |
+| R8 | Keep `urllib` with its socket timeout (review E5015883375) | Bounds each blocking operation, not name resolution or the whole request; a slow body can overrun the cap. |
+| R8 | Wait for the request in a thread and return at the deadline | A caller timeout isn't cancellation; the request keeps running with the token. |
+| R8 | Send authenticated requests from a terminable child process | Moves the token across the process boundary. |
+| R8 | A concurrency group or shared cross-run rate-limit budget (review E5016249898) | Rejected by the maintainer; the per-run contract stays, one run at a time is an operator precaution. |
 | R9 | An agentic (gh-aw) workflow | Adds an agent and safe outputs to a read-only diagnostic. |
