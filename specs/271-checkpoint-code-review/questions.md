@@ -2,10 +2,10 @@
 feature: 271-checkpoint-code-review
 gate: analyze
 round: 3
-status: open
+status: answered
 ---
 
-# Open question: approval
+# Approval question: answered
 
 Analyze pass 3 at design revision `58b8793` found nothing left to resolve
 (`{"revision": "58b8793", "pass": 3, "finding_ids": []}`). Answer from any
@@ -91,3 +91,18 @@ questions and options are in this file at commit `4c75fb5`.
   recur for the same review ([research R6](research.md#r6-refresh-after-a-clean-review)).
 - These answers direct design fixes. They don't approve implementation,
   publication or rollout.
+
+### Implementation approval
+
+Reply to Q11 (design revision `58b8793eb8575b529cd7de8cd160e708a813a40e`):
+**A, approve**.
+
+- Author: @marvinbuss, who selected approve in the Project form on 2026-12-22.
+  The coordinator session `f757d6ec-331a-4d20-ae2d-591a64c78444` relayed it to
+  this session; there is no pull request comment to link.
+- It covers local implementation of the nine tasks, including the
+  initial-readiness counting exception: initial readiness counts once,
+  whichever account it shows. A person's later request isn't counted, also
+  after a return to draft.
+- It doesn't cover a push, pull request, merge, live experiment or ruleset
+  switch.
