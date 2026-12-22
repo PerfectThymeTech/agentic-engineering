@@ -1,7 +1,7 @@
 ---
 feature: 258-locked-stage-verification
 issue: 258
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 3
 plan: done
@@ -9,9 +9,9 @@ tasks: done
 analyze: passed
 analyze_passes: 4
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
+approval: approved
+approved_by: marvinbuss
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -79,3 +79,5 @@ on the human's behalf.
 - 2026-12-22 — analyze pass 4 at 34983c8: 0 findings (scan finding_ids []); size 6 tasks, 3 phases, none exceeded
 - 2026-12-22 — analyze passed after 4 pass(es); waiting for approval
 - 2026-12-22 — Q25 implementation approval posted (P258g, round 4, design revision 34983c8)
+- 2026-12-22 — approved for implementation by @marvinbuss (P258g Q25 A, live session, design revision 34983c8; documentation tasks T001-T006 only, no run or lock)
+- 2026-12-22 — implement session: T001–T001 (Phase 1: User Story 1)

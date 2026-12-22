@@ -2,7 +2,7 @@
 feature: 258-locked-stage-verification
 gate: analyze
 round: 4
-status: open
+status: answered
 presentation_id: P258g
 ---
 
@@ -36,7 +36,10 @@ items.
 
 ## Ready
 
-## Q25: Implementation approval
+None. Q25 was answered (see Settled); its presented text follows as
+the record.
+
+### Q25: Implementation approval
 
 **Question:** Do you approve the spec, plan, and tasks for implementation?
 
@@ -132,6 +135,11 @@ None.
 
 ## Settled
 
+- Q25: A (P258g), by @marvinbuss in a live session on 2026-12-22,
+  design revision 34983c8: approved for implementation of the
+  documentation tasks T001-T006 only. Grants no run, lock, dispatch,
+  private read, change to #185 or its issue, settings change, readiness,
+  report approval or merge.
 - Q24: A (P258f), by @marvinbuss: uncertain V1 overlap coverage refuses
   at V1, before any write (`overlap coverage uncertain`); `unexpected
   write` applies only to uncertainty found after V1. Integrated in
