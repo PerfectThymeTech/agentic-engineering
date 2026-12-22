@@ -1426,7 +1426,7 @@ class EffectTest(unittest.TestCase):
         unrelated = {
             "before instruction": lambda d: self.comments(d)[-1].update(createdAt="2026-12-02T23:00:00Z"),
             "unattributed": lambda d: self.comments(d)[-1].update(
-                body=self.comments(d)[-1]["body"].replace("issuecomment-901", "issuecomment-902")),
+                body=re.sub(r"^Decision .*\n", "", self.comments(d)[-1]["body"], flags=re.M)),
         }
         for name, change in unrelated.items():
             with self.subTest(name):
@@ -1496,6 +1496,26 @@ class EffectReportTest(unittest.TestCase):
         self.assertEqual({(e["state"], e["revision"], e["current"]) for e in six_moved["effects"]},
                          {("absent", HEAD, False)})
         self.assertEqual(len(six_moved["effects"]), 12)
+
+    def test_attributed_reply_survives_without_source_or_receipt(self):
+        for origin in ("known", "missing", "ambiguous"):
+            with self.subTest(origin=origin):
+                document = interrupted()
+                recorded = document["history"]
+                recorded["timeline"].pop()  # The original grouped response was not recorded.
+                recorded["publications"].clear()
+                if origin == "missing":
+                    recorded["runs"].pop()
+                elif origin == "ambiguous":
+                    recorded["runs"].append(dict(recorded["runs"][-1], attempt=2, head_sha=self.NEW))
+                result = self.moved(document)
+                [reply] = result["effects"]
+                self.assertEqual((reply["entry"], reply["kind"], reply["state"], reply["blocking"], reply["current"]),
+                                 ("E10", "reply", "uncertain", True, False))
+                self.assertEqual(reply["revision"], HEAD if origin == "known" else None)
+                self.assertEqual(reply["missing"], ["source", "receipt"])
+                self.assertEqual(reply["links"], {"thread": "https://github.com/octo/repo/pull/14#discussion_r10"})
+                self.assertNotIn("item", reply)
 
     def test_newer_inline_decision_does_not_replace_an_earlier_effect_source(self):
         old = person(13, "triage: reject -- already covered", "2026-12-03T00:00:00Z")

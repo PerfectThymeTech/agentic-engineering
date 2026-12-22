@@ -832,7 +832,7 @@ class Effect:
     """One reply or resolution, keyed by instruction source, thread root, revision and kind (data-model.md)."""
     source: int
     entry: str
-    revision: str
+    revision: str | None
     kind: str
     observations: Mapping[str, int | None]
     state: str
@@ -849,6 +849,13 @@ def _attribution(snapshot: Snapshot, entry: str) -> re.Pattern[str]:
     return re.compile(rf"^Decision {entry}: [^\n]*\({pr}#(issuecomment-|discussion_r)([1-9][0-9]*)\)", re.M)
 
 
+def _reply_run(snapshot: Snapshot, body: str) -> int | None:
+    footer = _FOOTER.findall(body)[-1]
+    server = re.escape(f"https://github.com/{snapshot.pr.repository}/actions/runs/")
+    runs = re.findall(rf"\brun:\s*{server}([1-9][0-9]*)(?=[\s,]|$)", footer)
+    return int(runs[0]) if len(runs) == 1 else None
+
+
 def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruction,
              revision: str) -> tuple[list[tuple[int, int]], bool]:
     """Visible, unedited triage replies after the instruction that attribute it and complete its action,
@@ -861,7 +868,6 @@ def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruct
     url = f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}#{anchor}{instruction.source}"
     attribution = (f"Decision {entry}: {instruction.action} by `{instruction.actor}` ([source]({url}))"
                    if instruction.grouped else triage_decisions.recheck_line(int(entry[1:]), url))
-    run = re.compile(rf"\brun:\s*https://github\.com/{re.escape(snapshot.pr.repository)}/actions/runs/([1-9][0-9]*)\b")
     expected = proof(snapshot, entry, instruction) if instruction.action in ("apply", "resolve") else None
     found, doubtful = [], False
     for comment in thread["comments"][1:]:
@@ -891,9 +897,9 @@ def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruct
         if not matches:
             doubtful = True
             continue
-        origin = run.search(_FOOTER.findall(body)[-1] + " ")
+        origin = _reply_run(snapshot, body)
         if origin and _number(comment.get("databaseId")):
-            found.append((comment["databaseId"], int(origin[1])))
+            found.append((comment["databaseId"], origin))
         else:
             doubtful = True
     distinct = list(dict.fromkeys(found))
@@ -1024,8 +1030,22 @@ def _historical_grouped(snapshot: Snapshot, source: int, entry: str) -> Instruct
     return None
 
 
-def _observed_instructions(snapshot: Snapshot, selections: Mapping[tuple[int, str], Instruction]
-                           ) -> Iterator[tuple[tuple[int, str, str], tuple[Instruction, bool]]]:
+def _observed_reply_revision(snapshot: Snapshot, comment: dict, body: str) -> str | None:
+    if not snapshot.covered("runs") or comment.get("lastEditedAt") or comment.get("isMinimized"):
+        return None
+    run = _reply_run(snapshot, body)
+    if not run:
+        return None
+    records = [r for r in snapshot.history["runs"] if _number(r.get("id")) == run]
+    if len(records) != 1 or not _number(records[0].get("attempt")) \
+            or records[0].get("ref") != f"refs/heads/{snapshot.pr.branch}":
+        return None
+    head = _text(records[0].get("head_sha"))
+    return head if _HEAD.fullmatch(head) else None
+
+
+def _observed_replies(snapshot: Snapshot, selections: Mapping[tuple[int, str], Instruction]
+                      ) -> Iterator[tuple[tuple[int, str, str | None], tuple[Instruction | None, bool]]]:
     for thread in snapshot.history["threads"]:
         comments = thread.get("comments")
         if not isinstance(comments, list) or not comments or not isinstance(comments[0], dict):
@@ -1038,7 +1058,8 @@ def _observed_instructions(snapshot: Snapshot, selections: Mapping[tuple[int, st
         for comment in comments[1:]:
             if not isinstance(comment, dict) or not (body := _text(comment.get("body"))).startswith(_DISPOSITIONS):
                 continue
-            for anchor, reference in attribution.findall(body):
+            references = attribution.findall(body)
+            for anchor, reference in references:
                 source = int(reference)
                 context_missing = False
                 if anchor == "discussion_r":
@@ -1050,8 +1071,13 @@ def _observed_instructions(snapshot: Snapshot, selections: Mapping[tuple[int, st
                         instruction = _historical_grouped(snapshot, source, entry)
                         context_missing = True
                 created = _time(comment.get("createdAt"))
-                if instruction and instruction.revision and (not created or created >= instruction.created):
-                    yield (source, entry, instruction.revision), (instruction, context_missing)
+                if instruction and instruction.revision:
+                    if not created or created >= instruction.created:
+                        yield (source, entry, instruction.revision), (instruction, context_missing)
+                elif (len(references) == 1 and _number(comment.get("databaseId")) and trusted_reply(comment)
+                      and _thread(snapshot, entry) is thread):
+                    revision = _observed_reply_revision(snapshot, comment, body)
+                    yield (source, entry, revision), (None, True)
 
 
 def effects(snapshot: Snapshot) -> list[Effect]:
@@ -1078,9 +1104,10 @@ def effects(snapshot: Snapshot) -> list[Effect]:
             raise ValueError("receipt")  # A receipt without an identity is misshapen input.
         targets[(source, f"E{root}", revision)] = None
         receipts.setdefault((source, f"E{root}", revision, receipt["kind"]), []).append(receipt)
-    observed = dict(_observed_instructions(snapshot, instructions))
-    for target in observed:
-        targets.setdefault(target, None)
+    observed = dict(_observed_replies(snapshot, instructions))
+    for (source, entry, revision), (instruction, _) in observed.items():
+        if instruction is not None and revision is not None:
+            targets.setdefault((source, entry, revision), None)
     transition_targets = set()
     for event in snapshot.history["timeline"]:
         if event.get("event") != "review_thread_resolution":
@@ -1095,10 +1122,12 @@ def effects(snapshot: Snapshot) -> list[Effect]:
                 transition_targets.add(target)
                 targets.setdefault(target, None)
     results = []
-    for target in targets:
+    for target in dict.fromkeys((*targets, *observed)):
         source, entry, revision = target
-        if target in observed:
-            instruction, context_missing = observed[target]
+        observation = observed.get(target)
+        orphan_reply = observation is not None and observation[0] is None
+        if observation is not None:
+            instruction, context_missing = observation
         else:
             instruction = (instructions.get((source, entry))
                            or _historical_inline(snapshot, source, _thread(snapshot, entry)))
@@ -1109,8 +1138,13 @@ def effects(snapshot: Snapshot) -> list[Effect]:
         if instruction and instruction.revision != revision:
             instruction = None
         for kind in KINDS:
-            key = (*target, kind)
-            results.append(read(snapshot, key, receipts.get(key, []), instruction, context_missing=context_missing))
+            if kind == "reply" and orphan_reply:
+                missing = ("source",) if revision and receipts.get((source, entry, revision, kind)) else ("source", "receipt")
+                results.append(Effect(source, entry, revision, kind, {"receipts": None, "readbacks": None},
+                                      UNCERTAIN, missing, _links(snapshot, entry, None, None)))
+            elif revision is not None and target in targets:
+                key = (source, entry, revision, kind)
+                results.append(read(snapshot, key, receipts.get(key, []), instruction, context_missing=context_missing))
     return results
 
 
@@ -1144,7 +1178,8 @@ def render(snapshot: Snapshot) -> dict:
         row = {"ordinal": ordinal, "entry": effect.entry, "kind": effect.kind, "revision": effect.revision,
                "current": effect.revision == snapshot.head, "state": effect.state, "blocking": effect.blocking,
                "missing": list(effect.missing), "observations": dict(effect.observations), "links": dict(effect.links)}
-        item = items.get((effect.entry, effect.links.get("instruction")))
+        instruction = effect.links.get("instruction")
+        item = items.get((effect.entry, instruction)) if instruction else None
         if item:
             row["item"] = item
         readings.append(row)
