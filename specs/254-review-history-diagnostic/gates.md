@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: in-progress
-converge_passes: 0
+converge: converged
+converge_passes: 1
 converge_gap_passes: 0
 review_rounds: 0
 updated: 2026-12-22
@@ -148,3 +148,5 @@ on the human's behalf.
 - 2026-12-22 — paused after T014: Phase 6 done (one-phase limit)
 - 2026-12-22 — resumed: implement T015 from 12a8098
 - 2026-12-22 — T015 offline validation at 12a8098: module tests 132/132 OK; full suite 1432 run, 2 failures are local-only missing prerequisites (dependency-review action checkout, PSScriptAnalyzer) that run in CI Harness checks; check_action_pins OK (19 files); actionlint v1.7.12 (CI pin 914e7df) clean on review-history-diagnostic.yml; diff vs origin/main (merge base 8e65ebe, main merged) is 8 added files, all in plan.md, plus the feature dir, no existing workflow/reader/test modified, triage_sweep.py and notify.py byte-identical (SC-006, SC-007)
+- 2026-12-22 — converge pass 1 (full, initial) at 5182080 (tree 235dc35, approval design 1bd0d58, base 8e65ebe): 69/69 keys checked (FR-001..015, US1-4 ACs, SC-001..008, 9 plan decisions, T001..T015, constitution I-VII, 2 test groups); 0 gaps, 0 open tasks; checks all success: module unittest 132, check_action_pins, actionlint v1.7.12, node --check, sdd_gates local, CI run 51015617566 attempt 1 (Harness checks incl. full suite, Project checks, Dependency review), SDD gates run 51015617390 attempt 1; local full-suite failures were missing prerequisites only (pass in Harness checks); next=eligible
+- 2026-12-22 — converged after 1 pass(es); tests green
