@@ -59,6 +59,8 @@ The existing private `--mapping-evidence` file, valid for one hour.
 | `method`, `access`, `sharepointRoot`, R5 and R6 | required | not used |
 
 It stays outside the record and synced storage. Reads need no `singleWriter`.
+It names the current cycle, so a completed save ends it and the participant is
+asked again before the next cycle.
 A test record elsewhere needs no file.
 
 ## Transfer set
@@ -97,8 +99,10 @@ Entity `SaveChoice`. Guidance only; nothing is stored.
 | Attached writable task folder | Hold private output; hold a record only if the helper can read and write it there | Prove rights, sync or a cloud copy | Check the exact folder, then use the existing mode rules |
 | Link or cloud reference without a folder | Identify a destination | Give the helper files to read or write | Synced desktop handoff |
 | Read-only copy | Support reading, research and answers | Start or save a cycle | Transfer set, then the synced desktop handoff |
-| The assistant's own file tools | Create one new file, after one approval, when seen in this session | Replace safely, protect from other writers, save a cycle or verify it | Separately authorized synthetic sample only; otherwise the synced desktop handoff |
+| The assistant's own file tools | Create new files one at a time, each with its own platform approval, and refuse an existing name, when seen in this session | Replace safely, protect from other writers, save a cycle or verify it | Separately authorized synthetic sample only; otherwise the synced desktop handoff |
 
 Each row is judged on its own evidence in the current session. A missing
 folder says nothing about the connector, and a connector says nothing about
-the folder.
+the folder. Uploading several files, even with the manifest last, is not a
+save. Only the first download in a conversation, or a separate read of the
+synced copy, counts as a fresh comparison.

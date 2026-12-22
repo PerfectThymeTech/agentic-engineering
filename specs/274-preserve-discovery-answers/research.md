@@ -3,7 +3,7 @@
 Findings come from the code at `eb92edf5`, the settled decisions in
 [#233](../233-cowork-research-shared-saves/plan.md) and the maintainer's
 clarify answers. This work used no live session. The separate pilot supplied
-one [observation](#pilot-observation-one-created-file).
+these [observations](#pilot-observation-created-files).
 
 ## Reported gaps checked against the code
 
@@ -87,7 +87,7 @@ one [observation](#pilot-observation-one-created-file).
 - **Rationale**: The build ID already separates builds and pins open cycles.
 - **Alternatives**: 2.1.0 changes 13 roles without a release to compare with.
 
-## Pilot observation: one created file
+## Pilot observation: created files
 
 Reported by the separate live pilot, with identifiers left out:
 
@@ -101,10 +101,22 @@ Reported by the separate live pilot, with identifiers left out:
   intended parent folder.
 - The upload and the item lookup returned no version tag. The download did.
 
-This shows one create in one session. It does not prove conditional
-replacement, protection from other writers, a save of several files or a
-check from a fresh session. The create result had no version, so it cannot
-serve as version-bound evidence. `cloudVerified` stays false.
+A later scratch test added:
+
+- Two content files and then a manifest were uploaded one at a time. The first
+  download of each and a separate read of the synced PC copy matched exactly.
+- Creating a file under an existing name, set to fail on a conflict, was
+  refused. The original was intact and no renamed copy appeared.
+- Every attempt needed its own native approval.
+- A second download in the same conversation reused the earlier copy, so it
+  is not fresh proof on its own.
+- An item query showed the current version tag and a quickXorHash, not a
+  SHA-256.
+
+This shows separate creates and one refused duplicate. It does not prove
+conditional or atomic replacement, an exclusive lock, one save of several
+files, recovery, or a check from a fresh session. A version tag seen in a
+query is not bound to downloaded bytes. `cloudVerified` stays false.
 
 ## Limits that only a live session can settle
 
@@ -112,5 +124,5 @@ serve as version-bound evidence. `cloudVerified` stays false.
 - Whether a two-option question renders with only Yes and No.
 - Which file tools and writable folders a given session offers.
 - Whether the assistant posts the source text immediately before the card.
-- Conditional replacement, conflicts, several files and fresh-session checks
-  through the connector.
+- Conditional or atomic replacement, an exclusive lock, competing edits, one
+  save of several files and fresh-session checks through the connector.

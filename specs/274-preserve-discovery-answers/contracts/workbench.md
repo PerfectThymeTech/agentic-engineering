@@ -68,7 +68,7 @@ messages. Confirmation never bypasses them.
 | Command | Behavior |
 | --- | --- |
 | `transfer pack --root RECORD --file ITEMS --out FILE` | Reads the record, checks that the items name its record ID and current cycle, checks each item, adds identity, base, counts and digest and writes one new private file. Never writes to the record, inside it or in a synced folder. Never overwrites. |
-| `transfer show --file FILE` | Checks the file and returns the summary: sources with titles and addresses, answers with respondents and response types, proposals, open items, the digest and one confirmation question. |
+| `transfer show --file FILE` | Checks the file and returns the summary: sources with titles and addresses, every finding with its source, answers with respondents, response types and status, proposals, open items, the digest and one confirmation question. |
 | `transfer apply --root WORK --file FILE --digest DIGEST --confirmed-by NAME` | Applies the whole set to an open private working copy, or nothing. Refuses a shared record as target. |
 
 `apply` checks everything on a private copy before it replaces any working
@@ -83,4 +83,4 @@ from that point only, and `show` says so.
 ## `mediated`
 
 `check` and `compare` keep their arguments, results and exit codes. A matching
-comparison of one created file never changes `check` from `unsupported`.
+comparison of one or more created files never changes `check` from `unsupported`.

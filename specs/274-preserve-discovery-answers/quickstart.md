@@ -9,7 +9,9 @@ $wb = 'cowork\architecture-workbench'
 python -m unittest discover -s "$wb\tests" -p test_discovery_answers.py -v
 python -m unittest discover -s "$wb\tests" -p test_research_saves.py -v
 python -m unittest discover -s "$wb\tests"
-python "$wb\tests\run-golden.py"
+python "$wb\tests\run-golden.py" list
+$golden = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+python "$wb\tests\run-golden.py" prepare sparse-first-call --to $golden --stage onboarded
 python "$wb\tools\validate-schemas.py" --self-check
 python "$wb\tools\lint-artifacts.py" --skills
 $out = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
@@ -27,11 +29,12 @@ python "$wb\tools\package-skills.py" --layout both --out $out
 | Open a test record by its own location, another location, another ID and a local-only location. Open a real record in personal storage. | Only the first succeeds, labelled as a test. The others name the mismatch. |
 | Start in a synced folder with no confirmation, No, an expired Yes, another person, record or location, and a valid Yes. | Only the valid Yes starts. Every file is unchanged after a refusal. |
 | Repeat with a lock owner, pending verification and recovery. | Existing rules apply even with a valid Yes. |
+| Complete a save, then start again within the hour. | The question is asked again before the next cycle. |
 | Start a test record outside sync. | No confirmation is needed. |
-| Pack, show and apply a set with sources, findings, a new question, answers, a proposal and open items. | One confirmation. All fields match. No decision, review or save approval exists. |
+| Pack, show and apply a set with sources, findings, a new question, answers, a proposal and open items. | The summary lists every finding with its source and every answer with its status. One confirmation. All fields match. No decision, review or save approval exists. |
 | Alter, truncate, repeat, contradict, age or redirect a set, or fail a file replacement. | The working copy is unchanged and the reason is stated. |
 | Compare save choices for a writable folder, a link, a read-only copy and file tools. | Each is named separately. The synced desktop handoff is recommended. No upload is called a save. |
-| Combine an empty task folder with a connector that created one matching file. | The connector is not reported as unavailable, the folder is not reported as writable and a cycle save stays unsupported. |
+| Combine an empty task folder with a connector that created matching files, manifest last. | The connector is not reported as unavailable, the folder is not reported as writable and a cycle save stays unsupported. |
 
 Extract all 13 role archives and the single fallback into separate folders.
 Run `python scripts\workbench.py build-info` in each and compare the build ID,

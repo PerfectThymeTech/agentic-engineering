@@ -20,6 +20,8 @@ when the session can only read the shared record.
 - Q: How should the brief treat an answer that did not come directly from a person? → A: As a separate, labelled proposal. The question stays open until a person confirms it.
 - Q: How should we check that nobody else is editing before a cycle starts? → A: One combined question in synced folders, answered only Yes or No: "Is OneDrive up to date, and is nobody else editing this project right now?" Yes is valid for up to one hour. No changes nothing and explains what to check.
 - Q: What must be confirmed when work moves from a read-only chat into a working copy? → A: As little as possible: one confirmation of one summary of the whole set.
+- Q: Does a completed save end a Yes that is less than an hour old? → A: Yes. The participant is asked again before the next cycle, because the save changed the folder.
+- Q: What does the transfer summary show for research findings? → A: Every finding with its source, and the status of each answer. It is still one summary and one confirmation.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -117,7 +119,8 @@ folders and compare every file before and after a refused start.
    answer, **Then** the record is unchanged and they are told what to check.
 6. **Given** a Yes less than an hour old for the same person, record and
    location, **When** the participant continues, **Then** they are not asked
-   again. After an hour, they are asked before the next change.
+   again. After an hour or a completed save, they are asked before the next
+   change.
 7. **Given** a test record outside synced storage, **When** it is started,
    **Then** the question is not asked.
 
@@ -139,7 +142,8 @@ fresh private working copy and compare each item with the original.
 
 1. **Given** approved research and answers in a read-only session, **When**
    the lead asks to transfer them, **Then** they see one summary with every
-   source title and address, answer, respondent, status and open item.
+   source title and address, finding, answer, respondent, status and open
+   item.
 2. **Given** that summary, **When** a named person confirms it once, **Then**
    the whole set enters the private working copy without further source
    approvals. Each item keeps its original attribution and is marked as
@@ -240,8 +244,8 @@ check the offered choices and the stated result.
   that the folder is up to date and nobody else is editing. If either is missing, expired or refused, the record
   MUST stay unchanged and the next safe step MUST be given.
 - **FR-012**: That confirmation MUST be one question with only Yes and No as
-  answers. Yes MUST be valid for at most one hour and only for the same
-  person, record and location. It MUST NOT override an existing owner, pending
+  answers. Yes MUST be valid for at most one hour, only for the same person,
+  record and location, and only until a save completes. It MUST NOT override an existing owner, pending
   verification or recovery. Test records outside synced storage MUST NOT be
   asked.
 
@@ -254,8 +258,9 @@ check the offered choices and the stated result.
   date and response type and be traceable to the transfer.
 - **FR-015**: A set that is altered, incomplete, contradictory, repeated,
   outdated or meant for another record MUST be refused as a whole without changes.
-- **FR-016**: The summary MUST show every source title and clean address and
-  every answer with its respondent. Confirming it MUST include those sources
+- **FR-016**: The summary MUST show every source title and clean address,
+  every finding with its source and every answer with its respondent and
+  status. Confirming it MUST include those sources
   for this record and MUST NOT grant decision, review or save approval.
 
 **Save choices**

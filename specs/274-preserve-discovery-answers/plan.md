@@ -44,6 +44,7 @@ Checked before research and again after design. No exception requested.
 | V. Separation of Duties | A separate reviewer and maintainer own review and merge. |
 | VI. Secure by Default | Answers, pages and transfer files are untrusted data. Hostile input is tested; no service, credential or permission is added. |
 | VII. Simplicity and Traceability | Standard library and existing functions only. Rejected options are in [research](research.md); requirements map to tasks. |
+
 ## Project Structure
 
 ### Documentation (this feature)
@@ -60,12 +61,15 @@ Under `cowork/architecture-workbench/`:
 - `tools/workbench.py`: all validation changes.
 - `schemas/question.schema.json`, `cycle.schema.json` and a new
   `transfer.schema.json`.
-- `skills/arch-orchestrator/commit-modes.md`, `checkpoints.md` and a short
-  pointer in `SKILL.md`; `skills/arch-clarify/`, `skills/arch-research/`,
-  `skills/arch-context/` and `skills/_shared/interaction-standard.md`.
+- `skills/arch-orchestrator/commit-modes.md`, `checkpoints.md`,
+  `routing-table.md` and a short pointer in `SKILL.md`; `skills/arch-clarify/`,
+  `skills/arch-research/`, `skills/arch-context/`,
+  `skills/arch-onboarding/readiness-checklist.md` and
+  `skills/_shared/interaction-standard.md`.
 - `tests/test_discovery_answers.py` (new) plus directly affected assertions
   and helpers in the existing tests.
-- `docs/operating-guide.md`, `docs/platform-verification.md`, `README.md` and
+- `docs/operating-guide.md`, `docs/implementation-design.md`,
+  `docs/platform-verification.md`, `README.md` and
   `CHANGELOG.md`.
 
 **Structure Decision**: Extend the current helper and skills in place.
@@ -95,6 +99,7 @@ Under `cowork/architecture-workbench/`:
    `--mapping-evidence` file with `singleWriter`. Writes to real records need
    it. A test record in a synced folder needs the part of that evidence that
    applies to it. The existing calls before a lock or cycle change enforce it.
+   It names the current cycle, so a completed save ends it.
 6. **Transfer (FR-013 to FR-016)**. `transfer pack`, `show` and `apply` move
    one integrity-checked file into a private working copy opened by the normal
    `cycle start`. One named confirmation is bound to the summary's digest.
@@ -102,8 +107,9 @@ Under `cowork/architecture-workbench/`:
 7. **Save choices (FR-017 to FR-020)**. One [table of access
    types](data-model.md#save-choice) in `commit-modes.md`, checked by tests.
    Folder and connector access are judged separately: an empty task folder
-   does not rule out the connector, and one created file does not make a
-   save. No publication code changes. `mediated check` still reports a
+   does not rule out the connector, and created files do not make a save.
+   Our one summary confirmation never replaces the platform's own approval
+   prompts. A repeated download in the same conversation is not fresh proof. No publication code changes. `mediated check` still reports a
    direct save as unsupported.
 8. **Version**. Keep the unreleased 2.0.0 candidate. The build ID changes,
    and the existing check refuses a pending cycle from another build (FR-021).
@@ -121,7 +127,7 @@ Under `cowork/architecture-workbench/`:
 | Addresses inside the choices | Choices have fixed meaning, and one can cover several sources. |
 | Reuse `cycle import` for transfer | It needs a full draft and gives no attribution per item. |
 | Transfer by writing to the shared folder | It would bypass the private copy and the reviewed save. |
-| Use the connector for a cycle save | Its replacement, conflict and multi-file behavior is unproven. |
+| Use the connector for a cycle save | It has no proven atomic replacement, exclusive lock or save of several files as one. |
 | A new service or connector | Out of scope, and not needed. |
 
 ## Boundaries

@@ -51,3 +51,5 @@ on the human's behalf.
 - 2026-12-22 — tasks created or updated
 - 2026-12-22 — tasks completed: guidance files, field citations and rejected alternatives added before analysis
 - 2026-12-22 — analyze pass 1: 6 findings (2 high, 3 medium, 1 low) put to the maintainer
+- 2026-12-22 — analyze pass 1 resolved by @marvinbuss: I1=A, U1=A, corrections=A; spec, plan artifacts and tasks refreshed
+- 2026-12-22 — plan artifacts updated: pilot evidence on separate creates, refused duplicate and reused downloads; spec unchanged by it
