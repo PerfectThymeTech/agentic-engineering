@@ -2030,10 +2030,9 @@ def authorize(transport: Transport, inputs: dict, env: dict, *, codeowners: str 
     for other in runs:
         if other["id"] == int(run_id):
             continue
-        titles = [other.get(key) for key in ("display_title", "name")]
-        if not any(isinstance(title, str) for title in titles):
-            raise AuthorizationRefused("approval reused")
-        if any(isinstance(title, str) and carries.search(title) for title in titles):
+        # Only `display_title` carries the run-name; `name` is the fixed workflow name.
+        title = other.get("display_title")
+        if not isinstance(title, str) or carries.search(title):
             raise AuthorizationRefused("approval reused")
     return Authorization(int(values["approval"]), author, named, comment["created_at"], comment["updated_at"],
                          recorded[0], recorded[1], workflow, False, run)

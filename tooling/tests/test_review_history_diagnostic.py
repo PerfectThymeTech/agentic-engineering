@@ -2592,6 +2592,20 @@ class AuthorizationTest(unittest.TestCase):
         found, _ = self.authorize(opener=AuthOpener(runs=[current, unrelated]))
         self.assertIsInstance(found, diagnostic.Authorization)
 
+    def test_a_listed_run_without_a_readable_display_title_refuses(self):
+        # The run's `name` is the fixed workflow name, never evidence about the approval it carries.
+        earlier = dict(AuthOpener().run, id=5, run_number=40, created_at=utc(NOW - 3000),
+                       name="Review history diagnostic")
+        earlier.pop("display_title", None)
+        current = AuthOpener().run
+        for title in (..., None, 90011, ["Review history diagnostic (PR 14, approval 90011)"]):
+            other = dict(earlier) if title is ... else dict(earlier, display_title=title)
+            with self.subTest(title=title):
+                self.refused("approval reused", opener=AuthOpener(runs=[current, other]))
+        found, _ = self.authorize(opener=AuthOpener(runs=[current, dict(
+            earlier, display_title="Review history diagnostic (PR 14, approval 90011)")]))
+        self.assertIsInstance(found, diagnostic.Authorization)
+
     def test_an_earlier_use_on_a_later_page_refuses(self):
         # T020: check 7 reads the complete listing, not only its first page (R7).
         current, earlier = AuthOpener().run, dict(AuthOpener().run, id=5, run_number=40)
