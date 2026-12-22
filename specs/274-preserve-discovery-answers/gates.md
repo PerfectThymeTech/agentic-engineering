@@ -1,18 +1,18 @@
 ---
 feature: 274-preserve-discovery-answers
 issue: 274
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: passed
-analyze_passes: 2
+analyze: in-progress
+analyze_passes: 3
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 5
 converge_gap_passes: 3
 review_rounds: 1
@@ -90,3 +90,6 @@ on the human's behalf.
 - 2026-12-22 — review round 1 verification: offline Linux Workbench unittest suite passed (386 run, 2 Windows-only skips), including both packaged layouts and golden-cycle tests; schema self-check and skills lint passed. Live Cowork and connector behavior were not tested.
 - 2026-12-22 — maintainer repair batch: merged triage round 1, whose 3 applied fixes match E5020900944, E5020901111 and E5020901176; E5020901016 stays rejected (not reproduced). CP6 change for E5020900844 withheld: plan.md:86 keeps CP6 rules unchanged, so it awaits the escalated triage decision
 - 2026-12-22 — converged after 5 pass(es); tests green (386 Workbench tests, 2 Windows-only skips; skill lint, schema self-check, both layouts)
+- 2026-12-22 — maintainer design revision for E5020900844 (PR comment 7961553122): scripted CP6 response becomes a proposal on the same card; plan decision 9, data model, contract, research and quickstart updated; tasks, analyze, approval, implement and converge reopened
+- 2026-12-22 — tasks: added Phase 12 (T021-T023) for the scripted CP6 proposal
+- 2026-12-22 — analyze pass 3: 2 finding(s) posted as questions

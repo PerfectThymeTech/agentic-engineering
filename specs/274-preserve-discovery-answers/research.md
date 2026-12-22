@@ -26,6 +26,24 @@ these [observations](#pilot-observation-created-files).
 - **Alternatives**: A new question status needs changes in every reader. A
   lower confidence on an accepted answer would still unblock decisions.
 
+### Keep a scripted CP6 response open for a person
+
+- **Decision**: Store a scripted CP6 response as a proposal on the same card.
+  The card becomes `unknown-verify`, and `question ask` shows the same card
+  again for a person's answer without `question reopen`.
+- **Rationale**: Review finding E5020900844 showed that a scripted CP6
+  response set the card to `answered`. `apply_answer` then refuses a later
+  person's answer, and the card reads like a completed checkpoint. This broke
+  FR-004 and the first plan's CP6 exception. The maintainer chose the same
+  card, with no reopen, on 2026-12-22.
+  `_pending_gates` already counts `unknown-verify` cards, and adding the next
+  CP6 card for a finding already supersedes a skipped one.
+- **Alternatives**: Keep the card `asked`. That blocks every other card
+  (`another card is pending`), and a new review after the routed fix leaves a
+  pending card that `mark_asked` won't show and `add_item_with_rules` won't
+  replace. Requiring `question reopen` adds a second card, which the
+  maintainer ruled out. The withheld fix in `da0451d` needed it.
+
 ### Require the response type on the command line
 
 - **Decision**: Refuse a content answer without `--response-source`.

@@ -83,7 +83,8 @@ Under `cowork/architecture-workbench/`:
    `unknown-verify`, so existing code keeps it open everywhere. It raises no
    depth, creates no evidence or assumption, closes no question and unblocks
    nothing. A person confirms it with the existing `--from-request` answer.
-   Approval cards refuse both types; the current CP6 rules stay unchanged.
+   Approval cards refuse both types. CP6 accepts `scripted` on test records
+   only, as a proposal (decision 9).
 2. **Brief (FR-001, FR-002, FR-005)**. `_handoff_documents` adds one answers
    section between known facts and open information, built from recorded
    answers. Proposals follow under their own label. The existing generated
@@ -113,6 +114,24 @@ Under `cowork/architecture-workbench/`:
    direct save as unsupported.
 8. **Version**. Keep the unreleased 2.0.0 candidate. The build ID changes,
    and the existing check refuses a pending cycle from another build (FR-021).
+9. **Scripted CP6 response (FR-001, FR-004)**. Maintainer revision for review
+   finding E5020900844. A scripted CP6 response on a test record is stored
+   as an answer event only, with the card's existing digests. The card
+   becomes `unknown-verify` and keeps the proposal. It is not `answered`,
+   gets no `answer` and stays a pending gate. The finding keeps its
+   disposition, and no approval, risk, deferral or unblocking is recorded.
+   A person answers the **same card** without `question reopen`:
+   `question ask` shows it again with the same ID and card digest while its
+   finding and review are current, then `question answer
+   --response-source human` records the answer. Only that human event can
+   authorize `finding dispose`. A second scripted response on the card is
+   refused. A person's Skip replaces the proposal and follows the normal
+   skipped-gate rules. After a new review, the next CP6 card for the finding
+   supersedes this one through the existing rule. A scripted choice 2 still
+   routes a fix with `--disposition open` and appears in `scriptedRoutes`
+   until a person answers the card. Like other approval responses (FR-001),
+   it stays out of the brief's answers and proposals. Other cards, response
+   types and routes are unchanged.
 
 ## Rejected alternatives
 
@@ -129,6 +148,9 @@ Under `cowork/architecture-workbench/`:
 | Transfer by writing to the shared folder | It would bypass the private copy and the reviewed save. |
 | Use the connector for a cycle save | It has no proven atomic replacement, exclusive lock or save of several files as one. |
 | A new service or connector | Out of scope, and not needed. |
+| Mark a scripted CP6 card `answered` (the first design) | A person can no longer answer it, and it reads like a completed checkpoint. |
+| Make a person run `question reopen` after a scripted CP6 response | The maintainer chose the same card, with no reopen. |
+| Keep a scripted CP6 card `asked` | It blocks every other card, and a review after the routed fix leaves a pending card that can't be shown or replaced. |
 
 ## Boundaries
 

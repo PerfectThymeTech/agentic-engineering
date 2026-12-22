@@ -10,8 +10,18 @@ step.
   4 and 6. Skip and Explain do not need it.
 - `delegated` and `scripted` return `status: unknown-verify` and
   `proposal: true`, with empty `created`, `depth` and `unblocked`.
-- Source, decision and demo approvals accept only `human`. CP6 keeps its
-  current `human` or `scripted` behavior.
+- Source, decision and demo approvals accept only `human`. CP6 accepts
+  `human`, or `scripted` on a test record.
+- A scripted CP6 response returns `status: unknown-verify` and
+  `proposal: true`, with empty `created`, `depth` and `unblocked`. The finding
+  is unchanged. A second scripted response on that card is refused.
+- `question ask` shows a CP6 card that holds a scripted proposal again, with
+  the same ID and card digest, while its finding and review are current. No
+  `question reopen` is needed. The person's answer then follows the normal
+  CP6 rules.
+- `finding dispose` accepts only a human CP6 answer. A scripted choice 2 with
+  `--disposition open` still returns `scripted: true` and no approval.
+  `scriptedRoutes` lists the finding until a person answers its card.
 - `scripted` is refused outside test records.
 - Confirming a proposal uses `--from-request --response-source human`.
 

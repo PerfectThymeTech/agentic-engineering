@@ -22,6 +22,7 @@ python "$wb\tools\package-skills.py" --layout both --out $out
 | --- | --- |
 | Answer two rounds as a person, with one Skip, one deferral, one partial, one delegated and one scripted response. Prepare the brief. | Each current answer appears once with full attribution. The delegated and scripted ones are labelled proposals and still open. Nothing else is unblocked. |
 | Confirm a proposal as a person, then refresh. | It moves to the answers. Authored text has the same bytes. |
+| On a test record, give a scripted CP6 choice 2 for a blocking finding, show the same card again and answer it as a person. | The scripted response leaves the card open, the finding unchanged and no approval. The person answers the same card without a reopen, and only that answer records a disposition. |
 | Change an answer without refreshing. | The brief is reported as out of date before a save. |
 | Answer with markup, a link, a generated-block marker and an instruction. | Plain text in the brief; block boundaries are intact. |
 | Read a record with older answers. | "Response source unknown"; no file is rewritten. |

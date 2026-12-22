@@ -14,6 +14,8 @@ Entity `AnswerEvent`.
 - `scripted` is accepted only in test records.
 - `delegated` names the person who delegated the choice.
 - CP6 approvals in `cycle.schema.json` stay `human` only.
+- A scripted CP6 event is a proposal on the card. It never fills `answer` and
+  never backs an approval.
 
 **Proposal** (derived, not stored): the last answer event of an unanswered
 question, when that event is `delegated` or `scripted` and carries content.
@@ -23,6 +25,10 @@ question, when that event is `delegated` or `scripted` and carries content.
 | open, asked or explained | `human` content | answered, or the current free-text outcome |
 | open, asked or explained | `delegated` or `scripted` content | `unknown-verify` with a proposal |
 | `unknown-verify` with a proposal | `human` content | answered; the event history remains |
+| CP6 `asked` (test record) | `scripted` | `unknown-verify` with a proposal; the finding is unchanged |
+| CP6 `unknown-verify` with a proposal | `question ask` | `asked`, same card ID and digest |
+| CP6 `asked` with a proposal | `human` response | the normal CP6 outcome; the scripted event remains |
+| CP6 with a proposal | `scripted` | refused |
 | any open state | Skip | unchanged behavior |
 
 ## Answer entry in the brief

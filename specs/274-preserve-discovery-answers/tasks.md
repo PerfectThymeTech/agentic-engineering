@@ -76,6 +76,16 @@ the result reported after created files.
 - [X] T012 Test the complete [quickstart](quickstart.md) journey in `tests/test_discovery_answers.py` with the helper extracted from each package layout (FR-020, FR-021, FR-022). Expect: answer, brief, transfer, review, named save, reopening by a second participant and interrupted-save recovery pass in both; no answered question is asked again; a cycle from another build is refused; both build IDs match.
 - [X] T013 Update `CHANGELOG.md`, `README.md`, `tests/README.md` and `docs/platform-verification.md` with the changed behavior, the pilot observation and the unverified live items, without any real identifier (FR-019, FR-022). Check: every [quickstart](quickstart.md) command, including golden runs, schemas, lint and both package layouts, passes and the documents claim no verified cloud save.
 
+## Phase 12: Design revision - scripted CP6 response (FR-004)
+
+Maintainer revision for review finding E5020900844. These tasks replace the
+"CP6 is unchanged" expectation in T001 with
+[plan decision 9](plan.md#decisions).
+
+- [ ] T021 [US1] Test and implement the scripted CP6 proposal in `tools/workbench.py` (`apply_answer`, `mark_asked`, `_cp6_response`, `_check_cp6` and `dispose_finding`), with regressions in `tests/test_discovery_answers.py` and the directly affected assertions in `tests/test_contracts.py` and `tests/test_mediated.py` (FR-004). Apply [data-model.md](data-model.md) AnswerEvent transitions for CP6. Expect: a scripted CP6 response on a test record leaves the card `unknown-verify` with a proposal, no `answer`, the finding's disposition and history unchanged, no approval, risk or unblocking, and the card still in `pendingGates`; a second scripted response on that card is refused; `question ask` shows the same card ID and digest again without `question reopen`; a person's choice 2, 3, 4 or 6 on that card then follows the normal CP6 outcome, and `finding dispose` binds to the person's event, never the scripted one; a scripted choice 2 with `--disposition open` still returns `scripted: true`, no approval, and keeps the finding in `scriptedRoutes` until a person answers, after which the route is no longer listed and the scripted event stays in `answerEvents`; a person's Skip replaces the proposal and needs `question reopen` as before; a new review lets the next CP6 card for the finding supersede the old one; scripted CP6 outside a test record and every other card and response type behave as before.
+- [ ] T022 [US1] Update `skills/arch-orchestrator/routing-table.md`, `skills/arch-orchestrator/checkpoints.md`, `skills/arch-clarify/question-contract.md`, `docs/operating-guide.md`, `docs/implementation-design.md` and `CHANGELOG.md` for the scripted CP6 proposal (FR-004). Expect: the text says a scripted CP6 response is a proposal on the same card, the person answers that card after it is shown again with no reopen, only a person's answer records a disposition and `scriptedRoutes` lists a route until then; skill lint reports no problem and no text says a scripted response answers or closes CP6.
+- [ ] T023 Run every [quickstart](quickstart.md) command again, including the new CP6 row, both package layouts and the golden runs (FR-004, FR-021). Expect: all pass and both build IDs match. Record the results with `gates.py log`.
+
 ## Dependencies
 
 - T001 before T002, T003 and T009. T002 before T003.
@@ -83,6 +93,7 @@ the result reported after created files.
 - T006 before T007. T007 before T009 and T012.
 - T010 before T011, because both edit `commit-modes.md`.
 - T012 after T001 to T011. T013 last.
+- Phase 12 follows every earlier task: T021 before T022, T022 before T023.
 
 Stories 1, 2 and 3 do not depend on each other. No task is marked `[P]`:
 nearly all of them edit `tools/workbench.py` or the same guidance file.
