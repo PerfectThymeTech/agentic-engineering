@@ -1329,7 +1329,12 @@ MALFORMED_CONTINUATIONS = {"number node": lambda page: {"data": {"node": 5}},
                            "true node": lambda page: {"data": {"node": True}},
                            "string data": lambda page: {"data": "x"},
                            "list data": lambda page: {"data": [{"node": {"comments": page}}]},
-                           "number data": lambda page: {"data": 5}}
+                           "number data": lambda page: {"data": 5},
+                           "empty list data": lambda page: {"data": []},
+                           "zero data": lambda page: {"data": 0},
+                           "null data": lambda page: {"data": None},
+                           "no data": lambda page: {},
+                           "no node": lambda page: {"data": {}}}
 
 
 def malformed_envelope(query, body):
@@ -1502,6 +1507,11 @@ class StageRunnerTest(unittest.TestCase):
                     result, transport, _ = self.run_stage(stage, data, override)
                     self.assertOutcome(result, "graphql inconsistent", "invalid record")
                     self.assertFalse(any(f["kind"] == "access" for f in transport.faults))
+            data, override = comment_continuation(lambda page: {"data": {"node": None}})
+            with self.subTest("null node", stage=stage):
+                # FR-002: a `null` node on a request the stage's reader made is an access difference.
+                result, _, _ = self.run_stage(stage, data, override)
+                self.assertOutcome(result, "equivalence not established", "access differs")
 
     def test_a_non_object_label_page_envelope_is_a_graphql_fault(self):
         for body in ({"data": "x"}, {"data": [1]}, {"data": 5}, {"data": {"repository": 5}}):
@@ -2169,6 +2179,9 @@ class PrecheckStageTest(unittest.TestCase):
             with self.subTest(name):
                 result, transport, _ = self.run_stage(data, override)
                 self.assertOutcome(result, "graphql inconsistent", "invalid record")
+        with self.subTest("null node"):
+            result, _, _ = self.run_stage(*comment_continuation(lambda page: {"data": {"node": None}}))
+            self.assertOutcome(result, "equivalence not established", "access differs")
         for body in ({"data": "x"}, {"data": [1]}, {"data": {"repository": 5}}):
             with self.subTest("label envelope", body=body):
                 result, _, _ = self.run_stage(override=malformed_envelope("timelineItems", body))
@@ -2722,6 +2735,60 @@ class PrecheckStageTest(unittest.TestCase):
         self.assertEscalation(derivation, False)
         self.assertOutcome(result, "source skipped", "not read")
         self.assertFalse(transport.views["precheck", "rest"].read)
+
+    # Comments the script rejects before their node read, though they carry the accepted source's `node_id`.
+    SHARED_NODE = {
+        "foreign": lambda c: c.update(node_id="IC_9402",
+                                      html_url="https://github.com/other/repo/pull/14#issuecomment-9401"),
+        "edited": lambda c: c.update(node_id="IC_9402", updated_at="2000-01-03T04:36:00Z"),
+        "numeric body": lambda c: c.update(node_id="IC_9402", body=123),
+        "accepted id": lambda c: c.update(node_id="IC_9402", id=9402),
+        "accepted id, edited": lambda c: c.update(node_id="IC_9402", id=9402, updated_at="2000-01-03T04:36:00Z"),
+        "accepted id, other action": lambda c: c.update(node_id="IC_9402", id=9402,
+                                                        body="triage: reject E801 @0123456789ab -- no"),
+    }
+
+    @needs_node
+    def test_a_rejected_source_sharing_an_accepted_node_id_is_not_replayed(self):
+        # E5025010589: the rejected 9401 is read first; 9402 completes the thread and its node is the only one read.
+        for name, change in self.SHARED_NODE.items():
+            with self.subTest(name):
+                data = self.two_sources()
+                result, transport, report, derivation = self.staged(data, self.first_source(data, change))
+                self.assertEqual([r.request["variables"]["id"] for r in transport.records
+                                  if r.purpose == "auxiliary" and r.path == "/graphql"], ["IC_9402"])
+                self.assertEqual(report["timeline"], "not required")
+                self.assertEscalation(derivation, False)
+                self.assertOutcome(result, "source skipped", "not read")
+
+    @needs_node
+    def test_a_rejected_source_leaves_the_thread_its_accepted_twin_completed(self):
+        # E5025010589: 9402 completes PRRT_T08 first; the rejected 9401, named only by a second thread, keeps that
+        # thread's boundary and takes nothing from PRRT_T08.
+        data = self.two_sources()
+        threads = data["review_threads"]
+        thread = next(t for t in threads if t["id"] == "PRRT_T08")
+        del thread["comments"]["nodes"][-2]
+        other = copy.deepcopy(thread)
+        other["id"] = "PRRT_T08B"
+        for c in other["comments"]["nodes"]:
+            number = str(int(c["databaseId"]) + 1000)
+            c.update(url=c["url"].replace(c["databaseId"], number), databaseId=number,
+                     body=c["body"].replace("E801", "E1801").replace("issuecomment-9402", "issuecomment-9401"))
+        threads.insert(threads.index(thread) + 1, other)
+        for source in [*(e for page in data["rest_timeline_pages"] for e in page if e["event"] == "commented"),
+                       data["issue_comment_nodes"]["IC_9401"], data["issue_comment_nodes"]["IC_9402"]]:
+            source["body"] = source["body"].replace("E801 @", "E801 E1801 @")
+        ref_data = copy.deepcopy(data)
+        ref_data["issue_comment_nodes"]["IC_9401"]["lastEditedAt"] = "2000-01-03T04:35:00Z"
+        for name, change in self.SHARED_NODE.items():
+            with self.subTest(name):
+                result, _, _, derivation = self.staged(data, self.first_source(data, change), ref_data=ref_data)
+                self.assertEscalation(derivation, False)
+                for view in derivation.views.values():
+                    self.assertEqual([(b["instruction_id"], b["reply_id"], b["eligible"]) for b in view.boundaries
+                                      if b["thread_id"] == "PRRT_T08B"], [("1802", "1803", True)])
+                self.assertOutcome(result, "agree", "none")
 
     @needs_node
     def test_a_reached_throw_before_a_valid_completion_is_rest_incomplete(self):

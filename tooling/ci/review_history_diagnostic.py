@@ -994,6 +994,26 @@ class _Undefined(dict):
         return object()
 
 
+def _accepted_comments(records: list[Record]) -> list[tuple[Record, Record]]:
+    """Each comment the pre-check accepted, with the node read that followed it.
+
+    `groupSource` reads a comment's node only after its own checks accept that comment, so the read's order names the
+    comment; its `node_id` alone doesn't, because a rejected comment can carry an accepted one's (E5025010589).
+    """
+    accepted, comment = [], None
+    for record in records:
+        if record.purpose != "auxiliary":
+            continue
+        if record.method == "GET" and "/issues/comments/" in record.path:
+            comment = record
+        elif record.path == "/graphql" and comment is not None:
+            if isinstance(comment.data, dict) and (record.request or {}).get("variables", {}).get("id") \
+                    == comment.data.get("node_id"):
+                accepted.append((comment, record))
+            comment = None
+    return accepted
+
+
 def _check_auxiliary(records: list[Record], views: dict, reader, stage: str = "", thrown: bool = False) -> bool:
     """Access checks, then the shape faults the stage's own reader reaches (research.md R5, Q54, Q63).
 
@@ -1040,8 +1060,7 @@ def _check_auxiliary(records: list[Record], views: dict, reader, stage: str = ""
             last = reads[-1] if reads else None
             if not thrown or last is None:
                 continue
-            node_id = (last.request or {}).get("variables", {}).get("id")
-            node_read = last.path == "/graphql" and node_id == data.get("node_id")
+            node_read = any(comment is record and node is last for comment, node in _accepted_comments(records))
             if last is record and not isinstance(user["login"], str):
                 views["rest"].faults.add("invalid")
             elif node_read and data.get("updated_at") == data.get("created_at"):
@@ -1185,7 +1204,10 @@ def _boundaries(reader, threads: list[dict], decides, starts: list[dict], state:
 
 
 def _thread_page_faults(records: list[Record]) -> set:
-    """Review-thread pages that don't hold a whole, advancing page; the reader's own page reads (Q50)."""
+    """Review-thread pages that don't hold a whole, advancing page; the reader's own page reads (Q50).
+
+    `access` marks a `null` continuation node, an access difference on a reader read (FR-002), not a view fault.
+    """
     faults, seen = set(), {}
 
     def page_nodes(page, cursors):
@@ -1212,14 +1234,15 @@ def _thread_page_faults(records: list[Record]) -> set:
                 if isinstance(thread, dict) and isinstance(thread.get("id"), str):
                     page_nodes(thread.get("comments"), seen.setdefault(thread["id"], set()))
         elif "on PullRequestReviewThread" in query:
-            data = record.data.get("data") or {}
-            node = data.get("node") if isinstance(data, dict) else None
-            tid = record.request["variables"].get("id")
-            if not isinstance(data, dict) or not isinstance(node, (dict, type(None))):
+            data = record.data.get("data")
+            node = data.get("node", False) if isinstance(data, dict) else False
+            if node is None:
+                faults.add("access")
+            elif not isinstance(node, dict):
                 # The reader indexes the envelope and node: any other shape is its invalid review data (E5024498959).
                 faults.add("invalid")
-            elif node is not None:
-                page_nodes(node.get("comments"), seen.setdefault(tid, set()))
+            else:
+                page_nodes(node.get("comments"), seen.setdefault(record.request["variables"].get("id"), set()))
     return faults
 
 
@@ -1258,9 +1281,8 @@ def derive(transport: Transport, stage: str, reader, *, actors: dict | None = No
         # The script reads a grouped decision's source with `getComment`, never from the REST timeline, and reads
         # its node only once its own `groupSource` checks accepted the comment: only those are replayed (R5, Q63).
         timeline = [e for e in timeline if not (isinstance(e, dict) and e.get("event") == "commented")]
-        timeline += [_Read(dict(r.data, event="commented"), "rest", missing, reached) for r in records
-                     if r.purpose == "auxiliary" and r.method == "GET" and "/issues/comments/" in r.path
-                     and isinstance(r.data, dict) and r.data.get("node_id") in nodes]
+        timeline += [_Read(dict(r.data, event="commented"), "rest", missing, reached)
+                     for r, _ in _accepted_comments(records) if r.data.get("node_id") in nodes]
 
     def graphql(query, **variables):
         if variables.get("id") not in nodes:
@@ -1277,7 +1299,8 @@ def derive(transport: Transport, stage: str, reader, *, actors: dict | None = No
         views[source].starts = found
     page_faults = _thread_page_faults(records)
     if page_faults:
-        views["graphql"].faults |= page_faults
+        derivation.access |= "access" in page_faults
+        views["graphql"].faults |= page_faults - {"access"}
         derivation.boundaries_known = False
         return derivation
     try:
