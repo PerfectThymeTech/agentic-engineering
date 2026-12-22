@@ -847,6 +847,9 @@ def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruct
     anchor = "issuecomment-" if instruction.grouped else "discussion_r"
     decision = _attribution(snapshot, entry)
     source = (anchor, str(instruction.source))
+    url = f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}#{anchor}{instruction.source}"
+    attribution = (f"Decision {entry}: {instruction.action} by `{instruction.actor}` ([source]({url}))"
+                   if instruction.grouped else triage_decisions.recheck_line(int(entry[1:]), url))
     run = re.compile(rf"\brun:\s*https://github\.com/{re.escape(snapshot.pr.repository)}/actions/runs/([1-9][0-9]*)\b")
     expected = proof(snapshot, entry, instruction) if instruction.action in ("apply", "resolve") else None
     found, doubtful = [], False
@@ -855,7 +858,8 @@ def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruct
         if not isinstance(comment.get("body"), str) or not created:
             doubtful = True  # An unreadable comment could be the reply.
             continue
-        if created < instruction.created or source not in decision.findall(body):
+        references = decision.findall(body)
+        if created < instruction.created or source not in references:
             continue
         if created == instruction.created:
             doubtful |= body.startswith(_DISPOSITIONS)
@@ -865,6 +869,9 @@ def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruct
             continue
         if not triage_decisions.completed(body, instruction.action, revision):
             doubtful |= body.startswith(_DISPOSITIONS)
+            continue
+        if references != [source] or attribution not in body.splitlines():
+            doubtful = True
             continue
         if instruction.action == "reject":
             matches = bool(instruction.reason and body.splitlines()[0] == f"Not applied: {instruction.reason}")
@@ -878,7 +885,8 @@ def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruct
             found.append((comment["databaseId"], int(origin[1])))
         else:
             doubtful = True
-    return list(dict.fromkeys(found)), doubtful
+    distinct = list(dict.fromkeys(found))
+    return distinct, doubtful or len(distinct) > 1
 
 
 def _receipt(snapshot: Snapshot, receipt: dict, instruction: Instruction | None, thread: dict | None) -> bool:
@@ -971,9 +979,7 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
                 return effect(UNCERTAIN, "reply", seen=count)  # Resolve only after a confirmed reply.
         if kind == "reply":
             pr = f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}"
-            first = next(comment for comment, origin in seen
-                         if any(r["run"] == origin and r.get("reply") in (None, comment) for r in backing))
-            links = {**links, "reply": f"{pr}#discussion_r{first}"}
+            links = {**links, "reply": f"{pr}#discussion_r{seen[0][0]}"}
         return effect(CONFIRMED, seen=count)
     if kind == "resolution" and count:
         return effect(UNCERTAIN, "transition", seen=count)

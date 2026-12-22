@@ -1125,6 +1125,14 @@ class EffectTest(unittest.TestCase):
         self.assertEqual([(e.state, dict(e.observations)) for e in found],
                          [("confirmed", {"receipts": 1, "readbacks": 1}), ("absent", {"receipts": 1, "readbacks": 0})])
 
+    def test_distinct_matching_reply_ids_block_confirmation(self):
+        document = interrupted()
+        self.comments(document).append(published(16))
+        reply = report.effects(report.load(document))[0]
+        self.assertEqual((reply.state, reply.blocking, reply.missing, reply.observations["readbacks"]),
+                         ("uncertain", True, ("observation",), 2))
+        self.assertNotIn("reply", reply.links)
+
     def test_conflicting_readbacks_from_the_same_attempt_are_uncertain(self):
         document = interrupted()
         document["history"]["publications"].append(receipt("reply", outcome="failure", readback="absent"))
@@ -1194,14 +1202,13 @@ class EffectTest(unittest.TestCase):
 
     def test_receipt_must_match_the_reply_and_run_together(self):
         document = interrupted()
-        self.comments(document).append(published(16, run=41))
+        self.comments(document)[-1] = published(16, run=41)
         document["history"]["runs"].append(dict(document["history"]["runs"][-1], id=41))
         publication = document["history"]["publications"][0]
         publication.update(run=41)
         self.assertEqual(effects(document)[0], ("E10", "reply", "uncertain", ("readback",)))
 
         publication.update(reply=16)
-        self.comments(document)[-2]["body"] = published(15, run=41)["body"]
         reply = report.effects(report.load(document))[0]
         self.assertEqual(reply.state, "confirmed")
         self.assertEqual(reply.links["reply"], "https://github.com/octo/repo/pull/14#discussion_r16")
@@ -1242,12 +1249,37 @@ class EffectTest(unittest.TestCase):
                                                          reply=15)])
                 self.assertEqual(effects(document)[0][2], expected)
 
+    def test_grouped_reply_requires_matching_action_actor_and_source(self):
+        for action in ("apply", "resolve", "reject"):
+            document = interrupted()
+            timeline = document["history"]["timeline"]
+            original = self.comments(document)[-1]["body"]
+            body = original.replace("resolve by", f"{action} by")
+            timeline[1]["body"] = timeline[1]["body"].replace("resolve", action)
+            receipts = document["history"]["publications"]
+            for record in receipts:
+                record["action"] = action
+            if action == "reject":
+                timeline[1]["body"] += " -- already covered"
+                for record in receipts:
+                    record["reason"] = "already covered"
+                body = "Not applied: already covered\n" + body[body.index("Decision E10:"):]
+            self.comments(document)[-1]["body"] = body
+            self.assertEqual(effects(document)[0], self.CONFIRMED)
+            for before, after in ((f"{action} by", "apply by" if action != "apply" else "resolve by"),
+                                  ("`maintainer`", "`other`"), ("issuecomment-901", "issuecomment-902")):
+                with self.subTest(action=action, field=before):
+                    self.comments(document)[-1]["body"] = body.replace(before, after)
+                    self.assertEqual(effects(document)[0], ("E10", "reply", "uncertain", ("observation",)))
+
     def test_unproven_inline_apply_keeps_its_visible_reply_effect(self):
         document = acknowledged((10,), grouped=False)
         comments = self.comments(document)
         del comments[2]  # No finding-specific proof verdict.
         posted = published(15)
-        posted["body"] = posted["body"].replace("#issuecomment-901", "#discussion_r13")
+        posted["body"] = posted["body"].replace(
+            "resolve by `maintainer` ([source](https://github.com/octo/repo/pull/14#issuecomment-901))",
+            "[decision](https://github.com/octo/repo/pull/14#discussion_r13)")
         comments.append(posted)
         self.assertEqual(classified(document), [("E10", "outstanding", "edit")])
         result = report.render(report.load(document))
