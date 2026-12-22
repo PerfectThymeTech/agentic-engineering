@@ -1,13 +1,13 @@
 ---
 feature: 261-keep-escalations-visible
 issue: 261
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 2
+analyze: passed
+analyze_passes: 3
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -72,3 +72,6 @@ on the human's behalf.
 - 2026-12-22 — clarify passed after 2 round(s); fresh scan found no remaining questions (round 2 integrated Q5 A from analyze; SC-004 ordered after SC-003)
 - 2026-12-22 — plan rechecked for Q5 A: unchanged; research and contract cite the human decision, quickstart maps SC-004
 - 2026-12-22 — tasks rechecked for Q5 A: unchanged; T004 covers contract steps 1-3 (SC-004), T005 implements them
+- 2026-12-22 — analyze pass 3 at 07ec6e8: no findings (size.py: 5 tasks, nothing exceeded; checklists complete)
+- 2026-12-22 — analyze passed after 3 pass(es); waiting for approval
+- 2026-12-22 — approval requested as Q6 for design revision 07ec6e8, with one direct confirmation of Q1-Q3 by @marvinbuss
