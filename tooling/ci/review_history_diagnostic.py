@@ -652,7 +652,8 @@ class Transport:
         if not isinstance(data, dict):
             self._fault(purpose, view, "invalid", "/graphql")
             raise HttpError(response.status)
-        if data.get("errors"):
+        if data.get("errors") and purpose != "enrichment":
+            # An actor enrichment's `errors` is a body fault `parse_actors` rejects as an invalid record (Q24).
             self._fault(purpose, view, "access", "/graphql")
         self._record(view, purpose, "POST", "/graphql", data, {"query": query, "variables": variables})
         if view == "graphql":
@@ -926,6 +927,8 @@ def _threads(records: list[Record]) -> list[dict]:
         if record.method != "POST" or record.purpose != "reader" or not isinstance(record.data, dict):
             continue
         data = record.data.get("data") or {}
+        if not isinstance(data, dict) or not isinstance(data.get("repository") or {}, dict):
+            raise InvalidRecord("envelope")
         pull = (data.get("repository") or {}).get("pullRequest") or {}
         if "reviewThreads" in pull:
             threads.extend(pull["reviewThreads"]["nodes"])
@@ -1210,9 +1213,12 @@ def _thread_page_faults(records: list[Record]) -> set:
                     page_nodes(thread.get("comments"), seen.setdefault(thread["id"], set()))
         elif "on PullRequestReviewThread" in query:
             data = record.data.get("data") or {}
-            node = data.get("node")
+            node = data.get("node") if isinstance(data, dict) else None
             tid = record.request["variables"].get("id")
-            if node is not None:
+            if not isinstance(data, dict) or not isinstance(node, (dict, type(None))):
+                # The reader indexes the envelope and node: any other shape is its invalid review data (E5024498959).
+                faults.add("invalid")
+            elif node is not None:
                 page_nodes(node.get("comments"), seen.setdefault(tid, set()))
     return faults
 
@@ -1564,6 +1570,17 @@ def _counts(derivation: Derivation, digests: dict) -> dict:
     return counts
 
 
+def _attempted(transport: Transport, stage: str, digests: dict) -> dict:
+    """A stopped stage's requested views: the reviewed counts with no observed count, nothing read again (FR-003)."""
+    counts = {}
+    for source in VIEWS:
+        view = transport.views.get((stage, source))
+        if view is not None and view.read:
+            reviewed = digests["views"][source]
+            counts[source] = (None, reviewed["starts"], None, reviewed["boundaries"])
+    return counts
+
+
 def run_python_stage(transport: Transport, stage: str, reader, digests: dict, *, approved_head: str, revision: str,
                      pinned_digest: str, identify: Callable[[Transport], bool], clock: Callable[[], str] = _utc_now,
                      unchanged: Callable[[], bool] = lambda: True) -> StageResult:
@@ -1586,7 +1603,7 @@ def run_python_stage(transport: Transport, stage: str, reader, digests: dict, *,
     except Stop as stop:
         if stop.scope == "run":
             raise
-        return result("stopped", stop.reason)
+        return result("stopped", stop.reason, _attempted(transport, stage, digests))
 
 
 def _python_stage(transport, stage, reader, digests, binding, result, *, approved_head, revision, pinned_digest,
@@ -1897,7 +1914,7 @@ def run_precheck_stage(transport: Transport, reader, digests: dict, *, approved_
     except Stop as stop:
         if stop.scope == "run":
             raise
-        return result("stopped", stop.reason)
+        return result("stopped", stop.reason, _attempted(transport, "precheck", digests))
 
 
 
@@ -2339,7 +2356,7 @@ def _execute(state: dict, results: dict, env: dict, *, opener: Opener, clock: Ca
     digests = load_reference(references, values["reference"], repository=repo, pr=int(values["pr"]))
     if bound is None or _file_digest(path) != bound:
         raise ReferenceRejected()
-    state["reference"] = values["reference"]
+    state["reference"], state["digests"] = values["reference"], digests
     transport = Transport(repo, int(values["pr"]), token=env.get("GITHUB_TOKEN") or "", opener=opener,
                           budget=Budget(clock))
     state["transport"] = transport
@@ -2408,7 +2425,10 @@ def main(*, opener: Opener = deadline_opener, clock: Callable[[], float] = time.
         for stage in LEVEL1:
             found = results.get(stage)
             if found is None:
-                found = StageResult(stage, "stopped", reason, {})
+                # The stage in progress keeps which views it requested; later stages read nothing (FR-003).
+                counts = _attempted(state["transport"], stage, state["digests"]) \
+                    if stage == state["stage"] and state["transport"] and state.get("digests") else {}
+                found = StageResult(stage, "stopped", reason, {}, counts)
             lines.append(_result_line(found, state["reference"]))
         lines += level2_lines(state["reference"])
         transport = state["transport"]

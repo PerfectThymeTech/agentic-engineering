@@ -1308,6 +1308,38 @@ MALFORMED_PAGINATION = {"unhashable cursor with another page": ("graphql inconsi
                         "list page info": ("graphql inconsistent", "invalid record")}
 
 
+def comment_continuation(body=None):
+    """The control with thread PRRT_T01's last comment on a second page, served as `body(page)` (E5024498959)."""
+    data = control()
+    thread = data["review_threads"][0]
+    last = thread["comments"]["nodes"].pop()
+    thread["comments"]["pageInfo"] = {"hasNextPage": True, "endCursor": "PRRT_T01-c1"}
+    page = {"nodes": [last], "pageInfo": {"hasNextPage": False, "endCursor": "PRRT_T01-c2"}}
+    served = {"data": {"node": {"comments": page}}} if body is None else body(page)
+
+    def override(method, path, request):
+        if "on PullRequestReviewThread" in request.get("query", ""):
+            return response(200, served)
+    return data, override
+
+
+MALFORMED_CONTINUATIONS = {"number node": lambda page: {"data": {"node": 5}},
+                           "string node": lambda page: {"data": {"node": "x"}},
+                           "list node": lambda page: {"data": {"node": [{"comments": page}]}},
+                           "true node": lambda page: {"data": {"node": True}},
+                           "string data": lambda page: {"data": "x"},
+                           "list data": lambda page: {"data": [{"node": {"comments": page}}]},
+                           "number data": lambda page: {"data": 5}}
+
+
+def malformed_envelope(query, body):
+    """An override serving `body` for every GraphQL request whose query holds `query`."""
+    def override(method, path, request):
+        if query in request.get("query", ""):
+            return response(200, body)
+    return override
+
+
 class StageRunnerTest(unittest.TestCase):
     """T006: the gates and sweep stage runners (research.md R1, R2, R5; data-model.md Stage binding)."""
 
@@ -1428,6 +1460,72 @@ class StageRunnerTest(unittest.TestCase):
                     return response(status, {"message": "x"})
             result, _, _ = self.run_stage("gates", override=denied)
             self.assertOutcome(result, "equivalence not established", "access differs")
+
+    def test_actor_body_errors_are_a_graphql_fault_not_access(self):
+        # E5024498939: an enrichment body fault is `invalid record` even with GraphQL `errors`; only the reader's
+        # own GraphQL errors and enrichment 403/404 are `access differs` (contracts/transport.md).
+        def errors(actors):
+            def override(method, path, request):
+                if "nodes(ids:" in request.get("query", ""):
+                    ids = request["variables"]["ids"]
+                    nodes = [{"id": i, "actor": {"id": "BOT_x"}} for i in ids] if actors == "complete" else \
+                        [{"id": i, "actor": None if i == ids[0] else {"id": "BOT_x"}} for i in ids] \
+                        if actors == "incomplete" else None
+                    return response(200, {"data": {"nodes": nodes}, "errors": [{"type": "NOT_FOUND"}]})
+            return override
+        for actors in ("incomplete", "complete", "none"):
+            for stage in ("gates", "sweep"):
+                with self.subTest(actors=actors, stage=stage):
+                    result, transport, _ = self.run_stage(stage, override=errors(actors))
+                    self.assertOutcome(result, "graphql inconsistent", "invalid record")
+                    self.assertFalse(any(f["kind"] == "access" for f in transport.faults))
+
+        def reader_errors(method, path, request):
+            if "reviewThreads" in request.get("query", ""):
+                return response(200, {"data": None, "errors": [{"type": "FORBIDDEN"}]})
+        for stage in ("gates", "sweep"):
+            with self.subTest("reader errors", stage=stage):
+                result, _, _ = self.run_stage(stage, override=reader_errors)
+                self.assertOutcome(result, "equivalence not established", "access differs")
+
+    def test_a_malformed_comment_continuation_is_a_stage_local_graphql_fault(self):
+        # E5024498959: a non-object continuation node or envelope stops neither the stage nor the run.
+        for stage in ("gates", "sweep"):
+            data, override = comment_continuation()
+            with self.subTest("well-formed", stage=stage):
+                result, _, calls = self.run_stage(stage, data, override)
+                self.assertOutcome(result, "agree", "none")
+                self.assertTrue(any(b and b"on PullRequestReviewThread" in b for _, _, b in calls))
+            for name, body in MALFORMED_CONTINUATIONS.items():
+                data, override = comment_continuation(body)
+                with self.subTest(name, stage=stage):
+                    result, transport, _ = self.run_stage(stage, data, override)
+                    self.assertOutcome(result, "graphql inconsistent", "invalid record")
+                    self.assertFalse(any(f["kind"] == "access" for f in transport.faults))
+
+    def test_a_non_object_label_page_envelope_is_a_graphql_fault(self):
+        for body in ({"data": "x"}, {"data": [1]}, {"data": 5}, {"data": {"repository": 5}}):
+            for stage in ("gates", "sweep"):
+                with self.subTest(body=body, stage=stage):
+                    result, _, _ = self.run_stage(stage, override=malformed_envelope("timelineItems", body))
+                    self.assertOutcome(result, "graphql inconsistent", "invalid record")
+
+    def test_a_stage_stopped_after_a_read_keeps_which_views_it_requested(self):
+        # E5024498948: the requested view keeps its reviewed counts with no observed ones; the untouched view stays `-`.
+        def reserve(method, path, request):
+            # The transport's own stop at this request (the rate-limit reserve), before any page is recorded.
+            if path.endswith("/issues/14/timeline"):
+                raise diagnostic.Stop("rate limit reserve")
+        for stage in ("gates", "sweep"):
+            with self.subTest(stage=stage):
+                result, transport, _ = self.run_stage(stage, override=reserve)
+                self.assertOutcome(result, "stopped", "rate limit reserve")
+                self.assertTrue(transport.views[stage, "rest"].read)
+                self.assertFalse(transport.views.get((stage, "graphql"), diagnostic.View("graphql")).read)
+                self.assertEqual(result.counts, {"rest": (None, 19, None, 7)})
+                line = diagnostic.stage_line(stage, result.outcome, result.reason, revision=REVISION,
+                                             reference="185-v2", counts=result.counts, observed=result.observed)
+                self.assertIn(" rest=-/19 starts,-/7 boundaries graphql=-/- starts,-/- boundaries ", line)
 
     def test_reader_digest_and_gates_code_source(self):
         result, _, calls = self.run_stage("sweep", pinned_digest="0" * 64)
@@ -2058,6 +2156,55 @@ class PrecheckStageTest(unittest.TestCase):
             with self.subTest(name=name):
                 result, transport, _ = self.run_stage(data)
                 self.assertOutcome(result, *MALFORMED_PAGINATION.get(name, ("agree", "none")))
+
+    @needs_node
+    def test_a_malformed_comment_continuation_is_a_stage_local_graphql_fault(self):
+        # E5024498959: the script's `.node.comments` fails on these shapes; the stage keeps a GraphQL fault.
+        data, override = comment_continuation()
+        result, _, calls = self.run_stage(data, override)
+        self.assertOutcome(result, "agree", "none")
+        self.assertTrue(any(b and b"on PullRequestReviewThread" in b for _, _, b in calls))
+        for name, body in MALFORMED_CONTINUATIONS.items():
+            data, override = comment_continuation(body)
+            with self.subTest(name):
+                result, transport, _ = self.run_stage(data, override)
+                self.assertOutcome(result, "graphql inconsistent", "invalid record")
+        for body in ({"data": "x"}, {"data": [1]}, {"data": {"repository": 5}}):
+            with self.subTest("label envelope", body=body):
+                result, _, _ = self.run_stage(override=malformed_envelope("timelineItems", body))
+                self.assertOutcome(result, "graphql inconsistent", "invalid record")
+
+    @needs_node
+    def test_actor_body_errors_are_a_graphql_fault_not_access(self):
+        # Enrichment `errors` take the same path as the same incomplete result without them: never `access differs`.
+        def incomplete(errors):
+            def override(method, path, request):
+                if "nodes(ids:" in request.get("query", ""):
+                    ids = request["variables"]["ids"]
+                    body = {"data": {"nodes": [{"id": i, "actor": None if i == ids[0] else {"id": "BOT_x"}}
+                                               for i in ids]}}
+                    return response(200, dict(body, errors=[{"type": "NOT_FOUND"}]) if errors else body)
+            return override
+        expected, _, _ = self.run_stage(override=incomplete(False))
+        result, transport, _ = self.run_stage(override=incomplete(True))
+        self.assertNotEqual(result.reason, "access differs")
+        self.assertEqual((result.outcome, result.reason, result.counts),
+                         (expected.outcome, expected.reason, expected.counts))
+        self.assertEqual(transport.views["precheck", "graphql"].faults, {"invalid"})
+        self.assertFalse(any(f["kind"] == "access" for f in transport.faults))
+
+    @needs_node
+    def test_a_stage_stopped_after_a_read_keeps_which_views_it_requested(self):
+        # E5024498948: the script reads its GraphQL label timeline first; the REST view stays untouched.
+        def reserve(method, path, request):
+            if "timelineItems" in request.get("query", ""):
+                raise diagnostic.Stop("rate limit reserve")
+        result, transport, _ = self.run_stage(override=reserve)
+        self.assertOutcome(result, "stopped", "rate limit reserve")
+        self.assertEqual(result.counts, {"graphql": (None, 19, None, 7)})
+        line = diagnostic.stage_line("precheck", result.outcome, result.reason, revision=REVISION,
+                                     reference="185-v2", counts=result.counts, observed=result.observed)
+        self.assertIn(" rest=-/- starts,-/- boundaries graphql=-/19 starts,-/7 boundaries ", line)
 
     @needs_node
     def test_control_agrees_with_both_views_read(self):
@@ -3393,6 +3540,32 @@ class CliTest(unittest.TestCase):
         self.assertEqual((run["run"], run["reason"]), ("stopped", "diagnostic error"))
         for match in stages[:3]:
             self.assertNotRun(match, "diagnostic error")
+
+    @needs_node
+    def test_a_malformed_comment_continuation_keeps_the_run_complete(self):
+        # E5024498959: the fault stays in each stage; the run neither stops nor skips a later stage.
+        data, override = comment_continuation(MALFORMED_CONTINUATIONS["number node"])
+        code, _, stages, run, _ = self.main(data, override=override)
+        self.assertEqual((code, run["run"], run["reason"]), (0, "complete", "none"))
+        for match in stages[:3]:
+            self.assertEqual((match["outcome"], match["reason"]), ("graphql-inconsistent", "invalid record"))
+
+    @needs_node
+    def test_a_run_stopped_mid_stage_keeps_which_views_that_stage_requested(self):
+        # E5024498948: the stage in progress keeps its requested views, with no observed counts; later stages
+        # read nothing and stay `-`.
+        derive = diagnostic.derive
+
+        def broken(transport, stage, *args, **kwargs):
+            if stage == "sweep":
+                raise RuntimeError("boom-text")
+            return derive(transport, stage, *args, **kwargs)
+        with patch.object(diagnostic, "derive", broken):
+            code, _, stages, run, _ = self.main()
+        self.assertEqual((code != 0, run["run"], run["reason"]), (True, "stopped", "diagnostic error"))
+        self.assertEqual((stages[1]["outcome"], stages[1]["reason"]), ("stopped", "diagnostic error"))
+        self.assertIn(" rest=-/19 starts,-/7 boundaries graphql=-/19 starts,-/7 boundaries observed=-", stages[1][0])
+        self.assertNotRun(stages[2], "diagnostic error")
 
     def test_node_failures_print_only_contract_lines(self):
         # A missing Node binary ends the run; a host that fails to start the protocol ends only the stage.
