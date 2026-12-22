@@ -38,6 +38,7 @@ Usage (ROOT is an Architecture folder: the record or a working copy):
   workbench.py cycle       start|status|summary|delta|commit|discard --record RECORD --work WORK ...
   workbench.py mediated    check | compare --source FILE --download FILE
   workbench.py transfer    pack --root RECORD --file ITEMS --out FILE | show --file FILE
+                           | apply --root WORK --file FILE --digest DIGEST --confirmed-by NAME
   workbench.py render      start-here|current-status|backlog --root ROOT
 
 Most commands print JSON. Exit codes: 0 ok; 1 a check failed or a rule
@@ -1998,11 +1999,12 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
                  classification: str | None = None, record_assumption: bool = False,
                  impact: str = "medium", role: str | None = None, meeting: str | None = None,
                  deferral: tuple[str, str] | None = None, from_request: bool = False,
-                 response_source: str | None = None) -> dict:
+                 response_source: str | None = None, transferred: dict | None = None) -> dict:
     """Apply a person's answer (§13.1, §13.5). Submitting without a choice means
     position 1. Position 1 never creates an assumption. `from_request`: the
     person gave the answer in their own request, unprompted; it isn't counted
-    as a question asked live."""
+    as a question asked live. `transferred`: the original `respondedAt` time and
+    the `transfer` ID of an answer given in another chat."""
     question = project.item(question_id)
     if question is None:
         raise WorkbenchError(f"unknown question {question_id}", EXIT_USAGE)
@@ -2146,7 +2148,7 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
             evidence = _add_item(project, "EVD", {
                 "answerEvent": event_id, "answerQuestion": question_id,
                 "sourceId": source, "sourceType": "user", "sourceTitle": f"Statement by {by} in Cowork",
-                "sourceDate": today(), "speakerOrAuthor": by, "statement": text, "statementType": "fact",
+                "sourceDate": transferred["respondedAt"][:10] if transferred else today(), "speakerOrAuthor": by, "statement": text, "statementType": "fact",
                 "topics": [question["topic"]], "confidence": "medium", "freshness": "current",
                 "supersededBy": None, "conflictsWith": []}, cycle)
             question.setdefault("currentEvidence", []).append(evidence)
@@ -2182,6 +2184,7 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
             event["cardDigest"] = question["pendingCard"]
         if response_source:
             event["responseSource"] = response_source
+        event.update(transferred or {})
         if question.get("variant") == "finding-disposition":
             event.update(cardDigest=question["pendingCard"], reviewDigest=question["reviewDigest"],
                          findingDigest=question["findingDigest"])
@@ -4752,6 +4755,9 @@ def lint_tree(project: Project) -> dict:
             for ref in set(_refs(item)):
                 if ref not in known and prefix_of(ref) != "ACT":
                     problems.append(f"{owner}: references unknown {ref}")
+    unlisted = _incomplete_transfers(project)
+    if unlisted:
+        problems.append(f"transfer of {', '.join(unlisted)} is incomplete; discard this working copy and start again")
     # Six-choice contract and variants (CT-01, CT-03, CT-05).
     for question in project.items("Q"):
         kinds = [o.get("kind") for o in question.get("options", [])]
@@ -8574,6 +8580,10 @@ TRANSFER_STATUS = {None: "complete", "direct": "complete", "partial": "partial",
                    "assumption": "open", "out-of-scope": "out of scope"}
 
 
+def _address(source: dict) -> str:
+    return str(source.get("location") or "").rstrip("/").casefold()
+
+
 def _title_key(title: str) -> str:
     return " ".join(title.casefold().split())
 
@@ -8602,7 +8612,7 @@ def _check_transfer(data: object, definition: str | None = None) -> None:
             raise WorkbenchError(f"source {key}: {reason}")
         if source["consulted"] > today():
             raise WorkbenchError(f"source {key}: its consultation date is in the future")
-        first = addresses.setdefault(source["location"].rstrip("/").casefold(), key)
+        first = addresses.setdefault(_address(source), key)
         if first != key:
             raise WorkbenchError(f"sources {first} and {key} have the same address")
     for item in data["evidence"]:
@@ -8659,12 +8669,22 @@ def _check_transfer_items(project: Project, data: dict) -> None:
     governance = manifest["governance"]
     if data["sources"] and "web-public" not in governance["allowedSourceTypes"]:
         raise WorkbenchError("this project doesn't allow public web sources")
-    refused = {str(s.get("location") or "").rstrip("/").casefold(): s["id"] for s in project.items("SRC")
-               if s["status"] == "excluded" or s["id"] in governance["excludedSources"]}
+    pages, listed = {_address(s): s for s in project.items("SRC") if _address(s)}, {}
     for source in data["sources"]:
-        old = refused.get(source["location"].rstrip("/").casefold())
+        old = pages.get(_address(source))
+        if not old:
+            continue
+        if old["status"] == "excluded" or old["id"] in governance["excludedSources"]:
+            raise WorkbenchError(f"source {source['key']}: the project excluded this page as {old['id']}")
+        if (old["type"], old["title"]) != (source["type"], source["title"]):
+            raise WorkbenchError(f"source {source['key']}: the project lists this page as {old['id']}; use its "
+                                 "recorded title and type")
+        listed[source["key"]] = old["id"]
+    recorded = {(e["sourceId"], _title_key(e["statement"])): e["id"] for e in project.items("EVD")}
+    for item in data["evidence"]:
+        old = recorded.get((listed.get(item["source"]), _title_key(item["statement"])))
         if old:
-            raise WorkbenchError(f"source {source['key']}: the project excluded this page as {old}")
+            raise WorkbenchError(f"evidence {item['key']}: already recorded as {old}")
     topics = {**TOPIC_NAMES, **project.depth_map()}
     for item in data["evidence"]:
         unknown = [t for t in item["topics"] if t not in topics]
@@ -8800,12 +8820,177 @@ def show_transfer(data: dict) -> dict:
             "digestLimit": TRANSFER_LIMIT}
 
 
+def _incomplete_transfers(project: Project) -> list[str]:
+    """Items from a transfer that no cycle lists: its last file, the cycle record, was never replaced."""
+    listed = {t["id"] for c in project.cycle_dirs() for t in (project.cycle_record(c) or {}).get("transfers", [])}
+    marked = [(i["id"], i.get("transfer")) for p in ("SRC", "EVD") for i in project.items(p)]
+    marked += [(q["id"], e.get("transfer")) for q in project.items("Q") for e in q.get("answerEvents", [])]
+    return sorted({i for i, transfer in marked if transfer and transfer not in listed})
+
+
+def _tree_digests(project: Project) -> dict[str, str]:
+    return {**_local_files(project), MANIFEST: _digest(project.path(MANIFEST))}
+
+
+def _check_transfer_target(work: Project, data: dict) -> str:
+    """The set belongs to this open working copy and to the base it started from."""
+    if not work.exists(WORK_MARKER):
+        raise WorkbenchError("apply a transfer only to an open private working copy, never to the record", EXIT_USAGE)
+    marker = read_json(work.path(WORK_MARKER))
+    record = Project(marker["record"])
+    _check_work_belongs(record, work)
+    cycle = work.open_cycle()
+    entry = work.cycle_record(cycle) if cycle else None
+    if not entry or entry["commit"]["status"] != "pending":
+        raise WorkbenchError("the working copy has no open cycle that can take a transfer")
+    _compatible_build(entry)
+    project = work.require_manifest()["project"]
+    if data["recordId"] != project["recordId"]:
+        raise WorkbenchError("the transfer belongs to another record")
+    for key, value in (("project", project["name"]), ("customer", project["customer"]),
+                       ("initiative", project["initiative"])):
+        if data[key] != value:
+            raise WorkbenchError(f"the transfer names another {key}")
+    if any(data[k] != entry.get(k) for k in ("baseCycle", "baseDigest", "baseFilesDigest")):
+        raise WorkbenchError("the transfer was packed from another base than this working copy; check the items "
+                             "against the current record and pack them again")
+    if (record.require_manifest()["state"]["currentCycle"] != entry["baseCycle"]
+            or _base_digest(record) != entry["baseDigest"]):
+        raise WorkbenchError("the record moved on since this cycle started; start a new cycle and pack again")
+    done = [t for c in work.cycle_dirs() for t in (work.cycle_record(c) or {}).get("transfers", [])]
+    if any(data["id"] == t["id"] or data["digest"] == t["digest"] for t in done):
+        raise WorkbenchError("this transfer was already applied")
+    if _incomplete_transfers(work):
+        raise WorkbenchError("an earlier transfer is incomplete; discard this working copy and start again")
+    return cycle
+
+
+def _add_transfer(staged: Project, data: dict, cycle: str, by: str) -> dict:
+    """Write the set through the same rules as live work. Only the listed sources are approved."""
+    old = {i["id"] for p in ("SRC", "EVD") for i in staged.items(p)}
+    pages, sources, include = {_address(s): s for s in staged.items("SRC") if _address(s)}, {}, []
+    for source in data["sources"]:
+        found = pages.get(_address(source))
+        sources[source["key"]] = found["id"] if found else add_item_with_rules(staged, "SRC", {
+            **{k: source[k] for k in ("type", "title", "location", "publisher")}, "status": "proposed",
+            "addedCycle": cycle, "date": source["consulted"]})["id"]
+        if not found or found["status"] != "included":
+            include.append(sources[source["key"]])
+    if include:
+        record_approval(staged, "CP1", by, "include", include)
+        for identifier in include:
+            item = staged.item(identifier)
+            item.update(status="included", includedBy={"by": by, "at": iso(now_utc()), "cycle": cycle})
+            touch(item, cycle)
+        staged.save_register(PREFIX_REGISTER["SRC"])
+    for item in data["evidence"]:
+        source = sources[item["source"]]
+        add_item_with_rules(staged, "EVD", {
+            **{k: v for k, v in item.items() if k not in ("key", "source")}, "sourceId": source,
+            "sourceType": "web-public", "sourceTitle": staged.item(source)["title"]})
+    questions = {q["key"]: add_item_with_rules(staged, "Q", {k: v for k, v in q.items() if k != "key"})["id"]
+                 for q in data["questions"]}
+    result: dict = {"answered": [], "proposals": [], "followUpNeeded": []}
+    for a in data["answers"]:
+        identifier, free = questions.get(a["question"], a["question"]), a["choice"] == 6
+        outcome = apply_answer(staged, identifier, a["choice"], a["text"] if free else None, a["by"],
+                               a["classification"] if free else None, from_request=True,
+                               response_source=a["responseSource"],
+                               transferred={"respondedAt": a["at"], "transfer": data["id"]})
+        result["proposals" if outcome.get("proposal") else "answered"].append(identifier)
+        if outcome.get("followUpNeeded"):
+            result["followUpNeeded"].append({"question": identifier, "next": outcome["followUpNeeded"]})
+    created = []
+    for prefix in ("SRC", "EVD"):
+        for item in staged.items(prefix):
+            if item["id"] not in old:
+                item["transfer"] = data["id"]
+                created.append(item["id"])
+        staged.save_register(PREFIX_REGISTER[prefix])
+    created += questions.values()
+    entry = staged.cycle_record(cycle)
+    entry.setdefault("transfers", []).append({"id": data["id"], "digest": data["digest"], "by": by,
+                                              "at": iso(now_utc()), "created": created})
+    staged.save_cycle_record(entry)
+    return {"created": created, **result, "open": [questions.get(o["question"], o["question"]) for o in data["open"]]}
+
+
+def _replace_changed(work: Project, staged: Project, backup: Path, before: dict[str, str], last: str) -> None:
+    """Move the checked files into the working copy; on any failure put the originals back."""
+    after = _tree_digests(staged)
+    if set(before) - set(after):
+        raise WorkbenchError("the transfer would remove files; nothing changed")
+    if _tree_digests(work) != before:
+        raise WorkbenchError("the working copy changed during the transfer; check the change and apply it again")
+    replaced: list[str] = []
+    try:
+        for rel in sorted((r for r in after if after[r] != before.get(r)), key=lambda r: (r == last, r)):
+            target = work.path(rel)
+            if rel in before:
+                (backup / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(target, backup / rel)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(staged.path(rel), target)
+            replaced.append(rel)
+        if _tree_digests(work) != after:
+            raise WorkbenchError("the working copy doesn't match the checked transfer")
+    except BaseException as exc:
+        failed = []
+        for rel in reversed(replaced):
+            try:
+                if rel in before:
+                    os.replace(backup / rel, work.path(rel))
+                else:
+                    work.path(rel).unlink()
+            except OSError:
+                failed.append(rel)
+        if failed:
+            raise WorkbenchError("the transfer stopped halfway and some files couldn't be restored; discard this "
+                                 "working copy and start again. The record is unchanged.", EXIT_PARTIAL,
+                                 {"files": failed}) from exc
+        if isinstance(exc, OSError):
+            raise WorkbenchError(f"cannot write the working copy ({type(exc).__name__}); its files are restored and "
+                                 "nothing was transferred") from exc
+        raise
+
+
+def apply_transfer(work: Project, data: dict, digest: str, confirmed_by: str) -> dict:
+    """Apply a confirmed set as a whole to the private working copy, or change nothing."""
+    if not is_named_person(confirmed_by):
+        raise WorkbenchError("name the person who confirmed the list", EXIT_USAGE)
+    _check_transfer(data)
+    if digest != data["digest"]:
+        raise WorkbenchError("the confirmed digest isn't this file's digest; show the list again", EXIT_USAGE)
+    with _local_writer(work):
+        cycle = _check_transfer_target(work, data)
+        _check_transfer_items(work, data)
+        _check_staging_path(work.root, work.root)
+        with tempfile.TemporaryDirectory(dir=work.root.parent) as temp:
+            before = _tree_digests(work)
+            staged = Project(Path(temp) / "tree")
+            shutil.copytree(work.root, staged.root, ignore=_ignore_copy)
+            shutil.copy2(work.path(WORK_MARKER), staged.path(WORK_MARKER))
+            problems = set(lint_tree(staged)["problems"])
+            result = _add_transfer(staged, data, cycle, confirmed_by)
+            new = [p for p in lint_tree(Project(staged.root))["problems"] if p not in problems]
+            if new:
+                raise WorkbenchError("the transfer would leave the working copy inconsistent", EXIT_FAIL, new)
+            _replace_changed(work, staged, Path(temp) / "backup", before, f"11-Cycle-History/{cycle}/cycle.json")
+    return {"id": data["id"], "digest": digest, "cycle": cycle, "confirmedBy": confirmed_by, **result,
+            "next": "Continue the cycle in the working copy. Nothing was reviewed, approved or saved to the record."}
+
+
 def cmd_transfer(args: argparse.Namespace) -> int:
     try:
         data = _load_input(args.file)
     except (OSError, UnicodeError) as exc:
         raise WorkbenchError(f"cannot read the transfer file: {type(exc).__name__}", EXIT_USAGE) from exc
-    emit(pack_transfer(_project(args), data, args.out) if args.action == "pack" else show_transfer(data))
+    if args.action == "pack":
+        emit(pack_transfer(_project(args), data, args.out))
+    elif args.action == "apply":
+        emit(apply_transfer(_project(args), data, args.digest, args.confirmed_by))
+    else:
+        emit(show_transfer(data))
     return EXIT_OK
 
 
@@ -9036,6 +9221,12 @@ def build_parser() -> argparse.ArgumentParser:
     pack.add_argument("--out", type=Path, required=True, help="a new file in a private folder outside sync")
     show = actions.add_parser("show", help="list everything in a transfer file for one confirmation")
     show.add_argument("--file", required=True)
+    apply = actions.add_parser("apply", help="after one named confirmation, add the whole set or nothing")
+    apply.add_argument("--root", required=True, help="an open private working copy, never the record")
+    apply.add_argument("--mapping-evidence", type=Path, help="private current group mapping verification JSON")
+    apply.add_argument("--file", required=True)
+    apply.add_argument("--digest", required=True, help="the digest that `show` listed")
+    apply.add_argument("--confirmed-by", required=True, help="the person who confirmed the list")
     p = command("init", cmd_init, help="create the project tree, manifest, registers, and C000")
     p.add_argument("--name", required=True)
     p.add_argument("--customer", required=True)

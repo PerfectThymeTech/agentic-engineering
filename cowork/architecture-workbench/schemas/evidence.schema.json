@@ -25,6 +25,7 @@
       }
     },
     "sourceTitle": { "type": "string" },
+    "transfer": { "description": "The transfer set that created this item.", "type": "string", "pattern": "^[0-9a-f]{32}$" },
     "sourceDate": { "type": "string", "format": "date" },
     "speakerOrAuthor": { "type": ["string", "null"] },
     "statement": { "type": "string", "minLength": 1 },
@@ -69,6 +70,8 @@
         "type": { "$ref": "#/$defs/sourceType" },
         "title": { "type": "string", "minLength": 1 },
         "location": { "type": ["string", "null"] },
+        "publisher": { "type": "string", "minLength": 1 },
+        "transfer": { "description": "The transfer set that created this item.", "type": "string", "pattern": "^[0-9a-f]{32}$" },
         "date": { "$ref": "common.schema.json#/$defs/date" },
         "status": { "type": "string", "enum": ["proposed", "included", "excluded", "unreachable"] },
         "includedBy": { "anyOf": [{ "$ref": "common.schema.json#/$defs/approval" }, { "type": "null" }] },

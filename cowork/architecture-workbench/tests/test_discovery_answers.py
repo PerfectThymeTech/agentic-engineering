@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import re
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from support import TOOLS, ProjectCase, review_and_pack, wb
 
@@ -647,7 +650,7 @@ class TransferCase(ProjectCase):
         def new(key, title):
             return {"key": key, "topic": "TOP-integration", "depthLevel": "L0", "title": title,
                     "whyItMatters": "It sets the call pattern.", "audience": "customer",
-                    "verifyWith": {"stakeholderRole": "Platform owner"},
+                    "verifyWith": {"stakeholderRole": "Platform owner", "targetMeeting": "Next workshop"},
                     "forward": [{"label": label} for label in ("Under 20", "20 to 100", "Over 100")]}
 
         def finding(key, source, statement):
@@ -878,6 +881,214 @@ class TransferPack(TransferCase):
         self.out.write_bytes(b"\xff\xfe\x00")
         self.show(ok=False)
         self.show(ok=False, file=self.tmp / "missing.json")
+
+
+class TransferApply(TransferCase):
+    confirmer = "Second Operator"
+
+    def ready(self, items=None):
+        """Pack against the idle record, then start a cycle from the same base."""
+        self.digest = self.pack(items)["digest"]
+        self.work = self.start_cycle(self.lead)
+
+    def apply(self, ok=True, root=None, digest=None, by=None):
+        code, result = self.cli("transfer", "apply", "--root", str(root or self.work.root), "--file", str(self.out),
+                                "--digest", digest or self.digest, "--confirmed-by", by or self.confirmer)
+        self.assertEqual(code == 0, ok, result)
+        self.work = wb.Project(self.work.root)
+        return result
+
+    def rejected(self, reason, **where):
+        before = self.files()
+        self.assertRegex(str(self.apply(ok=False, **where)), reason)
+        self.assertEqual(self.files(), before)
+
+    def rewrite(self, **values):
+        """A file that is consistent in itself but was changed after `pack`."""
+        data = {**json.loads(self.out.read_text("utf-8")), **values}
+        data["digest"] = self.digest = wb._fingerprint({k: v for k, v in data.items() if k != "digest"})
+        self.out.write_text(json.dumps(data), "utf-8")
+
+    def test_one_confirmation_applies_the_whole_set(self):
+        self.ready()
+        record = self.files(self.root)
+        result = self.apply()
+        self.assertEqual(self.files(self.root), record)
+        cycle = self.work.cycle_record(self.work.open_cycle())
+        saved = json.loads(self.out.read_text("utf-8"))
+        self.assertEqual([(t["id"], t["digest"], t["by"]) for t in cycle["transfers"]],
+                         [(saved["id"], self.digest, self.confirmer)])
+        self.assertEqual(sorted(cycle["transfers"][0]["created"]), sorted(result["created"]))
+        self.assertEqual([(a["checkpoint"], a["by"]) for a in cycle["approvals"]], [("CP1", self.confirmer)])
+
+        made = [self.work.item(i) for i in result["created"]]
+        sources = [i for i in made if i["id"].startswith("SRC-")]
+        self.assertEqual([(s["type"], s["title"], s["location"], s["status"], s["includedBy"]["by"], s["transfer"])
+                          for s in sources],
+                         [("web-public", s["title"], s["location"], "included", self.confirmer, saved["id"])
+                          for s in saved["sources"]])
+        self.assertEqual(cycle["approvals"][0]["refs"], [s["id"] for s in sources])
+        by_key = {s["key"]: made["id"] for s, made in zip(saved["sources"], sources)}
+        found = [i for i in made if i["id"].startswith("EVD-")]
+        self.assertEqual(len(found), len(saved["evidence"]))
+        for wanted, item in zip(saved["evidence"], found):
+            self.assertEqual({k: item[k] for k in wanted if k not in ("key", "source")},
+                             {k: v for k, v in wanted.items() if k not in ("key", "source")})
+            self.assertEqual((item["sourceId"], item["transfer"]), (by_key[wanted["source"]], saved["id"]))
+
+        answers = {a["question"]: a for a in wb.current_answers(self.work)}
+        self.assertEqual({q: (a["answer"], a["by"], a["at"], a["source"], a["responseSource"], a["status"])
+                          for q, a in answers.items()}, {
+            "How do services exchange work?": ("Queues", self.lead, self.at, "transferred", "human", "complete"),
+            "How many calls arrive per second?":
+                ("About 40 at month end.", self.lead, self.at, "transferred", "human", "partial")})
+        event = self.work.item(self.known)["answerEvents"][-1]
+        self.assertEqual((event["respondedAt"], event["transfer"]), (self.at, saved["id"]))
+        self.assertNotEqual(event["at"], self.at)
+        proposals = wb.current_proposals(self.work)
+        self.assertEqual([(p["id"], p["answer"], p["at"], p["responseSource"], p["status"]) for p in proposals],
+                         [(self.proposed, "Events", self.at, "delegated", "open")])
+        self.assertEqual(self.work.item(self.proposed)["status"], "unknown-verify")
+        titles = {i["title"]: i["status"] for i in made if i["id"].startswith("Q-")}
+        self.assertEqual(titles, {"How many calls arrive per second?": "answered", "How large is one request?": "open"})
+        self.assertEqual(len(result["followUpNeeded"]), 1)
+        for rel in ("11-Cycle-History", "01-Evidence"):
+            self.assertFalse(list(self.work.path(rel).rglob("*.tmp-workbench")))
+        self.assertEqual([p.name for p in self.work.root.parent.iterdir() if p.is_dir() and p.name.startswith("tmp")], [])
+
+    def test_a_transferred_set_can_be_reviewed_saved_and_reopened(self):
+        self.ready()
+        result = self.apply()
+        brief = "\n".join(wb._handoff_documents(self.work, self.work.open_cycle()).values())
+        for part in ("Queues", "transferred", self.lead, self.page, "Events", "delegated"):
+            self.assertIn(part, brief)
+        with self.assertRaisesRegex(wb.WorkbenchError, "follow-up"):
+            review_and_pack(self.work)
+        wb.link_follow_up(self.work, result["followUpNeeded"][0]["question"], result["open"][0])
+        review_and_pack(self.work)
+        wb.commit_cycle(wb.Project(self.root), wb.Project(self.work.root), self.lead)
+        saved = self.reload()
+        self.assertEqual([a["at"] for a in wb.current_answers(saved)], [self.at, self.at])
+        entry = saved.cycle_record(saved.require_manifest()["state"]["currentCycle"])
+        self.assertEqual(entry["transfers"][0]["digest"], self.digest)
+        self.assertEqual(sorted({a["checkpoint"] for a in entry["approvals"]}), ["CP1", "CP8"])
+
+    def test_new_information_keeps_its_speaker_and_day(self):
+        items = self.items()
+        items["answers"][2].update(classification="new-information", text="Calls double at month end.")
+        self.ready(items)
+        result = self.apply()
+        said = [i for i in map(self.work.item, result["created"]) if i.get("answerQuestion")]
+        self.assertEqual([(i["statement"], i["speakerOrAuthor"], i["sourceDate"]) for i in said],
+                         [("Calls double at month end.", self.lead, "2026-01-15")])
+        self.assertTrue(said[0]["transfer"])
+        review_and_pack(self.work)
+        wb.commit_cycle(wb.Project(self.root), wb.Project(self.work.root), self.lead)
+
+    def test_a_listed_source_already_in_the_record_is_reused(self):
+        def add(title, url, **values):
+            return wb.add_item_with_rules(self.record, "SRC", {"type": "web-public", "title": title, "location": url,
+                                                               "status": "proposed", **values})["id"]
+        saved = self.items()["sources"]
+        known = add(saved[0]["title"], self.page, status="included",
+                    includedBy={"by": "First Operator", "at": self.at, "cycle": "C000"})
+        waiting = add(saved[1]["title"], self.limits)
+        self.ready()
+        before = self.work.item(known)
+        result = self.apply()
+        self.assertEqual(self.work.item(known), before)
+        self.assertEqual(self.work.item(waiting)["includedBy"]["by"], self.confirmer)
+        self.assertEqual([i for i in result["created"] if i.startswith("SRC-")], [])
+        entry = self.work.cycle_record(self.work.open_cycle())
+        self.assertEqual([a["refs"] for a in entry["approvals"]], [[waiting]])
+        self.assertEqual({self.work.item(i)["sourceId"] for i in result["created"] if i.startswith("EVD-")},
+                         {known, waiting})
+
+    def test_a_known_source_needs_its_recorded_title(self):
+        known = wb.add_item_with_rules(self.record, "SRC", {
+            "type": "web-public", "title": "Batch guide", "location": self.page, "status": "proposed"})["id"]
+        self.refused(self.items(), f"{known}.*title")
+
+    def test_unconfirmed_or_misdirected_sets_change_nothing(self):
+        self.ready()
+        self.rejected("digest", digest="0" * 64)
+        self.rejected("person", by="user")
+        self.rejected("working copy", root=self.root)
+        good, digest = self.out.read_text("utf-8"), self.digest
+        self.out.write_text(good.replace("About 40", "About 90"), "utf-8")
+        self.rejected("changed after")
+        base = json.loads(good)
+        for values, reason in (({"recordId": "0" * 32}, "record"), ({"customer": "Another customer"}, "customer"),
+                               ({"initiative": "Another initiative"}, "initiative"),
+                               ({"baseDigest": "0" * 64}, "base"), ({"baseFilesDigest": "0" * 64}, "base"),
+                               ({"baseCycle": "C019"}, "base"), ({"open": [], "counts": {**base["counts"], "open": 0}},
+                                                                 "payload")):
+            with self.subTest(values=values):
+                self.out.write_text(good, "utf-8")
+                self.rewrite(**values)
+                self.rejected(reason)
+        self.out.write_text(good, "utf-8")
+        self.digest = digest
+        self.apply()
+
+    def test_the_same_set_is_applied_once(self):
+        items = self.items()
+        items.update(questions=[], answers=[], open=[])
+        self.ready(items)
+        self.apply()
+        self.rejected("already applied")
+        self.rewrite(id="0" * 32)
+        self.rejected("already recorded")
+
+    def test_a_question_answered_meanwhile_stops_the_whole_set(self):
+        self.ready()
+        wb.apply_answer(self.work, self.known, 3, None, self.lead, from_request=True, response_source="human")
+        self.rejected(f"{self.known}.*answered")
+
+    def test_a_record_that_moved_on_stops_the_set(self):
+        self.ready()
+        manifest = wb.Project(self.root).require_manifest()
+        manifest["state"]["currentCycle"] = "C009"
+        wb.write_json(self.root / wb.MANIFEST, manifest)
+        self.rejected("moved on")
+
+    def test_a_late_failure_restores_every_file(self):
+        self.ready()
+        before, replace, calls = self.files(), os.replace, []
+
+        def fails(source, target):
+            if Path(target).is_relative_to(self.work.root):
+                calls.append(target)
+                if len(calls) == 3:
+                    raise PermissionError("file in use")
+            replace(source, target)
+
+        with mock.patch.object(wb.os, "replace", fails), self.assertRaises((OSError, wb.WorkbenchError)):
+            wb.apply_transfer(self.work, json.loads(self.out.read_text("utf-8")), self.digest, self.confirmer)
+        self.assertGreater(len(calls), 3)
+        self.assertEqual(self.files(), before)
+        self.apply()
+
+    def test_a_change_made_during_the_checks_is_kept(self):
+        self.ready()
+        lint, note = wb.lint_tree, self.work.root / "01-Evidence" / "note.md"
+
+        def edits(project):
+            note.write_text("Someone else's note", "utf-8")
+            return lint(project)
+
+        with mock.patch.object(wb, "lint_tree", edits), self.assertRaisesRegex(wb.WorkbenchError, "changed"):
+            wb.apply_transfer(self.work, json.loads(self.out.read_text("utf-8")), self.digest, self.confirmer)
+        self.assertEqual(note.read_text("utf-8"), "Someone else's note")
+        self.assertNotIn("transfers", wb.Project(self.work.root).cycle_record(self.work.open_cycle()))
+
+    def test_an_interrupted_set_is_reported_before_a_save(self):
+        self.ready()
+        self.apply()
+        entry = self.work.cycle_record(self.work.open_cycle())
+        del entry["transfers"]
+        self.work.save_cycle_record(entry)
+        self.assertRegex(str(wb.lint_tree(self.work)["problems"]), "transfer.*incomplete")
 
 
 if __name__ == "__main__":

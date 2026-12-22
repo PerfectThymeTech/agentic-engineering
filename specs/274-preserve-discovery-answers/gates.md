@@ -67,3 +67,4 @@ on the human's behalf.
 - 2026-12-22 — T007: T007 done: start confirmation checked for lock, start, import, discard and publish; full suite 343 tests passed, skills lint passed
 - 2026-12-22 — implement session: T008-T010 (Phase 6: User Story 4)
 - 2026-12-22 — T008: T008 done: transfer pack and show with 12 tests. Full suite of 355 tests passed, after updating the two schema counts from 15 to 16.
+- 2026-12-22 — T009: T009 done: 12 transfer apply tests and the full suite (367 tests, 8 modules) pass; schema self-check ok

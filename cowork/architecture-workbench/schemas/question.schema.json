@@ -37,6 +37,11 @@
           "by": { "type": ["string", "null"] },
           "text": { "type": ["string", "null"] },
           "at": { "$ref": "common.schema.json#/$defs/dateTime" },
+          "respondedAt": {
+            "description": "Transferred answers only: when the person answered. `at` is when it was recorded.",
+            "$ref": "common.schema.json#/$defs/dateTime"
+          },
+          "transfer": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
           "pos": { "type": "integer", "minimum": 1, "maximum": 6 }
         }
       }
