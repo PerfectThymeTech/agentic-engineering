@@ -156,12 +156,12 @@ def _validate_thread_metadata(thread: dict) -> bool:
 
 
 def _validate_evidence_metadata(source: str, record: dict) -> bool:
-    """True unless a thread comment lacks its visibility or edit metadata: that history is then untrusted."""
+    """True unless a comment lacks its visibility or edit metadata: that history is then untrusted."""
     if source == "threads":
         return _validate_thread_metadata(record)
     if source == "timeline" and record.get("event") == "commented":
-        _validate_comment_metadata(record, "minimized", "last_edited_at")
-    elif source == "indexes" and isinstance(entries := record.get("entries"), list):
+        return _validate_comment_metadata(record, "minimized", "last_edited_at")
+    if source == "indexes" and isinstance(entries := record.get("entries"), list):
         return all([_validate_thread_metadata(thread) for entry in entries
                     if isinstance(entry, dict) and isinstance(thread := entry.get("state"), dict)])
     return True
@@ -507,6 +507,24 @@ def _timeline_comments(snapshot: Snapshot, source: int) -> list[dict]:
             if event.get("event") == "commented" and _number(event.get("id")) == source]
 
 
+def _public(snapshot: Snapshot, source: int) -> bool:
+    """A grouped response is linked only when its one timeline record says it was not minimized."""
+    events = _timeline_comments(snapshot, source)
+    return len(events) == 1 and events[0].get("minimized") is False
+
+
+def _claim_conflict(snapshot: Snapshot, attempts: list[dict], claim: int, issued: str, updated: str) -> bool:
+    """A bound claim conflicts with any newer authorized response that isn't the claim (Q17)."""
+    for event in attempts:
+        created = _time(event.get("created_at"))
+        user = event.get("user") if isinstance(event.get("user"), dict) else {}
+        login = user.get("login")
+        if (created and created > issued and user.get("type") == "User" and isinstance(login, str)
+                and decides(snapshot, login) and (_number(event.get("id")) != claim or created > updated)):
+            return True
+    return False
+
+
 def _bound_index(snapshot: Snapshot, index: dict, record: dict) -> bool:
     body, head, issued = _text(index.get("body")), _text(record.get("head")), _time(record.get("issued"))
     claim, entries, code = record.get("claim"), record.get("entries"), _text(record.get("code"))
@@ -597,7 +615,8 @@ def grouped(snapshot: Snapshot) -> list[Selection]:
             response = attempts[0]
         source = None
         source_entries: tuple[str, ...] = ()
-        if state == RECONFIRM and response and not response.get("minimized") and not _DECISION.match(response["body"]):
+        if (state == RECONFIRM and response and response.get("minimized") is False
+                and not _DECISION.match(response["body"])):
             user = response.get("user")
             candidate = _number(response.get("id"))
             if (isinstance(user, dict) and user.get("type") == "User" and candidate
@@ -614,9 +633,12 @@ def grouped(snapshot: Snapshot) -> list[Selection]:
     index = indexes[0] if len(indexes) == 1 else {}
     if len(indexes) != 1 or len(records) != 1 or not _bound_index(snapshot, index, record):
         return everyone(RECONFIRM, UNCLEAR)
-    if not snapshot.covered("timeline") or not snapshot.covered("indexes"):
-        return everyone(INCOMPLETE, GAP)
     claim, issued = record["claim"], record["issued"]
+    if not snapshot.covered("timeline") or not snapshot.covered("indexes"):
+        # A conflicting bound claim still needs reconfirmation; the gap is reported as its own row.
+        if claim is not None and _claim_conflict(snapshot, attempts, claim, issued, index["updated_at"]):
+            return everyone(RECONFIRM, UNCLEAR)
+        return everyone(INCOMPLETE, GAP)
     if any(not _time(event.get("created_at")) for event in unread):
         return everyone(INCOMPLETE, GAP)
     for event in attempts:
@@ -651,7 +673,8 @@ def grouped(snapshot: Snapshot) -> list[Selection]:
         return everyone(RECONFIRM, INVALID, latest)
     if claim is not None and (claim != source or latest["created_at"] > index["updated_at"]):
         return everyone(RECONFIRM, UNCLEAR)
-    if latest.get("updated_at") != latest.get("created_at") or latest.get("minimized"):
+    if (latest.get("updated_at") != latest.get("created_at") or latest.get("minimized")
+            or latest.get("last_edited_at")):
         return everyone(RECONFIRM, STALE, latest)
     winner = triage_decisions.parse(latest)
     if not winner or winner.code != record["code"]:
@@ -808,8 +831,10 @@ def _links(snapshot: Snapshot, entry: str | None, instruction: Instruction | Non
     pr = f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}"
     links = {}
     if instruction and _number(instruction.source):
-        anchor = "issuecomment-" if instruction.grouped else "discussion_r"
-        links["instruction"] = f"{pr}#{anchor}{instruction.source}"
+        if not instruction.grouped:
+            links["instruction"] = f"{pr}#discussion_r{instruction.source}"
+        elif _public(snapshot, instruction.source):
+            links["instruction"] = f"{pr}#issuecomment-{instruction.source}"
     elif grouped_source:
         links["instruction"] = f"{pr}#issuecomment-{grouped_source}"
     elif inline_source:

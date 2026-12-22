@@ -80,7 +80,9 @@
         },
         "created_at": "2026-12-02T00:00:00Z",
         "updated_at": "2026-12-02T00:00:00Z",
-        "body": "<!-- sdd-review-decisions:v1 0123456789abcdef -->\n### Review decisions\n**1 outstanding** \u00b7 head `aaaaaaa`\nCode `@0ef95db312f5` \u00b7 Comment once, naming each ID: `triage: apply E10 @0ef95db312f5`\nUse `resolve` for a verified fix, or `reject` with ` -- reason` after the code.\n\n**[E10](https://github.com/octo/repo/pull/14#discussion_r10)** \u00b7 undecided \u00b7 Next: maintainer\n- Recommended: see linked escalation\n- Evidence: see linked escalation ([escalation](https://github.com/octo/repo/pull/14#discussion_r11))"
+        "body": "<!-- sdd-review-decisions:v1 0123456789abcdef -->\n### Review decisions\n**1 outstanding** \u00b7 head `aaaaaaa`\nCode `@0ef95db312f5` \u00b7 Comment once, naming each ID: `triage: apply E10 @0ef95db312f5`\nUse `resolve` for a verified fix, or `reject` with ` -- reason` after the code.\n\n**[E10](https://github.com/octo/repo/pull/14#discussion_r10)** \u00b7 undecided \u00b7 Next: maintainer\n- Recommended: see linked escalation\n- Evidence: see linked escalation ([escalation](https://github.com/octo/repo/pull/14#discussion_r11))",
+        "minimized": false,
+        "last_edited_at": null
       },
       {
         "event": "commented",
@@ -91,7 +93,9 @@
         },
         "created_at": "2026-12-03T00:00:00Z",
         "updated_at": "2026-12-03T00:00:00Z",
-        "body": "triage: resolve E10 @0ef95db312f5"
+        "body": "triage: resolve E10 @0ef95db312f5",
+        "minimized": false,
+        "last_edited_at": null
       }
     ],
     "permissions": [

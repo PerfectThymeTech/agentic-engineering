@@ -62,14 +62,14 @@ def thread(root, *replies, resolved=False):
 
 def comment(cid, body, at, login="maintainer", **extra):
     event = {"event": "commented", "id": cid, "user": {"login": login, "type": "User"},
-             "created_at": at, "updated_at": at, "body": body}
+             "created_at": at, "updated_at": at, "body": body, "minimized": False, "last_edited_at": None}
     event.update(extra)
     return event
 
 
 def index(cid=900, at="2026-12-02T00:00:00Z", body="<!-- sdd-review-decisions:v1 0123456789abcdef -->\n"):
     return {"event": "commented", "id": cid, "user": {"login": "github-actions[bot]", "type": "Bot"},
-            "created_at": at, "updated_at": at, "body": body}
+            "created_at": at, "updated_at": at, "body": body, "minimized": False, "last_edited_at": None}
 
 
 def record(threads, head=HEAD, claim=None, decisions=None):
@@ -277,7 +277,7 @@ class BoundariesTest(unittest.TestCase):
 class ReaderTest(unittest.TestCase):
     def test_reads_a_complete_snapshot_without_side_effects(self):
         document = snapshot()
-        document["history"]["timeline"] = [{"event": "commented", "id": 1}]
+        document["history"]["timeline"] = [{"event": "commented", "id": 1, "minimized": False, "last_edited_at": None}]
         before = copy.deepcopy(document)
         with Boundaries() as seen:
             loaded = report.load(document)
@@ -287,7 +287,8 @@ class ReaderTest(unittest.TestCase):
         self.assertEqual(loaded.head, HEAD)
         self.assertTrue(loaded.complete)
         self.assertEqual(loaded.gaps, ())
-        self.assertEqual(loaded.history["timeline"], ({"event": "commented", "id": 1},))
+        self.assertEqual(loaded.history["timeline"],
+                         ({"event": "commented", "id": 1, "minimized": False, "last_edited_at": None},))
         loaded.history["timeline"][0]["id"] = 2
         self.assertEqual(document["history"]["timeline"][0]["id"], 1)
 
@@ -1801,6 +1802,82 @@ class EffectReportTest(unittest.TestCase):
         self.assertEqual(report.main(io.BytesIO(json.dumps(document).encode()), stdout, stderr), 2)
         self.assertEqual(stdout.getvalue(), "")
         self.assertNotIn(SECRET, stderr.getvalue())
+
+
+class TimelineMetadataTest(unittest.TestCase):
+    """A `commented` timeline record must record visibility and edit history (E5019016575, Q16-Q19)."""
+    EDITED = "2026-12-03T02:00:00Z"
+    GAP_ROW = {"kind": "history", "state": "incomplete", "reason": "history_gap", "source": "timeline",
+               "coverage": "untrusted"}
+
+    def assertTimelineGap(self, loaded, result):
+        self.assertEqual(loaded.coverage["timeline"], "untrusted")
+        self.assertFalse(result["complete"])
+        rows = [{key: row.get(key) for key in self.GAP_ROW} for row in result["items"] if row["kind"] == "history"]
+        self.assertIn(self.GAP_ROW, rows)
+
+    def test_six_without_command_or_index_metadata_proves_nothing(self):
+        for position, name in ((1, "command"), (0, "index")):
+            for field in ("minimized", "last_edited_at"):
+                with self.subTest(source=name, field=field):
+                    document = six()
+                    del document["history"]["timeline"][position][field]
+                    original = copy.deepcopy(document)
+                    loaded = report.load(document)
+                    result = report.render(loaded)
+                    self.assertTimelineGap(loaded, result)
+                    self.assertFalse([row for row in result["items"]
+                                      if row["state"] in ("proven_fix", "reasoned_dismissal")])
+                    self.assertEqual(result["effects"], [])
+                    self.assertEqual(document, original)  # No claim, index or input change.
+
+    def test_interrupted_without_response_metadata_leaves_effects_uncertain(self):
+        for field in ("minimized", "last_edited_at"):
+            with self.subTest(field=field):
+                document = interrupted()
+                del document["history"]["timeline"][1][field]
+                loaded = report.load(document)
+                result = report.render(loaded)
+                self.assertTimelineGap(loaded, result)
+                self.assertEqual([(e["kind"], e["state"], e["blocking"], e["missing"]) for e in result["effects"]],
+                                 [("reply", "uncertain", True, ["history"]),
+                                  ("resolution", "uncertain", True, ["history"])])
+                for reading in result["effects"]:
+                    self.assertEqual(reading["links"]["thread"], "https://github.com/octo/repo/pull/14#discussion_r10")
+                    # The instruction link needs a recorded `minimized: false` (Q18).
+                    self.assertEqual("instruction" in reading["links"], field == "last_edited_at")
+
+    def test_recorded_edit_or_minimization_of_the_command_earns_no_credit(self):
+        for change in ({"last_edited_at": self.EDITED}, {"minimized": True}):
+            with self.subTest(change=change):
+                document = six()
+                document["history"]["timeline"][1].update(change)
+                self.assertEqual(classified(document),
+                                 [(f"E{root}", "reconfirmation_required", "stale") for root in ROOTS])
+                self.assertEqual(report.effects(report.load(document)), [])
+                document = interrupted()
+                document["history"]["timeline"][1].update(change)
+                found = report.effects(report.load(document))
+                self.assertTrue(found)
+                self.assertNotIn("confirmed", [e.state for e in found])
+
+    def test_claim_conflicts_are_reported_beside_the_timeline_gap(self):
+        command = f"triage: resolve E10 @{CODE}"
+        groups = GroupSelectionTest()
+        missing = groups.group(command)
+        del missing["history"]["timeline"][0]
+        conflict = groups.group(command, comment(902, command, "2026-12-03T01:00:00Z"), claim=901)
+        for name, document in (("missing index", missing), ("conflicting claim", conflict)):
+            with self.subTest(name):
+                del document["history"]["timeline"][-1]["minimized"]
+                loaded = report.load(document)
+                result = report.render(loaded)
+                self.assertTimelineGap(loaded, result)
+                [row] = [row for row in result["items"] if row["kind"] == "thread"]
+                self.assertEqual((row["entry"], row["state"], row["reason"]),
+                                 ("E10", "reconfirmation_required", "unclear_claim"))
+                # Without a recorded `minimized` the response is not linked; the verified thread still is.
+                self.assertEqual(row["links"], {"thread": "https://github.com/octo/repo/pull/14#discussion_r10"})
 
 
 class CommandTest(unittest.TestCase):
