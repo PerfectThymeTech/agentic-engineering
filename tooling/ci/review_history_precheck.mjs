@@ -116,6 +116,7 @@ const core = guard({
 }, "method");
 const env = guard(Object.fromEntries(ENV_NAMES.map(name => [name, start.env?.[name]])), "env");
 const host = guard({ env }, "global");
+const receiver = guard(Object.freeze(Object.create(null)), "global");
 
 // Free identifiers resolve through `scope` first: an unlisted one is a violation and reads as undefined.
 const scope = new Proxy({}, {
@@ -131,8 +132,8 @@ let error = "";
 try {
   const run = new Function("scope", "github", "context", "core", "process",
     "with (scope) { return (async function (github, context, core, process) {\n" + start.script +
-    "\n}).call(undefined, github, context, core, process); }");
-  await run(scope, github, context, core, host);
+    "\n}).call(this, github, context, core, process); }");
+  await run.call(receiver, scope, github, context, core, host);
 } catch {
   error = "script error";
 }

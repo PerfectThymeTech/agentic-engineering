@@ -1608,6 +1608,7 @@ class PrecheckStageTest(unittest.TestCase):
     def test_unexpected_global_method_or_env_read_is_not_equivalent(self):
         scripts = {
             "global": "globalThis.fetch;\n",
+            "receiver": "this.unexpected;\n",
             "free name": "require('fs');\n",
             "method": "await github.rest.issues.createComment({});\n",
             "client property": "github.request;\n",
