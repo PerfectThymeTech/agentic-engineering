@@ -12,9 +12,9 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: in-progress
-converge: pending
-converge_passes: 0
-converge_gap_passes: 0
+converge: in-progress
+converge_passes: 1
+converge_gap_passes: 1
 review_rounds: 0
 updated: 2026-12-22
 ---
@@ -74,3 +74,5 @@ on the human's behalf.
 - 2026-12-22 — implement session: T012-T013 (Phase 8)
 - 2026-12-22 — T012: T012 done: journey passes with the helper from both package layouts and equal build IDs; transfer history also survives handoff and import (one-off check); a proposal stays unknown-verify and is confirmed with --from-request, not queued again; full suite 372 tests passed
 - 2026-12-22 — T013: T013 done: full suite 372 tests passed; four golden projects prepare; schema self-check, skill lint and both package layouts pass; one build ID across 13 role archives, the single fallback and the combined archive
+- 2026-12-22 — implementation complete
+- 2026-12-22 — converge pass 1: 5 gaps confirmed from independent read-only review; T014 to T018 appended
