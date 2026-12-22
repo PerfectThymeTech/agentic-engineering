@@ -7,14 +7,16 @@ every response the readers receive in memory, tagged by stage, view and page. No
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import re
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -703,6 +705,7 @@ class Derivation:
     access: bool = False
     threads: list = field(default_factory=list)
     reply_times: set = field(default_factory=set)
+    boundaries_known: bool = True
 
 
 def _pull(data) -> dict:
@@ -780,39 +783,61 @@ def _check_auxiliary(records: list[Record], views: dict, reader) -> bool:
 def _replayed_permissions(reader, records: list[Record]):
     """Serve the reader's own permission rule from the recorded responses; nothing is sent."""
     bodies = {r.path: r.data for r in records if r.purpose == "auxiliary" and r.path.endswith("/permission")}
+    unrecorded = []
 
     def gh_text(args, **_):
         path = "/" + args[-1] if args and args[0] == "api" and len(args) == 2 else ""
         if path not in bodies:
+            unrecorded.append(path)
             raise subprocess.CalledProcessError(1, ["gh", *args])
         return json.dumps(bodies[path])
     with mock.patch.object(reader, "gh_text", side_effect=gh_text):
-        yield
+        yield unrecorded
+
+
+def _safe_pull(data) -> dict:
+    try:
+        pull = _pull(data)
+    except (KeyError, TypeError):
+        return {}
+    return pull if isinstance(pull, dict) else {}
 
 
 def _starts(view: str, records: list[Record], actors: dict | None, state: View) -> list[dict]:
     starts = []
     if view == "rest":
-        events = [e for r in records if r.view == "rest" for e in r.data]
+        events = [e for r in records if r.view == "rest" and isinstance(r.data, list) for e in r.data]
+        items = [e for e in events if isinstance(e, dict)]
         candidates = [(e, e.get("id"), (e.get("actor") or {}).get("id"), e.get("created_at"))
-                      for e in events if isinstance(e, dict) and e.get("event") == "labeled"]
+                      for e in items if e.get("event") == "labeled"]
     else:
-        nodes = [n for r in records if r.view == "graphql" for n in (_pull(r.data).get("timelineItems") or {}).get("nodes", [])]
-        candidates = [(n, n.get("id"), (actors or {}).get(n.get("id")), n.get("createdAt"))
-                      for n in nodes if isinstance(n, dict)]
+        items = []
+        for record in (r for r in records if r.view == "graphql"):
+            nodes = (_safe_pull(record.data).get("timelineItems") or {}).get("nodes")
+            if not isinstance(nodes, list):
+                state.faults.add("invalid")
+                continue
+            items += [n for n in nodes if isinstance(n, dict)]
+        candidates = [(n, n.get("id"), (actors or {}).get(n.get("id")), n.get("createdAt")) for n in items]
+    ids = [item.get("id") for item in items if item.get("id") is not None]
+    if len(ids) != len(set(map(str, ids))):
+        state.faults.add("duplicate")
     for item, event_id, actor_id, created in candidates:
-        label = (item.get("label") or {}).get("name")
-        if label != LOCK_LABEL:
+        label = item.get("label")
+        if not isinstance(label, dict) or not isinstance(label.get("name"), str):
+            state.faults.add("invalid")
+            continue
+        if label["name"] != LOCK_LABEL:
             continue
         try:
             starts.append({"event_id": _id(event_id), "actor_id": _id(actor_id), "action": "labeled",
-                           "label": label, "utc": _utc(created), "order": len(starts), "eligible": True})
+                           "label": label["name"], "utc": _utc(created), "order": len(starts), "eligible": True})
         except InvalidRecord:
             state.faults.add("invalid")
     seconds = [s["utc"] for s in starts]
-    if len(seconds) != len(set(seconds)):
-        state.faults.add("ambiguous")
-    if any(b < a for a, b in zip(seconds, seconds[1:])):
+    if len({s["event_id"] for s in starts}) != len(starts):
+        state.faults.add("duplicate")
+    elif len(seconds) != len(set(seconds)) or any(b < a for a, b in zip(seconds, seconds[1:])):
         state.faults.add("ambiguous")
     return starts
 
@@ -850,6 +875,28 @@ def _boundaries(reader, threads: list[dict], decides, starts: list[dict], state:
     return boundaries, eligible_times
 
 
+def _thread_page_faults(records: list[Record]) -> set:
+    """Review-thread pages that don't hold a whole, advancing page; the reader's own page reads (Q50)."""
+    faults, cursors = set(), set()
+    for record in records:
+        if record.purpose != "reader" or record.view or record.path != "/graphql":
+            continue
+        pull = _safe_pull(record.data)
+        if "reviewThreads" not in pull:
+            continue
+        try:
+            page = pull["reviewThreads"]
+            nodes, more, cursor = page["nodes"], page["pageInfo"]["hasNextPage"], page["pageInfo"].get("endCursor")
+        except (KeyError, TypeError, AttributeError):
+            faults.add("invalid")
+            continue
+        if not isinstance(nodes, list) or not isinstance(more, bool) or (cursor is not None and cursor in cursors) \
+                or (more and (not isinstance(cursor, str) or not cursor)):
+            faults.add("partial")
+        cursors.add(cursor)
+    return faults
+
+
 def derive(transport: Transport, stage: str, reader, *, actors: dict | None = None) -> Derivation:
     """One reviewed derivation of #215's and #241's rules over the pages the transport recorded.
 
@@ -862,6 +909,7 @@ def derive(transport: Transport, stage: str, reader, *, actors: dict | None = No
         seen = transport.views.get((stage, source), View(source))
         views[source] = View(source, read=seen.read, pages=seen.pages, complete=seen.complete,
                              faults=set(seen.faults))
+    before = {source: set(views[source].faults) for source in VIEWS}
     access = _check_auxiliary(records, views, reader)
     timeline = [e for r in records if r.view == "rest" for e in r.data]
     nodes = {r.request["variables"]["id"]: r.data["data"]["node"] for r in records
@@ -874,36 +922,332 @@ def derive(transport: Transport, stage: str, reader, *, actors: dict | None = No
         return {"node": nodes[variables["id"]]}
 
     derivation = Derivation(views, access)
+    # Boundaries rest on the auxiliary reads; a body fault there leaves them undetermined in both views (Q54).
+    derivation.boundaries_known = all(views[source].faults == before[source] for source in VIEWS)
+    starts = {source: _starts(source, records, actors, views[source]) for source in VIEWS if views[source].read}
+    for source, found in starts.items():
+        views[source].starts = found
+    page_faults = _thread_page_faults(records)
+    if page_faults:
+        views["graphql"].faults |= page_faults
+        derivation.boundaries_known = False
+        return derivation
     try:
         derivation.threads = _threads(records)
     except (InvalidRecord, KeyError, TypeError):
         views["graphql"].faults.add("invalid")
+        derivation.boundaries_known = False
         return derivation
-    with _replayed_permissions(reader, records), mock.patch.dict(os.environ, {"GITHUB_SERVER_URL": os.environ.get(
+
+    def unknown(err=None):
+        if str(err) in ACCESS_CATEGORIES or (isinstance(err, reader.PermissionUnavailable) and not unrecorded):
+            derivation.access = True
+        elif err is not None and not isinstance(err, reader.PermissionUnavailable):
+            views["graphql"].faults.add("invalid")
+        derivation.boundaries_known = False
+    with _replayed_permissions(reader, records) as unrecorded, mock.patch.dict(os.environ, {"GITHUB_SERVER_URL": os.environ.get(
             "GITHUB_SERVER_URL", "https://github.com")}):
         decides = reader.decision_checker(transport.repo)
         try:
             threads = reader.with_group_history(transport.repo, transport.pr, derivation.threads, timeline, decides,
                                                 graphql=graphql)
-        except reader.PermissionUnavailable:
-            derivation.access = True
+        except (reader.PermissionUnavailable, reader.HistoryIncomplete) as err:
+            unknown(err)
             return derivation
         except (subprocess.CalledProcessError, KeyError, TypeError, ValueError, StopIteration):
             views["rest" if not nodes else "graphql"].faults.add("invalid")
+            derivation.boundaries_known = False
             threads = derivation.threads
         derivation.threads = threads
-        for source in VIEWS:
-            if not views[source].read:
-                continue
-            starts = _starts(source, records, actors, views[source])
+        for source in starts:
             try:
-                boundaries, times = _boundaries(reader, threads, decides, starts, views[source])
-            except reader.PermissionUnavailable:
-                derivation.access = True
+                boundaries, times = _boundaries(reader, threads, decides, starts[source], views[source])
+            except (reader.PermissionUnavailable, reader.HistoryIncomplete) as err:
+                unknown(err)
                 boundaries, times = [], set()
-            views[source].starts, views[source].boundaries = starts, boundaries
+            views[source].boundaries = boundaries
             derivation.reply_times |= times
     return derivation
+
+
+
+# Gates and sweep stage runners (research.md R1, R2, R5, R6; data-model.md Stage binding) ------------------------
+
+READER_ARGV = {"gates": ["triage_sweep.py", "--count-review-threads"], "sweep": ["triage_sweep.py", "--sweep-one"]}
+FILES_LIMIT = 3000
+# research.md R5's category table: the views whose fault class a reader category needs the derivation to show.
+CATEGORY_VIEWS = {
+    "missing round start": VIEWS, "round starts disagree": VIEWS, "review history out of order": VIEWS,
+    "missing label identity": VIEWS, "invalid review history time": VIEWS,
+    "review data unavailable or invalid": VIEWS,
+    "missing timeline page": ("rest",), "repeated timeline event": ("rest",), "invalid timeline event": ("rest",),
+    "invalid label history": ("rest",),
+    "invalid label event identity": ("graphql",), "repeated review history cursor": ("graphql",),
+    "review history cursor did not advance": ("graphql",), "missing review history page": ("graphql",),
+    "invalid review history page": ("graphql",), "invalid review thread": ("graphql",),
+    "invalid review comment": ("graphql",), "missing review comments": ("graphql",),
+}
+ACCESS_CATEGORIES = frozenset({"partial review history response", "missing triage reply author",
+                               "missing decision author", "permission unavailable"})
+HEAD_CATEGORIES = frozenset({"PR head changed", "missing PR head"})
+CATEGORY_REASON = {"missing timeline page": "partial page", "repeated review history cursor": "partial page",
+                   "review history cursor did not advance": "partial page", "missing review history page": "partial page",
+                   "invalid review history page": "partial page", "repeated timeline event": "duplicate event",
+                   "review history out of order": "ambiguous order"}
+FAULT_REASON = (("partial", "partial page"), ("unavailable", "partial page"), ("duplicate", "duplicate event"),
+                ("ambiguous", "ambiguous order"), ("invalid", "invalid record"))
+BINDING = ("scope", "revision", "reader_digest", "identity", "access", "decision")
+
+
+@dataclass
+class Evidence:
+    """What the derivation shows, by outcome class: faulted views, an access difference, a head change."""
+    views: dict
+    access: bool
+    head: bool
+
+
+@dataclass
+class StageResult:
+    stage: str
+    outcome: str
+    reason: str
+    binding: dict
+    counts: dict = field(default_factory=dict)
+    observed: tuple | None = None
+
+
+def decision_agrees(category: str, evidence: Evidence) -> bool:
+    """research.md R5: the reader's fail-closed category and the derivation agree by outcome class (Q40, Q49)."""
+    if category in ACCESS_CATEGORIES:
+        return evidence.access
+    if category in HEAD_CATEGORIES:
+        return evidence.head
+    if category == "review data unavailable or invalid" and evidence.access:
+        return True
+    return any(evidence.views.get(view) for view in CATEGORY_VIEWS.get(category, ()))
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _live_pull(transport: Transport) -> dict:
+    """The diagnostic's own `pulls/{pr}` read during a stage; unreadable stops only the stage (R4)."""
+    try:
+        pull = transport.get_json(f"{transport.api_url}/repos/{transport.repo}/pulls/{transport.pr}",
+                                  purpose="diagnostic")
+        head = pull["head"]["sha"]
+    except (HttpError, KeyError, TypeError):
+        raise Stop("visibility uncertain") from None
+    if not isinstance(head, str) or not HEX40.fullmatch(head):
+        raise Stop("visibility uncertain")
+    return pull
+
+
+def _gates_ran_pr_code(transport: Transport) -> bool:
+    """Gates loads the PR's scripts when its three-dot diff touches `tooling/ci` (R1, Q30)."""
+    try:
+        pages = transport.rest_pages(f"repos/{transport.repo}/pulls/{transport.pr}/files?per_page=100",
+                                     purpose="diagnostic")
+    except HttpError:
+        return True
+    files = [entry for page in pages for entry in page]
+    if len(files) >= FILES_LIMIT:
+        return True
+    for entry in files:
+        names = [entry.get(key) for key in ("filename", "previous_filename")] if isinstance(entry, dict) else [None]
+        if not isinstance(names[0], str) or any(isinstance(n, str) and n.startswith("tooling/ci/") for n in names):
+            return True
+    return False
+
+
+def _actors(transport: Transport) -> dict:
+    """The reviewed `nodes(ids:)` query for the label events the stage's reader returned (R1, Q16, Q24)."""
+    ids = []
+    for record in transport.records:
+        if record.stage != transport.stage or record.view != "graphql":
+            continue
+        nodes = (_safe_pull(record.data).get("timelineItems") or {}).get("nodes")
+        ids += [n["id"] for n in nodes or [] if isinstance(n, dict) and isinstance(n.get("id"), str)]
+    actors = {}
+    for batch in actor_batches(list(dict.fromkeys(ids))):
+        try:
+            actors.update(parse_actors(transport.graphql(ACTOR_QUERY, {"ids": batch}, purpose="enrichment"), batch))
+        except HttpError:
+            if not any(f["stage"] == transport.stage and f["purpose"] == "enrichment" and f["kind"] == "access"
+                       for f in transport.faults):
+                transport.view("graphql").faults.add("invalid")
+        except InvalidRecord:
+            transport.view("graphql").faults.add("invalid")
+    return actors
+
+
+def _hidden(user) -> bool:
+    return not isinstance(user, dict) or not isinstance(user.get("login"), str) or user["login"] in ("", "ghost")
+
+
+def _access_differs(transport: Transport, stage: str, derivation: Derivation) -> bool:
+    """A reader, auxiliary or actor read GitHub didn't fully show (R4, Q21, Q24, Q48, Q54)."""
+    if derivation.access or any(f["stage"] == stage and f["kind"] == "access" and f["purpose"] != "diagnostic"
+                                for f in transport.faults):
+        return True
+    for record in transport.records:
+        if record.stage == stage and record.view == "rest":
+            if any(isinstance(e, dict) and e.get("event") == "labeled" and _hidden(e.get("actor")) for e in record.data):
+                return True
+    return any(_hidden(comment.get("author")) for thread in derivation.threads for comment in thread["comments"])
+
+
+def _thread_faults(transport: Transport, stage: str) -> set:
+    """Review-thread and auxiliary faults, assigned to their view (Q50, Q54); none counts as a page."""
+    faults = {"rest": set(), "graphql": set()}
+    for fault in transport.faults:
+        if fault["stage"] != stage or fault["view"] or fault["kind"] == "access" or fault["purpose"] == "diagnostic":
+            continue
+        if fault["path"] == "/graphql":
+            faults["graphql"].add(fault["kind"])
+        elif "/issues/comments/" in fault["path"]:
+            faults["rest"].add(fault["kind"])
+    return faults
+
+
+def _view_reason(view: View, faults: set, compared: dict | None, reviewed: dict, category: str) -> str:
+    kinds = view.faults | faults
+    for kind, reason in FAULT_REASON:
+        if kind in kinds:
+            return reason
+    if view.read and not view.complete:
+        return "partial page"
+    if compared is not None:
+        if (compared["starts"], compared["boundaries"]) != (reviewed["starts"], reviewed["boundaries"]):
+            return "count mismatch"
+        if any(compared[k] != reviewed[k] for k in ("start_digest", "boundary_digest", "boundary_id_digest")):
+            return "digest mismatch"
+    if category and CATEGORY_VIEWS.get(category) == (view.source,):
+        return CATEGORY_REASON.get(category, "invalid record")
+    return ""
+
+
+def classify(transport: Transport, stage: str, reader, derivation: Derivation, digests: dict, *, category: str,
+             reader_times: set | None, live_head: str, head_changed: bool, binding: dict) -> tuple[str, str]:
+    """research.md R6 from the bound stage onward: access, decision, observation, skip, eligibility, views."""
+    extra = _thread_faults(transport, stage)
+    compared, reasons = {}, {}
+    for source in VIEWS:
+        view = derivation.views[source]
+        compared[source] = (digest_view(view.starts, view.boundaries, digests["cutoff"])
+                            if view.read and derivation.boundaries_known else None)
+        reasons[source] = _view_reason(view, extra[source], compared[source], digests["views"][source], category)
+    if _access_differs(transport, stage, derivation):
+        return "equivalence not established", "access differs"
+    binding["access"] = "demonstrated"
+    head = head_changed or any(r.stage == stage and r.path == "/graphql" and r.purpose == "reader"
+                               and _safe_pull(r.data).get("headRefOid") not in (None, live_head)
+                               for r in transport.records)
+    evidence = Evidence({source: bool(reasons[source]) for source in VIEWS}, False, head)
+    agrees = decision_agrees(category, evidence) if category else reader_times == derivation.reply_times
+    if not agrees:
+        return "equivalence not established", "reader decision differs"
+    binding["decision"] = "demonstrated"
+    if head:
+        return "observation changed", "head changed"
+    if any(c and c["drift"] for c in compared.values()):
+        return "observation changed", "drift"
+    if not category and any(not derivation.views[s].read and not reasons[s] for s in VIEWS):
+        return "source skipped", "not read"
+    if live_head != digests["incident_head"]:
+        for source in VIEWS:
+            c, r = compared[source], digests["views"][source]
+            view = derivation.views[source]
+            if (c and view.complete and not (view.faults | extra[source]) and c["start_digest"] == r["start_digest"]
+                    and c["boundary_id_digest"] == r["boundary_id_digest"]
+                    and (c["starts"], c["boundaries"]) == (r["starts"], r["boundaries"])
+                    and c["boundary_digest"] != r["boundary_digest"]):
+                return "equivalence not established", "eligibility at later head"
+    if reasons["rest"]:
+        return "rest incomplete", reasons["rest"]
+    if reasons["graphql"]:
+        return "graphql inconsistent", reasons["graphql"]
+    return "agree", "none"
+
+
+def _counts(derivation: Derivation, digests: dict) -> dict:
+    counts = {}
+    for source in VIEWS:
+        view, reviewed = derivation.views[source], digests["views"][source]
+        if view.read:
+            seen = digest_view(view.starts, view.boundaries, digests["cutoff"])
+            counts[source] = (seen["starts"], reviewed["starts"], seen["boundaries"], reviewed["boundaries"])
+    return counts
+
+
+def run_python_stage(transport: Transport, stage: str, reader, digests: dict, *, approved_head: str, revision: str,
+                     pinned_digest: str, identity: bool, clock: Callable[[], str] = _utc_now) -> StageResult:
+    """Run one Python Level 1 stage (gates or sweep) through the read-only transport; exactly one outcome.
+
+    A stage-scope stop ends only this stage; a run-scope stop propagates to the run.
+    """
+    if stage not in READER_ARGV:
+        raise ValueError("unknown stage")
+    binding = dict.fromkeys(BINDING, "unknown")
+    transport.begin_stage(stage)
+    started = clock()
+
+    def result(outcome, reason, counts=None):
+        return StageResult(stage, outcome, reason, binding, counts or {}, (started, clock()))
+    try:
+        return _python_stage(transport, stage, reader, digests, binding, result, approved_head=approved_head,
+                             revision=revision, pinned_digest=pinned_digest, identity=identity)
+    except Stop as stop:
+        if stop.scope == "run":
+            raise
+        return result("stopped", stop.reason)
+
+
+def _python_stage(transport, stage, reader, digests, binding, result, *, approved_head, revision, pinned_digest,
+                  identity) -> StageResult:
+    pull = _live_pull(transport)
+    live_head = pull["head"]["sha"]
+    if live_head != approved_head:
+        return result("equivalence not established", "scope mismatch")
+    binding["scope"] = "demonstrated"
+    if not isinstance(revision, str) or not HEX40.fullmatch(revision):
+        return result("equivalence not established", "reader digest mismatch")
+    binding["revision"] = revision
+    if hashlib.sha256(Path(reader.__file__).read_bytes()).hexdigest() != pinned_digest:
+        return result("equivalence not established", "reader digest mismatch")
+    if stage == "gates" and _gates_ran_pr_code(transport):
+        return result("equivalence not established", "gates ran PR code")
+    binding["reader_digest"] = "demonstrated"
+    if not identity:
+        return result("equivalence not established", "identity unknown")
+    binding["identity"] = "demonstrated"
+    if stage == "sweep":
+        try:
+            skip = reader.precheck(pull)
+        except Exception:
+            raise Stop("visibility uncertain") from None
+        if skip:
+            return result("source skipped", "not read")
+    category, reader_times = "", None
+    with mock.patch.object(reader, "gh_text", side_effect=transport.gh_text), \
+            mock.patch.object(sys, "argv", [*READER_ARGV[stage], str(transport.pr)]), \
+            redirect_stdout(io.StringIO()):
+        decides = reader.decision_checker(transport.repo)
+        try:
+            timeline, threads = reader.verified_review_history(transport.repo, transport.pr, decides,
+                                                               head=None if stage == "gates" else live_head)
+            reader_times = reader.decisive_boundaries(threads, decides, reader.lock_times(timeline))
+        except reader.HistoryIncomplete as err:
+            category = str(err)
+    actors = _actors(transport)
+    head_changed = _live_pull(transport)["head"]["sha"] != live_head
+    derivation = derive(transport, stage, reader, actors=actors)
+    outcome, reason = classify(transport, stage, reader, derivation, digests, category=category,
+                               reader_times=reader_times, live_head=live_head, head_changed=head_changed,
+                               binding=binding)
+    return result(outcome, reason, _counts(derivation, digests))
 
 
 

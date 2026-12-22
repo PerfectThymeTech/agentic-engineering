@@ -946,5 +946,331 @@ class OutputTest(unittest.TestCase):
                 self.assertNotEqual(leaks(clean + "\n" + dirty, planted), [])
 
 
+CUTOFF = "2000-01-04T00:00:00Z"
+REVISION = "c" * 40
+READER_DIGEST = hashlib.sha256((ROOT / "tooling/ci/triage_sweep.py").read_bytes()).hexdigest()
+STAGE_ENV = {"BLOCKED_USERS": "", "GITHUB_SERVER_URL": "https://github.com", "HARNESS_SHA": ""}
+
+
+def control_reference(data=None, **changes):
+    """A reviewed digest set that encodes the (optionally mutated) control's verified 19/7 set in both views."""
+    views = {}
+    for source, view in derived(data).views.items():
+        digest = diagnostic.digest_view(view.starts, view.boundaries, CUTOFF)
+        digest.pop("drift")
+        views[source] = digest
+    return reference(views=views, **changes)
+
+
+def stage_opener(data, calls, override=None):
+    """The control served over HTTP plus the diagnostic's own reads: the PR's files and the actor query."""
+    base = control_opener(data, [])
+    repo, pr = data["repository"], data["pr"]
+
+    def opener(method, url, headers, body, timeout):
+        calls.append((method, url, body))
+        path = urlsplit(url).path
+        request = json.loads(body) if body else {}
+        found = override(method, path, request) if override else None
+        if found is not None:
+            return found
+        if (method, path) == ("GET", f"/repos/{repo}/pulls/{pr}/files"):
+            return response(200, data.get("files", [{"filename": "docs/readme.md"}]),
+                            x_accepted_github_permissions="pull_requests=read; contents=read")
+        if method == "POST" and "nodes(ids:" in request.get("query", ""):
+            actors = data.get("actors", {})
+            return response(200, {"data": {"nodes": [{"id": i, "actor": {"id": actors.get(i, "BOT_synthetic01")}}
+                                                     for i in request["variables"]["ids"]]}})
+        return base(method, url, headers, body, timeout)
+    return opener
+
+
+def history_calls(calls):
+    """Requests that read review history (anything but the diagnostic's own PR and file reads)."""
+    return [c for c in calls if not re.search(r"/pulls/14(?:/files)?$", urlsplit(c[1]).path)]
+
+
+class StageRunnerTest(unittest.TestCase):
+    """T006: the gates and sweep stage runners (research.md R1, R2, R5; data-model.md Stage binding)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.reference = control_reference()
+
+    def run_stage(self, stage, data=None, override=None, ref=None, **changes):
+        data = data or control()
+        calls = []
+        transport = diagnostic.Transport("octo/repo", 14, opener=stage_opener(data, calls, override))
+        options = dict(approved_head=data["head"], revision=REVISION, pinned_digest=READER_DIGEST, identity=True)
+        options.update(changes)
+        with patch.dict(os.environ, STAGE_ENV):
+            result = diagnostic.run_python_stage(transport, stage, triage_sweep, ref or self.reference, **options)
+        return result, transport, calls
+
+    def assertOutcome(self, result, outcome, reason):
+        self.assertEqual((result.outcome, result.reason), (outcome, reason))
+
+    def test_control_agrees_for_gates_and_sweep_at_any_live_head(self):
+        for stage in ("gates", "sweep"):
+            for incident_head in ("e" * 40, control()["head"]):
+                with self.subTest(stage=stage, incident_head=incident_head):
+                    result, transport, _ = self.run_stage(stage, ref=control_reference(incident_head=incident_head))
+                    self.assertOutcome(result, "agree", "none")
+                    self.assertEqual(result.counts, {"rest": (19, 19, 7, 7), "graphql": (19, 19, 7, 7)})
+                    self.assertEqual(result.binding, {"scope": "demonstrated", "revision": REVISION,
+                                                      "reader_digest": "demonstrated", "identity": "demonstrated",
+                                                      "access": "demonstrated", "decision": "demonstrated"})
+                    self.assertTrue(all(UTC_TEXT.fullmatch(at) for at in result.observed))
+                    line = diagnostic.stage_line(stage, result.outcome, result.reason, revision=REVISION,
+                                                 reference="185-v2", counts=result.counts, observed=result.observed)
+                    self.assertTrue(contract_line(line))
+                    self.assertEqual(leaks(line, control_secrets(control())), [])
+
+    def test_a_head_that_moved_before_bind_is_a_scope_mismatch_without_history_reads(self):
+        def moved(method, path, request):
+            if path == "/repos/octo/repo/pulls/14":
+                pull = control()["pull"]
+                pull["head"]["sha"] = "b" * 40
+                return response(200, pull)
+        for stage in ("gates", "sweep"):
+            with self.subTest(stage):
+                result, _, calls = self.run_stage(stage, override=moved)
+                self.assertOutcome(result, "equivalence not established", "scope mismatch")
+                self.assertEqual(result.binding["scope"], "unknown")
+                self.assertEqual(history_calls(calls), [])
+
+    def test_actor_query_batches_of_one_hundred(self):
+        data = control()
+        first = data["graphql_label_pages"][0]["nodes"]
+        extra = [{"id": f"LE_X{n:02d}", "createdAt": first[0]["createdAt"], "label": {"name": "docs"}} for n in range(76)]
+        data["graphql_label_pages"][0]["nodes"] = extra + first
+        result, transport, calls = self.run_stage("sweep", data)
+        _, control_transport, _ = self.run_stage("sweep")
+        self.assertOutcome(result, "agree", "none")
+        batches = [json.loads(body)["variables"]["ids"] for _, _, body in calls if body and b"nodes(ids:" in body]
+        self.assertEqual([len(b) for b in batches], [100, 1])
+        self.assertEqual(len([r for r in transport.records if r.purpose == "enrichment"]), 2)
+        self.assertEqual(transport.sent, len(calls))
+        sequence = [(r.purpose, r.method, r.path, r.page) for r in transport.records if r.purpose != "enrichment"]
+        self.assertEqual(sequence, [(r.purpose, r.method, r.path, r.page) for r in control_transport.records
+                                    if r.purpose != "enrichment"])
+
+    def test_actor_query_faults(self):
+        def missing(method, path, request):
+            if "nodes(ids:" in request.get("query", ""):
+                ids = request["variables"]["ids"]
+                return response(200, {"data": {"nodes": [{"id": i, "actor": None if i == ids[0] else {"id": "BOT_x"}}
+                                                         for i in ids]}})
+        result, _, _ = self.run_stage("sweep", override=missing)
+        self.assertOutcome(result, "graphql inconsistent", "invalid record")
+        for status in (403, 404):
+            def denied(method, path, request, status=status):
+                if "nodes(ids:" in request.get("query", ""):
+                    return response(status, {"message": "x"})
+            result, _, _ = self.run_stage("gates", override=denied)
+            self.assertOutcome(result, "equivalence not established", "access differs")
+
+    def test_reader_digest_and_gates_code_source(self):
+        result, _, calls = self.run_stage("sweep", pinned_digest="0" * 64)
+        self.assertOutcome(result, "equivalence not established", "reader digest mismatch")
+        self.assertEqual(history_calls(calls), [])
+        result, _, _ = self.run_stage("gates", revision="unknown")
+        self.assertOutcome(result, "equivalence not established", "reader digest mismatch")
+        changed = control()
+        changed["files"] = [{"filename": "docs/a.md"}, {"filename": "tooling/ci/triage_sweep.py"}]
+        renamed = control()
+        renamed["files"] = [{"filename": "tooling/x.py", "previous_filename": "tooling/ci/x.py"}]
+        truncated = control()
+        truncated["files"] = [{"filename": f"docs/{n}.md"} for n in range(100)]
+
+        def unreadable(method, path, request):
+            if path.endswith("/files"):
+                return response(403, {"message": "x"})
+
+        def many_pages(method, path, request, calls=[]):
+            if path.endswith("/files"):
+                calls.append(1)
+                more = {"link": f'<{API}{path}?per_page=100&page={len(calls) + 1}>; rel="next"'} if len(calls) < 30 else {}
+                return response(200, truncated["files"], **more)
+        for data, override in ((changed, None), (renamed, None), (None, unreadable), (truncated, many_pages)):
+            with self.subTest(override=override, data=bool(data)):
+                result, _, calls = self.run_stage("gates", data, override)
+                self.assertOutcome(result, "equivalence not established", "gates ran PR code")
+                self.assertEqual(result.binding["reader_digest"], "unknown")
+                self.assertEqual(history_calls(calls), [])
+        result, _, calls = self.run_stage("sweep", changed)
+        self.assertOutcome(result, "agree", "none")
+        self.assertFalse(any(urlsplit(c[1]).path.endswith("/files") for c in calls))
+
+    def test_a_derivation_that_differs_from_the_reader_is_reader_decision_differs(self):
+        real = diagnostic.derive
+
+        def dropped(*args, **kwargs):
+            derivation = real(*args, **kwargs)
+            derivation.reply_times = set(sorted(derivation.reply_times)[1:])
+            return derivation
+        with patch.object(diagnostic, "derive", side_effect=dropped):
+            result, _, _ = self.run_stage("gates")
+        self.assertOutcome(result, "equivalence not established", "reader decision differs")
+        self.assertEqual(result.binding["decision"], "unknown")
+
+    def test_reader_categories_match_their_assigned_class_by_outcome_never_by_reason(self):
+        evidence = diagnostic.Evidence(views={"rest": True, "graphql": False}, access=False, head=False)
+        for category in ("missing timeline page", "repeated timeline event", "invalid timeline event",
+                         "missing round start", "round starts disagree", "review history out of order",
+                         "review data unavailable or invalid"):
+            with self.subTest(category):
+                self.assertTrue(diagnostic.decision_agrees(category, evidence))
+        for category in ("invalid review comment", "partial review history response", "PR head changed"):
+            with self.subTest(category):
+                self.assertFalse(diagnostic.decision_agrees(category, evidence))
+        self.assertTrue(diagnostic.decision_agrees("partial review history response",
+                                                   diagnostic.Evidence(views={}, access=True, head=False)))
+        self.assertTrue(diagnostic.decision_agrees("PR head changed",
+                                                   diagnostic.Evidence(views={}, access=False, head=True)))
+        self.assertTrue(diagnostic.decision_agrees("invalid review comment",
+                                                   diagnostic.Evidence(views={"graphql": True}, access=False, head=False)))
+        self.assertEqual(set(diagnostic.CATEGORY_VIEWS) & diagnostic.ACCESS_CATEGORIES, set())
+
+    def test_a_rest_duplicate_is_rest_incomplete_not_a_skip(self):
+        data = control()
+        page = data["rest_timeline_pages"][0]
+        page.insert(1, dict(page[0]))
+        result, transport, _ = self.run_stage("gates", data)
+        self.assertOutcome(result, "rest incomplete", "duplicate event")
+        self.assertFalse(transport.views["gates", "graphql"].read)
+
+    def test_access_faults_win_over_source_faults_and_skips(self):
+        def errors(method, path, request):
+            if "timelineItems" in request.get("query", ""):
+                return response(200, {"data": None, "errors": [{"type": "FORBIDDEN"}]})
+        result, _, _ = self.run_stage("sweep", override=errors)
+        self.assertOutcome(result, "equivalence not established", "access differs")
+        self.assertEqual(result.binding["access"], "unknown")
+        author = control()
+        author["review_threads"][0]["comments"]["nodes"][2]["author"] = None
+        actor = control()
+        actor["rest_timeline_pages"][0][0]["actor"] = None
+        for data in (author, actor):
+            for stage in ("gates", "sweep"):
+                result, _, _ = self.run_stage(stage, data)
+                self.assertOutcome(result, "equivalence not established", "access differs")
+
+    def test_a_null_rest_label_is_rest_incomplete(self):
+        data = control()
+        event = next(e for e in data["rest_timeline_pages"][0] if e["event"] == "labeled"
+                     and e["label"]["name"] != "sdd:review-triage")
+        event["label"] = None
+        for stage in ("gates", "sweep"):
+            result, transport, _ = self.run_stage(stage, data)
+            self.assertOutcome(result, "rest incomplete", "invalid record")
+            self.assertEqual([f for f in transport.faults if f["stage"] == stage], [])
+
+    def test_a_thread_fault_with_the_label_timeline_unread_is_graphql_inconsistent(self):
+        data = control()
+        data["review_threads"][1]["comments"]["nodes"][1]["createdAt"] = "yesterday"
+        for stage in ("gates", "sweep"):
+            result, transport, _ = self.run_stage(stage, data)
+            self.assertOutcome(result, "graphql inconsistent", "invalid record")
+            view = transport.views[stage, "graphql"]
+            self.assertEqual((view.read, view.pages), (False, 0))
+        data = control()
+        data["review_threads"][0]["comments"]["nodes"] = []
+
+        def paged(method, path, request):
+            if "reviewThreads" in request.get("query", ""):
+                threads = {"nodes": control()["review_threads"], "pageInfo": {"hasNextPage": True, "endCursor": None}}
+                return response(200, {"data": {"repository": {"pullRequest": {"headRefOid": "a" * 40,
+                                                                              "reviewThreads": threads}}}})
+        result, transport, _ = self.run_stage("gates", override=paged)
+        self.assertOutcome(result, "graphql inconsistent", "partial page")
+        self.assertEqual(transport.views["gates", "graphql"].pages, 0)
+
+    def test_sweep_skips_what_its_own_precheck_skips_and_gates_still_reads(self):
+        cases = {"closed": {"state": "closed"}, "draft": {"draft": True},
+                 "fork": {"head": {"sha": "a" * 40, "repo": {"full_name": "fork/repo"}}},
+                 "locked": {"labels": [{"name": "sdd:review-triage"}]},
+                 "re-triage": {"labels": [{"name": "sdd:re-triage"}]}}
+        for name, change in cases.items():
+            data = control()
+            data["pull"].update(change)
+            with self.subTest(name):
+                result, transport, calls = self.run_stage("sweep", data)
+                self.assertOutcome(result, "source skipped", "not read")
+                self.assertEqual(history_calls(calls), [])
+                result, _, calls = self.run_stage("gates", data)
+                self.assertOutcome(result, "agree", "none")
+                self.assertNotEqual(history_calls(calls), [])
+
+    def test_an_unreadable_pull_for_the_sweep_precheck_stops_only_that_stage(self):
+        def status(code, body):
+            def override(method, path, request):
+                if path == "/repos/octo/repo/pulls/14":
+                    return diagnostic.Response(code, {}, body)
+            return override
+        broken = control()
+        broken["pull"]["labels"] = [None]
+        for data, override in ((None, status(403, b"{}")), (None, status(404, b"{}")), (None, status(200, b"<html>")),
+                               (broken, None)):
+            with self.subTest(data=bool(data)):
+                result, _, calls = self.run_stage("sweep", data, override)
+                self.assertOutcome(result, "stopped", "visibility uncertain")
+                self.assertEqual(history_calls(calls), [])
+        result, _, _ = self.run_stage("gates", broken)
+        self.assertOutcome(result, "agree", "none")
+
+    def test_auxiliary_reader_read_faults(self):
+        def node(value):
+            def override(method, path, request):
+                if "IssueComment" in request.get("query", ""):
+                    return response(200, value)
+            return override
+
+        def permission(code, body):
+            def override(method, path, request):
+                if path.endswith("/permission"):
+                    return response(code, body, x_accepted_github_permissions="metadata=read")
+            return override
+        malformed = control()
+        malformed["issue_comment_nodes"]["IC_9401"]["body"] = 123
+        cases = [
+            ("access differs", None, permission(403, {"message": "x"})),
+            ("access differs", None, permission(404, {"message": "x"})),
+            ("access differs", None, permission(200, {"permission": "admin", "role_name": "read"})),
+            ("access differs", None, node({"data": {"node": None}})),
+            ("access differs", None, node({"data": None, "errors": [{"type": "FORBIDDEN"}]})),
+            ("graphql inconsistent", malformed, None),
+        ]
+        _, baseline, _ = self.run_stage("gates")
+        for outcome, data, override in cases:
+            for stage in ("gates", "sweep"):
+                with self.subTest(outcome=outcome, stage=stage):
+                    result, transport, _ = self.run_stage(stage, data, override)
+                    self.assertEqual(result.outcome, outcome if outcome != "access differs"
+                                     else "equivalence not established")
+                    if outcome == "access differs":
+                        self.assertEqual(result.reason, "access differs")
+                    for source in ("rest", "graphql"):
+                        view, before = transport.views[stage, source], baseline.views["gates", source]
+                        if view.read:
+                            self.assertEqual(view.pages, before.pages)
+
+    def test_a_passed_over_grouped_completion_with_no_decisive_boundary_is_graphql_inconsistent(self):
+        quiet = control()
+        for thread in quiet["review_threads"]:
+            thread["isResolved"] = False
+        ref = control_reference(quiet)
+        result, transport, _ = self.run_stage("gates", quiet, ref=ref)
+        self.assertOutcome(result, "source skipped", "not read")
+        self.assertFalse(transport.views["gates", "graphql"].read)
+        quiet["issue_comment_nodes"]["IC_9401"]["body"] = 123
+        result, transport, _ = self.run_stage("gates", quiet, ref=ref)
+        self.assertOutcome(result, "graphql inconsistent", "invalid record")
+        self.assertFalse(transport.views["gates", "graphql"].read)
+
+
+UTC_TEXT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+
+
 if __name__ == "__main__":
     unittest.main()
