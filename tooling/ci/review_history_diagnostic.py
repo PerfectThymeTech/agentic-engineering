@@ -6,13 +6,17 @@ every response the readers receive in memory, tagged by stage, view and page. No
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
 import os
+import queue
 import re
+import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -22,7 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 from unittest import mock
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 
 API_URL = "https://api.github.com"
 PURPOSES = ("reader", "auxiliary", "enrichment", "diagnostic", "identity")
@@ -727,12 +731,16 @@ def _threads(records: list[Record]) -> list[dict]:
             extra.setdefault((record.request or {}).get("variables", {}).get("id"), []).extend(node["comments"]["nodes"])
     shaped = []
     for thread in threads:
-        comments = []
+        comments, previous = [], ""
         for comment in list(thread["comments"]["nodes"]) + extra.get(thread["id"], []):
             comment = dict(comment)
             if isinstance(comment.get("databaseId"), str) and comment["databaseId"].isdigit():
                 comment["databaseId"] = int(comment["databaseId"])
             comment["createdAt"] = _utc(comment.get("createdAt"))
+            # The readers' own rule: a thread's comments never go back in time (Q49).
+            if comment["createdAt"] < previous:
+                raise InvalidRecord("comment order")
+            previous = comment["createdAt"]
             comments.append(comment)
         shaped.append(dict(thread, comments=comments))
     return shaped
@@ -912,6 +920,9 @@ def derive(transport: Transport, stage: str, reader, *, actors: dict | None = No
     before = {source: set(views[source].faults) for source in VIEWS}
     access = _check_auxiliary(records, views, reader)
     timeline = [e for r in records if r.view == "rest" for e in r.data]
+    # The pre-check reads a grouped decision's source with `getComment`, not from the REST timeline (R5, Q54).
+    timeline += [dict(r.data, event="commented") for r in records if r.purpose == "auxiliary" and r.method == "GET"
+                 and "/issues/comments/" in r.path and isinstance(r.data, dict)]
     nodes = {r.request["variables"]["id"]: r.data["data"]["node"] for r in records
              if r.purpose == "auxiliary" and r.path == "/graphql" and r.request
              and isinstance(r.data, dict) and isinstance((r.data.get("data") or {}).get("node"), dict)}
@@ -1017,7 +1028,7 @@ class StageResult:
     observed: tuple | None = None
 
 
-def decision_agrees(category: str, evidence: Evidence) -> bool:
+def decision_agrees(category: str, evidence: Evidence, table: dict = CATEGORY_VIEWS) -> bool:
     """research.md R5: the reader's fail-closed category and the derivation agree by outcome class (Q40, Q49)."""
     if category in ACCESS_CATEGORIES:
         return evidence.access
@@ -1025,7 +1036,7 @@ def decision_agrees(category: str, evidence: Evidence) -> bool:
         return evidence.head
     if category == "review data unavailable or invalid" and evidence.access:
         return True
-    return any(evidence.views.get(view) for view in CATEGORY_VIEWS.get(category, ()))
+    return any(evidence.views.get(view) for view in table.get(category, ()))
 
 
 def _utc_now() -> str:
@@ -1131,7 +1142,8 @@ def _view_reason(view: View, faults: set, compared: dict | None, reviewed: dict,
 
 def classify(transport: Transport, stage: str, reader, derivation: Derivation, digests: dict, *, category: str,
              reader_times: set | None, live_head: str, head_changed: bool, binding: dict,
-             input_changed: bool = False) -> tuple[str, str]:
+             input_changed: bool = False, decided: bool | None = None,
+             table: dict = CATEGORY_VIEWS) -> tuple[str, str]:
     """research.md R6 from the bound stage onward: access, decision, observation, skip, eligibility, views."""
     extra = _thread_faults(transport, stage)
     compared, reasons = {}, {}
@@ -1147,7 +1159,10 @@ def classify(transport: Transport, stage: str, reader, derivation: Derivation, d
                                and _safe_pull(r.data).get("headRefOid") not in (None, live_head)
                                for r in transport.records)
     evidence = Evidence({source: bool(reasons[source]) for source in VIEWS}, False, head)
-    agrees = decision_agrees(category, evidence) if category else reader_times == derivation.reply_times
+    if category:
+        agrees = decision_agrees(category, evidence, table)
+    else:
+        agrees = decided if decided is not None else reader_times == derivation.reply_times
     if not agrees:
         return "equivalence not established", "reader decision differs"
     binding["decision"] = "demonstrated"
@@ -1257,6 +1272,266 @@ def _python_stage(transport, stage, reader, digests, binding, result, *, approve
                                reader_times=reader_times, live_head=live_head, head_changed=head_changed,
                                binding=binding, input_changed=input_changed)
     return result(outcome, reason, _counts(derivation, digests))
+
+
+
+# Pre-check stage runner (research.md R3, R5; data-model.md Stage binding) ---------------------------------------
+
+PRECHECK_STEP = "Find review threads that need triage"
+PRECHECK_LOCK = ".github/workflows/sdd-review-triage.lock.yml"
+PRECHECK_SOURCE = ".github/workflows/sdd-review-triage.md"
+PRECHECK_HOST = Path(__file__).with_name("review_history_precheck.mjs")
+# SHA-256 of the reviewed script bytes; a changed pre-check needs a reviewed change here too.
+PRECHECK_DIGEST = "bdc5bbf5c121916c21f8823e0b8bbc1a4957bd12d6c69d65193e9da2b496a677"
+# The pre-check reads both label views with one rule, so its `invalid label history` names either view.
+PRECHECK_VIEWS = dict(CATEGORY_VIEWS, **{"invalid label history": VIEWS})
+
+
+class ExtractionFailed(Exception):
+    """The step or its `script: |` block isn't found exactly once, or isn't a plain block scalar."""
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def step_script(text: str, name: str = PRECHECK_STEP) -> str:
+    """The `script: |` block of the one step named `name`, as YAML's clipped literal block gives it."""
+    lines = text.split("\n")
+    heads = [i for i, line in enumerate(lines) if re.fullmatch(rf" *- name: {re.escape(name)}", line)]
+    if len(heads) != 1:
+        raise ExtractionFailed()
+    start = heads[0]
+    end = start + 1
+    while end < len(lines) and (not lines[end].strip() or _indent(lines[end]) > _indent(lines[start])):
+        end += 1
+    keys = [i for i in range(start + 1, end) if re.fullmatch(r" +script: \|", lines[i])]
+    if len(keys) != 1:
+        raise ExtractionFailed()
+    key, body = keys[0], []
+    for line in lines[keys[0] + 1:end]:
+        if line.strip() and _indent(line) <= _indent(lines[key]):
+            break
+        body.append(line)
+    content = [line for line in body if line.strip()]
+    if not content or "\t" in "".join(content):
+        raise ExtractionFailed()
+    block = _indent(content[0])
+    if any(_indent(line) < block for line in content):
+        raise ExtractionFailed()
+    return "\n".join(line[block:] for line in body).rstrip("\n") + "\n"
+
+
+@dataclass
+class HostResult:
+    """What the Node host reported, kept in memory only (R3)."""
+    env: list
+    report: dict | None
+    reports: int
+    needs_triage: str | None
+    failed: bool
+    error: str
+    violations: list
+
+
+def _serve(transport: Transport, name, args) -> dict:
+    """One client call of the pre-check script, sent only through the read-only transport."""
+    repo = f"repos/{transport.repo}"
+    try:
+        if not isinstance(args, dict):
+            raise Refused()
+        if name == "graphql":
+            query, variables = args.get("query"), args.get("variables")
+            if not isinstance(query, str) or not isinstance(variables, dict):
+                raise Refused()
+            purpose, view = transport._classify_graphql(query)
+            data = transport.graphql(query, variables, purpose=purpose, view=view)
+            if data.get("errors"):
+                return {"ok": False, "status": 200}
+            return {"ok": True, "value": data.get("data")}
+        if name == "timeline":
+            pages = transport.rest_pages(f"{repo}/issues/{transport.pr}/timeline?per_page=100", purpose="reader",
+                                         view="rest")
+            return {"ok": True, "value": pages}
+        if name == "pull":
+            path, purpose = f"{repo}/pulls/{transport.pr}", "reader"
+        elif name == "permission" and isinstance(args.get("username"), str):
+            path, purpose = f"{repo}/collaborators/{quote(args['username'], safe='')}/permission", "auxiliary"
+        elif name == "getComment" and isinstance(args.get("comment_id"), str):
+            path, purpose = f"{repo}/issues/comments/{quote(args['comment_id'], safe='')}", "auxiliary"
+        else:
+            raise Refused()
+        data = transport.get_json(f"{transport.api_url}/{path}", purpose=purpose)
+        transport._record(None, purpose, "GET", "/" + path, data)
+        return {"ok": True, "value": data}
+    except HttpError as err:
+        return {"ok": False, "status": err.status}
+
+
+def _host_deadline(transport: Transport) -> tuple[float, Stop]:
+    budget = transport.budget
+    deadlines = budget._deadlines() if budget else []
+    if deadlines:
+        return deadlines[0][0] - budget.clock(), Stop(*deadlines[0][1:])
+    return float(STAGE_SECONDS), Stop("stage time cap")
+
+
+def host_precheck(transport: Transport, script: str, env: dict, *, node: str | None = None) -> HostResult:
+    """Run the script in the Node host under the stage or run deadline; its only way out is `_serve`.
+
+    The child gets an empty environment (no token) and no network use: it talks only to this process.
+    """
+    node = node or shutil.which("node")
+    if not node:
+        raise Stop("diagnostic error", "run")
+    remaining, cap = _host_deadline(transport)
+    if remaining <= 0:
+        raise cap
+    ends = time.monotonic() + remaining
+    child = subprocess.Popen([node, str(PRECHECK_HOST)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, env={}, cwd=str(PRECHECK_HOST.parent))
+    lines: queue.Queue = queue.Queue()
+
+    def pump():
+        for line in child.stdout:
+            lines.put(line)
+        lines.put(None)
+    threading.Thread(target=pump, daemon=True).start()
+
+    def write(message):
+        child.stdin.write(json.dumps(message).encode() + b"\n")
+        child.stdin.flush()
+    try:
+        write({"script": script, "owner": transport.repo.split("/")[0], "repo": transport.repo.split("/")[1],
+               "pr": transport.pr, "env": env})
+        names = None
+        while True:
+            try:
+                line = lines.get(timeout=max(0.0, ends - time.monotonic()))
+            except queue.Empty:
+                raise cap from None
+            if line is None:
+                raise Stop("diagnostic error")
+            message = json.loads(line)
+            kind = message.get("type")
+            if kind == "hello" and names is None:
+                names = message.get("env")
+            elif kind == "call" and names is not None:
+                write(dict(_serve(transport, message.get("name"), message.get("args")), id=message.get("id")))
+            elif kind == "done" and names is not None:
+                report = message.get("report")
+                return HostResult(list(names), report if isinstance(report, dict) else None,
+                                  int(message.get("reports", 0)), message.get("needs_triage"),
+                                  message.get("failed") is True, str(message.get("error") or ""),
+                                  list(message.get("violations") or []))
+            else:
+                raise Stop("diagnostic error")
+    except (OSError, ValueError, TypeError, AttributeError):
+        raise Stop("diagnostic error") from None
+    finally:
+        child.kill()
+        child.wait()
+        for pipe in (child.stdin, child.stdout):
+            with contextlib.suppress(OSError):
+                pipe.close()
+
+
+def _report_matches(stats, transport: Transport, source: str, view: View) -> bool:
+    """The script's per-view `pages`, `events` and `locks` equal the derivation's (Q39)."""
+    events = 0
+    for record in transport.records:
+        if record.stage != "precheck" or record.view != source:
+            continue
+        if source == "rest":
+            events += len(record.data)
+        else:
+            events += len((_safe_pull(record.data).get("timelineItems") or {}).get("nodes") or [])
+    return (isinstance(stats, dict) and view.read
+            and (stats.get("pages"), stats.get("events"), stats.get("locks")) == (view.pages, events, len(view.starts)))
+
+
+def precheck_decision(hosted: HostResult, transport: Transport, derivation: Derivation) -> tuple[str, bool | None]:
+    """The pre-check's category, or whether its report matches the derivation (R5, Q39, Q40, Q51)."""
+    report, views = hosted.report, derivation.views
+    if hosted.failed:
+        reason = report.get("reason") if report and hosted.reports == 1 else None
+        return (reason, None) if isinstance(reason, str) and reason else ("", False)
+    if hosted.error or hosted.reports > 1:
+        return "", False
+    if report is None:
+        # An early return before any history read: closed, draft or fork (R5).
+        return "", not any(views[source].read for source in VIEWS)
+    if report.get("coverage") != "complete" or not _report_matches(report.get("labels"), transport, "graphql",
+                                                                   views["graphql"]):
+        return "", False
+    timeline = report.get("timeline")
+    if timeline != "not required" and not _report_matches(timeline, transport, "rest", views["rest"]):
+        return "", False
+    if timeline == "not required" and views["rest"].read:
+        return "", False
+    if not derivation.boundaries_known:
+        return "", any(view.faults for view in views.values())
+    eligible = any(b["eligible"] for b in views["graphql"].boundaries)
+    return "", eligible == (timeline != "not required")
+
+
+def run_precheck_stage(transport: Transport, reader, digests: dict, *, approved_head: str, revision: str,
+                       identity: bool, lock_text: str, source_text: str, pinned_digest: str = PRECHECK_DIGEST,
+                       blocked_users: str = "", server_url: str = "https://github.com",
+                       clock: Callable[[], str] = _utc_now, unchanged: Callable[[], bool] = lambda: True,
+                       node: str | None = None) -> StageResult:
+    """Run the pre-check stage: the reviewed inline script, unchanged, in the Node host (R3); one outcome.
+
+    `reader` supplies the derivation's rules (triage_sweep), as for the other stages.
+    """
+    binding = dict.fromkeys(BINDING, "unknown")
+    transport.begin_stage("precheck")
+    started = clock()
+
+    def result(outcome, reason, counts=None):
+        return StageResult("precheck", outcome, reason, binding, counts or {}, (started, clock()))
+    try:
+        pull = _live_pull(transport)
+        live_head = pull["head"]["sha"]
+        if live_head != approved_head:
+            return result("equivalence not established", "scope mismatch")
+        binding["scope"] = "demonstrated"
+        if not isinstance(revision, str) or not HEX40.fullmatch(revision):
+            return result("equivalence not established", "reader digest mismatch")
+        binding["revision"] = revision
+        try:
+            script = step_script(lock_text)
+            if step_script(source_text) != script:
+                raise ExtractionFailed()
+        except ExtractionFailed:
+            return result("equivalence not established", "script extraction failed")
+        if hashlib.sha256(script.encode()).hexdigest() != pinned_digest:
+            return result("equivalence not established", "reader digest mismatch")
+        binding["reader_digest"] = "demonstrated"
+        if not identity:
+            return result("equivalence not established", "identity unknown")
+        binding["identity"] = "demonstrated"
+        env = {"GITHUB_WORKFLOW_SHA": revision, "GITHUB_SERVER_URL": server_url, "BLOCKED_USERS": blocked_users}
+        hosted = host_precheck(transport, script, env, node=node)
+        if hosted.env or hosted.violations:
+            return result("equivalence not established", "unexpected script global")
+        actors = _actors(transport)
+        head_changed = _live_pull(transport)["head"]["sha"] != live_head
+        derivation = derive(transport, "precheck", reader, actors=actors)
+        try:
+            input_changed = unchanged() is not True
+        except Exception:
+            input_changed = True
+        category, decided = precheck_decision(hosted, transport, derivation)
+        outcome, reason = classify(transport, "precheck", reader, derivation, digests, category=category,
+                                   reader_times=None, live_head=live_head, head_changed=head_changed,
+                                   binding=binding, input_changed=input_changed, decided=decided,
+                                   table=PRECHECK_VIEWS)
+        return result(outcome, reason, _counts(derivation, digests))
+    except Stop as stop:
+        if stop.scope == "run":
+            raise
+        return result("stopped", stop.reason)
 
 
 

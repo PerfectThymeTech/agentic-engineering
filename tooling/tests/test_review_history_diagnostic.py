@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import shutil
 import unittest
 import subprocess
 import sys
@@ -1425,6 +1426,339 @@ class OutcomePrecedenceTest(unittest.TestCase):
             return derivation
         with patch.object(diagnostic, "derive", side_effect=faulted):
             self.assertBoth(("rest incomplete", "partial page"), ref=flipped_reference(views=("rest",)))
+
+
+NODE = shutil.which("node")
+LOCK_TEXT = (ROOT / diagnostic.PRECHECK_LOCK).read_text(encoding="utf-8")
+SOURCE_TEXT = (ROOT / diagnostic.PRECHECK_SOURCE).read_text(encoding="utf-8")
+
+
+def needs_node(test):
+    """Skip without Node locally; in CI a missing `node` fails instead (T008)."""
+    if NODE or os.environ.get("CI") == "true":
+        return test
+    return unittest.skip("node is not installed")(test)
+
+
+def step_texts(script):
+    """Minimal lock and source texts that hold `script` as the pre-check step's block."""
+    def text(indent):
+        body = "\n".join((" " * (indent + 6) + line) if line else "" for line in script.rstrip("\n").split("\n"))
+        pad = " " * indent
+        return (f"jobs:\n{pad}- name: {diagnostic.PRECHECK_STEP}\n{pad}  with:\n{pad}    script: |\n{body}\n"
+                f"{pad}- name: Next\n")
+    return text(6), text(4)
+
+
+def precheck_opener(data, calls, override=None):
+    """The control as the pre-check reads it: thread page with the PR's state, and `getComment`."""
+    def extra(method, path, request):
+        found = override(method, path, request) if override else None
+        if found is not None:
+            return found
+        match = re.fullmatch(r"/repos/octo/repo/issues/comments/([0-9]+)", path)
+        if method == "GET" and match:
+            for page in data["rest_timeline_pages"]:
+                for event in page:
+                    if event["event"] == "commented" and str(event["id"]) == match[1]:
+                        return response(200, {k: v for k, v in event.items() if k != "event"},
+                                        x_accepted_github_permissions="issues=read; pull_requests=read")
+            return response(404, {"message": "Not Found"})
+        if method == "POST" and "isCrossRepository" in request.get("query", ""):
+            served = json.loads(base(method, API + path, {}, json.dumps(request).encode(), None).body)
+            served["data"]["repository"]["pullRequest"].update(data.get("precheck_state", {
+                "state": "OPEN", "isDraft": False, "isCrossRepository": False}))
+            return response(200, served)
+        return None
+    base = stage_opener(data, [], None)
+    return stage_opener(data, calls, extra)
+
+
+class PrecheckStageTest(unittest.TestCase):
+    """T008: the pre-check stage runs the reviewed inline script unchanged in the Node host (research.md R3, R5)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.reference = control_reference()
+
+    def run_stage(self, data=None, override=None, ref=None, **changes):
+        data = data or control()
+        calls = []
+        transport = diagnostic.Transport("octo/repo", 14, opener=precheck_opener(data, calls, override))
+        options = dict(approved_head=data["head"], revision=REVISION, identity=True, lock_text=LOCK_TEXT,
+                       source_text=SOURCE_TEXT)
+        options.update(changes)
+        result = diagnostic.run_precheck_stage(transport, triage_sweep, ref or self.reference, **options)
+        return result, transport, calls
+
+    def assertOutcome(self, result, outcome, reason):
+        self.assertEqual((result.outcome, result.reason), (outcome, reason))
+
+    def test_pinned_digest_is_the_reviewed_script_in_both_files(self):
+        script = diagnostic.step_script(LOCK_TEXT)
+        self.assertEqual(script, diagnostic.step_script(SOURCE_TEXT))
+        self.assertEqual(hashlib.sha256(script.encode()).hexdigest(), diagnostic.PRECHECK_DIGEST)
+        self.assertTrue(script.startswith("// Deterministic pre-check"))
+
+    @needs_node
+    def test_node_host_passes_its_syntax_check(self):
+        self.assertIsNotNone(NODE, "node is required in CI")
+        subprocess.run([NODE, "--check", str(diagnostic.PRECHECK_HOST)], check=True)
+
+    @needs_node
+    def test_control_agrees_with_both_views_read(self):
+        result, transport, calls = self.run_stage()
+        self.assertOutcome(result, "agree", "none")
+        self.assertEqual(result.counts, {"rest": (19, 19, 7, 7), "graphql": (19, 19, 7, 7)})
+        self.assertEqual(result.binding, {"scope": "demonstrated", "revision": REVISION,
+                                          "reader_digest": "demonstrated", "identity": "demonstrated",
+                                          "access": "demonstrated", "decision": "demonstrated"})
+        self.assertTrue(any(b and b"nodes(ids:" in b for _, _, b in calls))
+        self.assertTrue(any(r.purpose == "enrichment" for r in transport.records))
+        self.assertTrue(any("/issues/comments/" in r.path for r in transport.records))
+        self.assertTrue(all(m in ("GET", "POST") for m, _, _ in calls))
+
+    def run_script(self, script, **changes):
+        lock_text, source_text = step_texts(script)
+        return self.run_stage(lock_text=lock_text, source_text=source_text,
+                              pinned_digest=hashlib.sha256(script.encode()).hexdigest(), **changes)
+
+    def test_a_moved_head_is_a_scope_mismatch_before_the_script_runs(self):
+        def moved(method, path, request):
+            if path == "/repos/octo/repo/pulls/14":
+                pull = control()["pull"]
+                pull["head"]["sha"] = "b" * 40
+                return response(200, pull)
+        with patch.object(diagnostic, "host_precheck") as host:
+            result, _, calls = self.run_stage(override=moved)
+        self.assertOutcome(result, "equivalence not established", "scope mismatch")
+        host.assert_not_called()
+        self.assertEqual(history_calls(calls), [])
+
+    def test_script_bytes_extraction_and_identity_are_proved_before_hosting(self):
+        script = diagnostic.step_script(LOCK_TEXT)
+        lock_text, source_text = step_texts(script)
+        altered = step_texts(script.replace("Deterministic", "Determined"))
+        cases = {
+            "altered bytes": (dict(lock_text=altered[0], source_text=altered[1]), "reader digest mismatch"),
+            "files differ": (dict(source_text=altered[1]), "script extraction failed"),
+            "step missing": (dict(lock_text="jobs: {}\n"), "script extraction failed"),
+            "step twice": (dict(lock_text=lock_text + lock_text), "script extraction failed"),
+            "short revision": (dict(revision="abc"), "reader digest mismatch"),
+            "identity unknown": (dict(identity=False), "identity unknown"),
+        }
+        for name, (changes, reason) in cases.items():
+            with self.subTest(name), patch.object(diagnostic, "host_precheck") as host:
+                result, _, calls = self.run_stage(**changes)
+                self.assertOutcome(result, "equivalence not established", reason)
+                host.assert_not_called()
+                self.assertEqual(history_calls(calls), [])
+
+    @needs_node
+    def test_unexpected_global_method_or_env_read_is_not_equivalent(self):
+        scripts = {
+            "global": "globalThis.fetch;\n",
+            "free name": "require('fs');\n",
+            "method": "await github.rest.issues.createComment({});\n",
+            "client property": "github.request;\n",
+            "env": "process.env.GITHUB_TOKEN;\n",
+            "context": "context.payload.issue;\n",
+        }
+        for name, script in scripts.items():
+            with self.subTest(name):
+                result, _, calls = self.run_script(script)
+                self.assertOutcome(result, "equivalence not established", "unexpected script global")
+                self.assertTrue(all(m in ("GET", "POST") for m, _, _ in calls))
+                self.assertEqual(history_calls(calls), [])
+
+    @needs_node
+    def test_the_host_gets_no_token_and_the_dispatch_context(self):
+        script = ('core.info("Review history: " + JSON.stringify({ number: context.payload.inputs.item_number, '
+                  'event: context.eventName, sha: process.env.GITHUB_WORKFLOW_SHA, '
+                  'decision: String(context.payload.inputs.decision_id) }));\n')
+        seen = []
+        real = diagnostic.host_precheck
+
+        def spy(*args, **kwargs):
+            seen.append(real(*args, **kwargs))
+            return seen[-1]
+        with patch.dict(os.environ, {"GITHUB_TOKEN": "ghs_" + "x" * 36}), \
+                patch.object(diagnostic, "host_precheck", side_effect=spy):
+            self.run_script(script)
+        self.assertEqual(seen[0].env, [])
+        self.assertEqual(seen[0].violations, [])
+        self.assertEqual(seen[0].report, {"number": "14", "event": "workflow_dispatch", "sha": REVISION,
+                                          "decision": "undefined"})
+
+    @needs_node
+    def test_a_hung_script_stops_at_the_stage_time_cap_and_the_child_is_killed(self):
+        with patch.object(diagnostic, "STAGE_SECONDS", 0.5):
+            result, _, _ = self.run_script("for (;;) {}\n")
+        self.assertOutcome(result, "stopped", "stage time cap")
+
+    @needs_node
+    def test_closed_draft_or_fork_returns_before_any_history_read(self):
+        for name, state in {"closed": {"state": "CLOSED", "isDraft": False, "isCrossRepository": False},
+                            "draft": {"state": "OPEN", "isDraft": True, "isCrossRepository": False},
+                            "fork": {"state": "OPEN", "isDraft": False, "isCrossRepository": True}}.items():
+            with self.subTest(name):
+                data = control()
+                data["precheck_state"] = state
+                result, transport, _ = self.run_stage(data)
+                self.assertOutcome(result, "source skipped", "not read")
+                self.assertFalse(any(r.stage == "precheck" and r.view in ("rest", "graphql") and r.purpose == "reader"
+                                     and "timeline" in r.path for r in transport.records))
+
+    @needs_node
+    def test_a_report_that_differs_from_the_derivation_is_a_reader_decision_difference(self):
+        real = diagnostic.host_precheck
+        for name, change in {
+            "label events": lambda r: r["labels"].update(events=r["labels"]["events"] + 1),
+            "label locks": lambda r: r["labels"].update(locks=18),
+            "timeline pages": lambda r: r["timeline"].update(pages=r["timeline"]["pages"] + 1),
+            "timeline skipped": lambda r: r.update(timeline="not required"),
+            "coverage": lambda r: r.update(coverage="partial"),
+        }.items():
+            def altered(*args, change=change, **kwargs):
+                hosted = real(*args, **kwargs)
+                change(hosted.report)
+                return hosted
+            with self.subTest(name), patch.object(diagnostic, "host_precheck", side_effect=altered):
+                result, _, _ = self.run_stage()
+                self.assertOutcome(result, "equivalence not established", "reader decision differs")
+
+        def flipped(*args, **kwargs):
+            hosted = real(*args, **kwargs)
+            hosted.needs_triage = "false" if hosted.needs_triage == "true" else "true"
+            return hosted
+        with patch.object(diagnostic, "host_precheck", side_effect=flipped):
+            result, _, _ = self.run_stage()
+        self.assertOutcome(result, "agree", "none")
+
+    @needs_node
+    def test_auxiliary_faults_by_request_purpose(self):
+        def comment(change):
+            def override(method, path, request):
+                if method == "GET" and "/issues/comments/" in path:
+                    found = precheck_opener(control(), [])("GET", API + path, {}, None, None)
+                    body = json.loads(found.body)
+                    change(body)
+                    return response(200, body, x_accepted_github_permissions="issues=read; pull_requests=read")
+            return override
+
+        def node(payload):
+            def override(method, path, request):
+                if method == "POST" and "on IssueComment" in request.get("query", ""):
+                    return response(200, payload)
+            return override
+
+        def status(match, code):
+            def override(method, path, request):
+                if method == "GET" and match in path:
+                    return response(code, {"message": "x"})
+            return override
+        cases = {
+            "malformed comment": (comment(lambda c: c.update(created_at="not a time")), "rest incomplete"),
+            "issue comment errors": (node({"errors": [{"message": "x"}]}), "access differs"),
+            "issue comment missing": (node({"data": {"node": None}}), "access differs"),
+            "permission denied": (status("/permission", 403), "access differs"),
+            "permission not found": (status("/permission", 404), "access differs"),
+            "comment not found": (status("/issues/comments/", 404), "access differs"),
+            "unclassifiable permission": (lambda m, p, r: response(200, {"permission": "admin", "role_name": "read"})
+                                          if p.endswith("/permission") else None, "access differs"),
+            "malformed issue comment": (None, "graphql inconsistent"),
+        }
+        malformed = control()
+        malformed["issue_comment_nodes"]["IC_9401"]["body"] = 123
+        for name, (override, expected) in cases.items():
+            with self.subTest(name):
+                data = malformed if name == "malformed issue comment" else None
+                result, _, calls = self.run_stage(data, override=override)
+                if expected == "access differs":
+                    self.assertOutcome(result, "equivalence not established", "access differs")
+                else:
+                    self.assertEqual(result.outcome, expected)
+                self.assertNotEqual(result.outcome, "agree")
+                self.assertTrue(all(m in ("GET", "POST") for m, _, _ in calls))
+
+    @needs_node
+    def test_every_boundary_ineligible_reports_not_required_and_matches(self):
+        quiet = control()
+        quiet["collaborator_permissions"]["maintainer-a"].update(permission="read", role_name="read")
+        seen, derived_views, real, real_derive = [], [], diagnostic.host_precheck, diagnostic.derive
+
+        def spy(*args, **kwargs):
+            seen.append(real(*args, **kwargs))
+            return seen[-1]
+
+        def derive_spy(*args, **kwargs):
+            derived_views.append(real_derive(*args, **kwargs))
+            return derived_views[-1]
+        ref = control_reference(quiet)
+        with patch.object(diagnostic, "host_precheck", side_effect=spy), \
+                patch.object(diagnostic, "derive", side_effect=derive_spy):
+            result, transport, _ = self.run_stage(quiet, ref=ref)
+        self.assertEqual(seen[0].report["timeline"], "not required")
+        boundaries = derived_views[-1].views["graphql"].boundaries
+        self.assertGreaterEqual(len(boundaries), 7)
+        self.assertFalse(any(b["eligible"] for b in boundaries))
+        self.assertOutcome(result, "source skipped", "not read")
+        self.assertEqual(result.binding["decision"], "demonstrated")
+        self.assertFalse(transport.views["precheck", "rest"].read)
+
+    @needs_node
+    def test_a_passed_over_source_then_a_valid_completion_is_rest_incomplete(self):
+        data = control()
+        for thread in data["review_threads"]:
+            thread["isResolved"] = thread["id"] == "PRRT_T08"
+        page = data["rest_timeline_pages"][0]
+        index = next(i for i, e in enumerate(page) if e["event"] == "commented")
+        source = dict(page[index], id=9402, node_id="IC_9402", created_at="2000-01-03T04:35:00Z",
+                      updated_at="2000-01-03T04:35:00Z",
+                      html_url="https://github.com/octo/repo/pull/14#issuecomment-9402")
+        page.insert(index + 1, source)
+        data["issue_comment_nodes"]["IC_9402"] = dict(data["issue_comment_nodes"]["IC_9401"], databaseId="9402",
+                                                      createdAt="2000-01-03T04:35:00Z")
+        comments = next(t for t in data["review_threads"] if t["id"] == "PRRT_T08")["comments"]["nodes"]
+        comments.append(dict(comments[-1], databaseId="805", url="https://github.com/octo/repo/pull/14#discussion_r805",
+                             createdAt="2000-01-03T04:39:00Z",
+                             body=comments[-1]["body"].replace("issuecomment-9401", "issuecomment-9402")))
+        ref = control_reference(data)
+
+        def passed_over(method, path, request):
+            if method == "GET" and path.endswith("/issues/comments/9401"):
+                found = precheck_opener(data, [])("GET", API + path, {}, None, None)
+                body = dict(json.loads(found.body), created_at="not a time")
+                return response(200, body, x_accepted_github_permissions="issues=read; pull_requests=read")
+        seen, real = [], diagnostic.host_precheck
+
+        def spy(*args, **kwargs):
+            seen.append(real(*args, **kwargs))
+            return seen[-1]
+        with patch.object(diagnostic, "host_precheck", side_effect=spy):
+            result, transport, _ = self.run_stage(data, override=passed_over, ref=ref)
+        self.assertEqual(seen[0].report["timeline"], "not required")
+        self.assertTrue(any(r.path.endswith("/issues/comments/9402") for r in transport.records))
+        self.assertOutcome(result, "rest incomplete", "invalid record")
+        self.assertFalse(transport.views["precheck", "rest"].read)
+
+    @needs_node
+    def test_an_out_of_order_comment_gives_the_same_class_as_gates(self):
+        data = control()
+        data["review_threads"][0]["comments"]["nodes"][1]["createdAt"] = "2000-01-03T00:00:10Z"
+        seen, real = [], diagnostic.host_precheck
+
+        def spy(*args, **kwargs):
+            seen.append(real(*args, **kwargs))
+            return seen[-1]
+        with patch.object(diagnostic, "host_precheck", side_effect=spy):
+            result, _, _ = self.run_stage(data)
+        self.assertEqual((seen[0].failed, seen[0].report["reason"]), (True, "invalid review comment"))
+        gates = StageRunnerTest()
+        gates.reference = self.reference
+        expected, _, _ = gates.run_stage("gates", data)
+        self.assertEqual((result.outcome, result.reason), (expected.outcome, expected.reason))
+        self.assertEqual(result.outcome, "graphql inconsistent")
 
 
 UTC_TEXT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")

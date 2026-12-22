@@ -131,3 +131,5 @@ on the human's behalf.
 - 2026-12-22 — T006 done: gates and sweep stage runners; 14 new offline StageRunnerTest cases pass (54 in module), triage_sweep.py byte-identical; nothing run on GitHub
 - 2026-12-22 — T007 done: R6 precedence for gates and sweep (input changed hook added); 9 OutcomePrecedenceTest cases, each fault class in both stages, none yields agree; 63 module tests pass; nothing run on GitHub
 - 2026-12-22 — paused after T007: session time budget (T008 pre-check host does not fit the remaining budget above the reserve); next T008-T009
+- 2026-12-22 — resumed: implement T008-T009 from f25566c (sole writer, head = origin, design 1bd0d58 unchanged apart from approval record and task ticks)
+- 2026-12-22 — T008 done: pre-check stage hosts the reviewed script byte-for-byte in a token-less Node child; 77/77 module tests pass offline; derivation now applies the readers' per-thread comment order rule (Q49)
