@@ -7,7 +7,7 @@ clarify_rounds: 3
 plan: done
 tasks: done
 analyze: pending
-analyze_passes: 13
+analyze_passes: 14
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -167,3 +167,4 @@ on the human's behalf.
 - 2026-12-22 — P254l Q58-Q62 answered A by @marvinbuss (PR #257 comment 7951538281); decisions.py settled 5/5, 10/10 findings (H1-H10) dispositioned, no reply issues
 - 2026-12-22 — design revised per P254l: Q58 per-reader auxiliary acceptance in each reader's own order (R5, transport, quickstart); Q59 complete-or-refuse kept under listing lag, lag consumes the approval, envelope-aware listing (R7, check 7, data-model, quickstart §3); Q60 diagnostic binds to its own checkout GITHUB_SHA, no claim on past hosted bytes (R4, plan); Q61 run caps bound listing, authorization and stages together (R7, R8, plan, transport); Q62 deadline wording, Phase 8 heading, T017 Check, research intro; spec unchanged, clarify stays passed
 - 2026-12-22 — tasks: T017, T019, T020, T021 reworded for P254l in existing Phase 8 (shared heading passes size.py); no tasks added; 15/21 done
+- 2026-12-22 — analyze pass 14 at 2759580 (independent read-only rescan, verified against reader code and tests): 6 findings J1-J6 in 3 ready decisions Q63-Q65, published as P254m (round 11); P254l (Q58-Q62) moved to Settled; review escalation E5017341800 left to its thread
