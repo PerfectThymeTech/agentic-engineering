@@ -206,6 +206,27 @@ P258e Q20: A, Q21: A, Q22: A, Q23: A
   and `sdd:needs-input` sync, and it is checked by the post-run check,
   not merely reported as not observed.
 
+@marvinbuss answered analyze presentation `P258f` (round 3 at `cc40830`;
+see [questions.md](questions.md#live-reply-to-p258f)) on 2026-12-22 for
+#268, relayed by the same Project conversation and recorded as design
+scope. As an answer line:
+
+```text
+P258f Q24: A
+```
+
+- Q: When V1's overlap coverage is uncertain, does the run refuse before
+  the lock or take it and treat every change that needs attribution as an
+  `unexpected write`? (Q24, FR-004, FR-009a, FR-015, FR-017) → A: It
+  refuses at V1, before any write, with `overlap coverage uncertain`.
+  This narrows Q22: the `unexpected write` outcome applies only to
+  uncertainty found after V1 (a V3 or V4 list of runs created since V1
+  started that needs a second page); in the post-run check the same
+  makes the check `incomplete` (FR-012a). Until the independent review
+  accepts a method that rules out runs missing every V1 list, coverage
+  counts as uncertain, every run refuses at V1, and the feasibility
+  blocker stays open (FR-017).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Assess a future controlled run before deciding on the hold (Priority: P1)
@@ -347,10 +368,16 @@ shows refusal or stop with release, and no comparison result.
   as overlapping every FR-009 gates run, so any gates-run change is an
   `unexpected write` (Q22).
 - A run changes status between V1's separate status reads: if it appears
-  in two lists, or a list needs a second page, coverage is uncertain and
-  every change that needs attribution is an `unexpected write`; a run
-  that leaves every list without trace can't be detected from the lists,
-  which is part of the open attribution blocker (FR-017).
+  in two lists or with conflicting statuses, or a V1 list needs a second
+  page, the run refuses at V1 before any write (`overlap coverage
+  uncertain`, Q24). A run that leaves every list without trace can't be
+  detected from the lists, so until the independent review accepts a
+  method that rules it out, every run refuses the same way; that is the
+  open attribution blocker (FR-017).
+- After V1, the V3 or V4 list of runs created since V1 started needs a
+  second page: attribution can't be decided, so every change that needs
+  attribution is an `unexpected write` (Q22, Q24); the run stops and
+  releases. This is distinct from the V1 refusal, which takes no lock.
 - After V4 the release's gates run, or the lock step's still-running
   gates run, comments or requests reviews on #185, or changes the linked
   issue other than by the routine label sync: the post-run check reports
@@ -396,8 +423,9 @@ shows refusal or stop with release, and no comparison result.
   matches repository, PR and reference version; #185 open, not draft,
   same-repository, live head equal to the authorized head; lock label absent
   and its last event in both views an `unlabeled`; no triage, sweep or SDD
-  gates run for #185 in V1's lists of runs not completed (Q22), with
-  coverage of those lists not uncertain; no post-cut-off event on #185
+  gates run for #185 in V1's lists of runs not completed (Q22), and V1's
+  overlap coverage `certain` (FR-009a; otherwise refuse with `overlap
+  coverage uncertain`, Q24); no post-cut-off event on #185
   other than those named in the authorization; rate-limit headroom that
   pre-funds the whole run as stated in [Cap accounting](#cap-accounting-q6);
   and all planned Level 1 runs completed or recorded by the maintainer
@@ -476,14 +504,21 @@ shows refusal or stop with release, and no comparison result.
   and every run created since V1 started (V3, V4 and the post-run check).
   A bot-writing run from V1's lists counts as overlapping every FR-009
   gates run, because no later read bounds its interval. The separate lists
-  MUST never be treated as an atomic snapshot. Coverage is uncertain when
-  any list needs a second page, or a bot-writing run appears in more than
-  one list or with conflicting statuses; uncertain coverage makes every
-  change that needs attribution an `unexpected write`. A run that changes
+  MUST never be treated as an atomic snapshot. V1's coverage is
+  `uncertain` when any of its lists needs a second page, or a bot-writing
+  run appears in more than one list or with conflicting statuses. A run that changes
   status between two reads can also leave every list without trace; the
   lists can't rule that out, so completeness is part of the attribution
   blocker (FR-017), and until the independent review accepts a method
-  that rules it out (R5), coverage counts as uncertain.
+  that rules it out (R5), V1's coverage counts as `uncertain`. Uncertain
+  V1 coverage refuses the run at V1, before any write (`overlap coverage
+  uncertain`, FR-004, Q24); it is never carried into the window. After
+  V1, a V3 or V4 list of runs created since V1 started that needs a
+  second page leaves attribution undecided, so every change that needs
+  attribution in that interval is an `unexpected write`; in the post-run
+  check it makes the check `incomplete` (FR-012a). The two outcomes stay
+  distinct: the refusal takes no lock and reports no stage result; the
+  `unexpected write` stops a run that already holds the lock and releases.
   **After the window.** Changes after V4, which include the release's
   gates run and a lock-step gates run still running after V4, and every
   change to the linked issue are attributed only by the post-run check
@@ -592,8 +627,9 @@ shows refusal or stop with release, and no comparison result.
 - **FR-015 Unsupported cases.** The procedure MUST refuse, leaving the stage
   unverified, when: agentic workflows are off; the lock is already present
   or its last event is `labeled`; #185 is closed, draft, cross-repository or
-  at an unauthorized head; a competing run for #185 isn't completed at V1, or an
-  unauthorized post-cut-off event exists; the own start cannot be bound
+  at an unauthorized head; a competing run for #185 isn't completed at V1;
+  V1's overlap coverage is uncertain (`overlap coverage uncertain`, Q24);
+  an unauthorized post-cut-off event exists; the own start cannot be bound
   uniquely in both views; a reader skips a source; the attempt is above 1;
   any replica, simulated or substituted evidence is offered; any incident
   other than #185 (#224/#253, #237) is in scope.
@@ -630,9 +666,10 @@ shows refusal or stop with release, and no comparison result.
   decided within the caps and deadlines, how often other bot-writing runs
   are active before or during the window, whether any method can show
   that V1's separate status lists missed no run (Q22), whether the post-run
-  check's five single-page reads suffice (Q20); until such a method is
-  accepted, coverage counts as uncertain, so every run refuses at V1
-  (FR-004) and no gates-run change can be attributed; and whether an FR-009 or
+  check's five single-page reads suffice (Q20); until the independent
+  review accepts such a method, V1's coverage counts as uncertain and
+  every run refuses at V1 before any write (`overlap coverage uncertain`,
+  FR-004, Q24), so no run can take place; and whether an FR-009 or
   related gates run on #185 would request reviews or post a notice,
   either of which stops the run or blocks the report. If attribution
   proves infeasible, every gates-run write stops the run; that blocker is

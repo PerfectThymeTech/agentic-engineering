@@ -2,7 +2,7 @@
 feature: 258-locked-stage-verification
 gate: analyze
 round: 3
-status: open
+status: answered
 presentation_id: P258f
 ---
 
@@ -42,7 +42,10 @@ answers and didn't recur.
 
 ## Ready
 
-## Q24: Outcome of uncertain overlap coverage at V1
+None. Q24 was answered (see Settled); its presented text follows as the
+record.
+
+### Q24: Outcome of uncertain overlap coverage at V1
 
 **Question:** When V1's overlap coverage is uncertain, does the run refuse
 before the lock, or take the lock and treat every change that needs
@@ -85,9 +88,34 @@ None.
 
 ## Settled
 
+- Q24: A (P258f), by @marvinbuss: uncertain V1 overlap coverage refuses
+  at V1, before any write (`overlap coverage uncertain`); `unexpected
+  write` applies only to uncertainty found after V1. Integrated in
+  [spec.md](spec.md#clarifications) (FR-004, FR-009a, FR-015, FR-017,
+  Edge Cases); resolves [B5](#b5).
 - Q20-Q23 (P258e, analyze round 2): answered A with safeguards by
   @marvinbuss and integrated; see the round 2 record below. Their
   findings B1-B4 didn't recur in pass 3.
+
+### Live reply to P258f
+
+On 2026-12-22 the Project conversation relayed @marvinbuss's choice for
+#268 at `cc40830`:
+
+```text
+P258f Q24: A
+```
+
+Before applying it I checked that the live pull request head was still
+`cc40830`, the pull request was an open draft with no assignees or
+reviews, every branch commit was mine, and only bot label and notify
+events followed the posting. `decisions.py` settled Q24 with no reply
+issues. The maintainer added: until the independent review accepts a
+method, the feasibility blocker stays open, and the pre-lock refusal
+stays distinct from `unexpected write` found later.
+
+This answer authorizes no implementation, run, lock, dispatch, change to
+#185 or its linked issue, readiness or merge.
 
 ## Analyze record (round 2, presentation P258e, answered)
 
