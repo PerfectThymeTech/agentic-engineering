@@ -436,12 +436,17 @@ jobs:
   # Forks stay out of `prs`, so they never reach the triage, wait or recovery
   # jobs. This job only reruns a fork's existing failed or cancelled SDD gates
   # run after a completed Copilot review, which its held review events can't
-  # do. It dispatches nothing and never checks out fork code.
+  # do. It dispatches nothing and never checks out fork code. Overlapping
+  # wake-ups queue, so each one sees the reruns before it.
   refresh-forks:
     name: Refresh SDD gates for ready fork pull requests
     needs: resolve
     if: >-
       vars.AGENTIC_WORKFLOWS == 'on' && !cancelled() && needs.resolve.result == 'success'
+    concurrency:
+      group: sdd-refresh-fork-gates
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

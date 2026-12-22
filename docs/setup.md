@@ -249,7 +249,8 @@ Where parts of the automation are missing:
   re-request Copilot after the last material push. Then rerun `SDD gates` if
   it failed before the review finished.
 - **Pull requests from forks:** after a completed Copilot review, the sweep
-  only reruns the fork's existing failed `SDD gates` run. Forks never get
+  only reruns the fork's existing failed `SDD gates` run, once per review;
+  overlapping sweeps queue. Forks never get
   review triage, a review request or CI recovery.
 - **No ruleset:** request Copilot yourself when a pull request becomes ready,
   unless the spec-conformance review does it.

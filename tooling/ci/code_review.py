@@ -25,6 +25,7 @@ import re
 import subprocess
 import sys
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -42,6 +43,8 @@ REVIEW_ERROR = re.compile(r"^\W*copilot encountered an error and was unable to r
 LEDGER = re.compile(r"specs/[0-9]+-[^/]+/gates\.md")
 BOOKKEEPING = frozenset({"clarify_rounds", "analyze_passes", "converge_passes", "converge_gap_passes",
                          "review_rounds", "updated"})
+# Only this form: date.fromisoformat also accepts 20261203 and 2026-W49-4.
+UPDATED = re.compile(r"updated: (\d{4}-\d{2}-\d{2})", re.ASCII)
 FRONT_MATTER = re.compile(r"---\n(.*?)\n---\n(.*)", re.DOTALL)
 # HISTORY_ENTRY_RE of gates.py, copied: the checked-out gates.py is the pull request's own.
 HISTORY_ENTRY = re.compile(r"- \d{4}-\d{2}-\d{2} — (.+)")
@@ -97,6 +100,16 @@ def _git(*args: str) -> str:
     return subprocess.run(["git", *args], check=True, capture_output=True).stdout.decode("utf-8")
 
 
+def _dated(field: str) -> bool:
+    """Whether a ledger's `updated` field holds a real ISO date: nothing else validates it, so other text would
+    pass unreviewed."""
+    value = UPDATED.fullmatch(field)
+    try:
+        return bool(value and date.fromisoformat(value[1]))
+    except ValueError:
+        return False
+
+
 def bookkeeping_only(old: str, new: str) -> bool:
     """Whether a ledger changed only its counters, its date and appended History entries."""
     before, after = FRONT_MATTER.fullmatch(old), FRONT_MATTER.fullmatch(new)
@@ -108,6 +121,8 @@ def bookkeeping_only(old: str, new: str) -> bool:
     for was, now in zip(fields, changed):
         key = was.partition(":")[0]
         if was != now and (key != now.partition(":")[0] or key not in BOOKKEEPING):
+            return False
+        if was != now and key == "updated" and not (_dated(was) and _dated(now)):
             return False
     body, added = before[2], after[2][len(before[2]):]
     if not after[2].startswith(body):
@@ -215,7 +230,8 @@ def repaired(reviewed: str | None, base: str, head: str) -> bool:
         return False
 
 
-def _evaluate(api: GitHub, number: int, before: str | None, after: str | None) -> tuple[str, dict, list[dict]]:
+def evaluate(api: GitHub, number: int, before: str | None = None,
+             after: str | None = None) -> tuple[str, dict, list[dict]]:
     """The outcome for the live pull request, or "request" when a request may follow."""
     pr = api.request([f"repos/{api.repo}/pulls/{number}"])
     timeline = api.pages(f"issues/{number}/timeline")
@@ -248,11 +264,11 @@ def request(api: GitHub, number: int, before: str | None = None, after: str | No
     """Request one review if the live head needs it. With `after`, only for the triage round that started at
     `before` and pushed `after`. Returns the outcome; raises Ineligible when no request was made or confirmed.
     Never retry after that: the request may have arrived."""
-    outcome, pr, _ = _evaluate(api, number, before, after)
+    outcome, pr, _ = evaluate(api, number, before, after)
     if outcome not in ("exhausted", "request"):
         return outcome
     # Read everything again right before writing: another requester or a review may have acted since.
-    fresh, live, timeline = _evaluate(api, number, before, after)
+    fresh, live, timeline = evaluate(api, number, before, after)
     if fresh != "moved" and live["head"]["sha"] != pr["head"]["sha"]:
         raise Ineligible("the pull request changed while checking; SDD gates checks its new state")
     if fresh == "exhausted":

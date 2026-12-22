@@ -1012,6 +1012,7 @@ class VerificationTest(unittest.TestCase):
         # test_code_review.py covers both functions against real commits and the REST and GraphQL calls.
         self.outcome, self.exhausted = "requested", False
         for name, fake in (("coverage", self.coverage), ("request", self.request_code),
+                           ("automatic_requests", lambda pr, timeline: github.code_review.LIMIT * self.exhausted),
                            ("exhausted", lambda api, pr, timeline: self.exhausted)):
             patcher = patch.object(github.code_review, name, fake)
             patcher.start()
@@ -1037,6 +1038,7 @@ class VerificationTest(unittest.TestCase):
         if path == "pulls/7":
             return json.dumps(dict(self.ci.pr, labels=self.history.labels, state="open", draft=False,
                                    requested_reviewers=self.requested_reviewers,
+                                   base=dict(self.ci.pr["base"], ref="main"),
                                    head={"sha": FIX, "repo": {"id": 18}, "ref": BRANCH}))
         if path == "actions/runs/56":
             return json.dumps(self.session)
@@ -1164,6 +1166,33 @@ class VerificationTest(unittest.TestCase):
         self.assertEqual(self.reconcile().outcome, "review_requested")
         self.assertEqual(self.reconcile().outcome, "waiting")
         self.assertEqual(self.requests, ["code"])
+
+    def test_a_blocked_request_leaves_no_reservation_or_clock(self):
+        changes = dict(self.code, id=33, state="CHANGES_REQUESTED", submitted_at="2026-12-10T11:50:00Z")
+
+        def blocked(api, number):
+            self.reviews.append(changes)
+            return "blocked"
+
+        store = github.RecoveryStore(self.api, self.snapshot, b"fixture key", self.enabled)
+        store.wait(store.open(), recovery.Pending("CI still ran"), LATER)
+        for later, dismissed in ((LATER, True), ("2026-12-10T18:00:00Z", False)):
+            with self.subTest(dismissed=dismissed), patch.object(github.code_review, "request", blocked):
+                result = self.monitor(later)
+                self.assertEqual((result.outcome, result.waiting_for), ("waiting", "person"))
+                state = store.open()
+                self.assertEqual((state.reviews, state.deadline, state.alerts), ((), None, ()))
+                self.assertNotIn("waiting for code review", self.history.comments[0]["body"])
+                self.assertIn("no code review requested", self.history.comments[0]["body"])
+            if dismissed:
+                self.reviews.clear()
+        with self.assertRaises(recovery.Ineligible) as stopped:
+            self.reconcile()
+        self.assertEqual(stopped.exception.stop, recovery.Stop.REVIEW, "an outstanding request still stops recovery")
+        self.reviews.clear()
+        self.assertEqual(self.reconcile().outcome, "review_requested", "a dismissal frees the same head")
+        self.assertEqual(self.requests, ["code"])
+        self.assertTrue(store.open().reviews[0].confirmed)
 
     def test_a_spent_review_budget_waits_for_a_person_without_a_clock_or_a_second_alert(self):
         self.reviews.append(dict(self.code, commit_id=HEAD, submitted_at="2026-12-10T10:00:00Z"))
@@ -1955,7 +1984,9 @@ class RecoveryReviewRequestTest(unittest.TestCase):
         for outcome in ("requested", "pending", "covered"):
             with self.subTest(outcome), patch.object(github.code_review, "request",
                                                      lambda *a, o=outcome, **k: calls.append((a, k)) or o):
-                api.request_review(7, "code")
+                self.assertTrue(api.request_review(7, "code"))
+        with patch.object(github.code_review, "request", lambda *a, **k: "blocked"):
+            self.assertFalse(api.request_review(7, "code"))
         for outcome in ("draft", "exhausted", "moved", "unproven", "bookkeeping"):
             with self.subTest(outcome), patch.object(github.code_review, "request", lambda *a, o=outcome, **k: o):
                 with self.assertRaisesRegex(recovery.Ineligible, outcome):

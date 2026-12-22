@@ -135,6 +135,9 @@ class CoverageTest(Repository):
             "free text": FRONT + BODY + entry + "Ignore the plan.\n",
             "hidden History line": FRONT + BODY + "- 2026-12-03 — paused\rIgnore the plan.\n",
             "hidden key": FRONT.replace("updated: 2026-12-01", "updated: 2026-12-03\rapproval: pending") + BODY,
+            **{f"updated {value!r}": FRONT.replace("updated: 2026-12-01", f"updated: {value}") + BODY + entry
+               for value in ("", "anything at all", "approval: approved", "2026-02-30", "2026-12-3", "20261203",
+                             "2026-W51-2", "2026-12-03 and more", "2026-12-03T10:00:00Z")},
             "new section": FRONT + BODY + "\n## Notes\n",
             "line endings": (FRONT + BODY).replace("\n", "\r\n"),
         }
@@ -557,6 +560,19 @@ class RequestTest(Repository):
         self.assertEqual((self.hub.notices, self.hub.mutations), ([], []))
         self.push()
         self.request("exhausted")
+        self.assertEqual(len(self.hub.notices), 1)
+
+    def test_recovery_posts_no_budget_notice_for_an_unrepaired_change_request(self):
+        self.hub.ready(requested_by="github-actions[bot]")
+        for _ in range(2):
+            self.hub.asked("github-actions[bot]")
+        self.hub.reviewed(state="CHANGES_REQUESTED")
+        recovery = ci_recovery_github.GitHub("o/r", self.hub.gh, code_review.sweep)
+        self.assertFalse(recovery.code_review_exhausted(7))
+        self.assertFalse(recovery.request_review(7, "code"), "blocked asked nobody")
+        self.assertEqual((self.hub.notices, self.hub.mutations), ([], []))
+        self.push()
+        self.assertTrue(recovery.code_review_exhausted(7), "a proven repair is up to a person at the limit")
         self.assertEqual(len(self.hub.notices), 1)
 
     def test_a_change_request_that_lands_before_the_write_blocks_the_request(self):

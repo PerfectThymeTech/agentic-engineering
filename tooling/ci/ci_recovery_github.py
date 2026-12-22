@@ -511,15 +511,15 @@ class GitHub:
     def code_review_exhausted(self, number: int) -> bool:
         """Whether only a person can request the next Copilot review. The notice tells the maintainers."""
         try:
-            pr = self.request([f"repos/{self.repo}/pulls/{number}"])
-            timeline = self.pages(f"issues/{number}/timeline")
-            if code_review.pending(pr, timeline):
+            outcome, pr, timeline = code_review.evaluate(self, number)
+            if outcome == "pending":
                 raise Pending("Pending Copilot review", "review")
-            return code_review.exhausted(self, pr, timeline)
+            return outcome == "exhausted" and code_review.exhausted(self, pr, timeline)
         except (KeyError, TypeError, AttributeError):
             raise Ineligible("Missing Copilot review requests") from None
 
-    def request_review(self, number: int, kind: recovery.Reviewer) -> None:
+    def request_review(self, number: int, kind: recovery.Reviewer) -> bool:
+        """Whether a review is on its way or landed. False if Copilot's own change request blocks another one."""
         if kind == "code":
             try:
                 outcome = code_review.request(self, number)
@@ -527,13 +527,14 @@ class GitHub:
                 raise Ineligible("Copilot review request not confirmed") from None
             if outcome not in ("requested", "pending", "covered", "blocked"):
                 raise Ineligible(f"No Copilot review requested: {outcome}")
-        elif kind == "spec":
+            return outcome != "blocked"
+        if kind == "spec":
             labels = self.request(["--method", "POST", f"repos/{self.repo}/issues/{number}/labels",
                                    "-f", "labels[]=sdd:re-review"], use_relay=True)
             if not any(label.get("name") == "sdd:re-review" for label in _rows(labels)):
                 raise Ineligible("Spec review request not confirmed")
-        else:
-            raise Ineligible("Unknown independent reviewer")
+            return True
+        raise Ineligible("Unknown independent reviewer")
 
 
 EDIT_QUERY = """query($id:ID!, $after:String) {
@@ -684,7 +685,8 @@ class RecoveryStore(BotCommentStore):
             raise Ineligible("Reservation no longer matches the observed revision or agent")
         return self._reserve(expected, expected.reserve(action, settings), f"CI recovery: {action.kind} reserved")
 
-    def review(self, state: recovery.State, kind: recovery.Reviewer, now: str) -> None:
+    def review(self, state: recovery.State, kind: recovery.Reviewer, now: str) -> bool:
+        """Reserve and request one review. If nobody was asked, release the reservation and start no clock."""
         request = recovery.ReviewRequest(self.snapshot.head, kind, now)
         if any(r.head == request.head and r.kind == kind for r in state.reviews):
             raise Ineligible("Review already reserved for this revision")
@@ -693,12 +695,18 @@ class RecoveryStore(BotCommentStore):
         self._reserve(state, reserved, f"CI recovery: {kind} review reserved")
         if self.api.relay_actor() != actor:
             raise Ineligible("Relay identity changed before review request")
-        self.api.request_review(self.snapshot.number, kind)
+        requested = self.api.request_review(self.snapshot.number, kind)
         self._compare(reserved)
+        if not requested:
+            self._persist(replace(state, edits=reserved.edits + 1, deadline=None),
+                          f"CI recovery: no {kind} review requested. An outstanding change request needs a repair "
+                          "or a person.")
+            return False
         confirmed = replace(reserved, edits=reserved.edits + 1,
                             reviews=(*state.reviews, replace(request, confirmed=True)),
                             deadline=recovery.Deadline(request.head, "review", now))
         self._persist(confirmed, f"CI recovery: waiting for {kind} review on `{request.head[:12]}`")
+        return True
 
     def verified(self, state: recovery.State, passed: tuple[recovery.Evidence, ...]) -> None:
         status = "CI recovery: verified by CI and independent reviews. Maintainer decides on merge."
@@ -973,8 +981,9 @@ def reconcile_ci(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, rec
             return RetryResult("waiting", waiting_for="person")
     if any(review.head == snapshot.head and review.kind == needed for review in state.reviews):
         return RetryResult("waiting", waiting_for="review")
-    store.review(state, needed, now)
-    return RetryResult("review_requested")
+    if store.review(state, needed, now):
+        return RetryResult("review_requested")
+    return RetryResult("waiting", waiting_for="person")
 
 
 def _tracked_target(api: GitHub, number: int) -> recovery.Target | None:

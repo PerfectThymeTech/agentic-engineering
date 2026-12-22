@@ -625,8 +625,8 @@ class SweepReplayTest(unittest.TestCase):
         writer = workflow.split("\n  sweep:\n")[1].split("    strategy:")[0]
         self.assertIn("group: sdd-triage-sweep-pr-${{ matrix.pr }}", writer)
         self.assertIn("      cancel-in-progress: false", writer)
-        # The sweep's writer and CI recovery, which shares sdd-code-review-pr-<N> with review triage.
-        self.assertEqual(re.findall(r"^\s*queue: (.*)$", workflow, re.M), ["max", "max"])
+        # The sweep's writer, CI recovery, which shares sdd-code-review-pr-<N> with review triage, and the fork refresh.
+        self.assertEqual(re.findall(r"^\s*queue: (.*)$", workflow, re.M), ["max"] * 3)
         self.assertIn("      queue: max", writer)
         self.assertEqual(grouped(BURSTS[0]), [BURSTS[0][0], BURSTS[0][-1]])
         self.assertEqual(grouped(BURSTS[1]), [BURSTS[1][0], BURSTS[1][-1]])
@@ -1551,6 +1551,11 @@ class ReviewRecoveryTest(unittest.TestCase):
                 run.update(run_started_at=f"2026-12-20T{now}Z", conclusion=result)
                 started.append(run["id"])
 
+            def gh_text(args):
+                if args[-1].startswith(f"repos/{REPO}/actions/runs/"):
+                    return json.dumps(next(run for run in runs if args[-1].endswith(f"/{run['id']}")))
+                return live
+
             pr = {**pull(14), **changes}
             with patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO, "PR": "14"}), \
                     patch.object(sys, "argv", ["triage_sweep.py"]), redirect_stdout(None), \
@@ -1561,7 +1566,7 @@ class ReviewRecoveryTest(unittest.TestCase):
                     patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=[]), \
                     patch.object(triage_sweep, "gh_pages", return_value=[{"workflow_runs": runs}]), \
                     patch.object(triage_sweep, "_review_head", return_value=HEAD), \
-                    patch.object(triage_sweep, "gh_text", return_value=live), \
+                    patch.object(triage_sweep, "gh_text", side_effect=gh_text), \
                     patch.object(triage_sweep, "run_gh", side_effect=run_gh):
                 self.assertEqual(triage_sweep.main(), 0)
             return started
@@ -1651,9 +1656,11 @@ class CheckpointRefreshTest(unittest.TestCase):
                 self.assertEqual(bool(triage_sweep.needs_waiter(timeline, 14, lambda since: [], now)), bool(pending))
 
     @staticmethod
-    def sweep(argv, prs, timeline, runs, live=HEAD):
-        """One sweep against a fake GitHub that only serves reads; returns its writes."""
+    def sweep(argv, prs, timeline, runs, live=HEAD, latest=()):
+        """One sweep against a fake GitHub that only serves reads; returns its writes. `latest` holds runs that
+        moved on while the list still shows their earlier attempt."""
         writes = []
+        latest = {run["id"]: run for run in (*runs, *latest)}
 
         def pages(path, **kwargs):
             if path == f"repos/{REPO}/pulls?state=open&per_page=100":
@@ -1670,6 +1677,8 @@ class CheckpointRefreshTest(unittest.TestCase):
                 return live
             if args[:2] == ["api", "--paginate"]:
                 return json.dumps(pages(args[-1]))
+            if len(args) == 2 and args[1].startswith(f"repos/{REPO}/actions/runs/"):
+                return json.dumps(latest[int(args[1].rpartition("/")[2])])
             if len(args) == 2 and args[0] == "api" and args[1].startswith(f"repos/{REPO}/pulls/"):
                 return json.dumps(next(pr for pr in prs if args[1].endswith(f"/{pr['number']}")))
             raise AssertionError(f"unexpected read: {args}")
@@ -1740,6 +1749,24 @@ class CheckpointRefreshTest(unittest.TestCase):
         self.assertEqual(self.sweep(["triage_sweep.py", "--sweep-one"], [fork], review, [failed]), [],
                          "a fork never enters the triage writer")
 
+    def test_overlapping_wake_ups_rerun_a_gates_run_once_per_review(self):
+        failed = gates_run(7, "09:01:00")
+        review = [copilot_review("10:00:00")]
+        rerun = [["run", "rerun", "7", "--repo", REPO]]
+        going = dict(failed, status="in_progress", conclusion=None, run_started_at="2026-12-20T10:01:00Z")
+        failed_again = dict(failed, run_started_at="2026-12-20T10:01:00Z")
+        for argv, pr in ((["triage_sweep.py", "--refresh-forks"], pull(15, repo="fork/repo")),
+                         (["triage_sweep.py", "--sweep-one"], pull(14))):
+            with self.subTest(argv[1]):
+                self.assertEqual(self.sweep(argv, [pr], review, [failed]), rerun, "the first wake-up")
+                for label, listed, latest in (("visible attempt", going, ()), ("visible failure", failed_again, ()),
+                                              ("stale list, attempt going", failed, [going]),
+                                              ("stale list, attempt failed again", failed, [failed_again])):
+                    with self.subTest(label):
+                        self.assertEqual(self.sweep(argv, [pr], review, [listed], latest=latest), [])
+                later = [*review, copilot_review("10:30:00")]
+                self.assertEqual(self.sweep(argv, [pr], later, [failed_again]), rerun, "a later review")
+
     def test_fork_refresh_is_a_separate_check_only_job(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         job = workflow.split("\n  refresh-forks:\n", 1)[1]
@@ -1754,7 +1781,9 @@ class CheckpointRefreshTest(unittest.TestCase):
         for text in ("persist-credentials: false", "ref: ${{ github.event.repository.default_branch }}",
                      "sparse-checkout: tooling/ci", "timeout-minutes:"):
             self.assertIn(text, job)
-        for forbidden in ("secrets.", "matrix", "concurrency:", "environment:", "github.event.pull_request.head",
+        self.assertIn("    concurrency:\n      group: sdd-refresh-fork-gates\n      cancel-in-progress: false\n"
+                      "      queue: max\n", job, "one queue for every wake-up, whatever pull request it names")
+        for forbidden in ("secrets.", "matrix", "environment:", "github.event.pull_request.head",
                           "pull_request_target", "workflow run"):
             self.assertNotIn(forbidden, job)
 

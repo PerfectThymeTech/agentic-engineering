@@ -1168,7 +1168,8 @@ def gates_stale(pr: dict, threads: list[dict], decides: Callable[[str], bool], l
 def refresh_gates(repo: str, pr: dict, dry_run: bool, reviewed: str = "") -> None:
     """Refresh stale gates once, using the run-selection policy of triage's finish job. With `reviewed` (the
     time of a Copilot review), only rerun a run whose latest attempt started before it: a rerun moves
-    `run_started_at`, so each run is repeated at most once per review, and the next sweep takes the next one."""
+    `run_started_at`, so each run is repeated at most once per review, and the next sweep takes the next one.
+    The list can lag behind an overlapping sweep's rerun, so the chosen run is read again on its own."""
     number, head_sha = pr["number"], pr["head"]["sha"]
     pages = gh_pages(f"repos/{repo}/actions/workflows/sdd-gates.yml/runs?head_sha={head_sha}&per_page=100")
     if not pages or any(not isinstance(page, dict) or not isinstance(page.get("workflow_runs"), list)
@@ -1181,14 +1182,14 @@ def refresh_gates(repo: str, pr: dict, dry_run: bool, reviewed: str = "") -> Non
         return
 
     # A dispatch can't repair the merge-box check. Prefer rerunning a failed or cancelled PR event.
-    eligible = (
-        run for run in runs
-        if run.get("event") in ("pull_request", "pull_request_review")
-        and run.get("conclusion") in ("failure", "cancelled")
-        and (not run.get("pull_requests") or any(link.get("number") == number for link in run["pull_requests"]))
-        and (not reviewed or (run.get("run_started_at") or reviewed) < reviewed)
-    )
-    rerun = min(eligible, key=lambda run: run.get("created_at", ""), default=None)
+    def eligible(run: dict) -> bool:
+        return (run.get("event") in ("pull_request", "pull_request_review")
+                and run.get("conclusion") in ("failure", "cancelled")
+                and (not run.get("pull_requests")
+                     or any(link.get("number") == number for link in run["pull_requests"]))
+                and (not reviewed or (run.get("run_started_at") or reviewed) < reviewed))
+
+    rerun = min(filter(eligible, runs), key=lambda run: run.get("created_at", ""), default=None)
     if reviewed and not rerun:
         return
     # Both actions share the PR's cancel-in-progress group, including with runs on a newer head.
@@ -1196,6 +1197,11 @@ def refresh_gates(repo: str, pr: dict, dry_run: bool, reviewed: str = "") -> Non
     if not current or current != head_sha:
         print(f"PR #{number}: couldn't confirm the head is still {head_sha[:7]}; deferring SDD gates refresh.")
         return
+    if reviewed:
+        latest = json.loads(gh_text(["api", f"repos/{repo}/actions/runs/{rerun['id']}"]))
+        if latest.get("status") != "completed" or not eligible(latest):
+            print(f"PR #{number}: SDD gates run {rerun['id']} already ran again; deferring refresh.")
+            return
     if rerun:
         print(f"PR #{number}: rerunning SDD gates run {rerun['id']} for the merge box.")
         run_gh(["run", "rerun", str(rerun["id"]), "--repo", repo], dry_run)
