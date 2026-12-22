@@ -16,9 +16,29 @@ and how to upgrade a repository created from the template.
   Verified choices carry forward while their basis still applies (#103).
 - Offline sweep tests now check empty, single and paginated discovery results
   directly against the production resolver.
+- Review triage and CI recovery request one Copilot code review after a round
+  or repair that pushed, if the head still needs it. Triage requests only when
+  its own push changed reviewable files, and the two requesters take turns per
+  pull request. While a Copilot change request is outstanding, they re-request
+  only after a proven repair since the commit it reviewed. They don't repeat a
+  request whose review of the same commit failed. After three
+  automatic reviews since the pull request became ready, one 🔔 leaves the
+  decision to the maintainers (#271).
 
 ### Changed
 
+- **Action needed:** ready SDD feature pull requests now need a completed
+  Copilot code review of their final material revision to pass `SDD gates`.
+  Merges of the base branch and ledger bookkeeping don't need another one. A
+  Copilot change request blocks until Copilot approves or a person dismisses
+  it; a later error review keeps earlier coverage. The sweep refreshes the
+  check after a completed review without findings, after a Copilot change
+  request (also when the check had passed) and after its dismissal, for forks
+  only by rerunning their own `SDD gates` run. The ruleset still
+  requests a review on every push;
+  [reviewing only at checkpoints](docs/setup.md#copilot-review-only-at-checkpoints)
+  is optional. See the [upgrade notes](docs/versioning.md#160-to-the-next-release)
+  (#271).
 - Develop with Claude Opus 5.5, review with GPT-6.2 Sol (maintainer's
   choice, 2026-12-21; see [models per agent](docs/setup.md#models-per-agent)).
   `sdd-developer`, `idea-assessor` and the intakes' `assign-to-agent.model`
@@ -38,6 +58,17 @@ and how to upgrade a repository created from the template.
   `sdd-review-triage.md`): unattended rounds were denied both, so they
   couldn't verify fixes (#247, #251). Like `python3:*`, the CLI matches the
   command name only; `network.allowed` is unchanged.
+
+### Fixed
+
+- The spec review no longer repeats a Copilot code review that is already
+  requested or done when a pull request becomes ready. If GitHub can't be
+  read, it leaves the request to a person (#271).
+- The **Review decisions** index now marks an undecided escalation in a
+  resolved thread as `resolved on GitHub, not a decision`, so a thread that
+  Copilot code review resolved doesn't look settled. Near the index's size
+  limit, the excerpts of marked entries may be shortened, so every entry and
+  reply option stays available (#261).
 
 ### Removed
 
