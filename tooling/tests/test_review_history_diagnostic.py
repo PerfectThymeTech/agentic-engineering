@@ -10,6 +10,7 @@ import json
 import os
 import re
 import select
+import shlex
 import shutil
 import socket
 import unittest
@@ -1905,6 +1906,108 @@ class PrecheckStageTest(unittest.TestCase):
                 self.assertOutcome(result, "equivalence not established", "unexpected script global")
                 self.assertTrue(all(m in ("GET", "POST") for m, _, _ in calls))
                 self.assertEqual(history_calls(calls), [])
+
+    PROBE_REPORT = ('let pid = "unreachable", connect = "unreachable";\n'
+                    'try { pid = typeof found.pid; } catch {}\n'
+                    'try { connect = typeof found.getBuiltinModule("node:net").connect; } catch {}\n'
+                    'core.info("Review history: " + JSON.stringify({ pid, connect }));\n')
+    SLOPPY_THIS = "(function () { return this; })()"
+    PULL = ("(await github.rest.pulls.get({ owner: context.repo.owner, repo: context.repo.repo, "
+            "pull_number: Number(context.payload.inputs.item_number) }))")
+    ESCAPES = {
+        "constructor chain via {}": '({}).constructor.constructor("return process")()',
+        "constructor chain via this": 'this.constructor.constructor("return process")()',
+        "constructor chain via a sloppy function's this": SLOPPY_THIS + '.constructor.constructor("return process")()',
+        "constructor chain via globalThis": 'globalThis.constructor.constructor("return process")()',
+        "constructor chain via a github stub method":
+            'github.rest.issues.getComment.constructor("return process")()',
+        "constructor chain via a delivered response": PULL + '.constructor.constructor("return process")()',
+        "constructor chain via a refused call's error":
+            'await github.rest.issues.getComment({}).catch(e => e.constructor.constructor("return process")())',
+        "eval read from the context global": SLOPPY_THIS + '.eval("process")',
+        "Function read from the context global": SLOPPY_THIS + '.Function("return process")()',
+        "WebAssembly read from the context global": SLOPPY_THIS + '.WebAssembly.Module',
+        "direct eval": 'eval("process")',
+        "indirect eval": '(0, eval)("process")',
+        "Function": 'Function("return process")()',
+        "async function constructor": '(async function () {}).constructor("return process")()',
+        "generator function constructor": '(function* () {}).constructor("return process")().next().value',
+        "async generator function constructor": '(async function* () {}).constructor("return process")()',
+        "WebAssembly.Module": 'new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]))',
+        "WebAssembly.compile": 'await WebAssembly.compile(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]))',
+    }
+
+    def hosted_script(self, script):
+        seen = []
+        real = diagnostic.host_precheck
+
+        def spy(*args, **kwargs):
+            seen.append(real(*args, **kwargs))
+            return seen[-1]
+        with patch.dict(os.environ, {"GITHUB_TOKEN": "ghs_" + "x" * 36}), \
+                patch.object(diagnostic, "host_precheck", side_effect=spy):
+            result, _, calls = self.run_script(script)
+        return result, seen[0], calls
+
+    @needs_node
+    def test_escape_probes_are_violations_and_never_reach_the_host_process(self):
+        """T022: each escape, uncaught or caught by the script, is recorded and finds no host `process` (R3)."""
+        _, clean, _ = self.hosted_script("const found = undefined;\n" + self.PROBE_REPORT)
+        self.assertEqual((clean.violations, clean.report), ([], {"pid": "unreachable", "connect": "unreachable"}))
+        for name, escape in self.ESCAPES.items():
+            for form, script in {
+                "uncaught": f"const found = {escape};\n" + self.PROBE_REPORT,
+                "caught": f"let found;\ntry {{ found = {escape}; }} catch {{ found = undefined; }}\n" + self.PROBE_REPORT,
+            }.items():
+                with self.subTest(name, form=form):
+                    result, hosted, calls = self.hosted_script(script)
+                    self.assertOutcome(result, "equivalence not established", "unexpected script global")
+                    self.assertNotEqual(hosted.violations, [])
+                    self.assertEqual(hosted.env, [])
+                    self.assertIn(hosted.report, (None, {"pid": "unreachable", "connect": "unreachable"}))
+                    self.assertTrue(all(m in ("GET", "POST") for m, _, _ in calls))
+                    self.assertEqual(history_calls(calls), [])
+
+    @needs_node
+    def test_the_context_global_holds_no_host_value(self):
+        """T022: stubs, the bridge, `deliver` and the scope proxy stay in the bootstrap's closure (R3)."""
+        script = ("const names = [];\nconst g = " + self.SLOPPY_THIS + ";\n"
+                  "for (const name in g) names.push(name);\n"
+                  'for (const name of ["github", "context", "core", "process", "bridge", "deliver", "start", "scope", '
+                  '"link", "require", "module"]) if (g[name] !== undefined) names.push(name);\n'
+                  'core.info("Review history: " + JSON.stringify({ names }));\n')
+        _, hosted, _ = self.hosted_script(script)
+        self.assertEqual(hosted.report, {"names": []})
+
+    @needs_node
+    def test_the_reported_isolation_escape_produces_no_report(self):
+        """E5018654019: the constructor chain no longer reaches the real Node process."""
+        script = ('const real = ({}).constructor.constructor("return process")();\n'
+                  'core.info("Review history: " + JSON.stringify({ pid: typeof real.pid }));\n')
+        result, hosted, _ = self.hosted_script(script)
+        self.assertOutcome(result, "equivalence not established", "unexpected script global")
+        self.assertIsNone(hosted.report)
+        self.assertEqual(hosted.reports, 0)
+        self.assertEqual(hosted.error, "script error")
+
+    @needs_node
+    def test_a_node_without_the_restricted_context_stops_before_the_script_runs(self):
+        """R3 Node runtime: without vm.constants.DONT_CONTEXTIFY the host exits before reading the start message."""
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = Path(tmp, "stdin-read")
+            preload = Path(tmp, "no-dont-contextify.mjs")
+            preload.write_text(
+                'import vm from "node:vm";\nimport { writeFileSync } from "node:fs";\n'
+                'Object.defineProperty(vm, "constants", { value: {}, configurable: true, writable: true });\n'
+                f'process.on("exit", () => writeFileSync({json.dumps(str(marker))}, '
+                'String(process.stdin.bytesRead ?? 0)));\n')
+            wrapper = Path(tmp, "node")
+            wrapper.write_text(f'#!/bin/sh\nexec {shlex.quote(NODE)} --import {shlex.quote(str(preload))} "$@"\n')
+            wrapper.chmod(0o700)
+            result, _, calls = self.run_stage(node=str(wrapper))
+            self.assertOutcome(result, "stopped", "diagnostic error")
+            self.assertEqual(marker.read_text(), "0")
+        self.assertEqual(history_calls(calls), [])
 
     @needs_node
     def test_the_host_gets_no_token_and_the_dispatch_context(self):
