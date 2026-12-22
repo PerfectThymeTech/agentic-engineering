@@ -138,6 +138,31 @@ def _pr(value: object) -> PullRequest:
     return PullRequest(repository, number, branch)
 
 
+def _validate_comment_metadata(comment: dict, minimized: str, edited_at: str) -> None:
+    edited = comment.get(edited_at)
+    if not isinstance(comment.get(minimized, False), bool) or (edited is not None and not _time(edited)):
+        raise InvalidSnapshot(ENVELOPE)
+
+
+def _validate_thread_metadata(thread: dict) -> None:
+    comments = thread.get("comments")
+    if isinstance(comments, list):
+        for comment in comments:
+            if isinstance(comment, dict):
+                _validate_comment_metadata(comment, "isMinimized", "lastEditedAt")
+
+
+def _validate_evidence_metadata(source: str, record: dict) -> None:
+    if source == "threads":
+        _validate_thread_metadata(record)
+    elif source == "timeline" and record.get("event") == "commented":
+        _validate_comment_metadata(record, "minimized", "last_edited_at")
+    elif source == "indexes" and isinstance(entries := record.get("entries"), list):
+        for entry in entries:
+            if isinstance(entry, dict) and isinstance(thread := entry.get("state"), dict):
+                _validate_thread_metadata(thread)
+
+
 def load(document: object) -> Snapshot:
     """Validate a decoded snapshot. The input is copied, never mutated."""
     if not isinstance(document, dict) or set(document) != {"pr", "head", "coverage", "history"}:
@@ -162,6 +187,8 @@ def load(document: object) -> Snapshot:
             items = []
         if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
             raise InvalidSnapshot(ENVELOPE)
+        for item in items:
+            _validate_evidence_metadata(source, item)
         states[source] = state
         try:
             collections[source] = tuple(copy.deepcopy(items))

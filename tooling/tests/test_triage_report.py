@@ -338,6 +338,24 @@ class ReaderTest(unittest.TestCase):
                 report.load(document)
             self.assertIn(str(caught.exception), report.DIAGNOSTICS)
 
+    def test_malformed_comment_metadata_cannot_supply_proof_or_readback(self):
+        cases = (
+            ("verdict", lambda h: h["threads"][0]["comments"][2], "lastEditedAt", 0),
+            ("published reply", lambda h: h["threads"][0]["comments"][-1], "isMinimized", []),
+            ("issued thread", lambda h: h["indexes"][0]["entries"][0]["state"]["comments"][2],
+             "lastEditedAt", ""),
+            ("grouped response", lambda h: h["timeline"][1], "minimized", 0),
+            ("grouped response", lambda h: h["timeline"][1], "last_edited_at", False),
+        )
+        for location, target, field, value in cases:
+            with self.subTest(location=location, field=field):
+                document = interrupted()
+                target(document["history"])[field] = value
+                outs, errs = io.StringIO(), io.StringIO()
+                self.assertEqual(report.main(io.BytesIO(json.dumps(document).encode()), outs, errs), 2)
+                self.assertEqual(outs.getvalue(), "")
+                self.assertEqual(errs.getvalue(), f"triage_report: {report.ENVELOPE}\n")
+
     def test_parse_rejects_duplicate_keys_and_bad_encoding(self):
         valid = json.dumps(snapshot())
         cases = {
