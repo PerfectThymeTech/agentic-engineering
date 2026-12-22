@@ -15,8 +15,8 @@ implement: done
 converge: converged
 converge_passes: 2
 converge_gap_passes: 1
-review_rounds: 15
-updated: 2026-12-21
+review_rounds: 16
+updated: 2026-12-22
 ---
 
 # Gate ledger: 180-verify-review-acknowledgments
@@ -110,3 +110,4 @@ on the human's behalf.
 - 2026-12-21 — review round 13: 1 applied, 0 rejected, 0 escalated; offline authority requires agreeing case-insensitive permission records; 294 focused tests passed
 - 2026-12-21 — review round 14: 0 applied, 0 rejected, 7 escalated; triage round limit reached
 - 2026-12-21 — review round 15: 5 applied, 2 rejected, 0 escalated
+- 2026-12-22 — review round 16: 0 applied, 0 rejected, 3 escalated; triage round limit reached
