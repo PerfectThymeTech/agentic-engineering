@@ -1146,6 +1146,22 @@ class EffectTest(unittest.TestCase):
                     self.assertEqual(effects(document), [("E10", "reply", "absent", ()),
                                                          ("E10", "resolution", "uncertain", ("transition",))])
 
+    def test_conflicting_transition_observations_cannot_prove_resolution_absent(self):
+        for with_failed_receipt in (False, True):
+            with self.subTest(with_failed_receipt=with_failed_receipt):
+                document = interrupted()
+                history = document["history"]
+                if not with_failed_receipt:
+                    history["publications"].pop()
+                transition = {"event": "review_thread_resolution", "source": 901, "root": 10,
+                              "thread": "PRRT_10", "revision": HEAD, "run": RUN, "attempt": 1,
+                              "before": False}
+                history["timeline"].extend([dict(transition, after=True), dict(transition, after=False)])
+                reply, resolution = report.effects(report.load(document))
+                self.assertEqual(reply.state, "confirmed")
+                self.assertEqual((resolution.state, resolution.blocking, resolution.missing),
+                                 ("uncertain", True, ("transition",)))
+
     def test_repeated_observations_count_once(self):
         document = interrupted()
         document["history"]["publications"] *= 3

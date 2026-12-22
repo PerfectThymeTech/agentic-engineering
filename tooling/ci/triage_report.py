@@ -926,7 +926,8 @@ def _resolution_transitions(snapshot: Snapshot, source: int, entry: str, revisio
             malformed = True
             continue
         observations.setdefault((run, attempt), set()).add((before, after))
-    return {origin for origin, states in observations.items() if states == {(False, True)}}, malformed
+    conflicts = any(len(states) > 1 for states in observations.values())
+    return {origin for origin, states in observations.items() if states == {(False, True)}}, malformed or conflicts
 
 
 def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict],
@@ -958,9 +959,9 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
         if thread.get("isResolved") is not False and not present:
             return effect(UNCERTAIN, "transition", seen=0)  # A closed conversation alone proves nothing.
         seen, origins, doubtful = [], set(), False
-        transitions, malformed = _resolution_transitions(snapshot, source, entry, revision, thread)
+        transitions, doubtful = _resolution_transitions(snapshot, source, entry, revision, thread)
         count = len(transitions)
-        if malformed:
+        if doubtful:
             return effect(UNCERTAIN, "transition", seen=count)
     receipt_states: dict[tuple[int, int], set[tuple[str, str]]] = {}
     for r in receipts:
