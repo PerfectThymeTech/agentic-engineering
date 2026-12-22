@@ -12,7 +12,7 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: pending
+converge: in-progress
 converge_passes: 2
 converge_gap_passes: 0
 review_rounds: 10
