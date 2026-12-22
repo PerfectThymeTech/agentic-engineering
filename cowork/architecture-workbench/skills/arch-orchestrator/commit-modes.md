@@ -54,6 +54,10 @@ separate metadata lookup or successful upload cannot verify a cycle.
    use draft mode. An ambiguous folder, mismatch, unreadable or incomplete
    record means stop and ask for the exact reference or recovery by its
    owner. Never initialize a replacement. A lock requires coordination.
+   A test record passes only at its own recorded location. Show it as a
+   **test location**, never a shared library. If it has only a local
+   location, open that folder without a web address. On a refusal, show
+   the returned `expected` and `actual` values and the next step.
 
 For **every local command against a real shared record**, append
 `--mapping-evidence <private-file>` (see `destination --help`). This includes

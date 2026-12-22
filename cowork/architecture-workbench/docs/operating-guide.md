@@ -106,6 +106,13 @@ brief and backlog before asking for missing information. A personal or
 local test record is not a shared project. If the helper cannot see the
 folder, use the host to read the manifest and work privately instead.
 
+A test record accepts only its own recorded web address and reports
+`location: test`. If it was created without a web address, open its local
+folder and leave out `--sharepoint-url`. A different record or folder is
+refused with the `expected` and `actual` values. A real record in personal
+storage is always refused: open the original group library folder with its
+owner.
+
 Only add `--access write` after checking your own write rights, group
 ownership and the current mapping. The helper reports a local candidate,
 not remote permission or sync success. Check sync and coordinate a single

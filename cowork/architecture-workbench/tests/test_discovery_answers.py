@@ -445,5 +445,66 @@ class SourceCards(DiscoveryCase):
                                   "--decision", "include", "--ref", good)[0], 0)
 
 
+class DestinationCheck(ProjectCase):
+    folder = "https://example.sharepoint.com/sites/design/Shared%20Documents/Example/Architecture"
+    personal = "https://example-my.sharepoint.com/personal/tester_example/Documents/Example/Architecture"
+
+    def place(self, url, test=True):
+        manifest = self.project.require_manifest()
+        manifest["project"]["testRecord"] = test
+        manifest["locations"].update(backend="onedrive-sync", sharepointRoot=url)
+        wb.write_json(self.project.path(wb.MANIFEST), manifest)
+        return manifest["project"]["recordId"]
+
+    def check(self, *args, ok=True):
+        files = lambda: {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        before = files()
+        code, result = self.cli("destination", "--root", str(self.root), *args)
+        self.assertEqual(code == 0, ok, result)
+        self.assertEqual(files(), before)
+        return result
+
+    def test_a_test_record_accepts_only_its_own_location(self):
+        for url in (self.folder, self.personal):
+            with self.subTest(url=url):
+                identity = self.place(url)
+                result = self.check("--sharepoint-url", url.replace("%20", " "), "--record-id", identity)
+                self.assertEqual((result["testRecord"], result["location"], result["folder"]), (True, "test", url))
+                self.assertFalse(result["cloudVerified"])
+                refused = self.check("--sharepoint-url", url + "-other", ok=False)
+                self.assertEqual(refused["details"], {"expected": url + "-other", "actual": url})
+                self.assertIn("test location", refused["error"])
+
+    def test_another_record_id_is_named_on_both_sides(self):
+        identity = self.place(self.folder)
+        refused = self.check("--record-id", "0" * 32, ok=False)
+        self.assertEqual(refused["details"], {"expected": "0" * 32, "actual": identity})
+        self.assertNotIn("private-value", str(self.check("--record-id", "private-value", ok=False)))
+
+    def test_a_local_test_record_has_no_web_location(self):
+        self.assertEqual(self.check()["location"], "test")
+        refused = self.check("--sharepoint-url", self.folder, ok=False)
+        self.assertIn("recorded local folder", refused["error"])
+        self.assertNotIn("file:", str(refused))
+
+    def test_an_address_with_a_token_is_never_repeated(self):
+        for recorded, supplied in ((self.folder, self.folder + "?token=private-value"),
+                                   (self.folder + "?token=private-value", self.folder)):
+            with self.subTest(recorded=recorded):
+                self.place(recorded)
+                self.assertNotIn("private-value", str(self.check("--sharepoint-url", supplied, ok=False)))
+        self.assertNotIn("private-value", str(self.check()))
+
+    def test_a_real_record_in_personal_storage_is_refused_with_a_next_step(self):
+        for url, actual in ((self.personal, self.personal),
+                            (self.personal + "?token=private-value", "personal storage")):
+            with self.subTest(url=url):
+                self.place(url, test=False)
+                refused = self.check(ok=False)
+                self.assertEqual(refused["details"], {"expected": "group-owned library folder", "actual": actual})
+                self.assertIn("original group-owned library folder", refused["error"])
+                self.assertNotIn("private-value", str(refused))
+
+
 if __name__ == "__main__":
     unittest.main()

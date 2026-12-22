@@ -5076,6 +5076,10 @@ def _folder_url(value: str) -> str:
     return "https://" + url.netloc.lower() + "/" + "/".join(quote(part, safe="") for part in parts)
 
 
+def _personal_address(value: str) -> bool:
+    return bool(re.search(r"-my\.sharepoint\.|/personal/", unquote(value), re.IGNORECASE))
+
+
 def _group_folder(value: str) -> str:
     folder = _folder_url(value)
     url = urlsplit(folder)
@@ -5181,7 +5185,7 @@ def evaluate_readiness(project: Project, manifest: dict) -> dict:
     url = locations.get("sharepointRoot") or ""
     backend = locations.get("backend") or "sharepoint"
     test_record = bool(info.get("testRecord"))
-    personal = bool(re.search(r"-my\.sharepoint\.|/personal/", unquote(url), re.IGNORECASE))
+    personal = _personal_address(url)
     mapping_problem = None
     if not test_record and not project.exists(WORK_MARKER):
         try:
@@ -7663,6 +7667,33 @@ def cmd_init(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _clean_folder(value: str) -> str | None:
+    """A folder address that is safe to repeat, or None."""
+    try:
+        return _folder_url(value)
+    except WorkbenchError:
+        return None
+
+
+def _match_destination(manifest: dict, folder: str | None, args: argparse.Namespace) -> None:
+    """Name both sides of a mismatch, but never repeat an address that isn't clean."""
+    test, record_id = manifest["project"].get("testRecord", False), _identity(manifest)["recordId"]
+    if args.record_id is not None and args.record_id != record_id:
+        wanted = args.record_id if re.fullmatch(r"[0-9a-f]{32}", args.record_id) else "not a valid record ID"
+        raise WorkbenchError("record identity mismatch; reopen the original folder and check its record ID",
+                             EXIT_LOCKED, {"expected": wanted, "actual": record_id})
+    if args.sharepoint_url is None:
+        return
+    wanted = _folder_url(args.sharepoint_url)
+    if folder is None:
+        raise WorkbenchError("this test record has no web location; open its recorded local folder and leave out "
+                             "the web address", EXIT_LOCKED, {"expected": wanted, "actual": "local test folder"})
+    if wanted != folder:
+        raise WorkbenchError("folder mismatch; select the record's own "
+                             + ("test location" if test else "shared location") + " and check again",
+                             EXIT_LOCKED, {"expected": wanted, "actual": folder})
+
+
 def cmd_destination(args: argparse.Namespace) -> int:
     project = _project(args)
     try:
@@ -7675,6 +7706,12 @@ def cmd_destination(args: argparse.Namespace) -> int:
         if terminal and terminal["state"] != "terminal-verified":
             emit(terminal)
             return EXIT_OK
+        recorded_url = manifest["locations"].get("sharepointRoot") or ""
+        if not manifest["project"].get("testRecord") and _personal_address(recorded_url):
+            raise WorkbenchError("a real record can't be in personal storage; open the original group-owned library "
+                                 "folder with its owner", EXIT_ONBOARDING,
+                                 {"expected": "group-owned library folder",
+                                  "actual": _clean_folder(recorded_url) or "personal storage"})
         capability = _mapping_access(project, manifest, inspect_tree=True)
         identity = _identity(manifest)
         current = manifest["state"]["currentCycle"]
@@ -7688,18 +7725,17 @@ def cmd_destination(args: argparse.Namespace) -> int:
         readiness = evaluate_readiness(project, manifest)
         lock = lock_status(project)
     except (WorkbenchError, OSError, UnicodeError) as exc:
+        details = getattr(exc, "details", None)
+        if isinstance(details, dict) and "expected" in details:
+            raise
         raise WorkbenchError("cannot open a complete record; verify the exact Architecture folder, "
                              "--mapping-evidence and R5/R6; use "
                              "diagnose or recover from backup, never reinitialize", EXIT_ONBOARDING) from exc
-    if args.record_id is not None and args.record_id != identity["recordId"]:
-        raise WorkbenchError("record identity mismatch; reopen the original shared folder", EXIT_LOCKED)
     test = manifest["project"].get("testRecord", False)
-    locations = manifest["locations"]
-    folder = None if test else _folder_url(locations["sharepointRoot"])
+    folder = _clean_folder(recorded_url) if test else _folder_url(recorded_url)
+    _match_destination(manifest, folder, args)
     if not test and any(c["id"] == "R5" for c in readiness["blocking"]):
         raise WorkbenchError("verify the group-owned library; personal folders are for tests only", EXIT_ONBOARDING)
-    if args.sharepoint_url is not None and _folder_url(args.sharepoint_url) != folder:
-        raise WorkbenchError("folder mismatch; verify the selected shared location", EXIT_LOCKED)
     access = "read-only"
     if lock["heldBy"] or lock["flag"]:
         action = "Check the existing lock with the owner; do not start a second writer."
@@ -7713,7 +7749,8 @@ def cmd_destination(args: argparse.Namespace) -> int:
     else:
         access = "local-write-candidate"
         action = "Check current sync and single-writer ownership before starting a cycle."
-    emit({**identity, "folder": folder, "testRecord": test, "currentCycle": current, "access": access,
+    emit({**identity, "folder": folder, "location": "test" if test else "shared-library", "testRecord": test,
+          "currentCycle": current, "access": access,
           "provisionalEvidence": entry.get("provisionalEvidence"),
           "cloudVerified": False, "context": context, "next": action})
     return EXIT_OK
