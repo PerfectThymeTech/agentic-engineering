@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 4
+converge_passes: 5
 converge_gap_passes: 0
 review_rounds: 16
 updated: 2026-12-22
@@ -231,3 +231,9 @@ on the human's behalf.
 - 2026-12-22 — converged after 4 pass(es); tests green
 - 2026-12-22 — review round 15: 0 applied, 0 rejected, 2 escalated
 - 2026-12-22 — review round 16: 0 applied, 0 rejected, 2 escalated
+- 2026-12-22 — review repair batch (maintainer comment 7965295138, after triage round 16, head d1ec169; design unchanged since approval f1f7fb2): fixes within R5/R7/R8 and T019, tests first
+- 2026-12-22 — E5022231467, E5022440936 (d9fa8da): a REST next link continues only with the same scheme, host, path and non-page query and page+1 (one plain page value); otherwise the generic paginator records a partial fault and the approval listing refuses as approval reused; 9 transport and 5 listing subtests failed or errored before, pass after; legitimate appended, reordered and relative links still complete
+- 2026-12-22 — E5022231384 (d9fa8da): gates and sweep replay a truthy non-object issue-comment node unchanged, so original_response's indexing gives graphql inconsistent/invalid record; falsy shapes stay a rejected source without faults; pre-check keeps groupSource's no-throw rejection; 8 subtests failed before, pass after
+- 2026-12-22 — E5022318629 (d9fa8da): AttributeError (and OverflowError) from the unchanged reader during replay is a stage-local invalid fault on the view of the value read last; a reached non-mapping REST comment user gives rest incomplete/invalid record for gates and sweep; 8 subtests errored before, pass after; pre-check non-mapping getComment user stays access differs (existing R5 rule), 4 adjacent subtests added
+- 2026-12-22 — converge pass 5 (full, initial; approval f1f7fb2) at d9fa8da tree 7239b2c base 51e397b: 80/80 keys checked (FR-001..015, US1-4 ACs, SC-001..008, plan R1-R10, T001..T026, constitution I-VII, 2 test groups), 0 omitted, 0 gaps, 0 open tasks; local checks success: module unittest 173, full harness 1520 OK (2 CI-only skips), check_action_pins, node --check, sdd_gates (draft), gates check; next=eligible; CI not yet run on this head
+- 2026-12-22 — converged after 5 pass(es); tests green
