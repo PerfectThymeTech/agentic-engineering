@@ -596,7 +596,7 @@ def require_passing_checks(checks: list[dict]) -> None:
             raise Ineligible("A required CI check did not pass")
 
 
-def missing_review(head: str, reviews: list[dict], footer: re.Pattern) -> Reviewer | None:
+def missing_review(head: str, reviews: list[dict], footer: re.Pattern, code_covered: bool) -> Reviewer | None:
     # A push or comment cannot supersede a reviewer's outstanding request for changes.
     requested = {}
     for review in reviews:
@@ -604,7 +604,7 @@ def missing_review(head: str, reviews: list[dict], footer: re.Pattern) -> Review
             requested[review["user"]["login"].casefold()] = review["state"] == "CHANGES_REQUESTED"
     if any(requested.values()):
         raise Ineligible("A review requests changes", Stop.REVIEW)
-    code = spec = False
+    spec = False
     for review in reviews:
         if review["commit_id"] != head or review["state"] in ("DISMISSED", "CHANGES_REQUESTED"):
             continue
@@ -613,9 +613,7 @@ def missing_review(head: str, reviews: list[dict], footer: re.Pattern) -> Review
         author = review["user"]
         if author["type"] != "Bot":
             continue
-        if author["login"] in ("Copilot", "copilot-pull-request-reviewer[bot]", "copilot-pull-request-reviewer"):
-            code = True
-        elif author["login"] == "github-actions[bot]":
+        if author["login"] == "github-actions[bot]":
             markers = footer.findall(review["body"])
             if not markers or not re.search(r"\bworkflow_id:\s*sdd-spec-review(?:[\s,]|$)", markers[-1]):
                 continue
@@ -623,7 +621,7 @@ def missing_review(head: str, reviews: list[dict], footer: re.Pattern) -> Review
             if len(verdicts) != 1 or not re.fullmatch(r"(?:✅ |⚠️ )?Conforms(?: with notes)?", verdicts[0].strip()):
                 raise Ineligible("Spec review does not confirm conformance", Stop.REVIEW)
             spec = True
-    if not code:
+    if not code_covered:
         return "code"
     return None if spec else "spec"
 

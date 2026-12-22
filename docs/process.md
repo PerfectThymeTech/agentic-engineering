@@ -446,14 +446,34 @@ and the human merge decision still apply.
 1. **Spec-conformance review.** The agentic workflow reads the feature directory
    and the constitution. It posts one review with a requirement → code → test
    table, and labels the PR `sdd:spec-conformant` or
-   `sdd:spec-changes-requested`. It also requests Copilot code review.
+   `sdd:spec-changes-requested`. It also requests Copilot code review if no
+   request is pending and Copilot hasn't reviewed the pull request yet.
 2. **Copilot code review.** It reviews code quality, bugs, and security using
    `REVIEW.md` and the repository instructions. When rulesets are available,
-   the ruleset requests it automatically on every push.
+   the ruleset requests it when the pull request becomes ready and on every
+   push ([optional: only at checkpoints](setup.md#copilot-review-only-at-checkpoints)).
+   After a triage round whose own push changed reviewable files, or a CI
+   repair that pushed, the workflow requests one review if the head still
+   needs it. A round that only updated the ledger, or whose head someone else
+   moved, requests nothing. While a Copilot change request is outstanding,
+   they request only after the head provably changed reviewable files since
+   the commit it reviewed; that request doesn't clear the change request. The
+   two requesters take turns per pull request
+   and read the evidence again just before they write. Workflows stop after three automatic
+   reviews since the pull request became ready, the first one included. One 🔔
+   then asks the maintainers to re-request a review from Copilot or leave the
+   pull request unmerged. Apart from the first one, only the workflows' own
+   requests count. People can always request another review.
 3. **Checks.** On a pull request that isn't a draft, `SDD gates` requires
    every gate passed, every task checked, no open questions, every review
-   thread resolved, and no triage in progress. `CI` runs the harness tests
-   and your project's build and tests.
+   thread resolved, and no triage in progress. A feature pull request also
+   needs a completed Copilot code review of its final material revision;
+   merges of the base branch and the ledger's counters, date and new History
+   lines don't need another one. A Copilot review that requests changes
+   blocks until Copilot approves or a person dismisses it; a later review that
+   only reports an error doesn't count, and doesn't remove earlier coverage.
+   `CI` runs the harness tests and your
+   project's build and tests.
 
 ### Automated review triage
 
@@ -743,7 +763,9 @@ triage a shell command or URL in the round, the `denied` job, which runs
 only when threat detection passed, posts a 🔔 that names the fix for each
 command or host not yet announced on the pull request
 ([setup](setup.md#let-review-triage-run-your-checks-and-read-sources)).
-The last job also starts the
+A separate `request_review` job requests one Copilot review after a round that
+pushed, [if the head still needs one](#8-review-by-separate-agents-then-automated-triage).
+The last job starts the
 spec-conformance review again when triage added `sdd:re-review`. For
 `SDD gates`, it waits for active runs on the head to finish, then reruns the
 pull request's own failed or cancelled runs at most once each. The lock can
@@ -1142,6 +1164,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | Spec-conformance review didn't run | It runs when a PR leaves draft. Add `sdd:re-review` to run it again, and check the *SDD spec-conformance review* run in the **Actions** tab. |
 | `Review history incomplete`, or gates and triage disagree | [Compare the two reads](#comparing-review-history). Restore access and refresh the check on a stable PR head before acting on counts. |
 | `SDD gates` counts an escalated thread that I (or Copilot) resolved | Resolving a conversation isn't a decision. If still undecided, use **Review decisions** when eligible or expand the thread and reply with `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`. Triage carries out an apply or instructions there without unresolving it; the thread still blocks until triage acknowledges the decision. |
+| `SDD gates` says *Copilot code review required* | The last completed review doesn't cover the files it names. If no review is running, select 🔄 next to Copilot under **Reviewers**. The triage sweep refreshes the check after the review, a Copilot change request or its dismissal, usually within 15 minutes; with `AGENTIC_WORKFLOWS` off, rerun `SDD gates` yourself. If it says the workflow didn't load the reviews, update the branch from `main`. |
 | `SDD gates` says review threads are unresolved | Answer the escalated threads (`triage: apply` or `triage: reject <reason>`), or ask `triage: explain <question>` first. For threads that triage hasn't handled, add `sdd:re-triage`. |
 | A 🔔 says the pull request runs an older copy of the review automation | Select **Update branch** on the pull request (or merge `main` into it). While a Copilot session works on it, comment `@copilot merge main into this branch` instead, so you don't push under the session. Until then, triage and the spec-conformance review follow the rules from before the change (#63). |
 | A `triage:` reply got no response | Add `sdd:re-triage`. The reply's own run uses the triage workflow from the pull request's merge commit, so on a pull request behind `main` an older copy can skip it (#63). The triage sweep also starts triage for a reply that no triage reply followed, within minutes or by schedule (best effort). Updating the branch from `main` avoids the older copy. |
