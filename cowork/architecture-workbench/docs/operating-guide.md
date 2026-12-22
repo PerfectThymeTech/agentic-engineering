@@ -360,6 +360,13 @@ This protects operators viewing the same current record, not offline replicas.
 before review and after any answer, route, settlement or meeting change.
 The helper updates delimited sections of the brief, option pages, proposed
 decisions, pending summary and current agenda, question sheet and slides.
+The brief lists every current technical answer under **Answers from this
+project**, by topic: the question, the answer, who gave it and when,
+whether it was asked, volunteered or transferred, and whether a person
+answered. A partial answer also stays in **Open information**. A delegated
+or scripted response appears separately under **Proposals awaiting a
+person's confirmation** and never counts as an answer. Skipped, deferred,
+replaced and out-of-scope questions are not listed as answers.
 Keep notes outside `<!-- workbench:state -->` and its closing marker.
 Use `option recommendation --write` for the reserved recommendation
 section in an authored assessment. Only the current meeting is refreshed;

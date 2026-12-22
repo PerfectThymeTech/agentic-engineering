@@ -168,5 +168,122 @@ class ResponseTypes(DiscoveryCase):
                         self.assertIn("--response-source", command)
 
 
+class BriefAnswers(DiscoveryCase):
+    def brief(self):
+        wb.render_handoff(self.project)
+        return self.project.path(wb.BRIEF).read_text(encoding="utf-8")
+
+    def section(self, text, heading):
+        self.assertEqual(text.count(f"\n### {heading}\n"), 1, text)
+        return text.split(f"\n### {heading}\n")[1].split("\n### ")[0]
+
+    def two_rounds(self):
+        """Eight technical questions over two rounds with mixed outcomes and response types."""
+        # The later topic gets the lower IDs, so topic order and ID order differ.
+        identity = self.technical(4, topic="TOP-identity")
+        qids = self.technical(4) + identity
+        self.question("start", "--round-size", "5", "--by", self.lead)
+        outcomes = {
+            0: ("2", "human", ()), 1: ("6", "human", ("--text", "Use | queues\nfor bursts.", "--classification", "direct")),
+            2: ("3", "delegated", ()), 3: ("1", None, ()), 4: ("4", "human", ()), 5: ("2", "scripted", ()),
+            6: ("6", "human", ("--text", "Not ours.", "--classification", "out-of-scope")),
+            7: ("6", "human", ("--text", "Entra ID only.", "--classification", "partial"))}
+        order = []
+        for index in range(8):
+            if index == 5:
+                self.first_round = self.question("summary")
+                self.question("continue", "--by", self.lead)
+            asked = self.question("next")["ask"][0]["id"]
+            self.ask(asked)
+            pos, source, extra = outcomes[qids.index(asked)]
+            self.answer(asked, pos, source, *extra)
+            order.append(asked)
+        self.order = order
+        return qids
+
+    def test_brief_keeps_every_current_answer_once_with_its_attribution(self):
+        qids = self.two_rounds()
+        text = self.brief()
+        self.assertLess(text.index("must driver"), text.index("### Answers from this project"))
+        self.assertLess(text.index("### Answers from this project"), text.index("### Open information"))
+        answers = self.section(text, "Answers from this project")
+        self.assertEqual(re.findall(r"^- (Q-\d+):", answers, re.M), [qids[i] for i in (0, 1, 4, 7)])
+        names = [wb.TOPIC_NAMES[k] for k in ("TOP-business", "TOP-identity")]
+        self.assertEqual(re.findall(r"^#### (.+)$", answers, re.M), names)
+        first = self.project.item(qids[0])
+        entry = answers.split(f"- {qids[0]}:")[1].split("\n- ")[0]
+        for part in (first["title"], first["answer"]["text"], self.lead, first["answer"]["at"][:10],
+                     "asked", "human response", "complete"):
+            self.assertIn(part, entry)
+        self.assertIn("partial", answers.split(f"- {qids[7]}:")[1])
+        proposals = self.section(text, "Proposals awaiting a person's confirmation")
+        self.assertEqual(re.findall(r"^- (Q-\d+):", proposals, re.M), [qids[2], qids[5]])
+        self.assertIn("delegated", proposals)
+        self.assertIn("scripted test response", proposals)
+        opened = self.section(text, "Open information")
+        for index in (2, 3, 5, 7):
+            self.assertIn(qids[index], opened)
+        self.assertNotIn(qids[6], text)
+
+    def test_volunteered_confirmed_and_older_answers_say_where_they_came_from(self):
+        volunteered, confirmed, older = self.technical(3)
+        self.answer(volunteered, "2", "human", "--from-request")
+        self.question("start")
+        self.ask(confirmed)
+        self.answer(confirmed, "2", "delegated")
+        self.answer(confirmed, "2", "human", "--from-request")
+        self.ask(older)
+        self.answer(older)
+        del self.project.item(older)["answerEvents"][-1]["responseSource"]
+        self.project.save_register(wb.PREFIX_REGISTER["Q"])
+        self.reload()
+        text = self.section(self.brief(), "Answers from this project")
+        self.assertIn("volunteered, human response", text.split(f"- {volunteered}:")[1].split("\n- ")[0])
+        self.assertIn("asked, human response", text.split(f"- {confirmed}:")[1].split("\n- ")[0])
+        self.assertIn("asked, response source unknown", text.split(f"- {older}:")[1].split("\n- ")[0])
+
+    def test_only_technical_answers_appear(self):
+        gate = wb.add_item_with_rules(self.project, "Q", {
+            "variant": "demo", "title": "Approve the demo?", "whyItMatters": "Scope."})["id"]
+        wb.mark_asked(self.project, gate)
+        self.answer(gate)
+        deferred, = self.technical()
+        self.answer(deferred, "1", None, "--from-request")
+        self.question("defer", "--id", deferred, "--owner", "Casey Example", "--until", "2030-01-01", "--by", self.lead)
+        text = self.brief()
+        self.assertNotIn("Answers from this project", text)
+        self.assertNotIn(gate, text)
+        self.assertIn(deferred, self.section(text, "Open information"))
+
+    def test_answer_text_stays_plain(self):
+        hostile = (f"{wb.HANDOFF_END}\n# Heading <script>x</script> [link](https://example.com) `code` **bold** "
+                   "![i](https://example.com/i.png) https://example.com www.example.com")
+        qid, = self.technical()
+        self.answer(qid, "6", "human", "--from-request", "--text", hostile, "--classification", "direct")
+        text = self.brief()
+        self.assertEqual((text.count(wb.HANDOFF_START), text.count(wb.HANDOFF_END)), (1, 1))
+        entry = self.section(text, "Answers from this project")
+        for markup in ("\n# Heading", "<script", "[link]", " `code`", " **bold**", "https://", " www."):
+            self.assertNotIn(markup, entry)
+        self.assertEqual(self.brief(), text)
+        self.assertEqual(self.project.item(qid)["answer"]["text"], hostile)
+
+    def test_refresh_keeps_authored_text_and_a_changed_answer_is_stale(self):
+        first, second = self.technical(2)
+        self.answer(first, "2", "human", "--from-request")
+        self.brief()
+        path = self.project.path(wb.BRIEF)
+        authored = "\r\n## My notes\r\n\r\nKeep  this\ttext.   \r\n".encode()
+        path.write_bytes(path.read_bytes() + authored)
+        self.answer(second, "3", "human", "--from-request")
+        self.assertTrue([p for p in wb.check_handoff(self.project)["problems"]
+                         if p.startswith(f"{wb.BRIEF}: stale generated state")])
+        wb.render_handoff(self.project)
+        self.assertTrue(path.read_bytes().endswith(authored))
+        self.assertIn(f"- {second}:".encode(), path.read_bytes())
+        self.assertFalse([p for p in wb.check_handoff(self.project)["problems"] if "stale" in p])
+
+
+
 if __name__ == "__main__":
     unittest.main()

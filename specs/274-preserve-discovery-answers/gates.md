@@ -57,3 +57,4 @@ on the human's behalf.
 - 2026-12-22 — approved for implementation by @marvinbuss
 - 2026-12-22 — implement session: T001-T003 (Phase 3: User Story 1); the assignment keeps all phases in this one local session, logged phase by phase, without pushes
 - 2026-12-22 — T001: content answers name their response type; baseline 308 tests, now 318, all passing; skills lint and schema self-check passed
+- 2026-12-22 — T002: brief lists 'Answers from this project' and separate proposals; full suite 325/325 with T003 included

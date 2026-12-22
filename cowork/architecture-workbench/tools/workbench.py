@@ -859,6 +859,43 @@ def proposal(question: dict) -> dict | None:
     return event
 
 
+def _attribution(question: dict, response: dict, status: str) -> dict:
+    """One answer or proposal, as the brief and the round summary both show it."""
+    events = question.get("answerEvents") or []
+    # The confirming event of a proposal has no card, but the question was still asked.
+    asked = question.get("askedBecause") != FROM_REQUEST or any(e.get("cardDigest") for e in events)
+    source = "transferred" if response.get("transfer") else "asked" if asked else "volunteered"
+    return {"id": question["id"], "question": question["title"], "answer": response["text"], "by": response["by"],
+            "at": response.get("respondedAt") or response["at"], "source": source,
+            "responseSource": response.get("responseSource") or "unknown", "status": status}
+
+
+def _by_topic(question: dict) -> tuple[int, int]:
+    order = list(TOPIC_NAMES)
+    topic = question.get("topic")
+    return (order.index(topic) if topic in order else len(order), id_number(question["id"]))
+
+
+def current_answers(project: Project) -> list[dict]:
+    """Every current technical answer, in taxonomy and ID order. Approvals and
+    skipped, deferred, replaced or out-of-scope questions are not answers."""
+    entries = []
+    for question in sorted(project.items("Q"), key=_by_topic):
+        answer = question.get("answer") or {}
+        if (checkpoint_card(question) or question.get("supersededBy") or question.get("status") != "answered"
+                or answer.get("pos") not in CONTENT_CHOICES):
+            continue
+        event = next((e for e in reversed(question.get("answerEvents") or [])
+                      if e.get("pos") in CONTENT_CHOICES), {})
+        status = "partial" if answer.get("classification") == "partial" else "complete"
+        entries.append({**_attribution(question, {**event, **answer}, status), "topic": question["topic"]})
+    return entries
+
+
+def current_proposals(project: Project) -> list[dict]:
+    return [_attribution(q, proposal(q), "open") for q in sorted(project.items("Q"), key=_by_topic) if proposal(q)]
+
+
 def _open_information(project: Project) -> list[dict]:
     return [q for q in project.items("Q") if not checkpoint_card(q) and _leaf(project, q["id"]) == q["id"]
             and not answered(project, q["id"])]
@@ -4295,6 +4332,39 @@ def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False)
     return lines
 
 
+def _plain(value: object) -> str:
+    """One line of a person's text that can't become markup, a link or a generated-block marker."""
+    text = " ".join(str(value).split()).replace("&", "&amp;")
+    for char, code in (("<", "&lt;"), (">", "&gt;"), ("[", "&#91;"), ("]", "&#93;"), ("`", "&#96;"),
+                       ("*", "&#42;"), ("_", "&#95;"), ("~", "&#126;"), ("|", "&#124;"), ("\\", "&#92;"),
+                       ("://", "&#58;//"), ("@", "&#64;")):
+        text = text.replace(char, code)
+    return re.sub(r"(?i)\b(www)\.", r"\1&#46;", text)
+
+
+def _answer_lines(project: Project) -> list[str]:
+    lines, topic = [], None
+    for entry in current_answers(project):
+        if not lines:
+            lines.append("### Answers from this project")
+        if entry["topic"] != topic:
+            topic = entry["topic"]
+            lines.append(f"#### {TOPIC_NAMES.get(topic, topic)}")
+        source = entry["responseSource"]
+        source = "response source unknown" if source == "unknown" else f"{source} response"
+        lines += [f"- {entry['id']}: {_plain(entry['question'])}", f"  - Answer: {_plain(entry['answer'])}",
+                  f"  - {_plain(entry['by'])}, {entry['at'][:10]}; {entry['source']}, {source}; {entry['status']}"]
+    proposals = current_proposals(project)
+    if proposals:
+        lines.append("### Proposals awaiting a person's confirmation")
+    for entry in proposals:
+        origin = ("scripted test response in the name of" if entry["responseSource"] == "scripted"
+                  else "delegated to the assistant by")
+        lines += [f"- {entry['id']}: {_plain(entry['question'])}", f"  - Proposal: {_plain(entry['answer'])}",
+                  f"  - {origin} {_plain(entry['by'])}, {entry['at'][:10]}; not an answer, still open"]
+    return lines
+
+
 def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     entry = project.cycle_record(cycle)
     pack = latest_meeting_pack(project)
@@ -4410,7 +4480,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     if research:
         research.insert(0, "### Product research (not deployment verification)")
     docs[BRIEF] = "\n".join([f"## Current architecture - {cycle}", *brief_context, facts[0], *research, *decisions(BRIEF),
-                              "### Open information", *["- " + topic for _, topic, _ in questions],
+                              *_answer_lines(project), "### Open information", *["- " + topic for _, topic, _ in questions],
                               *conflicts, *caveats, "### Views", *views(BRIEF)])
     if not pack:
         return docs
