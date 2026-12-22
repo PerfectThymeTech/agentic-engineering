@@ -22,7 +22,7 @@ Expected: every test passes, including:
 - a draft made ready at the `issue` PATCH boundary gets exactly one body
   PATCH, no cleanup write and no tracking notice, and the summary-only
   race line; a moved revision, an edited or moved notice, a failed or
-  unusable post-write read or a PATCH that raised gets the neutral line
+  unusable post-write read (including one missing a compared revision field) or a PATCH that raised gets the neutral line
   instead.
 
 ## 2. Full tooling suite

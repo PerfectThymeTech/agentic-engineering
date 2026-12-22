@@ -52,8 +52,8 @@
   an ineligible issue, as today. For a draft, record ineligibility and
   continue through the existing trust checks: default-branch checkout and
   tip, base branch, `copilot/*` ref, status-region ownership and tracking
-  record. Then choose the kind: an unresolved `reserved` or `disputed`
-  ready attempt keeps its existing notice. Otherwise the kind is `issue`
+  record. Then choose the kind: an unresolved `reserved`, `disputed` or
+  `uncertain` ready attempt keeps its existing notice. Otherwise the kind is `issue`
   and `_draft_action` (which would call `candidate()`) is never reached.
   Publication then follows the unchanged live re-read, watch and
   `publish_handoff` steps.
@@ -111,7 +111,10 @@
      matching revision, it raises, prints the text rendered at the
      pre-write read and records no tracking notice for the old round.
   An unchanged body sends no PATCH and keeps today's path. A post-write
-  read that returns unusable data counts as a failed read (step 2).
+  read that returns unusable data counts as a failed read (step 2),
+  including one that omits a field the pre-write revision snapshot
+  compares (apart from `draft`, `body` and `updated_at`): a missing value
+  is never read as a changed revision.
   `disputed` and `uncertain` handoffs keep their behavior. Q13 (restore or
   remove) and the cleanup-write count in Q14 only applied to a cleanup
   write, so they don't apply. Acceptance stays in T005 (Q14: A).
@@ -137,10 +140,13 @@
   maintainer accepted this scoped gap as a known risk at design
   `90840ee` ([PR #262 comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/262#issuecomment-7971097299),
   recorded in `gates.md` under Accepted risks). The approved design
-  already had the gap, and a later sweep that still reads the draft in
-  scope republishes the notice: it writes the `issue` handoff again, or,
-  if the earlier PATCH applied, finds the body unchanged and records the
-  confirmed draft as today. The fix adds no second write for this case
+  already had the gap. A later sweep that still reads the draft in scope
+  and passes the same hold and trust checks republishes the notice: it
+  sends the one `issue` body PATCH only if its newly rendered body
+  differs from the live body; otherwise it sends none and records the
+  notice through today's unchanged-body path. Whether the earlier PATCH
+  applied doesn't decide which, because a status refresh can rebuild the
+  body in between. The fix adds no second write for this case
   (Q8: B), and the neutral line stays as Q9: A defines it.
 - **Rationale**: The write can't be made conditional on the draft state.
   The REST `PATCH /repos/{owner}/{repo}/pulls/{n}` ignores `If-Match`: it

@@ -37,7 +37,7 @@ state after the write, it prints neutral guidance instead.
 
 **Project Type**: Repository automation scripts (CI tooling)
 
-**Performance Goals**: No added API reads beyond the issue labels the sweep already reads
+**Performance Goals**: No added API reads for eligible or ready pull requests, and no extra read in `publish_handoff` (the race report reuses its existing post-write read). An ineligible draft now gets the existing hold, repository, branch-tip and tracking-record reads before publication, because its notice must pass the same trust checks (R4, FR-007)
 
 **Constraints**: No change to workflow permissions, tokens, trusted events, policy or merge controls (FR-007, SC-004). Publication keeps every existing trust check (default-branch checkout, same repository, status-region ownership). GitHub can't make the body PATCH conditional on the draft state. Each publication sends at most one body PATCH, and a race is reported, never cleaned up by a second write (R7, Q8: B)
 
@@ -115,9 +115,11 @@ cleanup write (P260-a4, Q8: B). The fix (T005, research R7) stays inside
    earlier body or handoff and never records a tracking notice unless the
    post-write read confirms a draft exactly as today.
 3. If the PATCH raised (applied or not), or the post-write read fails or
-   returns unusable data (for example no boolean `draft` or a state other
-   than open), the state is unknown (Q9: A): print only the neutral line
-   from the contract.
+   returns unusable data (no boolean `draft`, a state other than open, or
+   no value for a field the pre-write `revision()` snapshot compares apart
+   from `draft`, `body` and `updated_at`; a missing value never counts as
+   a changed revision), the state is unknown (Q9: A): print only the
+   neutral line from the contract.
 4. If the post-write read shows a ready pull request, print the race line
    only when both hold (Q10: A, Q11: A):
    - the live revision equals the pre-write `revision()` snapshot except

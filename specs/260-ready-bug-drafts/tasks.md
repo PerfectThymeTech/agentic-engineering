@@ -53,7 +53,7 @@ the only push meant to fail. Record observed results in ledger history or
   - the draft becomes ready at the PATCH: exactly one body PATCH and no cleanup write, the body keeps the written `issue` region and an author edit injected after the fake PATCH applies, the summary holds only the race line, and no tracking notice, ready call or validation is recorded;
   - the same race with the `hold` and `return` renderings and with a CRLF body: the race line;
   - each guard failing alone, with the other still matching: a retarget (base ref or SHA) or an `sdd:exempt` label added during the write with the written region intact, and a written region that was edited or moved with the revision otherwise unchanged: the neutral line, one body PATCH and no tracking notice;
-  - the post-write read fails or returns unusable data, the PATCH raises without applying, and the PATCH applies the body and then raises: the neutral line, no further PATCH and no tracking notice;
+  - the post-write read fails or returns unusable data, including an open draft readback that omits a compared revision field such as the head SHA, the PATCH raises without applying, and the PATCH applies the body and then raises: the neutral line, no further PATCH and no tracking notice;
   - the pull request becomes ready and returns to draft before the post-write read: the existing draft fallback prints the text rendered at the pre-write read, one body PATCH and no tracking notice for the old round;
   - controls: an unchanged body sends no PATCH and keeps today's notice path, and a pull request already ready at the pre-write read gets zero PATCHes and no summary;
   - `disputed` and `uncertain` handoffs keep their current body, summary and tracking behavior.
