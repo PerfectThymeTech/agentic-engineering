@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 1
+review_rounds: 2
 updated: 2026-12-22
 ---
 
@@ -61,3 +61,4 @@ on the human's behalf.
 - 2026-12-22 — environment note: git 2.34 lacks merge-tree --write-tree and fails 7 test_checkpoint_replay tests here and on origin/main alike; they pass with git 2.56
 - 2026-12-22 — converged after 1 pass(es); tests green
 - 2026-12-22 — review round 1: 0 applied, 0 rejected, 1 escalated
+- 2026-12-22 — review round 2: 0 applied, 0 rejected, 4 escalated
