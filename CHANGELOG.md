@@ -32,8 +32,9 @@ and how to upgrade a repository created from the template.
   Merges of the base branch and ledger bookkeeping don't need another one. A
   Copilot change request blocks until Copilot approves or a person dismisses
   it; a later error review keeps earlier coverage. The sweep refreshes the
-  check after a completed review without findings, for forks only by rerunning
-  their failed `SDD gates` run. The ruleset still
+  check after a completed review without findings, after a Copilot change
+  request (also when the check had passed) and after its dismissal, for forks
+  only by rerunning their own `SDD gates` run. The ruleset still
   requests a review on every push;
   [reviewing only at checkpoints](docs/setup.md#copilot-review-only-at-checkpoints)
   is optional. See the [upgrade notes](docs/versioning.md#160-to-the-next-release)

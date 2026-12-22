@@ -257,7 +257,7 @@ T019 waits for approval. It extends T007 and T013: their check that a pull
 request without a failed or cancelled run gets no rerun still holds unless a
 Copilot change request is outstanding.
 
-- [ ] T019 [US3] Refresh SDD gates after a Copilot change request and after
+- [X] T019 [US3] Refresh SDD gates after a Copilot change request and after
   its dismissal (plan item 14) in `tooling/ci/triage_sweep.py`, for forks and
   same-repository pull requests, following [data-model.md](data-model.md)
   `GatesRefresh.since` and `GatesRefresh.run` (FR-005, US3.6). Write the

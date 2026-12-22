@@ -27,9 +27,10 @@ dispatch that failed is retried, up to 3 times). The triage's own guards
 (roles, pre-check, lock label, round limit) still apply.
 
 A ready pull request from a fork gets only a check-only refresh
-(`--refresh-forks`, its own job): after a completed Copilot review, an
-existing failed or cancelled SDD gates run on its head is rerun. Nothing is
-dispatched for it, and it never reaches triage, a waiter or CI recovery.
+(`--refresh-forks`, its own job): an existing SDD gates run on its head is
+rerun when a Copilot review, or the dismissal of one, made its result stale
+(gates_refresh_point, refresh_gates). Nothing is dispatched for it, and it
+never reaches triage, a waiter or CI recovery.
 
 gh-aw runs a dispatched pull request round only on behalf of a person with
 write access, named in `aw_context`. The sweep names the first of these with
@@ -263,6 +264,23 @@ def latest_completed_copilot_review(timeline: list[dict]) -> str:
              and str(event.get("state") or "").lower() in ("commented", "approved")
              and not REVIEW_ERROR.search(event.get("body") or "")]
     return max(times, default="")
+
+
+def gates_refresh_point(timeline: list[dict]) -> tuple[str, bool]:
+    """When Copilot's reviews last changed what SDD gates decides (empty: never), and whether its change request is
+    outstanding: only a later approval or a dismissal ends one (the rule of code_review.change_request)."""
+    reviews = [event for event in timeline
+               if event.get("event") == "reviewed" and _login(event.get("user")) in COPILOT_REVIEWERS]
+    ids = {event["id"] for event in reviews if event.get("id")}
+    decisions = [(event.get("submitted_at") or "", str(event["state"]).lower()) for event in reviews
+                 if str(event.get("state") or "").lower() in ("approved", "changes_requested")]
+    decided, state = max(decisions, key=lambda decision: decision[0], default=("", ""))
+    outstanding = state == "changes_requested"
+    undone = "approved" if outstanding else "changes_requested"
+    dismissed = [event.get("created_at") or "" for event in timeline if event.get("event") == "review_dismissed"
+                 and (event.get("dismissed_review") or {}).get("review_id") in ids
+                 and str(event["dismissed_review"].get("state") or "").lower() == undone]
+    return max([decided if outstanding else latest_completed_copilot_review(timeline), *dismissed]), outstanding
 
 
 def review_pending(timeline: list[dict]) -> str:
@@ -1180,10 +1198,11 @@ def owns_run(repo: str, pr: dict, run: dict) -> bool:
             if other["head"]["sha"] == head["sha"]] == [pr["number"]]
 
 
-def refresh_gates(repo: str, pr: dict, dry_run: bool, reviewed: str = "") -> None:
-    """Refresh stale gates once, using the run-selection policy of triage's finish job. With `reviewed` (the
-    time of a Copilot review), only rerun a run whose latest attempt started before it: a rerun moves
-    `run_started_at`, so each run is repeated at most once per review, and the next sweep takes the next one.
+def refresh_gates(repo: str, pr: dict, dry_run: bool, since: str = "", outstanding: bool = False) -> None:
+    """Refresh stale gates once, using the run-selection policy of triage's finish job. With `since` (from
+    gates_refresh_point), only rerun a run whose latest attempt started before it: a rerun moves
+    `run_started_at`, so each run is repeated at most once per change, and the next sweep takes the next one.
+    While a change request is `outstanding`, a pass is stale too, but only the newest run decides the check.
     The list can lag behind an overlapping sweep's rerun, so the chosen run is read again on its own."""
     number, head_sha = pr["number"], pr["head"]["sha"]
     pages = gh_pages(f"repos/{repo}/actions/workflows/sdd-gates.yml/runs?head_sha={head_sha}&per_page=100")
@@ -1197,27 +1216,43 @@ def refresh_gates(repo: str, pr: dict, dry_run: bool, reviewed: str = "") -> Non
         return
 
     # A dispatch can't repair the merge-box check. Prefer rerunning a failed or cancelled PR event.
-    def eligible(run: dict) -> bool:
+    def candidate(run: dict) -> bool:
+        # GitHub holds the runs of Copilot's own reviews or gives them no job, so they don't hide a stale pass.
+        held = run.get("event") == "pull_request_review" and _login(run.get("actor")) in COPILOT_REVIEWERS
         return (run.get("event") in ("pull_request", "pull_request_review")
-                and run.get("conclusion") in ("failure", "cancelled")
+                and run.get("conclusion") in ("failure", "cancelled", *(["success"] if outstanding else []))
                 and (not run.get("pull_requests")
                      or any(link.get("number") == number for link in run["pull_requests"]))
-                and (not reviewed or (run.get("run_started_at") or reviewed) < reviewed))
+                and not (outstanding and held))
 
-    rerun = min(filter(eligible, runs), key=lambda run: run.get("created_at", ""), default=None)
-    if reviewed and not rerun:
+    def stale(run: dict) -> bool:
+        return not since or (run.get("run_started_at") or since) < since
+
+    def owned(run: dict) -> bool:
+        return not since or not ready_fork(pr, repo) or owns_run(repo, pr, run)
+
+    rerun = None
+    for run in sorted(filter(candidate, runs), key=lambda run: run.get("created_at", ""), reverse=outstanding):
+        if not outstanding and not stale(run):
+            continue
+        if owned(run):
+            rerun = run if stale(run) else None
+            break
+        print(f"PR #{number}: SDD gates run {run['id']} may belong to another pull request; skipping it. "
+              "Rerun it by hand if the check stays stale.")
+    if since and not rerun:
         return
     # Both actions share the PR's cancel-in-progress group, including with runs on a newer head.
     current = gh_text(["api", f"repos/{repo}/pulls/{number}", "--jq", ".head.sha"]).strip()
     if not current or current != head_sha:
         print(f"PR #{number}: couldn't confirm the head is still {head_sha[:7]}; deferring SDD gates refresh.")
         return
-    if reviewed:
+    if since:
         latest = json.loads(gh_text(["api", f"repos/{repo}/actions/runs/{rerun['id']}"]))
-        if latest.get("status") != "completed" or not eligible(latest):
+        if latest.get("status") != "completed" or not candidate(latest) or not stale(latest):
             print(f"PR #{number}: SDD gates run {rerun['id']} already ran again; deferring refresh.")
             return
-        if ready_fork(pr, repo) and not owns_run(repo, pr, latest):
+        if not owned(latest):
             print(f"PR #{number}: SDD gates run {rerun['id']} may belong to another pull request; rerun it by hand.")
             return
     if rerun:
@@ -1237,12 +1272,13 @@ def ready_fork(pr: dict, repo: str) -> bool:
 
 
 def refresh_fork(repo: str, pr: dict, dry_run: bool) -> None:
-    """Check only: a fork never gets triage, a waiter or CI recovery, just a rerun of an existing failed or
-    cancelled SDD gates run after a completed Copilot review. With a review time, refresh_gates never dispatches."""
+    """Check only: a fork never gets triage, a waiter or CI recovery, just a rerun of an existing SDD
+    gates run that a Copilot review or its dismissal made stale. With such a time, refresh_gates never dispatches."""
     number = pr["number"]
     try:
-        if reviewed := latest_completed_copilot_review(fetch_timeline(repo, number)):
-            refresh_gates(repo, pr, dry_run, reviewed)
+        since, outstanding = gates_refresh_point(fetch_timeline(repo, number))
+        if since:
+            refresh_gates(repo, pr, dry_run, since, outstanding)
     except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
         print(f"::warning::PR #{number}: couldn't rerun SDD gates: "
               f"{(getattr(err, 'stderr', None) or '').strip() or err}")
@@ -1891,9 +1927,11 @@ def _main() -> int:
                 if waiting_for_input:
                     # SDD gates counts the threads, sets sdd:needs-input, and mentions the people it waits on.
                     refresh_gates(repo, pr, dry_run)
-                elif reviewed := latest_completed_copilot_review(timeline):
-                    # SDD gates needs that review, but Copilot's own review events can't start it.
-                    refresh_gates(repo, pr, dry_run, reviewed)
+                else:
+                    # SDD gates depends on Copilot's reviews, but their own events can't start it.
+                    since, outstanding = gates_refresh_point(timeline)
+                    if since:
+                        refresh_gates(repo, pr, dry_run, since, outstanding)
             except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
                 # Retried on the next sweep; triage dispatch below doesn't depend on it.
                 print(f"::warning::PR #{number}: couldn't rerun SDD gates: "

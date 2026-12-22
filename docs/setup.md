@@ -248,11 +248,13 @@ Where parts of the automation are missing:
   or refreshes `SDD gates` after a review. Keep *Review new pushes* on, or
   re-request Copilot after the last material push. Then rerun `SDD gates` if
   it failed before the review finished.
-- **Pull requests from forks:** after a completed Copilot review, the sweep
-  only reruns the fork's existing failed `SDD gates` run, once per review;
-  overlapping sweeps queue. If it can't prove that the run belongs to this
-  pull request (for example, another one has the same branch and commit), it
-  leaves the rerun to you. Forks never get review triage, a review request or CI recovery.
+- **Pull requests from forks:** the sweep only reruns the fork's existing
+  `SDD gates` run, once per review: a failed one after a completed Copilot
+  review, and also a passed one after a Copilot change request. Overlapping
+  sweeps queue. If it can't prove that a run belongs to this pull request (for
+  example, another one has the same branch and commit), it skips that run and
+  leaves the rerun to you. GitHub may hold a fork's rerun until a maintainer
+  approves it. Forks never get review triage, a review request or CI recovery.
 - **No ruleset:** request Copilot yourself when a pull request becomes ready,
   unless the spec-conformance review does it.
 - **No Copilot code review:** ready feature pull requests can't pass
@@ -445,6 +447,13 @@ secret:
   each sweep reruns the oldest failed or cancelled PR-triggered gates run that
   last started before that review, until none is left. It never reruns the
   same run twice for one review, and dispatches nothing.
+- While a Copilot change request is outstanding, an earlier pass is stale, and
+  the change request never counts as coverage. So each sweep checks the newest
+  PR-triggered gates run and reruns it once if it last started before the
+  change request, whether it passed, failed or was cancelled. Dismissing the
+  change request, or the Copilot approval that superseded it, also refreshes
+  the check once. The check changes only with the next sweep, usually within
+  15 minutes, so look at Copilot's review as well before you merge.
 - It dispatches triage with `aw_context` naming the first person with write
   access among: whoever requested the Copilot review, the author, an assignee,
   and the people whose review was requested. If there's nobody, it comments

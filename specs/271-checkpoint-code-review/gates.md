@@ -154,3 +154,6 @@ on the human's behalf.
 - 2026-12-22 — analyze passed after 8 pass(es); waiting for approval
 - 2026-12-22 — Q16 posted locally: approval for the refresh after a change request at design revision 40917a6a7d879dd257a8470035511b8876ae3361; not pushed
 - 2026-12-22 — approved for implementation by @marvinbuss (Q16 option A, live session form, design revision 40917a6a7d879dd257a8470035511b8876ae3361; one non-force push authorized after validation)
+- 2026-12-22 — implement session: T019 (Phase 11)
+- 2026-12-22 — T019 changed one case of test_only_a_completed_copilot_review_refreshes_gates: a run that failed before a Copilot change request now reruns once, as GatesRefresh requires while a change request is outstanding (approved in Q16). All other existing refresh and coverage cases pass unchanged
+- 2026-12-22 — FR-011 mapping, T019 in tooling/tests/test_sweep_replay.py: test_an_outstanding_change_request_reruns_the_newest_stale_run_once, test_a_dismissal_that_changes_the_decision_refreshes_gates_once and test_a_fork_with_a_change_request_ignores_runs_that_may_be_another_pull_requests. They failed before the change (31 subtests); afterwards 221 tests passed in test_sweep_replay, test_code_review, test_auto_continue and test_triage_decisions

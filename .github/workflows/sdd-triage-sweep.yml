@@ -434,8 +434,8 @@ jobs:
         run: python3 tooling/ci/triage_sweep.py --sweep-one
 
   # Forks stay out of `prs`, so they never reach the triage, wait or recovery
-  # jobs. This job only reruns a fork's existing failed or cancelled SDD gates
-  # run after a completed Copilot review, which its held review events can't
+  # jobs. This job only reruns a fork's existing SDD gates run that a Copilot
+  # review or its dismissal made stale, which its held review events can't
   # do. It dispatches nothing and never checks out fork code. Overlapping
   # wake-ups queue, so each one sees the reruns before it.
   refresh-forks:
@@ -462,7 +462,7 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: tooling/ci
 
-      - name: Rerun failed SDD gates of reviewed forks
+      - name: Rerun stale SDD gates of reviewed forks
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ inputs.pr }}
