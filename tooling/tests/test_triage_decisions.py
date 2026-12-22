@@ -5,14 +5,15 @@ import json
 import os
 import re
 import subprocess
-from datetime import datetime, timezone
+import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
 import notify
@@ -61,6 +62,15 @@ def blocked(root=11, decision="discussion_r77", branch="feature", sha=HEAD):
             "**Recommended:** Land the proposed change on this branch.\n\n"
             "**Evidence:** Run the project checks on the new head.\n\n"
             "Maintainer: reply `triage: apply` here after it lands.")
+
+
+def lock_event(acquire, when, node):
+    """One lock change as the REST timeline and the independent GraphQL history report it."""
+    rest = {"event": "labeled" if acquire else "unlabeled", "id": node, "node_id": f"LE_{node}",
+            "label": {"name": sweep.LOCK_LABEL}, "created_at": when}
+    independent = {"__typename": "LabeledEvent" if acquire else "UnlabeledEvent", "id": f"LE_{node}",
+                   "createdAt": when, "label": {"name": sweep.LOCK_LABEL}}
+    return rest, independent
 
 
 class DecisionTest(unittest.TestCase):
@@ -123,6 +133,22 @@ class DecisionTest(unittest.TestCase):
         self.threads[0]["isResolved"] = False
         rows["R81F1"]["item"]["rationale"] = "changed"
         self.assertIsNone(current().choose(events, self.writer))
+
+    def test_selection_over_thirty_mirrored_threads_is_refused_as_missing(self):
+        for roots, expected in (((11,), None), ((11, 22), "selection_missing")):
+            rows = {f"R81F{n}": finding() for n in range(1, 30)}
+            rows["R81F30"] = finding(*roots)
+            view = sweep.decision_view(REPO, PR, self.threads, self.writer, [], rows)
+            events = [comment(view.render()),
+                      comment(f"triage: reject {' '.join(rows)} @{view.code} -- out of scope", 401, 4, "owner", "User")]
+            current = sweep.decision_view(REPO, PR, self.threads, self.writer, events, rows)
+            selected = current.choose(events, self.writer)
+            if expected:
+                self.assertIsNone(selected)
+                self.assertEqual(current.refusal, expected)
+            else:
+                self.assertEqual(len(selected.ids), 30)
+                self.assertEqual(current.refusal, "")
 
     def test_threadless_audit_requires_proof_and_never_invents_a_reply(self):
         view = sweep.decision_view(REPO, PR, [], self.writer, [], {"R81F1": finding()})
@@ -358,18 +384,22 @@ class DecisionTest(unittest.TestCase):
         locked = view()
         with patch.object(sweep, "original_response", return_value=True), \
                 patch.object(sweep, "fetch_recent_triage_runs", return_value=[]):
-            sweep.grouped_decision(locked, events, self.writer, False)
+            sweep.grouped_decision(locked, events, self.writer, False, load_lock_events=lambda: [])
             events[0].update(body=locked.render(), updated_at=at(5))
-            events.append({"event": "labeled", "label": {"name": sweep.LOCK_LABEL}, "created_at": at(6)})
+            rest, independent = lock_event(True, at(6), 6)
+            events.append(rest)
+            locks = [independent]
             snapshot = dict(evidence={"head": HEAD}, unresolved_threads=[], resolved_threads=[])
-            sweep.validate_group(view(), events, self.writer, 401, snapshot)
+            sweep.validate_group(view(), events, self.writer, 401, snapshot, lock_events=locks)
             self.assertFalse(snapshot["unresolved_threads"] or snapshot["resolved_threads"])
             group = snapshot["findings"]["R81F1"]["grouped"]
             self.assertEqual((group["reason"], group["author"]), ("obsolete", "owner"))
             self.assertTrue(group["url"].endswith("#issuecomment-401"))
-            events.append(dict(events[-1], created_at=at(7)))
-            with self.assertRaises(ValueError):
-                sweep.validate_group(view(), events, self.writer, 401)
+            rest, independent = lock_event(True, at(7), 7)
+            events.append(rest)
+            locks.append(independent)
+            with self.assertRaisesRegex(ValueError, "lock_multiple"):
+                sweep.validate_group(view(), events, self.writer, 401, lock_events=locks)
 
     def test_one_mobile_index_stable_ids_and_no_repeat_write(self):
         view = self.view()
@@ -708,7 +738,7 @@ class DecisionTest(unittest.TestCase):
                 writer = sweep.permission_checker(REPO)
                 self.assertTrue(writer("owner"))
                 with self.assertRaisesRegex(RuntimeError, "permission.*writer"):
-                    sweep.grouped_decision(view, events, writer, False)
+                    sweep.grouped_decision(view, events, writer, False, load_lock_events=lambda: [])
                 self.assertIsNone(view.claim)
                 run.assert_not_called()
 
@@ -723,7 +753,7 @@ class DecisionTest(unittest.TestCase):
                 writer = sweep.permission_checker(REPO)
                 self.assertTrue(writer("owner"))
                 with self.assertRaisesRegex(RuntimeError, "permission.*writer"):
-                    sweep.validate_group(self.view(events), events, writer, 401, snapshot)
+                    sweep.validate_group(self.view(events), events, writer, 401, snapshot, lock_events=self.locks)
                 self.assertFalse(snapshot)
 
     def test_incomplete_competitor_cannot_revive_a_grouped_claim(self):
@@ -732,14 +762,21 @@ class DecisionTest(unittest.TestCase):
         for change in ({"user": None}, {"user": {"type": "User"}}, {"user": {"login": "writer"}},
                        {"created_at": None}, {"created_at": "invalid"}):
             timeline = [*events, dict(newer, **change)]
-            for stage in ("select", "prepare", "publish"):
+            with self.subTest(change=change, stage="sweep"), \
+                    patch.object(sweep, "claim_recovery", return_value=("waiting", "waiting", "", "")) as recovery, \
+                    patch.object(sweep, "original_response", side_effect=AssertionError("no lookup for a claim")), \
+                    patch.object(sweep, "run_gh") as write:
+                # A spent claim is judged on recovery evidence alone (E8); the competitor is never read.
+                view = self.view(timeline)
+                self.assertIsNone(sweep.grouped_decision(view, timeline, self.writer, False, load_lock_events=lambda: []))
+                recovery.assert_called_once()
+                write.assert_not_called()
+                self.assertEqual((view.claim, view.response), (401, None))
+            for stage in ("prepare", "publish"):
                 with self.subTest(change=change, stage=stage), patch.object(sweep, "original_response", return_value=True):
                     view = self.view(timeline)
                     with self.assertRaises(sweep.HistoryIncomplete) as caught:
-                        if stage == "select":
-                            sweep.grouped_decision(view, timeline, self.writer, False)
-                        else:
-                            sweep.validate_group(view, timeline, self.writer, 401, {} if stage == "prepare" else None)
+                        sweep.validate_group(view, timeline, self.writer, 401, {} if stage == "prepare" else None, lock_events=self.locks)
                     self.assertIn("stable PR head", sweep.history_error(caught.exception))
                     self.assertIsNone(view.response)
 
@@ -750,7 +787,7 @@ class DecisionTest(unittest.TestCase):
             for created in (None, "invalid", 7):
                 timeline = [*events, dict(newer, created_at=created)]
                 view = self.view(timeline)
-                sweep.validate_group(view, timeline, self.writer, 401)
+                sweep.validate_group(view, timeline, self.writer, 401, lock_events=self.locks)
                 self.assertEqual(view.response.action, "apply")
 
     def test_confirmed_ineligibility_does_not_supersede_an_authorized_response(self):
@@ -779,6 +816,7 @@ class DecisionTest(unittest.TestCase):
                 patch.object(sweep, "fetch_threads", return_value=self.threads), patch.object(sweep, "refresh_gates"), \
                 patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
                 patch.object(sweep, "original_response", return_value=True), \
+                patch.object(sweep, "fetch_lock_events", return_value=[]), \
                 patch.object(sweep, "gh_text", side_effect=['{"permission":"write"}', "main"]) as lookup, \
                 patch.object(sweep, "run_gh") as run:
             self.assertEqual(sweep.main(), 0)
@@ -815,17 +853,20 @@ class DecisionTest(unittest.TestCase):
     def test_claim_is_persisted_before_dispatch_and_never_redispatched(self):
         index, source = self.published()
         events = [index, source]
+        runs, independent = [], []
         with patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO, "PR": "14"}, clear=True), \
                 patch.object(sys, "argv", ["sweep"]), patch.object(sweep, "select_prs", return_value=[PR]), \
                 patch.object(sweep, "fetch_timeline", return_value=events), patch.object(sweep, "refresh_gates"), \
                 patch.object(sweep, "fetch_threads", return_value=self.threads), \
                 patch.object(sweep, "permission_checker", return_value=self.writer), \
-                patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
+                patch.object(sweep, "fetch_recent_triage_runs", return_value=runs), \
+                patch.object(sweep, "fetch_attempt_jobs", return_value=attempt_jobs("success", "success")), \
                 patch.object(sweep, "fetch_dispatched_triage_runs", return_value=[
                     {"id": 22, "display_title": "SDD review triage: PR #14", "created_at": at(1),
                      "status": "completed", "conclusion": "success"}]), \
                 patch.object(sweep, "wait_until_dispatched", return_value=True), \
                 patch.object(sweep, "original_response", return_value=True), \
+                patch.object(sweep, "fetch_lock_events", side_effect=lambda *args: list(independent)), \
                 patch.object(sweep, "gh_text", return_value="main"), patch.object(sweep, "run_gh") as run, \
                 patch.object(sweep, "datetime", wraps=datetime) as clock:
             clock.now.return_value = datetime(2026, 12, 15, 1, 1, tzinfo=timezone.utc)
@@ -840,17 +881,165 @@ class DecisionTest(unittest.TestCase):
             run.reset_mock()
             self.assertEqual(sweep.main(), 0)
             run.assert_not_called()
-            events.append({"event": "labeled", "label": {"name": sweep.LOCK_LABEL}, "created_at": at(6)})
-            self.assertEqual(sweep.main(), 0)
-            run.assert_not_called()
-            events.append({"event": "unlabeled", "label": {"name": sweep.LOCK_LABEL}, "created_at": at(7)})
+            for acquire, second in ((True, 6), (False, 7)):
+                rest, held = lock_event(acquire, at(second), second)
+                events.append(rest)
+                independent.append(held)
+                if not acquire:
+                    # The dispatched grouped round published its outcome.
+                    runs.append(triage_run(50, conclusion="success"))
+                with redirect_stdout(StringIO()) as out:
+                    self.assertEqual(sweep.main(), 0)
+                run.assert_not_called()
+            # Q23: the completed round keeps its claim and the sweep never rewrites the index.
+            self.assertIn(sweep.group_status("recovery", "rotation_unproven"), out.getvalue())
+            # The manual step: a maintainer deletes the index, and the next sweep posts a fresh one.
+            events.remove(index)
             self.assertEqual(sweep.main(), 0)
             run.assert_called_once()
+            self.assertIn("POST", run.call_args.args[0])
             fresh = run.call_args.args[0][-1].removeprefix("body=")
             self.assertNotIn(source["body"].split("@")[-1], fresh)
             self.assertIsNone(self.choose(comment(fresh, second=8), dict(source, id=999, created_at=at(9),
                                                                        updated_at=at(9))))
 
+    def selection(self, rest_changes, independent_changes):
+        """A published response with REST and independent lock histories that end as given."""
+        index, source = self.published()
+        rest = [lock_event(acquire, f"2026-12-15T00:59:{i:02d}Z", i)[0] for i, acquire in enumerate(rest_changes)]
+        independent = [lock_event(acquire, f"2026-12-15T00:59:{i:02d}Z", i)[1]
+                       for i, acquire in enumerate(independent_changes)]
+        return [*rest, index, source], independent
+
+    def test_selection_claims_only_when_both_lock_histories_end_alike(self):
+        """Quickstart scenario 7: a disagreement leaves the index and the response untouched."""
+        cases = [("agree", (True, False), (True, False), ""),
+                 ("none", (), (), ""),
+                 ("REST hides the latest round", (True, False), (True, False, True, False), "lock_disagrees"),
+                 ("held", (True,), (True,), "lock_held")]
+        for name, rest_changes, independent_changes, code in cases:
+            events, independent = self.selection(rest_changes, independent_changes)
+            view = self.view(events)
+            with self.subTest(name), patch.object(sweep, "original_response", return_value=True), \
+                    patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
+                    patch.object(sweep, "run_gh") as write:
+                selected = sweep.grouped_decision(view, events, self.writer, False,
+                                                  load_lock_events=lambda: independent)
+                write.assert_not_called()
+                if code:
+                    self.assertIsNone(selected)
+                    self.assertIsNone(view.claim)
+                    self.assertEqual(view.status, sweep.group_status("selection", code))
+                    self.assertEqual(self.choose(*events).id, 401, "the response stays selectable")
+                else:
+                    self.assertEqual((selected.id, view.claim, view.status), (401, 401, ""))
+
+    def test_selection_reports_an_unreadable_original_without_claiming(self):
+        """Quickstart scenario 20 (Q20, E8): a failed lookup is not an edited response."""
+        events, independent = self.selection((True, False), (True, False))
+        unread = Mock(side_effect=AssertionError("no claim, no lock read"))
+        for failure in (sweep.HistoryIncomplete("review history unavailable"),
+                        subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502"), KeyError("node"), TypeError()):
+            view = self.view(events)
+            with self.subTest(failure=type(failure).__name__), \
+                    patch.object(sweep, "original_response", side_effect=failure), \
+                    patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
+                    patch.object(sweep, "run_gh") as write:
+                self.assertIsNone(sweep.grouped_decision(view, events, self.writer, False, load_lock_events=unread))
+                self.assertEqual((view.claim, view.status),
+                                 (None, sweep.group_status("selection", "original_unverified")))
+                write.assert_not_called()
+        unread.assert_not_called()
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.md"
+            env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "DRY_RUN": "true", "GITHUB_STEP_SUMMARY": str(summary)}
+            with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["sweep"]), \
+                    patch.object(sweep, "select_prs", return_value=[PR]), \
+                    patch.object(sweep, "fetch_timeline", return_value=events), patch.object(sweep, "refresh_gates"), \
+                    patch.object(sweep, "fetch_threads", return_value=self.threads), \
+                    patch.object(sweep, "permission_checker", return_value=self.writer), \
+                    patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
+                    patch.object(sweep, "fetch_triage_runs", return_value=[]), \
+                    patch.object(sweep, "original_response", side_effect=KeyError("node")), \
+                    patch.object(sweep, "fetch_lock_events", return_value=independent), \
+                    patch.object(sweep, "gh_text", return_value="main"), \
+                    patch.object(sweep, "run_gh") as write, redirect_stdout(StringIO()) as out:
+                self.assertEqual(sweep.main(), 0)
+            line = sweep.group_status("selection", "original_unverified")
+            write.assert_not_called()
+            self.assertEqual(out.getvalue().count(line), 1)
+            self.assertNotIn("::error::", out.getvalue())
+            self.assertIn(f"| #14 | grouped | {line} |", summary.read_text(encoding="utf-8"))
+
+    def test_spent_claim_is_evaluated_without_choosing_or_looking_up_the_original(self):
+        """Quickstart scenario 10 (E8): recovery evidence alone decides a claimed index."""
+        events, locks = self.failed_round()
+        lookup = Mock(side_effect=sweep.HistoryIncomplete("original unavailable"))
+        with patch.object(sweep, "_choose_group", side_effect=AssertionError("no selection for a claim")):
+            view, write = self.recover(events, locks, hours=2, lookup=lookup)
+        lookup.assert_not_called()
+        write.assert_not_called()
+        self.assertEqual((view.claim, view.status), (401, sweep.group_status(
+            "recovery", "waiting", actor="sweep", action="Recheck after 2026-12-15T04:00:05Z.")))
+
+    def test_unreadable_selection_lock_history_is_incomplete(self):
+        events, independent = self.selection((True, False), (True, False))
+        unnamed = [dict(event, node_id=None) if event["event"] == "unlabeled" else event for event in events]
+        for name, timeline, load in (
+                ("independent read failed", events, sweep.HistoryIncomplete("lock history unavailable")),
+                ("REST identity missing", unnamed, None)):
+            view = self.view(timeline)
+
+            def loader():
+                if load:
+                    raise load
+                return independent
+
+            with self.subTest(name), patch.object(sweep, "original_response", return_value=True), \
+                    patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
+                    patch.object(sweep, "run_gh") as write:
+                self.assertIsNone(sweep.grouped_decision(view, timeline, self.writer, False, load_lock_events=loader))
+                self.assertEqual((view.claim, view.status), (None, sweep.group_status("selection", "lock_incomplete")))
+                write.assert_not_called()
+
+    def test_selection_reads_lock_history_only_for_an_eligible_response(self):
+        index, _ = self.published()
+        unread = Mock(side_effect=AssertionError("no response, no lock read"))
+        with patch.object(sweep, "run_gh"), patch.object(sweep, "fetch_recent_triage_runs", return_value=[]):
+            self.assertIsNone(sweep.grouped_decision(self.view([index]), [index], self.writer, False,
+                                                     load_lock_events=unread))
+        events, _ = self.selection((), ())
+        busy = [{"display_title": "SDD review triage: PR #14", "status": "queued"}]
+        with patch.object(sweep, "original_response", return_value=True), \
+                patch.object(sweep, "fetch_recent_triage_runs", return_value=busy), patch.object(sweep, "run_gh"):
+            self.assertIsNone(sweep.grouped_decision(self.view(events), events, self.writer, False,
+                                                     load_lock_events=unread))
+        unread.assert_not_called()
+
+    def test_sweep_reports_a_selection_lock_status_without_failing(self):
+        events, independent = self.selection((True, False), (True, False, True, False))
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.md"
+            env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "DRY_RUN": "true", "GITHUB_STEP_SUMMARY": str(summary)}
+            with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["sweep"]), \
+                    patch.object(sweep, "select_prs", return_value=[PR]), \
+                    patch.object(sweep, "fetch_timeline", return_value=events), patch.object(sweep, "refresh_gates"), \
+                    patch.object(sweep, "fetch_threads", return_value=self.threads), \
+                    patch.object(sweep, "permission_checker", return_value=self.writer), \
+                    patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
+                    patch.object(sweep, "fetch_triage_runs", return_value=[]), \
+                    patch.object(sweep, "original_response", return_value=True), \
+                    patch.object(sweep, "fetch_lock_events", return_value=independent) as read_locks, \
+                    patch.object(sweep, "gh_text", return_value="main"), \
+                    patch.object(sweep, "run_gh") as write, redirect_stdout(StringIO()) as out:
+                self.assertEqual(sweep.main(), 0)
+            line = sweep.group_status("selection", "lock_disagrees")
+            read_locks.assert_called_once_with(REPO, 14, HEAD)
+            write.assert_not_called()
+            self.assertEqual(out.getvalue().count(line), 1)
+            self.assertIn(f"PR #14: {line}", out.getvalue())
+            self.assertNotIn("::error::", out.getvalue())
+            self.assertIn(f"| #14 | grouped | {line} |", summary.read_text(encoding="utf-8"))
     def test_queued_direct_sweep_never_claims_a_group_on_a_replaced_head(self):
         events = list(self.published())
         moved = dict(PR, head=dict(PR["head"], sha="b" * 40))
@@ -863,6 +1052,7 @@ class DecisionTest(unittest.TestCase):
                 patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
                 patch.object(sweep, "fetch_dispatched_triage_runs", return_value=[]), \
                 patch.object(sweep, "original_response", return_value=True), \
+                patch.object(sweep, "fetch_lock_events", return_value=[]), \
                 patch.object(sweep, "gh_text", return_value="main"), patch.object(sweep, "run_gh") as run:
             self.assertEqual(sweep.main(), 0)
             run.assert_not_called()
@@ -875,14 +1065,21 @@ class DecisionTest(unittest.TestCase):
         view = self.view(events)
         with patch.object(sweep, "original_response", return_value=True), \
                 patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), patch.object(sweep, "run_gh"):
-            sweep.grouped_decision(view, events, self.writer, False)
+            sweep.grouped_decision(view, events, self.writer, False, load_lock_events=lambda: [])
         index.update(body=view.render(), updated_at=at(6))
         self.assertIsNone(self.choose(index, earlier))
-        self.threads[0]["comments"].append(reply(199, "Applied" + FOOTER, 7))
+        # A published reply that cites the claimed response is a possible effect: never retire or fall back.
+        cited = (f"Decision E11: apply by `writer` ([source](https://github.com/octo/repo/pull/14#issuecomment-401))"
+                 "\nApplied" + FOOTER)
+        self.threads[0]["comments"].append(reply(199, cited, 7))
         self.assertIsNone(self.choose(*events))
-        with patch.object(sweep, "run_gh") as write, patch.object(sweep, "fetch_recent_triage_runs", return_value=[]):
-            self.assertIsNone(sweep.grouped_decision(self.view(events), events, self.writer, False))
-            self.assertNotIn(view.code, write.call_args.args[0][-1])
+        view = self.view(events)
+        with patch.object(sweep, "run_gh") as write, patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
+                patch.object(sweep, "datetime", wraps=datetime) as clock:
+            clock.now.return_value = datetime(2026, 12, 15, 5, tzinfo=timezone.utc)
+            self.assertIsNone(sweep.grouped_decision(view, events, self.writer, False, load_lock_events=lambda: []))
+            write.assert_not_called()
+        self.assertEqual((view.claim, view.status), (401, sweep.group_status("recovery", "publication_possible")))
 
     def claimed(self, action="apply"):
         self.threads[1]["isResolved"] = True
@@ -894,26 +1091,312 @@ class DecisionTest(unittest.TestCase):
         view = self.view(events)
         with patch.object(sweep, "original_response", return_value=True), \
                 patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), patch.object(sweep, "run_gh"):
-            sweep.grouped_decision(view, events, self.writer, False)
+            sweep.grouped_decision(view, events, self.writer, False, load_lock_events=lambda: [])
         index.update(body=view.render(), updated_at=at(5))
-        events.append({"event": "labeled", "label": {"name": sweep.LOCK_LABEL}, "created_at": at(6)})
+        rest, independent = lock_event(True, at(6), 6)
+        events.append(rest)
+        self.locks = [independent]
         return events
 
     def test_active_run_prevents_retirement_even_after_a_changed_selection(self):
-        events = self.claimed()
-        events.append(dict(events[-1], event="unlabeled", created_at=at(7)))
+        events, locks = self.failed_round()
         self.threads[0]["isOutdated"] = True
         view = self.view(events)
-        run = {"display_title": "SDD review triage: PR #14", "status": "in_progress"}
-        with patch.object(sweep, "run_gh") as write, patch.object(sweep, "fetch_recent_triage_runs", return_value=[run]):
-            self.assertIsNone(sweep.grouped_decision(view, events, self.writer, False))
+        run = triage_run(50, status="in_progress", conclusion=None)
+        with patch.object(sweep, "run_gh") as write, patch.object(sweep, "fetch_recent_triage_runs", return_value=[run]), \
+                patch.object(sweep, "fetch_attempt_jobs", return_value=attempt_jobs("success", "success")):
+            self.assertIsNone(sweep.grouped_decision(view, events, self.writer, False, load_lock_events=lambda: locks))
             self.assertEqual(view.claim, 401)
             write.assert_not_called()
-            run["status"] = "completed"
-            self.assertIsNone(sweep.grouped_decision(view, events, self.writer, False))
-            self.assertIsNone(view.claim)
-            write.assert_called_once()
+            run.update(status="completed", conclusion="success")
+            self.assertIsNone(sweep.grouped_decision(view, events, self.writer, False, load_lock_events=lambda: locks))
+            self.assertEqual((view.claim, view.status), (401, sweep.group_status("recovery", "rotation_unproven")))
+            write.assert_not_called()
 
+    def failed_round(self):
+        """A claim whose grouped round took and released the lock, then failed before publication."""
+        events = self.claimed()
+        rest, independent = lock_event(False, at(7), 7)
+        return [*events, rest], [*self.locks, independent]
+
+    def recover(self, events, locks, runs=None, jobs=None, hours=4, writer=None, pr=PR, lookup=None):
+        """Run the claim branch of one sweep at `hours` after the claim; any other GitHub read or write fails."""
+        runs = [triage_run(50)] if runs is None else runs
+        jobs = {(50, 1): attempt_jobs()} if jobs is None else jobs
+        view = self.view(events, pr)
+        now = datetime(2026, 12, 15, 1, 0, 5, tzinfo=timezone.utc) + timedelta(hours=hours)
+
+        def load():
+            if locks is None:
+                raise sweep.HistoryIncomplete("lock history unavailable")
+            return locks
+
+        with patch.object(sweep, "datetime", wraps=datetime) as clock, \
+                patch.object(sweep, "fetch_recent_triage_runs", return_value=runs), \
+                patch.object(sweep, "fetch_attempt_jobs", side_effect=lambda repo, run, attempt: jobs[(run, attempt)]), \
+                patch.object(sweep, "original_response", lookup or Mock(return_value=True)), \
+                patch.object(sweep, "gh_text", side_effect=AssertionError("no index read-back (Q23)")), \
+                patch.object(sweep, "run_gh") as write:
+            clock.now.return_value = now
+            self.assertIsNone(sweep.grouped_decision(view, events, writer or self.writer, False, load_lock_events=load))
+        return view, write
+
+    def test_failed_round_waits_then_keeps_the_claim_for_the_manual_reset(self):
+        """Quickstart scenarios 8 and 9 (Q18): the sweep never retires a failed claim itself."""
+        events, locks = self.failed_round()
+        view, write = self.recover(events, locks, hours=2)
+        write.assert_not_called()
+        self.assertEqual(view.claim, 401)
+        self.assertEqual(view.status, sweep.group_status("recovery", "waiting", actor="sweep",
+                                                         action="Recheck after 2026-12-15T04:00:05Z."))
+        for hours in (4, 48):
+            with self.subTest(hours=hours):
+                view, write = self.recover(events, locks, hours=hours)
+                write.assert_not_called()
+                self.assertEqual((view.claim, view.status), (401, sweep.group_status("recovery", "reset_required")))
+
+    def test_no_failed_claim_is_retired_whatever_the_run_or_lock_evidence(self):
+        """E3, E5, E9: neither a failed grouped run (current or stale locator) nor an inline lock pair retires."""
+        events, locks = self.failed_round()
+        cases = [
+            ("failed grouped run, locator unproven", {}, "reset_required"),
+            ("failed grouped run on a later attempt", {"runs": [triage_run(50, attempts=2)],
+                                                       "jobs": {(50, 1): attempt_jobs(), (50, 2): attempt_jobs()}},
+             "reset_required"),
+            ("only an inline round owns the lock pair", {"jobs": {(50, 1): attempt_jobs("skipped", "success")}},
+             "run_missing"),
+        ]
+        for name, options, code in cases:
+            with self.subTest(name):
+                view, write = self.recover(events, locks, **options)
+                write.assert_not_called()
+                self.assertEqual((view.claim, view.status), (401, sweep.group_status("recovery", code)))
+
+    def test_changes_by_others_neither_block_nor_retire_a_failed_claim(self):
+        """Quickstart scenario 10: a new head, an edited response or lost access change nothing."""
+        events, locks = self.failed_round()
+        moved = dict(PR, head=dict(PR["head"], sha="b" * 40))
+        for name, options in (("new head", {"pr": moved}), ("lost access", {"writer": lambda _: False}),
+                              ("edited original", {"lookup": Mock(return_value=False)})):
+            with self.subTest(name):
+                view, write = self.recover(events, locks, **options)
+                write.assert_not_called()
+                self.assertEqual((view.claim, view.status), (401, sweep.group_status("recovery", "reset_required")))
+
+    def test_recovery_blocks_or_waits_without_proof(self):
+        """Quickstart scenario 11: every unproven case keeps the claim and writes nothing."""
+        events, locks = self.failed_round()
+        held, held_locks = events[:-1], locks[:-1]
+        citing = reply(198, "Decision E11: apply by `owner` ([source](https://github.com/octo/repo/pull/14"
+                            "#issuecomment-401))" + FOOTER, 8)
+        cases = [
+            ("run active", {"runs": [triage_run(50, status="in_progress", conclusion=None)]}, "waiting", "triage"),
+            ("lock held", {"events": held, "locks": held_locks}, "lock_held", ""),
+            ("lock disagrees", {"locks": held_locks}, "lock_disagrees", ""),
+            ("lock unreadable", {"locks": None}, "lock_incomplete", ""),
+            ("jobs incomplete", {"jobs": {(50, 1): attempt_jobs(total=9)}}, "run_unverifiable", ""),
+            ("no grouped run", {"jobs": {(50, 1): attempt_jobs("skipped", "skipped")}}, "run_missing", ""),
+            ("two grouped runs", {"runs": [triage_run(50), triage_run(51, second=6)],
+                                  "jobs": {(50, 1): attempt_jobs(), (51, 1): attempt_jobs()}}, "run_ambiguous", ""),
+            ("publisher started", {"jobs": {(50, 1): attempt_jobs("success", "failure")}}, "publication_possible", ""),
+            ("citing reply", {"cite": True}, "publication_possible", ""),
+            ("no lock taken", {"events": events[:-2], "locks": []}, "lock_missing", ""),
+            ("succeeded without publishing", {"runs": [triage_run(50, conclusion="success")],
+                                              "jobs": {(50, 1): attempt_jobs("success", "skipped")}},
+             "run_unverifiable", ""),
+        ]
+        for name, options, code, actor in cases:
+            with self.subTest(name):
+                options = dict(options)
+                if options.pop("cite", False):
+                    self.threads[0]["comments"].append(citing)
+                view, write = self.recover(options.pop("events", events), options.pop("locks", locks), **options)
+                if citing in self.threads[0]["comments"]:
+                    self.threads[0]["comments"].remove(citing)
+                write.assert_not_called()
+                self.assertEqual(view.claim, 401)
+                expected = sweep.group_status("recovery", code, **({"actor": actor} if actor else {}))
+                self.assertEqual(view.status, expected)
+                self.assertNotIn("owner", view.status)
+
+    def test_recovery_preserves_claim_when_attempt_job_inventory_is_unverifiable(self):
+        events, locks = self.failed_round()
+        lock, agent, publisher = attempt_jobs()[0]["jobs"]
+        first = {"total_count": 3, "jobs": [lock, agent]}
+        unnamed = {key: value for key, value in publisher.items() if key != "name"}
+        cases = {
+            "duplicate job instead of publisher": [first, {"total_count": 3, "jobs": [agent]}],
+            "page totals disagree": [first, {"total_count": 4, "jobs": [publisher]}],
+            "publisher name missing": [first, {"total_count": 3, "jobs": [unnamed]}],
+            "publisher identity missing": [first, {"total_count": 3, "jobs": [dict(publisher, id=None)]}],
+            "binding conclusion missing": [dict(first, jobs=[lock, dict(agent, steps=[
+                {"name": sweep.GROUP_BINDING_STEP}])]), {"total_count": 3, "jobs": [publisher]}],
+        }
+        for name, listing in cases.items():
+            with self.subTest(name):
+                view, write = self.recover(events, locks, jobs={(50, 1): listing})
+                write.assert_not_called()
+                self.assertEqual(view.claim, 401)
+                self.assertEqual(view.status, sweep.group_status("recovery", "run_unverifiable"))
+
+    def test_recovery_rejects_an_oversized_attempt_count_before_listing_jobs(self):
+        events, locks = self.failed_round()
+        # An empty jobs fixture makes any attempt lookup fail this test.
+        view, write = self.recover(events, locks, runs=[triage_run(50, attempts=52)], jobs={})
+        write.assert_not_called()
+        self.assertEqual((view.claim, view.status), (401, sweep.group_status("recovery", "run_unverifiable")))
+
+    def test_completed_round_keeps_its_claim_and_never_reads_or_writes_the_index(self):
+        """Quickstart scenarios 12, 13, 17 and 21 (Q23): no claimed-index read-back or write, only the manual step."""
+        events, locks = self.failed_round()
+        completed = {"runs": [triage_run(50, conclusion="success")], "jobs": {(50, 1): attempt_jobs("success", "success")}}
+        expected = sweep.group_status("recovery", "rotation_unproven")
+        self.assertEqual(expected, "Grouped decision recovery: rotation_unproven. Next: maintainer. Confirm the "
+                                   "round's replies, then delete the index; the next sweep posts a fresh one.")
+        for name, hours in (("at once", 1), ("repeated sweep", 1), ("delayed sweep", 48)):
+            with self.subTest(name):
+                view, write = self.recover(events, locks, hours=hours, **completed)
+                write.assert_not_called()
+                self.assertEqual((view.claim, view.status), (401, expected))
+        # A person's edit moves `claimed_at` (the index's `updated_at`, data-model.md), so the round now
+        # precedes the claim: the claim is still kept and nothing is read back or written.
+        edited = [dict(events[0], body=events[0]["body"] + "\nA maintainer's note.", updated_at=at(8)), *events[1:]]
+        for hours, status in ((1, sweep.group_status("recovery", "waiting", actor="sweep",
+                                                     action="Recheck after 2026-12-15T04:00:08Z.")),
+                              (48, sweep.group_status("recovery", "run_missing"))):
+            with self.subTest("index edited by a person", hours=hours):
+                view, write = self.recover(edited, locks, hours=hours, **completed)
+                write.assert_not_called()
+                self.assertEqual((view.claim, view.status), (401, status))
+        # After a maintainer deletes the index, the next sweep posts one fresh index; the old response is spent.
+        view, write = self.recover(events[1:], locks, **completed)
+        write.assert_called_once()
+        self.assertIn("POST", write.call_args.args[0])
+        fresh = comment(write.call_args.args[0][-1].removeprefix("body="), second=8)
+        self.assertIsNone(self.choose(fresh, events[1]))
+
+    def test_unknown_kind_run_blocks_rotation_only_when_its_publisher_ran(self):
+        """Quickstart scenarios 18 and 19 (Q19, E2)."""
+        events, locks = self.failed_round()
+        completed = triage_run(50, conclusion="success")
+        unknown = triage_run(51, second=6)
+        for name, publish, failed_round, blocked in (
+                ("unknown publisher succeeded, completed round", "success", False, True),
+                ("unknown publisher started, completed round", "failure", False, True),
+                ("unknown publisher succeeded, failed round", "success", True, True),
+                ("unknown publisher never ran, completed round", "skipped", False, False)):
+            grouped = attempt_jobs() if failed_round else attempt_jobs("success", "success")
+            with self.subTest(name):
+                view, write = self.recover(events, locks, runs=[triage_run(50) if failed_round else completed, unknown],
+                                           jobs={(50, 1): grouped, (51, 1): attempt_jobs(None, publish)}, hours=1)
+                write.assert_not_called()
+                code = "publication_possible" if blocked else "rotation_unproven"
+                self.assertEqual((view.claim, view.status), (401, sweep.group_status("recovery", code)))
+
+    def test_consumed_grouped_command_never_drives_a_later_inline_dispatch(self):
+        """E5009710492: a recovery-blocked claim dispatches nothing; an independent inline decision still does."""
+        events, locks = self.failed_round()
+        person = {"__typename": "User", "login": "owner"}
+        # The consumed command, even repeated as a thread reply, is not an inline decision.
+        self.threads[0]["comments"].append(reply(402, events[1]["body"], 8, person))
+        now = datetime(2026, 12, 15, 5, 0, 5, tzinfo=timezone.utc)
+        for name, inline in (("blocked claim alone", None), ("independent inline decision", reply(403, "triage: apply", 9, person))):
+            if inline:
+                self.threads[2]["comments"].append(dict(inline, url="https://github.com/octo/repo/pull/14#discussion_r403"))
+            with self.subTest(name), \
+                    patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO, "PR": "14", "DRY_RUN": "true"}, clear=True), \
+                    patch.object(sys, "argv", ["sweep"]), patch.object(sweep, "select_prs", return_value=[PR]), \
+                    patch.object(sweep, "decision_checker", return_value=self.writer), \
+                    patch.object(sweep, "verified_review_history", return_value=(events, self.threads)), \
+                    patch.object(sweep, "target_blocker", return_value=""), \
+                    patch.object(sweep, "publication_blocker", return_value=""), \
+                    patch.object(sweep, "fetch_lock_events", return_value=locks), \
+                    patch.object(sweep, "fetch_triage_runs", return_value=[]), \
+                    patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
+                    patch.object(sweep, "original_response", side_effect=AssertionError("spent claim (E8)")), \
+                    patch.object(sweep, "refresh_gates"), patch.object(sweep, "gh_text", return_value="main"), \
+                    patch.object(sweep, "datetime", wraps=datetime) as clock, \
+                    patch.object(sweep, "run_gh") as run, redirect_stdout(StringIO()) as out:
+                clock.now.return_value = now
+                self.assertEqual(sweep.main(), 0)
+                self.assertIn(sweep.group_status("recovery", "run_missing"), out.getvalue())
+                commands = [call.args[0] for call in run.call_args_list]
+                self.assertFalse(any("issues/comments" in " ".join(c) for c in commands))
+                self.assertFalse(any(arg.startswith("decision_id=") for c in commands for arg in c))
+                dispatched = [c for c in commands if c[:2] == ["workflow", "run"] and sweep.TRIAGE_WORKFLOW in c]
+                self.assertEqual(len(dispatched), 1 if inline else 0)
+
+    def test_skipped_binding_in_one_attempt_never_masks_an_unclassified_publishing_attempt(self):
+        """E5010131829: each attempt is classified on its own; an unmarked attempt that published blocks rotation."""
+        events, locks = self.failed_round()
+        completed = triage_run(50, conclusion="success")
+        for name, first, second, blocked in (
+                ("skipped then unmarked publisher succeeded", ("skipped", "skipped"), (None, "success"), True),
+                ("skipped then unmarked publisher started", ("skipped", "skipped"), (None, "failure"), True),
+                ("unmarked publisher succeeded then skipped", (None, "success"), ("skipped", "skipped"), True),
+                ("skipped then unmarked publisher never ran", ("skipped", "success"), (None, "skipped"), False)):
+            with self.subTest(name):
+                view, write = self.recover(events, locks, runs=[completed, triage_run(51, second=6, attempts=2)],
+                                           jobs={(50, 1): attempt_jobs("success", "success"),
+                                                 (51, 1): attempt_jobs(*first), (51, 2): attempt_jobs(*second)}, hours=1)
+                write.assert_not_called()
+                code = "publication_possible" if blocked else "rotation_unproven"
+                self.assertEqual((view.claim, view.status), (401, sweep.group_status("recovery", code)))
+
+    def test_recovery_ignores_reply_citing_a_different_claim_with_the_same_prefix(self):
+        events, locks = self.failed_round()
+        self.threads[0]["comments"].append(reply(198, "Decision E11: apply by `owner` ([source]("
+                                                "https://github.com/octo/repo/pull/14#issuecomment-4010))" + FOOTER, 8))
+        view, write = self.recover(events, locks)
+        write.assert_not_called()
+        self.assertEqual(view.status, sweep.group_status("recovery", "reset_required"))
+
+    def test_sweep_reports_unverifiable_run_inventory_without_writing_or_failing(self):
+        events, locks = self.failed_round()
+        run = triage_run(50)
+        cases = {
+            "partial pages": [{"total_count": 2, "workflow_runs": [run]}],
+            "missing run list": [{"total_count": 1}],
+            "missing pages": [],
+            "duplicate run identity": [{"total_count": 2, "workflow_runs": [run, run]}],
+            "invalid title": [{"total_count": 1, "workflow_runs": [dict(run, display_title=None)]}],
+            "invalid time": [{"total_count": 1, "workflow_runs": [dict(run, created_at="2026-02-31T01:00:05Z")]}],
+            "unavailable": subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502"),
+            "timeout": subprocess.TimeoutExpired(["gh"], 10),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, result in cases.items():
+                summary = Path(tmp) / name
+                env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "DRY_RUN": "true", "GITHUB_STEP_SUMMARY": str(summary)}
+                with self.subTest(case=name), patch.dict(os.environ, env, clear=True), \
+                        patch.object(sys, "argv", ["sweep"]), patch.object(sweep, "select_prs", return_value=[PR]), \
+                        patch.object(sweep, "verified_review_history", return_value=(events, self.threads)), \
+                        patch.object(sweep, "permission_checker", return_value=self.writer), \
+                        patch.object(sweep, "original_response", return_value=True), \
+                        patch.object(sweep, "fetch_lock_events", return_value=locks), patch.object(sweep, "refresh_gates"), \
+                        patch.object(sweep, "gh_pages", side_effect=[result]), \
+                        patch.object(sweep, "fetch_attempt_jobs") as jobs, patch.object(sweep, "run_gh") as write, \
+                        redirect_stdout(StringIO()) as out:
+                    self.assertEqual(sweep.main(), 0)
+                    jobs.assert_not_called()
+                    write.assert_not_called()
+                    line = sweep.group_status("recovery", "run_unverifiable")
+                    self.assertEqual(out.getvalue().count(line), 1)
+                    self.assertIn(f"| #14 | grouped | {line} |", summary.read_text(encoding="utf-8"))
+
+    def test_deleted_index_refuses_the_old_claim_and_the_next_sweep_posts_a_fresh_one(self):
+        """Quickstart scenario 14: the manual reset (Q4)."""
+        events, locks = self.failed_round()
+        without = events[1:]
+        for snapshot in ({}, None):
+            with patch.object(sweep, "original_response", return_value=True), \
+                    self.assertRaises(sweep.GroupRefusal) as refused:
+                sweep.validate_group(self.view(without), without, self.writer, 401, snapshot, lock_events=locks)
+            self.assertEqual(refused.exception.code, "selection_missing")
+        view, write = self.recover(without, locks)
+        self.assertIn("POST", write.call_args.args[0])
+        fresh = comment(write.call_args.args[0][-1].removeprefix("body="), second=8)
+        self.assertIsNone(self.choose(fresh, events[1]))
     def test_duplicate_indexes_do_not_block_inline_sweep(self):
         index, _ = self.published()
         events = [index, dict(index, id=311)]
@@ -939,7 +1422,7 @@ class DecisionTest(unittest.TestCase):
                 "comments": [{"comment_id": c["databaseId"], "body": c["body"], "readable": True}
                              for c in t["comments"]], "needs_action": False})
         with patch.object(sweep, "original_response", return_value=True):
-            sweep.validate_group(self.view(events), events, self.writer, 401, snapshot)
+            sweep.validate_group(self.view(events), events, self.writer, 401, snapshot, lock_events=self.locks)
             a, untouched = snapshot["unresolved_threads"]
             b = snapshot["resolved_threads"][0]
             self.assertTrue(a["needs_action"] and b["needs_action"])
@@ -948,19 +1431,19 @@ class DecisionTest(unittest.TestCase):
             self.assertTrue(b["grouped"]["url"].endswith("#issuecomment-401"))
             self.assertEqual(len(a["comments"]), 2, "no synthetic inline reply")
             self.assertEqual(a["decision"], "apply")
-            sweep.validate_group(self.view(events), events, self.writer, 401)
+            sweep.validate_group(self.view(events), events, self.writer, 401, lock_events=self.locks)
             for writer, locator in [(lambda _: False, 401), (self.writer, 402)]:
                 with self.assertRaises(ValueError):
-                    sweep.validate_group(self.view(events), events, writer, locator)
+                    sweep.validate_group(self.view(events), events, writer, locator, lock_events=self.locks)
             with self.assertRaises(ValueError):
-                sweep.validate_group(self.view(events), events, self.writer, 401, dict(snapshot, resolved_threads=[]))
+                sweep.validate_group(self.view(events), events, self.writer, 401, dict(snapshot, resolved_threads=[]), lock_events=self.locks)
             self.threads[-1]["isOutdated"] = True
             with self.assertRaises(ValueError):
-                sweep.validate_group(self.view(events), events, self.writer, 401)
+                sweep.validate_group(self.view(events), events, self.writer, 401, lock_events=self.locks)
             self.threads[-1]["isOutdated"] = False
             events.append(dict(events[1], id=403, created_at=at(7), updated_at=at(7)))
             with self.assertRaises(ValueError):
-                sweep.validate_group(self.view(events), events, self.writer, 401)
+                sweep.validate_group(self.view(events), events, self.writer, 401, lock_events=self.locks)
 
     def test_later_lock_and_same_second_edit_do_not_authorize_replay(self):
         events = self.claimed()
@@ -969,10 +1452,197 @@ class DecisionTest(unittest.TestCase):
                 "author": {"__typename": "User", "login": "owner"}, "body": source["body"]}
         with patch.object(sweep, "gh_text", return_value=json.dumps({"data": {"node": node}})):
             with self.assertRaises(ValueError):
-                sweep.validate_group(self.view(events), events, self.writer, 401)
-        events.append(dict(events[-1], created_at=at(7)))
-        with patch.object(sweep, "original_response", return_value=True), self.assertRaises(ValueError):
-            sweep.validate_group(self.view(events), events, self.writer, 401)
+                sweep.validate_group(self.view(events), events, self.writer, 401, lock_events=self.locks)
+        rest, independent = lock_event(True, at(7), 7)
+        events.append(rest)
+        with patch.object(sweep, "original_response", return_value=True), self.assertRaises(sweep.GroupRefusal) as later:
+            sweep.validate_group(self.view(events), events, self.writer, 401, lock_events=[*self.locks, independent])
+        self.assertEqual(later.exception.code, "lock_multiple")
+
+    def grouped_claim(self, count=30):
+        """A claimed verification request for `count` entries (#253) with 52 completed earlier rounds."""
+        self.threads = [thread(number) for number in range(11, 11 + count)]
+        view = self.view()
+        ids = " ".join(f"E{number}" for number in range(11, 11 + count))
+        index, source = comment(view.render()), comment(f"triage: resolve {ids} @{view.code}", 401, 4, "owner", "User")
+        claim = self.view([index, source])
+        with patch.object(sweep, "original_response", return_value=True), \
+                patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), patch.object(sweep, "run_gh"):
+            self.assertEqual(len(sweep.grouped_decision(claim, [index, source], self.writer, False, load_lock_events=lambda: []).ids), count)
+        index.update(body=claim.render(), updated_at=at(5))
+        earlier = [(minute, *lock_event(not released, f"2026-12-15T00:{minute:02d}:{30 * released:02d}Z",
+                                        2 * minute + released))
+                   for minute in range(52) for released in (0, 1)]
+        snapshot = {"evidence": {"head": HEAD}, "resolved_threads": [], "unresolved_threads": [
+            {"thread_id": t["id"], "reply_to_comment_id": t["comments"][0]["databaseId"], "needs_action": False,
+             "comments": [{"comment_id": c["databaseId"], "body": c["body"], "readable": True} for c in t["comments"]]}
+            for t in self.threads]}
+        return [index, source], earlier, snapshot
+
+    def test_unproven_post_claim_lock_history_is_refused_as_disagreement(self):
+        """Reproduces #253: equal routine results, but the REST view misses a post-claim acquisition."""
+        claimed, earlier, snapshot = self.grouped_claim()
+        start, release, restart = (lock_event(True, at(6), 900), lock_event(False, at(7), 901),
+                                   lock_event(True, at(8), 902))
+        # The REST view keeps only 24 of the 52 earlier acquisitions, as on #224; the independent view has all.
+        rest_earlier = [rest for minute, rest, _ in earlier if minute < 24 or rest["event"] == "unlabeled"]
+        independent_earlier = [independent for _, _, independent in earlier]
+        cases = {
+            "acquisition hidden from REST": ([], [start]),
+            "second acquisition hidden from REST": ([start], [start, release, restart]),
+        }
+        for name, (rest_since, independent_since) in cases.items():
+            timeline = [*rest_earlier, *claimed, *(rest for rest, _ in rest_since)]
+            lock_events = independent_earlier + [independent for _, independent in independent_since]
+            with self.subTest(name), patch.object(sweep, "original_response", return_value=True):
+                with self.assertRaises(ValueError) as refused:
+                    sweep.validate_group(self.view(timeline), timeline, self.writer, 401,
+                                         json.loads(json.dumps(snapshot)), lock_events=lock_events)
+                self.assertTrue(str(refused.exception).startswith("Grouped decision preparation: lock_disagrees"),
+                                str(refused.exception))
+
+    def test_proven_claim_lock_history_is_accepted_for_one_and_thirty_entries(self):
+        """Quickstart scenarios 1 and 3: older omissions alone neither block nor authorize."""
+        for count in (1, 30):
+            claimed, earlier, snapshot = self.grouped_claim(count)
+            start_rest, start_independent = lock_event(True, at(6), 900)
+            lock_events = [independent for _, _, independent in earlier] + [start_independent]
+            for name, rest_earlier in (("complete", [rest for _, rest, _ in earlier]),
+                                       ("older omissions", [rest for minute, rest, _ in earlier
+                                                            if minute < 24 or rest["event"] == "unlabeled"])):
+                timeline = [*rest_earlier, *claimed, start_rest]
+                for stage, rows in (("preparation", json.loads(json.dumps(snapshot))), ("publication", None)):
+                    with self.subTest(count=count, history=name, stage=stage), \
+                            patch.object(sweep, "original_response", return_value=True):
+                        sweep.validate_group(self.view(timeline), timeline, self.writer, 401, rows,
+                                             lock_events=lock_events)
+                        if rows:
+                            self.assertEqual(sum(row["needs_action"] for row in rows["unresolved_threads"]), count)
+
+    def test_claim_lock_codes_stop_preparation_and_publication(self):
+        """Quickstart scenario 5, reported in evaluation order after the selection checks."""
+        events = self.claimed()
+        release, restart = lock_event(False, at(7), 7), lock_event(True, at(8), 8)
+        cases = {
+            "lock_missing": (events[:-1], []),
+            "lock_released": ([*events, release[0]], [*self.locks, release[1]]),
+            "lock_multiple": ([*events, release[0], restart[0]], [*self.locks, release[1], restart[1]]),
+            "lock_incomplete": (events, None),
+        }
+        for code, (timeline, lock_events) in cases.items():
+            for stage, snapshot in (("preparation", {}), ("publication", None)):
+                with self.subTest(code=code, stage=stage), patch.object(sweep, "original_response", return_value=True):
+                    with self.assertRaises(sweep.GroupRefusal) as refused:
+                        sweep.validate_group(self.view(timeline), timeline, self.writer, 401, snapshot,
+                                             lock_events=lock_events)
+                    self.assertEqual((refused.exception.stage, refused.exception.code), (stage, code))
+        with patch.object(sweep, "original_response", return_value=True), self.assertRaises(ValueError) as first:
+            sweep.validate_group(self.view(events), events, self.writer, 402, lock_events=None)
+        self.assertEqual(first.exception.code, "claim_mismatch", "a claim failure is reported before the lock history")
+
+    def snapshot(self):
+        rows = {"evidence": {"head": HEAD}, "unresolved_threads": [], "resolved_threads": []}
+        for t in self.threads:
+            rows["resolved_threads" if t["isResolved"] else "unresolved_threads"].append({
+                "thread_id": t["id"], "reply_to_comment_id": t["comments"][0]["databaseId"],
+                "comments": [{"comment_id": c["databaseId"], "body": c["body"], "readable": True}
+                             for c in t["comments"]], "needs_action": False})
+        return rows
+
+    def test_choose_records_why_no_response_was_selected(self):
+        index, source = self.published()
+        tie = comment(source["body"], 402, 4, "writer", "User")
+        cases = [
+            ("no index", [source], "selection_missing"),
+            ("no response", [index], "selection_missing"),
+            ("unauthorized only", [index, dict(source, user={"login": "reader", "type": "User"})], "selection_missing"),
+            ("unparsable", [index, dict(source, body="triage: apply all")], "selection_missing"),
+            ("wrong code", [index, dict(source, body=source["body"][:-12] + "0123456789ab")], "selection_changed"),
+            ("unselectable ID", [index, dict(source, body=source["body"].replace("E22", "E999"))], "selection_changed"),
+            ("index changed", [dict(index, body=index["body"] + "\nforged"), source], "selection_changed"),
+            ("tie", [index, source, tie], "selection_ambiguous"),
+            ("selected", [index, source], ""),
+        ]
+        for name, timeline, code in cases:
+            with self.subTest(name):
+                view = self.view(timeline)
+                selected = view.choose(timeline, self.writer)
+                self.assertEqual((selected is None, view.refusal), (bool(code), code))
+        events = self.claimed()
+        later = dict(events[1], id=403, created_at=at(7), updated_at=at(7))
+        for name, timeline, index_change, code in (
+                ("newer response", [*events, later], {}, "response_mismatch"),
+                ("claim written before the response", events, {"updated_at": at(3)}, "claim_mismatch"),
+                ("claim issued before the index", events, {"created_at": at(9)}, "claim_mismatch")):
+            with self.subTest(name):
+                timeline = [dict(timeline[0], **index_change), *timeline[1:]]
+                view = self.view(timeline)
+                self.assertIsNone(view.choose(timeline, self.writer))
+                self.assertEqual(view.refusal, code)
+
+    def test_each_failed_grouped_check_reports_its_own_code(self):
+        """Quickstart scenario 6: the first failed check, in evaluation order, and nothing sensitive."""
+        events = self.claimed()
+        later = dict(events[1], id=403, created_at=at(7), updated_at=at(7))
+        for stage in ("preparation", "publication"):
+            cases = [
+                ("selection_missing", events, {"writer": lambda _: False}),
+                ("selection_changed", events, {"outdated": True}),
+                ("claim_mismatch", events, {"locator": 402}),
+                ("response_mismatch", [*events, later], {}),
+                ("original_unverified", events, {"original": False}),
+                ("several", events, {"writer": lambda _: False, "locator": 402, "original": False,
+                                     "head": "b" * 40}),
+            ]
+            if stage == "preparation":
+                cases += [("checkout_changed", events, {"head": "b" * 40}),
+                          ("threads_changed", events, {"drop_rows": True})]
+            for code, timeline, change in cases:
+                rows = self.snapshot() if stage == "preparation" else None
+                if rows and change.get("head"):
+                    rows["evidence"]["head"] = change["head"]
+                if rows and change.get("drop_rows"):
+                    rows["resolved_threads"] = []
+                self.threads[-1]["isOutdated"] = bool(change.get("outdated"))
+                with self.subTest(stage=stage, code=code):
+                    with patch.object(sweep, "original_response", return_value=change.get("original", True)), \
+                            self.assertRaises(sweep.GroupRefusal) as refused:
+                        sweep.validate_group(self.view(timeline), timeline, change.get("writer", self.writer),
+                                             change.get("locator", 401), rows, lock_events=self.locks)
+                    expected = "selection_missing" if code == "several" else code
+                    self.assertEqual((refused.exception.stage, refused.exception.code), (stage, expected))
+                    self.assertNotIn("owner", str(refused.exception))
+                    self.assertNotIn(self.view(events).code, str(refused.exception))
+            self.threads[-1]["isOutdated"] = False
+
+    def test_sweep_reports_a_refused_grouped_response_once(self):
+        index, source = self.published()
+        cases = [("refused response", [index, dict(source, body=source["body"][:-12] + "0123456789ab")],
+                  sweep.group_status("selection", "selection_changed")),
+                 ("no response attempt", [index], None)]
+        for name, events, line in cases:
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                summary = Path(tmp) / "summary.md"
+                env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "DRY_RUN": "true", "GITHUB_STEP_SUMMARY": str(summary)}
+                with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["sweep"]), \
+                        patch.object(sweep, "select_prs", return_value=[PR]), \
+                        patch.object(sweep, "fetch_timeline", return_value=events), \
+                        patch.object(sweep, "refresh_gates"), \
+                        patch.object(sweep, "fetch_threads", return_value=self.threads), \
+                        patch.object(sweep, "permission_checker", return_value=self.writer), \
+                        patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
+                        patch.object(sweep, "fetch_triage_runs", return_value=[]), \
+                        patch.object(sweep, "fetch_lock_events", side_effect=AssertionError("no claim, no lock read")), \
+                        patch.object(sweep, "gh_text", return_value="main"), \
+                        patch.object(sweep, "run_gh"), redirect_stdout(StringIO()) as out:
+                    self.assertEqual(sweep.main(), 0)
+                self.assertNotIn("::error::", out.getvalue())
+                if line:
+                    self.assertEqual(out.getvalue().count(line), 1)
+                    self.assertIn(f"| #14 | grouped | {line} |", summary.read_text(encoding="utf-8"))
+                    self.assertNotIn("owner", line)
+                else:
+                    self.assertNotIn("Grouped decision", out.getvalue())
 
     def reviewed_outputs(self, action="apply"):
         items = []
@@ -1096,9 +1766,79 @@ class DecisionTest(unittest.TestCase):
                     redirect_stdout(StringIO()) as out:
                 self.assertEqual(sweep.main(), 1)
                 self.assertIn("Review history incomplete", out.getvalue())
+                errors = [line for line in out.getvalue().splitlines() if line.startswith("::error::")]
+                self.assertEqual(len(errors), 1)
+                stage = "preparation" if mode == "--prepare-group" else "publication"
+                self.assertEqual(errors[0].startswith(f"::error::Grouped decision {stage}: history_incomplete. "),
+                                 bool(inputs["DECISION_ID"]), "inline rounds keep their existing message")
                 read.assert_not_called()
                 write.assert_not_called()
                 validate.assert_not_called()
+
+    def test_grouped_permission_failure_is_one_line_without_the_login(self):
+        locked = dict(PR, labels=[{"name": sweep.LOCK_LABEL}])
+        env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "GITHUB_RUN_ATTEMPT": "1", "DECISION_ID": "401",
+               "THREADS_JSON": "snapshot.json", "GH_AW_AGENT_OUTPUT": "detected.json"}
+        failure = sweep.PermissionUnavailable("Cannot confirm repository permission for @owner; retry later.")
+        for mode, stage in (("--prepare-group", "preparation"), ("--verify-decisions", "publication")):
+            with self.subTest(mode=mode), patch.dict(os.environ, env, clear=True), \
+                    patch.object(sys, "argv", ["sweep", mode]), patch.object(sweep, "select_prs", return_value=[locked]), \
+                    patch.object(sweep, "permission_checker", return_value=self.writer), \
+                    patch.object(sweep, "verified_review_history", side_effect=failure), \
+                    redirect_stdout(StringIO()) as out:
+                self.assertEqual(sweep.main(), 1)
+            line = sweep.group_status(stage, "authority_unavailable", action=sweep.history_error(failure))
+            self.assertEqual(out.getvalue(), f"::error::{line}\n")
+            self.assertNotIn("owner", out.getvalue())
+
+    def test_failed_original_lookup_reports_one_redacted_grouped_error(self):
+        events = self.claimed()
+        locked = dict(PR, labels=[{"name": sweep.LOCK_LABEL}])
+        env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "GITHUB_RUN_ATTEMPT": "1", "DECISION_ID": "401",
+               "THREADS_JSON": "snapshot.json", "GH_AW_AGENT_OUTPUT": "detected.json"}
+        source = events[1]
+        node = {"databaseId": source["id"], "createdAt": source["created_at"], "lastEditedAt": None,
+                "isMinimized": False, "author": {"__typename": "User", "login": "owner"}, "body": source["body"]}
+        responses = {
+            "failed request": subprocess.CalledProcessError(1, ["gh"], stderr=source["body"]),
+            "invalid JSON": source["body"],
+            "missing fields": json.dumps({"data": {"node": {"databaseId": source["id"]}}}),
+            "incorrect field types": json.dumps({"data": {"node": dict(node, isMinimized=None)}}),
+            "partial response": json.dumps({"data": {"node": node}, "errors": [{"message": source["body"]}]}),
+        }
+        for mode, stage in (("--prepare-group", "preparation"), ("--verify-decisions", "publication")):
+            for name, response in responses.items():
+                with self.subTest(mode=mode, failure=name), patch.dict(os.environ, env, clear=True), \
+                        patch.object(sys, "argv", ["sweep", mode]), patch.object(sweep, "select_prs", return_value=[locked]), \
+                        patch.object(sweep, "verified_review_history", return_value=(events, self.threads)), \
+                        patch.object(sweep, "permission_checker", return_value=self.writer), \
+                        patch.object(sweep, "fetch_lock_events", return_value=self.locks), \
+                        patch.object(sweep, "gh_text", side_effect=[response]) as lookup, \
+                        patch.object(Path, "read_text", return_value=json.dumps(self.snapshot())) as read, \
+                        patch.object(Path, "write_text") as write, redirect_stdout(StringIO()) as out:
+                    self.assertEqual(sweep.main(), 1)
+                    lookup.assert_called_once()
+                    write.assert_not_called()
+                    if stage == "publication":
+                        read.assert_not_called()
+                    self.assertEqual(out.getvalue(), f"::error::{sweep.group_status(stage, 'original_unverified')}\n")
+
+    def test_grouped_history_preserves_the_permission_failure_reason(self):
+        locked = dict(PR, labels=[{"name": sweep.LOCK_LABEL}])
+        failure = sweep.PermissionUnavailable("Cannot confirm repository permission for @owner.")
+        env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "GITHUB_RUN_ATTEMPT": "1"}
+        for mode, stage in (("--prepare-group", "preparation"), ("--verify-decisions", "publication"),
+                            ("--verify-decisions", "")):
+            inputs = dict(env, DECISION_ID="401") if stage else dict(env, INLINE_GUARDS='[{"thread":"PRRT_11"}]')
+            with self.subTest(mode=mode, grouped=bool(stage)), patch.dict(os.environ, inputs, clear=True), \
+                    patch.object(sys, "argv", ["sweep", mode]), patch.object(sweep, "select_prs", return_value=[locked]), \
+                    patch.object(sweep, "_read_review_history", side_effect=failure), redirect_stdout(StringIO()) as out:
+                self.assertEqual(sweep.main(), 1)
+                action = sweep.history_error(failure if stage else sweep.HistoryIncomplete("permission unavailable"))
+                line = sweep.group_status(stage, "authority_unavailable", action=action) if stage else action
+                errors = [item for item in out.getvalue().splitlines() if item.startswith("::error::")]
+                self.assertEqual(errors, [f"::error::{line}"])
+                self.assertNotIn("@owner", out.getvalue())
 
     def test_live_publication_requires_fresh_permission_and_output_associations(self):
         events = self.claimed()
@@ -1112,15 +1852,26 @@ class DecisionTest(unittest.TestCase):
                 patch.object(sweep, "fetch_threads", return_value=self.threads), \
                 patch.object(sweep, "permission_checker", return_value=self.writer), \
                 patch.object(sweep, "original_response", return_value=True), \
+                patch.object(sweep, "fetch_lock_events", return_value=self.locks) as read_locks, \
                 patch.object(Path, "read_text", side_effect=lambda **kw: json.dumps({"items": items})):
             self.assertEqual(sweep.main(), 0)
-            with patch.dict(os.environ, {"BLOCKED_USERS": "OWNER"}), self.assertRaises(ValueError):
+            read_locks.assert_called_with(REPO, 14, HEAD)
+            with patch.object(sweep, "fetch_lock_events", side_effect=sweep.HistoryIncomplete("lock history unavailable")), \
+                    redirect_stdout(StringIO()) as out:
+                self.assertEqual(sweep.main(), 1)
+            errors = [line for line in out.getvalue().splitlines() if line.startswith("::error::")]
+            self.assertEqual(errors, ["::error::" + sweep.group_status("publication", "lock_incomplete")])
+            for change, code in (({"BLOCKED_USERS": "OWNER"}, "selection_missing"), ({}, "outputs_invalid")):
+                if not change:
+                    items.pop(0)
+                with self.subTest(code=code), patch.dict(os.environ, change), redirect_stdout(StringIO()) as out:
+                    self.assertEqual(sweep.main(), 1)
+                errors = [line for line in out.getvalue().splitlines() if line.startswith("::error::")]
+                self.assertEqual(errors, ["::error::" + sweep.group_status("publication", code)])
+            # A rerun attempt is refused before any grouped check, as before.
+            with patch.dict(os.environ, {"GITHUB_RUN_ATTEMPT": "2"}), self.assertRaises(ValueError) as rerun:
                 sweep.main()
-            with patch.dict(os.environ, {"GITHUB_RUN_ATTEMPT": "2"}), self.assertRaises(ValueError):
-                sweep.main()
-            items.pop(0)
-            with self.assertRaises(ValueError):
-                sweep.main()
+            self.assertNotIsInstance(rerun.exception, sweep.GroupRefusal)
 
     def test_resolve_and_reject_are_not_interchangeable(self):
         events = self.claimed()
@@ -1350,8 +2101,9 @@ class DecisionTest(unittest.TestCase):
                 self.assertEqual(sweep.main(), 0)
             with patch.dict(os.environ, {"BLOCKED_USERS": "owner"}), self.assertRaises(ValueError):
                 sweep.main()
-            with patch.dict(locked["head"], {"ref": "other"}), self.assertRaises(ValueError):
+            with patch.dict(locked["head"], {"ref": "other"}), self.assertRaises(ValueError) as inline:
                 sweep.main()
+            self.assertNotIsInstance(inline.exception, sweep.GroupRefusal, "inline-only errors are unchanged")
             with patch.dict(source, {"body": "triage: leave this unchanged"}), self.assertRaises(ValueError):
                 sweep.main()
             lock = [{"event": "labeled", "label": {"name": sweep.LOCK_LABEL}, "created_at": at(5)}]
@@ -1365,3 +2117,294 @@ class DecisionTest(unittest.TestCase):
             self.threads[0]["comments"].append(dict(source, databaseId=78, url=url[:-1] + "8", createdAt=at(7)))
             with self.assertRaises(ValueError):
                 sweep.main()
+
+
+class GroupStatusTest(unittest.TestCase):
+    """One line per grouped decision outcome (specs/253-recover-grouped-claims/contracts/grouped-status.md)."""
+
+    def test_status_line_names_stage_code_actor_and_action(self):
+        self.assertEqual(sweep.group_status("preparation", "lock_disagrees"),
+                         "Grouped decision preparation: lock_disagrees. Next: maintainer. Reply inline, or wait for "
+                         "#241. At recovery, confirm nothing was published, then delete the index.")
+        self.assertEqual(sweep.group_status("recovery", "waiting", actor="sweep",
+                                            action="Recheck after 2026-12-21T03:39:42Z."),
+                         "Grouped decision recovery: waiting. Next: sweep. Recheck after 2026-12-21T03:39:42Z.")
+        refusal = sweep.GroupRefusal("publication", "outputs_invalid")
+        self.assertIsInstance(refusal, ValueError)
+        self.assertEqual((refusal.stage, refusal.code, refusal.actor), ("publication", "outputs_invalid", "maintainer"))
+        self.assertEqual(refusal.action, "Review the round summary; nothing more was published by this check.")
+        self.assertEqual(str(refusal), sweep.group_status("publication", "outputs_invalid"))
+
+    def test_review_revision_codes_and_stage_specific_actions(self):
+        self.assertEqual(sweep.group_status("recovery", "reset_required"),
+                         "Grouped decision recovery: reset_required. Next: maintainer. Confirm nothing was published, "
+                         "then delete the index. Automatic recovery is tracked in #267.")
+        self.assertEqual(sweep.group_status("recovery", "rotation_unproven"),
+                         "Grouped decision recovery: rotation_unproven. Next: maintainer. Confirm the round's replies, "
+                         "then delete the index; the next sweep posts a fresh one.")
+        self.assertEqual(sweep.group_status("selection", "original_unverified"),
+                         "Grouped decision selection: original_unverified. Next: maintainer. Restore access and "
+                         "refresh; nothing was claimed.")
+        refusal = sweep.GroupRefusal("selection", "original_unverified")
+        self.assertEqual(refusal.action, "Restore access and refresh; nothing was claimed.")
+        for stage in ("preparation", "publication"):
+            with self.subTest(stage=stage):
+                self.assertTrue(sweep.group_status(stage, "original_unverified").endswith(
+                    "Post a new response with the current code."))
+                self.assertEqual(sweep.GroupRefusal(stage, "original_unverified").action,
+                                 "Post a new response with the current code.")
+        for stage, code in (("selection", "reset_required"), ("preparation", "rotation_unproven"),
+                            ("recovery", "original_unverified")):
+            with self.subTest(stage=stage, code=code), self.assertRaises(ValueError):
+                sweep.group_status(stage, code)
+
+    def test_unknown_codes_stages_and_actors_and_status_only_codes_are_rejected(self):
+        for stage, code, options in (("preparation", "unknown", {}), ("review", "lock_missing", {}),
+                                     ("selection", "checkout_changed", {}), ("recovery", "waiting", {"actor": "owner"}),
+                                     ("preparation", "lock_missing", {"action": "Delete the index now."})):
+            with self.subTest(stage=stage, code=code, options=options), self.assertRaises(ValueError):
+                sweep.group_status(stage, code, **options)
+        with self.assertRaisesRegex(ValueError, "not a refusal"):
+            sweep.GroupRefusal("recovery", "waiting")
+        # Q18: there is no automatic retirement, so no `recovered` status.
+        with self.assertRaisesRegex(ValueError, "unknown grouped status"):
+            sweep.group_status("recovery", "recovered")
+        # Q23: the claimed index is never reread, so no `index_unreadable` status.
+        with self.assertRaisesRegex(ValueError, "unknown grouped status"):
+            sweep.group_status("recovery", "index_unreadable")
+
+    def test_lines_never_carry_logins_bodies_or_codes(self):
+        for code, (stages, _, _) in sweep.GROUP_STATUS.items():
+            for stage in stages:
+                line = sweep.group_status(stage, code)
+                self.assertNotIn("\n", line)
+                self.assertNotIn("@", line)
+                self.assertNotIn("triage:", line)
+                self.assertIsNone(re.search(r"\b[0-9a-f]{12}\b", line), line)
+        for action in ("Ask @owner.", "Use 0123456789ab.", "First line\nsecond line", "triage: apply E11 E22"):
+            with self.subTest(action=action), self.assertRaises(ValueError):
+                sweep.group_status("recovery", "waiting", actor="sweep", action=action)
+
+    def test_main_reports_a_grouped_refusal_on_one_error_line(self):
+        with patch.object(sweep, "_main", side_effect=sweep.GroupRefusal("preparation", "lock_missing")), \
+                redirect_stdout(StringIO()) as out:
+            self.assertEqual(sweep.main(), 1)
+        self.assertEqual(out.getvalue(), "::error::" + sweep.group_status("preparation", "lock_missing") + "\n")
+
+class LockSequenceTest(unittest.TestCase):
+    """The claim's own lock history from both sources (specs/253-recover-grouped-claims/contracts/lock-sequence.md)."""
+
+    CLAIM = at(5)
+
+    def check(self, stage, rest, independent, claimed_at=CLAIM):
+        return sweep.claim_lock_check(stage, list(rest), list(independent), claimed_at)
+
+    @staticmethod
+    def history(*changes):
+        """(acquire, when, node) changes as (REST timeline, independent nodes)."""
+        pairs = [lock_event(acquire, when, node) for acquire, when, node in changes]
+        return [rest for rest, _ in pairs], [independent for _, independent in pairs]
+
+    def test_each_stage_accepts_only_its_expected_claim_sequence(self):
+        old = [(True, "2026-12-15T00:10:00Z", 1), (False, "2026-12-15T00:10:30Z", 2)]
+        start, release, restart, finish = (True, at(6), 10), (False, at(7), 11), (True, at(8), 12), (False, at(9), 13)
+        cases = [
+            ("selection", [], ""), ("selection", old, ""), ("selection", [*old, start], "lock_held"),
+            ("preparation", [*old, start], ""), ("publication", [*old, start], ""),
+            ("preparation", old, "lock_missing"), ("publication", [*old, start, release], "lock_released"),
+            ("preparation", [*old, start, release, restart], "lock_multiple"),
+            ("recovery", [*old, start, release], ""), ("recovery", [*old, start, release, restart, finish], ""),
+            ("recovery", [*old, start], "lock_held"), ("recovery", old, "lock_missing"),
+            ("recovery", [*old, release], "lock_incomplete"),
+        ]
+        for stage, changes, expected in cases:
+            with self.subTest(stage=stage, changes=changes):
+                self.assertEqual(self.check(stage, *self.history(*changes)), expected)
+        with self.assertRaises(ValueError):
+            self.check("review", [], [])
+
+    def test_sources_must_agree_since_the_claim_but_not_before_it(self):
+        old = [change for minute in range(10)
+               for change in ((True, f"2026-12-15T00:{minute:02d}:00Z", 2 * minute),
+                              (False, f"2026-12-15T00:{minute:02d}:30Z", 2 * minute + 1))]
+        start = (True, at(6), 100)
+        rest, _ = self.history(*old[:4], start)
+        _, complete = self.history(*old, start)
+        for stage in ("preparation", "publication"):
+            with self.subTest(stage=stage, older="omitted"):
+                self.assertEqual(self.check(stage, rest, complete), "")
+        hidden = self.history(*old, start)
+        for stage, rest_side in (("preparation", hidden[0][:-1]), ("recovery", hidden[0][:-1]),
+                                 ("selection", hidden[0][:-1])):
+            with self.subTest(stage=stage, hidden="post-claim acquisition"):
+                self.assertEqual(self.check(stage, rest_side, hidden[1]), "lock_disagrees")
+        moved = [dict(event, createdAt=at(7)) if event["createdAt"] == at(6) else event for event in hidden[1]]
+        self.assertEqual(self.check("preparation", hidden[0], moved), "lock_disagrees")
+        renamed = [dict(event, id="LE_other") if event["createdAt"] == at(6) else event for event in hidden[1]]
+        self.assertEqual(self.check("preparation", hidden[0], renamed), "lock_disagrees")
+
+    def test_an_event_at_the_claim_time_belongs_to_the_claim(self):
+        rest, independent = self.history((True, self.CLAIM, 1))
+        self.assertEqual(self.check("preparation", rest, independent), "")
+        self.assertEqual(self.check("recovery", rest, independent), "lock_held")
+
+    def test_hostile_or_ambiguous_history_is_incomplete(self):
+        rest, independent = self.history((True, at(6), 1), (False, at(7), 2))
+        other = {"event": "labeled", "id": 9, "node_id": "LE_9", "label": {"name": "sdd:needs-input"}, "created_at": at(6)}
+        self.assertEqual(self.check("recovery", [rest[0], other, rest[1]], independent), "", "other labels are ignored")
+        unrelated = [{"event": "commented", "id": 8, "created_at": at(6)},
+                     {"event": "renamed", "id": 7, "label": None, "created_at": at(6)},
+                     dict(other, event="label_renamed")]
+        self.assertEqual(self.check("recovery", [rest[0], *unrelated, rest[1]], independent), "",
+                         "unrelated unknown events are ignored")
+        broken = {
+            "unknown lock event kind": ([rest[0], dict(rest[1], event="label_removed")], independent),
+            "unknown lock event kind added": ([rest[0], dict(rest[1], event="relabeled", node_id="LE_x"), rest[1]],
+                                              independent),
+            "repeated identity": ([rest[0], dict(rest[1], node_id=rest[0]["node_id"])], independent),
+            "missing identity": ([rest[0], dict(rest[1], node_id=None)], independent),
+            "missing label": ([rest[0], dict(rest[1], label=None)], independent),
+            "same second": ([rest[0], dict(rest[1], created_at=at(6))], independent),
+            "reordered": (list(reversed(rest)), independent),
+            "invalid time": ([rest[0], dict(rest[1], created_at="yesterday")], independent),
+            "invalid calendar time": (rest, [independent[0], dict(independent[1], createdAt="2026-02-31T01:00:07Z")]),
+            "missing independent node": (rest, [independent[0], None]),
+            "unknown independent type": (rest, [independent[0], dict(independent[1], __typename="LabelEvent")]),
+            "independent same second": (rest, [independent[0], dict(independent[1], createdAt=at(6))]),
+            "invalid claim time": (rest, independent),
+        }
+        for name, (rest_side, independent_side) in broken.items():
+            claimed = "not a time" if name == "invalid claim time" else self.CLAIM
+            for stage in ("selection", "preparation", "recovery"):
+                if stage == "selection" and name == "invalid claim time":
+                    continue
+                with self.subTest(name=name, stage=stage):
+                    self.assertEqual(self.check(stage, rest_side, independent_side, claimed), "lock_incomplete")
+
+    def page(self, nodes, cursor, more):
+        return {"repository": {"pullRequest": {"headRefOid": HEAD, "timelineItems": {
+            "nodes": nodes, "pageInfo": {"hasNextPage": more, "endCursor": cursor}}}}}
+
+    def test_independent_lock_history_is_bounded_and_bound_to_the_head(self):
+        self.assertIn("UNLABELED_EVENT", sweep.LOCK_EVENTS_QUERY)
+        self.assertIn("LABELED_EVENT", sweep.LOCK_EVENTS_QUERY)
+        _, independent = self.history(*[(i % 2 == 0, f"2026-12-15T00:{i:02d}:00Z", i) for i in range(12)])
+
+        def pages(count):
+            def load(query, args, after):
+                index = int(after[1:]) + 1 if after else 0
+                return self.page([independent[index]], f"c{index}", index < count - 1)
+            return load
+
+        with patch.object(sweep, "_review_query", side_effect=pages(sweep.LOCK_EVENT_PAGES)) as read:
+            self.assertEqual(sweep.fetch_lock_events(REPO, 14, HEAD), independent[:sweep.LOCK_EVENT_PAGES])
+        self.assertEqual(read.call_count, sweep.LOCK_EVENT_PAGES)
+        # A tenth page that still reports more stops the read before an eleventh request.
+        with patch.object(sweep, "_review_query", side_effect=pages(sweep.LOCK_EVENT_PAGES + 1)) as read, \
+                self.assertRaisesRegex(sweep.HistoryIncomplete, "page limit"):
+            sweep.fetch_lock_events(REPO, 14, HEAD)
+        self.assertEqual(read.call_count, sweep.LOCK_EVENT_PAGES)
+        # Routine readers keep their paging.
+        with patch.object(sweep, "_review_query", side_effect=pages(sweep.LOCK_EVENT_PAGES + 2)) as read:
+            nodes = list(sweep._pr_nodes(REPO, 14, sweep.LOCK_EVENTS_QUERY, "timelineItems", HEAD))
+        self.assertEqual((len(nodes), read.call_count), (sweep.LOCK_EVENT_PAGES + 2,) * 2)
+        moved = self.page(independent[:1], "c0", False)
+        moved["repository"]["pullRequest"]["headRefOid"] = "b" * 40
+        for failure in (moved, subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502"), {"repository": None}):
+            with self.subTest(failure=type(failure).__name__), \
+                    patch.object(sweep, "_review_query", side_effect=[failure]), \
+                    self.assertRaises(sweep.HistoryIncomplete):
+                sweep.fetch_lock_events(REPO, 14, HEAD)
+
+    def test_missing_or_invalid_head_is_incomplete_before_the_read(self):
+        # "unknown" is _revision's own invalid sentinel, so it must not pass as a head either.
+        for head in ("", None, "unknown", "abc123", HEAD.upper(), HEAD + "0", f" {HEAD}", 40):
+            with self.subTest(head=head), \
+                    patch.object(sweep, "_review_query", side_effect=AssertionError("no unbound read")), \
+                    self.assertRaisesRegex(sweep.HistoryIncomplete, "PR head"):
+                sweep.fetch_lock_events(REPO, 14, head)
+
+def triage_run(run_id, second=5, status="completed", conclusion="failure", attempts=1, pr=14):
+    return {"id": run_id, "display_title": f"SDD review triage: PR #{pr}", "status": status,
+            "conclusion": conclusion, "run_attempt": attempts, "created_at": at(second)}
+
+
+def attempt_jobs(bind="failure", publish="skipped", total=None):
+    """One attempt's job listing: the agent job holds the grouped binding step; safe_outputs publishes."""
+    agent = {"id": 2, "name": "agent", "conclusion": "failure" if bind == "failure" else "success",
+             "steps": [{"name": sweep.GROUP_BINDING_STEP, "conclusion": bind}] if bind else []}
+    jobs = [{"id": 1, "name": "lock", "conclusion": "success", "steps": []}, agent,
+            {"id": 3, "name": "safe_outputs", "conclusion": publish, "steps": []}]
+    return [{"total_count": len(jobs) if total is None else total, "jobs": jobs}]
+
+
+class RunEvidenceTest(unittest.TestCase):
+    """Which triage runs since a claim could have acted on it (research R3, data-model RunEvidence)."""
+
+    def test_complete_run_inventory_accepts_multiple_pages_and_a_verified_empty_list(self):
+        runs = [triage_run(50), triage_run(51, pr=15)]
+        for expected, pages in ((runs, [{"total_count": 2, "workflow_runs": [run]} for run in runs]),
+                                ([], [{"total_count": 0, "workflow_runs": []}])):
+            with self.subTest(count=len(expected)), patch.object(sweep, "gh_pages", return_value=pages):
+                self.assertEqual(sweep.fetch_recent_triage_runs(REPO, at(5), verify=True), expected)
+
+    def evidence(self, runs, jobs, claimed_at=at(5)):
+        def load(repo, run_id, attempt):
+            value = jobs[(run_id, attempt)]
+            if isinstance(value, Exception):
+                raise value
+            return value
+        with patch.object(sweep, "fetch_attempt_jobs", side_effect=load) as read:
+            result = sweep.run_evidence(REPO, 14, claimed_at, runs)
+        return {item["id"]: item for item in result}, read
+
+    def test_runs_are_classified_by_binding_step_and_publication_in_every_attempt(self):
+        runs = [triage_run(1), triage_run(2, conclusion="success"), triage_run(3, conclusion="success"),
+                triage_run(4, attempts=2), triage_run(5, conclusion="cancelled"), triage_run(6, conclusion="success")]
+        jobs = {(1, 1): attempt_jobs("failure", "skipped"),
+                (2, 1): attempt_jobs("skipped", "success"),
+                (3, 1): attempt_jobs("success", "success"),
+                (4, 1): attempt_jobs("success", "failure"), (4, 2): attempt_jobs("success", "success"),
+                (5, 1): attempt_jobs(None, "skipped"),
+                (6, 1): attempt_jobs(None, "success")}
+        page = jobs[(3, 1)][0]
+        jobs[(3, 1)] = [dict(page, jobs=page["jobs"][:2]), dict(page, jobs=page["jobs"][2:])]
+        found, _ = self.evidence(runs, jobs)
+        expected = {1: (True, "none"), 2: (False, "succeeded"), 3: (True, "succeeded"), 4: (True, "started"),
+                    5: (None, "none"), 6: (None, "succeeded")}
+        self.assertEqual({key: (item["grouped"], item["publication"]) for key, item in found.items()}, expected)
+        self.assertTrue(all(item["complete"] for item in found.values()))
+        mixed = {(7, 1): attempt_jobs("skipped", "skipped"), (7, 2): attempt_jobs(None, "success"),
+                 (8, 1): attempt_jobs("success", "skipped"), (8, 2): attempt_jobs(None, "success"),
+                 (9, 1): attempt_jobs("skipped", "success"), (9, 2): attempt_jobs(None, "skipped")}
+        found_mixed, _ = self.evidence([triage_run(7, attempts=2), triage_run(8, attempts=2),
+                                        triage_run(9, attempts=2)], mixed)
+        # A marker in one attempt never classifies another attempt that published without one (E5010131829).
+        self.assertEqual({key: (item["grouped"], item["publication"]) for key, item in found_mixed.items()},
+                         {7: (None, "succeeded"), 8: (None, "succeeded"), 9: (False, "succeeded")})
+        self.assertEqual({k: found[1][k] for k in ("id", "status", "conclusion", "run_attempt", "created_at")},
+                         {"id": 1, "status": "completed", "conclusion": "failure", "run_attempt": 1, "created_at": at(5)})
+
+    def test_runs_before_the_claim_or_for_another_pull_request_are_excluded(self):
+        runs = [triage_run(1, second=4), triage_run(2, pr=15), triage_run(3, second=5)]
+        found, read = self.evidence(runs, {(3, 1): attempt_jobs()})
+        self.assertEqual(list(found), [3])
+        read.assert_called_once_with(REPO, 3, 1)
+
+    def test_attempt_count_at_the_recovery_limit_is_read_in_full(self):
+        jobs = {(1, n): attempt_jobs() for n in range(1, 51)}
+        jobs[1, 51] = attempt_jobs("success", "success")
+        found, read = self.evidence([triage_run(1, attempts=51)], jobs)
+        self.assertEqual([call.args for call in read.call_args_list], [(REPO, 1, n) for n in range(1, 52)])
+        self.assertTrue(found[1]["complete"])
+        self.assertEqual(found[1]["publication"], "succeeded")
+
+    def test_incomplete_job_listings_are_never_complete(self):
+        runs = [triage_run(1), triage_run(2), triage_run(3, attempts=2), dict(triage_run(4), run_attempt="1"),
+                dict(triage_run(5), id=None)]
+        jobs = {(1, 1): attempt_jobs(total=9),
+                (2, 1): subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502"),
+                (3, 1): attempt_jobs(), (3, 2): [{"jobs": "not a list"}]}
+        found, _ = self.evidence(runs, jobs)
+        self.assertEqual(len(found), 5)
+        self.assertFalse(any(item["complete"] for item in found.values()))
