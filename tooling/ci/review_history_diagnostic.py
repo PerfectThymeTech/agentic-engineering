@@ -1275,7 +1275,7 @@ def _python_stage(transport, stage, reader, digests, binding, result, *, approve
     if not isinstance(revision, str) or not HEX40.fullmatch(revision):
         return result("equivalence not established", "reader digest mismatch")
     binding["revision"] = revision
-    if hashlib.sha256(Path(reader.__file__).read_bytes()).hexdigest() != pinned_digest:
+    if not pinned_digest or _file_digest(Path(reader.__file__)) != pinned_digest:
         return result("equivalence not established", "reader digest mismatch")
     if stage == "gates" and _gates_ran_pr_code(transport):
         return result("equivalence not established", "gates ran PR code")
@@ -1928,6 +1928,23 @@ def _file_digest(path: Path) -> str | None:
         return None
 
 
+def _pinned_reader_digest(revision: str) -> str:
+    """Use the committed reader bytes, not a second hash of the working copy."""
+    if not HEX40.fullmatch(revision):
+        return ""
+
+    def git(*args: str) -> bytes:
+        return subprocess.check_output(["git", *args], cwd=ROOT, timeout=5, stderr=subprocess.DEVNULL,
+                                       env={"GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1"})
+
+    try:
+        if git("rev-parse", "--verify", "HEAD").strip() != revision.encode("ascii"):
+            return ""
+        return hashlib.sha256(git("cat-file", "blob", f"{revision}:tooling/ci/triage_sweep.py")).hexdigest()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
 def _text(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8")
@@ -1952,14 +1969,16 @@ def _execute(state: dict, results: dict, env: dict, *, opener: Opener, clock: Ca
     transport = Transport(repo, int(values["pr"]), token=env.get("GITHUB_TOKEN") or "", opener=opener,
                           budget=Budget(clock))
     state["transport"] = transport
-    reader_path = Path(__file__).with_name("triage_sweep.py")
-    reader_digest = _file_digest(reader_path) or ""
     authorization = authorize(transport, inputs, env, codeowners=_text(ROOT / ".github/CODEOWNERS"))
+    revision = env.get("GITHUB_WORKFLOW_SHA") or ""
+    reader_digest = _pinned_reader_digest(revision)
+    if not reader_digest:
+        revision = ""
     reader = _sibling("triage_sweep")
+    reader_path = Path(__file__).with_name("triage_sweep.py")
     if Path(reader.__file__).resolve() != reader_path.resolve():
         reader_digest = ""
     identity = identify(transport) is True
-    revision = env.get("GITHUB_WORKFLOW_SHA") or ""
     bound_inputs = dict(inputs)
 
     def unchanged() -> bool:

@@ -2115,6 +2115,7 @@ class CliTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.reference = control_reference()
+        cls.revision = subprocess.check_output(["git", "rev-parse", "--verify", "HEAD"], cwd=ROOT, text=True).strip()
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -2127,7 +2128,7 @@ class CliTest(unittest.TestCase):
         self.summary.write_text("kept\n")
 
     def env(self, **changes):
-        env = dict(AUTH_ENV, **STAGE_ENV, GITHUB_TOKEN=TOKEN, GITHUB_WORKFLOW_SHA=REVISION,
+        env = dict(AUTH_ENV, **STAGE_ENV, GITHUB_TOKEN=TOKEN, GITHUB_WORKFLOW_SHA=self.revision,
                    INPUT_PR="14", INPUT_APPROVAL=APPROVAL_ID, INPUT_REFERENCE="185-v2",
                    GITHUB_OUTPUT=str(self.output), GITHUB_STEP_SUMMARY=str(self.summary), PATH=os.environ.get("PATH"))
         env.update(changes)
@@ -2177,10 +2178,35 @@ class CliTest(unittest.TestCase):
             self.assertEqual((match["outcome"], match["reason"]), ("agree", "none"))
             self.assertIn("reference=185-v2 rest=19/19 starts,7/7 boundaries graphql=19/19 starts,7/7 boundaries",
                           match[0])
-            self.assertIn(f"revision={REVISION[:7]}", match[0])
+            self.assertIn(f"revision={self.revision[:7]}", match[0])
         self.assertEqual(lines[3].count("reference=185-v2"), 1)
         self.assertTrue(all(method in ("GET", "POST") for method, _, _ in calls))
         self.assertEqual(f"requests={len(calls)}", re.search(r"requests=\d+", lines[5])[0])
+
+    def test_workflow_revision_must_match_the_checkout(self):
+        other_revision = "0" * 40
+        code, _, stages, run, calls = self.main(env={"GITHUB_WORKFLOW_SHA": other_revision})
+        self.assertEqual((code, run["run"]), (0, "complete"))
+        for match in stages[:3]:
+            self.assertEqual((match["outcome"], match["reason"]),
+                             ("equivalence-not-established", "reader digest mismatch"))
+        self.assertFalse(any(urlsplit(url).path.endswith(("/timeline", "/graphql")) for _, url, _ in calls))
+
+    @needs_node
+    def test_python_reader_bytes_must_match_the_pinned_commit(self):
+        original_read = Path.read_bytes
+        reader_path = ROOT / "tooling/ci/triage_sweep.py"
+
+        def changed_reader(path):
+            content = original_read(path)
+            return content + b"\n# changed outside the pinned commit\n" if path == reader_path else content
+
+        with patch.object(Path, "read_bytes", changed_reader):
+            code, _, stages, run, _ = self.main()
+        self.assertEqual((code, run["run"]), (0, "complete"))
+        for match in stages[:2]:
+            self.assertEqual((match["outcome"], match["reason"]),
+                             ("equivalence-not-established", "reader digest mismatch"))
 
     @needs_node
     def test_identity_is_not_assumed(self):
