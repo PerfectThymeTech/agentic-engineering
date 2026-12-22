@@ -201,3 +201,4 @@ on the human's behalf.
 - 2026-12-22 — Q73 B by @marvinbuss (PR #257 comment 7958318914, Project form, design 856f4d2, presentation P254o, decisions.py settled, no reply issues): Node 24 via SHA-pinned actions/setup-node in the harness CI job and the diagnostic job; Q73 A capability check retained; plan change reopens tasks, analyze and approval
 - 2026-12-22 — tasks regenerated for Q73 B: T026 added (setup-node step in the diagnostic job and ci.yml Harness checks, with WorkflowInspectionTest and the bounded ci.yml diff test); T022 gains the DONT_CONTEXTIFY capability check and its missing-capability test; T024 and the Never line allow only T026's ci.yml step; T025 not reused (removed in 856f4d2)
 - 2026-12-22 — analyze reset for the Q73 B revision; no prior approval carried into this cycle
+- 2026-12-22 — Q73 B wording alignment: research.md R3 probe evidence names Node 24 as the selected major, not the runner default (the ubuntu-24.04 image defaults to Node 22)
