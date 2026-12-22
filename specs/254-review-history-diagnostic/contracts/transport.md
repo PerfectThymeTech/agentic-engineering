@@ -27,7 +27,7 @@ diagnostic reads never change the reader's own request sequence.
 | --- | --- | --- | --- |
 | Reader read | `access differs` | hidden or `ghost` actor, `null` node → `access differs`; GraphQL `errors` → `access differs` (R4) | — |
 | Actor enrichment | `access differs` | missing node or actor, unrequested ID, other shape → `graphql inconsistent` (`invalid record`) | — |
-| Auxiliary reader read (collaborator permission, grouped-decision IssueComment `node(id:)`, pre-check `issues/comments/{id}`; research.md R5, Q54) | `access differs` | first the Reader read access checks (GraphQL `errors`, `null` node, hidden or `ghost` author, missing or non-fitting REST permissions header → `access differs`); then other non-access faults: GraphQL → `graphql inconsistent`, REST `issues/comments/{id}` → `rest incomplete`, unclassifiable permission body → `access differs`; each outranks `source skipped` for its view (Q50, Q54) | same |
+| Auxiliary reader read (collaborator permission, grouped-decision IssueComment `node(id:)`, pre-check `issues/comments/{id}`; research.md R5, Q54) | `access differs` | first the Reader read access checks (GraphQL `errors`, `null` node, hidden or `ghost` author, missing or non-fitting REST permissions header → `access differs`); then shape faults (a field the stage's reader reads missing or of a type it can't evaluate; research.md R5 *Auxiliary shape and acceptance*): GraphQL → `graphql inconsistent`, REST `issues/comments/{id}` → `rest incomplete`, unclassifiable permission body → `access differs`; each outranks `source skipped` for its view (Q50, Q54). A well-shaped value the stage's reader rejects (its own `groupSource`, or `parse`/`original_response`) isn't a fault: the source isn't credited | same |
 | Diagnostic read at authorization (`/rate_limit`, run record, approval, permission, listing) | run `refused` with that check's fixed reason (`visibility uncertain` for `/rate_limit`) | same | same (`run values missing` for run values); headroom below the reserve at `/rate_limit` → run `refused` (`rate limit reserve`) |
 | Identity read | `identity unknown` | repository not listed → `identity unknown` | same |
 | Diagnostic read during a stage (head re-read, the sweep stage's `pulls/{pr}` read for its `precheck`, where any exception `precheck` raises counts as unreadable, `pulls/{pr}/files`, rate-limit headers) | stage `stopped` (`visibility uncertain`); `pulls/{pr}/files` → `gates ran PR code` | same | same |
@@ -77,7 +77,11 @@ a watchdog shuts down the TCP socket at the deadline whether the
 request is connecting, in the TLS handshake, sending, waiting for
 headers or reading a body that keeps making slow progress (research.md
 R8). A timed-out or cancelled request reports the cap whose deadline it
-hit, and its partial response is never recorded. Any other connection
+hit, and its partial response is never recorded. A lookup still running
+at the deadline is abandoned in its token-free thread; its late result
+is ignored, and no connection is initiated and no credential sent after
+the deadline (Q57 A). The opener uses no proxy, whatever the proxy
+environment variables say (review E5017077029). Any other connection
 failure (resolution error, refused connection, TLS error, truncated
 body) is `visibility uncertain`, as before. One
 request's cost is the largest drop in `x-ratelimit-remaining` seen
@@ -98,6 +102,15 @@ partial page. GraphQL: one request per reader-supplied cursor; the reader's
 own cursor checks apply. A page with `hasNextPage=false` ends the view
 whatever its `endCursor`, if that cursor doesn't repeat an earlier one (both readers reject a repeated cursor even on the last page: `partial page`, Q40); a valid, advancing
 cursor is required only when another page exists (Q34).
+
+The authorization listing (`actions/workflows/{file}/runs?per_page=100`,
+dispatch-and-approval.md check 7) follows the same REST rule, at most 20
+pages, each counted in the run request cap. It is complete only when
+every page has the same `total_count`, the pages hold exactly
+`total_count` unique run IDs, every page but the last holds 100 and this
+run's ID is listed; anything else refuses the run (`approval reused`,
+research.md R7).
+
 ## Recording
 
 Each response body is kept in memory, tagged with stage, view and page

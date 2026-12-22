@@ -157,3 +157,7 @@ on the human's behalf.
 - 2026-12-22 — tasks: Phase 8 added (T016 deadline opener, T017 operator precaution, T018 validation); 15/18 done
 - 2026-12-22 — analyze pass 12 at 4eb3747: 1 finding (G1, MEDIUM, DNS lookup abandoned not cancelled); Q57 published as P254k; awaiting human
 - 2026-12-22 — review round 5: 0 applied, 0 rejected, 2 escalated
+- 2026-12-22 — resumed at 0d1b34f (sole writer; triage run 51057305118 completed): Q57 answer and four review findings per PR #257 comment 7950979126
+- 2026-12-22 — P254k Q57 answered A by @marvinbuss (PR #257 comment 7950979126); decisions.py settled 1/1 (G1), no reply issues
+- 2026-12-22 — design revised per PR #257 comment 7950979126: Q57 A in R8/transport; E5016787240/E5016787356 auxiliary shape faults vs reader-rejected values (R5); E5016787449 complete run listing or refuse (R7, check 7); E5016787546 readers bound to GITHUB_SHA, not GITHUB_WORKFLOW_SHA (R3, R4, data-model); E5017077029 no proxy in T016; E5017077125 covered by T016; spec unchanged, so clarify stays passed; plan change keeps analyze and approval pending
+- 2026-12-22 — tasks: added T019-T021 (reader parity, complete listing, revision binding), T016 gains the no-proxy test; Phase 8 order T016, T017, T019-T021, then T018

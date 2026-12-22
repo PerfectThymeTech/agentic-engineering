@@ -64,6 +64,14 @@ compared at check 6.
 7. Listing (extra refusal only): any other run of this workflow whose name
    carries this approval ID refuses. An empty, partial or lagging listing
    is not proof and never allows a run that failed checks 1–6.
+   The listing must be complete, or the run refuses (`approval reused`,
+   review E5016787449): follow `Link: rel="next"` to exhaustion, at most
+   20 pages within the run request cap and deadline; every page has the
+   same `total_count`, the pages hold exactly `total_count` unique run
+   IDs, every page but the last holds 100, and this run's own ID is
+   listed. A repeated or foreign `next` URL, a short middle page, a
+   changed count, a duplicate or missing ID or a limit reached first
+   refuses (research.md R7, transport.md Pagination).
 
 Any value these checks can't read (a 403 or 404, a missing field, a
 non-JSON body) refuses the run with that check's fixed reason (`run

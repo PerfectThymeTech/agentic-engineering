@@ -93,7 +93,7 @@ stages; two Level 2 stages reported `unverified`.
 | Principle | Status | Evidence |
 | --- | --- | --- |
 | I. Specification before code | Pass | Every component maps to FR-001–FR-015; nothing beyond the spec. |
-| II. Humans own decisions | Pass | Q1–Q11 and analyze Q12–Q55 answered by a maintainer; #247's contract reconciled before analyze (FR-014); each hosted run needs a separate written approval (FR-008). |
+| II. Humans own decisions | Pass | Q1–Q11 and analyze Q12–Q57 answered by a maintainer, plus the maintainer's decisions on review escalations; #247's contract reconciled before analyze (FR-014); each hosted run needs a separate written approval (FR-008). |
 | III. Test-first | Pass | Offline control, fault classes, negative transport, authorization and workflow-inspection tests are written first and must fail without the implementation (quickstart.md). |
 | IV. One issue, one PR | Pass with note | The feature *is* a tooling change, so `tooling/ci/` and one new workflow are its deliverable, not a side effect. The reviewed digest file is excluded and lands in its own PR (Q9). No existing workflow, reader or shared asset is edited. |
 | V. Separation of duties | Pass | Independent isolation review is documented as a precondition of any hosted run (FR-012); this agent reviews nothing. |
@@ -172,6 +172,7 @@ the reason it was rejected (constitution VII). R10 has none.
 | R2 | Fork the reader | Reimplementation, forbidden by FR-002. |
 | R3 | `actions/github-script` with `base-url` pointing to a local proxy | Gives the script a full Octokit with write methods in reach and no offline test path. |
 | R3 | Port the pre-check to Python | Reimplementation, forbidden by FR-002 and Q2. |
+| R4 | Bind the readers to the diagnostic's own `GITHUB_WORKFLOW_SHA` (review E5016787546) | It names the diagnostic's workflow file, not the checkout the reader bytes come from; the trusted sweep and triage bind with `GITHUB_SHA`. |
 | R4 | Reuse the stages' own reported `revision` field | Self-reported by the reader; insufficient alone. |
 | R4 | Declare no admissible identity or visibility evidence, so every stage reports `equivalence not established` (Q29 B) | The diagnostic could never report `agree`. |
 | R4 | Require `x-accepted-github-permissions` on GraphQL too | GitHub defines the header for REST only, so no GraphQL-reading stage could ever be demonstrated. |
@@ -185,18 +186,21 @@ the reason it was rejected (constitution VII). R10 has none.
 | R5 | Skip the cross-check when the reader fails closed and use the derivation alone (Q40 B) | Drops the cross-check on exactly the incident path. |
 | R5 | Compare exact reader categories per stage (Q49 B) | The readers name the same fault differently; the table would track two code bases. |
 | R5 | A separate `threads` attribution where `source skipped` still wins (Q50 B) | A fault in a read the reader made would print as a skipped source. |
+| R5 | Treat an auxiliary value the reader rejects as `rest incomplete` or `graphql inconsistent` (reviews E5016787240, E5016787356 as worded) | The readers treat it as an uncredited source, not a fault; the maintainer asked to reuse their behavior. Only a shape fault takes the auxiliary outcome. |
 | R6 | Report several outcomes per stage | Violates FR-005 (exactly one outcome). |
 | R6 | Report `source skipped` whenever a fail-closed reader leaves the other view unread (Q52 B) | A fault in a read the reader made would print as a skipped source, the outcome Q50 rejected. |
 | R5 | Classify every non-access auxiliary-read fault as `reader decision differs` (Q54 B) | Hides which view's data failed. |
 | R1 | Leave the sweep's selection skip out of scope (Q55 B) | Sweep could print `agree` for a PR the hosted sweep would skip. |
 | R6 | Refused run prints only the run line; stopped run prints only started stages (Q27 B) | Drops the Level 2 lines SC-004 requires and makes the log shape depend on the failure. |
 | R7 | Prove single use from the run listing only | A listing can't prove absence; rejected by the maintainer (Q10, Q11). |
+| R7 | Read only the listing's first 100 runs (review E5016787449) | An earlier use of the approval can sit on a later page. |
 | R7 | A second confirmation comment (Q11 B) | Not chosen; the run number and attempt prove single use without it. |
 | R7 | Read the approval's edit history (`userContentEdits`) and refuse only if an earlier version named another run number (Q23 B) | Adds a query and a parse surface to prove what refusing any edit proves with values the run already reads. |
 | R8 | Keep check-before-send only and restate SC-005 as "never starts a request past a cap" (Q26 B) | A slow request could overrun the stage or run cap, weakening a fail-closed bound. |
 | R8 | Send each API's first request without a headroom check and the authorization reads under the job timeout only (Q43 B) | SC-005's guarantee would be empty for exactly those requests. |
 | R8 | Keep `urllib` with its socket timeout (review E5015883375) | Bounds each blocking operation, not name resolution or the whole request; a slow body can overrun the cap. |
 | R8 | Wait for the request in a thread and return at the deadline | A caller timeout isn't cancellation; the request keeps running with the token. |
+| R8 | Resolve names in a terminable child process killed at the deadline (Q57 B) | Adds a process beyond the existing one; the maintainer chose to abandon the token-free lookup (Q57 A). |
 | R8 | Send authenticated requests from a terminable child process | Moves the token across the process boundary. |
 | R8 | A concurrency group or shared cross-run rate-limit budget (review E5016249898) | Rejected by the maintainer; the per-run contract stays, one run at a time is an operator precaution. |
 | R9 | An agentic (gh-aw) workflow | Adds an agent and safe outputs to a read-only diagnostic. |

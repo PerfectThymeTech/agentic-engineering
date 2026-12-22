@@ -17,7 +17,7 @@ All entities live in memory for one run, except the reviewed digest file
 | Field | Values | Rules |
 | --- | --- | --- |
 | `scope` | demonstrated \| `unknown` | Checked first (#241 Observation). Repository and PR equal the approval's and the reviewed digests'; live head equals the approval's head (Q13). A mismatch at authorization refuses the run; `unknown` here means the head moved after authorization and before this stage binds (Q18), with zero history requests. `incident_head` is no scope gate (Q17). The read interval is recorded |
-| `revision` | 40-hex SHA or `unknown` | Pinned default-branch commit of the reader bytes |
+| `revision` | 40-hex SHA or `unknown` | Pinned default-branch commit of the reader bytes: the job's checkout and dispatch revision `GITHUB_SHA`, which the checkout's `HEAD` must equal; never the diagnostic's own `GITHUB_WORKFLOW_SHA` (its workflow file's revision). The extracted pre-check receives this revision as its `GITHUB_WORKFLOW_SHA` (R3, R4, review E5016787546) |
 | `reader_digest` | demonstrated \| `unknown` | SHA-256 of reader bytes equals the hosted stage's source per R1 |
 | `identity` | demonstrated \| `unknown` | Installation token of this repository: `GET /installation/repositories` succeeds and lists it (Q29); otherwise reason `identity unknown` |
 | `access` | demonstrated \| `unknown` | Same read visibility on every request the reader made: each REST response's `x-accepted-github-permissions` names only read permissions, each GraphQL response has no `errors` (Q29). A missing or non-read header, a 403/404, a hidden or `ghost` actor or a `null` node on a reader read (auxiliary reader reads included, Q54), or a 403/404 on the actor query → `unknown`, reason `access differs` (Q21, Q24). Each REST reader response also needs an accepted permission set within the stage job's effective permissions (reviewed constants in contracts/transport.md; `write` covers `read`; `metadata: read` is implicit in every `GITHUB_TOKEN`, not a grant; Q41, Q46, Q47) |
@@ -87,7 +87,7 @@ or version mismatch stops the run before any history read.
 | `named` | parsed comment body | Repository, PR, head SHA, reference version, workflow file, run number |
 | `created_at`, `updated_at` | comment | `created_at` < run `created_at`; `updated_at` = `created_at` (never edited, Q23), otherwise reason `approval edited` |
 | `run_number`, `run_attempt`, `workflow` | `GITHUB_RUN_NUMBER`, `GITHUB_RUN_ATTEMPT`, `GITHUB_WORKFLOW_REF` | Equal the named values; attempt `1` |
-| `prior_use` | workflow run listing | Another run naming the ID → refuse; empty listing proves nothing |
+| `prior_use` | workflow run listing, every page | Another run naming the ID → refuse; an incomplete listing (not every page within 20 pages and the run caps, a changed `total_count`, a duplicate or missing ID, this run not listed) → refuse (R7, review E5016787449); a complete listing without that ID still proves nothing alone |
 
 State: `unchecked → authorized | refused(reason)`. Only `authorized`
 allows any history read.

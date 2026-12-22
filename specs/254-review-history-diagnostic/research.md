@@ -125,7 +125,9 @@ globals `actions/github-script` provides and the script uses: `github`
 grouped-validation return nor the approval-only `decisionsOnly` path
 applies), `core` (`info`, `setOutput`,
 `setFailed`, captured in memory) and `process.env` limited to
-`GITHUB_WORKFLOW_SHA`, `GITHUB_SERVER_URL` and `BLOCKED_USERS`. The Node
+`GITHUB_WORKFLOW_SHA` (set to the checkout revision R4 binds, the
+revision the extracted lock file comes from; never the diagnostic's own
+workflow-file revision), `GITHUB_SERVER_URL` and `BLOCKED_USERS`. The Node
 process gets no token and no network use: every client call is a JSON line
 to the Python parent, which applies the transport rules. Any other global,
 method or environment read makes the stage `equivalence not established`.
@@ -150,7 +152,23 @@ offline test path; rejected). Python port (reimplementation; rejected).
 **Decision**: Demonstrate per stage, independently:
 
 - **Revision**: SHA-256 of the reader bytes at the pinned revision equals
-  the bytes the hosted stage loads per R1.
+  the bytes the hosted stage loads per R1. The pinned revision is the
+  job's checkout and dispatch revision, `GITHUB_SHA` (for
+  `workflow_dispatch`, the default branch's last commit at dispatch,
+  which `actions/checkout` checks out without a `ref`); the checkout's
+  `HEAD` must equal it, and every reader's bytes (the Python modules,
+  the lock file's pre-check script and its `.md` source) are read from
+  that checkout. That is the binding the trusted readers use: the sweep
+  checks out `ref: ${{ github.sha }}` (sdd-triage-sweep.yml) and review
+  triage fetches its files at `GITHUB_SHA`, "the default-branch dispatch
+  revision" (sdd-review-triage.md). `GITHUB_WORKFLOW_SHA` is a different
+  value, the revision of the running workflow file (review E5016787546).
+  The diagnostic's own value names `review-history-diagnostic.yml`, not
+  a reader, and binds nothing. The extracted pre-check receives the
+  checkout revision as its `GITHUB_WORKFLOW_SHA` (R3), because in the
+  hosted triage step that variable names the revision its script's lock
+  file came from. A `HEAD` that differs from `GITHUB_SHA` leaves the
+  revision undemonstrated, as before.
 - **Identity** (Q29 A): the reads authenticate with this job's
   `GITHUB_TOKEN`, the same installation identity as the stages'
   `github.token`. Demonstrated by `GET /installation/repositories`, which
@@ -211,7 +229,11 @@ offline test path; rejected). Python port (reimplementation; rejected).
 **Rationale**: FR-002 forbids inferring any of these. Where the
 implementation can't demonstrate one, the stage stops with a fixed reason.
 
-**Alternatives considered**: Reuse the stages' own reported `revision`
+**Alternatives considered**: Bind the readers to the diagnostic's own
+`GITHUB_WORKFLOW_SHA` (the earlier design): rejected; it names the
+diagnostic's workflow file, not the checkout the readers' bytes come
+from, which the trusted sweep and triage bind with `GITHUB_SHA` (review
+E5016787546). Reuse the stages' own reported `revision`
 field (self-reported by the reader; insufficient alone). Declare that no
 admissible identity or visibility evidence exists, so every Level 1
 stage reports `equivalence not established` (Q29 B): rejected; the
@@ -296,6 +318,44 @@ every stage: gates and sweep raise `partial review history response` for
 IssueComment `errors` (triage_sweep.py:861,1011-1012), the pre-check
 throws an untyped error, and both reach `access differs` through the
 access fault the transport recorded.
+
+**Auxiliary shape and acceptance** (reviews E5016787240 and E5016787356,
+maintainer: match the readers' existing validation, no new policy).
+After the access checks, the derivation checks each auxiliary
+response's shape: every field the stage's reader reads from it is
+present with a type the reader evaluates. REST `issues/comments/{id}`:
+`id` (integer equal to the requested ID), `html_url`, `body`,
+`created_at` and `updated_at` (timestamps), `performed_via_github_app`
+(absent, `null` or an object), `minimized` (absent or boolean),
+`user.type` and `user.login` (strings). IssueComment node:
+`databaseId` (integer or digit string), `createdAt` (timestamp),
+`lastEditedAt` (`null` or a timestamp), `isMinimized` (boolean), `body`
+(string) and an `author` with exactly the queried `__typename` and
+`login` (strings). A shape fault is the auxiliary outcome above (GraphQL
+→ `graphql inconsistent`, REST → `rest incomplete`). A well-shaped
+response whose values the stage's reader rejects isn't a fault: the
+source isn't credited, as in the reader, so no completion or handoff
+rests on it. Which values credit a source is the stage reader's own
+predicate. Gates and sweep keep the reader module's
+`triage_decisions.parse`, `decides` and `original_response` through
+`with_group_history` (triage_sweep.py:697-741,854-867,
+triage_decisions.py:65-75). The pre-check stage applies every condition
+of the script's `groupSource` (sdd-review-triage.md:179-197) before
+`with_group_history` sees the source: the command grammar, unique entry
+IDs, a reason exactly for `reject`, `String(c.id)` equal to the
+requested ID, `html_url` equal to
+`{GITHUB_SERVER_URL}/{repo}/pull/{pr}#issuecomment-{id}`, no
+`performed_via_github_app`, `updated_at === created_at`, not
+`minimized`, `user.type === "User"`, a login that isn't blocked and has
+write; and for the node `String(databaseId)` equal to the ID, `body` and
+`createdAt` equal to the REST comment's, `lastEditedAt === null`,
+`isMinimized === false`, `author.__typename === "User"` and
+`author.login` equal to the REST login. These include every Python
+condition; the pre-check adds the `html_url` and ID-string checks, and
+after the shape check its strict `null`/`false` comparisons and Python's
+falsy ones agree. A remaining difference between reader and derivation
+is caught by the existing cross-check (`equivalence not established`,
+`reader decision differs`) and the script's digest pin (R3).
 
 The cross-check compares the view and the outcome class (`rest
 incomplete` or `graphql inconsistent`, `observation changed`, `source
@@ -416,7 +476,12 @@ other view unread and change the tests to match (Q52 B): rejected; a
 fault in a read the reader made would print as a skipped source, the
 outcome Q50 rejected. Classify every non-access auxiliary-read fault as
 `reader decision differs` (Q54 B): rejected; it hides which view's data
-failed. Leave the sweep's selection skip out of scope (Q55 B): rejected;
+failed. Treat an auxiliary value the reader rejects (an edited,
+minimized or app-posted source, a foreign `html_url`) as `rest
+incomplete` or `graphql inconsistent` (reviews E5016787240 and
+E5016787356 as worded): rejected by the maintainer's direction to reuse
+the readers' behavior; the readers treat it as an uncredited source,
+not a fault, and only a shape fault takes the auxiliary outcome. Leave the sweep's selection skip out of scope (Q55 B): rejected;
 sweep could print `agree` for a PR the hosted sweep would skip. Print only the run line for a refused run and only started
 stages for a stopped run (Q27 B): rejected; it drops the Level 2 lines
 SC-004 requires and makes the log's shape depend on the failure.
@@ -437,6 +502,21 @@ rebind one approval to a later run number, and the listing can't
 disprove the earlier use. The run name
 carries the comment ID; any other run of the workflow listed with that ID
 refuses (Q10), but an empty or lagging listing never counts as proof.
+The listing must also be complete, or the run is refused (review
+E5016787449, maintainer decision): the transport follows `Link:
+rel="next"` from `actions/workflows/{file}/runs?per_page=100` to
+exhaustion, within the existing limits: at most 20 pages (the per-view
+page cap's number, so 2,000 runs), every page counted in the run
+request cap and bounded by the run deadline. The listing is complete
+only when every page has the same `total_count`, the pages hold
+exactly `total_count` runs with unique IDs, every page but the last
+holds 100, and this run's own ID is among them (so the listing doesn't
+lag behind it, and earlier runs come before it). A repeated or
+foreign `next` URL, a non-list or short middle page, a changed
+`total_count`, a duplicate or missing ID, the 20-page limit or a cap
+reached first refuses the run with check 7's fixed reason, `approval
+reused`, before any history read. A complete listing is still only an
+extra refusal; single use rests on the run number and attempt (Q11).
 The maintainer rule reads `SDD_MAINTAINERS` and `BLOCKED_USERS` from the
 same repository variables the existing workflows pass (R9). Any value
 these checks can't read refuses the run with that check's fixed reason
@@ -455,7 +535,10 @@ the maintainer). Second confirmation comment (Q11 B, not chosen). Read
 the comment's edit history (GraphQL `userContentEdits`) and refuse only
 if an earlier version named another run number (Q23 B): rejected; it
 adds a query and a parse surface to prove what refusing any edit proves
-with values the run already reads.
+with values the run already reads. Read only the listing's first 100 runs and
+ignore the rest (the earlier design): rejected; once the workflow has
+more runs, an earlier use of the approval can sit on a later page
+(review E5016787449).
 
 ## R8. Caps and rate limits
 
@@ -486,7 +569,8 @@ stops with the cap before any connection opens, so no request byte or
 credential is sent and a late result is discarded. The connection then
 tries the resolved addresses in order, all within the same deadline,
 with the same certificate and host-name
-verification for the API host, no proxy and no redirect following (the
+verification for the API host, no proxy (proxy environment variables
+are ignored, review E5017077029) and no redirect following (the
 transport still routes every hop). A per-request watchdog timer shuts
 down the TCP socket under TLS at the deadline, so a phase blocked in
 connect, handshake, send or a read that keeps making slow progress
@@ -495,10 +579,12 @@ left to the deadline. A request cancelled this way reports the cap
 whose deadline it hit, and its partial response is never recorded or
 classified. The token stays in this process's request headers; the
 lookup and watchdog threads never see it, and the route, method and
-GraphQL checks still run before resolution. Trade-off: CPython can't
-interrupt a running `getaddrinfo`, so a late lookup is abandoned, not
-killed. It holds no credential, sends no API request and ends with the
-process. A caller that only stops waiting isn't cancellation: the
+GraphQL checks still run before resolution. Trade-off (Q57 A,
+maintainer decision): CPython can't interrupt a running `getaddrinfo`,
+so a late lookup is abandoned, not killed. It holds no credential,
+sends no API request and ends with the process; its late result is
+ignored, and no connection is initiated and no credential sent after
+the deadline. A caller that only stops waiting isn't cancellation: the
 offline tests prove the peer sees the connection close at the deadline.
 The transport reads
 `x-ratelimit-remaining` / `x-ratelimit-limit` from every response
@@ -530,7 +616,9 @@ bounds each blocking operation, not name resolution or the whole
 request, so a slowly streaming body can overrun the cap. Wait for the
 request in a thread and return at the deadline: rejected; a caller
 timeout isn't cancellation, and the request keeps running with the
-token. Send authenticated requests from a terminable child process:
+token. Resolve names in a terminable child process killed at the
+deadline (Q57 B): rejected by the maintainer; it adds a process beyond
+the existing one, and the abandoned lookup holds no credential. Send authenticated requests from a terminable child process:
 rejected; it moves the token across the process boundary. A concurrency
 group or a shared cross-run rate-limit budget (review E5016249898):
 rejected by the maintainer; the per-run contract stays.

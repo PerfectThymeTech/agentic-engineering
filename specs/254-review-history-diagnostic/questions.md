@@ -2,7 +2,7 @@
 feature: 254-review-history-diagnostic
 gate: analyze
 round: 9
-status: open
+status: answered
 presentation_id: P254k
 ---
 
@@ -55,22 +55,7 @@ phase 4, so there's no `SIZE` item.
 
 ## Ready
 
-### Q57: How should a name lookup still running at the request deadline end?
-
-**Finding G1 (MEDIUM).** CPython can't interrupt a running `getaddrinfo`
-in-process. In the design the request still ends at its deadline with its
-cap, opens no connection and sends no byte or credential; only the lookup
-thread, which holds just the host name, is left to finish on its own.
-That's the precise trade-off of keeping everything in the existing Python
-process.
-
-| Option | Description |
-| --- | --- |
-| A | **Recommended.** Abandon the late lookup in a token-free daemon thread, as designed. One process; no request or credential outlives a cap; a lookup may. |
-| B | Resolve in a terminable child process given only the host name, killed at the deadline. The lookup is cancelled too, but this adds a token-free child process beyond "the existing Python process". |
-
-Covers: [FR-006](spec.md#functional-requirements),
-[SC-005](spec.md#measurable-outcomes), [tasks.md T016](tasks.md).
+None. Q57 is settled (see [Settled](#settled)).
 
 ## Blocked
 
@@ -184,6 +169,17 @@ P254f Q22: A, Q23: A, Q24: A, Q25: A, Q26: A, Q27: A, Q28: A; pre-check cross-ch
 ```
 
 ## Settled
+
+Q57 was answered (A) by @marvinbuss in
+[one reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7950979126)
+to presentation `P254k` at design revision `4eb3747`. `decisions.py`
+verified the presentation and settled it (1/1 findings dispositioned, no
+reply issues). The same reply asked for reviews E5016787240,
+E5016787356, E5016787449 and E5016787546 to be reconciled in this design
+review; all are applied to the design and tasks (T019–T021) with Q57,
+and analyze reruns on the updated artifacts.
+
+- Q57 (late name lookup at the deadline, G1): A. The request ends at its deadline; only the token-free lookup is abandoned, a late result is ignored, and no connection or credential is sent after expiry. The per-run budget and the one-at-a-time operator precaution stay. Covers: [research.md R8](research.md), [contracts/transport.md](contracts/transport.md), [tasks.md T016](tasks.md).
 
 Q54 and Q55 were answered by @marvinbuss in a live agent session (the
 GitHub Copilot app Project conversation, relayed by its coordinator) to
