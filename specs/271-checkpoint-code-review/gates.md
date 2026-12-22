@@ -11,7 +11,7 @@ analyze_passes: 7
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: done
 converge: pending
 converge_passes: 6
 converge_gap_passes: 3
@@ -141,3 +141,4 @@ on the human's behalf.
 - 2026-12-22 — analyze passed after 7 pass(es); waiting for approval (Q15)
 - 2026-12-22 — approved for implementation by @marvinbuss (Q15: A in the live session's ask_user form, design 72ace4945101fd4afe25ea06c3fad3cd0a27fa37): plan items 12 and 13, T003's changed check, T017 and T018; permissions unchanged; no live experiment, settings or ruleset change, rollout, thread closure, force-push or merge
 - 2026-12-22 — T017 done: the readiness guard in sdd-spec-review.md and its lock (gh aw compile v1.4.8, only that step and the hash differ). FR-011 mapping, readiness: SpecReviewGuardTest runs the workflow's own script for no request, people or other bots only (kept), a pending request, a completed review, a second page, a dismissed review, every COPILOT_REVIEWERS login (removed) and failed reads (removed with a warning); other outputs stay equal, and without a proposal nothing is read. In WSL (Python 3.12) 5 tests pass; five mutations of the script fail 2 to 9 cases each. Without jq on this Windows machine they skip; hosted CI runs them
+- 2026-12-22 — T018 done (code and tests in 12f3f1c, authorized before its plan text and now approved as Q15). FR-011 mapping: test_code_review (moved head, attempted), test_ci_recovery_github (verified head for request and notice, attempted with its deadline) and test_sweep_replay (fork ownership, targeted sweep)

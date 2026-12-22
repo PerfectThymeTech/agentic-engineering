@@ -233,7 +233,7 @@ committed before this phase; T017 waits for approval.
   request is pending and no review exists. Add the **Unreleased** entry in
   `CHANGELOG.md` and the readiness cases to FR-011's mapping with
   `gates.py log`.
-- [ ] T018 [US2] Bind CI recovery's request and notice to the verified head,
+- [X] T018 [US2] Bind CI recovery's request and notice to the verified head,
   don't repeat an automatic request whose review failed (data model
   `FailedAttempt`), and rerun a fork's gates run only with proven ownership
   (plan item 13) in `tooling/ci/code_review.py`,
