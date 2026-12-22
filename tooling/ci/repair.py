@@ -796,6 +796,27 @@ def _tasks(before: str, after: str, task: str) -> None:
             raise Stop("task list changed beyond the repaired task's checkbox")
 
 
+def _appended(before: str, after: str) -> list[str]:
+    """The History entries `after` appends to `before`; anything else outside the front matter is a rewrite."""
+    old, new = before.replace("\r\n", "\n"), after.replace("\r\n", "\n")
+    old_front, new_front = auto_continue.FRONT_RE.match(old), auto_continue.FRONT_RE.match(new)
+    if not old_front or not new_front:
+        raise Stop("ledger front matter missing")
+    pinned = [line for line in old_front.group(1).split("\n") if line.split(":", 1)[0] not in LEDGER_KEYS]
+    if pinned != [line for line in new_front.group(1).split("\n") if line.split(":", 1)[0] not in LEDGER_KEYS]:
+        raise Stop("ledger front matter changed beyond the repair fields")
+    old_body, new_body = old[old_front.end():].rstrip("\n"), new[new_front.end():].rstrip("\n")
+    sections = re.findall(r"^## (.+)$", old_body, re.M)
+    if not sections or sections[-1].strip() != "History" or not new_body.startswith(old_body):
+        raise Stop("ledger changed outside appended history")
+    tail = new_body[len(old_body):]
+    if old_body.endswith("## History") and tail.startswith("\n\n"):
+        tail = tail[1:]
+    if not re.fullmatch(r"(?:\n- \d{4}-\d{2}-\d{2} — [^\n]+)*", tail):
+        raise Stop("ledger changed outside appended history")
+    return [line.split(" — ", 1)[1].strip() for line in tail.split("\n")[1:]]
+
+
 def _ledger(ob: Obligation, grant: Grant, before: str, after: str) -> None:
     old, new = auto_continue.parse_ledger(before), auto_continue.parse_ledger(after)
     changed = {key for key in {*old["data"], *new["data"]} if old["data"].get(key) != new["data"].get(key)}
@@ -805,15 +826,45 @@ def _ledger(ob: Obligation, grant: Grant, before: str, after: str) -> None:
         raise Stop("ledger can't claim convergence while verification is due")
     if new["history"][:len(old["history"])] != old["history"]:
         raise Stop("ledger history rewritten")
+    appended = _appended(before, after)
     record = consumption(grant)
-    if new["history"][len(old["history"]):].count(record) != 1 or record in old["history"]:
+    if appended.count(record) != 1 or record in old["history"]:
         raise Stop("consumption record missing: log it once, with the repair")
+    previous, state = old["data"].get("repair", "none"), new["data"].get("repair", "none")
+    transitions = [entry for entry in appended if auto_continue.REPAIR_RECORD_RE.fullmatch(entry)]
+    others = [entry for entry in appended if entry != record and entry not in transitions
+              and re.match(r"(?:repair|full pass record)\b", entry)]
+    if others or transitions != ([f"repair: {previous} → {state}"] if state != previous else []):
+        raise Stop("ledger: a repair commit records one consumption and at most its single repair transition")
+    if previous != "repair-required" or state not in ("repair-required", "verification-due"):
+        raise Stop("ledger: a repair commit can only move `repair-required` to `verification-due`")
     problem = auto_continue.repair_problem(new)
     if "malformed" in problem:
         raise Stop(f"ledger: {problem}")
-    expected = "verification-due" if set(grant.selection) == {f.id for f in ob.failures} else "repair-required"
-    if new["data"].get("repair") != expected:
+    validator = recovery._trusted_gates()
+    if validator is None:
+        raise Stop("the trusted ledger validator is unavailable: stop before publishing")
+    history = after.replace("\r\n", "\n")
+    outstanding = validator.repair_evidence_problem(validator.history_entries(history))
+    if any(defect not in _outstanding(new["history"]) for defect in grant.selection):
+        raise Stop("ledger: the authorized defects aren't outstanding in this repair episode")
+    if outstanding and "missing:" not in outstanding:
+        raise Stop(f"ledger: {outstanding}")
+    expected = "repair-required" if outstanding else "verification-due"
+    if state != expected:
         raise Stop(f"ledger repair must be {expected} after this repair")
+    problems = validator.repair_history_problems(new["data"], history)
+    if problems:
+        raise Stop(f"ledger: {problems[0]}")
+
+
+def _outstanding(history: list[str]) -> set[str]:
+    """The defects the current repair episode recorded as outstanding."""
+    start = max((i for i, entry in enumerate(history) if re.fullmatch(r"repair: \S+ → repair-required", entry)),
+                default=len(history))
+    return {defect for entry in history[start + 1:]
+            if (match := re.fullmatch(r"repair outstanding: (D[0-9]+(?:,D[0-9]+)*)", entry))
+            for defect in match.group(1).split(",")}
 
 
 def _run(item: object, outcome: str) -> bool:

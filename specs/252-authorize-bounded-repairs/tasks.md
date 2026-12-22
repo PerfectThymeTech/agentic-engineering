@@ -50,7 +50,7 @@ and smoke steps from the quickstart and verify final bytes, not hand edits.
   (quickstart 5) rejects free-form `next=eligible` text, older proof and
   another tree on the PR, queue and readiness paths, and accepts the
   canonical record on the assessed tree.
-- [ ] T013 Test `tooling/tests/test_gates.py` and `tooling/tests/test_repair.py` first, then require consumption or disproval evidence for every outstanding defect before `verification-due` and limit a repair commit's ledger change to the single `repair` transition and appended history in `tooling/speckit/extensions/agentic/scripts/python/gates.py` and `tooling/ci/repair.py`, with generated companions (FR-002, FR-005).
+- [X] T013 Test `tooling/tests/test_gates.py` and `tooling/tests/test_repair.py` first, then require consumption or disproval evidence for every outstanding defect before `verification-due` and limit a repair commit's ledger change to the single `repair` transition and appended history in `tooling/speckit/extensions/agentic/scripts/python/gates.py` and `tooling/ci/repair.py`, with generated companions (FR-002, FR-005).
   Parse repair records only from the ledger's `## History` section.
   Check: `python3 -m unittest tooling.tests.test_gates tooling.tests.test_repair -v`
   (quickstart 5) refuses a bare transition, gate rewrites, hold clearing

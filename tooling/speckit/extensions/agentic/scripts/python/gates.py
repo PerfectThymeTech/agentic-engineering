@@ -167,13 +167,20 @@ REPAIR_TRANSITIONS = {
     "repair-required": {"verification-due"},
     "verification-due": {"repair-required", "none"},
 }
-REPAIR_RECORD_RE = re.compile(r"^- \d{4}-\d{2}-\d{2} — repair: (\S+) → (\S+)$", re.MULTILINE)
 # After a repair, only one canonical full-pass record proves completion. It sits after the latest entry into
 # `verification-due`, before the return to `none`, with no other repair record between, and it holds while only
 # the feature's ledger differs from the tree it assessed. Free-form `next=eligible` text never counts.
 PASS_RECORD_PREFIX = "full pass record: "
 PASS_RECORD_KEYS = ("ordinal", "type", "next", "eligible", "approval", "head", "base", "tree", "checks")
-REPAIR_ENTRY_RE = re.compile(r"^(?:repair: \S+ → \S+|repair consumed: .+)$")
+REPAIR_ENTRY_RE = re.compile(r"^(?:repair: \S+ → \S+|repair (?:consumed|outstanding|disproved): .+)$")
+# Each repair episode (from the entry into `repair-required`) names its outstanding defects; `verification-due`
+# needs a consumption record of a verified publication or a recorded disproval for every one of them.
+REPAIR_TRANSITION_RE = re.compile(r"^repair: (\S+) → (\S+)$")
+DEFECTS = r"(D[1-9][0-9]*(?:,D[1-9][0-9]*)*)"
+REPAIR_OUTSTANDING_RE = re.compile(rf"^repair outstanding: {DEFECTS}$")
+REPAIR_CONSUMED_RE = re.compile(rf"^repair consumed: question [0-9]+ {DEFECTS} by run [0-9]+ attempt [0-9]+ "
+                                r"from [0-9a-f]{40}$")
+REPAIR_DISPROVED_RE = re.compile(rf"^repair disproved: {DEFECTS} by run [0-9]+ attempt [0-9]+$")
 PROOF_REF_ENV = "SDD_PROOF_REF"
 SHA_RE = re.compile(r"[0-9a-f]{40}")
 
@@ -259,18 +266,63 @@ def _validate(data: dict[str, str]) -> list[str]:
 
 
 def repair_history_problems(data: dict[str, str], body: str) -> list[str]:
-    """The current repair state must be the end of an unbroken chain of recorded transitions."""
+    """The current repair state must be the end of an unbroken chain of transitions recorded in History."""
     if kind_of(data) != "sdd":
         return []
     expected = "none"
-    for old, new in REPAIR_RECORD_RE.findall(body):
+    entries = history_entries(body)
+    for index, entry in enumerate(entries):
+        match = REPAIR_TRANSITION_RE.match(entry)
+        if not match:
+            continue
+        old, new = match.groups()
         if old != expected or new not in REPAIR_TRANSITIONS.get(old, ()):
             return [f"repair history breaks at `{old} → {new}` (expected a change from `{expected}`)"]
+        if new == "verification-due":
+            problem = repair_evidence_problem(entries[:index])
+            if problem:
+                return [problem]
         expected = new
     state = data.get("repair", "none")
     if state != expected:
         return [f"repair `{state}` has no matching history record (last recorded: `{expected}`)"]
     return []
+
+
+def _defects(match: re.Match) -> list[str]:
+    return match.group(1).split(",")
+
+
+def repair_evidence_problem(entries: list[str]) -> str:
+    """Why the current repair episode can't enter `verification-due`, or ``""``: every outstanding defect it
+    recorded needs a consumption or disproval record, and evidence may only name those defects."""
+    start = max((i for i, entry in enumerate(entries) if re.match(r"^repair: \S+ → repair-required$", entry)),
+                default=None)
+    if start is None:
+        return "`verification-due` needs a repair episode that entered `repair-required`"
+    outstanding: list[str] = []
+    settled: list[str] = []
+    for entry in entries[start + 1:]:
+        if REPAIR_TRANSITION_RE.match(entry):
+            continue
+        if match := REPAIR_OUTSTANDING_RE.match(entry):
+            outstanding += _defects(match)
+        elif match := REPAIR_CONSUMED_RE.match(entry) or REPAIR_DISPROVED_RE.match(entry):
+            settled += _defects(match)
+        elif REPAIR_ENTRY_RE.match(entry):
+            return f"malformed repair record in History: `{entry}`"
+    if not outstanding:
+        return "`verification-due` needs the episode's `repair outstanding:` defects"
+    if len(set(outstanding)) != len(outstanding) or len(set(settled)) != len(settled):
+        return "a defect is recorded twice in the repair episode"
+    unknown = sorted(set(settled) - set(outstanding), key=lambda d: int(d[1:]))
+    if unknown:
+        return f"repair evidence names defects that aren't outstanding: {', '.join(unknown)}"
+    missing = sorted(set(outstanding) - set(settled), key=lambda d: int(d[1:]))
+    if missing:
+        return ("`verification-due` needs a consumption or disproval record for every outstanding defect; "
+                f"missing: {', '.join(missing)}")
+    return ""
 
 
 def format_pass_record(ordinal: int, approval: str, head: str, base: str, tree: str,
@@ -796,6 +848,10 @@ def cmd_set(args: argparse.Namespace) -> int:
         if (not problems and current in SCHEMAS["sdd"]["allowed"]["repair"]
                 and current not in REPAIR_TRANSITIONS.get(previous, ())):
             problems.append(f"repair can't change from `{previous}` to `{current}`")
+        if not problems and current == "verification-due":
+            problem = repair_evidence_problem(history_entries(body))
+            if problem:
+                problems.append(problem)
         if problems:
             raise SystemExit("error: " + "; ".join(problems))
     data["updated"] = _today()

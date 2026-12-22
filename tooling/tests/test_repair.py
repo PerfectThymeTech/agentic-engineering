@@ -153,7 +153,7 @@ SCOPE = {"paths": ["tooling/ci/repair.py", "tooling/tests/test_repair.py"], "che
          "blockers": ["Review history incomplete: 6 escalated threads"]}
 REQUIRED = (GATES.format(awaiting="human").replace("converge_gap_passes: 3\n",
                                                    "converge_gap_passes: 3\nrepair: repair-required\n")
-            + "- 2026-12-21 — repair: none → repair-required\n")
+            + "- 2026-12-21 — repair: none → repair-required\n- 2026-12-21 — repair outstanding: D1,D2\n")
 
 
 def evidence(defect="D1", **changes):
@@ -542,6 +542,24 @@ class RepairWriterTest(unittest.TestCase):
             ("ledger history", {gates_path: consumed.replace("- 2026-12-18 — approved for implementation by @owner\n",
                                                              "").encode()}, None),
             ("consumption", {gates_path: REQUIRED.encode()}, None),
+            ("ledger changed outside", {gates_path: consumed.replace("# Gate ledger", "# Gate ledger (edited)")
+                                        .encode()}, None),
+            ("ledger front matter", {gates_path: consumed.replace("repair: repair-required\n",
+                                                                  "repair: repair-required\n# note\n").encode()},
+             None),
+            ("single repair transition", {gates_path: (consumed + "- 2026-12-21 — repair outstanding: D3\n")
+                                          .encode()}, None),
+            ("single repair transition", {gates_path: (consumed + "- 2026-12-21 — repair disproved: D2 by run 9 "
+                                                       "attempt 1\n").encode()}, None),
+            ("single repair transition", {gates_path: (consumed.replace("repair: repair-required\n",
+                                                                        "repair: verification-due\n"))
+                                          .encode()}, None),
+            ("ledger repair must be repair-required", {gates_path: (
+                consumed.replace("repair: repair-required\n", "repair: verification-due\n")
+                + "- 2026-12-21 — repair: repair-required → verification-due\n").encode()}, None),
+            ("only move", {gates_path: (
+                consumed.replace("repair: repair-required\n", "repair: none\n")
+                + "- 2026-12-21 — repair: repair-required → none\n").encode()}, None),
             ("failure first", {}, {"D1": {**evidence["D1"], "before": {"test": test, "outcome": "success"}}}),
             ("failure first", {}, {"D1": {**evidence["D1"],
                                           "before": {"test": f"{test}_other", "outcome": "failure"}}}),
@@ -556,6 +574,21 @@ class RepairWriterTest(unittest.TestCase):
             with self.subTest(reason=reason, files=list(files)), self.assertRaisesRegex(repair.Stop, reason):
                 grant, before, changes, evidence = self.repaired(**files)
                 self.check(grant, before, changes, proof if proof is not None else evidence)
+
+        # The last outstanding defect: its consumption must move the episode to `verification-due`, once.
+        grant, before, changes, evidence = self.repaired()
+        single = REQUIRED.replace("repair outstanding: D1,D2", "repair outstanding: D1")
+        record = f"- 2026-12-21 — {repair.consumption(grant)}\n"
+        due = (single.replace("repair: repair-required\n", "repair: verification-due\n") + record
+               + "- 2026-12-21 — repair: repair-required → verification-due\n")
+        kept = [change for change in changes if change.path != gates_path]
+        for text, reason in ((single + record, "ledger repair must be verification-due"),
+                             (due + "- 2026-12-21 — repair: repair-required → verification-due\n",
+                              "single repair transition")):
+            with self.subTest(reason=reason), self.assertRaisesRegex(repair.Stop, reason):
+                self.check(grant, {**before, "gates": single}, [*kept, repair.Change(gates_path, text.encode())],
+                           evidence)
+        self.check(grant, {**before, "gates": single}, [*kept, repair.Change(gates_path, due.encode())], evidence)
 
         copy = ".specify/extensions/agentic/scripts/python/gates.py"
         grant, before, changes, evidence = self.repaired(**{copy: b"copy\n"})
@@ -733,6 +766,7 @@ class RepairEndToEndTest(unittest.TestCase):
 
     def record_obligation(self):
         self.ledger("set", "repair=repair-required", "awaiting=human")
+        self.ledger("log", "repair outstanding: D1")
         self.api.head = self.commit("record the repair obligation")
 
     def ask_and_grant(self):

@@ -59,6 +59,7 @@ def run(*argv):
 
 
 CONSUMED = "repair consumed: question 812 D1,D2 by run 9 attempt 1 from " + "a" * 40
+OUTSTANDING = "repair outstanding: D1,D2"
 
 
 def assessed_tree(feature):
@@ -86,6 +87,7 @@ def repaired_ledger(feature, *steps, proof=True):
     run("log", "--feature-dir", str(feature), "converged after 1 pass(es); tests green")
     run("set", "--feature-dir", str(feature), "repair=repair-required", "converge=in-progress",
         "implement=in-progress", "awaiting=agent")
+    run("log", "--feature-dir", str(feature), OUTSTANDING)
     run("log", "--feature-dir", str(feature), CONSUMED)
     run("set", "--feature-dir", str(feature), "repair=verification-due")
     for ordinal, step in enumerate(steps, 2):
@@ -161,6 +163,9 @@ class GatesLedgerTest(unittest.TestCase):
     def set_repair(self, *pairs):
         return run("set", "--feature-dir", str(self.dir), *pairs)
 
+    def log(self, message):
+        return run("log", "--feature-dir", str(self.dir), message)
+
     def repair_records(self):
         return re.findall(r"^- \d{4}-\d{2}-\d{2} — repair: (\S+) → (\S+)$",
                           (self.dir / "gates.md").read_text(encoding="utf-8"), re.M)
@@ -203,7 +208,13 @@ class GatesLedgerTest(unittest.TestCase):
         self.set_repair("repair=repair-required")
         with self.assertRaises(SystemExit):
             self.set_repair("repair=none")
-        for state in ("verification-due", "repair-required", "verification-due", "none"):
+        self.log(OUTSTANDING)
+        self.log(CONSUMED)
+        self.set_repair("repair=verification-due")
+        self.set_repair("repair=repair-required")
+        self.log("repair outstanding: D3")
+        self.log("repair disproved: D3 by run 10 attempt 2")
+        for state in ("verification-due", "none"):
             self.set_repair(f"repair={state}")
         self.assertEqual(self.repair_records(), [
             ("none", "repair-required"), ("repair-required", "verification-due"),
@@ -214,6 +225,47 @@ class GatesLedgerTest(unittest.TestCase):
         run("init", "--feature-dir", str(assessment), "--kind", "assess")
         with self.assertRaises(SystemExit):
             run("set", "--feature-dir", str(assessment), "repair=repair-required")
+
+    def test_verification_due_needs_consumption_or_disproval_for_every_outstanding_defect(self):
+        ledger = self.dir / "gates.md"
+        self.set_repair("repair=repair-required")
+        with self.assertRaises(SystemExit):
+            self.set_repair("repair=verification-due")
+        self.log(OUTSTANDING)
+        self.log("repair consumed: question 812 D1 by run 9 attempt 1 from " + "a" * 40)
+        with self.assertRaises(SystemExit):
+            self.set_repair("repair=verification-due")
+        prefix = ledger.read_text(encoding="utf-8")
+        self.assertIn("## Accepted risks\n", prefix)
+        for extra in ("repair disproved: D3 by run 9 attempt 2", "repair disproved: D2 by run 9",
+                      "repair consumed: question 812 D1 by run 9 attempt 1 from " + "a" * 40):
+            with self.subTest(extra=extra):
+                ledger.write_text(prefix, encoding="utf-8")
+                self.log(extra)
+                with self.assertRaises(SystemExit):
+                    self.set_repair("repair=verification-due")
+        ledger.write_text(prefix.replace("## Accepted risks\n", "## Accepted risks\n\n- 2026-12-22 — repair "
+                                         "disproved: D2 by run 9 attempt 2\n"), encoding="utf-8")
+        with self.assertRaises(SystemExit):
+            self.set_repair("repair=verification-due")
+        ledger.write_text(prefix, encoding="utf-8")
+        self.log("repair disproved: D2 by run 9 attempt 2")
+        self.set_repair("repair=verification-due")
+        self.assertEqual(run("check", "--feature-dir", str(self.dir))[0], 0)
+
+        # Hand edits fail `check` the same way: a transition outside History, or one without evidence.
+        good = ledger.read_text(encoding="utf-8")
+        for name, text in {
+            "transition outside History": re.sub(r"^- \S+ — repair: repair-required → verification-due\n", "",
+                                                 good, flags=re.M).replace("## Accepted risks\n", "## Accepted risks\n\n"
+                                                       "- 2026-12-22 — repair: repair-required → verification-due\n"),
+            "evidence removed": re.sub(r"^- \S+ — repair disproved: .*\n", "", good, flags=re.M),
+        }.items():
+            with self.subTest(name):
+                self.assertNotEqual(text, good)
+                ledger.write_text(text, encoding="utf-8")
+                code, output = run("check", "--feature-dir", str(self.dir))
+                self.assertEqual(code, 1, output)
 
     def test_check_rejects_repair_states_that_lost_their_history(self):
         ledger = self.dir / "gates.md"
@@ -297,6 +349,7 @@ class GatesLedgerTest(unittest.TestCase):
             record_pass(self.dir, 2, "f" * 40)
         (self.dir / "tasks.md").write_text("- [x] T001 done\n", encoding="utf-8")
         run("set", "--feature-dir", str(self.dir), "repair=repair-required")
+        run("log", "--feature-dir", str(self.dir), OUTSTANDING)
         run("log", "--feature-dir", str(self.dir), CONSUMED)
         run("set", "--feature-dir", str(self.dir), "repair=verification-due")
         for bad in (["--tree", "abc"], ["--check", "CI"], ["--ordinal", "0"]):
