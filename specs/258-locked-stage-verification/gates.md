@@ -1,13 +1,13 @@
 ---
 feature: 258-locked-stage-verification
 issue: 258
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 2
+analyze: in-progress
+analyze_passes: 3
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -69,3 +69,5 @@ on the human's behalf.
 - 2026-12-22 — clarify passed: fresh scan found nothing to ask (edits follow Q20 and Q22)
 - 2026-12-22 — plan created or updated: research D9 and data-model overlap wording aligned with FR-017
 - 2026-12-22 — tasks created or updated: unchanged; T001 already names the overlap-coverage blocker
+- 2026-12-22 — analyze pass 3 started on c5ddf63
+- 2026-12-22 — analyze pass 3: 1 finding(s) posted as questions (B5 HIGH as P258f Q24, round 3, revision c5ddf63)

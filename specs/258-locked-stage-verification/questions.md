@@ -1,12 +1,95 @@
 ---
 feature: 258-locked-stage-verification
 gate: analyze
-round: 2
-status: answered
-presentation_id: P258e
+round: 3
+status: open
+presentation_id: P258f
 ---
 
-# Questions: analyze round 2 (presentation P258e)
+# Questions: analyze round 3 (presentation P258f)
+
+Design only. Answering this question authorizes no run, lock, dispatch,
+retry, private read, change to #185 or its linked issue, setting change,
+readiness or merge. The procedure stays **unverified**.
+
+Analyze pass 3 ran read-only on the spec, plan and tasks at `c5ddf63`,
+after P258e (Q20-Q23) was integrated. It found one finding that needs a
+human. Answer from any device:
+
+- **On the pull request**, one comment that starts with `@copilot`, for
+  example: `@copilot P258f Q24: A`.
+- **In a live agent session**, answer in chat with the presentation ID
+  `P258f`.
+
+`Q24: yes` or `Q24: recommended` accepts the recommendation. A short
+answer allows ten words. B5 is HIGH, so it can't be accepted as a known
+risk. Implementation approval is asked separately, only after a clean
+pass.
+
+### Analysis scan
+
+```json
+{"revision": "c5ddf63", "pass": 3, "finding_ids": ["B5"]}
+```
+
+| Finding | Severity | Location | Summary | Choice |
+| --- | --- | --- | --- | --- |
+| <a id="b5"></a>B5 | HIGH | spec.md FR-004, FR-009a Overlap coverage, Edge Cases, FR-017; research.md D9; data-model.md `Overlap coverage.state`; contracts/fixtures.md F41 | Uncertain V1 coverage both refuses at V1 and makes changes unexpected writes | Q24 |
+
+Size: 6 tasks, 3 phases, largest phase 3 tasks; no limit exceeded, so no
+`SIZE` finding. B1-B4 (pass 2) are resolved by the integrated P258e
+answers and didn't recur.
+
+## Ready
+
+## Q24: Outcome of uncertain overlap coverage at V1
+
+**Question:** When V1's overlap coverage is uncertain, does the run refuse
+before the lock, or take the lock and treat every change that needs
+attribution as an `unexpected write`? (B5, HIGH)
+
+Why it matters: the artifacts say both. Q22 A states that uncertain
+coverage makes changes `unexpected write`. When I integrated it, FR-004
+also gained a V1 precondition, "coverage of those lists not uncertain",
+and FR-017 now says coverage counts as uncertain until the independent
+review accepts a method that rules out runs missing every list. Together
+they mean every run refuses at V1 until then. The edge case, FR-009a,
+research D9, `Overlap coverage.state` and F41 still describe only the
+`unexpected write` path. That FR-004 wording is my inference, not your
+choice, so I need your decision before analysis can pass.
+
+**Recommended:** Option A: refusing before the lock spends no
+single-use lock or authorization on a run whose gates-run effects can't
+be attributed. The lock-step gates run normally changes a phase label or
+the status block, so under B such a run would almost always take the lock
+and then stop.
+
+| Option | Description |
+| --- | --- |
+| A | Keep the FR-004 condition: uncertain V1 coverage (a second page, a run in two lists or with conflicting statuses, or no accepted method) refuses at V1, before any write. `unexpected write` applies only to uncertainty found after V1 (V3, V4 and the post-run check's run list). Align the edge case, FR-009a, D9, `Overlap coverage.state` and F41 (`refused`). |
+| B | Remove the FR-004 coverage condition (a listed #185 run still refuses). Uncertain coverage only makes changes that need attribution `unexpected write`, as Q22 A states; remove the FR-017 sentence added in `c5ddf63`. |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [B5](#b5) (HIGH), [FR-004 and FR-009a](spec.md#functional-requirements).
+Scope, premises and consequences: outcome of uncertain overlap coverage
+found at V1. Premises: Q22 A states uncertain coverage makes changes
+`unexpected write`; the integrated FR-004 refuses at V1 on uncertain
+coverage; coverage counts as uncertain until the review accepts a method;
+the lock-step gates run normally writes. Consequence: changes FR-004 or
+FR-009a, the edge cases, FR-017, research D9, data-model
+`Overlap coverage.state`, F41 and the quickstart fixture list.
+
+## Blocked
+
+None.
+
+## Settled
+
+- Q20-Q23 (P258e, analyze round 2): answered A with safeguards by
+  @marvinbuss and integrated; see the round 2 record below. Their
+  findings B1-B4 didn't recur in pass 3.
+
+## Analyze record (round 2, presentation P258e, answered)
 
 Design only. Answering these questions authorizes no run, lock, dispatch,
 retry, private read, change to #185 or its hold, setting change, readiness
@@ -26,7 +109,7 @@ allows ten words. Only Q23 (MEDIUM) can be accepted as a known risk, with
 a reason (`accept Q23: <reason>`). Implementation approval is asked
 separately, only after a clean pass.
 
-### Analysis scan
+#### Analysis scan
 
 ```json
 {"revision": "f3c2d54", "pass": 2, "finding_ids": ["B1", "B2", "B3", "B4"]}
@@ -42,11 +125,11 @@ separately, only after a clean pass.
 Size: 6 tasks, 3 phases, largest phase 3 tasks; no limit exceeded, so no
 `SIZE` finding.
 
-## Ready
+### Ready
 
 None. P258e was answered; see [Settled](#settled).
 
-## Q20: Gates-run writes after the window
+### Q20: Gates-run writes after the window
 
 **Question:** How should we observe and bound the gates-run writes on #185 that happen after V4? (B1, HIGH)
 
@@ -75,7 +158,7 @@ the release's gates run acts after V4 and is reported `not observed`; the
 opening wait ends after 240 s. Consequence: changes FR-009, FR-012, FR-016,
 procedure.md, the fixtures and the manual cleanup accounting.
 
-## Q21: Unverified opening step
+### Q21: Unverified opening step
 
 **Question:** What should the run do when the unchanged opening step can't verify its gates run? (B2, HIGH)
 
@@ -103,7 +186,7 @@ opening; the opening wait ends after 240 s; an unverified opening skips
 the agent. Consequence: adds an FR-011 stop reason, an edge case and
 fixture F39.
 
-## Q22: Overlap reads for attribution
+### Q22: Overlap reads for attribution
 
 **Question:** Which reads establish that no other bot-writing run overlapped a gates run (FR-009a condition c)? (B3, HIGH)
 
@@ -131,7 +214,7 @@ progress or queued at the read; a run created earlier can overlap and
 finish before V3; the bot identity alone never attributes. Consequence:
 changes V1, the cap accounting, F22, quickstart section 4 and research D9.
 
-## Q23: Linked-issue label sync
+### Q23: Linked-issue label sync
 
 **Question:** Is the gates runs' label sync on the issue #185's ledger names a permitted effect? (B4, MEDIUM)
 
@@ -159,11 +242,11 @@ step also syncs the linked issue; the design added it as the agent's
 reading. Consequence: confirms or changes FR-009, FR-016, the
 authorization's effects line and research D9.
 
-## Blocked
+### Blocked
 
 None.
 
-## Settled
+### Settled
 
 - Q20: A (P258e), with safeguards. Integrated as a post-run read-only
   check in [FR-009, FR-012, FR-016 and FR-017](spec.md#functional-requirements)
@@ -177,7 +260,7 @@ None.
 - Q23: A (P258e), with safeguards. Integrated in
   [FR-009 and FR-016](spec.md#functional-requirements).
 
-### Live reply to P258e
+#### Live reply to P258e
 
 Verified on 2026-12-21: the pull request head was still `f1e78c0`, it was
 open and draft with no assignee and no review, every commit on the branch
@@ -212,6 +295,7 @@ This answer authorizes no implementation, run, lock, dispatch, change to
 Clarify round 3 (P258d, Q19), analyze round 1 (P258c, Q10-Q18) and clarify
 rounds 1-2 (P258a Q1-Q5, P258b Q6, Q7, Q9) are settled below. Q8 is
 withdrawn.
+
 
 
 ## Clarify record (round 3, presentation P258d, answered)
