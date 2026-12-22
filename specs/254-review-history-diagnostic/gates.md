@@ -133,3 +133,5 @@ on the human's behalf.
 - 2026-12-22 — paused after T007: session time budget (T008 pre-check host does not fit the remaining budget above the reserve); next T008-T009
 - 2026-12-22 — resumed: implement T008-T009 from f25566c (sole writer, head = origin, design 1bd0d58 unchanged apart from approval record and task ticks)
 - 2026-12-22 — T008 done: pre-check stage hosts the reviewed script byte-for-byte in a token-less Node child; 77/77 module tests pass offline; derivation now applies the readers' per-thread comment order rule (Q49)
+- 2026-12-22 — T009 done: pre-check stage inherits R6 precedence tests; a single-view reader category now uses the stage's own view table (pre-check duplicate label node -> graphql inconsistent); added removed-latest-start, access-fault precedence, thread fault before REST read and REST-unread cases; 90 module tests pass, offline fixtures only
+- 2026-12-22 — paused after T009: Phase 3 done (one-phase limit)

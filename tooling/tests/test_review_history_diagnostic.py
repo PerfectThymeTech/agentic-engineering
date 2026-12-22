@@ -1761,6 +1761,80 @@ class PrecheckStageTest(unittest.TestCase):
         self.assertEqual(result.outcome, "graphql inconsistent")
 
 
+
+class PrecheckRunner:
+    """`run_stage(stage, ...)` for the pre-check, so T007's precedence cases run unchanged for it (T009)."""
+
+    def __init__(self):
+        self.runner = PrecheckStageTest()
+        self.runner.reference = control_reference()
+
+    def run_stage(self, stage, data=None, override=None, ref=None, **changes):
+        assert stage == "precheck"
+        return self.runner.run_stage(data, override, ref, **changes)
+
+
+@needs_node
+class PrecheckPrecedenceTest(OutcomePrecedenceTest):
+    """T009: research.md R6 for the pre-check: the same seven fault classes and precedence cases as T007."""
+    STAGES = ("precheck",)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.runner = PrecheckRunner()
+
+    def test_rest_unread_with_graphql_read_is_source_skipped(self):
+        quiet = control()
+        for thread in quiet["review_threads"]:
+            thread["isResolved"] = False
+        result, transport, _ = self.runner.run_stage("precheck", quiet, ref=control_reference(quiet))
+        self.assertEqual((result.outcome, result.reason), ("source skipped", "not read"))
+        self.assertEqual((transport.views["precheck", "rest"].read, transport.views["precheck", "graphql"].read),
+                         (False, True))
+
+    def test_removing_the_latest_start_before_a_boundary_reply(self):
+        views = derived().views
+        for source in ("rest", "graphql"):
+            boundary = min((b for b in views[source].boundaries if b["eligible"]), key=lambda b: b["utc"])
+            latest = next(s for s in views[source].starts if s["event_id"] == boundary["start_event_id"])
+            data = control()
+            if source == "rest":
+                for page in data["rest_timeline_pages"]:
+                    page[:] = [e for e in page if str(e.get("id")) != latest["event_id"]
+                               and e.get("node_id") != latest["event_id"]]
+            else:
+                for page in data["graphql_label_pages"]:
+                    page["nodes"] = [n for n in page["nodes"] if n["id"] != latest["event_id"]]
+            expected = "rest incomplete" if source == "rest" else "graphql inconsistent"
+            with self.subTest(source):
+                self.assertEqual({o for o, _ in self.outcomes(data=data).values()}, {expected})
+
+    def test_access_faults_win_over_source_faults_and_skips(self):
+        for name, mutate in {
+            "missing reply author": lambda d: d["review_threads"][0]["comments"]["nodes"][1].update(author=None),
+            "ghost decision author": lambda d: d["review_threads"][0]["comments"]["nodes"][2].update(
+                author={"__typename": "User", "login": "ghost"}),
+        }.items():
+            for extra in ("none", "rest omission", "quiet"):
+                data = control()
+                mutate(data)
+                if extra == "rest omission":
+                    for page in data["rest_timeline_pages"]:
+                        page[:] = [e for e in page if e not in lock_events(control())[:1]]
+                if extra == "quiet":
+                    for thread in data["review_threads"]:
+                        thread["isResolved"] = False
+                with self.subTest(name=name, extra=extra):
+                    self.assertBoth(("equivalence not established", "access differs"), data=data)
+
+    def test_a_thread_fault_before_the_rest_read_is_graphql_inconsistent_not_skipped(self):
+        data = control()
+        data["review_threads"][0]["isResolved"] = "yes"
+        result, transport, _ = self.runner.run_stage("precheck", data)
+        self.assertEqual(result.outcome, "graphql inconsistent")
+        self.assertFalse(transport.views["precheck", "rest"].read)
+
+
 UTC_TEXT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 
 

@@ -1123,7 +1123,8 @@ def _thread_faults(transport: Transport, stage: str) -> set:
     return faults
 
 
-def _view_reason(view: View, faults: set, compared: dict | None, reviewed: dict, category: str) -> str:
+def _view_reason(view: View, faults: set, compared: dict | None, reviewed: dict, category: str,
+                 table: dict = CATEGORY_VIEWS) -> str:
     kinds = view.faults | faults
     for kind, reason in FAULT_REASON:
         if kind in kinds:
@@ -1135,7 +1136,7 @@ def _view_reason(view: View, faults: set, compared: dict | None, reviewed: dict,
             return "count mismatch"
         if any(compared[k] != reviewed[k] for k in ("start_digest", "boundary_digest", "boundary_id_digest")):
             return "digest mismatch"
-    if category and CATEGORY_VIEWS.get(category) == (view.source,):
+    if category and table.get(category) == (view.source,):
         return CATEGORY_REASON.get(category, "invalid record")
     return ""
 
@@ -1151,7 +1152,8 @@ def classify(transport: Transport, stage: str, reader, derivation: Derivation, d
         view = derivation.views[source]
         compared[source] = (digest_view(view.starts, view.boundaries, digests["cutoff"])
                             if view.read and derivation.boundaries_known else None)
-        reasons[source] = _view_reason(view, extra[source], compared[source], digests["views"][source], category)
+        reasons[source] = _view_reason(view, extra[source], compared[source], digests["views"][source], category,
+                                       table)
     if _access_differs(transport, stage, derivation):
         return "equivalence not established", "access differs"
     binding["access"] = "demonstrated"
