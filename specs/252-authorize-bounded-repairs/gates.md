@@ -143,3 +143,5 @@ on the human's behalf.
 - 2026-12-22 — review round 19: 0 applied, 0 rejected, 1 escalated
 - 2026-12-22 — review round 20: 0 applied, 0 rejected, 4 escalated
 - 2026-12-22 — review round 21: 0 applied, 0 rejected, 1 escalated
+- 2026-12-22 — resumed: T014 (phase 3) after Q23 approval check at 5d50c06; head 17a8d10, no other active writer
+- 2026-12-22 — T014 done: hosted run/job/step/tested read from GitHub (test_hosted_results_come_from_github_and_a_later_pass_retires_one_defect, test_questions_bind_to_their_repair_episode_and_the_pull_requests_own_feature); test_repair 33 ok, test_pr_state+test_gates 321 ok

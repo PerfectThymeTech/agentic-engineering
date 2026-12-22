@@ -381,7 +381,7 @@ class RepairDecisionTest(unittest.TestCase):
 BRANCH = "copilot/demo"
 ROUTE = "graphql-create-commit-on-branch"
 CALLER = {"run": 55, "attempt": 1}
-PR_DATA = {"number": NUMBER, "state": "open", "merged": False, "created_at": "2026-12-20T08:00:00Z",
+PR_DATA = {"number": NUMBER, "state": "open", "merged": False, "created_at": "2026-12-20T08:00:00Z", "changed_files": 2,
            "head": {"ref": BRANCH, "sha": HEAD, "repo": {"id": 18, "full_name": REPO}},
            "base": {"ref": "main", "sha": BASE, "repo": {"id": 18, "full_name": REPO}}}
 
@@ -692,12 +692,30 @@ class FakeGitHub:
         self.head, self.comments, self.payloads, self.remote_gates = head, [], [], ""
         self.runs = [agent_run(40, "2026-12-20T09:00:00Z")]
         self.graphql = lambda payload: (_ for _ in ()).throw(ci_recovery.Ineligible("transport lost"))
+        # CI run 101 as GitHub reports it: job ID -> (attempt, name, conclusion); the run tested `ci_head`.
+        self.ci_head, self.latest = None, 1
+        self.jobs = {501: (1, "Harness checks", "failure"), 502: (1, "Project checks", "failure")}
+
+    def job(self, job_id):
+        attempt, name, conclusion = self.jobs[job_id]
+        return {"id": job_id, "run_id": 101, "run_attempt": attempt, "name": name, "status": "completed",
+                "conclusion": conclusion, "head_sha": self.ci_head or self.head, "runner_id": 7,
+                "steps": [{"name": "Unit tests", "conclusion": conclusion}]}
 
     def request(self, args):
         if args == [f"repos/{REPO}/pulls/{NUMBER}"]:
             pr = deepcopy(PR_DATA)
             pr["head"]["sha"] = self.head
             return pr
+        if args[0].startswith(f"repos/{REPO}/actions/jobs/"):
+            return self.job(int(args[0].rsplit("/", 1)[1]))
+        if args == [f"repos/{REPO}/actions/runs/101"]:
+            return {"id": 101, "head_sha": self.ci_head or self.head, "head_branch": BRANCH,
+                    "head_repository": {"id": 18}, "pull_requests": [{"number": NUMBER}], "status": "completed",
+                    "run_attempt": self.latest, "path": ".github/workflows/ci.yml",
+                    "display_title": f"sdd-ci-merge-{TESTED}"}
+        if args == [f"repos/{REPO}/git/commits/{TESTED}"]:
+            return {"sha": TESTED, "parents": [{"sha": BASE}, {"sha": self.ci_head or self.head}]}
         if args[:2] == ["graphql", "--input"]:
             self.payloads.append(json.loads(Path(args[2]).read_text(encoding="utf-8")))
             return self.graphql(self.payloads[-1])
@@ -708,6 +726,10 @@ class FakeGitHub:
     def pages(self, path, key=""):
         if path == f"issues/{NUMBER}/comments":
             return list(self.comments)
+        if path == f"pulls/{NUMBER}/files":
+            return [{"filename": f"specs/{FEATURE}/gates.md"}, {"filename": RepairEndToEndTest.FIX}]
+        if path == f"actions/runs/101/attempts/{self.latest}/jobs":
+            return [self.job(job_id) for job_id, (attempt, _, _) in self.jobs.items() if attempt == self.latest]
         if path.startswith("actions/runs?event=dynamic"):
             return list(self.runs)
         if path.startswith("pulls?state=all"):
@@ -757,9 +779,9 @@ class RepairEndToEndTest(unittest.TestCase):
         return code, out.getvalue()
 
     def cli(self, operation, **fields):
-        request = {"operation": operation, "pr": NUMBER, "feature_dir": self.dir.as_posix(), "tested": TESTED,
+        request = {"operation": operation, "pr": NUMBER, "feature_dir": self.dir.as_posix(),
                    "identity": {**IDENTITY, "approval": self.approval},
-                   "evidence": [evidence("D1", head=self.api.head)], "scope": self.scope,
+                   "evidence": [evidence("D1")], "scope": self.scope,
                    "route": ROUTE, **fields}
         return repair.run(request, self.api, server=SERVER,
                           environ={"GITHUB_RUN_ID": "55", "GITHUB_RUN_ATTEMPT": "1"})
@@ -795,8 +817,10 @@ class RepairEndToEndTest(unittest.TestCase):
         with self.assertRaisesRegex(repair.Stop, "record the repair obligation in the ledger first"):
             self.cli("question")
         self.record_obligation()
+        self.api.ci_head = self.approval
         with self.assertRaisesRegex(repair.Stop, "stale evidence"):
-            self.cli("question", evidence=[evidence("D1", head=self.approval)])
+            self.cli("question")
+        self.api.ci_head = None
         asked = self.cli("question")
         self.assertIn("Review history incomplete", asked["body"])
         self.api.comments.append(posted(900, asked["body"]))
@@ -813,6 +837,73 @@ class RepairEndToEndTest(unittest.TestCase):
         Path(self.FIX).write_text("premature\n", encoding="utf-8")
         with self.assertRaisesRegex(repair.Stop, "uncommitted changes"):
             self.cli("decide")
+
+    def test_hosted_results_come_from_github_and_a_later_pass_retires_one_defect(self):
+        self.ledger("set", "repair=repair-required", "awaiting=human")
+        self.ledger("log", "repair outstanding: D1,D2")
+        self.api.head = self.commit("record the repair obligation")
+        forged = {"attempt": 9, "latest_attempt": 9, "job": 501, "step": "Forged step", "check": "Forged check",
+                  "conclusion": "failure", "runner": True, "head": "e" * 40, "base": "e" * 40, "tested": "e" * 40}
+        request = {"evidence": [evidence("D1", **forged), evidence("D2", job=502)]}
+        both = self.cli("question", **request)
+        self.assertNotIn("retired", both)
+        for fact in ("| D1 |", "| D2 |", "101 · 1 · 501", "101 · 1 · 502", f"tested `{TESTED}`", "Project checks"):
+            self.assertIn(fact, both["body"])
+        for forged_fact in ("Forged", "e" * 40, " · 9 · "):
+            self.assertNotIn(forged_fact, both["body"])
+        self.api.comments.append(posted(900, both["body"]))
+
+        # A rerun of the failed jobs: the harness still fails, the project checks now pass on the same inputs.
+        head = self.api.head
+        self.api.latest = 2
+        self.api.jobs.update({601: (2, "Harness checks", "failure"), 602: (2, "Project checks", "success")})
+        changed = self.cli("question", **request)
+        self.assertEqual(self.api.head, head, "retiring a defect needs no push")
+        self.assertEqual(changed["retired"], ["repair disproved: D2 by run 101 attempt 2"])
+        self.assertEqual((changed["action"], changed["supersedes"]), ("post", [900]))
+        self.assertIn("| D1 |", changed["body"])
+        self.assertIn("101 · 2 · 601", changed["body"])
+        self.assertNotIn("| D2 |", changed["body"])
+
+        self.api.jobs[601] = (2, "Harness checks", "success")
+        self.assertEqual(self.cli("question", **request),
+                         {"action": "retire", "retired": ["repair disproved: D1 by run 101 attempt 2",
+                                                          "repair disproved: D2 by run 101 attempt 2"]})
+        with self.assertRaisesRegex(repair.Stop, "disproved every defect"):
+            self.cli("preflight", **request)
+
+        for jobs, reason in (({501: (1, "Harness checks", "cancelled")}, "transient"),
+                             ({501: (1, "Harness checks", "success")}, "transient"),
+                             ({502: (1, "Project checks", "failure")}, "missing evidence")):
+            with self.subTest(jobs=jobs), self.assertRaisesRegex(repair.Stop, reason):
+                self.api.latest, self.api.jobs = 1, dict(jobs)
+                self.cli("question")
+
+    def test_questions_bind_to_their_repair_episode_and_the_pull_requests_own_feature(self):
+        self.record_obligation()
+        self.ledger("log", "repair disproved: D1 by run 101 attempt 1")
+        self.ledger("set", "repair=verification-due")
+        self.ledger("set", "repair=repair-required")
+        self.ledger("log", "repair outstanding: D1")
+        self.api.head = self.commit("a second repair episode")
+        current = self.cli("question")
+        self.assertIn("repair episode 2", current["body"])
+        self.api.comments.append(posted(900, current["body"].replace("repair episode 2", "repair episode 1")))
+        again = self.cli("question")
+        self.assertEqual((again["action"], again["supersedes"]), ("post", [900]))
+        self.api.comments.append(posted(901, again["body"], at="2026-12-21T09:30:00Z"))
+        self.assertEqual(self.cli("question")["action"], "reuse")
+
+        other = Path("specs", "043-other")
+        other.mkdir()
+        for name in ("spec.md", "plan.md", "tasks.md", "questions.md", "gates.md"):
+            text = (self.dir / name).read_text(encoding="utf-8")
+            (other / name).write_text(text.replace(FEATURE, "043-other").replace("issue: 42", "issue: 43"),
+                                      encoding="utf-8", newline="\n")
+        self.api.head = self.commit("another approved feature")
+        with self.assertRaisesRegex(repair.Stop, "owns another feature"):
+            self.cli("question", feature_dir=other.as_posix(),
+                     identity={**IDENTITY, "feature": "043-other", "issue": 43, "approval": self.approval})
 
     def test_uncertain_publication_is_never_retried(self):
         self.record_obligation()
@@ -939,6 +1030,7 @@ class RepairPromptTest(unittest.TestCase):
     REQUIRED = {
         "converge": ("**Bounded repair decision.**", "python3 tooling/ci/repair.py",
                      "`gates.py set repair=repair-required converge=in-progress`", "`question`", "`reuse`",
+                     "log each `retired` record unchanged", "`retire` leaves nothing to ask",
                      "`@copilot repair <question-id>: D1, D2`", "`@copilot decline <question-id>`",
                      "lists every conflicting reply", "before the first file or task edit",
                      "`route: graphql-create-commit-on-branch`", "Never use `git push`, `report_progress` or a retry",

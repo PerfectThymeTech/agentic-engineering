@@ -81,7 +81,7 @@ accepted selection with the original human reply.
   cross-PR, edited, superseded, quoted or duplicate-ID replies never grant.
   Conflicts stay blocked until answered, including replies to older
   questions, an incomplete list and a further conflict.
-- [ ] T014 [US1] Test `tooling/tests/test_repair.py` first, then read the failed run, latest attempt, job, step and tested revisions from GitHub in `tooling/ci/repair.py` at question, preflight and publish time, retire disproved defects without a grant, bind questions to their repair episode and resolve the feature from the PR's own changed files (FR-001, FR-002, FR-004).
+- [X] T014 [US1] Test `tooling/tests/test_repair.py` first, then read the failed run, latest attempt, job, step and tested revisions from GitHub in `tooling/ci/repair.py` at question, preflight and publish time, retire disproved defects without a grant, bind questions to their repair episode and resolve the feature from the PR's own changed files (FR-001, FR-002, FR-004).
   Check: `python3 -m unittest tooling.tests.test_repair -v` (quickstart 5)
   shows a changed upstream result disproving one of two defects without
   changing the request or head, refuses an earlier-episode question and

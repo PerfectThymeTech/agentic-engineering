@@ -6,9 +6,12 @@ A missing fact, a transient failure or a disputed review is a named stop, never 
 
 Command line (the agent's entry point, run from the repository root on the pull request's head):
 send one JSON object on stdin with `operation` (`question`, `decide`, `preflight` or `publish`),
-`pr`, `feature_dir`, `tested`, `identity`, `evidence` and `scope`; `preflight` and `publish` add
-`route`, and `publish` adds `results`, `generated` and `headline`. It reads the pull request, its
-comments and runs itself and prints one JSON object: the result, or `{"stop": reason}` (exit 2).
+`pr`, `feature_dir`, `identity`, `evidence` and `scope`; `preflight` and `publish` add `route`, and
+`publish` adds `results`, `generated` and `headline`. Each evidence item names only its defect,
+task, outcome, failed `run` and `job` and the local reproduction: the workflow, latest attempt, job,
+step, conclusion and tested revisions are read from GitHub at every operation, never taken from the
+request. It reads the pull request, its changed files, comments and runs itself and prints one JSON
+object: the result, or `{"stop": reason}` (exit 2).
 Environment: GITHUB_REPOSITORY, BLOCKED_USERS, gh credentials, and GITHUB_RUN_ID and
 GITHUB_RUN_ATTEMPT for the implementing run.
 """
@@ -93,6 +96,19 @@ class Obligation:
     paths: tuple[str, ...]  # Obligation.scope: permitted edits, required checks and remaining blockers
     checks: tuple[str, ...]
     blockers: tuple[str, ...]
+    episode: int = 1  # the ledger's repair episode: entries into `repair-required` so far
+
+
+@dataclass(frozen=True)
+class Disproval:
+    """A defect a later hosted attempt passed on the same inputs: it retires without a grant."""
+    id: str
+    run: int
+    attempt: int
+    job: int
+
+    def record(self) -> str:
+        return f"repair disproved: {self.id} by run {self.run} attempt {self.attempt}"
 
 
 @dataclass(frozen=True)
@@ -223,6 +239,7 @@ def obligation(identity: dict, evidence: list, scope: dict, target: Target, ledg
         raise Stop("record the repair obligation in the ledger first, then recheck on the new head")
     if data.get("approval") != "approved":
         raise Stop("implementation isn't approved")
+    episode = sum(1 for entry in ledger["history"] if EPISODE_RE.fullmatch(entry))
 
     if not isinstance(evidence, list) or not evidence:
         raise Stop("no defect to repair")
@@ -250,7 +267,77 @@ def obligation(identity: dict, evidence: list, scope: dict, target: Target, ledg
     if not isinstance(blockers, list) or not all(isinstance(b, str) and 0 < len(b) <= 500 for b in blockers):
         raise Stop("missing scope: remaining blockers")
     return Obligation(feature, issue, approval, ordinal, found[0][0], failures,
-                      tuple(paths), tuple(checks), tuple(blockers))
+                      tuple(paths), tuple(checks), tuple(blockers), episode)
+
+
+EPISODE_RE = re.compile(r"repair: \S+ → repair-required")
+MERGE_TITLE_RE = re.compile(r"sdd-ci-merge-([0-9a-f]{40})")
+
+
+def hosted(api, item: object, pr: dict) -> dict | Disproval:
+    """Obligation.failures as GitHub reports them, or the later attempt that disproves the defect.
+
+    The request names the failed run and job; the workflow, latest attempt, the same job in that
+    attempt, its failed step, conclusion, runner and the tested head, base and merge come from
+    GitHub. Hosted facts in the request are ignored, never trusted."""
+    if not isinstance(item, dict):
+        raise _missing("defect", "")
+    defect = item.get("id")
+    if not isinstance(defect, str) or not DEFECT_RE.fullmatch(defect):
+        raise _missing("defect ID", "")
+    where = f" for {defect}"
+    run_id, job_id = _number(item, "run", where), _number(item, "job", where)
+    head, base = pr["head"]["sha"], pr["base"]["sha"]
+    try:
+        job = api.request([f"repos/{api.repo}/actions/jobs/{job_id}"])
+        run = api.request([f"repos/{api.repo}/actions/runs/{run_id}"])
+        if job["id"] != job_id or job["run_id"] != run_id or run["id"] != run_id:
+            raise Stop(f"missing evidence{where}: job {job_id} isn't part of run {run_id}")
+        if (run["head_sha"] != head or job["head_sha"] != head or run["head_branch"] != pr["head"]["ref"]
+                or run["head_repository"]["id"] != pr["head"]["repo"]["id"]
+                or pr["number"] not in [link["number"] for link in run["pull_requests"]]):
+            raise Stop(f"stale evidence{where}: the run didn't test this pull request's current head")
+        if run["status"] != "completed" or job["status"] != "completed":
+            raise Stop(f"transient or infrastructure failure{where}: the run hasn't completed")
+        if job["conclusion"] != "failure":
+            raise Stop(f"transient or infrastructure failure{where}: the named job didn't fail")
+        latest = run["run_attempt"]
+        if type(latest) is not int or latest < job["run_attempt"]:
+            raise Stop(f"missing evidence{where}: latest attempt")
+        same = [row for row in api.pages(f"actions/runs/{run_id}/attempts/{latest}/jobs", "jobs")
+                if row["name"] == job["name"]]
+        if len(same) != 1:
+            raise Stop(f"missing evidence{where}: the job in the latest attempt")
+        current = same[0]
+        if (current["run_id"] != run_id or current["run_attempt"] != latest or current["head_sha"] != head
+                or current["status"] != "completed" or type(current["id"]) is not int):
+            raise Stop(f"missing evidence{where}: the job in the latest attempt")
+        tested = head
+        title = MERGE_TITLE_RE.fullmatch(run.get("display_title") or "")
+        if title:
+            tested = title[1]
+            commit = api.request([f"repos/{api.repo}/git/commits/{tested}"])
+            if commit["sha"] != tested or [parent["sha"] for parent in commit["parents"]] != [base, head]:
+                raise Stop(f"stale evidence{where}: the tested merge isn't the current base and head")
+        steps = [step["name"] for step in current["steps"] if step["conclusion"] == "failure"]
+        path = run["path"]
+    except (KeyError, TypeError, AttributeError, IndexError, recovery.Ineligible, recovery.Unavailable):
+        raise Stop(f"missing evidence{where}: unreadable hosted run or job") from None
+    if latest > job["run_attempt"] and current["conclusion"] == "success":
+        return Disproval(defect, run_id, latest, current["id"])
+    facts = {"workflow": path, "check": current["name"], "step": steps[0] if steps else "", "attempt": latest,
+             "latest_attempt": latest, "job": current["id"], "conclusion": current["conclusion"],
+             "runner": bool(current.get("runner_id")), "head": head, "base": base, "tested": tested}
+    return {**item, **facts}
+
+
+def hosted_evidence(api, evidence: object, pr: dict) -> tuple[list[dict], tuple[Disproval, ...]]:
+    """Every named defect read afresh from GitHub: the confirmed failures and the disproved defects."""
+    if not isinstance(evidence, list) or not evidence:
+        raise Stop("no defect to repair")
+    read = [hosted(api, item, pr) for item in evidence]
+    return ([item for item in read if isinstance(item, dict)],
+            tuple(item for item in read if isinstance(item, Disproval)))
 
 
 def _ids(values: Iterable[int]) -> str:
@@ -276,7 +363,8 @@ def render_question(ob: Obligation, target: Target, *, supersedes: Iterable[int]
         f"<!-- sdd-repair-question v1 task={ob.task} supersedes={_ids(supersedes)} replaces={_ids(replaces)} -->",
         f"### Repair decision for {ob.task} on #{target.number}",
         "",
-        f"Feature `{ob.feature}` · issue #{ob.issue} · approval `{ob.approval}` · comparison pass {ob.ordinal}",
+        f"Feature `{ob.feature}` · issue #{ob.issue} · approval `{ob.approval}` · comparison pass {ob.ordinal}"
+        f" · repair episode {ob.episode}",
         f"Head `{target.head}` · base `{target.base}` · tested `{target.tested}`",
         "",
         "| Defect | Unmet outcome | Failing check | Run · attempt · job | Failing test |",
@@ -1046,6 +1134,12 @@ def run(request: dict, api, *, server: str, environ: dict) -> dict:
             or (pr["head"].get("repo") or {}).get("full_name") != api.repo):
         raise Stop("not an open pull request in this repository")
     head, base = pr["head"]["sha"], pr["base"]["sha"]
+    try:
+        owned = recovery.feature_directory(api.pages(f"pulls/{number}/files"), pr["changed_files"])
+    except (recovery.Ineligible, recovery.Unavailable) as error:
+        raise Stop(f"feature ownership unproven: {error}") from None
+    if f"specs/{owned}" != feature_dir:
+        raise Stop("the pull request owns another feature: repair only its own feature")
     if _git("rev-parse", "HEAD").decode("ascii").strip() != head:
         raise Stop("stale checkout: check out the pull request's current head first")
     dirty = bool(_git("status", "--porcelain=v1", "--untracked-files=all").strip())
@@ -1059,12 +1153,17 @@ def run(request: dict, api, *, server: str, environ: dict) -> dict:
         raise Stop("the original approval doesn't match: verify it again")
     if drift:
         raise Stop("design drift: reopen the affected gates before any repair")
-    tested = request.get("tested")
-    if not isinstance(tested, str) or not SHA_RE.fullmatch(tested):
-        raise _missing("tested revision", "")
-    target = Target(api.repo, number, head, base, tested)
-    ob = obligation(identity, request.get("evidence"), request.get("scope"), target, ledger,
-                    TASK_ID_RE.findall(files["tasks.md"]))
+    failures, retired = hosted_evidence(api, request.get("evidence"), pr)
+    if not failures:
+        if operation == "question":
+            return {"action": "retire", "retired": [item.record() for item in retired]}
+        raise Stop("no defect to repair: later attempts disproved every defect; log the disproval records")
+    tested = {item["tested"] for item in failures}
+    if len(tested) != 1:
+        raise Stop("stale evidence: the failures tested different revisions; ask one question per revision")
+    target = Target(api.repo, number, head, base, tested.pop())
+    ob = obligation(identity, failures, request.get("scope"), target, ledger, TASK_ID_RE.findall(files["tasks.md"]))
+    disproved = {"retired": [item.record() for item in retired]} if retired else {}
     comments = api.pages(f"issues/{number}/comments")
     author = _author(comments)
     chain, stale, _ = question_chain(comments, ob, target, author, server=server) if author else ([], (), ())
@@ -1073,16 +1172,16 @@ def run(request: dict, api, *, server: str, environ: dict) -> dict:
     if operation == "question":
         if decision.state == "conflict":
             return {"action": "post", "reason": "conflicting replies", "decision": _decision(decision),
-                    "body": replacement(ob, target, chain, decision).body}
+                    "body": replacement(ob, target, chain, decision).body, **disproved}
         plan = plan_question(ob, target, chain, stale)
         if isinstance(plan, Reuse):
             return {"action": "reuse", "question": plan.question.id, "url": plan.question.url,
-                    "decision": _decision(decision)}
-        return {"action": "post", "supersedes": list(stale), "body": plan.body}
+                    "decision": _decision(decision), **disproved}
+        return {"action": "post", "supersedes": list(stale), "body": plan.body, **disproved}
     if not chain:
         raise Stop("no current question: run the question step and post it first")
     if operation == "decide":
-        result = {"decision": _decision(decision)}
+        result = {"decision": _decision(decision), **disproved}
         if decision.state == "conflict":
             result["replacement"] = replacement(ob, target, chain, decision).body
         return result
@@ -1125,6 +1224,8 @@ def run(request: dict, api, *, server: str, environ: dict) -> dict:
         finally:
             os.unlink(handle.name)
 
+    if hosted_evidence(api, request.get("evidence"), pr) != (failures, retired):
+        raise Stop("the hosted failures changed: ask again on the current evidence")
     publication = publish(send, ob, grant, target, changes, request.get("headline"))
     observed = api.request([f"repos/{api.repo}/pulls/{number}"])["head"]["sha"]
     content = api.request([f"repos/{api.repo}/contents/{quote(gates)}?ref={observed}"])

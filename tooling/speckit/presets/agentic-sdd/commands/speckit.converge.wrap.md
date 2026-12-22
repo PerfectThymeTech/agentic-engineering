@@ -225,7 +225,10 @@ Adding a note to an approved task reopens approval.
      infrastructure failure is not a defect. Run
      `gates.py set repair=repair-required converge=in-progress`, push, and
      check the evidence again on the new head.
-   - **Ask.** `question` returns `post` with a body, or `reuse`. Post the
+   - **Ask.** `question` returns `post` with a body, or `reuse`. When it
+     lists defects a later hosted attempt passed, log each `retired` record
+     unchanged with `gates.py log`, push and run `question` again;
+     `retire` leaves nothing to ask, so log them, push and stop. Post the
      body unchanged as one pull request comment, without another push, and
      run `question` again: anything but `reuse` stops, because this session
      can't post a question the decision accepts. Ask one question per task.
