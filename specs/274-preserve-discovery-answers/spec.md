@@ -12,6 +12,15 @@
 discovery session visible in the brief, attributable and safe to save, even
 when the session can only read the shared record.
 
+## Clarifications
+
+### Session 2026-12-22
+
+- Q: Where should answers appear in the brief? → A: In their own section, grouped by topic, after the known facts and before open information.
+- Q: How should the brief treat an answer that did not come directly from a person? → A: As a separate, labelled proposal. The question stays open until a person confirms it.
+- Q: How should we check that nobody else is editing before a cycle starts? → A: One combined question in synced folders, answered only Yes or No: "Is OneDrive up to date, and is nobody else editing this project right now?" Yes is valid for up to one hour. No changes nothing and explains what to check.
+- Q: What must be confirmed when work moves from a read-only chat into a working copy? → A: As little as possible: one confirmation of one summary of the whole set.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Find my answers in the brief (Priority: P1)
@@ -32,12 +41,15 @@ brief and check that every relevant answer appears once with its attribution.
 1. **Given** a question answered by a person, **When** the provisional brief
    is prepared, **Then** it shows the question, the answer, who answered,
    when, where the answer came from, its status and its record identifier.
+   Answers are grouped by topic, after known facts and before open
+   information.
 2. **Given** a question that was skipped, deferred, replaced or put out of
    scope, **When** the brief is prepared, **Then** it is not shown as a
    current answer. Skipped and deferred questions stay visible as open.
 3. **Given** a scripted or delegated response, **When** the brief and round
    summary are prepared, **Then** neither presents it as a person's answer,
-   decision or approval.
+   decision or approval. It appears as a separate, labelled proposal and the
+   question stays open until a person confirms it.
 4. **Given** text a person wrote in the brief, **When** it is refreshed,
    **Then** that text is unchanged and only generated content is updated.
 5. **Given** an answer that is later changed, **When** the brief is checked
@@ -77,7 +89,8 @@ from synthetic public sources and check what is visible before the choice.
 ### User Story 3 - Start only in the right, ready folder (Priority: P1)
 
 A participant opens a real or test record. They learn whether it is the
-right folder and whether it is safe to start before anything changes.
+right folder and whether it is safe to start before anything changes. In a
+synced folder they answer one Yes or No question.
 
 **Why this priority**: The documented check rejects a valid test folder, and
 a start can proceed without anyone confirming that no one else is writing.
@@ -93,13 +106,20 @@ folders and compare every file before and after a refused start.
 2. **Given** a different record, a different location or a real record in
    personal storage, **When** the check runs, **Then** it is refused with
    the expected and actual identity.
-3. **Given** a real record whose destination, sync state or exclusive writing
-   is unverified, expired or uncertain, **When** a participant tries to start
-   or change a cycle, **Then** the record is unchanged and the participant
-   gets the next safe step.
+3. **Given** a record in a synced folder with no current confirmation,
+   **When** a participant tries to start or change a cycle, **Then** they get
+   one question that covers both sync and other writers, with only Yes and No
+   as answers.
 4. **Given** another participant is writing or a save needs recovery, **When**
    a start is attempted, **Then** the existing owner and recovery rules
    apply. A participant's confirmation never overrides them.
+5. **Given** that question, **When** the participant answers No or does not
+   answer, **Then** the record is unchanged and they are told what to check.
+6. **Given** a Yes less than an hour old for the same person, record and
+   location, **When** the participant continues, **Then** they are not asked
+   again. After an hour, they are asked before the next change.
+7. **Given** a test record outside synced storage, **When** it is started,
+   **Then** the question is not asked.
 
 ---
 
@@ -118,10 +138,11 @@ fresh private working copy and compare each item with the original.
 **Acceptance Scenarios**:
 
 1. **Given** approved research and answers in a read-only session, **When**
-   the lead asks to transfer them, **Then** they can review one complete set
-   with sources, respondents, status and anything left open.
-2. **Given** a reviewed set, **When** it is brought into a private working
-   copy, **Then** each item keeps its original attribution and is marked as
+   the lead asks to transfer them, **Then** they see one summary with every
+   source title and address, answer, respondent, status and open item.
+2. **Given** that summary, **When** a named person confirms it once, **Then**
+   the whole set enters the private working copy without further source
+   approvals. Each item keeps its original attribution and is marked as
    transferred, with no retyping.
 3. **Given** a set for a different record or an outdated starting point, or
    one that was altered, is incomplete or was already transferred, **When**
@@ -171,6 +192,7 @@ check the offered choices and the stated result.
 - A test record was created without a stored online location.
 - A test record sits inside a synced folder.
 - A confirmation expires between the check and the start.
+- Someone starts editing after the participant answered Yes.
 - Two transferred answers address the same question, or the question was
   answered in the record after the read-only session began.
 - Public research was approved, but its page has since moved.
@@ -183,16 +205,17 @@ check the offered choices and the stated result.
 
 - **FR-001**: The provisional brief MUST show every current answer relevant to
   the architecture with its question, respondent, date, source, status and
-  record identifier.
+  record identifier, grouped by topic in its own section after known facts
+  and before open information. Responses to approval, source and review
+  requests are not technical answers and stay in their existing places.
 - **FR-002**: Skipped, deferred, replaced and out-of-scope questions MUST NOT
   appear as current answers. Unresolved ones MUST remain in open information.
 - **FR-003**: Each new answer MUST record whether it came directly from a
   person, was scripted for a test or was delegated to the assistant. The
   brief and round summary MUST show this distinction.
 - **FR-004**: Scripted and delegated responses MUST NOT count as a person's
-  decision or approval. [NEEDS CLARIFICATION: when a person says "you decide"
-  or a test script answers, should the brief show the response as a separate
-  proposal, or leave it out?]
+  answer, decision or approval. The brief MUST show them as separate, labelled
+  proposals, and their questions MUST stay open until a person confirms.
 - **FR-005**: Refreshing the brief MUST preserve authored content exactly and
   MUST report a brief that no longer matches the recorded answers.
 
@@ -212,27 +235,28 @@ check the offered choices and the stated result.
   library.
 - **FR-010**: The check MUST refuse a different record, a mismatched location
   or a real record in personal storage, without changing anything.
-- **FR-011**: Before a real cycle starts or changes, the destination, current
-  sync and exclusive writing MUST be verified. If any is missing, expired or
-  uncertain, the record MUST stay unchanged and the next safe step MUST be
-  given. [NEEDS CLARIFICATION: exclusive writing cannot be observed from the
-  participant's computer. What evidence is enough, and does a test record in
-  a synced folder need it too?]
-- **FR-012**: Confirmation of exclusive writing MUST NOT override an existing
-  owner, pending verification or recovery.
+- **FR-011**: Before a real cycle, or a test cycle in a synced folder,
+  starts or changes, the destination MUST be verified and a named participant MUST have confirmed
+  that the folder is up to date and nobody else is editing. If either is missing, expired or refused, the record
+  MUST stay unchanged and the next safe step MUST be given.
+- **FR-012**: That confirmation MUST be one question with only Yes and No as
+  answers. Yes MUST be valid for at most one hour and only for the same
+  person, record and location. It MUST NOT override an existing owner, pending
+  verification or recovery. Test records outside synced storage MUST NOT be
+  asked.
 
 **Transfer from a read-only session**
 
-- **FR-013**: A participant MUST be able to review one complete set of
-  approved sources, findings and answers from a read-only session and bring
-  it into a private working copy without retyping.
+- **FR-013**: A participant MUST be able to bring approved sources, findings
+  and answers from a read-only session into a private working copy without
+  retyping, after one named confirmation of one summary of the whole set.
 - **FR-014**: Each transferred item MUST keep its original source, respondent,
   date and response type and be traceable to the transfer.
-- **FR-015**: A set that is altered, incomplete, repeated, outdated or meant
-  for another record MUST be refused as a whole without changes.
-- **FR-016**: A transfer MUST NOT carry over decision, review or save approval.
-  [NEEDS CLARIFICATION: does the receiving participant confirm the whole set
-  once, or approve each source again?]
+- **FR-015**: A set that is altered, incomplete, contradictory, repeated,
+  outdated or meant for another record MUST be refused as a whole without changes.
+- **FR-016**: The summary MUST show every source title and clean address and
+  every answer with its respondent. Confirming it MUST include those sources
+  for this record and MUST NOT grant decision, review or save approval.
 
 **Save choices**
 
@@ -263,8 +287,8 @@ check the offered choices and the stated result.
   answered or the assistant answered on a person's delegation.
 - **Source reference**: The title and clean public address a person sees
   before relying on a public source.
-- **Start confirmation**: Time-limited evidence, given by a named person,
-  that this record is ready to change.
+- **Start confirmation**: One named person's time-limited Yes that this
+  record's folder is up to date and nobody else is editing it.
 - **Transfer set**: One reviewed, integrity-checked group of sources, findings
   and answers tied to a record and starting point.
 - **Save choice**: A way to save in this session, its verified limits and the
@@ -289,14 +313,18 @@ check the offered choices and the stated result.
   record and continues without asking an answered question again.
 - **SC-007**: All previously passing recovery, safety and packaging scenarios
   still pass in both distributed layouts.
+- **SC-008**: Starting in a synced folder takes exactly 1 confirmation with 2
+  possible answers, and starting a test record elsewhere takes 0.
 
 ## Assumptions
 
 - Decisions made in #233 stand: destination first, bounded rounds, blocked
   writers during verification, verified group shortcuts and one named save.
 - Real records already need time-limited evidence of location and current
-  sync. This feature adds the missing exclusive-writing evidence and does not
-  replace the existing checks.
+  sync. This feature adds other writers to that same confirmation. The
+  participant answers one question; the assistant prepares the evidence.
+- The confirmation is a person's statement, not proof. Existing checks for
+  changed files still stop a conflicting save.
 - No direct save from Cowork is verified today. This feature does not claim
   one; the synced desktop route stays the recommended fallback.
 - Changing the distributed version makes pending cycles from earlier versions

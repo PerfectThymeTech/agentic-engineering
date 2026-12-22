@@ -2,8 +2,8 @@
 feature: 274-preserve-discovery-answers
 issue: 274
 awaiting: agent
-clarify: pending
-clarify_rounds: 0
+clarify: passed
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -44,3 +44,5 @@ on the human's behalf.
 ## History
 
 - 2026-12-22 — specified from issue #274; base feature/cowork-architecture-workbench at eb92edf; no pull request opened because none was requested
+- 2026-12-22 — clarify round 1: 4 answered by @marvinbuss, 0 deferred; Q3 first answered B, then corrected to A with Yes/No only; Q4 answered as one confirmation of one summary
+- 2026-12-22 — clarify passed after 1 round; fresh scan found no remaining questions
