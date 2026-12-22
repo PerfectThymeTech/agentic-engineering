@@ -15,7 +15,7 @@ implement: pending
 converge: pending
 converge_passes: 2
 converge_gap_passes: 0
-review_rounds: 8
+review_rounds: 9
 updated: 2026-12-22
 ---
 
@@ -111,3 +111,4 @@ on the human's behalf.
 - 2026-12-22 — analyze pass 6 (revision 01bc86c, independent review): U1 I4 I5 resolved; I2 (changed round with matching revision) fixed per Q12 A, I3 (Held rendering) and new I6 (exempt draft no longer in scope) per Q9 A, C1 (no tracking-label or comment write) per Q14 A; T005 reworded; I1 still needs a human
 - 2026-12-22 — analyze pass 7 (revision 90840ee, independent review): I2 I3 C1 I6 resolved; no new findings; I1 (SC-002 vs an unconfirmed write while still draft) remains for a human
 - 2026-12-22 — analyze pass 7: 1 finding(s) posted as questions (P260-a5, Q15, revision 90840ee)
+- 2026-12-22 — review round 9: 0 applied, 0 rejected, 2 escalated
