@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 1
+review_rounds: 2
 updated: 2026-12-22
 ---
 
@@ -151,3 +151,4 @@ on the human's behalf.
 - 2026-12-22 — converge pass 1 (full, initial) at 5182080 (tree 235dc35, approval design 1bd0d58, base 8e65ebe): 69/69 keys checked (FR-001..015, US1-4 ACs, SC-001..008, 9 plan decisions, T001..T015, constitution I-VII, 2 test groups); 0 gaps, 0 open tasks; checks all success: module unittest 132, check_action_pins, actionlint v1.7.12, node --check, sdd_gates local, CI run 51015617566 attempt 1 (Harness checks incl. full suite, Project checks, Dependency review), SDD gates run 51015617390 attempt 1; local full-suite failures were missing prerequisites only (pass in Harness checks); next=eligible
 - 2026-12-22 — converged after 1 pass(es); tests green
 - 2026-12-22 — review round 1: 2 applied, 0 rejected, 1 escalated
+- 2026-12-22 — review round 2: 5 applied, 0 rejected, 1 escalated
