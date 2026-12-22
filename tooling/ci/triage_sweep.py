@@ -1322,6 +1322,9 @@ def _label_locks(events: Iterator[dict], time_field: str) -> list[str]:
 
 def fetch_lock_events(repo: str, number: int, head: str) -> list[dict]:
     """The independent lock history: bounded, bound to `head`, and never a partial read."""
+    if _revision(head) != head:
+        # An empty or invalid head would leave the read unbound to the claimed commit.
+        raise HistoryIncomplete("missing or invalid PR head")
     stats = {}
     events = []
     try:
@@ -1344,12 +1347,13 @@ def _lock_sequence(events: list[dict], rest: bool) -> list[tuple[str, str, str]]
         if not isinstance(event, dict):
             raise HistoryIncomplete("invalid lock event")
         kind = kinds.get(event.get("event" if rest else "__typename"))
-        if not kind:
-            if rest:
-                continue
-            raise HistoryIncomplete("invalid lock event")
         label = event.get("label")
         name = label.get("name") if isinstance(label, dict) else None
+        if not kind:
+            # REST lists every timeline event; only an unknown kind on the lock label is unprovable.
+            if rest and name != LOCK_LABEL:
+                continue
+            raise HistoryIncomplete("invalid lock event")
         if not isinstance(name, str) or not name:
             raise HistoryIncomplete("missing label identity")
         if name != LOCK_LABEL:

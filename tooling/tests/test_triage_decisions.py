@@ -1905,7 +1905,15 @@ class LockSequenceTest(unittest.TestCase):
         rest, independent = self.history((True, at(6), 1), (False, at(7), 2))
         other = {"event": "labeled", "id": 9, "node_id": "LE_9", "label": {"name": "sdd:needs-input"}, "created_at": at(6)}
         self.assertEqual(self.check("recovery", [rest[0], other, rest[1]], independent), "", "other labels are ignored")
+        unrelated = [{"event": "commented", "id": 8, "created_at": at(6)},
+                     {"event": "renamed", "id": 7, "label": None, "created_at": at(6)},
+                     dict(other, event="label_renamed")]
+        self.assertEqual(self.check("recovery", [rest[0], *unrelated, rest[1]], independent), "",
+                         "unrelated unknown events are ignored")
         broken = {
+            "unknown lock event kind": ([rest[0], dict(rest[1], event="label_removed")], independent),
+            "unknown lock event kind added": ([rest[0], dict(rest[1], event="relabeled", node_id="LE_x"), rest[1]],
+                                              independent),
             "repeated identity": ([rest[0], dict(rest[1], node_id=rest[0]["node_id"])], independent),
             "missing identity": ([rest[0], dict(rest[1], node_id=None)], independent),
             "missing label": ([rest[0], dict(rest[1], label=None)], independent),
@@ -1960,6 +1968,13 @@ class LockSequenceTest(unittest.TestCase):
                     patch.object(sweep, "_review_query", side_effect=[failure]), \
                     self.assertRaises(sweep.HistoryIncomplete):
                 sweep.fetch_lock_events(REPO, 14, HEAD)
+
+    def test_missing_or_invalid_head_is_incomplete_before_the_read(self):
+        for head in ("", None, "abc123", HEAD.upper(), HEAD + "0", f" {HEAD}", 40):
+            with self.subTest(head=head), \
+                    patch.object(sweep, "_review_query", side_effect=AssertionError("no unbound read")), \
+                    self.assertRaisesRegex(sweep.HistoryIncomplete, "PR head"):
+                sweep.fetch_lock_events(REPO, 14, head)
 
 def triage_run(run_id, second=5, status="completed", conclusion="failure", attempts=1, pr=14):
     return {"id": run_id, "display_title": f"SDD review triage: PR #{pr}", "status": status,
