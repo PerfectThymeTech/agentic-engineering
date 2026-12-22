@@ -3326,7 +3326,9 @@ esac
         bash = shutil.which("bash")
         if not bash:
             self.skipTest("bash isn't installed")
-        self.assertNotIn("code_review.py", self.block("  finish:\n", "\n  request_review:\n", 0))
+        finish = self.block("  finish:\n", "\n  request_review:\n", 0)
+        self.assertNotIn("code_review.py", finish)
+        self.assertNotIn("fetch-depth", finish, "only the requester needs full history")
         job = self.block("  request_review:\n", "\n---\n", 0)
         for line in ("needs: [lock, safe_outputs]",
                      "if: always() && needs.lock.result != 'skipped' && needs.safe_outputs.outputs.push_commit_sha != ''",

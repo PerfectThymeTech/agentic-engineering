@@ -762,9 +762,9 @@ triage a shell command or URL in the round, the `denied` job, which runs
 only when threat detection passed, posts a 🔔 that names the fix for each
 command or host not yet announced on the pull request
 ([setup](setup.md#let-review-triage-run-your-checks-and-read-sources)).
-The last job also requests one Copilot review of the pushed commit, unless one
-is pending or the last review [still covers it](#8-review-by-separate-agents-then-automated-triage),
-and starts the
+A separate `request_review` job requests one Copilot review after a round that
+pushed, [if the head still needs one](#8-review-by-separate-agents-then-automated-triage).
+The last job starts the
 spec-conformance review again when triage added `sdd:re-review`. For
 `SDD gates`, it waits for active runs on the head to finish, then reruns the
 pull request's own failed or cancelled runs at most once each. The lock can

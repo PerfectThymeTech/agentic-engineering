@@ -1842,8 +1842,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Comparing the head with the last reviewed revision needs full history.
-          fetch-depth: 0
+          sparse-checkout: |
+            tooling/ci
+            .github/CODEOWNERS
+          sparse-checkout-cone-mode: false
       - name: Ask a person to approve held checks
         if: always() && steps.notifier.outcome == 'success' && env.PUSHED_SHA != ''
         env:
