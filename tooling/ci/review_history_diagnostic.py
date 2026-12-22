@@ -2063,7 +2063,7 @@ def _execute(state: dict, results: dict, env: dict, *, opener: Opener, clock: Ca
                           budget=Budget(clock))
     state["transport"] = transport
     authorization = authorize(transport, inputs, env, codeowners=_text(ROOT / ".github/CODEOWNERS"))
-    revision = env.get("GITHUB_WORKFLOW_SHA") or ""
+    revision = env.get("GITHUB_SHA") or ""
     reader, reader_digest = _pinned_reader(revision)
     if not reader_digest:
         revision = ""

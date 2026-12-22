@@ -2201,8 +2201,8 @@ class CliTest(unittest.TestCase):
         self.assertEqual(sorted(path.relative_to(source) for path in source.rglob("*")), before)
 
     def env(self, **changes):
-        env = dict(AUTH_ENV, **STAGE_ENV, GITHUB_TOKEN=TOKEN, GITHUB_WORKFLOW_SHA=self.revision,
-                   INPUT_PR="14", INPUT_APPROVAL=APPROVAL_ID, INPUT_REFERENCE="185-v2",
+        env = dict(AUTH_ENV, **STAGE_ENV, GITHUB_TOKEN=TOKEN, GITHUB_SHA=self.revision,
+                   GITHUB_WORKFLOW_SHA=self.revision, INPUT_PR="14", INPUT_APPROVAL=APPROVAL_ID, INPUT_REFERENCE="185-v2",
                    GITHUB_OUTPUT=str(self.output), GITHUB_STEP_SUMMARY=str(self.summary), PATH=os.environ.get("PATH"))
         env.update(changes)
         return {k: v for k, v in env.items() if v is not None}
@@ -2258,12 +2258,32 @@ class CliTest(unittest.TestCase):
 
     def test_workflow_revision_must_match_the_checkout(self):
         other_revision = "0" * 40
-        code, _, stages, run, calls = self.main(env={"GITHUB_WORKFLOW_SHA": other_revision})
+        code, _, stages, run, calls = self.main(env={"GITHUB_SHA": other_revision})
         self.assertEqual((code, run["run"]), (0, "complete"))
         for match in stages[:3]:
             self.assertEqual((match["outcome"], match["reason"]),
                              ("equivalence-not-established", "reader digest mismatch"))
         self.assertFalse(any(urlsplit(url).path.endswith(("/timeline", "/graphql")) for _, url, _ in calls))
+
+    @needs_node
+    def test_stages_bind_the_checkout_revision_not_the_workflow_file_revision(self):
+        # T021 (Q60): GITHUB_SHA is the checked-out revision; GITHUB_WORKFLOW_SHA may name another commit.
+        hosted_env, reports, original = [], [], diagnostic.host_precheck
+
+        def recording(transport, script, env, **options):
+            hosted_env.append(dict(env))
+            result = original(transport, script, env, **options)
+            reports.append(result.report)
+            return result
+
+        with patch.object(diagnostic, "host_precheck", recording):
+            code, _, stages, run, _ = self.main(env={"GITHUB_WORKFLOW_SHA": "1" * 40})
+        self.assertEqual((code, run["run"]), (0, "complete"))
+        for match in stages[:3]:
+            self.assertEqual((match["outcome"], match["reason"]), ("agree", "none"))
+            self.assertIn(f"revision={self.revision[:7]}", match[0])
+        self.assertEqual([env["GITHUB_WORKFLOW_SHA"] for env in hosted_env], [self.revision])
+        self.assertEqual([report["revision"] for report in reports], [self.revision])
 
     def test_python_reader_dependencies_must_match_the_pinned_commit_before_history(self):
         original_read = Path.read_bytes
