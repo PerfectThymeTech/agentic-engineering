@@ -1541,6 +1541,18 @@ class OrdinaryResumeTest(unittest.TestCase):
                 result, _ = self.host_resume(incomplete, incomplete)
                 self.assert_inspection(result)
 
+    def test_host_requires_trusted_introducing_commit_validation(self):
+        result, _ = self.host_resume(self.host_reads(), self.host_reads())
+        self.assertEqual("consistent", result["result"], result)
+        for name, records in (("missing", None), ("untrusted workflow", [dict(self.introduced(
+                self.evidence["checkpoint"]["transitions"][0]["commit"])[0], workflow=99)])):
+            with self.subTest(case=name):
+                first = self.host_reads()
+                first[2]["checkpoint"]["transitions"][0]["validation"] = records
+                result, _ = self.host_resume(first, deepcopy(first))
+                self.assertEqual(("stop", "maintainer"), (result["result"], result["actor"]), result)
+                self.assertIn("introducing", result["reason"].lower(), result)
+
     def test_host_accepts_current_successful_attempt_for_exact_pr_revisions(self):
         first = self.host_reads()
         validation, action, listing = first[1]["validation"], first[2]["action"], first[3]

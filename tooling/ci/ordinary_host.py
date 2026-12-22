@@ -326,6 +326,16 @@ def verify_validation(feature, github, evidence, rules, host):
             "Refresh the complete required checks and their validation results")
 
 
+def verify_transitions(evidence, rules):
+    """Introducing-commit results may come only from trusted published workflows; the child binds the commits."""
+    workflows = {rule["workflow"] for rule in rules if rule["gate"] == "published"}
+    for transition in evidence["checkpoint"]["transitions"]:
+        records = transition.get("validation") or []
+        require(isinstance(records, list) and all(isinstance(record, dict) and record.get("workflow") in workflows
+                                                  and record.get("origin") == "github-actions" for record in records),
+                "Verify introducing-commit validation against the trusted policy; inspect only")
+
+
 def verify_relays(feature, assignment, github, policy):
     sources = github["relays"]
     require(isinstance(sources, list) and len(sources) <= auto_continue.CAP, "Check the automatic request limit")
@@ -411,6 +421,7 @@ def collect(feature, host):
     verify_approval(feature, github, evidence)
     rules = host.validation_policy()
     verify_validation(feature, github, evidence, rules, host)
+    verify_transitions(evidence, rules)
     action = evidence["action"]
     if action["event"] == "save":
         required = applicable_checks(feature, github["pr"], evidence, rules, "pre-save")
@@ -510,7 +521,8 @@ def verify(feature, host, event, task):
         remaining = [task for task in evidence["session"]["scope"] if task not in confirmed]
         saving = event == "save"
         require(report["event"] == event and report["result"] == ("preservable" if saving else "consistent")
-                and report["confirmed"] == confirmed and remaining and action["task"] == remaining[0]
+                and report["confirmed"] == confirmed and report["unproven"] == []
+                and remaining and action["task"] == remaining[0]
                 and report["scope"] == ([] if saving else remaining)
                 and report["task"] == (None if saving else action["task"])
                 and report["pending"] == ([action["local"]] if saving else [])
