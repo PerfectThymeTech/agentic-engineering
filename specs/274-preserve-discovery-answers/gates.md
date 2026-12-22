@@ -6,8 +6,8 @@ clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 1
+analyze: passed
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -53,3 +53,4 @@ on the human's behalf.
 - 2026-12-22 — analyze pass 1: 6 findings (2 high, 3 medium, 1 low) put to the maintainer
 - 2026-12-22 — analyze pass 1 resolved by @marvinbuss: I1=A, U1=A, corrections=A; spec, plan artifacts and tasks refreshed
 - 2026-12-22 — plan artifacts updated: pilot evidence on separate creates, refused duplicate and reused downloads; spec unchanged by it
+- 2026-12-22 — analyze passed after 2 pass(es); waiting for approval
