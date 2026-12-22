@@ -11,7 +11,7 @@ analyze_passes: 19
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: done
 converge: pending
 converge_passes: 2
 converge_gap_passes: 0
@@ -213,3 +213,4 @@ on the human's behalf.
 - 2026-12-22 — T022 (b53e738): host rewritten on vm.createContext(DONT_CONTEXTIFY, codeGeneration strings/wasm off) with an in-context bootstrap and a string-only bridge; 24 probe subtests and the context-global test failed on the with(scope) host and pass now; E5018654019 probe yields no report; capability-missing preload gives stopped (diagnostic error) with 0 stdin bytes read; PrecheckStageTest 22 OK
 - 2026-12-22 — T023 (20127b2): operator guide states the vm context detects unexpected use by the reviewed script and is not a security boundary (matches R3 Limitations)
 - 2026-12-22 — T024: unittest discover 1508 OK (2 skipped: pwsh/PSScriptAnalyzer and DEPENDENCY_REVIEW_ACTION, CI-only, run with GITHUB_ACTIONS unset); check_action_pins OK (19 files); actionlint OK on review-history-diagnostic.yml and ci.yml; node --check OK; diff vs merge base changes no existing reader or test, and only ci.yml (+7, setup-node) among existing workflows; gates.py check and local sdd_gates OK
+- 2026-12-22 — implement done: Phase 9 T026, T022, T023, T024 complete
