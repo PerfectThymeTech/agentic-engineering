@@ -11,10 +11,10 @@ analyze_passes: 3
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
+implement: in-progress
 converge: in-progress
-converge_passes: 1
-converge_gap_passes: 0
+converge_passes: 2
+converge_gap_passes: 1
 review_rounds: 5
 updated: 2026-12-22
 ---
@@ -82,3 +82,7 @@ on the human's behalf.
 - 2026-12-22 — implementation complete
 - 2026-12-22 — review round 4: 0 applied, 0 rejected, 1 escalated
 - 2026-12-22 — review round 5: 0 applied, 0 rejected, 1 escalated
+- 2026-12-22 — converge pass 2 (full, after approval of 07ec6e8 reopened converge): head 8bafeed, base 8e65ebe, tree 358dca7, approval 9fe0ab6, no drift; 34/34 keys checked, 1 gap (FR-001, contradicts, HIGH), 0 open tasks before repair; next=repair, T006 appended
+- 2026-12-22 — gap: an index already over the limit without markers is shortened and shown as complete instead of keeping the inline-only fallback (spec size boundary, Q5); reproduced at 8bafeed: 181 selectable IDs at 59997 bytes with the thread resolved, none with it open. Reported in https://github.com/PerfectThymeTech/agentic-engineering/pull/272#discussion_r5016968979. T005's 600-index comparison followed the contract's step order, so it missed this; contract step 2 omits the spec's condition
+- 2026-12-22 — converge checks on 8bafeed: CI run 51054996831 attempt 1, Harness checks job 157636428509 success (unit tests, ShellCheck, PowerShell lint, action pins, actionlint, gh-aw lock check); none covers the gap
+- 2026-12-22 — paused in converge after pass 2: T006 needs a fresh session (this one already implemented T004-T005)

@@ -41,3 +41,8 @@ entry and reply option within 60,000 UTF-8 bytes.
 T001 → T002 → T003 → T004 → T005. US1 is the smallest useful increment.
 T003 describes the text that T002 adds, and T004 and T005 change the same
 method and test file, so nothing runs in parallel.
+
+## Phase 5: Convergence
+
+- [ ] T006 [US1] In `View.render()` in `tooling/ci/triage_decisions.py`, shorten marked entries' excerpts only when the index fits `LIMIT` without markers. Otherwise return that unmarked text, so the unchanged check in `__init__` applies the inline-only fallback, per FR-001 and the spec's size boundary edge case ("An index that was already over the limit keeps the existing inline-only fallback"; Q5) (contradicts). First add a failing regression to `tooling/tests/test_triage_decisions.py`: an index over the limit without markers, where shortening a marked entry's excerpts would make it fit, keeps `complete` false and `selectable` empty.
+  Check: `python3 -m unittest discover -s tooling/tests -p test_triage_decisions.py -v` fails only in the new test before the fix and passes after it with no existing test edited. `python3 -m unittest discover -s tooling/tests -v` and `python3 tooling/ci/check_action_pins.py` pass. Record the observed results in the ledger history (`gates.py log`).
