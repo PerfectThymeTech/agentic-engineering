@@ -17,7 +17,8 @@ This path is for an approved, same-repository SDD PR stopped during
 convergence, including a legacy human wait without a current question.
 It does not activate recovery. Resolve the feature from the PR's own changed
 files with the existing one-feature ownership check; a mismatch stops.
-Before the first write, including the obligation record, verify ownership
+Before every write, including the obligation record and every PR comment
+(question, stop or publication record), verify ownership
 and every applicable hold. Preserve all existing questions.
 
 1. Read each failure from GitHub: the effective workflow run, its latest

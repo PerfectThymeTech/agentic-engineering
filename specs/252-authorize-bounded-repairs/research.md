@@ -119,7 +119,7 @@ Residual risks for live validation, all failing closed:
   reproduction; the maintainer checks them through the linked runs.
 ## Review reconciliation (revision 2)
 
-Source: review triage rounds 1-10 on #265 (last at `67ebe55`), the
+Source: review triage rounds 1-11 on #265 (last at `67ebe55`), the
 spec-conformance reviews at `e92cd82` and earlier, and five Copilot code
 reviews. Approval `b388885` and convergence pass 2 predate these findings
 and no longer apply. Each finding below changes a requirement or waits on a
@@ -159,6 +159,8 @@ human decision; none is dismissed here.
 | Generated digests come from the request (E5009559377, round 10) | FR-005; contract and T017 derive bytes from committed sources | none |
 | Local-only publication marker (E5009559417, round 10) | FR-006 (Q13); T018 | none |
 | Verifier imported from the PR checkout (E5009559469, round 10) | FR-009 (Q11); T020 | none |
+| Question posted without a writer check (E5009718078, round 11) | FR-004; contract and T016 | none |
+| No hosted proof before publishing (E5009717971, round 11) | By design under Q14: hosted proof comes during verification; T017 keeps local results unverified | Q14 (decided) |
 
 Clarify round 2 (`Pea6a5d4d`) was answered directly by @marvinbuss on
 2026-12-22 with A for Q11-Q16 ([record](spec.md#session-2026-12-22)); every

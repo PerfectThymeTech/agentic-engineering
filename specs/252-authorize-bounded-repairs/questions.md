@@ -2,7 +2,7 @@
 feature: 252-authorize-bounded-repairs
 gate: analyze
 round: 7
-status: open
+status: superseded
 revision: 3baab4efaebd609ffa0afb950392535660b2b4ba
 ---
 
@@ -17,7 +17,10 @@ FR-012 and SC-001 to SC-005 map to tasks T012-T022; T001-T011 stay done. No
 risk was accepted. All 16 checklist items are complete. This replaces the
 unanswered prompts Q20 and Q21, superseded by review rounds 9 and 10.
 
-## Q22: Implementation approval
+## Q22: Implementation approval (superseded)
+
+Superseded before any answer: review round 11 changed the contract and tasks
+after this prompt was written.
 
 **Question:** Do you approve the spec, plan, and tasks for implementation?
 

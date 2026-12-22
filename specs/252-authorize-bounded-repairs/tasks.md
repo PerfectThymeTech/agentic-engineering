@@ -122,9 +122,12 @@ with zero, one and two authorized defects.
   question for the approved design revision, in the forms and order of
   [data-model.md](data-model.md) `Approval receipt`. Open `questions.md` decisions
   and escalated threads on a permitted path or naming a selected defect
-  block; uncertainty blocks. Check: `python3 -m unittest tooling.tests.test_repair -v`
+  block; uncertainty blocks. The same fresh writer check runs before the
+  question, stop and publication record comments are posted. Check:
+  `python3 -m unittest tooling.tests.test_repair -v`
   (quickstart 5) stops on a missing or live-only approval, an applicable or
-  uncertain decision and a new attempt of the same run, and proceeds with
+  uncertain decision, a new attempt of the same run and a question request
+  from an unverified writer, and proceeds with
   an unrelated thread recorded as a blocker.
 - [ ] T017 [US2] Test `tooling/tests/test_repair.py` first, then derive each defect's paths and checks from `tasks.md` at the approval commit and the hosted failure, enforce the shared-path rule, and read changed files only as regular files inside the checkout in `tooling/ci/repair.py` (FR-005, FR-011).
   Check: `python3 -m unittest tooling.tests.test_repair -v` (quickstart 5)
