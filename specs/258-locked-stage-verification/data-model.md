@@ -51,7 +51,7 @@ lines and never counts toward `n/19` or `n/7`.
 | kind | `label added`, `label removed` (a phase label or `sdd:needs-input`) or `status-block edit` (difference only between the `sdd-status` markers) |
 | target | #185, or the linked issue (labels only) |
 | gates run | Exactly one related gates run, by run ID, whose recorded job interval (in the window) or run interval (post-run check) contains the change |
-| overlap | No other bot-writing run overlaps that interval; candidates are V1's lists of runs not completed (a bot-writing run among them counts as overlapping) and runs created since V1 started; uncertain coverage fails attribution (Q22) |
+| overlap | No other bot-writing run overlaps that interval; candidates are V1's lists of runs not completed (a bot-writing run among them counts as overlapping) and runs created since V1 started; uncertain V1 coverage refuses before the window (Q24), so inside it only a V3 or V4 run list that needs a second page fails attribution (Q22) |
 | multiplicity | At most one add or remove per label and target, and one status-block edit, per related gates run |
 | state | `attributed` (counted, run continues) or `unattributed` (`unexpected write`) |
 | classified by | V3 or V4 for changes in the window; the post-run check for changes after V4 and on the linked issue (Q20, Q23) |
@@ -67,7 +67,10 @@ review requests are never gates-run effects.
 | state | `certain` only if every list fits one page and no bot-writing run appears twice or with conflicting statuses, and an independently reviewed method rules out runs missing every list; otherwise `uncertain` |
 
 Separate lists are never an atomic snapshot. While coverage is
-`uncertain`, every change that needs attribution is an `unexpected write`.
+`uncertain`, the run refuses at V1 before any write (`overlap coverage
+uncertain`, Q24); it never enters the window with uncertain coverage.
+Until the independent review accepts a method, `state` is always
+`uncertain`, so every run refuses (FR-017 blocker).
 
 ## Post-run check, manual (FR-012a, Q20, Q23)
 
@@ -89,7 +92,7 @@ head, read interval, run, attempt (always 1).
 
 | Field | Values |
 | --- | --- |
-| outcome | One of #257's fixed set; Level 2 reasons `own lock unbound`, `release unconfirmed`, `unexpected write`, `competing actor`, `opening unverified` |
+| outcome | One of #257's fixed set; Level 2 reasons `own lock unbound`, `release unconfirmed`, `unexpected write`, `competing actor`, `opening unverified`; refusal reasons (no stage result) include `overlap coverage uncertain` (Q24) |
 | per view | pages, events, starts `n/19`, boundaries `n/7`, sources read or skipped |
 | own start | bound or unbound |
 | release | confirmed or unconfirmed |

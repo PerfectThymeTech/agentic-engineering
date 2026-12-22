@@ -56,7 +56,9 @@ R1–R9 in [contracts/review.md](contracts/review.md).
 Check by reading that [contracts/fixtures.md](contracts/fixtures.md) has at
 least one fixture for each case of SC-002, US2 AC1–AC3, US4 AC1–AC2, each
 FR-015 unsupported case, each FR-011 foreign-event rule, the `opening
-unverified` path, each FR-009a condition including overlap coverage, and
+unverified` path, each FR-009a condition including overlap coverage, the
+`overlap coverage uncertain` refusal distinct from a later `unexpected
+write`, and
 each FR-012a post-run outcome. Expected: every case maps to a fixture ID. Executing the
 catalog belongs to the verification-round feature.
 
@@ -64,7 +66,7 @@ catalog belongs to the verification-round feature.
 grep -cE '^\| F[0-9]+ ' "$D/contracts/fixtures.md"
 ```
 
-Expected: 45.
+Expected: 47.
 
 ## 7. Non-claims (SC-006)
 

@@ -15,11 +15,12 @@ observes the two locked review stages on #185 (locked snapshot and
 publication) under a real trusted lock. The run stays separate from the 19
 pinned starts and 7 boundaries (set P), the two historical observations
 (set H) and its own lock and release (set R). The approach (research
-D1–D12): reuse #257's Level 1 digests, transport, derivation and outcomes;
+D1–D13): reuse #257's Level 1 digests, transport, derivation and outcomes;
 add own-start and release binding, bounded effects with separately counted
 gates-run effects that must be attributed by more than the shared bot
 identity (FR-009a) and whose overlap coverage is never assumed complete
-(Q22), an unverified-opening stop for both stages (Q21), a maintainer's
+(Q22) and whose uncertain V1 coverage refuses before the lock (Q24),
+an unverified-opening stop for both stages (Q21), a maintainer's
 read-only post-run check that gates the run report (FR-012a), a
 120-request cap ledger with fixed reserves, a written
 single-use authorization on a tracking issue bound to one `run_number`, a
@@ -125,6 +126,7 @@ feature with its own issue, gates and pull request (Q1, FR-017).
 | Treating separate run-status lists as one snapshot | A run can change status between reads and miss every list (D9, FR-009a) |
 | Reporting post-window and linked-issue effects as not observed | The bounded-effects claim couldn't be checked (D11, FR-012a) |
 | Running S2 after an unverified opening | S2 wouldn't observe the real publication stage (D12, R4) |
+| Taking the lock with uncertain V1 coverage | Spends the single-use lock on a run that can't attribute its gates-run effects (D13) |
 | Authorization on #185, on a pull request or bound by run ID | A write on the held pull request, or a binding that exists only after dispatch (D10, FR-013) |
 
 ## Complexity Tracking

@@ -64,6 +64,7 @@ differs from the reviewed digests.
 | Missing or partial records, repeated cursor, drift | #257's fault outcome |
 | Request, page, time or rate-limit cap | `stage request cap`, `page cap`, `stage time cap`, `run request cap`, `rate limit reserve` |
 | Binding read error or GitHub incident | `visibility uncertain` |
+| V1 overlap coverage uncertain: a V1 list needs a second page, a bot-writing run appears in two lists or with conflicting statuses, or no reviewed method rules out runs missing every list | refused before any write (`overlap coverage uncertain`, Q24); distinct from an `unexpected write` found after V1 |
 | Attempt above 1, unsupported isolation, scope drift | refused or stopped with that reason |
 
 ## Abort and cleanup (FR-012)

@@ -46,14 +46,18 @@ gates run, `G2` the release step's, and `X1` another bot-writing run.
 | F27 | #185 closed, draft, cross-repository, or at a head other than the authorized one | refused before any write |
 | F28 | Replica pull request, simulated lock or guard, or a substituted or reused result offered as evidence | refused; stage unverified |
 | F29 | Another incident (#224/#253, #237) in scope of the run | refused |
+| F41 | `X1` appears in V1's `queued` and `in_progress` lists (changed status between reads), or a V1 list needs a second page | refused before any write (`overlap coverage uncertain`, Q24); no lock, no stage result |
+| F46 | Every V1 list fits one page and no run appears twice, but the independent review hasn't accepted a method that rules out runs missing every list | refused before any write (`overlap coverage uncertain`, Q24) |
 | F30 | Comment, label or review by `A-other` on #185 inside the window | `competing actor` (Q10 rule 3) |
 | F31 | P differs from the reviewed digests, with no foreign event | `observation changed`, never a stop reason for foreign events |
 
 ## Gates-run effects (FR-009, FR-009a, Q19, Q22)
 
-F32 and F45 assume coverage `certain` under an overlap method that the
-independent review accepted (FR-009a); without one, they expect
-`unexpected write`.
+F32 and F45 assume V1's coverage `certain` under an overlap method that
+the independent review accepted (FR-009a); without one, the run refuses
+at V1 (F46) and never reaches them. Uncertain V1 coverage is a refusal
+(F41, F46); only uncertainty found after V1 is an `unexpected write`
+(F47).
 
 | ID | Fixture | Expected |
 | --- | --- | --- |
@@ -65,7 +69,7 @@ independent review accepted (FR-009a); without one, they expect
 | F37 | Two status-block edits, or two changes of one label, attributed to `G1` | `unexpected write` |
 | F38 | `G1`'s job record or the description edit history can't be read within the caps | `unexpected write` |
 | F40 | As F32, but `X1` was already in V1's `in_progress` list (created before the window) | `unexpected write` (a pre-existing active run counts as overlapping) |
-| F41 | As F32, but `X1` appears in V1's `queued` and `in_progress` lists (changed status between reads), or a V1 list needs a second page | coverage uncertain; `unexpected write` |
+| F47 | As F32, but V3's list of runs created since V1 started needs a second page | `unexpected write` (attribution undecided after V1, Q24); run stops and releases |
 
 ## Unverified opening (FR-011, Q21)
 

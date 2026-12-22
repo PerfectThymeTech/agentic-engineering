@@ -5,7 +5,7 @@ configuration and code on `main` at `8e65ebe` and #257 at `1bd0d58`.
 Nothing was run, locked, dispatched or collected. Statements tagged
 **ASSUMPTION** are unmeasured and are checked by the independent review
 (criterion R6) and measured by the verification-round feature. Headings
-D1–D12 name design decisions; R1–R9 always mean the review criteria of
+D1–D13 name design decisions; R1–R9 always mean the review criteria of
 [contracts/review.md](contracts/review.md) (Q17).
 
 ## D1. Deliverable form
@@ -42,7 +42,7 @@ D1–D12 name design decisions; R1–R9 always mean the review criteria of
     order; Q22). The competing triage, sweep and SDD gates runs for #185
     and the FR-009a candidates are taken from these lists locally. One
     spare, which never reads a second list page (a second page makes
-    coverage uncertain). The reviewed digest file comes from the
+    V1's coverage uncertain, which refuses the run, Q24). The reviewed digest file comes from the
     default-branch checkout. Total 8 + 1 spare = 9.
   - V2: REST timeline tail and GraphQL label-timeline tail (up to 3 pages
     each) for events after the cut-off, and the latest description edit
@@ -188,14 +188,16 @@ D1–D12 name design decisions; R1–R9 always mean the review criteria of
   are included; V3, V4 and the post-run check list runs created since V1
   started. A bot-writing run from V1's lists counts as overlapping,
   because no later read bounds it. The lists are separate reads, not an
-  atomic snapshot: a run can change status between them. A second page,
-  a run in two lists or conflicting statuses make coverage uncertain,
-  and every change that needs attribution is then `unexpected write`. A
-  run that moves between statuses can also miss every list (statuses
-  aren't monotonic: a run can go from `in_progress` to `waiting` and
-  back), and nothing in the lists detects that. Until the independent
-  review accepts a method that rules it out, coverage counts as
-  uncertain, so every gates-run change stops the run.
+  atomic snapshot: a run can change status between them. At V1, a second
+  page, a run in two lists or conflicting statuses make coverage
+  uncertain, and the run refuses before any write (D13). A run that
+  moves between statuses can also miss every list (statuses aren't
+  monotonic: a run can go from `in_progress` to `waiting` and back), and
+  nothing in the lists detects that. Until the independent review accepts
+  a method that rules it out, V1's coverage counts as uncertain, so every
+  run refuses at V1. After V1, a V3 or V4 list of runs created since V1
+  that needs a second page makes every change that needs attribution an
+  `unexpected write`.
 - **Feasibility (open blocker, FR-017)**: unknown. Bot-writing workflows
   (triage, sweep, SDD gates, notify and others with write permission) run
   for other pull requests; any overlap with the gates run's interval stops
@@ -203,7 +205,7 @@ D1–D12 name design decisions; R1–R9 always mean the review criteria of
   overlap method exists (for example a per-workflow listing whose window
   covers the longest possible run) is part of this blocker; until the
   review accepts one, coverage counts as uncertain and every run refuses
-  at V1 (FR-004). Whether #185's gates run would request reviews or post a notice
+  at V1 (FR-004, D13). Whether #185's gates run would request reviews or post a notice
   depends on live state the design doesn't read. The verification-round
   feature measures both, and if attribution is infeasible every gates-run
   write stops the run; FR-009a is never relaxed to make a run finish.
@@ -268,3 +270,20 @@ D1–D12 name design decisions; R1–R9 always mean the review criteria of
   check covers the lock step's gates run if it finishes after V4.
 - **Alternatives considered**: Q21 B, running S2 anyway (not chosen: S2
   wouldn't observe the real publication stage, R4).
+
+## D13. Uncertain V1 coverage (Q24)
+
+- **Observation**: Q22 A made uncertain coverage an `unexpected write`,
+  while FR-004 refuses at V1 unless coverage is certain; and coverage is
+  uncertain until the independent review accepts a method. The lock-step
+  gates run normally changes a phase label or the status block, so a run
+  that locked with uncertain coverage would almost always stop.
+- **Decision**: uncertain V1 coverage refuses at V1, before any write,
+  with `overlap coverage uncertain`; no lock and no stage result. Only
+  uncertainty found after V1 (a V3 or V4 run list that needs a second
+  page) makes changes `unexpected write`, and in the post-run check it
+  makes the check `incomplete`. Until a method is accepted every run
+  refuses, and the feasibility blocker stays open (FR-017).
+- **Alternatives considered**: Q24 B, taking the lock and treating every
+  attributable change as `unexpected write` (not chosen: it spends the
+  single-use lock and authorization on a run that can't attribute).
