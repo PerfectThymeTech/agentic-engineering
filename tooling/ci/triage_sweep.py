@@ -1538,7 +1538,9 @@ def fetch_attempt_jobs(repo: str, run_id: int, attempt: int) -> list:
 
 def run_evidence(repo: str, number: int, claimed_at: str, runs: list[dict]) -> list[dict]:
     """What each #N triage run created since the claim did, from every attempt's jobs (data-model RunEvidence).
-    `grouped` is None when no attempt shows the binding step; `complete` is False on any missing listing."""
+    Each attempt is classified on its own: `grouped` is None when no attempt shows the binding step, or when an
+    attempt without it ran the publisher (another attempt's marker never masks it); `complete` is False on any
+    missing listing."""
     evidence = []
     for run in _runs_for(runs, number):
         created = run.get("created_at")
@@ -1550,9 +1552,10 @@ def run_evidence(repo: str, number: int, claimed_at: str, runs: list[dict]) -> l
         attempts = item["run_attempt"]
         if type(item["id"]) is not int or item["id"] < 1 or type(attempts) is not int or attempts < 1:
             continue
-        bound = skipped = succeeded = started = False
+        bound = skipped = succeeded = started = unclassified = False
         try:
             for attempt in range(1, attempts + 1):
+                marked = published = False
                 pages = fetch_attempt_jobs(repo, item["id"], attempt)
                 if not isinstance(pages, list) or not pages or any(
                         not isinstance(page, dict) or type(page.get("total_count")) is not int
@@ -1578,6 +1581,7 @@ def run_evidence(repo: str, number: int, claimed_at: str, runs: list[dict]) -> l
                             conclusion = step.get("conclusion")
                             if not isinstance(conclusion, str) or not conclusion.strip():
                                 raise ValueError("invalid binding step conclusion")
+                            marked = True
                             skipped |= conclusion == "skipped"
                             bound |= conclusion != "skipped"
                     if name == PUBLISH_JOB:
@@ -1587,9 +1591,11 @@ def run_evidence(repo: str, number: int, claimed_at: str, runs: list[dict]) -> l
                             raise ValueError("invalid publisher conclusion")
                         succeeded |= conclusion == "success"
                         started |= conclusion not in ("success", "skipped")
+                        published |= conclusion != "skipped"
+                unclassified |= published and not marked
         except (subprocess.SubprocessError, OSError, ValueError):
             continue
-        item.update(grouped=True if bound else False if skipped else None,
+        item.update(grouped=None if unclassified else True if bound else False if skipped else None,
                     publication="started" if started else "succeeded" if succeeded else "none", complete=True)
     return evidence
 

@@ -12,7 +12,7 @@ failed claim (Q18); automatic retirement is
 | 1 | The lock-sequence read is incomplete or the sources disagree | `blocked(lock_incomplete / lock_disagrees)` | none |
 | 2 | Lock held, or a #N triage run created at or after `claimed_at` is not completed | `waiting` (`lock_held` if held) | none |
 | 3 | The run listing, or any attempt's job listing for those runs, is incomplete | `blocked(run_unverifiable)` | none |
-| 4 | A run of unknown kind (no attempt shows the binding step run or skipped) ran `safe_outputs` in any attempt, success included (Q19) | `blocked(publication_possible)` | none |
+| 4 | A run of unknown kind ran `safe_outputs` in any attempt, success included (Q19). Each attempt is classified on its own: a run is of unknown kind when no attempt shows the binding step run or skipped, or when an attempt without that step ran `safe_outputs`; another attempt's step never classifies it | `blocked(publication_possible)` | none |
 | 5 | Exactly one grouped run; its `safe_outputs` succeeded in some attempt and never ran without success in any attempt | `rotate_completed` after the index reread below | index refresh |
 | 6 | A grouped run's `safe_outputs` ran without success in any attempt, or a trusted triage reply cites the claimed response | `blocked(publication_possible)` | none |
 | 7 | `now - claimed_at` < three hours | `waiting` with the UTC recheck time | none |
