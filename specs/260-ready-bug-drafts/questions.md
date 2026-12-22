@@ -2,7 +2,7 @@
 feature: 260-ready-bug-drafts
 gate: analyze
 round: 4
-status: open
+status: answered
 presentation_id: P260-a4
 ---
 
