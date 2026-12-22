@@ -1,0 +1,123 @@
+# Tasks: Checkpoint code review
+
+**Input**: [plan.md](plan.md), [spec.md](spec.md), [data-model.md](data-model.md),
+[contracts/code-review.md](contracts/code-review.md), [research.md](research.md)
+
+Each task is one commit with its failing tests written first. Unless a task
+says otherwise, **Check** means `python3 -m unittest discover -s tooling/tests -v`
+(`Harness checks` in `.github/workflows/ci.yml`) passes, including the named new
+cases. No task changes a live setting, review or ruleset.
+
+## Phase 1: Foundation
+
+- [ ] T001 Add the coverage rule in `tooling/ci/code_review.py` with tests in
+  `tooling/tests/test_code_review.py` that use real temporary Git repositories
+  (FR-004, FR-005). Implement [data-model.md](data-model.md)
+  `CompletedReview.author`, `CompletedReview.state`, `CompletedReview.body`,
+  `CompletedReview.commit_id`, `Coverage.head`, `Coverage.base`,
+  `Coverage.result`, `LedgerChange.front_matter` and `LedgerChange.body`.
+  Check: cases cover a clean merge with shifted lines, an edit inside a merge
+  commit, a resolved conflict, allowed ledger changes, each kind of material
+  ledger change (gate state, approval, edited or removed History, a second
+  ledger), a `tasks.md` tick, a missing commit, and error and dismissed reviews.
+- [ ] T002 Add the request in `tooling/ci/code_review.py` with tests in
+  `tooling/tests/test_code_review.py` and a fake `gh` (FR-003, FR-006, FR-007),
+  following [the command contract](contracts/code-review.md#command) and
+  [data-model.md](data-model.md) `RequestBudget.since`, `RequestBudget.count`,
+  `RequestBudget.limit` and the `RequestOutcome` order. Check: draft, pending,
+  covered, moved head, uncertain response, readiness request by a person or by
+  the bot, and a count reset by a new ready event each give the expected
+  outcome and at most one mutation.
+
+## Phase 2: User Story 1 - One review per completed increment (P1)
+
+**Independent test**: replay one readiness and several bookkeeping pushes; one
+automatic request exists.
+
+- [ ] T003 [US1] Add the replay of [SC-001](spec.md#measurable-outcomes) and
+  duplicate events to `tooling/tests/test_code_review.py`, and document in
+  `docs/setup.md` (default-branch ruleset) the optional *Review new pushes*
+  switch, its proof and its revert from
+  [the plan](plan.md#rollout-and-revert) (FR-001, FR-002, FR-010). Check: the
+  replay makes exactly two automatic requests, and
+  `git diff main -- tooling/repo/rulesets/main.json .github/workflows/sdd-spec-review.md`
+  is empty (FR-008).
+
+## Phase 3: User Story 2 - One recheck after a consolidated repair (P1)
+
+**Independent test**: a triage round that pushed gives one request; one that
+only replied gives none.
+
+- [ ] T004 [US2] In the finish job of `.github/workflows/sdd-review-triage.md`,
+  make the notifier checkout full (no `sparse-checkout`, `fetch-depth: 0`) and
+  add one step after it that runs the request only when `PUSHED_SHA` is set;
+  recompile `.github/workflows/sdd-review-triage.lock.yml`. Test the step in
+  `tooling/tests/test_gates.py`. Check: also
+  `gh aw compile --validate --no-check-update` (CI's gh-aw version) leaves no
+  diff; no push means no call, and a failed request leaves the job's result
+  unchanged.
+- [ ] T005 [US2] Use the shared coverage and request in `tooling/ci/ci_recovery.py`
+  and `tooling/ci/ci_recovery_github.py`, and make the recover job's checkout
+  in `.github/workflows/sdd-triage-sweep.yml` full. While the code review is
+  missing, skip only the `SDD gates` check
+  ([research R5](research.md#r5-ci-recovery-would-deadlock)). Extend
+  `tooling/tests/test_ci_recovery.py` and
+  `tooling/tests/test_ci_recovery_github.py`. Check: a red SDD gates alone
+  allows the code request; any other failed or missing check blocks it; a
+  missing spec review and the final `verified` state still need every check;
+  a coverage failure starts no CI repair; `pending` and `covered` add no request.
+
+## Phase 4: User Story 3 - The final material revision is always reviewed (P1)
+
+**Independent test**: a late material edit fails SDD gates; a bookkeeping-only
+change passes.
+
+- [ ] T006 [US3] Load the reviews in `.github/workflows/sdd-gates.yml` and check
+  coverage in `tooling/ci/sdd_gates.py`, using
+  [the input and messages](contracts/code-review.md#sdd-gates-input)
+  ([data-model.md](data-model.md) `Coverage.reviewed`, `Coverage.reason`), and
+  update the check's description in `docs/process.md` (stage 8, checks)
+  (FR-005, FR-009). Extend `tooling/tests/test_gates.py`. Check: covered passes;
+  late edit, no review, pending review and missing input fail with their
+  message; drafts, exempt pull requests, assessments and pull requests without
+  a feature directory are unaffected; the merge queue uses the pull request's
+  head; every other gate still fails on its own.
+- [ ] T007 [US3] In `tooling/ci/triage_sweep.py`, refresh SDD gates once after a
+  completed Copilot review on a ready SDD pull request when no gates run
+  that passed or failed started after it
+  ([research R6](research.md#r6-refresh-after-a-clean-review)). Extend
+  `tooling/tests/test_sweep_replay.py`. Check: a clean review after a red run
+  causes one refresh; repeated sweeps, a running gates run and a moved head
+  cause none; held runs don't count as fresh.
+
+## Phase 5: User Story 4 - A bounded number of automatic cycles (P2)
+
+**Independent test**: a fourth automatic request is suppressed with one notice.
+
+- [ ] T008 [US4] Post the
+  [budget notice](contracts/code-review.md#messages) from
+  `tooling/ci/code_review.py`, once per ready cycle, and make
+  `tooling/ci/ci_recovery_github.py` wait for the review instead of raising a
+  second alert (FR-006). Extend `tooling/tests/test_code_review.py` and
+  `tooling/tests/test_ci_recovery_github.py`. Check: triage and recovery
+  together post one notice; a new ready cycle can post another; a person's
+  request is neither blocked nor counted; the head stays "review required".
+
+## Phase 6: Documentation and final check
+
+- [ ] T009 Update `docs/process.md` (Copilot code review and review triage),
+  `docs/setup.md` (Copilot code reviews and the sweep, including installs
+  without `AGENTIC_WORKFLOWS` or Copilot code review) and an upgrade note in
+  `docs/versioning.md` that ready SDD pull requests now need a covering
+  review. Then follow [quickstart.md](quickstart.md). Check: its commands pass,
+  and FR-011's seven scenarios map to named tests, recorded with
+  `gates.py log`.
+
+## Dependencies and delivery
+
+T001 → T002 → T003 → T004 → T005 → T006 → T007 → T008 → T009. T006 needs only
+T001 and T007 only T001, but shared test files and documents make parallel
+pushes unhelpful, so no task is marked `[P]`. The whole set ships in one pull
+request: the blocking check (T006) without the recovery fix (T005) would
+deadlock CI recovery. US3 is the smallest useful part on its own; US1's saving
+starts only with the separately authorized ruleset switch.
