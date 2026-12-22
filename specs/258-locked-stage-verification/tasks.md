@@ -56,7 +56,8 @@ owner for every blocker.
   gates runs' own use G (Q16), availability of the authorized
   `run_number` (Q11) and gates-run attribution feasibility (FR-009a,
   Q19), including whether any method shows that V1's separate status
-  lists missed no run (Q22) and whether the post-run check's five
+  lists missed no run (Q22; until the review accepts one, every run
+  refuses at V1 with `overlap coverage uncertain`, Q24) and whether the post-run check's five
   single-page reads suffice (Q20); each with owner and the task or feature that clears it. Link it
   from the Output section of `contracts/procedure.md`. Check: manual
   comparison against FR-017 in spec.md shows every approval and every
@@ -162,7 +163,9 @@ authorized.
   `no long IDs` and `no credentials`, §3 identical effects lists, §4
   `caps consistent`, §5 complete report, §6 every case of SC-002, US2,
   US4, FR-015, the FR-011 foreign-event rules, `opening unverified`,
-  FR-009a (including overlap coverage) and FR-012a maps to one of the 45
+  FR-009a (including overlap coverage and the `overlap coverage
+  uncertain` refusal, distinct from a later `unexpected write`) and
+  FR-012a maps to one of the 47
   fixtures and `blockers.md` assigns fixture execution to the
   verification-round feature (Q15), §7 only negations or conditions.
   Record the results with `gates.py log`.

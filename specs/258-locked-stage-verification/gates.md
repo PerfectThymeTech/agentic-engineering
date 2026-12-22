@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 3
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 3
 accepted_risks: 0
@@ -74,3 +74,4 @@ on the human's behalf.
 - 2026-12-22 — P258f Q24: A by @marvinbuss (questions.md#live-reply-to-p258f, revision cc40830) integrated: uncertain V1 coverage refuses before the lock; spec changed, clarify and later gates reopened
 - 2026-12-22 — clarify passed: fresh scan after Q24 found nothing to ask
 - 2026-12-22 — plan created or updated: Q24 (research D13, D9; data-model Overlap coverage and outcome; procedure refusal row; fixtures F41 refusal, F46, F47; quickstart 47; review R5)
+- 2026-12-22 — tasks created or updated: T001 Q24 refusal in the overlap blocker; T006 47 fixtures
