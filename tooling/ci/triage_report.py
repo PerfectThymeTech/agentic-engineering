@@ -264,12 +264,13 @@ def revision_at(snapshot: Snapshot, moment: str) -> str | None:
 
 
 def _escalations(comments: list) -> Iterator[tuple[dict, str]]:
-    """Keep possible escalations with an unreadable author or time as unknown boundaries."""
+    """Keep unreadable or changed escalations as unknown boundaries."""
     for comment in reversed(comments[1:]):
         if isinstance(comment, dict) and _ESCALATION.match(_text(comment.get("body"))):
             trusted = trusted_reply(comment)
             if trusted is not False:
-                yield comment, _time(comment.get("createdAt")) if trusted else ""
+                unchanged = not comment.get("lastEditedAt") and not comment.get("isMinimized")
+                yield comment, _time(comment.get("createdAt")) if trusted and unchanged else ""
 
 
 def _unknown(snapshot: Snapshot, entry: str | None) -> Selection:

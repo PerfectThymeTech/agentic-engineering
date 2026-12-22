@@ -479,6 +479,16 @@ class InlineSelectionTest(unittest.TestCase):
         t["comments"].append(triage(22, "🙋 **Escalated:** newer boundary", "2026-12-03T99:00:00Z"))
         self.assertEqual(classified(history([t])), [("E10", "incomplete", "history_gap")])
 
+    def test_changed_escalation_cannot_establish_an_inline_window(self):
+        for change in ({"lastEditedAt": "2026-12-03T02:00:00Z"}, {"isMinimized": True}):
+            for created in ("2026-12-02T00:00:00Z", "2026-12-03T01:00:00Z"):
+                with self.subTest(change=change, created=created):
+                    decision = person(20, "triage: reject -- duplicate", "2026-12-03T00:00:00Z")
+                    boundary = triage(22, "🙋 **Escalated:** changed boundary", created)
+                    boundary.update(change)
+                    t = thread(10, *sorted((decision, boundary), key=lambda c: c["createdAt"]))
+                    self.assertEqual(classified(history([t])), [("E10", "incomplete", "history_gap")])
+
     def test_escalation_with_unreadable_author_does_not_revive_earlier_apply(self):
         document = acknowledged((10,), grouped=False)
         comments = document["history"]["threads"][0]["comments"]
@@ -794,6 +804,13 @@ class ProofTest(unittest.TestCase):
         document = interrupted()
         document["history"]["threads"][0]["comments"].append(malformed)
         self.assertEqual(effects(document)[0], ("E10", "reply", "uncertain", ("observation",)))
+
+    def test_changed_escalation_blocks_historical_proof(self):
+        for change in ({"lastEditedAt": "2026-12-03T02:00:00Z"}, {"isMinimized": True}):
+            with self.subTest(change=change):
+                document = interrupted()
+                document["history"]["threads"][0]["comments"][1].update(change)
+                self.assertEqual(effects(document)[0], ("E10", "reply", "uncertain", ("observation",)))
 
     def test_fixture_matches_the_builder(self):
         self.assertEqual(json.loads((FIXTURES / "six.json").read_text(encoding="utf-8")), six())
