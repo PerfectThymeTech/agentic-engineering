@@ -2791,6 +2791,21 @@ class PrecheckStageTest(unittest.TestCase):
                 self.assertOutcome(result, "agree", "none")
 
     @needs_node
+    def test_a_refused_node_id_of_any_shape_is_an_access_difference(self):
+        # R5: a `node_id` the API refuses is an API error; no shape of it may stop the run.
+        for value in ("bad", 5, ["bad"], {"bad": 1}):
+            with self.subTest(node_id=value):
+                data = self.two_sources()
+                comment = self.first_source(data, lambda c: c.update(node_id=value))
+
+                def override(method, path, request):
+                    if method == "POST" and request["variables"].get("id") == value:
+                        return response(200, {"errors": [{"message": "bad ID"}]})
+                    return comment(method, path, request)
+                result, _, _, _ = self.staged(data, override)
+                self.assertOutcome(result, "equivalence not established", "access differs")
+
+    @needs_node
     def test_a_reached_throw_before_a_valid_completion_is_rest_incomplete(self):
         data = self.two_sources()
         result, transport, report, _ = self.staged(data, self.first_source(data, lambda c: c["user"].update(login=5)))
@@ -2798,6 +2813,42 @@ class PrecheckStageTest(unittest.TestCase):
         self.assertFalse(any(r.path.endswith("/issues/comments/9402") for r in transport.records))
         self.assertOutcome(result, "rest incomplete", "invalid record")
         self.assertFalse(transport.views["precheck", "rest"].read)
+
+    # A comment the script throws on, then the same fault behind an earlier condition that rejects the comment.
+    REACHED_THROWS = {
+        "login": lambda c: c["user"].update(login=5),
+        "time": lambda c: c.update(created_at="nope", updated_at="nope"),
+    }
+    UNREACHED_THROWS = {
+        "login, edited": lambda c: (c["user"].update(login=5), c.update(updated_at="2000-01-03T04:36:00Z")),
+        "login, numeric body": lambda c: (c["user"].update(login=5), c.update(body=123)),
+        "login, foreign": lambda c: (c["user"].update(login=5), c.update(
+            html_url="https://github.com/other/repo/pull/14#issuecomment-9401")),
+        "login, other id": lambda c: (c["user"].update(login=5), c.update(id=9402)),
+        "login, bot": lambda c: c["user"].update(login=5, type="Bot"),
+        "false login": lambda c: c["user"].update(login=False),
+        "time, node differs": lambda c: c.update(created_at="nope", updated_at="nope"),
+    }
+
+    @needs_node
+    def test_a_later_throw_is_not_blamed_on_a_rejected_source(self):
+        # R5: a field the reader never reaches gives no fault. The source is the last read before the next thread's
+        # `invalid review comment`, so only its own checks tell whether the script threw on it.
+        for reached, cases in ((True, self.REACHED_THROWS), (False, self.UNREACHED_THROWS)):
+            for name, change in cases.items():
+                with self.subTest(name, reached=reached):
+                    data = self.two_sources()
+                    thread = next(t for t in data["review_threads"] if t["id"] == "PRRT_T08")
+                    del thread["comments"]["nodes"][-1]
+                    broken = json.loads(json.dumps(data["review_threads"][-1]))
+                    broken.update(id="PRRT_T99", isResolved=False)
+                    broken["comments"]["nodes"][0]["url"] = ""
+                    data["review_threads"].append(broken)
+                    if reached and name == "time":
+                        data["issue_comment_nodes"]["IC_9401"]["createdAt"] = "nope"
+                    result, _, _, _ = self.staged(data, self.first_source(data, change), ref_data=control())
+                    self.assertOutcome(result, "rest incomplete" if reached else "graphql inconsistent",
+                                       "invalid record")
 
     @needs_node
     def test_an_out_of_order_comment_gives_the_same_class_as_gates(self):
