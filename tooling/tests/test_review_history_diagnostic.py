@@ -2127,6 +2127,20 @@ class CliTest(unittest.TestCase):
         self.output.write_text("kept\n")
         self.summary.write_text("kept\n")
 
+    def test_sibling_imports_leave_a_fresh_source_tree_unchanged(self):
+        source = self.dir / "tooling/ci"
+        source.mkdir(parents=True)
+        script = source / "review_history_diagnostic.py"
+        shutil.copyfile(diagnostic.__file__, script)
+        (source / "sibling.py").write_text("import dependency\nvalue = dependency.value\n", encoding="utf-8")
+        (source / "dependency.py").write_text("value = 42\n", encoding="utf-8")
+        before = sorted(path.relative_to(source) for path in source.rglob("*"))
+        subprocess.run([sys.executable, "-c", "import runpy; "
+                        "diagnostic = runpy.run_path('review_history_diagnostic.py'); "
+                        "assert diagnostic['_sibling']('sibling').value == 42"],
+                       cwd=source, env={}, check=True, capture_output=True)
+        self.assertEqual(sorted(path.relative_to(source) for path in source.rglob("*")), before)
+
     def env(self, **changes):
         env = dict(AUTH_ENV, **STAGE_ENV, GITHUB_TOKEN=TOKEN, GITHUB_WORKFLOW_SHA=self.revision,
                    INPUT_PR="14", INPUT_APPROVAL=APPROVAL_ID, INPUT_REFERENCE="185-v2",

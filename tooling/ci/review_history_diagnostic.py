@@ -1618,7 +1618,9 @@ def _sibling(name: str):
         spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(f"{name}.py"))
         module = importlib.util.module_from_spec(spec)
         sys.modules[name] = module
-        spec.loader.exec_module(module)
+        # This also covers the sibling's transitive imports for the ordinary workflow invocation.
+        with mock.patch.object(sys, "dont_write_bytecode", True):
+            spec.loader.exec_module(module)
     return sys.modules[name]
 
 
