@@ -53,8 +53,10 @@ was posted from his account with no relay notice.
 - Q1: A, Q2: A and Q3: A (clarify round 1), recorded in the
   [spec clarifications](spec.md#clarifications). Covers: FR-001 to FR-005.
   Provenance: see below; Q6 asks for a direct confirmation.
-- Q4: implementation approval of design revision `f521555`. It doesn't
-  cover design revision `07ec6e8`.
+- Q4: implementation approval of design revision `f521555`, confirmed
+  directly by @marvinbuss
+  ([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/272#issuecomment-7953614426)).
+  It doesn't cover design revision `07ec6e8`; Q6 approves that revision.
 - Q5: A (analyze presentation `P261-A2`, superseded by this prompt), by
   @marvinbuss
   ([reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/272#issuecomment-7949322028)),
@@ -81,3 +83,9 @@ that relay. The Q5 answer
 was posted from @marvinbuss's account with no relay notice. To leave no
 doubt under Constitution II, Q6 asks @marvinbuss to confirm Q1 to Q3 and
 approve the exact revision in one comment he posts personally.
+
+@marvinbuss later confirmed the original Q4 approval of the spec, plan and
+tasks at `f521555d2339889ca38d5fdf77849400ef3f76f8` directly, in a
+[comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/272#issuecomment-7953614426)
+he posted for E5016062964. It changes no behavior and leaves his Q6
+approval of design revision `07ec6e8` in place.
