@@ -16,7 +16,7 @@ converge: pending
 converge_passes: 2
 converge_gap_passes: 1
 repair: none
-review_rounds: 20
+review_rounds: 21
 updated: 2026-12-22
 ---
 
@@ -142,3 +142,4 @@ on the human's behalf.
 - 2026-12-22 — review round 18: 0 applied, 0 rejected, 2 escalated
 - 2026-12-22 — review round 19: 0 applied, 0 rejected, 1 escalated
 - 2026-12-22 — review round 20: 0 applied, 0 rejected, 4 escalated
+- 2026-12-22 — review round 21: 0 applied, 0 rejected, 1 escalated
