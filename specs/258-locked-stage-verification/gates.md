@@ -1,13 +1,13 @@
 ---
 feature: 258-locked-stage-verification
 issue: 258
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 3
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 3
+analyze: passed
+analyze_passes: 4
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -75,3 +75,7 @@ on the human's behalf.
 - 2026-12-22 — clarify passed: fresh scan after Q24 found nothing to ask
 - 2026-12-22 — plan created or updated: Q24 (research D13, D9; data-model Overlap coverage and outcome; procedure refusal row; fixtures F41 refusal, F46, F47; quickstart 47; review R5)
 - 2026-12-22 — tasks created or updated: T001 Q24 refusal in the overlap blocker; T006 47 fixtures
+- 2026-12-22 — analyze pass 4 started on 34983c8
+- 2026-12-22 — analyze pass 4 at 34983c8: 0 findings (scan finding_ids []); size 6 tasks, 3 phases, none exceeded
+- 2026-12-22 — analyze passed after 4 pass(es); waiting for approval
+- 2026-12-22 — Q25 implementation approval posted (P258g, round 4, design revision 34983c8)

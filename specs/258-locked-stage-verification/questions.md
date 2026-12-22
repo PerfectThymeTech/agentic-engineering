@@ -1,12 +1,56 @@
 ---
 feature: 258-locked-stage-verification
 gate: analyze
-round: 3
-status: answered
-presentation_id: P258f
+round: 4
+status: open
+presentation_id: P258g
 ---
 
-# Questions: analyze round 3 (presentation P258f)
+# Questions: analyze round 4 (presentation P258g)
+
+Design only. Approving this design authorizes no run, lock, dispatch,
+retry, private read, change to #185 or its linked issue, setting change,
+readiness or merge. The procedure stays **unverified**, and every run
+refuses at V1 (`overlap coverage uncertain`) until the independent review
+accepts an overlap method (FR-017). Implementation here means only this
+feature's documentation tasks (T001-T006), not workflow code.
+
+Analyze pass 4 ran read-only on the spec, plan and tasks at `34983c8`,
+after P258f Q24 was integrated. It found no unresolved findings. Answer
+from any device:
+
+- **On the pull request**, one comment that starts with `@copilot`, for
+  example: `@copilot P258g Q25: A` or `@copilot approve`.
+- **In a live agent session**, answer in chat with the presentation ID
+  `P258g`.
+
+### Analysis scan
+
+```json
+{"revision": "34983c8", "pass": 4, "finding_ids": []}
+```
+
+Size: 6 tasks, 3 phases, largest phase 3 tasks; no limit exceeded. B5
+(pass 3) is resolved by Q24 A and didn't recur. Checklists: 0 unchecked
+items.
+
+## Ready
+
+## Q25: Implementation approval
+
+**Question:** Do you approve the spec, plan, and tasks for implementation?
+
+Why it matters: implementation starts automatically once you approve.
+Here it covers only T001-T006: documenting the blockers, review packet,
+fixture catalog and non-claims. It runs, locks and changes nothing on
+#185, and every later approval in FR-017 stays separate.
+
+| Option | Description |
+| --- | --- |
+| A | Approve: start implementation |
+| B | Request changes (describe them) |
+
+## Record: analyze round 3 (presentation P258f, answered)
 
 Design only. Answering this question authorizes no run, lock, dispatch,
 retry, private read, change to #185 or its linked issue, setting change,
@@ -26,7 +70,7 @@ answer allows ten words. B5 is HIGH, so it can't be accepted as a known
 risk. Implementation approval is asked separately, only after a clean
 pass.
 
-### Analysis scan
+### Round 3 analysis scan
 
 ```json
 {"revision": "c5ddf63", "pass": 3, "finding_ids": ["B5"]}
@@ -40,7 +84,7 @@ Size: 6 tasks, 3 phases, largest phase 3 tasks; no limit exceeded, so no
 `SIZE` finding. B1-B4 (pass 2) are resolved by the integrated P258e
 answers and didn't recur.
 
-## Ready
+### Round 3 Ready (record)
 
 None. Q24 was answered (see Settled); its presented text follows as the
 record.
