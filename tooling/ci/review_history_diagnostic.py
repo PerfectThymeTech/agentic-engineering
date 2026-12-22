@@ -635,13 +635,14 @@ class Transport:
             page = data["data"]["repository"]["pullRequest"]["timelineItems"]
             nodes, info = page["nodes"], page["pageInfo"]
             more, cursor = info["hasNextPage"], info.get("endCursor")
-        except (KeyError, TypeError):
+        except (AttributeError, KeyError, TypeError):
             state.faults.add("invalid")
             return
         if not isinstance(nodes, list) or not isinstance(more, bool):
             state.faults.add("partial")
             return
-        if (cursor is not None and cursor in state.cursors) or (more and (not isinstance(cursor, str) or not cursor)) \
+        # Only string cursors are ever kept, so a cursor of another type can't repeat one (and can't fail to hash).
+        if (isinstance(cursor, str) and cursor in state.cursors) or (more and (not isinstance(cursor, str) or not cursor)) \
                 or (not nodes and (more or state.pages > 1)):
             state.faults.add("partial")
         if isinstance(cursor, str):
@@ -1024,6 +1025,12 @@ def _safe_pull(data) -> dict:
     return pull if isinstance(pull, dict) else {}
 
 
+def _label_nodes(data):
+    """A recorded label timeline page's `nodes`, or None when its envelope isn't an object."""
+    items = _safe_pull(data).get("timelineItems")
+    return items.get("nodes") if isinstance(items, dict) else None
+
+
 def _starts(view: str, records: list[Record], actors: dict | None, state: View) -> list[dict]:
     starts = []
     if view == "rest":
@@ -1048,7 +1055,7 @@ def _starts(view: str, records: list[Record], actors: dict | None, state: View) 
     else:
         items = []
         for record in (r for r in records if r.view == "graphql"):
-            nodes = (_safe_pull(record.data).get("timelineItems") or {}).get("nodes")
+            nodes = _label_nodes(record.data)
             if not isinstance(nodes, list):
                 state.faults.add("invalid")
                 continue
@@ -1345,8 +1352,9 @@ def _actors(transport: Transport) -> dict:
     for record in transport.records:
         if record.stage != transport.stage or record.view != "graphql":
             continue
-        nodes = (_safe_pull(record.data).get("timelineItems") or {}).get("nodes")
-        ids += [n["id"] for n in nodes or [] if isinstance(n, dict) and isinstance(n.get("id"), str)]
+        nodes = _label_nodes(record.data)
+        ids += [n["id"] for n in (nodes if isinstance(nodes, list) else []) if isinstance(n, dict)
+                and isinstance(n.get("id"), str)]
     actors = {}
     for batch in actor_batches(list(dict.fromkeys(ids))):
         try:
@@ -1712,7 +1720,8 @@ def _report_matches(stats, transport: Transport, source: str, view: View) -> boo
         if source == "rest":
             events += len(record.data)
         else:
-            events += len((_safe_pull(record.data).get("timelineItems") or {}).get("nodes") or [])
+            nodes = _label_nodes(record.data)
+            events += len(nodes) if isinstance(nodes, list) else 0
     return (isinstance(stats, dict) and view.read
             and (stats.get("pages"), stats.get("events"), stats.get("locks")) == (view.pages, events, len(view.starts)))
 

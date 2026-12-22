@@ -369,6 +369,21 @@ class TransportTest(unittest.TestCase):
         two = self.label_pages(([node], True, "c1"), ([node], False, None))
         self.assertEqual((two.complete, two.pages), (True, 2))
 
+    def test_malformed_graphql_cursors_never_raise(self):
+        # A cursor that isn't a string is a partial page when another page exists; the last page ends the view
+        # whatever its cursor, which can't repeat an earlier one (Q34, Q40).
+        node = {"id": "LE_1", "createdAt": "2000-01-01T00:00:00Z", "label": {"name": "x"}}
+        for cursor in (["c1"], {"c": 1}, 5, True):
+            for pages in ([([node], True, cursor)], [([node], True, "c1"), ([node], True, cursor)]):
+                with self.subTest(cursor=cursor, pages=len(pages), more=True):
+                    view = self.label_pages(*pages)
+                    self.assertIn("partial", view.faults)
+                    self.assertFalse(view.complete)
+            for pages in ([([node], False, cursor)], [([node], True, "c1"), ([node], False, cursor)]):
+                with self.subTest(cursor=cursor, pages=len(pages), more=False):
+                    view = self.label_pages(*pages)
+                    self.assertEqual((view.complete, view.faults), (True, set()))
+
     def rest_transport(self, pages):
         served = iter(pages)
 
@@ -1252,6 +1267,31 @@ def history_calls(calls):
 VIEWS_ORDER = ("rest", "graphql")
 
 
+def malformed_label_pages() -> dict:
+    """Controls whose GraphQL label timeline has a malformed cursor or page envelope (E5021650601)."""
+    cases = {}
+    for name, page, value in (("unhashable cursor with another page", 0, ["L20"]),
+                              ("unhashable cursor on the last page", 1, {"c": "L25"})):
+        data = control()
+        data["graphql_label_pages"][page]["pageInfo"]["endCursor"] = value
+        cases[name] = data
+    # The fixture's opener finds later pages by the earlier pages' cursors, so the envelope breaks on page one.
+    for name, value in (("list envelope", [{"id": "LE_X"}]), ("string envelope", "timeline")):
+        data = control()
+        data["graphql_label_pages"][0] = value
+        cases[name] = data
+    data = control()
+    data["graphql_label_pages"][0]["pageInfo"] = [False]
+    cases["list page info"] = data
+    return cases
+
+
+MALFORMED_PAGINATION = {"unhashable cursor with another page": ("graphql inconsistent", "partial page"),
+                        "list envelope": ("graphql inconsistent", "invalid record"),
+                        "string envelope": ("graphql inconsistent", "invalid record"),
+                        "list page info": ("graphql inconsistent", "invalid record")}
+
+
 class StageRunnerTest(unittest.TestCase):
     """T006: the gates and sweep stage runners (research.md R1, R2, R5; data-model.md Stage binding)."""
 
@@ -1331,6 +1371,16 @@ class StageRunnerTest(unittest.TestCase):
                         line = diagnostic.stage_line(stage, result.outcome, result.reason, counts=result.counts)
                         self.assertIn(f"{view}=-/19 starts,-/7 boundaries", line)
                         self.assertTrue(contract_line(line))
+
+    def test_malformed_graphql_pagination_is_a_graphql_fault(self):
+        for name, data in malformed_label_pages().items():
+            for stage in ("gates", "sweep"):
+                with self.subTest(name=name, stage=stage):
+                    result, transport, _ = self.run_stage(stage, data)
+                    # The last page ends the view whatever its cursor (Q34); a reader that rejects that cursor
+                    # anyway shows no matching fault, so equivalence isn't established.
+                    self.assertOutcome(result, *MALFORMED_PAGINATION.get(
+                        name, ("equivalence not established", "reader decision differs")))
 
     def test_actor_query_batches_of_one_hundred(self):
         data = control()
@@ -1889,6 +1939,13 @@ class PrecheckStageTest(unittest.TestCase):
                     self.assertTrue(transport.views["precheck", view].read)
                     self.assertNotEqual(result.outcome, "source skipped")
                     self.assertEqual(result.counts[view], (None, 19, None, 7))
+
+    @needs_node
+    def test_malformed_graphql_pagination_is_a_graphql_fault(self):
+        for name, data in malformed_label_pages().items():
+            with self.subTest(name=name):
+                result, transport, _ = self.run_stage(data)
+                self.assertOutcome(result, *MALFORMED_PAGINATION.get(name, ("agree", "none")))
 
     @needs_node
     def test_control_agrees_with_both_views_read(self):
