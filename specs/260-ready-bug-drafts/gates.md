@@ -7,7 +7,7 @@ clarify_rounds: 1
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 4
+analyze_passes: 5
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -106,3 +106,5 @@ on the human's behalf.
 - 2026-12-22 — plan changed (Q8: B): publication race is reported, never cleaned up; at most one body PATCH, race line only on a confirmed trust snapshot and exact handoff region, neutral line on unknown state; residual stale notice documented in plan, research R7, contract, data model and quickstart; spec unchanged; tasks, analyze, approval, implement and converge reopened, Q7 approval for ebe52b0 stays superseded
 - 2026-12-22 — T005 reworded for the race report (one PATCH, zero cleanup writes, no tracking write on untracked and tracked PRs, retarget, exemption, CRLF, hold, return, moved region, failed read, applied-then-raised PATCH, return to draft)
 - 2026-12-22 — tasks regenerated: T001-T004 done, T005 open
+- 2026-12-22 — analyze pass 5 (revision 0da8e41, independent review): 7 finding(s) I1 I2 I3 U1 I4 I5 C1; I2 fixed per Q12 A (existing draft fallback prints the pre-write rendering), I3 and U1 per Q9 A (attempted PATCH, unusable readback = unknown state), I4 and C1 per Q14, Q10 and Q11 A (at most one PATCH, independent guard tests, controls), I5 per the maintainer's honest-residual instruction (comment 7942831493); I1 (SC-002 vs a failed or unconfirmed write) needs a human
+- 2026-12-22 — T005 reworded for pass 5 fixes (independent guard tests, unusable readback, unapplied PATCH, controls); analyze and approval stay pending
