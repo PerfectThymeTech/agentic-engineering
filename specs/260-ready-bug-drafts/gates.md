@@ -1,13 +1,13 @@
 ---
 feature: 260-ready-bug-drafts
 issue: 260
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 10
+analyze: passed
+analyze_passes: 11
 accepted_risks: 1
 approval: pending
 approved_by:
@@ -121,3 +121,7 @@ on the human's behalf.
 - 2026-12-22 — plan.md changed (unusable readback covers an omitted body): tasks reopened; T005 reworded; analyze and approval stay pending
 - 2026-12-22 — tasks confirmed against the revised plan
 - 2026-12-22 — analyze pass 10 (revision b73ddad, independent review): I7 U3 resolved; new I10 (R7 widened the accepted gap to any later publication failure) fixed per Q15 B by limiting it to its accepted scope; I1 stays resolved
+- 2026-12-22 — analyze pass 11 (revision da48b6c, independent review): clean; I10 resolved
+- 2026-12-22 — round 5 record (P260-a5, revision 90840ee, reply comment 7971097299) preserved in commits 1684ffa and 532ce6c
+- 2026-12-22 — analyze passed after 11 pass(es); waiting for approval
+- 2026-12-22 — implementation approval requested (Q16, analyze round 6, design revision da48b6c5a85051cf3a521b22aa3cd9d130aa5554)

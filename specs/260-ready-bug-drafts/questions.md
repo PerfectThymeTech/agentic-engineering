@@ -1,98 +1,75 @@
 ---
 feature: 260-ready-bug-drafts
 gate: analyze
-round: 5
-status: answered
-presentation_id: P260-a5
+round: 6
+status: open
 ---
 
-# Open questions: analyze round 5
+# Open questions: implementation approval
 
-**Presentation ID: `P260-a5`**
+Your Q15 answer ([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/262#issuecomment-7971097299))
+is applied. I1 (MEDIUM) is recorded in `gates.md` as an accepted risk, and
+research R7 and the contract document the limitation. `spec.md` is
+unchanged, and Q8 B, Q9 A and the no-second-write rule still hold.
 
-The agent paused because this decision needs a human. Answer it from any
-device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
+Analyze passes 8 to 10 (independent review) found five more gaps. I fixed
+each one as an existing decision directs:
 
-- **On the pull request**, add one comment that starts with `@copilot`, for
-  example: `@copilot P260-a5 Q15: B`. Include the presentation ID
-  `P260-a5`.
-- **In a live agent session**, answer in chat when the agent asks.
+- **I7 and I10 (Q15 B):** R7 and the contract now describe republication
+  accurately. A later successful sweep sends one body PATCH only if the
+  body differs, and otherwise none. The acceptance covers only an `issue`
+  body PATCH that fails or can't be confirmed while the PR stays a draft.
+- **I8 (keep uncertain behavior):** R4 and the contract row now keep an
+  existing `uncertain` notice, as the code and its regression already do.
+- **U3 (Q9 A):** a post-write read missing `body` or any other compared
+  revision field, apart from `updated_at`, is unusable and gets the neutral
+  line. It never counts as a changed revision. T005 tests a missing head
+  SHA and a missing body.
+- **I9 (R4, FR-007):** the plan's performance goal now names the trust
+  check reads an ineligible draft needs before its notice.
 
-`Q15: yes` or `Q15: recommended` accepts the recommendation. A short answer
-can have up to ten words. Implementation approval is asked separately after
-a clean pass.
+The plan changes reopened tasks, which I confirmed against the revised plan.
 
-Your round 4 answers ([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/262#issuecomment-7942831493)) are applied: there's no automatic
-cleanup write (Q8 B). When a draft turns ready during the `issue` write,
-the sweep prints the race line and makes no second write. It doesn't
-restore the old body or send an old tracking notice. When the result can't
-be determined, the sweep prints the neutral line and makes no further
-writes. Q9–Q14 A apply where they fit B. The cleanup-only parts are
-inapplicable. T005 tests that there are zero cleanup, tracking-label and
-tracking-comment writes. The notice can stay on a ready pull request until
-a maintainer removes it or a later status refresh rebuilds the block. The
-[plan](plan.md#publication-race-design), research R7 and the
-[contract](contracts/readiness-eligibility.md#publication-race-report)
-document this.
+Analyze pass 11 found no unresolved findings at design revision
+[`da48b6c`](https://github.com/PerfectThymeTech/agentic-engineering/blob/da48b6c5a85051cf3a521b22aa3cd9d130aa5554/specs/260-ready-bug-drafts/plan.md)
+(spec, plan and tasks). FR-001 to FR-009 and SC-001 to SC-004 each map to
+a task. The review size is within limits: 5 tasks, 3 story phases, and the
+largest phase has 1 task. One risk is accepted (I1, Q15 B). The
+requirements checklist has no unchecked items. T001 to T004 are done; T005
+(publication race report) is the only open task.
 
-Analysis passes 5–7 used an independent reviewer and read the
-[spec](spec.md), [plan](plan.md), [tasks](tasks.md),
-[data model](data-model.md), [research](research.md) and
-[contract](contracts/readiness-eligibility.md):
+## Q16: Implementation approval
 
-- **Passes 5 and 6** found findings that your round 4 answers already
-  settled, and the agent fixed them (I2–I6, U1, C1).
-- **Pass 7**, at revision `90840ee`, found no new gaps. Size is within
-  limits: 5 tasks, 3 story phases, largest phase 1 task. No constitution
-  conflicts were found.
-- **One finding needs you:** SC-002 conflicts with the no-second-write
-  rule when the write fails.
+**Question:** Do you approve the spec, plan, and tasks for implementation?
 
-### Analysis scan
+Why it matters: implementation resumes automatically once you approve. The
+next session implements T005 and then runs convergence.
 
-```json
-{"revision": "90840eee1501a6b1c17c42900721a97ea234a205", "pass": 7, "finding_ids": ["I1"]}
-```
+| Option | Description |
+| --- | --- |
+| A | Approve: start implementation |
+| B | Request changes (describe them) |
 
-Frozen presentation record (the agent reloads it to apply replies):
-
-```json
-{"gate": "analyze", "revision": "90840eee1501a6b1c17c42900721a97ea234a205", "presentation_id": "P260-a5", "ready_ids": ["Q15"], "prior_ids": ["P260-c1", "P260-a1", "P260-a4"]}
-```
-
-| ID | Decision | Severity | Location | Summary |
-| --- | --- | --- | --- | --- |
-| I1 | sc002-unconfirmed-write | MEDIUM | spec.md:130-136,174-176; contracts/readiness-eligibility.md:29,44-54 | SC-002 requires the reason in both the summary and the PR status, but a failed or unconfirmed write on a draft leaves only the neutral summary line |
-
-## Ready
-
-None. Q15 is settled below.
-
-## Blocked
-
-None.
+Design revision: `da48b6c5a85051cf3a521b22aa3cd9d130aa5554`.
 
 ## Settled
 
 - Q15 (`P260-a5`, revision `90840ee`): B by
-  [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/262#issuecomment-7971097299),
-  an explicit acceptance of I1 (MEDIUM) as a known risk: when the `issue`
-  write fails or can't be confirmed while the pull request stays a draft,
-  the summary may carry only the neutral line until a later sweep
-  republishes. `spec.md` is unchanged; research R7 and the contract
-  document the limitation, and `gates.md` lists it under Accepted risks.
-  Q8 B, Q9 A and the no-second-write rule still apply.
-- Clarify Q1–Q3 (`P260-c1`) are settled in the [spec](spec.md#clarifications).
+  [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/262#issuecomment-7971097299).
+  It explicitly accepts I1 (MEDIUM) as a known risk. The round 5 record is
+  preserved in commits `1684ffa` (presented) and `532ce6c` (answered).
+- Analyze Q8 to Q14 (`P260-a4`): Q8 B and Q9 to Q14 A by
+  [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/262#issuecomment-7942831493).
+  Q8 B controls. The round 4 record is preserved in commit `391ddd3`.
+- Clarify Q1 to Q3 (`P260-c1`) are settled in the [spec](spec.md#clarifications).
 - Analyze Q4 and Q5 (`P260-a1`): A and A by
   [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/262#issuecomment-7919996690).
-- Analyze Q8–Q14 (`P260-a4`, revision `c9dcedd`): Q8 B, Q9–Q14 A, by
-  [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/262#issuecomment-7942831493). These answers are applied at `90840ee`. Q8 B
-  controls, and the cleanup-only parts of Q9–Q14 are inapplicable. The
-  round 4 record is preserved in commit `391ddd3`.
-- The agent fixed the pass 5 and pass 6 findings as Q9, Q12 and Q14 A and
-  the residual-guidance instruction direct (ledger history).
-- Q6 (approval for `7e3bcdd`) and Q7 (approval for `ebe52b0`) are
-  superseded by this design change; neither carries forward.
+- Q6 (approval for `7e3bcdd`) and Q7 (approval for `ebe52b0`) were
+  superseded by later design changes. Neither carries forward.
+
+## How to answer
+
+Comment on the pull request: `@copilot approve`, or `@copilot Q16: B <changes>`.
 
 <details>
 <summary>Decision record (data for the agent)</summary>
