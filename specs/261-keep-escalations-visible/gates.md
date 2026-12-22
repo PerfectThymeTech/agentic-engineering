@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: in-progress
-converge_passes: 0
+converge: converged
+converge_passes: 1
 converge_gap_passes: 0
 review_rounds: 0
 updated: 2026-12-22
@@ -56,3 +56,7 @@ on the human's behalf.
 - 2026-12-22 — T002: 53 decision tests pass, no existing test edited
 - 2026-12-22 — T003: corrected who resolves escalated threads in docs/process.md, docs/setup.md and the undecided_resolutions docstring; action-pin check passed
 - 2026-12-22 — implementation complete
+- 2026-12-22 — converge pass 1 (initial, full): head 0f71bf7, base 8e65ebe, tree 4202771, approval e646d77, no drift; 29/29 keys checked, 0 gaps, 0 open tasks; next=eligible
+- 2026-12-22 — converge checks on 0f71bf7 (local Linux, Python 3.13, git 2.56, node 24): harness 1301 tests OK with 2 skipped (PSScriptAnalyzer and the dependency-review bundle not installed), action pins, ShellCheck, actionlint on CI's file list; gh-aw lock check left to CI (no workflow changed)
+- 2026-12-22 — environment note: git 2.34 lacks merge-tree --write-tree and fails 7 test_checkpoint_replay tests here and on origin/main alike; they pass with git 2.56
+- 2026-12-22 — converged after 1 pass(es); tests green
