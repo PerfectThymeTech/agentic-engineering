@@ -367,6 +367,25 @@ class InlineSelectionTest(unittest.TestCase):
                           result.instruction.revision, result.instruction.targets, result.instruction.grouped),
                          ("E10", "", 22, "apply", HEAD, ("E10",), False))
 
+    def test_ambiguous_inline_source_is_not_used_or_linked(self):
+        for same_thread in (True, False):
+            with self.subTest(same_thread=same_thread):
+                document = acknowledged((10,), grouped=False)
+                threads = document["history"]["threads"]
+                comments = threads[0]["comments"]
+                comments.insert(-1, person(20, "triage: reject -- older decision", "2026-12-02T00:00:00Z"))
+                duplicate = person(13, "triage: reject -- conflicting decision", "2026-12-03T00:00:00Z")
+                if same_thread:
+                    comments.insert(-1, duplicate)
+                else:
+                    threads.append(thread(30, duplicate))
+                items = report.render(report.load(document))["items"]
+                self.assertEqual(len(items), 1 if same_thread else 2)
+                for item in items:
+                    self.assertEqual((item["state"], item["reason"]), ("reconfirmation_required", "invalid_selection"))
+                    self.assertNotIn("instruction", item["links"])
+                    self.assertNotIn("verdict", item["links"])
+
     def test_inline_decisions_before_first_triage_reply_need_no_escalation(self):
         document = acknowledged((10,), grouped=False)
         comments = document["history"]["threads"][0]["comments"]
@@ -473,6 +492,20 @@ class InlineSelectionTest(unittest.TestCase):
         self.assertEqual(classified(document), [])
         document["coverage"]["timeline"] = "missing_page"
         self.assertEqual(classified(document), [("E10", "incomplete", "history_gap")])
+
+    def test_decision_after_escalation_requires_reliable_lock_history(self):
+        for case in ("incomplete timeline", "invalid lock time"):
+            with self.subTest(case=case):
+                document = acknowledged((10,), grouped=False)
+                if case == "incomplete timeline":
+                    document["coverage"]["timeline"] = "missing_page"
+                else:
+                    document["history"]["timeline"].append({
+                        "event": "labeled", "label": {"name": "sdd:review-triage"}, "created_at": "invalid",
+                    })
+                self.assertEqual(classified(document), [("E10", "incomplete", "history_gap")])
+                document["history"]["threads"][0]["comments"].pop(1)  # No escalation means no lock is needed.
+                self.assertEqual(classified(document), [("E10", "proven_fix", "matching_proof")])
 
     def test_malformed_escalation_cannot_establish_an_inline_window(self):
         t = thread(10, person(20, "triage: reject -- duplicate", "2026-12-03T00:00:00Z"))
@@ -1195,6 +1228,21 @@ class EffectTest(unittest.TestCase):
                 self.assertEqual((resolution.state, resolution.blocking, resolution.missing),
                                  ("uncertain", True, ("transition",)))
 
+    def test_conflicting_resolution_node_cannot_prove_absence_or_count_as_readback(self):
+        for with_failed_receipt in (False, True):
+            with self.subTest(with_failed_receipt=with_failed_receipt):
+                document = interrupted()
+                history = document["history"]
+                if not with_failed_receipt:
+                    history["publications"].pop()
+                history["timeline"].append({"event": "review_thread_resolution", "source": 901, "root": 10,
+                                            "thread": "PRRT_30", "revision": HEAD, "run": RUN, "attempt": 1,
+                                            "before": False, "after": True})
+                reply, resolution = report.effects(report.load(document))
+                self.assertEqual(reply.state, "confirmed")
+                self.assertEqual((resolution.state, resolution.blocking, resolution.missing,
+                                  resolution.observations["readbacks"]), ("uncertain", True, ("transition",), 0))
+
     def test_repeated_observations_count_once(self):
         document = interrupted()
         document["history"]["publications"] *= 3
@@ -1574,8 +1622,10 @@ class EffectReportTest(unittest.TestCase):
                     self.assertTrue(effect["links"]["instruction"].endswith("#issuecomment-901"))
 
     def test_superseded_instruction_keeps_transition_without_reply_or_receipt(self):
-        for grouped, source, anchor in ((False, 13, "discussion_r"), (True, 901, "issuecomment-"), (False, 99, None)):
-            with self.subTest(grouped=grouped, source=source):
+        cases = ((False, 13, "discussion_r", "PRRT_10"), (True, 901, "issuecomment-", "PRRT_10"),
+                 (False, 99, None, "PRRT_10"), (False, 13, "discussion_r", "PRRT_30"))
+        for grouped, source, anchor, node in cases:
+            with self.subTest(grouped=grouped, source=source, node=node):
                 document = acknowledged((10,), grouped=grouped)
                 history = document["history"]
                 thread = history["threads"][0]
@@ -1584,7 +1634,7 @@ class EffectReportTest(unittest.TestCase):
                 if grouped:
                     history["timeline"].append(comment(902, "triage: explain why", "2026-12-05T00:00:00Z"))
                 history["timeline"].append({"event": "review_thread_resolution", "source": source, "root": 10,
-                                            "thread": "PRRT_10", "revision": HEAD, "run": RUN, "attempt": 1,
+                                            "thread": node, "revision": HEAD, "run": RUN, "attempt": 1,
                                             "before": False, "after": True})
                 result = self.moved(document)
                 [resolution] = [e for e in result["effects"] if e["kind"] == "resolution" and e["revision"] == HEAD]

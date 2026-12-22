@@ -304,6 +304,7 @@ def inline(snapshot: Snapshot, thread: dict) -> Selection | None:
     locks = [_time(event.get("created_at")) for event in snapshot.history["timeline"]
              if event.get("event") == "labeled" and isinstance(event.get("label"), dict)
              and event["label"].get("name") == "sdd:review-triage"] if escalated_at else []
+    missing_lock = bool(escalated_at and (not snapshot.covered("timeline") or "" in locks))
     since = max((lock for lock in locks if "" < lock <= escalated_at), default=escalated_at)
     for comment in reversed(comments[1:]):
         if not isinstance(comment, dict):
@@ -311,8 +312,6 @@ def inline(snapshot: Snapshot, thread: dict) -> Selection | None:
         created, body = _time(comment.get("createdAt")), comment.get("body")
         readable = isinstance(body, str)
         match = _DECISION.search(body) if readable else None
-        missing_lock = bool(escalated_at and created < escalated_at
-                            and (not snapshot.covered("timeline") or "" in locks))
         if (readable and not match) or (not unknown_boundary and not missing_lock and created
                                        and (created < since or (created == since and readable))):
             continue
@@ -332,17 +331,16 @@ def inline(snapshot: Snapshot, thread: dict) -> Selection | None:
         if allowed is None:
             return _unknown(snapshot, entry)
         source = _number(comment.get("databaseId"))
-        if not source or not created:
+        if not source or not created or not snapshot.covered("threads"):
             return Selection(entry, state=INCOMPLETE, reason=GAP)
+        if sum(isinstance(reply, dict) and _number(reply.get("databaseId")) == source
+               for recorded in snapshot.history["threads"] if isinstance(recorded.get("comments"), list)
+               for reply in recorded["comments"]) != 1:
+            return Selection(entry, state=RECONFIRM, reason=INVALID)
         if comment.get("isMinimized"):
             return Selection(entry, state=RECONFIRM, reason=STALE)
         if comment.get("lastEditedAt"):
-            unique = snapshot.covered("threads") and sum(
-                isinstance(reply, dict) and _number(reply.get("databaseId")) == source
-                for recorded in snapshot.history["threads"] if isinstance(recorded.get("comments"), list)
-                for reply in recorded["comments"]
-            ) == 1
-            metadata = (source, revision_at(snapshot, created)) if unique else None
+            metadata = (source, revision_at(snapshot, created))
             return Selection(entry, state=RECONFIRM, reason=STALE, stale_inline_source=metadata)
         word = match.group(1).lower()
         if word == "explain":
@@ -927,12 +925,12 @@ def _resolution_transitions(snapshot: Snapshot, source: int, entry: str, revisio
     malformed = False
     for event in snapshot.history["timeline"]:
         if (event.get("event") != "review_thread_resolution" or _number(event.get("source")) != source
-                or f"E{_number(event.get('root'))}" != entry or event.get("thread") != thread["id"]
-                or event.get("revision") != revision):
+                or f"E{_number(event.get('root'))}" != entry or event.get("revision") != revision):
             continue
         before, after = event.get("before"), event.get("after")
         run, attempt = _number(event.get("run")), _number(event.get("attempt"))
-        if not isinstance(before, bool) or not isinstance(after, bool) or not run or not attempt:
+        if (event.get("thread") != thread["id"] or not isinstance(before, bool) or not isinstance(after, bool)
+                or not run or not attempt):
             malformed = True
             continue
         observations.setdefault((run, attempt), set()).add((before, after))
@@ -1117,12 +1115,9 @@ def effects(snapshot: Snapshot) -> list[Effect]:
         source, root = _number(event.get("source")), _number(event.get("root"))
         node, revision = _text(event.get("thread")), _text(event.get("revision"))
         if source and root and node and _HEAD.fullmatch(revision):
-            entry = f"E{root}"
-            thread = _thread(snapshot, entry)
-            if not thread or thread["id"] == node:
-                target = (source, entry, revision)
-                transition_targets.add(target)
-                targets.setdefault(target, None)
+            target = (source, f"E{root}", revision)
+            transition_targets.add(target)
+            targets.setdefault(target, None)
     results = []
     for target in dict.fromkeys((*targets, *observed)):
         source, entry, revision = target
