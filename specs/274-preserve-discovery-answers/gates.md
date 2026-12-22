@@ -13,8 +13,8 @@ approval: approved
 approved_by: marvinbuss
 implement: in-progress
 converge: in-progress
-converge_passes: 1
-converge_gap_passes: 1
+converge_passes: 2
+converge_gap_passes: 2
 review_rounds: 0
 updated: 2026-12-22
 ---
@@ -81,3 +81,4 @@ on the human's behalf.
 - 2026-12-22 — T016: one address check for cards, approvals, transfers and the brief; hidden parameters and private networks withheld
 - 2026-12-22 — T017: T017 done: repeated findings and already recorded answers are refused; open outcomes listed as notAnswered; 27 transfer tests and the packaged journey pass
 - 2026-12-22 — T018: T018 done: registered sync locations, macOS cloud storage and a test record's own location count as synced; 10 start confirmation tests pass
+- 2026-12-22 — converge pass 2: T014 to T018 closed; one gap (extended-length Windows paths) appended as T019
