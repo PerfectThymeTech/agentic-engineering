@@ -9,9 +9,11 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Callable
 from urllib.parse import urljoin, urlsplit
 
@@ -19,6 +21,13 @@ API_URL = "https://api.github.com"
 PURPOSES = ("reader", "auxiliary", "enrichment", "diagnostic", "identity")
 VIEWS = ("rest", "graphql")
 REDIRECTS = 3
+# FR-006 caps (Q6) and the rate-limit reserve.
+PAGE_CAP = 20
+STAGE_REQUESTS = 60
+RUN_REQUESTS = 200
+STAGE_SECONDS = 3 * 60
+RUN_SECONDS = 10 * 60
+RESERVE = 0.5
 
 
 class Stop(Exception):
@@ -77,6 +86,90 @@ class Record:
 
 
 Opener = Callable[[str, str, dict, bytes | None, float | None], Response]
+
+
+def _api(path: str) -> str | None:
+    """Which rate limit a path draws on; `/rate_limit` draws on none."""
+    return None if path == "/rate_limit" else "graphql" if path == "/graphql" else "core"
+
+
+class Budget:
+    """FR-006 caps, per-request timeouts and the rate-limit reserve (research.md R8, Q26, Q43).
+
+    Checked before every send. The run deadline comes from the run's `created_at`, so the run's first request
+    is `GET /rate_limit` and its second the run record; nothing else is sent before both.
+    """
+
+    def __init__(self, clock: Callable[[], float] = time.time):
+        self.clock = clock
+        self.run_deadline: float | None = None
+        self.stage_deadline: float | None = None
+        self.stage_requests = self.run_requests = 0
+        self.rate: dict[str, dict] = {}
+        self.ready = False
+        self.run_path = ""
+
+    def begin_stage(self) -> None:
+        self.stage_deadline = self.clock() + STAGE_SECONDS
+        self.stage_requests = 0
+
+    def _deadlines(self) -> list[tuple[float, str, str]]:
+        found = []
+        if self.stage_deadline is not None:
+            found.append((self.stage_deadline, "stage time cap", "stage"))
+        if self.run_deadline is not None:
+            found.append((self.run_deadline, "run time cap", "run"))
+        return sorted(found)
+
+    def timeout_stop(self) -> Stop:
+        """The cap whose deadline a timed-out request hit (the earliest one)."""
+        deadlines = self._deadlines()
+        return Stop(*deadlines[0][1:]) if deadlines else Stop("run time cap", "run")
+
+    def admit(self, path: str) -> float | None:
+        if not self.ready:
+            if path == "/rate_limit" and not self.rate:
+                pass
+            elif path == self.run_path and self.rate:
+                pass
+            else:
+                raise Refused()
+        if self.run_requests >= RUN_REQUESTS:
+            raise Stop("run request cap", "run")
+        if self.stage_deadline is not None and self.stage_requests >= STAGE_REQUESTS:
+            raise Stop("stage request cap")
+        now = self.clock()
+        deadlines = self._deadlines()
+        if deadlines and deadlines[0][0] <= now:
+            raise Stop(*deadlines[0][1:])
+        api = _api(path)
+        if api and api in self.rate:
+            state = self.rate[api]
+            if state["remaining"] - state["cost"] < RESERVE * state["limit"]:
+                raise Stop("rate limit reserve")
+        self.run_requests += 1
+        if self.stage_deadline is not None:
+            self.stage_requests += 1
+        return deadlines[0][0] - now if deadlines else None
+
+    def observe(self, headers: dict, path: str) -> None:
+        api = _api(path)
+        if not api:
+            return
+        try:
+            remaining, limit = int(headers["x-ratelimit-remaining"]), int(headers["x-ratelimit-limit"])
+        except (KeyError, TypeError, ValueError):
+            raise Stop("visibility uncertain") from None
+        if limit <= 0 or remaining < 0:
+            raise Stop("visibility uncertain")
+        state = self.rate.setdefault(api, {"remaining": remaining, "limit": limit, "cost": 1})
+        drop = state["remaining"] - remaining
+        state.update(remaining=remaining, limit=limit, cost=max(state["cost"], drop, 1))
+
+    def start(self, created_at: str) -> None:
+        created = datetime.strptime(created_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        self.run_deadline = created.timestamp() + RUN_SECONDS
+        self.ready = True
 
 
 def urllib_opener(method: str, url: str, headers: dict, body: bytes | None, timeout: float | None) -> Response:
@@ -160,7 +253,7 @@ class Transport:
     """The only path from a reader to GitHub during a run (contracts/transport.md)."""
 
     def __init__(self, repo: str, pr: int, *, token: str = "", opener: Opener = urllib_opener,
-                 api_url: str = API_URL):
+                 api_url: str = API_URL, budget: Budget | None = None):
         if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo) or type(pr) is not int or pr <= 0:
             raise ValueError("bad input")
         self.repo, self.pr, self.opener = repo, pr, opener
@@ -171,10 +264,13 @@ class Transport:
         self.faults: list[dict] = []
         self.views: dict[tuple[str, str], View] = {}
         self.sent = 0
+        self.budget = budget
 
     # Stage bookkeeping ------------------------------------------------------------------------------------
     def begin_stage(self, stage: str) -> None:
         self.stage = stage
+        if self.budget:
+            self.budget.begin_stage()
         for source in VIEWS:
             self.views[stage, source] = View(source)
 
@@ -225,11 +321,43 @@ class Transport:
         return headers
 
     def _admit(self, purpose: str, path: str) -> float | None:
-        """Hook for the caps (T003): raise Stop before sending; return the request's timeout."""
-        return None
+        """Raise Stop before sending when a cap is reached; return the request's timeout."""
+        return self.budget.admit(path) if self.budget else None
 
     def _observe(self, response: Response, path: str) -> None:
-        """Hook for the rate-limit reserve (T003)."""
+        if self.budget:
+            self.budget.observe(response.headers or {}, path)
+
+    def start_run(self, run_id: int) -> dict:
+        """The run's first two requests (Q43): rate-limit headroom, then the run record and its deadline."""
+        if not self.budget or self.budget.ready or type(run_id) is not int or run_id <= 0:
+            raise ValueError("bad input")
+        self.budget.run_path = f"/repos/{self.repo}/actions/runs/{run_id}"
+        try:
+            limits = self.get_json(f"{self.api_url}/rate_limit", purpose="diagnostic")
+            rate = {api: {"remaining": int(limits["resources"][key]["remaining"]),
+                          "limit": int(limits["resources"][key]["limit"]), "cost": 1}
+                    for api, key in (("core", "core"), ("graphql", "graphql"))}
+        except (HttpError, KeyError, TypeError, ValueError):
+            raise Stop("visibility uncertain", "run") from None
+        if any(r["limit"] <= 0 or r["remaining"] < 0 for r in rate.values()):
+            raise Stop("visibility uncertain", "run")
+        if any(r["remaining"] - r["cost"] < RESERVE * r["limit"] for r in rate.values()):
+            raise Stop("rate limit reserve", "run")
+        self.budget.rate = rate
+        try:
+            run = self.get_json(f"{self.api_url}{self.budget.run_path}", purpose="diagnostic")
+            self.budget.start(run["created_at"])
+        except Stop as stop:
+            # At authorization every stop ends the run (Q24).
+            raise Stop(stop.reason, "run") from None
+        except (HttpError, KeyError, TypeError, ValueError):
+            raise Stop("run values missing", "run") from None
+        return run
+
+    def _page_slot(self, view: str | None) -> None:
+        if view in VIEWS and self.view(view).pages >= PAGE_CAP:
+            raise Stop("page cap")
 
     def send(self, method: str, url: str, body: bytes | None = None, *, purpose: str) -> Response:
         if purpose not in PURPOSES:
@@ -237,7 +365,12 @@ class Transport:
         for _ in range(REDIRECTS + 1):
             path = self.route(method, url, body)
             timeout = self._admit(purpose, path)
-            response = self.opener(method, url, self._headers(body), body, timeout)
+            try:
+                response = self.opener(method, url, self._headers(body), body, timeout)
+            except TimeoutError:
+                if self.budget:
+                    raise self.budget.timeout_stop() from None
+                raise
             self.sent += 1
             self._observe(response, path)
             if response.status not in (301, 302, 303, 307, 308):
@@ -286,6 +419,7 @@ class Transport:
                 self._fault(purpose, view, "partial", path)
                 raise HttpError(200)
             seen.add(url)
+            self._page_slot(view)
             response = self.send("GET", url, purpose=purpose)
             data = self._json(response, purpose, view, path)
             following = _next_link(response.headers or {})
@@ -301,6 +435,7 @@ class Transport:
 
     def graphql(self, query: str, variables: dict, *, purpose: str, view: str | None = None) -> dict:
         body = json.dumps({"query": query, "variables": variables}).encode()
+        self._page_slot(view)
         response = self.send("POST", f"{self.api_url}/graphql", body, purpose=purpose)
         data = self._json(response, purpose, view, "/graphql")
         if not isinstance(data, dict):

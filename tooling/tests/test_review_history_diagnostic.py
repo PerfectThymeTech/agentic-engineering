@@ -8,6 +8,7 @@ import re
 import unittest
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qsl, urlsplit
@@ -381,6 +382,207 @@ class TransportTest(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             transport.gh_text(["api", f"repos/{self.REPO}/collaborators/someone/permission"])
         self.assertEqual([(f["purpose"], f["kind"]) for f in transport.faults], [("auxiliary", "access")])
+
+
+
+NOW = 946_900_000.0  # 2000-01-03T11:46:40Z; any fixed time works with the fake clock.
+
+
+def utc(seconds):
+    return datetime.fromtimestamp(seconds, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class Clock:
+    def __init__(self, now=NOW):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+class CapOpener:
+    """Serves the opening reads and a paged timeline, with rate-limit headers that fall by `step` per call."""
+
+    def __init__(self, *, created=NOW, limits=(5000, 5000), remaining=None, step=(1, 1), pages=1, slow=False,
+                 rate_status=200, rate_body=None, run_body=None, headers=True):
+        self.calls, self.created, self.slow, self.pages, self.step = [], created, slow, pages, dict(zip(("core", "graphql"), step))
+        self.limit = dict(zip(("core", "graphql"), limits))
+        self.remaining = dict(zip(("core", "graphql"), remaining or limits))
+        self.rate_status, self.rate_body, self.run_body, self.headers = rate_status, rate_body, run_body, headers
+
+    def rate(self, api):
+        self.remaining[api] -= self.step[api]
+        if not self.headers:
+            return {}
+        return {"x_ratelimit_remaining": str(self.remaining[api]), "x_ratelimit_limit": str(self.limit[api])}
+
+    def __call__(self, method, url, headers, body, timeout):
+        parts = urlsplit(url)
+        self.calls.append((parts.path, timeout))
+        if parts.path == "/rate_limit":
+            body = self.rate_body or {"resources": {api: {"remaining": self.remaining[api], "limit": self.limit[api]}
+                                                    for api in ("core", "graphql")}}
+            return response(self.rate_status, body)
+        if parts.path == "/repos/octo/repo/actions/runs/7":
+            body = self.run_body if self.run_body is not None else {"created_at": utc(self.created), "run_number": 3}
+            return response(200, body, **self.rate("core"))
+        if self.slow:
+            raise TimeoutError
+        if parts.path == "/graphql":
+            return response(200, {"data": {"viewer": {"login": "x"}}}, **self.rate("graphql"))
+        if parts.path.endswith("/timeline"):
+            index = int(dict(parse_qsl(parts.query)).get("page", "1")) - 1
+            extra = {"link": f'<{API}{parts.path}?per_page=100&page={index + 2}>; rel="next"'} if index + 1 < self.pages else {}
+            return response(200, [{"id": index, "event": "subscribed"}], **extra, **self.rate("core"))
+        return response(200, {"head": {"sha": "a" * 40}}, **self.rate("core"))
+
+
+class CapsTest(unittest.TestCase):
+    """T003: FR-006 caps, timeouts and the rate-limit reserve (contracts/transport.md, research.md R8)."""
+
+    HEAD = ["api", "repos/octo/repo/pulls/14", "--jq", ".head.sha"]
+    TIMELINE = ["api", "--paginate", "--slurp", "repos/octo/repo/issues/14/timeline?per_page=100"]
+
+    def started(self, clock=None, **kwargs):
+        opener = CapOpener(**kwargs)
+        transport = diagnostic.Transport("octo/repo", 14, opener=opener, budget=diagnostic.Budget(clock or Clock()))
+        transport.start_run(7)
+        return transport, opener
+
+    def sent(self, opener):
+        return [path for path, _ in opener.calls[2:]]
+
+    def test_rate_limit_and_run_record_are_the_first_two_requests(self):
+        opener = CapOpener()
+        transport = diagnostic.Transport("octo/repo", 14, opener=opener, budget=diagnostic.Budget(Clock()))
+        for args in (self.HEAD, self.TIMELINE):
+            with self.assertRaises(diagnostic.Refused):
+                transport.gh_text(args)
+        with self.assertRaises(diagnostic.Refused):
+            transport.send("GET", f"{API}/repos/octo/repo/actions/runs/7", purpose="diagnostic")
+        self.assertEqual(opener.calls, [])
+        run = transport.start_run(7)
+        self.assertEqual([path for path, _ in opener.calls], ["/rate_limit", "/repos/octo/repo/actions/runs/7"])
+        self.assertEqual(run["run_number"], 3)
+        transport.begin_stage("gates")
+        self.assertEqual(transport.gh_text(self.HEAD), "a" * 40 + "\n")
+
+    def test_unreadable_or_low_opening_reads_end_the_run(self):
+        cases = [
+            ({"rate_status": 404}, "visibility uncertain"),
+            ({"rate_body": {"resources": {"core": {"remaining": 9, "limit": 10}}}}, "visibility uncertain"),
+            ({"rate_body": {"resources": {"core": {"remaining": "x", "limit": 10}, "graphql": {}}}}, "visibility uncertain"),
+            ({"limits": (5000, 5000), "remaining": (2000, 5000)}, "rate limit reserve"),
+            ({"limits": (5000, 5000), "remaining": (5000, 2000)}, "rate limit reserve"),
+            ({"run_body": {"run_number": 3}}, "run values missing"),
+            ({"run_body": {"created_at": "yesterday"}}, "run values missing"),
+            ({"headers": False}, "visibility uncertain"),
+        ]
+        for kwargs, reason in cases:
+            with self.subTest(kwargs=kwargs):
+                opener = CapOpener(**kwargs)
+                transport = diagnostic.Transport("octo/repo", 14, opener=opener, budget=diagnostic.Budget(Clock()))
+                with self.assertRaises(diagnostic.Stop) as stop:
+                    transport.start_run(7)
+                self.assertEqual((stop.exception.reason, stop.exception.scope), (reason, "run"))
+                self.assertLessEqual(len(opener.calls), 2)
+
+    def test_page_cap_stops_at_twenty_pages(self):
+        transport, opener = self.started(pages=25)
+        transport.begin_stage("gates")
+        with self.assertRaises(diagnostic.Stop) as stop:
+            transport.gh_text(self.TIMELINE)
+        self.assertEqual(stop.exception.reason, "page cap")
+        self.assertEqual(len(self.sent(opener)), diagnostic.PAGE_CAP)
+        self.assertEqual(transport.views["gates", "rest"].pages, diagnostic.PAGE_CAP)
+
+    def test_stage_request_cap_stops_at_sixty_requests(self):
+        transport, opener = self.started()
+        transport.begin_stage("gates")
+        for _ in range(diagnostic.STAGE_REQUESTS):
+            transport.gh_text(self.HEAD)
+        with self.assertRaises(diagnostic.Stop) as stop:
+            transport.gh_text(self.HEAD)
+        self.assertEqual((stop.exception.reason, stop.exception.scope), ("stage request cap", "stage"))
+        self.assertEqual(len(self.sent(opener)), diagnostic.STAGE_REQUESTS)
+
+    def test_run_request_cap_stops_at_two_hundred_requests(self):
+        transport, opener = self.started()
+        with self.assertRaises(diagnostic.Stop) as stop:
+            for stage in ("gates", "sweep", "precheck", "extra"):
+                transport.begin_stage(stage)
+                for _ in range(diagnostic.STAGE_REQUESTS):
+                    transport.gh_text(self.HEAD)
+        self.assertEqual((stop.exception.reason, stop.exception.scope), ("run request cap", "run"))
+        self.assertEqual(len(opener.calls), diagnostic.RUN_REQUESTS)
+
+    def test_stage_and_run_time_caps_stop_before_sending(self):
+        clock = Clock()
+        transport, opener = self.started(clock)
+        transport.begin_stage("gates")
+        clock.now += diagnostic.STAGE_SECONDS
+        with self.assertRaises(diagnostic.Stop) as stop:
+            transport.gh_text(self.HEAD)
+        self.assertEqual((stop.exception.reason, stop.exception.scope), ("stage time cap", "stage"))
+        clock = Clock()
+        transport, opener = self.started(clock, created=NOW - diagnostic.RUN_SECONDS + 5)
+        transport.begin_stage("gates")
+        clock.now += 5
+        with self.assertRaises(diagnostic.Stop) as stop:
+            transport.gh_text(self.HEAD)
+        self.assertEqual((stop.exception.reason, stop.exception.scope), ("run time cap", "run"))
+        self.assertEqual(self.sent(opener), [])
+
+    def test_each_request_times_out_at_the_earlier_deadline(self):
+        for created, expected in ((NOW, diagnostic.STAGE_SECONDS), (NOW - 500, diagnostic.RUN_SECONDS - 500)):
+            with self.subTest(created=created):
+                transport, opener = self.started(created=created)
+                transport.begin_stage("gates")
+                transport.gh_text(self.HEAD)
+                self.assertEqual(opener.calls[-1][1], expected)
+
+    def test_a_slow_request_ends_at_its_deadline(self):
+        for created, reason, scope in ((NOW, "stage time cap", "stage"), (NOW - 500, "run time cap", "run")):
+            with self.subTest(reason=reason):
+                transport, opener = self.started(created=created, slow=True)
+                transport.begin_stage("gates")
+                with self.assertRaises(diagnostic.Stop) as stop:
+                    transport.gh_text(self.HEAD)
+                self.assertEqual((stop.exception.reason, stop.exception.scope), (reason, scope))
+
+    def test_never_sends_when_the_last_observation_minus_cost_crosses_the_reserve(self):
+        transport, opener = self.started(limits=(1000, 1000), step=(100, 1))
+        transport.begin_stage("gates")
+        with self.assertRaises(diagnostic.Stop) as stop:
+            for _ in range(20):
+                transport.gh_text(self.HEAD)
+        self.assertEqual(stop.exception.reason, "rate limit reserve")
+        core = transport.budget.rate["core"]
+        self.assertLess(core["remaining"] - core["cost"], diagnostic.RESERVE * core["limit"])
+        # Every request sent left room for one more of the same cost above the reserve.
+        self.assertGreaterEqual(core["remaining"], diagnostic.RESERVE * core["limit"] - core["cost"])
+        # GraphQL has its own headroom.
+        transport.graphql("query { viewer { login } }", {}, purpose="reader")
+
+    def test_a_response_below_the_reserve_stops_before_the_next_send(self):
+        transport, opener = self.started(limits=(1000, 1000), remaining=(1000, 1000))
+        opener.step["core"] = 600
+        transport.begin_stage("gates")
+        transport.gh_text(self.HEAD)
+        self.assertLess(transport.budget.rate["core"]["remaining"], 500)
+        before = len(opener.calls)
+        with self.assertRaises(diagnostic.Stop) as stop:
+            transport.gh_text(self.HEAD)
+        self.assertEqual(stop.exception.reason, "rate limit reserve")
+        self.assertEqual(len(opener.calls), before)
+
+    def test_missing_rate_limit_header_is_visibility_uncertain(self):
+        transport, opener = self.started()
+        opener.headers = False
+        transport.begin_stage("gates")
+        with self.assertRaises(diagnostic.Stop) as stop:
+            transport.gh_text(self.HEAD)
+        self.assertEqual((stop.exception.reason, stop.exception.scope), ("visibility uncertain", "stage"))
 
 
 if __name__ == "__main__":

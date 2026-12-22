@@ -123,3 +123,4 @@ on the human's behalf.
 - 2026-12-22 — resumed: implement session T002-T005 (Phase 2: Foundational)
 - 2026-12-22 — implement session: T002-T005 (Phase 2: Foundational)
 - 2026-12-22 — T002 done: read-only transport (allow-list, single-query GraphQL check, gh api emulation incl. --paginate --slurp and --jq .head.sha, purpose tags, Link pagination, partial-page faults, in-memory records by stage/view/page); unchanged sweep reader reads the control through it (19/19, 2+2 pages, complete); refusal tests send nothing; targeted unittest 11/11 OK
+- 2026-12-22 — T003 done: Budget caps (20 pages/view, 60 requests and 3 min/stage, 200 requests and 10 min/run from created_at), per-request timeouts at the earlier deadline, rate-limit reserve with observed cost, rate_limit then run record first (Q43); one test per cap row plus slow-request and reserve-crossing cases; targeted unittest 22/22 OK
