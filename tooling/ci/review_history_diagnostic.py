@@ -1241,7 +1241,7 @@ def _counts(derivation: Derivation, digests: dict) -> dict:
 
 
 def run_python_stage(transport: Transport, stage: str, reader, digests: dict, *, approved_head: str, revision: str,
-                     pinned_digest: str, identity: bool, clock: Callable[[], str] = _utc_now,
+                     pinned_digest: str, identify: Callable[[Transport], bool], clock: Callable[[], str] = _utc_now,
                      unchanged: Callable[[], bool] = lambda: True) -> StageResult:
     """Run one Python Level 1 stage (gates or sweep) through the read-only transport; exactly one outcome.
 
@@ -1258,7 +1258,7 @@ def run_python_stage(transport: Transport, stage: str, reader, digests: dict, *,
         return StageResult(stage, outcome, reason, binding, counts or {}, (started, clock()))
     try:
         return _python_stage(transport, stage, reader, digests, binding, result, approved_head=approved_head,
-                             revision=revision, pinned_digest=pinned_digest, identity=identity, unchanged=unchanged)
+                             revision=revision, pinned_digest=pinned_digest, identify=identify, unchanged=unchanged)
     except Stop as stop:
         if stop.scope == "run":
             raise
@@ -1266,7 +1266,7 @@ def run_python_stage(transport: Transport, stage: str, reader, digests: dict, *,
 
 
 def _python_stage(transport, stage, reader, digests, binding, result, *, approved_head, revision, pinned_digest,
-                  identity, unchanged) -> StageResult:
+                  identify, unchanged) -> StageResult:
     pull = _live_pull(transport)
     live_head = pull["head"]["sha"]
     if live_head != approved_head:
@@ -1280,7 +1280,7 @@ def _python_stage(transport, stage, reader, digests, binding, result, *, approve
     if stage == "gates" and _gates_ran_pr_code(transport):
         return result("equivalence not established", "gates ran PR code")
     binding["reader_digest"] = "demonstrated"
-    if not identity:
+    if identify(transport) is not True:
         return result("equivalence not established", "identity unknown")
     binding["identity"] = "demonstrated"
     if stage == "sweep":
@@ -1516,7 +1516,8 @@ def precheck_decision(hosted: HostResult, transport: Transport, derivation: Deri
 
 
 def run_precheck_stage(transport: Transport, reader, digests: dict, *, approved_head: str, revision: str,
-                       identity: bool, lock_text: str, source_text: str, pinned_digest: str = PRECHECK_DIGEST,
+                       identify: Callable[[Transport], bool], lock_text: str, source_text: str,
+                       pinned_digest: str = PRECHECK_DIGEST,
                        blocked_users: str = "", server_url: str = "https://github.com",
                        clock: Callable[[], str] = _utc_now, unchanged: Callable[[], bool] = lambda: True,
                        node: str | None = None) -> StageResult:
@@ -1548,7 +1549,7 @@ def run_precheck_stage(transport: Transport, reader, digests: dict, *, approved_
         if hashlib.sha256(script.encode()).hexdigest() != pinned_digest:
             return result("equivalence not established", "reader digest mismatch")
         binding["reader_digest"] = "demonstrated"
-        if not identity:
+        if identify(transport) is not True:
             return result("equivalence not established", "identity unknown")
         binding["identity"] = "demonstrated"
         env = {"GITHUB_WORKFLOW_SHA": revision, "GITHUB_SERVER_URL": server_url, "BLOCKED_USERS": blocked_users}
@@ -1894,8 +1895,8 @@ INPUT_ENV = {"pr": "INPUT_PR", "approval": "INPUT_APPROVAL", "reference": "INPUT
 def demonstrate_identity(transport: Transport) -> bool:
     """The token is this repository's installation token: `GET /installation/repositories` lists it (R4, Q29).
 
-    Identity is never assumed: any fault or a listing without the repository is `identity unknown` for every
-    stage. Only a run-scope stop (a run cap) ends the run.
+    A failed or non-matching listing leaves this stage's identity unknown. Caps and refused requests still stop
+    at their original scope.
     """
     url, seen = f"{transport.api_url}/installation/repositories?per_page=100", set()
     try:
@@ -1912,10 +1913,10 @@ def demonstrate_identity(transport: Transport) -> bool:
                 return True
             following = _next_link(response.headers or {})
             url = urljoin(url, following) if following else None
-    except HttpError:
+    except (HttpError, urllib.error.URLError):
         return False
     except Stop as stop:
-        if stop.scope == "run":
+        if stop.scope == "run" or stop.reason != "visibility uncertain":
             raise
         return False
     return False
@@ -1978,7 +1979,6 @@ def _execute(state: dict, results: dict, env: dict, *, opener: Opener, clock: Ca
     reader_path = Path(__file__).with_name("triage_sweep.py")
     if Path(reader.__file__).resolve() != reader_path.resolve():
         reader_digest = ""
-    identity = identify(transport) is True
     bound_inputs = dict(inputs)
 
     def unchanged() -> bool:
@@ -1993,14 +1993,14 @@ def _execute(state: dict, results: dict, env: dict, *, opener: Opener, clock: Ca
         state["stage"] = stage
         if stage == "precheck":
             results[stage] = run_precheck_stage(
-                transport, reader, digests, approved_head=approved_head, revision=revision, identity=identity,
+                transport, reader, digests, approved_head=approved_head, revision=revision, identify=identify,
                 lock_text=_text(ROOT / PRECHECK_LOCK), source_text=_text(ROOT / PRECHECK_SOURCE),
                 blocked_users=env.get("BLOCKED_USERS") or "",
                 server_url=env.get("GITHUB_SERVER_URL") or "https://github.com", clock=utc_clock,
                 unchanged=unchanged, node=node)
         else:
             results[stage] = run_python_stage(transport, stage, reader, digests, approved_head=approved_head,
-                                              revision=revision, pinned_digest=reader_digest, identity=identity,
+                                              revision=revision, pinned_digest=reader_digest, identify=identify,
                                               clock=utc_clock, unchanged=unchanged)
     state["stage"] = ""
 

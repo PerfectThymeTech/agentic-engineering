@@ -1004,7 +1004,8 @@ class StageRunnerTest(unittest.TestCase):
         data = data or control()
         calls = []
         transport = diagnostic.Transport("octo/repo", 14, opener=stage_opener(data, calls, override))
-        options = dict(approved_head=data["head"], revision=REVISION, pinned_digest=READER_DIGEST, identity=True)
+        options = dict(approved_head=data["head"], revision=REVISION, pinned_digest=READER_DIGEST,
+                       identify=lambda transport: True)
         options.update(changes)
         with patch.dict(os.environ, STAGE_ENV):
             result = diagnostic.run_python_stage(transport, stage, triage_sweep, ref or self.reference, **options)
@@ -1486,7 +1487,7 @@ class PrecheckStageTest(unittest.TestCase):
         data = data or control()
         calls = []
         transport = diagnostic.Transport("octo/repo", 14, opener=precheck_opener(data, calls, override))
-        options = dict(approved_head=data["head"], revision=REVISION, identity=True, lock_text=LOCK_TEXT,
+        options = dict(approved_head=data["head"], revision=REVISION, identify=lambda transport: True, lock_text=LOCK_TEXT,
                        source_text=SOURCE_TEXT)
         options.update(changes)
         result = diagnostic.run_precheck_stage(transport, triage_sweep, ref or self.reference, **options)
@@ -1546,7 +1547,7 @@ class PrecheckStageTest(unittest.TestCase):
             "step missing": (dict(lock_text="jobs: {}\n"), "script extraction failed"),
             "step twice": (dict(lock_text=lock_text + lock_text), "script extraction failed"),
             "short revision": (dict(revision="abc"), "reader digest mismatch"),
-            "identity unknown": (dict(identity=False), "identity unknown"),
+            "identity unknown": (dict(identify=lambda transport: False), "identity unknown"),
         }
         for name, (changes, reason) in cases.items():
             with self.subTest(name), patch.object(diagnostic, "host_precheck") as host:
@@ -2232,13 +2233,35 @@ class CliTest(unittest.TestCase):
         self.assertEqual((code, run["run"]), (0, "complete"))
         for match in stages[:3]:
             self.assertEqual((match["outcome"], match["reason"]), ("agree", "none"))
-        self.assertEqual(sum(urlsplit(url).path == "/installation/repositories" for _, url, _ in calls), 1)
+        self.assertEqual(sum(urlsplit(url).path == "/installation/repositories" for _, url, _ in calls), 3)
         for override in (listing(["other/repo"]), listing([]), listing(["octo/repo"], 403), listing(["octo/repo"], 500)):
             code, _, stages, run, _ = self.main(override=override, identify=diagnostic.demonstrate_identity)
             self.assertEqual((code, run["run"]), (0, "complete"))
             for match in stages[:3]:
                 self.assertEqual((match["outcome"], match["reason"]),
                                  ("equivalence-not-established", "identity unknown"))
+
+    @needs_node
+    def test_a_missing_identity_listing_only_blocks_the_affected_stage(self):
+        listings = iter(([{"full_name": "octo/repo"}], [], [{"full_name": "octo/repo"}]))
+        identity_stages = []
+
+        def override(method, path, request):
+            if path == "/installation/repositories":
+                return response(200, {"repositories": next(listings)})
+
+        def identify(transport):
+            identity_stages.append(transport.stage)
+            return diagnostic.demonstrate_identity(transport)
+
+        code, _, stages, run, calls = self.main(override=override, identify=identify)
+        self.assertEqual((code, run["run"]), (0, "complete"))
+        self.assertEqual(identity_stages, ["gates", "sweep", "precheck"])
+        self.assertEqual([(match["outcome"], match["reason"]) for match in stages[:3]],
+                         [("agree", "none"), ("equivalence-not-established", "identity unknown"), ("agree", "none")])
+        paths = [urlsplit(url).path for _, url, _ in calls]
+        _, sweep, precheck = (i for i, path in enumerate(paths) if path == "/installation/repositories")
+        self.assertFalse(any(path.endswith(("/timeline", "/graphql")) for path in paths[sweep:precheck]))
 
     @needs_node
     def test_an_unreadable_rate_limit_header_during_a_stage_stops_only_that_stage(self):
@@ -2450,17 +2473,19 @@ class AccessIdentityTest(unittest.TestCase):
         transport = diagnostic.Transport("octo/repo", 14, opener=RefusingOpener(self))
         with patch.object(transport, "send", side_effect=diagnostic.Stop("visibility uncertain")):
             self.assertFalse(diagnostic.demonstrate_identity(transport))
-        with patch.object(transport, "send", side_effect=diagnostic.Stop("run request cap", "run")):
-            with self.assertRaises(diagnostic.Stop):
-                diagnostic.demonstrate_identity(transport)
+        for reason, scope in (("stage request cap", "stage"), ("run request cap", "run")):
+            with patch.object(transport, "send", side_effect=diagnostic.Stop(reason, scope)):
+                with self.assertRaises(diagnostic.Stop) as caught:
+                    diagnostic.demonstrate_identity(transport)
+                self.assertEqual((caught.exception.reason, caught.exception.scope), (reason, scope))
 
     def test_identity_unknown_stops_every_stage_before_history(self):
         for stage in self.stages():
             with self.subTest(stage=stage):
                 if stage == "precheck":
-                    result, _, calls = PrecheckRunner().runner.run_stage(identity=False)
+                    result, _, calls = PrecheckRunner().runner.run_stage(identify=lambda transport: False)
                 else:
-                    result, _, calls = self.python.run_stage(stage, identity=False)
+                    result, _, calls = self.python.run_stage(stage, identify=lambda transport: False)
                 self.assertOutcome(result, "equivalence not established", "identity unknown")
                 self.assertEqual(result.binding["identity"], "unknown")
                 self.assertEqual(history_calls(calls), [])
