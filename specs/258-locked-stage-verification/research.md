@@ -201,7 +201,9 @@ D1–D12 name design decisions; R1–R9 always mean the review criteria of
   for other pull requests; any overlap with the gates run's interval stops
   the run, and so does any run already active at V1. Whether a complete
   overlap method exists (for example a per-workflow listing whose window
-  covers the longest possible run) is part of this blocker. Whether #185's gates run would request reviews or post a notice
+  covers the longest possible run) is part of this blocker; until the
+  review accepts one, coverage counts as uncertain and every run refuses
+  at V1 (FR-004). Whether #185's gates run would request reviews or post a notice
   depends on live state the design doesn't read. The verification-round
   feature measures both, and if attribution is infeasible every gates-run
   write stops the run; FR-009a is never relaxed to make a run finish.

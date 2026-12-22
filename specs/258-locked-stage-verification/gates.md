@@ -65,3 +65,7 @@ on the human's behalf.
 - 2026-12-22 — clarify passed after 3 round(s); fresh scan after integrating P258e (Q20-Q23) found no remaining questions
 - 2026-12-22 — plan created or updated: P258e integrated (D2, D9, D11, D12; overlap coverage and post-run check entities; F39-F45; caps 40/80/20)
 - 2026-12-22 — tasks created or updated: T001 blockers and report approval (Q20, Q22), T002 field citations (overlap coverage, post-run check), T006 45 fixtures
+- 2026-12-22 — spec FR-016/FR-017 edited before analyze pass 3 (other actors' count in the run report; uncertain coverage refuses every run at V1 until R5 accepts a method): clarify and later gates reopened
+- 2026-12-22 — clarify passed: fresh scan found nothing to ask (edits follow Q20 and Q22)
+- 2026-12-22 — plan created or updated: research D9 and data-model overlap wording aligned with FR-017
+- 2026-12-22 — tasks created or updated: unchanged; T001 already names the overlap-coverage blocker

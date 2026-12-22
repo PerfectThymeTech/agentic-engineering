@@ -51,7 +51,7 @@ lines and never counts toward `n/19` or `n/7`.
 | kind | `label added`, `label removed` (a phase label or `sdd:needs-input`) or `status-block edit` (difference only between the `sdd-status` markers) |
 | target | #185, or the linked issue (labels only) |
 | gates run | Exactly one related gates run, by run ID, whose recorded job interval (in the window) or run interval (post-run check) contains the change |
-| overlap | No other bot-writing run overlaps that interval; candidates are V1's lists of runs not completed (each counts as overlapping) and runs created since V1 started; uncertain coverage fails attribution (Q22) |
+| overlap | No other bot-writing run overlaps that interval; candidates are V1's lists of runs not completed (a bot-writing run among them counts as overlapping) and runs created since V1 started; uncertain coverage fails attribution (Q22) |
 | multiplicity | At most one add or remove per label and target, and one status-block edit, per related gates run |
 | state | `attributed` (counted, run continues) or `unattributed` (`unexpected write`) |
 | classified by | V3 or V4 for changes in the window; the post-run check for changes after V4 and on the linked issue (Q20, Q23) |

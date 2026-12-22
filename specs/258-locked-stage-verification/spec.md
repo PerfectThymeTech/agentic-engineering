@@ -606,8 +606,9 @@ shows refusal or stop with release, and no comparison result.
   labels removed, status-block edits, each a count); run and attempt. The
   run report MUST add, from the post-run check (FR-012a), its state
   (`complete` or `incomplete`), the counts of gates-run effects after the
-  window and on the linked issue, and unexpected writes after the window
-  and on the linked issue, each none or a category; the release's gates
+  window and on the linked issue, unexpected writes after the window
+  and on the linked issue, each none or a category, and the count of
+  other actors' changes; the release's gates
   run and the linked issue's sync are checked there, never reported as
   merely `not observed`. It MUST never carry event or
   actor IDs, logins, comment text, reference contents, digests, raw errors or
@@ -629,7 +630,9 @@ shows refusal or stop with release, and no comparison result.
   decided within the caps and deadlines, how often other bot-writing runs
   are active before or during the window, whether any method can show
   that V1's separate status lists missed no run (Q22), whether the post-run
-  check's five single-page reads suffice (Q20), and whether an FR-009 or
+  check's five single-page reads suffice (Q20); until such a method is
+  accepted, coverage counts as uncertain, so every run refuses at V1
+  (FR-004) and no gates-run change can be attributed; and whether an FR-009 or
   related gates run on #185 would request reviews or post a notice,
   either of which stops the run or blocks the report. If attribution
   proves infeasible, every gates-run write stops the run; that blocker is
