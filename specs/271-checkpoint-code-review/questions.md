@@ -2,10 +2,10 @@
 feature: 271-checkpoint-code-review
 gate: analyze
 round: 6
-status: open
+status: answered
 ---
 
-# Approval question: open
+# Approval question: answered
 
 Review round 6 escalated E5018566993: a checkpoint could request another
 Copilot review while Copilot's change request on an unrepaired head was still
@@ -185,3 +185,18 @@ there is no presentation ID and `decisions.py` wasn't used.
   unproven, moved and verified repair cases.
 - The same comment asks for one consolidated approval of the revised design
   before implementation (Q14).
+
+### Implementation approval for the change-request rule
+
+Reply to Q14 (design revision `88bdd4650f18f89ceb657bb6fcb70aa728107b81`):
+**A, approve**.
+
+- Author: @marvinbuss, in the Project approval form, relayed in
+  [PR #273 comment 7956711913](https://github.com/PerfectThymeTech/agentic-engineering/pull/273#issuecomment-7956711913)
+  on 2026-12-22.
+- It covers FR-003's change-request rule, plan item 11, data model `Repair`,
+  the contract's `blocked` outcome and T016 as written. The Q12 and Q13
+  approvals stand.
+- It keeps permissions unchanged and doesn't cover a live experiment,
+  settings or ruleset changes, a rollout, thread closures, triage commands,
+  the decision index, a force-push or a merge.

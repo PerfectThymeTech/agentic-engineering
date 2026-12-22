@@ -1,7 +1,7 @@
 ---
 feature: 271-checkpoint-code-review
 issue: 271
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 3
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 6
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 4
@@ -118,3 +118,4 @@ on the human's behalf.
 - 2026-12-22 — analyze passed after 6 pass(es); waiting for approval
 - 2026-12-22 — E5019034909 checked, no change: GitHub's permissions table lists POST issues/{n}/comments under Pull requests: write; #148's 403 was pull-requests: read; recover keeps issues: read, pull-requests: write
 - 2026-12-22 — implementation approval asked (Q14) for T016; Q13 no longer covers the changed design
+- 2026-12-22 — approved for implementation by @marvinbuss (Q14: A, design 88bdd4650f18f89ceb657bb6fcb70aa728107b81, Project approval form relayed in PR #273 comment 7956711913): T016; permissions unchanged; no live experiment, settings or ruleset change, rollout, thread closure, triage command, force-push or merge
