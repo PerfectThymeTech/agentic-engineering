@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: in-progress
-converge_passes: 4
+converge: converged
+converge_passes: 5
 converge_gap_passes: 1
 review_rounds: 31
 updated: 2026-12-22
@@ -144,3 +144,6 @@ on the human's behalf.
 - 2026-12-22 — converged after 4 pass(es); tests green
 - 2026-12-22 — review-history hold preserved: SDD gates run 51129804190 on 5e8c68d failed closed (round starts disagree); not changed by this feature
 - 2026-12-22 — author-side repair batch 4 (maintainer-authorized, PR #250 comment 7962560202, offline report only; sole writer at 642222d, approved design 84ed457 unchanged except the T023 tick): both findings reproduced at 642222d and fixed at 58cf536. E5021781466 a thread node outside the PRRT_ review-thread format (arbitrary, PRRT_, PRRT_<x>, legacy MDEy...) earned proven_fix inline and grouped plus a confirmed reply and absent resolution; _thread now requires the _NODE format, so proof, links, receipts, replies and transitions on that node get no credit (inline reconfirmation_required/invalid_selection, grouped context incomplete/history_gap, both effects uncertain and blocking, node never printed). E5021781526 a reply receipt with outcome failure or lost and readback confirmed read confirmed; a claimed reply receipt now needs outcome success (uncertain readback, no reply link), matching the resolution branch. Related paths checked: the resolution branch already required success; unclaimed and orphan replies already read uncertain. No design change. triage_report 125 OK (3 new tests, 18 subtests failed before the fix, valid-node controls unchanged); fixtures replay byte-identical; focused compatibility 261 OK; git diff --check clean
+- 2026-12-22 — converge pass 5 (full, intermediate: missing baseline or impact evidence) at 8673e45 vs main 51e397b, approval 84ed457, tree 06dd8bd: 55/55 keys checked (18 FR, 9 AC, 8 SC, plan:offline-report, T015-T023, constitution I-VII, 3 tests); 0 gaps, 0 open tasks; checks triage_report (125), fixture_replay (six, interrupted byte-identical and repeatable), focused_baseline (261), diff_check (local) and harness (CI run 51136196241 attempt 1) succeeded; next=eligible
+- 2026-12-22 — converged after 5 pass(es); tests green
+- 2026-12-22 — review-history hold preserved: SDD gates run 51136196461 failed closed (round starts disagree); not changed by this feature
