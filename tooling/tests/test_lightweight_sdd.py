@@ -59,7 +59,8 @@ class FeatureHistory(unittest.TestCase):
     def ci(self, *, draft, history="HEAD"):
         paths = self.git("diff", "--name-only", self.source["revision"]).splitlines()
         with chdir(self.root), patch.object(sdd_gates, "GATES", self.gates_script):
-            return sdd_gates.evaluate(paths, draft=draft, exempt=False, closes={2}, approval_history=history)
+            return sdd_gates.evaluate(paths, draft=draft, exempt=False, closes={2}, approval_history=history,
+                                      uncovered=lambda: "")
 
     def commit(self, message):
         self.git("add", "specs")
@@ -84,7 +85,7 @@ class FeatureHistory(unittest.TestCase):
             paths = members[head]
             self.assertNotIn("unrelated.py", paths)
             result = sdd_gates.evaluate(paths, draft=draft, exempt=False, closes={2},
-                                         approval_history=head, queue_head=group)
+                                         approval_history=head, queue_head=group, uncovered=lambda: "")
             self.assertEqual(result["ok"], missing is None, result["messages"])
             if missing:
                 self.assertIn(missing, " ".join(result["messages"]))

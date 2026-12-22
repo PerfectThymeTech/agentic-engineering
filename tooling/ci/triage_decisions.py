@@ -7,6 +7,7 @@ import json
 import os
 import re
 import secrets
+from bisect import bisect_left
 from typing import Callable, NamedTuple
 from urllib.parse import quote
 
@@ -226,6 +227,7 @@ class View:
         self.issued = header[3] if self.claim else (self.index or {}).get("updated_at", "")
         self.notice = bool(header and header[4])
         self.response = None
+        self.refusal = ""
         self.entries = {}
         self.selectable = set()
         self.complete = bool(re.fullmatch("[0-9a-f]{40}", self.head))
@@ -253,7 +255,9 @@ class View:
         return hashlib.sha256((self.nonce + self.digest).encode()).hexdigest()[:12]
 
     def choose(self, timeline: list[dict], decides: Callable[[str], bool]) -> Response | None:
-        """Only the original response grants authority. A stored claim can narrow, never expand it."""
+        """Only the original response grants authority. A stored claim can narrow, never expand it.
+        When nothing is selected, `refusal` names the first failed check (grouped-status contract)."""
+        self.refusal = "selection_missing"
         if not self.index or not self.issued or not self.selectable or self.index.get("minimized"):
             return None
         candidates = []
@@ -271,18 +275,31 @@ class View:
                 break
             if decides(c["user"]["login"]):
                 if latest:
+                    self.refusal = "selection_ambiguous"
                     return None
                 latest = c
         winner = parse(latest) if latest else None
-        if (not winner or winner.code != self.code or not self.selectable.issuperset(winner.ids)
-                or (self.claim and (self.claim != winner.id or self.issued < self.index["created_at"]
-                                   or winner.created > self.index["updated_at"]))):
+        if not winner:
+            return None
+        if winner.code != self.code or not self.selectable.issuperset(winner.ids):
+            self.refusal = "selection_changed"
             return None
         if self.claim:
+            if self.issued < self.index["created_at"]:
+                self.refusal = "claim_mismatch"
+                return None
+            if self.claim != winner.id:
+                self.refusal = "response_mismatch"
+                return None
+            if winner.created > self.index["updated_at"]:
+                self.refusal = "claim_mismatch"
+                return None
             self.response = winner
         if self.render() != self.index["body"]:
             self.response = None
+            self.refusal = "selection_changed"
             return None
+        self.refusal = ""
         return winner
 
     def rotate(self, notice: bool) -> None:
@@ -291,6 +308,18 @@ class View:
         self.notice = notice
 
     def render(self) -> str:
+        """Resolved-thread markers never cost an index that fit without them its entries (#261)."""
+        text = self._text()
+        if len(text.encode()) <= LIMIT:
+            return text
+        unmarked = self._text(mark=False)
+        if len(unmarked.encode()) > LIMIT:
+            return unmarked  # Already oversized without markers: __init__ keeps the inline-only fallback.
+        # Shorten marked entries' excerpts to the longest common length that fits, else drop the markers.
+        fitting = bisect_left(range(140), True, key=lambda length: len(self._text(length).encode()) > LIMIT)
+        return self._text(fitting - 1) if fitting else unmarked
+
+    def _text(self, length: int | None = None, mark: bool = True) -> str:
         claim = f" {self.claim} {self.issued}" if self.claim else ""
         lines = [f"{MARK}{self.nonce}{claim}{' refresh' if self.notice else ''} -->", "### Review decisions",
                  f"**{len(self.entries)} outstanding** · head `{self.head[:7]}`"]
@@ -313,7 +342,10 @@ class View:
             thread, escalation, decision = self.entries[key]
             link = f"{self.url}#discussion_r{escalation['databaseId']}"
             body = "" if escalation.get("isMinimized") else escalation["body"]
-            state = f"{decision} · Next: triage" if decision else "undecided · Next: maintainer"
+            marked = mark and not decision and thread["isResolved"] and key not in claimed
+            hidden = "resolved on GitHub, not a decision · " if marked else ""
+            shown = length if marked else None
+            state = f"{decision} · Next: triage" if decision else f"undecided · {hidden}Next: maintainer"
             extra = ""
             if key in claimed:
                 state = f"{self.response.action} requested · Next: triage"
@@ -326,8 +358,8 @@ class View:
                 receipt = f"{self.url}#discussion_r{thread['completed_reply']}"
                 state = f"[{thread['completed_action']} recorded]({receipt}), resolution pending · Next: maintainer"
             lines += ["", f"**[{key}]({self.url}#discussion_r{key[1:]})** · {state}",
-                      f"- Recommended: {excerpt(body, 'Recommended')}",
-                      f"- Evidence: {excerpt(body, 'Evidence')} ([escalation]({link}))"]
+                      f"- Recommended: {excerpt(body, 'Recommended')[:shown]}",
+                      f"- Evidence: {excerpt(body, 'Evidence')[:shown]} ([escalation]({link}))"]
             if extra:
                 lines.append(extra)
         return "\n".join(lines)

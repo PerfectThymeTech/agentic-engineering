@@ -4,7 +4,8 @@
 #   assessment directory (evidence only).
 # - Ready pull requests need every gate in the ledger (specs/<feature>/gates.md
 #   or .specify/assessments/<NNN>-<slug>/gates.md) passed, every review thread
-#   resolved, and no review triage in progress.
+#   resolved, and no review triage in progress. Feature pull requests also need
+#   a completed Copilot code review of their final material revision.
 # It also mirrors the phase onto the pull request and its issue as sdd:<phase>
 # or assess:<phase> labels, rewrites the description's sdd-status block from
 # the ledger, and sets sdd:needs-input while a human must answer
@@ -155,6 +156,8 @@ jobs:
           echo "number=${pr}" >> "${GITHUB_OUTPUT}"
           # Live state, so a dispatched or queued run sees the labels and body as they are now.
           gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" > "${RUNNER_TEMP}/pr.json"
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${pr}/reviews?per_page=100" --jq '.[]' \
+            > "${RUNNER_TEMP}/reviews.jsonl"
           jq -r '"same_repo=\(.head.repo.full_name == .base.repo.full_name)"' "${RUNNER_TEMP}/pr.json" >> "${GITHUB_OUTPUT}"
           if [ -n "${QUEUE_REF}" ]; then
             # Read the ordered queue independently of the branch name. A missing
@@ -245,8 +248,10 @@ jobs:
           EXEMPT="$(jq -r '[.labels[].name] | index("sdd:exempt") != null' "${pr}")"
           TRIAGE_RUNNING="$(jq -r '[.labels[].name] | index("sdd:review-triage") != null' "${pr}")"
           PR_BODY="$(jq -r '.body // ""' "${pr}")"
+          BASE_REF="$(jq -r .base.ref "${pr}")"
           QUEUE_BASE_REF="${QUEUE_BASE_REF#refs/heads/}"
-          export BASE_SHA IS_DRAFT EXEMPT TRIAGE_RUNNING PR_BODY QUEUE_BASE_REF
+          COPILOT_REVIEWS="${RUNNER_TEMP}/reviews.jsonl"
+          export BASE_SHA BASE_REF IS_DRAFT EXEMPT TRIAGE_RUNNING PR_BODY QUEUE_BASE_REF COPILOT_REVIEWS
           python3 "${HARNESS}/sdd_gates.py"
 
       - name: Sync phase and needs-input labels
