@@ -82,3 +82,4 @@ on the human's behalf.
 - 2026-12-22 — T017: T017 done: repeated findings and already recorded answers are refused; open outcomes listed as notAnswered; 27 transfer tests and the packaged journey pass
 - 2026-12-22 — T018: T018 done: registered sync locations, macOS cloud storage and a test record's own location count as synced; 10 start confirmation tests pass
 - 2026-12-22 — converge pass 2: T014 to T018 closed; one gap (extended-length Windows paths) appended as T019
+- 2026-12-22 — T019: T019 done: extended-length and share paths compare as equal; 11 start confirmation tests pass

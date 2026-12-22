@@ -737,6 +737,26 @@ class StartConfirmation(ProjectCase):
         with mock.patch.object(winreg, "OpenKey", side_effect=OSError):
             self.assertEqual(wb._registered_sync_roots(), [])
 
+    @unittest.skipUnless(os.name == "nt", "extended-length paths exist only on Windows")
+    def test_an_extended_length_path_is_still_synced(self):
+        library = self.copy_tree("Example/Design - Documents/Tests/Architecture").parents[1].resolve()
+        prefixed = Path("\\\\?\\" + str(library))
+        self.assertEqual(wb._short_form(Path(r"\\?\UNC\server\share\Library")), Path(r"\\server\share\Library"))
+        for root, target in ((library, prefixed), (prefixed, library), (prefixed, prefixed)):
+            with self.subTest(root=root, target=target):
+                with mock.patch.object(wb, "_registered_sync_roots", return_value=[root]):
+                    self.assertTrue(wb._in_sync_folder(target / "Tests"))
+                    self.assertFalse(wb._in_sync_folder(self.tmp / "elsewhere"))
+        with mock.patch.object(wb, "_registered_sync_roots", return_value=[library]):
+            self.synced = prefixed / "Tests" / "Architecture"
+            self.refused(lambda: self.start(proof=False, ok=False))
+            self.confirm()
+            private, self.proof = self.proof, prefixed / "confirmation.json"
+            shutil.copy2(private, self.proof)
+            self.refused(lambda: self.start(ok=False))
+            self.proof = private
+            self.assertEqual(self.start()["cycle"], "C001")
+
     def test_mac_cloud_storage_counts_as_synced(self):
         for folder in ("OneDrive-Example", "OneDrive-SharedLibraries-Example"):
             self.assertTrue(wb._in_sync_folder(self.tmp / "Library" / "CloudStorage" / folder / "Tests"))

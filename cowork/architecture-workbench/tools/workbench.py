@@ -5935,11 +5935,20 @@ def _registered_sync_roots() -> list[Path]:
     return roots
 
 
+def _short_form(path: Path) -> Path:
+    """Drop the Windows extended-length prefix, which `resolve` keeps, so equal folders compare as equal."""
+    text = str(path)
+    if text.upper().startswith("\\\\?\\UNC\\"):
+        return Path("\\\\" + text[8:])
+    return Path(text[4:]) if text.startswith("\\\\?\\") else path
+
+
 def _in_sync_folder(target: Path) -> bool:
     if is_personal_onedrive_path(str(target)) or "/Library/CloudStorage/" in target.as_posix():
         return True
     roots = [Path(os.environ[k]) for k in ("OneDrive", "OneDriveCommercial", "OneDriveConsumer") if os.environ.get(k)]
-    return any(target.is_relative_to(root.resolve()) for root in roots + _registered_sync_roots())
+    return any(_short_form(target).is_relative_to(_short_form(root.resolve()))
+               for root in roots + _registered_sync_roots())
 
 
 def _check_staging_path(destination: Path, *inputs: Path) -> Path:
