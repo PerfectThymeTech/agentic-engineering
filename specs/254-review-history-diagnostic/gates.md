@@ -141,3 +141,4 @@ on the human's behalf.
 - 2026-12-22 — paused after T011: Phase 4 done (one-phase limit)
 - 2026-12-22 — resumed: implement T013-T012 from 5bcd4d1
 - 2026-12-22 — T013 done: identity by installation listing (default identify), accepted-permission header check per stage job, STAGE_PERMISSIONS parity test; fixed the test accepted() helper, which never matched, so fixtures now serve GitHub's header; 126 module tests pass
+- 2026-12-22 — T012 done: workflow review-history-diagnostic.yml added test-first (WorkflowInspectionTest, 6 tests); 132 module tests pass; check_action_pins and actionlint v1.7.12 clean; no existing workflow changed

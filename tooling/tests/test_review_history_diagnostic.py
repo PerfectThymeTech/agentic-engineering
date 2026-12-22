@@ -2572,5 +2572,98 @@ class AccessIdentityTest(unittest.TestCase):
                                         diagnostic.STAGE_PERMISSIONS[stage])
 
 
+class WorkflowInspectionTest(unittest.TestCase):
+    """T012: the diagnostic's workflow is isolated (research.md R9, contracts/dispatch-and-approval.md, SC-002)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.text = (ROOT / WORKFLOW).read_text(encoding="utf-8")
+        cls.code = [re.sub(r"\s+#.*$", "", line).rstrip() for line in cls.text.splitlines()
+                    if not line.lstrip().startswith("#")]
+
+    def block(self, key, indent):
+        """The lines under `key:` at `indent`, up to the next line at that indentation or less."""
+        start = self.code.index(" " * indent + f"{key}:")
+        lines = []
+        for line in self.code[start + 1:]:
+            if line and len(line) - len(line.lstrip(" ")) <= indent:
+                break
+            if line:
+                lines.append(line)
+        return lines
+
+    def test_only_a_manual_dispatch_with_three_required_string_inputs(self):
+        self.assertEqual([line for line in self.code if line and not line.startswith(" ")],
+                         ["name: Review history diagnostic",
+                          "run-name: Review history diagnostic (PR ${{ inputs.pr }}, approval ${{ inputs.approval }})",
+                          "on:", "permissions: {}", "jobs:"])
+        trigger = self.block("on", 0)
+        self.assertEqual([line for line in trigger if len(line) - len(line.lstrip(" ")) == 2], ["  workflow_dispatch:"])
+        self.assertEqual([line.strip() for line in trigger if len(line) - len(line.lstrip(" ")) == 6],
+                         ["pr:", "approval:", "reference:"])
+        self.assertEqual(sum(line.strip() == "required: true" for line in trigger), 3)
+        self.assertEqual(sum(line.strip() == "type: string" for line in trigger), 3)
+        # Authorization check 7 finds an earlier use of the approval by this rendered name (AuthorizationTest).
+        template = next(line for line in self.code if line.startswith("run-name:")).split(": ", 1)[1]
+        rendered = template.replace("${{ inputs.pr }}", "14").replace("${{ inputs.approval }}", APPROVAL_ID)
+        self.assertEqual(rendered, f"Review history diagnostic (PR 14, approval {APPROVAL_ID})")
+
+    def test_one_job_on_the_default_branch_with_read_scopes_only(self):
+        jobs = [line.strip() for line in self.block("jobs", 0) if len(line) - len(line.lstrip(" ")) == 2]
+        self.assertEqual(jobs, ["diagnose:"])
+        self.assertEqual(job_permissions(self.text, "diagnose"),
+                         {"actions": "read", "contents": "read", "issues": "read", "pull-requests": "read"})
+        job = self.block("diagnose", 2)
+        self.assertIn("    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", job)
+        self.assertIn("    timeout-minutes: 12", job)
+        self.assertEqual([line.strip() for line in job if len(line) - len(line.lstrip(" ")) == 4],
+                         ["name: Diagnose review history", "if: github.ref == format('refs/heads/{0}', "
+                          "github.event.repository.default_branch)", "runs-on: ubuntu-latest", "timeout-minutes: 12",
+                          "permissions:", "steps:"])
+
+    def test_trusted_checkout_and_one_step_with_the_trust_inputs(self):
+        uses = [line.strip() for line in self.code if line.strip().startswith(("uses:", "- uses:"))]
+        self.assertEqual(uses, ["uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"])
+        self.assertIn("uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", self.text)
+        self.assertIn("          persist-credentials: false", self.code)
+        runs = [line.strip() for line in self.code if line.strip().startswith("run:")]
+        self.assertEqual(runs, ["run: python3 tooling/ci/review_history_diagnostic.py"])
+        env = {line.strip() for line in self.block("env", 8)}
+        self.assertEqual(env, {"GITHUB_TOKEN: ${{ github.token }}", "INPUT_PR: ${{ inputs.pr }}",
+                               "INPUT_APPROVAL: ${{ inputs.approval }}", "INPUT_REFERENCE: ${{ inputs.reference }}",
+                               "DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}",
+                               "SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}",
+                               "BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}"})
+        self.assertEqual(set(diagnostic.INPUT_ENV.values()) - {name.split(":")[0] for name in env}, set())
+
+    def test_no_effect_beyond_disclosed_run_metadata(self):
+        lowered = "\n".join(self.code).lower()
+        for word in ("concurrency", "outputs", "needs:", "services", "upload-artifact", "download-artifact", "cache",
+                     "github_output", "github_step_summary", "github_env", "github_path", "dispatches",
+                     "repository_dispatch", "workflow_run", "gh workflow", "gh api", "secrets.", "write",
+                     "pull_request", "schedule", "issue_comment", "continue-on-error", "strategy", "container"):
+            with self.subTest(word):
+                self.assertNotIn(word, lowered)
+        self.assertNotIn("${{", "\n".join(line for line in self.code if line.strip().startswith("run:")))
+
+    def test_no_other_workflow_triggers_on_or_calls_the_diagnostic(self):
+        for path in sorted((ROOT / ".github/workflows").iterdir()):
+            if path.name == Path(WORKFLOW).name or path.suffix not in (".yml", ".yaml", ".md"):
+                continue
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(path.name):
+                self.assertNotIn("review-history-diagnostic", text)
+                self.assertNotIn("Review history diagnostic", text)
+
+    def test_no_existing_workflow_file_changed(self):
+        found = subprocess.run(["git", "merge-base", "HEAD", "origin/main"], cwd=ROOT, capture_output=True, text=True)
+        if found.returncode:
+            self.skipTest("no merge base with origin/main in this clone")
+        diff = subprocess.run(["git", "diff", "--name-status", found.stdout.strip(), "--", ".github/workflows"],
+                              cwd=ROOT, capture_output=True, text=True, check=True)
+        # The new file is listed once committed; nothing else under .github/workflows may differ.
+        self.assertLessEqual(set(diff.stdout.splitlines()), {f"A\t{WORKFLOW}"})
+
+
 if __name__ == "__main__":
     unittest.main()
