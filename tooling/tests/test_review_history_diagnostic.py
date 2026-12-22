@@ -2265,21 +2265,22 @@ class CliTest(unittest.TestCase):
                              ("equivalence-not-established", "reader digest mismatch"))
         self.assertFalse(any(urlsplit(url).path.endswith(("/timeline", "/graphql")) for _, url, _ in calls))
 
-    @needs_node
-    def test_python_reader_bytes_must_match_the_pinned_commit(self):
+    def test_python_reader_dependencies_must_match_the_pinned_commit_before_history(self):
         original_read = Path.read_bytes
-        reader_path = ROOT / "tooling/ci/triage_sweep.py"
+        for module in ("triage_sweep", "auto_continue", "continuation_wait", "triage_decisions"):
+            reader_path = ROOT / "tooling/ci" / f"{module}.py"
 
-        def changed_reader(path):
-            content = original_read(path)
-            return content + b"\n# changed outside the pinned commit\n" if path == reader_path else content
+            def changed_reader(path):
+                content = original_read(path)
+                return content + b"\n# changed outside the pinned commit\n" if path == reader_path else content
 
-        with patch.object(Path, "read_bytes", changed_reader):
-            code, _, stages, run, _ = self.main()
-        self.assertEqual((code, run["run"]), (0, "complete"))
-        for match in stages[:2]:
-            self.assertEqual((match["outcome"], match["reason"]),
-                             ("equivalence-not-established", "reader digest mismatch"))
+            with self.subTest(module=module), patch.object(Path, "read_bytes", changed_reader):
+                code, _, stages, run, calls = self.main()
+                self.assertEqual((code, run["run"]), (0, "complete"))
+                for match in stages[:3]:
+                    self.assertEqual((match["outcome"], match["reason"]),
+                                     ("equivalence-not-established", "reader digest mismatch"))
+                self.assertFalse(any(urlsplit(url).path.endswith(("/timeline", "/graphql")) for _, url, _ in calls))
 
     @needs_node
     def test_identity_is_not_assumed(self):

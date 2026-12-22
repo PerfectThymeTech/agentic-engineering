@@ -2006,10 +2006,10 @@ def _file_digest(path: Path) -> str | None:
         return None
 
 
-def _pinned_reader_digest(revision: str) -> str:
-    """Use the committed reader bytes, not a second hash of the working copy."""
+def _pinned_reader(revision: str):
+    """Load exactly the pinned Python reader and its repository dependencies, in import order."""
     if not HEX40.fullmatch(revision):
-        return ""
+        return None, ""
 
     def git(*args: str) -> bytes:
         return subprocess.check_output(["git", *args], cwd=ROOT, timeout=5, stderr=subprocess.DEVNULL,
@@ -2017,10 +2017,25 @@ def _pinned_reader_digest(revision: str) -> str:
 
     try:
         if git("rev-parse", "--verify", "HEAD").strip() != revision.encode("ascii"):
-            return ""
-        return hashlib.sha256(git("cat-file", "blob", f"{revision}:tooling/ci/triage_sweep.py")).hexdigest()
+            return None, ""
+        sources = {}
+        modules = {}
+        for name in ("auto_continue", "continuation_wait", "triage_decisions", "triage_sweep"):
+            relative = f"tooling/ci/{name}.py"
+            path = ROOT / relative
+            source = git("cat-file", "blob", f"{revision}:{relative}")
+            if path.is_symlink() or path.read_bytes() != source:
+                return None, ""
+            sources[name] = source
+            modules[name] = importlib.util.module_from_spec(importlib.util.spec_from_file_location(name, path))
     except (OSError, subprocess.SubprocessError):
-        return ""
+        return None, ""
+
+    # Execute the verified bytes, not cached bytecode or modules from the authorization reads.
+    with mock.patch.dict(sys.modules, modules), mock.patch.object(sys, "path", sys.path.copy()):
+        for name, module in modules.items():
+            exec(compile(sources[name], module.__file__, "exec"), module.__dict__)
+    return modules["triage_sweep"], hashlib.sha256(sources["triage_sweep"]).hexdigest()
 
 
 def _text(path: Path) -> str:
@@ -2049,13 +2064,9 @@ def _execute(state: dict, results: dict, env: dict, *, opener: Opener, clock: Ca
     state["transport"] = transport
     authorization = authorize(transport, inputs, env, codeowners=_text(ROOT / ".github/CODEOWNERS"))
     revision = env.get("GITHUB_WORKFLOW_SHA") or ""
-    reader_digest = _pinned_reader_digest(revision)
+    reader, reader_digest = _pinned_reader(revision)
     if not reader_digest:
         revision = ""
-    reader = _sibling("triage_sweep")
-    reader_path = Path(__file__).with_name("triage_sweep.py")
-    if Path(reader.__file__).resolve() != reader_path.resolve():
-        reader_digest = ""
     bound_inputs = dict(inputs)
 
     def unchanged() -> bool:
