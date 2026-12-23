@@ -1,63 +1,86 @@
 ---
 feature: 278-timeline-omission-check
-gate: analyze
-round: 8
-status: answered
-presentation_id: P278h
+gate: implement
+round: 9
+status: open
+presentation_id: P278i
 ---
 
-# Implementation approval (round 8, answered)
+# Open question: implement round 9
 
-**P278h**: analyze pass 6 found no unresolved findings on design revision 3 at
-[`3d275a7`](https://github.com/PerfectThymeTech/agentic-engineering/blob/3d275a7e7d3b63666270c7544fe184e9fd5c0021/specs/278-timeline-omission-check/spec.md#design-revision-3-review-decisions-2026-12-23).
-It applies the four maintainer review decisions: `C A` with its original
-times stops with `ambiguous_order` and only validated sequences are
-classified; the Q13 attribution names option B; a repeated page stops before
-the next page is requested; and rate information on error responses is
-checked before a source failure. No risks were accepted. Size: 24 tasks
-(20 done, 4 open: T021–T024), 7 story phases (limit 4), largest phase 5
-tasks. The story-phase advisory is settled by Q16: **B**, one pull request
-with #176 checkpoints (one `tasks.md` phase per implement session, one commit
-and push per task).
+**P278i**: while running T024 (offline validation only) on `79f7225`, I
+reviewed the rate cases on failed responses against FR-009 and US2
+acceptance 7, as asked in
+[PR #282 comment 8006054080](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8006054080).
+The artifacts disagree on which reported allowance must be checked before a
+source failure, so choosing a reading needs a human decision. I didn't change
+the design, the code, the tests or the workflow, and T024 is not ticked.
 
 The agent paused because this decision needs a human. Answer from any device
 (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
 
 - **On the pull request**, add one comment that starts with `@copilot`, for
-  example: `@copilot P278h Q18: A` or `@copilot approve`. Keep the
-  presentation ID.
+  example: `@copilot P278i Q19: B`. Keep the presentation ID.
 - **In a live agent session**, answer in chat when the agent asks.
 
-Approval starts implementation of T021–T024 only: the aligned ordering test
-(Phase 9), the one offline reader repair for repeated pages and rate
-information on error responses (Phase 10), and the rerun of the checks
-(Phase 11). It doesn't change the workflow, dispatch it, authorize a hosted
-read, lift the FR-010 block, decide any review thread or amend the
+No answer changes the workflow, dispatches it, authorizes a hosted read,
+lifts the FR-010 block (Q13: B), decides a review thread or amends the
 [#185 hold](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7838024897).
+Earlier decisions are in the spec, the [ledger](gates.md) and
+[P278h](https://github.com/PerfectThymeTech/agentic-engineering/blob/e5241aaf7b9cf1075477f202d2e950989eff0a0d/specs/278-timeline-omission-check/questions.md)
+(Q18, approval of design `3d275a7`, which covers T021–T024 only).
 
-Earlier decisions, all answered by @marvinbuss and recorded in the spec, the
-design and the [ledger](gates.md):
-[P278a](https://github.com/PerfectThymeTech/agentic-engineering/blob/5d57bc04c4eb5bf10ee8084b69e62e355230e770/specs/278-timeline-omission-check/questions.md) (Q1–Q5),
-[P278b](https://github.com/PerfectThymeTech/agentic-engineering/blob/0a034d8c0feca352937b419454f7d109d8016d4c/specs/278-timeline-omission-check/questions.md) (Q6–Q10),
-[P278c](https://github.com/PerfectThymeTech/agentic-engineering/blob/3d2b417ea33542287f8b5558dc8209bccc95a4d6/specs/278-timeline-omission-check/questions.md) (Q11, approval of `0a034d8`, which doesn't carry over),
-[P278d](https://github.com/PerfectThymeTech/agentic-engineering/blob/7b11ffe7907881935b0835248fca7a245859c129/specs/278-timeline-omission-check/questions.md) (Q12–Q13),
-[P278e](https://github.com/PerfectThymeTech/agentic-engineering/blob/b255e40b4ddbb74b2b8f95b02a39be9d3972be55/specs/278-timeline-omission-check/questions.md) (Q14–Q15),
-[P278f](https://github.com/PerfectThymeTech/agentic-engineering/blob/b8c5c5686d304eee7e0cf23d6f719a4fc27c2be9/specs/278-timeline-omission-check/questions.md) (Q16) and
-[P278g](https://github.com/PerfectThymeTech/agentic-engineering/blob/54aaa1a94f7c2771290924b91948f2335a6d52c5/specs/278-timeline-omission-check/questions.md) (Q17, approval of `b8c5c56`, which doesn't carry over).
+## Q19: Rate information on failed responses
 
-## Q18: Implementation approval
+**Question:** Which reported allowance must a failed response have checked against the reserve before it stops with `source_unavailable`? (FR-009, US2 acceptance 7)
 
-**Question:** Do you approve the spec, plan, and tasks for implementation?
+Why it matters: four failure paths report an allowance below 50% and still
+stop with `source_unavailable` instead of `rate_reserve`.
 
-Why it matters: implementation starts automatically once you approve.
+**Recommended:** Option B: FR-009, US2 acceptance 7 and the documentation
+already say any failed response that reports its allowance is checked, and
+stopping with `rate_reserve` is the more cautious result.
 
 | Option | Description |
 | --- | --- |
-| A | Approve: start implementation |
-| B | Request changes (describe them) |
+| A | Keep the narrow reading in plan *Budget*, research R5, data-model and T023: only REST `X-RateLimit-*` headers on a non-200 response and a GraphQL `rateLimit` returned with `errors`. No code change; a docs-only task aligns the wording, then T024. |
+| B | Any usable reported allowance: `X-RateLimit-*` headers of every failed REST or GraphQL response (any status, a 200 with `errors`, an unreadable or oversized body, and the `GET /rate_limit` baseline) and a GraphQL `rateLimit` with `errors`; any report below 50% stops with `rate_reserve`. Design revision 4: gates reopen, offline repair with tests first, fresh approval. |
+| Short | Give other direction (ten words) |
 
-**Answer:** A — approved by [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8005135815)
-on 2026-12-23 for design revision `3d275a7` (P278h). This approval starts
-implementation of T021–T024 only. It doesn't change the workflow, dispatch it,
-authorize a hosted read, lift the FR-010 block, decide any review thread or
-amend the #185 hold.
+Depends on: none. Covers: [FR-009](spec.md), US2 acceptance 7,
+[plan *Budget*](plan.md), [research R5](research.md),
+[data-model](data-model.md), T023, `docs/timeline-omission-check.md`
+(*Reserve checks* and the `source_unavailable` row).
+
+Scope, premises and consequences:
+
+- **The disagreement.** FR-009 says "a failed REST or GraphQL response that
+  reports usable rate information is checked against the reserve before it
+  is treated as a source failure", and US2 acceptance 7 says "any response
+  that reports an allowance below the reserve". The docs written in T023 say
+  "a failed REST or GraphQL response that still reports its allowance, in
+  its rate headers or in the `rateLimit` returned with GraphQL `errors`", and
+  the `source_unavailable` row says its response "reported no allowance
+  below 50%". The plan, research R5, the data model and T023 name only REST
+  headers on a non-200 response and a GraphQL `rateLimit` with `errors`.
+- **What the code at `79f7225` does** (fake transport, one request each):
+  - Checked before the failure, stops with `rate_reserve`: REST non-200 with
+    low headers; REST 200 with an unreadable body and low headers; GraphQL
+    502 with low headers; GraphQL `errors` with a low `rateLimit`.
+  - Not checked, stops with `source_unavailable`:
+    1. a REST 200 whose body is over the 10 MiB limit, with low headers (the
+       transport stops before it returns the headers);
+    2. a `GET /rate_limit` baseline 200 with an invalid body and low headers
+       (the baseline's headers are never read);
+    3. a GraphQL 200 with `errors` and no usable `rateLimit`, or with an
+       unreadable body, and low `X-RateLimit-*` headers;
+    4. a GraphQL 200 with `errors`, a `rateLimit` above the reserve and
+       low headers.
+- **A:** the four paths stay `source_unavailable`. The plan's named sources
+  define FR-009's "usable rate information", GraphQL headers count only on a
+  non-200 response, and the docs wording is narrowed to match.
+- **B:** the four paths stop with `rate_reserve`. This changes FR-009's
+  wording, the plan, research R5, the data model and the docs, adds tasks,
+  and needs a fresh implementation approval before the repair.
+- Either way, a failure without any usable reported allowance still stops
+  with `source_unavailable`, and nothing is retried.

@@ -1,7 +1,7 @@
 ---
 feature: 278-timeline-omission-check
 issue: 278
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 4
 plan: done
@@ -145,3 +145,8 @@ on the human's behalf.
 - 2026-12-23 — T022: read_timeline and read_history hash each nonempty page as it arrives and stop with repeated_page before the next REST link or GraphQL cursor is followed; link, cursor and event-ID checks kept; new REST and GraphQL tests (with and without event IDs) failed first (3 requests, not 2), then passed with 2 requests; distinct ID-less pages still read in full; RunTest repeat now 2 timeline requests; docs repeated-page paragraph updated; 138 timeline tests OK; workflow diff vs e6a4d41 empty
 - 2026-12-23 — T023 done: rate information on REST/GraphQL error responses (headers kept on HTTPError, non-200 and unparseable REST headers, GraphQL rateLimit with errors) is checked before source_unavailable; below 50% stops with rate_reserve and no further request. Tests written first (7 failed), now 142/142 timeline tests pass; full suite 1571 run, only the 2 known CI-tool test_supply_chain failures; workflow diff from e6a4d41 empty; docs rows updated
 - 2026-12-23 — paused after T023: Phase 10: User Story 2 done; next Phase 11 (T024)
+- 2026-12-23 — resumed: T024 (Phase 11: Polish) at 79f7225 for @marvinbuss (PR #282 comment 8006054080); sole writer rechecked (only this Copilot run 51419996736 in progress on the branch), PR head 79f7225, base main 872994a already merged, scope P278h Q18: A design 3d275a7 (spec.md and plan.md unchanged since 3d275a7, tasks.md differs only by the T021-T023 ticks) Phase 11 T024 offline validation only
+- 2026-12-23 — implement session: T024–T024 (Phase 11: Polish)
+- 2026-12-23 — T024 checks at 79f7225 (T024 not ticked): git diff --stat origin/main (872994a) -- tooling/ci/triage_sweep.py .github/workflows/sdd-gates.yml .github/workflows/sdd-review-triage.md is empty (FR-015); git diff e6a4d41 -- .github/workflows/ is empty; Harness checks Unit tests passed on 79f7225 (CI run 51416750971 attempt 1, job 158874661344, success); locally 1571 tests run, only the 2 known test_supply_chain failures that need CI-installed tools (dependency review action checkout, PSScriptAnalyzer); 142/142 timeline tests OK; PR #282 description links contracts/review-checklist.md at 3d275a7, identical to 79f7225 (git diff 3d275a7 empty) and matching FR-002, FR-008 and FR-009 as revised; no human box ticked
+- 2026-12-23 — T024 rate review: FR-009, US2 acceptance 7 and docs/timeline-omission-check.md require any failed response's reported allowance to be checked, while plan Budget, research R5, data-model and T023 name only REST headers on non-200 and GraphQL rateLimit with errors; offline fake-transport probes at 79f7225 show 4 paths with a reported allowance below 50% stopping source_unavailable (REST 200 oversized body, GET /rate_limit baseline 200 with invalid body, GraphQL 200 errors or unreadable body with low X-RateLimit headers and no usable rateLimit, GraphQL 200 errors with rateLimit above and headers below); interpretation question posted, no design, code, test, docs or workflow change
+- 2026-12-23 — implement question posted (P278i, round 9, Q19): rate information on failed responses; T024 waits for the answer
