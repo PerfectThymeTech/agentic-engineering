@@ -950,6 +950,21 @@ def _observations(feature: Path, body: str, scope: dict, test_id: str) -> tuple[
     return red is not None, passed
 
 
+def _task_blocks(text: str) -> dict[str, str]:
+    """Each task's checkbox line with its indented lines, by task ID."""
+    blocks, current = {}, None
+    for line in text.splitlines():
+        match = TASK_RE.match(line)
+        if match:
+            current = match[2]
+            blocks[current] = line
+        elif current and line[:1].isspace() and line.strip():
+            blocks[current] += "\n" + line
+        else:
+            current = None
+    return blocks
+
+
 def _due_stage(data: dict, tasks: list[str], through: str) -> int:
     stage = STAGES.index(through) + 1 if through else 0
     if data.get("clarify") == "passed":
@@ -968,6 +983,23 @@ def _due_stage(data: dict, tasks: list[str], through: str) -> int:
     return stage
 
 
+# convergence.py's assess result. Only an eligible full pass with complete coverage,
+# no repairs and every applicable check successful can back the final proof.
+PASS_RESULT_FIELDS = {"type", "reason", "checked", "omitted", "missing", "checks", "failed", "repairs",
+                      "next", "eligible"}
+
+
+def _eligible_pass(result) -> bool:
+    return (isinstance(result, dict) and set(result) == PASS_RESULT_FIELDS
+            and result["type"] == "full" and result["next"] == "eligible" and result["eligible"] is True
+            and isinstance(result["checked"], list) and bool(result["checked"])
+            and all(_substantive(key) for key in result["checked"])
+            and result["omitted"] == [] and result["missing"] == [] and result["failed"] == []
+            and isinstance(result["checks"], dict) and bool(result["checks"])
+            and all(outcome == "success" for outcome in result["checks"].values())
+            and result["repairs"] == {"action": "none"})
+
+
 def _final_proof(feature: Path, data: dict, body: str, approval: str) -> bool:
     entries = _entries(body, "final-reassessment")
     if (not entries or not approval or data.get("approval") != "approved"
@@ -978,6 +1010,7 @@ def _final_proof(feature: Path, data: dict, body: str, approval: str) -> bool:
         # The prospective check runs before the loop commits the new ordinal.
         ordinal = int(data.get("converge_passes", "0")) + (data["converge"] == "in-progress")
         return (isinstance(record, dict) and record.get("type") == "full"
+                and _eligible_pass(record.get("assessment"))
                 and type(record.get("pass")) is int and record["pass"] == ordinal > 0
                 and record.get("approval") == approval and _substantive(record.get("changes"))
                 and record.get("snapshot") == _snapshot(feature))
@@ -1049,12 +1082,17 @@ def evidence(feature: Path, data: dict, body: str, through: str = "") -> dict:
         test_id = test_ids.pop() if len(test_ids) == 1 else ""
         fixes = set(FIX_TASK_RE.findall(first))
         later = {TASK_RE.match(line)[2] for line in tasks[1:]}
+        names_anchor = re.compile(rf"(?<!\w){re.escape(anchor)}(?!\w)", re.I)
+        # The linked task plans the fix for the same requirement and reruns the same complete test.
+        blocks = _task_blocks(docs["tasks"])
+        fix = blocks.get(next(iter(fixes)), "") if len(fixes) == 1 else ""
         valid["reproducer and linked fix"] = bool(
             test_id and re.search(r"\b(reproduce|reproducer|failing test)\b", first, re.I)
-            and re.search(rf"(?<!\w){re.escape(anchor)}(?!\w)", first, re.I)
+            and names_anchor.search(first)
             and any(_substantive(match.strip().rstrip(".").strip())
                     for match in EXPECTED_FAILURE_RE.findall(first))
-            and len(fixes) == 1 and fixes <= later)
+            and len(fixes) == 1 and fixes <= later
+            and names_anchor.search(fix) and test_id in TEST_ID_RE.findall(fix))
         # Approved repair obligations persist after a reset to repair=false, so check them whenever due.
         if stage >= 4 and "failed reproduction" in decision["required"] and test_id:
             valid["failed reproduction"], valid["passing regression"] = _observations(feature, body, scope, test_id)
@@ -1468,9 +1506,11 @@ def cmd_log(args: argparse.Namespace) -> int:
         feature = path.absolute().parent
         try:
             record = json.loads(payload, object_pairs_hook=_unique_fields)
-            if (not isinstance(record, dict) or set(record) != {"type", "changes"}
+            if (not isinstance(record, dict) or set(record) != {"type", "changes", "assessment"}
                     or record["type"] != "full" or not _substantive(record["changes"])):
-                raise ValueError("expected a full comparison and its changes")
+                raise ValueError("expected a full comparison, its changes and the pass assessment")
+            if not _eligible_pass(record["assessment"]):
+                raise ValueError("the pass assessment is not an eligible full pass with passing checks")
             grant = _approvals(feature, data)[-1]
             record.update(approval=grant["revision"], snapshot=_snapshot(feature))
             record["pass"] = int(data.get("converge_passes", "0")) + 1

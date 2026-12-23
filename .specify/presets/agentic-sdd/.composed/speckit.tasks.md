@@ -31,7 +31,8 @@ push as its change, including for lightweight work.
 For every repair, put the first failing test before setup or fixes. Its
 checkbox line must say `Reproduce`, name the exact requirement anchor,
 stable test ID (`repo/path.ext::case`), expected failure and the linked fix
-task ID. The later fix reruns that same test. Plan both observations in
+task ID. That later fix task names the same requirement anchor and reruns
+the same complete test ID. Plan both observations in
 ledger history (`gates.py log`), never as task text or a new research file.
 
 1. **Find the checks that apply.** When loading the design, read the

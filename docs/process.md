@@ -292,7 +292,8 @@ Name the expected failure and the task that makes the check pass. A test
 that confirms invalid input is rejected should itself pass.
 
 For repairs, the first task names the requirement anchor, test ID
-(`path/to/test.py::case`), expected failure and fix task. Run that test
+(`path/to/test.py::case`), expected failure and fix task. The fix task
+names the same anchor and reruns the same complete test ID. Run that test
 before the fix, after it and on the final code. Record `reproduction`
 then `regression` with `gates.py log` in the repair ledger: same requirement,
 test and expected outcome, checked revision, actual result and fail/pass.
@@ -487,9 +488,12 @@ Before marking implementation done, `gates.py check --through implementation`
 checks the current scope and all due repair evidence. It does not require
 proof from a future pass. On an eligible full pass, record the final
 comparison using `gates.py log` with one argument, `final-reassessment`
-followed by a space and JSON containing `type` (`full`) and `changes`
-(the actual comparison and evidence reference). The logger binds it to
-the active approval, next pass number and checked code snapshot. Run
+followed by a space and JSON containing `type` (`full`), `changes`
+(the actual comparison and evidence reference) and `assessment` (the
+pass's unchanged `convergence.py` assess output). The logger and later
+checks reject an assessment that isn't an eligible full pass with complete
+coverage, no repairs and every check `success`. The logger binds the proof
+to the active approval, next pass number and checked code snapshot. Run
 `gates.py check --through completion` before declaring convergence.
 Every track needs that proof again at merge. A focused pass, an initial
 scope record or a result for older code cannot substitute. Changes outside

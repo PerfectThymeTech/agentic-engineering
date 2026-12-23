@@ -13,7 +13,7 @@ from contextlib import chdir
 from unittest.mock import patch
 
 from tooling.ci import sdd_gates, status_block
-from tooling.tests.test_gates import PASSED, copy_gate_extension, gates, run
+from tooling.tests.test_gates import ELIGIBLE_PASS, PASSED, copy_gate_extension, gates, proof_entry, run
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -206,7 +206,8 @@ class EvidenceBaselineTest(FeatureHistory):
         test_id = "test_count.py::Counter.test_once"
         tasks = self.feature / "tasks.md"
         tasks.write_text(baseline["tasks"].replace("in test_count:", f"in {test_id}, expect")
-                         .replace("; T002 restores", "; fix task T002 restores"))
+                         .replace("; T002 restores", "; fix task T002 restores")
+                         .replace("Run python3 -m unittest test_count;", f"Restore FR-001; rerun {test_id};"))
         self.setup_script("check-prerequisites.sh", "--require-spec", "--require-tasks")
         self.gates("check", "--through", "tasks")
         self.gates("set", "tasks=done", "analyze=passed", "analyze_passes=1")
@@ -253,7 +254,7 @@ class EvidenceBaselineTest(FeatureHistory):
         self.assertIn("gate `converge` is `pending`", " ".join(pending["messages"]))
         self.command(*command)
         self.gates("set", "converge=in-progress")
-        self.gates("log", 'final-reassessment {"type":"full","changes":"Checked restored count and tests."}')
+        self.gates("log", proof_entry("Checked restored count and tests."))
         self.gates("check", "--through", "completion")
         self.gates("set", "converge=converged", "converge_passes=1", "awaiting=none")
         head = self.commit("Verify the completed repair")
@@ -977,17 +978,17 @@ class StageTest(ScopeHistory):
                         "test_count.py::one or test_count.py::two"):
             with self.subTest(test_id=test_id):
                 tasks.write_text(f"- [ ] T001 Reproduce FR-001 in `{test_id}`; expected failure: counts two; fix task T002.\n"
-                                 "- [ ] T002 Fix count; run test_count.py::test_once.\n")
+                                 "- [ ] T002 Fix FR-001; rerun test_count.py::test_once.\n")
                 self.check("--through", "tasks", missing="reproducer and linked fix")
         tasks.write_text("- [ ] T001 Reproduce FR-001 before fix task T002 in tests/test_count.py::Counter::once[a-b]"
                          "; expected failure: counts a duplicate twice.\n"
-                         "- [ ] T002 Fix count.\n")
+                         "- [ ] T002 Fix FR-001; rerun tests/test_count.py::Counter::once[a-b].\n")
         self.check("--through", "tasks")
 
     def test_repair_task_names_its_expected_failure_and_a_later_fix_task(self):
         self.plan(self.classify(self.scope("internalOnly")))
         tasks = self.feature / "tasks.md"
-        later = "- [ ] T002 Fix count; run test.py::case.\n- [ ] T003 Update the guide.\n"
+        later = "- [ ] T002 Fix FR-001; rerun test.py::case.\n- [ ] T003 Update the guide.\n"
         for first in ("Reproduce FR-001 in test.py::case; T002",
                       "Reproduce FR-001 in test.py::case before T002; expected failure: counts two.",
                       "Reproduce FR-001 in test.py::case before fix task T002.",
@@ -1000,9 +1001,32 @@ class StageTest(ScopeHistory):
                 tasks.write_text(f"- [ ] T001 {first}\n" + later)
                 self.check("--through", "tasks", missing="reproducer and linked fix")
         for first in ("Reproduce FR-001 in test.py::case; expected failure: counts two; fix task T002.",
-                      "Reproduce FR-001 in test.py::case, expects one but counts two, before fix T003."):
+                      "Reproduce FR-001 in test.py::case, expects one but counts two, before fix T002."):
             with self.subTest(first=first):
                 tasks.write_text(f"- [ ] T001 {first}\n" + later)
+                self.check("--through", "tasks")
+
+    def test_linked_fix_task_plans_the_fix_and_reruns_the_same_test(self):
+        self.plan(self.classify(self.scope("internalOnly")))
+        tasks = self.feature / "tasks.md"
+        first = "- [ ] T001 Reproduce FR-001 in test.py::case; expected failure: counts two; fix task T003.\n"
+        for fix in ("- [ ] T003 Update the guide.\n",
+                    "- [ ] T003 Update the guide for FR-001.\n",
+                    "- [ ] T003 Fix FR-001.\n",
+                    "- [ ] T003 Fix FR-001; rerun test.py.\n",
+                    "- [ ] T003 Fix FR-001; rerun test.py::other.\n",
+                    "- [ ] T003 Fix FR-001; rerun test.py::case.sub.\n",
+                    "- [ ] T003 Fix FR-0011; rerun test.py::case.\n",
+                    "- [ ] T003 Fix the count; rerun test.py::case.\n",
+                    "- [ ] T003 Update the guide.\n- [ ] T004 Fix FR-001; rerun test.py::case.\n",
+                    "- [ ] T003 Update the guide.\n\nFix FR-001; rerun test.py::case.\n"):
+            with self.subTest(fix=fix):
+                tasks.write_text(first + "- [ ] T002 Add the batch fixture.\n" + fix)
+                self.check("--through", "tasks", missing="reproducer and linked fix")
+        for fix in ("- [ ] T003 Fix FR-001; rerun test.py::case.\n",
+                    "- [ ] T003 Deduplicate IDs per batch (FR-001).\n  Check: rerun `test.py::case`; expect one.\n"):
+            with self.subTest(fix=fix):
+                tasks.write_text(first + "- [ ] T002 Add the batch fixture.\n" + fix)
                 self.check("--through", "tasks")
 
     def test_scoped_nonrepair_proof_is_bound_to_current_pass_and_code(self):
@@ -1017,7 +1041,7 @@ class StageTest(ScopeHistory):
         self.commit("Approve scoped design")
         self.check()
         self.check("--through", "completion", missing="current scope")
-        proof = 'final-reassessment {"type":"full","changes":"Verified the private count implementation."}'
+        proof = proof_entry("Verified the private count implementation.")
         self.gates("log", proof)
         self.check("--through", "completion")
         self.gates("set", "converge=converged", "converge_passes=1")
@@ -1041,13 +1065,62 @@ class StageTest(ScopeHistory):
         self.gates("set", "converge_passes=3")
         self.check(missing="current scope")
 
+    def test_final_proof_requires_the_eligible_full_pass_result(self):
+        self.plan(self.classify(self.scope("privacy", repair=False)))
+        with (self.feature / "plan.md").open("a") as plan:
+            plan.write("Impact: Private counts.\nRollout: Pilot.\nSuccess and failure checks: Check rejects.\n"
+                       "Recovery: Restore backup.\n")
+        for name in ("research", "data-model", "quickstart"):
+            (self.feature / f"{name}.md").write_text("Keep batch counts private.")
+        (self.feature / "tasks.md").write_text("- [X] T001 Count privately.\n")
+        self.gates("set", *PASSED[:-3], "implement=done", "converge=in-progress")
+        self.commit("Approve scoped design")
+        ineligible = {
+            "missing assessment": None,
+            "investigate": {**ELIGIBLE_PASS, "next": "investigate", "eligible": False,
+                            "checks": {"unit tests": "success", "sdd-gates": "failure"}, "failed": ["sdd-gates"]},
+            "claimed eligible with a failed check": {**ELIGIBLE_PASS, "checks": {"unit tests": "failure"}},
+            "unavailable check": {**ELIGIBLE_PASS, "checks": {"unit tests": "unavailable"}},
+            "no checks": {**ELIGIBLE_PASS, "checks": {}},
+            "omitted coverage": {**ELIGIBLE_PASS, "omitted": ["SC-001"]},
+            "missing coverage": {**ELIGIBLE_PASS, "missing": ["FR-001"]},
+            "nothing checked": {**ELIGIBLE_PASS, "checked": []},
+            "focused": {**ELIGIBLE_PASS, "type": "focused", "next": "final", "eligible": False},
+            "open repairs": {**ELIGIBLE_PASS, "repairs": {"action": "investigate"}},
+            "unknown field": {**ELIGIBLE_PASS, "approved": True},
+        }
+        history = (self.feature / "gates.md").read_text()
+        for name, assessment in ineligible.items():
+            with self.subTest(name=name):
+                with self.assertRaises(SystemExit):
+                    run("log", "--feature-dir", str(self.feature), proof_entry("Checked the private count.", assessment))
+                # A hand-written entry on the same snapshot is no proof either.
+                self.gates("log", proof_entry("Checked the private count.", ELIGIBLE_PASS))
+                ledger = (self.feature / "gates.md").read_text()
+                entry = ledger.rsplit("final-reassessment ", 1)[1].rstrip("\n")
+                record = json.loads(entry)
+                if assessment is None:
+                    del record["assessment"]
+                else:
+                    record["assessment"] = assessment
+                (self.feature / "gates.md").write_text(
+                    ledger.replace(entry, json.dumps(record, separators=(",", ":"))))
+                self.check("--through", "completion", missing="current scope")
+                self.gates("set", "converge=converged", "converge_passes=1")
+                self.check("--require", "merge", missing="current scope")
+                (self.feature / "gates.md").write_text(history)
+        self.gates("log", proof_entry("Checked the private count.", ELIGIBLE_PASS))
+        self.check("--through", "completion")
+        self.gates("set", "converge=converged", "converge_passes=1")
+        self.check("--require", "merge")
+
     def test_repair_requires_the_first_test_then_matching_observations(self):
         decision = self.classify(self.scope("internalOnly"))
         self.plan(decision)
         tasks = self.feature / "tasks.md"
         test_id = "test_count.py::Counter.test_once"
         first = f"- [ ] T001 Reproduce FR-001 in `{test_id}`; expected failure: counts twice; fix T002.\n"
-        fix = "- [ ] T002 Restore count once; run test_count.py.\n"
+        fix = "- [ ] T002 Restore FR-001 count once; rerun test_count.py::Counter.test_once.\n"
         self.gates("set", "clarify=passed", "plan=done", "tasks=done")
         for invalid in (fix + first, first.replace("T002", "T0021") + fix, first.replace("FR-001", "FR-0011") + fix):
             tasks.write_text(invalid)
@@ -1072,7 +1145,7 @@ class StageTest(ScopeHistory):
         green = red | {"revision": self.commit("Restore count"), "actual": red["expected"], "result": "pass"}
         self.gates("log", "regression " + json.dumps(green))
         self.gates("set", "converge=in-progress")
-        self.gates("log", 'final-reassessment {"type":"full","changes":"Checked both repair results."}')
+        self.gates("log", proof_entry("Checked both repair results."))
         self.gates("set", "converge=converged", "converge_passes=1")
         self.check("--require", "merge")
         ledger = self.feature / "gates.md"
@@ -1103,7 +1176,7 @@ class StageTest(ScopeHistory):
     def test_approved_scope_change_blocks_resume_and_completion_until_reset(self):
         self.plan(self.classify(self.scope("internalOnly")))
         tasks = self.feature / "tasks.md"
-        tasks.write_text("- [ ] T001 Reproduce FR-001 in test.py::once; expected failure: counts two; fix task T002.\n- [ ] T002 Count.\n")
+        tasks.write_text("- [ ] T001 Reproduce FR-001 in test.py::once; expected failure: counts two; fix task T002.\n- [ ] T002 Fix FR-001. Count. Rerun test.py::once.\n")
         self.gates("set", *PASSED[:-3])
         self.commit("Approve internal repair")
         self.check("--through", "tasks")
@@ -1127,7 +1200,7 @@ class StageTest(ScopeHistory):
     def test_repeated_checks_and_follow_up_with_concurrent_impacts(self):
         self.plan(self.classify(self.scope("internalOnly")))
         tasks = self.feature / "tasks.md"
-        tasks.write_text("- [ ] T001 Reproduce FR-001 in test.py::once; expected failure: counts two; fix task T002.\n- [ ] T002 Fix.\n")
+        tasks.write_text("- [ ] T001 Reproduce FR-001 in test.py::once; expected failure: counts two; fix task T002.\n- [ ] T002 Fix FR-001; rerun test.py::once.\n")
         self.gates("set", *PASSED[:-3])
         self.commit("Approve internal repair")
         ledger = self.feature / "gates.md"
@@ -1149,7 +1222,7 @@ class StageTest(ScopeHistory):
     def test_approval_evidence_is_checked_against_the_original_decision(self):
         self.plan(self.classify(self.scope("internalOnly")))
         (self.feature / "tasks.md").write_text(
-            "- [ ] T001 Reproduce FR-001 in test.py::once; expected failure: counts two; fix task T002.\n- [ ] T002 Fix.\n")
+            "- [ ] T001 Reproduce FR-001 in test.py::once; expected failure: counts two; fix task T002.\n- [ ] T002 Fix FR-001; rerun test.py::once.\n")
         self.gates("set", *PASSED[:-3])
         plan = self.feature / "plan.md"
         valid = plan.read_text()
@@ -1226,7 +1299,7 @@ class StageTest(ScopeHistory):
     def test_grants_keep_their_own_citation_while_current_scope_needs_todays(self):
         self.plan(self.classify(self.scope("internalOnly")))
         (self.feature / "tasks.md").write_text(
-            "- [ ] T001 Reproduce FR-001 in test.py::once; expected failure: counts two; fix task T002.\n- [ ] T002 Fix.\n")
+            "- [ ] T001 Reproduce FR-001 in test.py::once; expected failure: counts two; fix task T002.\n- [ ] T002 Fix FR-001; rerun test.py::once.\n")
         self.gates("set", *PASSED[:-3])
         self.commit("Approve repair")
         spec = self.root / "specs/001-count/spec.md"
@@ -1400,7 +1473,7 @@ class StageTest(ScopeHistory):
         self.plan(self.classify(self.scope("internalOnly")))
         tasks = self.feature / "tasks.md"
         tasks.write_text("Keep all validators enabled.\n- [ ] T001 Reproduce FR-001 in test.py::once; expected failure: counts two; fix task T002.\n"
-                         "- [ ] T002 Fix count.\n")
+                         "- [ ] T002 Fix count for FR-001; rerun test.py::once.\n")
         self.gates("set", *PASSED[:-3])
         self.commit("Approve repair and list-wide constraint")
         return tasks
@@ -1469,7 +1542,7 @@ class StageTest(ScopeHistory):
     def test_later_complete_reset_recovers_from_a_stale_reapproval(self):
         self.plan(self.classify(self.scope("internalOnly")))
         (self.feature / "tasks.md").write_text(
-            "- [ ] T001 Reproduce FR-001 in test.py::once; expected failure: counts two; fix task T002.\n- [ ] T002 Fix.\n")
+            "- [ ] T001 Reproduce FR-001 in test.py::once; expected failure: counts two; fix task T002.\n- [ ] T002 Fix FR-001; rerun test.py::once.\n")
         self.gates("set", *PASSED[:-3])
         self.commit("Approve repair")
         self.gates("set", "approval=pending", "approved_by=")
@@ -1489,7 +1562,7 @@ class StageTest(ScopeHistory):
     def test_repair_evidence_survives_reapproval_as_non_repair(self):
         self.plan(self.classify(self.scope("internalOnly")))
         tasks = self.feature / "tasks.md"
-        tasks.write_text("- [ ] T001 Reproduce FR-001 in test.py::once; expected failure: counts two; fix task T002.\n- [ ] T002 Fix count.\n")
+        tasks.write_text("- [ ] T001 Reproduce FR-001 in test.py::once; expected failure: counts two; fix task T002.\n- [ ] T002 Fix FR-001; rerun test.py::once.\n")
         self.gates("set", *PASSED[:-3])
         self.commit("Approve repair")
         self.gates("set", "clarify=pending", "plan=pending", "tasks=pending", "analyze=pending",
@@ -1525,7 +1598,7 @@ class StageTest(ScopeHistory):
     def test_whole_reproducer_must_match_index_and_fresh_failure(self):
         self.plan(self.classify(self.scope("internalOnly")))
         tasks = self.feature / "tasks.md"
-        tasks.write_text("- [X] T001 Reproduce FR-001 in test.py::once; expected failure: counts two; fix task T002.\n- [ ] T002 Fix.\n")
+        tasks.write_text("- [X] T001 Reproduce FR-001 in test.py::once; expected failure: counts two; fix task T002.\n- [ ] T002 Fix FR-001; rerun test.py::once.\n")
         self.gates("set", *PASSED[:-3], "implement=in-progress")
         test = self.root / "test.py"
         original = "def once(): assert count([1, 1]) == 1\n"
@@ -1560,7 +1633,7 @@ class StageTest(ScopeHistory):
     def test_staged_revision_remains_verifiable_after_each_task_commit(self):
         self.plan(self.classify(self.scope("internalOnly")))
         tasks = self.feature / "tasks.md"
-        tasks.write_text("- [X] T001 Reproduce FR-001 in test.py::once; expected failure: counts two; fix task T002.\n- [ ] T002 Fix count.\n")
+        tasks.write_text("- [X] T001 Reproduce FR-001 in test.py::once; expected failure: counts two; fix task T002.\n- [ ] T002 Fix FR-001; rerun test.py::once.\n")
         self.gates("set", *PASSED[:-3], "implement=in-progress")
         self.commit("Approve repair before checking the reproduction")
         (self.root / "test.py").write_text("def once(): assert count([1, 1]) == 1\n")

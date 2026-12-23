@@ -188,9 +188,11 @@ expected outcome. Do not invent a command or waive other checks.
      gaps or open tasks and every applicable check passing can finish.
      Reassess scope against the final diff as above, even without a restart.
      For every track use `gates.py log` with one argument: `final-reassessment`
-     followed by a space and JSON `{"type":"full","changes":"<actual comparison and evidence reference>"}`.
-     The logger binds the approval, next pass and checked code snapshot.
-     Never record this for a focused or incomplete pass. Then run
+     followed by a space and JSON `{"type":"full","changes":"<actual comparison and evidence reference>","assessment":<this pass's assess output>}`.
+     Copy `assessment` unchanged from `convergence.py`. The logger rejects
+     it unless it is an eligible full pass with complete coverage, no repairs
+     and every check `success`, then binds the approval, next pass and
+     checked code snapshot. Never record this for a focused or incomplete pass. Then run
      `gates.py check --through completion`. Missing, stale or
      mismatched evidence blocks convergence; route it to `collect_evidence`.
      If all checks pass, proceed:

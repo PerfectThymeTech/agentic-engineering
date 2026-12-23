@@ -77,10 +77,21 @@ def commit_design(directory):
         subprocess.run(["git", *args], cwd=directory.parent.parent, check=True, capture_output=True)
 
 
+# convergence.py's assessment of an eligible full pass, as the final proof records it.
+ELIGIBLE_PASS = {"type": "full", "reason": "final comparison", "checked": ["FR-001"], "omitted": [],
+                 "missing": [], "checks": {"unit tests": "success"}, "failed": [],
+                 "repairs": {"action": "none"}, "next": "eligible", "eligible": True}
+
+
+def proof_entry(changes, assessment=ELIGIBLE_PASS, kind="full"):
+    record = {"type": kind, "changes": changes, "assessment": assessment}
+    return "final-reassessment " + json.dumps({key: value for key, value in record.items() if value is not None})
+
+
 def final_proof(directory):
     args = ("--feature-dir", str(directory))
     run("set", *args, "implement=done", "converge=in-progress")
-    run("log", *args, 'final-reassessment {"type":"full","changes":"Checked the implemented count and tests."}')
+    run("log", *args, proof_entry("Checked the implemented count and tests."))
     run("set", *args, "converge=converged", "converge_passes=1")
 
 
@@ -502,8 +513,8 @@ class GatesLedgerTest(unittest.TestCase):
         self.assertEqual(run("check", *args)[0], 0)
         self.assertIn("missing evidence: current scope", run("check", *args, "--through", "completion")[1])
         with self.assertRaises(SystemExit):
-            run("log", *args, 'final-reassessment {"type":"focused","changes":"Checked one item"}')
-        run("log", *args, 'final-reassessment {"type":"full","changes":"Rechecked all inputs"}')
+            run("log", *args, proof_entry("Checked one item", kind="focused"))
+        run("log", *args, proof_entry("Rechecked all inputs"))
         self.assertEqual(run("check", *args, "--through", "completion")[0], 0)
         run("set", *args, "converge=converged", "converge_passes=1")
         self.assertEqual(run("check", *args, "--require", "merge")[0], 0)
