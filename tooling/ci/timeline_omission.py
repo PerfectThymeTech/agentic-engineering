@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from urllib.parse import parse_qs, urlsplit
 
+import notify
+
 REPOSITORY = "PerfectThymeTech/agentic-engineering"
 PULL_REQUEST = 185
 LOCK_LABEL = "sdd:review-triage"
@@ -611,6 +613,137 @@ def read_history(reader: Reader, head: str) -> tuple[ReviewStart, ...]:
         cursors.add(cursor)
     starts = (graphql_start(node) for node in check_graphql_pages(pages))
     return tuple(start for start in starts if start is not None)
+
+
+WRITE_ROLES = frozenset({"admin", "maintain", "write"})
+AUTHORIZATION_KEYS = ("repository", "pull_request", "head", "workflow", "revision",
+                      "run_number", "hold_amendment")
+_AUTHORIZATION_ID = re.compile(r"[0-9]{1,20}")
+_RUN_NUMBER = re.compile(r"[1-9][0-9]{0,19}")
+_FENCE = "```timeline-omission-authorization"
+_BLOCK = re.compile(r"^```timeline-omission-authorization\n(.*?)\n```$", re.M | re.S)
+_FIELD = re.compile(r"([a-z_]+): (\S+)")
+_HOLD = re.compile(re.escape(f"https://github.com/{REPOSITORY}/pull/{PULL_REQUEST}#issuecomment-")
+                   + r"([0-9]{1,20})")
+_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
+_ISSUE_URL = f"{API}/repos/{REPOSITORY}/issues/{PULL_REQUEST}"
+
+
+def listed_maintainers(env: Mapping[str, str], root: str) -> list[str]:
+    """SDD_MAINTAINERS, else the people in CODEOWNERS (research R6)."""
+    try:
+        with open(os.path.join(root, ".github", "CODEOWNERS"), encoding="utf-8") as handle:
+            codeowners = handle.read()
+    except OSError:
+        codeowners = ""
+    return notify.maintainers(env.get("SDD_MAINTAINERS", ""), codeowners)
+
+
+def _mismatch(condition: bool) -> None:
+    if not condition:
+        raise Stop("authorization_mismatch")
+
+
+def _read_or(reason: str, read: Callable[[], object]) -> object:
+    """A failed read stops with `reason`; budget refusals keep their own reason."""
+    try:
+        return read()
+    except Stop as stop:
+        if stop.reason == "source_unavailable":
+            raise Stop(reason) from None
+        raise
+
+
+def _comment(reader: Reader, comment_id: str, reason: str) -> dict:
+    _, data = _read_or(reason, lambda: reader.rest(
+        f"{API}/repos/{REPOSITORY}/issues/comments/{comment_id}", history=False))
+    if type(data) is not dict:
+        raise Stop(reason)
+    if (type(data.get("id")) is not int or data["id"] != int(comment_id)
+            or data.get("issue_url") != _ISSUE_URL):
+        raise Stop("authorization_mismatch")
+    return data
+
+
+def _created(comment: dict) -> str:
+    created = comment.get("created_at")
+    _mismatch(type(created) is str and bool(_UTC_SECOND.fullmatch(created)))
+    return created
+
+
+def _fields(body: object) -> dict[str, str]:
+    """The seven keys of the only authorization block (contract check 4)."""
+    _mismatch(type(body) is str)
+    text = body.replace("\r\n", "\n")
+    _mismatch(sum(line == _FENCE for line in text.split("\n")) == 1)
+    blocks = _BLOCK.findall(text)
+    _mismatch(len(blocks) == 1)
+    fields: dict[str, str] = {}
+    for line in blocks[0].split("\n"):
+        match = _FIELD.fullmatch(line)
+        _mismatch(match is not None and match[1] in AUTHORIZATION_KEYS and match[1] not in fields)
+        fields[match[1]] = match[2]
+    _mismatch(len(fields) == len(AUTHORIZATION_KEYS))
+    return fields
+
+
+def authorize(reader: Reader, env: Mapping[str, str], maintainers: list[str]) -> str:
+    """Contract checks 1-8 (contracts/authorization.md); returns the authorized head.
+
+    Every request here counts toward the total only, never toward the history limit.
+    """
+    comment_id = env.get("AUTHORIZATION", "")
+    if not _AUTHORIZATION_ID.fullmatch(comment_id):
+        raise Stop("authorization_missing")
+    comment = _comment(reader, comment_id, "authorization_missing")
+
+    created = _created(comment)
+    run_id = env.get("GITHUB_RUN_ID", "")
+    _mismatch(bool(_AUTHORIZATION_ID.fullmatch(run_id)))
+    _, run_data = _read_or("authorization_mismatch", lambda: reader.rest(
+        f"{API}/repos/{REPOSITORY}/actions/runs/{run_id}", history=False))
+    started = _get(run_data, "run_started_at")
+    _mismatch(type(_get(run_data, "id")) is int and run_data["id"] == int(run_id) and type(started) is str
+              and bool(_UTC_SECOND.fullmatch(started)) and created < started)
+    node_id = comment.get("node_id")
+    _mismatch(type(node_id) is str and bool(_NODE_ID.fullmatch(node_id)))
+    data = _read_or("authorization_mismatch", lambda: reader.graphql(
+        EDITS_QUERY, {"id": node_id}, history=False))
+    node = data.get("node")
+    _mismatch(type(node) is dict and node.get("__typename") == "IssueComment"
+              and "lastEditedAt" in node and node["lastEditedAt"] is None
+              and node.get("includesCreatedEdit") is False)
+
+    fields = _fields(comment.get("body"))
+    revision, run_number = env.get("GITHUB_SHA", ""), env.get("GITHUB_RUN_NUMBER", "")
+    _mismatch(fields["repository"] == REPOSITORY and fields["pull_request"] == str(PULL_REQUEST)
+              and fields["workflow"] == WORKFLOW and bool(_SHA.fullmatch(fields["head"]))
+              and bool(_SHA.fullmatch(revision)) and fields["revision"] == revision
+              and bool(_RUN_NUMBER.fullmatch(run_number)) and fields["run_number"] == run_number
+              and env.get("GITHUB_WORKFLOW_REF")
+              == f"{REPOSITORY}/{WORKFLOW}@{env.get('GITHUB_REF', '')}")
+
+    hold = _HOLD.fullmatch(fields["hold_amendment"])
+    _mismatch(hold is not None)
+    _mismatch(_created(_comment(reader, hold[1], "authorization_mismatch")) < created)
+
+    user = comment.get("user")
+    _mismatch(type(user) is dict and user.get("type") == "User"
+              and type(user.get("id")) is int and type(user.get("login")) is str
+              and bool(_LOGIN.fullmatch(user["login"])))
+    login = user["login"]
+    _mismatch(login.casefold() in {name.casefold() for name in maintainers})
+    _, access = _read_or("authorization_mismatch", lambda: reader.rest(
+        f"{API}/repos/{REPOSITORY}/collaborators/{login}/permission", history=False))
+    granted = _get(access, "user")
+    _mismatch(type(granted) is dict and type(granted.get("id")) is int
+              and granted["id"] == user["id"] and type(granted.get("login")) is str
+              and granted["login"].casefold() == login.casefold()
+              and _get(access, "permission") in WRITE_ROLES)
+
+    if read_head(reader, history=False) != fields["head"]:
+        raise Stop("authorization_mismatch")
+    return fields["head"]
 
 
 def render(outcome: Outcome) -> str:

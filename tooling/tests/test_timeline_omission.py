@@ -524,6 +524,39 @@ def history_nodes(starts):
             for i in range(1, starts + 1)]
 
 
+REVISION = "c" * 40
+MAINTAINER = {"login": "maintainer", "id": 501, "type": "User"}
+ISSUE_URL = f"https://api.github.com/repos/{tom.REPOSITORY}/issues/185"
+HOLD_URL = f"https://github.com/{tom.REPOSITORY}/pull/185#issuecomment-900"
+ENV = {"AUTHORIZATION": "1001", "GITHUB_RUN_ID": "77", "GITHUB_SHA": REVISION,
+       "GITHUB_RUN_NUMBER": "12", "GITHUB_REF": "refs/heads/main",
+       "GITHUB_WORKFLOW_REF": f"{tom.REPOSITORY}/{tom.WORKFLOW}@refs/heads/main"}
+
+
+def authorization_block(**changes):
+    fields = {"repository": tom.REPOSITORY, "pull_request": "185", "head": HEAD,
+              "workflow": tom.WORKFLOW, "revision": REVISION, "run_number": "12",
+              "hold_amendment": HOLD_URL}
+    fields.update(changes)
+    lines = "\n".join(f"{key}: {value}" for key, value in fields.items() if value is not None)
+    return f"```timeline-omission-authorization\n{lines}\n```"
+
+
+def authorization_comment(body=None, **changes):
+    comment = {"id": 1001, "node_id": "IC_auth", "issue_url": ISSUE_URL,
+               "created_at": "2026-12-23T10:00:00Z", "user": dict(MAINTAINER),
+               "body": "I authorize one run.\n\n" + authorization_block() if body is None else body}
+    comment.update(changes)
+    return comment
+
+
+def hold_comment(**changes):
+    comment = {"id": 900, "node_id": "IC_hold", "issue_url": ISSUE_URL,
+               "created_at": "2026-12-23T09:00:00Z", "user": dict(MAINTAINER), "body": HOSTILE}
+    comment.update(changes)
+    return comment
+
+
 class FakeGitHub:
     """An in-memory GitHub: REST GETs and GraphQL queries only, every call recorded."""
 
@@ -531,7 +564,12 @@ class FakeGitHub:
         self.timeline, self.history, self.head = list(timeline), list(history), head
         self.calls = []
         self.patch = {}
-        self.records = {}
+        self.comments = {"1001": authorization_comment(), "900": hold_comment()}
+        self.run_started = "2026-12-23T10:05:00Z"
+        self.permissions = {"maintainer": {"permission": "admin", "role_name": "admin",
+                                           "user": dict(MAINTAINER)}}
+        self.edited = {"IC_auth": {"__typename": "IssueComment", "lastEditedAt": None,
+                                   "includesCreatedEdit": False}}
 
     def send(self, method, url, body, timeout):
         self.calls.append((method, url, body, timeout))
@@ -585,6 +623,22 @@ class FakeGitHub:
         connection = self.history_page(payload["variables"]["cursor"])
         return respond({"data": {"rateLimit": GRAPHQL_RATE, "repository": {"pullRequest": {
             "headRefOid": self.head, "timelineItems": connection}}}})
+
+    def comment(self, url, payload):
+        found = self.comments.get(urlsplit(url).path.rsplit("/", 1)[1])
+        return respond(found) if found else respond({"message": "Not Found"}, status=404)
+
+    def run(self, url, payload):
+        return respond({"id": 77, "run_started_at": self.run_started})
+
+    def permission(self, url, payload):
+        login = urlsplit(url).path.split("/")[-2]
+        found = self.permissions.get(login)
+        return respond(found) if found else respond({"message": "Not Found"}, status=404)
+
+    def edits(self, url, payload):
+        node = self.edited.get(payload["variables"]["id"])
+        return respond({"data": {"rateLimit": GRAPHQL_RATE, "node": node}})
 
     def methods(self):
         return {(method, url if method == "POST" else "GET") for method, url, _, _ in self.calls}
@@ -732,6 +786,148 @@ class ReaderTest(unittest.TestCase):
         self.github.patch["labels"] = stuck
         self.assertStops("repeated_page", lambda: tom.read_history(self.reader, HEAD))
         self.assertEqual(self.budget.history, 2)
+
+
+def broken_authorizations():
+    """One change per authorization rule (contracts/authorization.md checks 2-8)."""
+    def body(text):
+        return lambda g: g.comments.update({"1001": authorization_comment(body=text)})
+
+    def comment(**changes):
+        return lambda g: g.comments.update({"1001": authorization_comment(**changes)})
+
+    def field(**changes):
+        return body(authorization_block(**changes))
+
+    def edit(**changes):
+        return lambda g: g.edited["IC_auth"].update(changes)
+
+    def permission(**changes):
+        return lambda g: g.permissions["maintainer"].update(changes)
+
+    block = authorization_block()
+    return {
+        "another issue": comment(issue_url=ISSUE_URL.replace("/185", "/186")),
+        "another id": comment(id=1002),
+        "created after the run started": comment(created_at="2026-12-23T10:06:00Z"),
+        "created as the run started": comment(created_at="2026-12-23T10:05:00Z"),
+        "malformed creation time": comment(created_at=HOSTILE),
+        "edited": edit(lastEditedAt="2026-12-23T10:01:00Z"),
+        "created edit": edit(includesCreatedEdit=True),
+        "not a comment": edit(__typename="PullRequest"),
+        "edits unreadable": lambda g: g.edited.clear(),
+        "malformed node id": comment(node_id=HOSTILE),
+        "no block": body(HOSTILE),
+        "two blocks": body(block + "\n\n" + block),
+        "unclosed second block": body(block + "\n```timeline-omission-authorization\n"),
+        "missing key": field(run_number=None),
+        "extra key": body(block.replace("\n```", "\nnote: x\n```")),
+        "repeated key": body(block.replace("\n```", f"\nhead: {HEAD}\n```")),
+        "blank line": body(block.replace("\nhead:", "\n\nhead:")),
+        "hostile value": field(head=HOSTILE),
+        "wrong repository": field(repository="octocat/agentic-engineering"),
+        "wrong pull request": field(pull_request="186"),
+        "wrong workflow": field(workflow=".github/workflows/sdd-gates.yml"),
+        "wrong revision": field(revision="d" * 40),
+        "wrong run number": field(run_number="13"),
+        "hold on another pull request": field(hold_amendment=HOLD_URL.replace("/185#", "/186#")),
+        "hold not a comment URL": field(hold_amendment=HOLD_URL.replace("issuecomment-", "")),
+        "hold unreadable": lambda g: g.comments.pop("900"),
+        "hold on another issue": lambda g: g.comments.update(
+            {"900": hold_comment(issue_url=ISSUE_URL.replace("/185", "/186"))}),
+        "hold after the authorization": lambda g: g.comments.update(
+            {"900": hold_comment(created_at="2026-12-23T10:00:01Z")}),
+        "author not listed": comment(user=dict(MAINTAINER, login="octocat")),
+        "author is a bot": comment(user=dict(MAINTAINER, type="Bot")),
+        "author without an id": comment(user=dict(MAINTAINER, id="501")),
+        "hostile author login": comment(user=dict(MAINTAINER, login=HOSTILE)),
+        "permission unreadable": lambda g: g.permissions.clear(),
+        "permission for another account": permission(user=dict(MAINTAINER, id=502)),
+        "permission for another login": permission(user=dict(MAINTAINER, login="other")),
+        "read permission": permission(permission="read", role_name="read"),
+        "declared head differs from the live head": lambda g: setattr(g, "head", "e" * 40),
+    }
+
+
+class AuthorizationTest(unittest.TestCase):
+    def authorize(self, github, env=ENV, maintainers=("maintainer",)):
+        budget = tom.Budget(Clock())
+        reader = tom.Reader(github, budget)
+        try:
+            return tom.authorize(reader, env, list(maintainers))
+        finally:
+            self.assertEqual(budget.history, 0)
+
+    def assertStops(self, reason, make):
+        with self.assertRaises(tom.Stop) as caught:
+            make()
+        self.assertEqual(caught.exception.reason, reason)
+
+    def test_a_valid_authorization(self):
+        github = FakeGitHub()
+        self.assertEqual(self.authorize(github), HEAD)
+        self.assertEqual(len(github.calls), 6)
+        self.assertEqual(github.methods(), {("GET", "GET"), ("POST", tom.GRAPHQL_URL)})
+
+    def test_hostile_text_around_the_block_is_ignored(self):
+        github = FakeGitHub()
+        github.comments["1001"] = authorization_comment(
+            body=f"{HOSTILE}\n\n{authorization_block()}\n\n{HOSTILE}")
+        self.assertEqual(self.authorize(github), HEAD)
+
+    def test_windows_line_endings(self):
+        github = FakeGitHub()
+        body = authorization_comment()["body"].replace("\n", "\r\n")
+        github.comments["1001"] = authorization_comment(body=body)
+        self.assertEqual(self.authorize(github), HEAD)
+
+    def test_listed_maintainers(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.assertEqual(tom.listed_maintainers({"SDD_MAINTAINERS": "@alice, bob"}, root),
+                             ["alice", "bob"])
+            self.assertEqual(tom.listed_maintainers({}, root), [])
+            (Path(root) / ".github").mkdir()
+            (Path(root) / ".github/CODEOWNERS").write_text("* @carol @org/team\n")
+            self.assertEqual(tom.listed_maintainers({}, root), ["carol"])
+
+    def test_maintainer_logins_match_without_case(self):
+        self.assertEqual(self.authorize(FakeGitHub(), maintainers=("Maintainer",)), HEAD)
+
+    def test_missing_authorizations(self):
+        for value in (None, "", "abc", "1" * 21, " 1001", "1001\n", HOSTILE, "١٠٠١"):
+            with self.subTest(value=value):
+                github = FakeGitHub()
+                env = {k: v for k, v in ENV.items() if k != "AUTHORIZATION"}
+                if value is not None:
+                    env["AUTHORIZATION"] = value
+                self.assertStops("authorization_missing", lambda: self.authorize(github, env))
+                self.assertEqual(github.calls, [])
+        github = FakeGitHub()
+        github.comments.pop("1001")
+        self.assertStops("authorization_missing", lambda: self.authorize(github))
+
+    def test_each_broken_rule_stops(self):
+        for name, change in broken_authorizations().items():
+            with self.subTest(name=name):
+                github = FakeGitHub()
+                change(github)
+                self.assertStops("authorization_mismatch", lambda: self.authorize(github))
+
+    def test_wrong_run_environment(self):
+        for key, value in (("GITHUB_SHA", "d" * 40), ("GITHUB_RUN_NUMBER", "13"),
+                           ("GITHUB_RUN_ID", HOSTILE), ("GITHUB_WORKFLOW_REF",
+                            f"{tom.REPOSITORY}/.github/workflows/ci.yml@refs/heads/main")):
+            with self.subTest(key=key):
+                env = dict(ENV, **{key: value})
+                self.assertStops("authorization_mismatch", lambda: self.authorize(FakeGitHub(), env))
+
+    def test_maintainers_must_be_listed(self):
+        self.assertStops("authorization_mismatch", lambda: self.authorize(FakeGitHub(), maintainers=()))
+
+    def test_the_authorization_head_read(self):
+        github = FakeGitHub()
+        github.patch["pull"] = lambda g, u, p, d: respond({}, status=502)
+        self.assertStops("source_unavailable", lambda: self.authorize(github))
 
 
 class FakeOpener:

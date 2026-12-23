@@ -96,7 +96,7 @@ both sources twice at one head and reports through the vocabulary.
   failures, a head that changes on a GraphQL page (`head_changed`), and a
   check that only GET and the GraphQL query endpoint are used, with no
   mutation (SC-005).
-- [ ] T008 [US2] In `tooling/ci/timeline_omission.py`, add authorization
+- [X] T008 [US2] In `tooling/ci/timeline_omission.py`, add authorization
   parsing and verification following `contracts/authorization.md` (data-model.md
   Authorization) and research R6–R7. It reuses `notify.maintainers()` and binds
   the author by account ID. Check 8 is the one authorization head read, which
