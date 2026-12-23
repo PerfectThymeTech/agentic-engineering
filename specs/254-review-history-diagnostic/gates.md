@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 23
+converge_passes: 24
 converge_gap_passes: 0
 review_rounds: 18
 updated: 2026-12-23
@@ -334,3 +334,7 @@ on the human's behalf.
 - 2026-12-23 — checks at aa790cd: module 232 OK; harness 1661 OK (2 CI-only toolchain tests skipped outside GITHUB_ACTIONS); action pins OK; node --check pre-check OK; shellcheck OK; gates check OK; main 872994a already an ancestor; no workflow, permission, reader, GHES or query-scope change; no live call; the published SDD gates failure was neither changed nor rerun
 - 2026-12-23 — converge pass 23 (full, after review E5038142910 fix; head aa790cd, base 872994a): 82 keys (FR-001..015, 13 ACs, SC-001..008, plan R1-R10, 27 tasks, constitution I-VII, 2 test groups), 0 gaps, no open tasks, convergence.py next=eligible, approval 193355f (approval_drift none)
 - 2026-12-23 — converged after 23 pass(es); tests green
+- 2026-12-23 — review E5038400414 fixed in 4238fb1 (FR-002, FR-004, R4, T013; Q21, Q24, Q54): tests first on 39547f0 - an explicit null element in an otherwise valid reader connection (label timelineItems.nodes, reviewThreads.nodes, a thread's comments.nodes, a comment continuation's nodes) gave graphql inconsistent/invalid record in gates, sweep and pre-check (12 failures); now a null element in a reader's own connection sets the derivation's access difference before classification: equivalence not established/access differs with access unknown, the reader's responses unchanged and no request beyond the control's (enrichment IDs follow the events the reader returned). Controls: non-null malformed elements (5, x, {}, []) in each connection stay graphql inconsistent/invalid record with no access fault; a null node in the enrichment nodes(ids:) answer stays graphql inconsistent/invalid record; normal and continued connections agree. A REST timeline null element was probed too: gates and sweep give rest incomplete; the pre-check probe stopped only because the test opener indexed the null event, not the diagnostic; left unchanged (REST is outside this item)
+- 2026-12-23 — checks at 4238fb1: module 234 OK; harness 1663 run, OK apart from test_supply_chain's 2 CI-only toolchain tests (skipped outside GITHUB_ACTIONS: 8 OK, 2 skipped); action pins OK; node --check pre-check OK; shellcheck OK; gates check OK; main 872994a already an ancestor; no workflow, permission, reader, GHES or query-scope change; no live call; the published SDD gates failure was neither changed nor rerun
+- 2026-12-23 — converge pass 24 (full, after review E5038400414 fix; head 4238fb1, base 872994a): 82 keys (FR-001..015, 13 ACs, SC-001..008, plan R1-R10, 27 tasks, constitution I-VII, 2 test groups), 0 gaps, no open tasks, convergence.py next=eligible, approval 193355f (approval_drift none)
+- 2026-12-23 — converged after 24 pass(es); tests green
