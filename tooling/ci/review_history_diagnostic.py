@@ -519,14 +519,27 @@ def _next_link(headers: dict) -> str | None:
     return None
 
 
+def _resolve(first: str, target: str):
+    """`target` resolved against `first` and split, or None when the URL parser rejects it (E5037302323)."""
+    try:
+        url = urljoin(first, target)
+        return url, urlsplit(url)
+    except ValueError:
+        return None
+
+
 def _continuation(first: str, page: int, following: str) -> str | None:
     """The `Link: rel="next"` URL if it continues the request `first` started, else None (R7, R8).
 
     Only `page` may change, and only to `page + 1`: the scheme, host, path and every other query parameter stay
-    as requested, so a changed filter or page size can't pass for the same listing.
+    as requested, so a changed filter or page size can't pass for the same listing. A target the URL parser
+    rejects doesn't continue it either.
     """
-    url = urljoin(first, following)
-    start, parts = urlsplit(first), urlsplit(url)
+    resolved = _resolve(first, following)
+    if resolved is None:
+        return None
+    url, parts = resolved
+    start = urlsplit(first)
     if parts[:3] != start[:3] or parts.fragment:
         return None
     query = parse_qsl(parts.query, keep_blank_values=True)
@@ -550,7 +563,8 @@ def _later_page(headers: dict, first: str, page: int) -> bool:
             return True
         if "last" in kinds:
             target = re.match(r"\s*<([^>]*)>", part)
-            last = _page_number(urljoin(first, target[1])) if target else None
+            resolved = _resolve(first, target[1]) if target else None
+            last = _page_number(resolved[0]) if resolved else None
             if last is None or last > page:
                 return True
     return False
@@ -852,7 +866,8 @@ class Transport:
             # leaves it partial before anything more is sent (R8).
             url = _continuation(first, page, following) if following else None
             if following and url is None:
-                self._fault(purpose, view, "partial", urlsplit(urljoin(first, following)).path)
+                rejected = _resolve(first, following)
+                self._fault(purpose, view, "partial", rejected[1].path if rejected else path)
                 raise HttpError(response.status)
             page += 1
             if view and url is None:

@@ -663,6 +663,27 @@ class TransportTest(unittest.TestCase):
                 view = transport.views["gates", "rest"]
                 self.assertEqual((len(pages), view.pages, view.complete, view.faults), (len(links), len(links), True, set()))
 
+    def test_an_unparseable_link_target_is_partial_and_sends_nothing_more(self):
+        # E5037302323: a `next` or `last` target the URL parser rejects is an unusable continuation, never an error.
+        endpoint = f"repos/{self.REPO}/issues/{self.PR}/timeline?per_page=100"
+        path = f"/repos/{self.REPO}/issues/{self.PR}/timeline"
+        for target in UNPARSEABLE_TARGETS:
+            for rel, recorded in (("next", 1), ("last", 0)):
+                with self.subTest(target=target, rel=rel):
+                    sent = []
+
+                    def opener(method, url, headers, body, timeout, rel=rel, target=target):
+                        sent.append(url)
+                        return response(200, [{"id": 1, "event": "labeled"}], link=f'<{target}>; rel="{rel}"')
+                    transport = self.transport(opener)
+                    transport.begin_stage("gates")
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        transport.gh_text(["api", "--paginate", "--slurp", endpoint])
+                    view = transport.views["gates", "rest"]
+                    self.assertEqual((view.faults, view.complete, view.pages), ({"partial"}, False, recorded))
+                    self.assertEqual(sent, [f"{API}/{endpoint}"])
+                    self.assertEqual([f["path"] for f in transport.faults if f["kind"] == "partial"], [path])
+
     def test_http_errors_reach_the_reader_as_gh_failures_and_are_recorded(self):
         transport = self.transport(lambda *a: response(404, {"message": "Not Found"}))
         transport.begin_stage("gates")
@@ -1510,6 +1531,12 @@ def history_calls(calls):
     return [c for c in calls if not re.search(r"/pulls/14(?:/files)?$", urlsplit(c[1]).path)]
 
 
+# `Link` targets the URL parser rejects with ValueError: unbalanced IPv6 brackets, and a host that NFKC
+# normalization turns into a path separator (E5037302323).
+UNPARSEABLE_TARGETS = ("https://[api.github.com/repos/octo/repo?per_page=100&page=2", "//[::1/x?per_page=100&page=2",
+                       "https://api.github.com\uff0f/x?per_page=100&page=2")
+
+
 def budgeted(opener, clock, created=NOW):
     """A transport under a started run budget (run deadline `created` plus 10 minutes) whose responses carry rate
     headers, so the stage and run deadlines apply as in a hosted run."""
@@ -2019,6 +2046,27 @@ class StageRunnerTest(unittest.TestCase):
         data["pull"]["changed_files"] = 2
         result, _, _ = self.run_stage("gates", data)
         self.assertOutcome(result, "agree", "none")
+
+    def test_an_unparseable_file_list_link_leaves_gates_unverified_before_history(self):
+        # E5037302323: a `next` or `last` target the URL parser rejects ends the listing as partial; gates never
+        # credits it and sends nothing more, and the stage runs to its own outcome instead of `diagnostic error`.
+        files = [{"filename": f"docs/{n}.md"} for n in range(100)]
+        for target in UNPARSEABLE_TARGETS:
+            for rel in ("next", "last"):
+                reads = []
+
+                def served(method, path, request, link=f'<{target}>; rel="{rel}"'):
+                    if path.endswith("/files"):
+                        reads.append(path)
+                        return response(200, files, link=link)
+                with self.subTest(target=target, rel=rel):
+                    data = control()
+                    data["pull"]["changed_files"] = len(files)
+                    result, _, calls = self.run_stage("gates", data, served)
+                    self.assertEqual(reads, ["/repos/octo/repo/pulls/14/files"])
+                    self.assertOutcome(result, "equivalence not established", "gates ran PR code")
+                    self.assertEqual(result.binding["reader_digest"], "unknown")
+                    self.assertEqual(history_calls(calls), [])
 
     def test_a_readable_file_list_outside_the_gate_scripts_lets_gates_read(self):
         for files in ([{"filename": f"docs/{status}.md", "status": status} for status in ("added", "modified", "removed")],
@@ -2626,6 +2674,14 @@ class OutcomePrecedenceTest(unittest.TestCase):
                     f'<{timeline}&page=1>; rel="prev", <{timeline}&page=1>; rel="first", <{timeline}&page=2>; rel="last"'))
                 self.assertEqual((result.outcome, result.reason), ("agree", "none"))
                 self.assertEqual(transport.views[stage, "rest"].pages, 2)
+
+    def test_an_unparseable_timeline_link_is_a_partial_page_never_a_diagnostic_error(self):
+        # E5037302323: a `next` or `last` target the URL parser rejects leaves the REST view partial.
+        for target in UNPARSEABLE_TARGETS:
+            for rel in ("next", "last"):
+                with self.subTest(target=target, rel=rel):
+                    self.assertBoth(("rest incomplete", "partial page"),
+                                    override=timeline_links(f'<{target}>; rel="{rel}"'))
 
     def test_drift_survives_an_undetermined_boundary_digest(self):
         # E5031496338: a corroborated thread or auxiliary fault leaves the boundary digests undetermined, but a start
@@ -4158,6 +4214,17 @@ class AuthorizationTest(unittest.TestCase):
                 found, _ = self.authorize(opener=AuthOpener(**kwargs))
                 self.assertIsInstance(found, diagnostic.Authorization)
 
+    def test_an_unparseable_listing_link_refuses_without_another_read(self):
+        # E5037302323: a `next` or `last` target the URL parser rejects can't show the listing complete.
+        full = [AuthOpener().run] + listed_runs(99)
+        for target in UNPARSEABLE_TARGETS:
+            for rel, pages in (("next", listing_pages(full + listed_runs(1, first=900))), ("last", listing_pages(full))):
+                with self.subTest(target=target, rel=rel):
+                    opener = self.refused("approval reused",
+                                          opener=AuthOpener(pages=pages, links={1: f'<{target}>; rel="{rel}"'}))
+                    self.assertEqual([path for _, path in opener.calls if path.endswith("/runs")],
+                                     ["/repos/octo/repo/actions/workflows/review-history-diagnostic.yml/runs"])
+
     def test_a_complete_twenty_page_listing_counts_toward_the_run_request_cap(self):
         # Q61: the listing shares the run cap with the stages; reaching it later stops the run, not the check.
         found, opener = self.authorize(opener=AuthOpener(pages=listing_pages([AuthOpener().run] + listed_runs(1999))))
@@ -4866,7 +4933,8 @@ class AccessIdentityTest(unittest.TestCase):
                        f"{listing}?per_page=100&page=2&page=2", f"{listing}?per_page=100&page=two",
                        f"{listing}?per_page=100&page=2#frag", f"{listing}/?per_page=100&page=2",
                        "https://example.com/installation/repositories?per_page=100&page=2",
-                       f"{API.replace('https:', 'http:')}/installation/repositories?per_page=100&page=2"):
+                       f"{API.replace('https:', 'http:')}/installation/repositories?per_page=100&page=2",
+                       *UNPARSEABLE_TARGETS):
             with self.subTest(invalid=target):
                 found, transport, calls = follow(f'<{target}>; rel="next"')
                 self.assertFalse(found)
