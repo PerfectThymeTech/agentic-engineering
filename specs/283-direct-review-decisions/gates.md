@@ -123,3 +123,4 @@ on the human's behalf.
 - 2026-12-23 — review round 16: 0 applied, 0 rejected, 1 escalated
 - 2026-12-23 — review round 17: 0 applied, 0 rejected, 1 escalated
 - 2026-12-23 — review round 18: 0 applied, 0 rejected, 1 escalated
+- 2026-12-23 — resumed: final repair batch (comment 8011491450; sole writer at 4ef79b4, main 5b777e9)
