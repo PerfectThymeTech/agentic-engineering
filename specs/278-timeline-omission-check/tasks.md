@@ -296,7 +296,7 @@ dispatched (FR-010).
 fake opener in `tooling/tests/test_timeline_omission.py`. No hosted run,
 dispatch or live read.
 
-- [ ] T025 [US2] In `tooling/ci/timeline_omission.py`, make
+- [X] T025 [US2] In `tooling/ci/timeline_omission.py`, make
   `UrllibTransport` return the status, headers and a body of at most
   `MAX_BODY + 1` bytes for every response, an HTTP error and a body that is
   too large included, and make `Reader` collect every usable allowance a

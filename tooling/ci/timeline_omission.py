@@ -404,6 +404,14 @@ def check_graphql_pages(pages: object) -> list:
     return nodes
 
 
+def _usable(remaining: object, limit: object) -> bool:
+    return type(remaining) is int and type(limit) is int and 0 <= remaining <= limit and limit >= 1
+
+
+def _margin(remaining: int, limit: int) -> int:
+    return remaining - math.ceil(limit * RESERVE)
+
+
 class Budget:
     """Enforce the FR-009 limits. A refusal is final."""
 
@@ -470,15 +478,29 @@ class Budget:
         self.pages += page
         return min(left, REQUEST_SECONDS)
 
-    def record(self, api: str, remaining: object, limit: object) -> None:
-        """Keep and check every reported allowance, including the final response."""
-        if api not in APIS:
-            raise ValueError("unknown api")
-        if type(remaining) is not int or type(limit) is not int or not 0 <= remaining <= limit \
-                or limit < 1:
+    def require(self, remaining: object, limit: object) -> None:
+        """Stop when a response's required allowance is missing or unusable."""
+        if not _usable(remaining, limit):
             self._refuse("source_unavailable")
-        self.reserve[api] = (remaining, limit)
-        if remaining < limit * RESERVE:
+
+    def record(self, api: str, remaining: object, limit: object) -> None:
+        """Keep and check one required allowance."""
+        self.require(remaining, limit)
+        self.observe([(api, remaining, limit)])
+
+    def observe(self, reports: list[tuple[str, object, object]]) -> None:
+        """Check every usable allowance one response reports; the most cautious per API is kept."""
+        cautious: dict[str, tuple[int, int]] = {}
+        for api, remaining, limit in reports:
+            if api not in APIS:
+                raise ValueError("unknown api")
+            if not _usable(remaining, limit):
+                continue
+            kept = cautious.get(api)
+            if kept is None or _margin(remaining, limit) < _margin(*kept):
+                cautious[api] = (remaining, limit)
+        self.reserve.update(cautious)
+        if any(remaining < limit * RESERVE for remaining, limit in cautious.values()):
             self._refuse("rate_reserve")
 
     def charged(self, api: str, cost: object) -> None:
@@ -550,13 +572,16 @@ class UrllibTransport:
                 received = {key.lower(): value for key, value in response.headers.items()}
         except urllib.error.HTTPError as error:
             received = {key.lower(): value for key, value in (error.headers or {}).items()}
-            error.close()
-            return Response(error.code, received, b"")
+            data = b""
+            if error.fp is not None:
+                try:
+                    data = error.read(MAX_BODY + 1)
+                finally:
+                    error.close()
+            return Response(error.code, received, data)
         finally:
             signal.setitimer(signal.ITIMER_REAL, 0)
             signal.signal(signal.SIGALRM, previous)
-        if len(data) > MAX_BODY:
-            raise Stop("source_unavailable")
         return Response(status, received, data)
 
 
@@ -594,6 +619,24 @@ def _header_int(value: object) -> int | None:
     return int(value) if type(value) is str and value.isascii() and value.isdecimal() else None
 
 
+_UNREADABLE = object()
+
+
+def _body(body: bytes) -> object:
+    if len(body) > MAX_BODY:
+        return _UNREADABLE
+    try:
+        return json.loads(body)
+    except Exception:
+        return _UNREADABLE
+
+
+def _part(value: object, *keys: str) -> object:
+    for key in keys:
+        value = value.get(key) if type(value) is dict else None
+    return value
+
+
 class Reader:
     """Sends every request through the budget; any transport or JSON failure stops the run."""
 
@@ -607,13 +650,24 @@ class Reader:
             response = self.transport.send(method, url, body, timeout)
             if type(response) is not Response:
                 raise Stop("source_unavailable")
-            # Rate headers are checked before a failed or unparseable response becomes a source failure.
-            if response.status != 200 or (api == "rest" and not baseline):
-                self.budget.record(api, _header_int(response.headers.get("x-ratelimit-remaining")),
-                                   _header_int(response.headers.get("x-ratelimit-limit")))
-            if response.status != 200:
+            data = _body(response.body)
+            # Every usable allowance is checked before a failed response becomes a source failure.
+            headers = (_header_int(response.headers.get("x-ratelimit-remaining")),
+                       _header_int(response.headers.get("x-ratelimit-limit")))
+            reports = [(api, *headers)]
+            if api == "graphql":
+                rate = _part(data, "data", "rateLimit")
+                reports.append(("graphql", _part(rate, "remaining"), _part(rate, "limit")))
+            if baseline:
+                for name, resource in (("rest", "core"), ("graphql", "graphql")):
+                    found = _part(data, "resources", resource)
+                    reports.append((name, _part(found, "remaining"), _part(found, "limit")))
+            self.budget.observe(reports)
+            if response.status != 200 or data is _UNREADABLE:
                 raise Stop("source_unavailable")
-            return response, json.loads(response.body)
+            if api == "rest" and not baseline:
+                self.budget.require(*headers)
+            return response, data
         except Stop:
             raise
         except Exception:
@@ -624,9 +678,9 @@ class Reader:
     def baselines(self) -> None:
         """Set both reserve baselines from one `GET /rate_limit` (uncharged by GitHub)."""
         _, data = self._send("rest", "GET", RATE_LIMIT_URL, None, False, False, baseline=True)
-        for api, resource in (("rest", "core"), ("graphql", "graphql")):
-            self.budget.record(api, _get(data, "resources", resource, "remaining"),
-                               _get(data, "resources", resource, "limit"))
+        for resource in ("core", "graphql"):
+            self.budget.require(_get(data, "resources", resource, "remaining"),
+                                _get(data, "resources", resource, "limit"))
 
     def rest(self, url: str, history: bool = True, page: bool = False) -> tuple[str | None, object]:
         response, data = self._send("rest", "GET", url, None, history, page)
@@ -636,15 +690,11 @@ class Reader:
                 page: bool = False) -> dict:
         body = json.dumps({"query": query, "variables": variables}).encode()
         _, data = self._send("graphql", "POST", GRAPHQL_URL, body, history, page)
-        payload = data.get("data") if type(data) is dict else None
-        rate = payload.get("rateLimit") if type(payload) is dict else None
-        if type(data) is not dict or "errors" in data or type(payload) is not dict:
-            if type(rate) is dict:
-                self.budget.record("graphql", rate.get("remaining"), rate.get("limit"))
+        if type(data) is not dict or "errors" in data or type(data.get("data")) is not dict:
             raise Stop("source_unavailable")
-        rate = rate if type(rate) is dict else {}
-        self.budget.record("graphql", rate.get("remaining"), rate.get("limit"))
-        self.budget.charged("graphql", rate.get("cost"))
+        rate = _part(data, "data", "rateLimit")
+        self.budget.require(_part(rate, "remaining"), _part(rate, "limit"))
+        self.budget.charged("graphql", _part(rate, "cost"))
         return data["data"]
 
 

@@ -592,6 +592,11 @@ def respond(data, status=200, headers=None, raw=None):
     return tom.Response(status, dict(REST_RATE if headers is None else headers), body)
 
 
+def pad(response):
+    """The same response with a valid JSON body one byte over `MAX_BODY`."""
+    return replace(response, body=response.body + b" " * (tom.MAX_BODY + 1 - len(response.body)))
+
+
 def timeline_events(starts, others=0):
     """`starts` REST lock starts, one second apart, after `others` unrelated events."""
     events = [{"event": "commented", "node_id": f"IC_{i}"} for i in range(others)]
@@ -887,6 +892,135 @@ class ReaderTest(unittest.TestCase):
                 github.patch[route] = hook
                 reader = tom.Reader(github, known_budget())
                 self.assertStops("source_unavailable", lambda: read(reader))
+                self.assertEqual(len(github.calls), 1)
+
+    def test_every_reported_allowance_below_the_reserve_stops_with_no_later_request(self):
+        low = {"x-ratelimit-remaining": "10", "x-ratelimit-limit": "5000", "x-hostile": HOSTILE}
+        low_rate = {"cost": 1, "remaining": 10, "limit": 5000}
+        history = {"repository": {"pullRequest": {"headRefOid": HEAD, "timelineItems": {
+            "totalCount": 0, "nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": None}}}}}
+        baseline = lambda r: r.baselines()  # noqa: E731
+        labels = lambda r: tom.read_history(r, HEAD)  # noqa: E731
+        cases = {
+            "rest 200 too large": ("pull", lambda r: tom.read_head(r),
+                                   lambda g, u, p, d: replace(pad(d(u, p)), headers=low)),
+            "baseline 200 invalid body": ("rate_limit", baseline,
+                                          lambda g, u, p, d: respond(None, raw=HOSTILE.encode(), headers=low)),
+            "baseline 200 body above, headers below": ("rate_limit", baseline,
+                                                       lambda g, u, p, d: respond({"resources": g.rates},
+                                                                                  headers=low)),
+            "graphql 200 errors without rateLimit": ("labels", labels, lambda g, u, p, d: respond(
+                {"errors": [{"message": HOSTILE}], "data": None}, headers=low)),
+            "graphql 200 errors with malformed rateLimit": ("labels", labels, lambda g, u, p, d: respond(
+                {"errors": [{}], "data": {"rateLimit": {"remaining": "10", "limit": 5000}}}, headers=low)),
+            "graphql 200 unreadable body": ("labels", labels,
+                                            lambda g, u, p, d: respond(None, raw=b"\xff" + HOSTILE.encode(),
+                                                                       headers=low)),
+            "graphql 200 too large": ("labels", labels,
+                                      lambda g, u, p, d: replace(pad(d(u, p)), headers=low)),
+            "graphql 200 errors, rateLimit above, headers below": ("labels", labels, lambda g, u, p, d: respond(
+                {"errors": [{}], "data": dict(history, rateLimit=GRAPHQL_RATE)}, headers=low)),
+            "graphql 200 rateLimit above, headers below": ("labels", labels, lambda g, u, p, d: respond(
+                {"data": dict(history, rateLimit=GRAPHQL_RATE)}, headers=low)),
+            "graphql 502 readable body with low rateLimit": ("labels", labels, lambda g, u, p, d: respond(
+                {"data": {"rateLimit": low_rate}}, status=502)),
+            "graphql 502 readable body, no headers": ("labels", labels, lambda g, u, p, d: respond(
+                {"errors": [{}], "data": {"rateLimit": low_rate}}, status=502, headers={})),
+        }
+        for name, (route, read, hook) in cases.items():
+            with self.subTest(name=name):
+                github = FakeGitHub(timeline_events(3), history_nodes(3))
+                github.patch[route] = hook
+                reader = tom.Reader(github, tom.Budget(Clock()) if route == "rate_limit" else known_budget())
+                self.assertStops("rate_reserve", lambda: read(reader))
+                self.assertEqual(len(github.calls), 1)
+                self.assertStops("rate_reserve", lambda: tom.read_head(reader))
+                self.assertStops("rate_reserve", lambda: tom.read_history(reader, HEAD))
+                self.assertEqual(len(github.calls), 1)
+
+    def test_failures_without_any_usable_reported_allowance_are_source_unavailable(self):
+        partial = {"x-ratelimit-remaining": "10"}
+        malformed = {"x-ratelimit-remaining": "10", "x-ratelimit-limit": "0"}
+        baseline = lambda r: r.baselines()  # noqa: E731
+        labels = lambda r: tom.read_history(r, HEAD)  # noqa: E731
+        cases = {
+            "rest 200 too large, headers above": ("pull", lambda r: tom.read_head(r),
+                                                  lambda g, u, p, d: pad(d(u, p))),
+            "rest 200 too large, no headers": ("pull", lambda r: tom.read_head(r),
+                                               lambda g, u, p, d: replace(pad(d(u, p)), headers={})),
+            "baseline 200 invalid body, no headers": ("rate_limit", baseline,
+                                                      lambda g, u, p, d: respond(None, raw=b"x", headers={})),
+            "baseline 200 invalid body, partial headers": ("rate_limit", baseline,
+                                                           lambda g, u, p, d: respond(None, raw=b"x",
+                                                                                      headers=partial)),
+            "baseline 503 malformed": ("rate_limit", baseline, lambda g, u, p, d: respond(
+                {"resources": {"core": {"remaining": -1, "limit": 5000}}}, status=503, headers=malformed)),
+            "graphql 200 errors, nothing usable": ("labels", labels, lambda g, u, p, d: respond(
+                {"errors": [{}], "data": {"rateLimit": {"remaining": 10, "limit": True}}}, headers=malformed)),
+            "graphql 200 unreadable, no headers": ("labels", labels,
+                                                   lambda g, u, p, d: respond(None, raw=b"\xff", headers={})),
+            "graphql 200 too large, headers above": ("labels", labels, lambda g, u, p, d: pad(d(u, p))),
+            "graphql 502 malformed body and headers": ("labels", labels, lambda g, u, p, d: respond(
+                {"data": {"rateLimit": {"remaining": 6000, "limit": 5000}}}, status=502, headers=partial)),
+        }
+        for name, (route, read, hook) in cases.items():
+            with self.subTest(name=name):
+                github = FakeGitHub(timeline_events(3), history_nodes(3))
+                github.patch[route] = hook
+                reader = tom.Reader(github, tom.Budget(Clock()) if route == "rate_limit" else known_budget())
+                self.assertStops("source_unavailable", lambda: read(reader))
+                self.assertEqual(len(github.calls), 1)
+
+    def test_usable_reports_above_the_reserve_continue(self):
+        above = {"x-ratelimit-remaining": "4000", "x-ratelimit-limit": "5000"}
+        self.github.patch["labels"] = lambda g, u, p, d: replace(d(u, p), headers=above)
+        history, _ = tom.read_history(self.reader, HEAD)
+        self.assertEqual(len(history), 19)
+        self.assertEqual(self.budget.reserve["graphql"], (4000, 5000))
+        budget = tom.Budget(Clock())
+        self.github.patch["rate_limit"] = lambda g, u, p, d: replace(d(u, p), headers=above)
+        tom.Reader(self.github, budget).baselines()
+        self.assertEqual(budget.reserve, {"rest": (4000, 5000), "graphql": (4990, 5000)})
+        self.github.patch["rate_limit"] = lambda g, u, p, d: replace(d(u, p), headers={})
+        budget = tom.Budget(Clock())
+        tom.Reader(self.github, budget).baselines()
+        self.assertEqual(budget.reserve, {"rest": (4990, 5000), "graphql": (4990, 5000)})
+
+    def test_the_most_cautious_of_two_reports_refuses_the_next_request(self):
+        at_reserve = {"x-ratelimit-remaining": "2500", "x-ratelimit-limit": "5000"}
+        rate_at_reserve = {"cost": 1, "remaining": 2500, "limit": 5000}
+
+        def headers_low(github, url, payload, default):
+            return replace(default(url, payload), headers=at_reserve)
+
+        def body_low(github, url, payload, default):
+            response = default(url, payload)
+            data = json.loads(response.body)
+            data["data"]["rateLimit"] = rate_at_reserve
+            return replace(response, body=json.dumps(data).encode())
+
+        for name, hook in (("headers", headers_low), ("body", body_low)):
+            with self.subTest(name=name):
+                github = FakeGitHub(history=history_nodes(150))
+                github.patch["labels"] = hook
+                budget = known_budget()
+                self.assertStops("rate_reserve", lambda: tom.read_history(tom.Reader(github, budget), HEAD))
+                self.assertEqual(len(github.calls), 1)
+                self.assertEqual(budget.reserve["graphql"], (2500, 5000))
+        for name, headers, rates in (
+                ("baseline headers", at_reserve, None),
+                ("baseline body", None, {"core": {"remaining": 2500, "limit": 5000},
+                                         "graphql": {"remaining": 4990, "limit": 5000}})):
+            with self.subTest(name=name):
+                github = FakeGitHub()
+                if rates:
+                    github.rates = rates
+                github.patch["rate_limit"] = lambda g, u, p, d, h=headers: replace(
+                    d(u, p), headers=h if h is not None else d(u, p).headers)
+                reader = tom.Reader(github, tom.Budget(Clock()))
+                reader.baselines()
+                self.assertEqual(reader.budget.reserve["rest"], (2500, 5000))
+                self.assertStops("rate_reserve", lambda: tom.read_head(reader))
                 self.assertEqual(len(github.calls), 1)
 
     def test_low_reserve_on_the_first_response(self):
@@ -1400,6 +1534,16 @@ class RunTest(unittest.TestCase):
         self.assertIn("timeline", self.github.calls[-1][1])
         self.assertEqual(len([c for c in self.github.calls if "timeline" in c[1]]), 1)
 
+    def test_a_successful_graphql_response_with_low_headers_prints_only_the_fixed_line(self):
+        low = {"x-ratelimit-remaining": "2499", "x-ratelimit-limit": "5000", "x-hostile": HOSTILE}
+        self.github.patch["labels"] = lambda g, u, p, d: respond(
+            {"errors": [{"message": HOSTILE}], "data": None}, headers=low)
+        outcome = self.outcome()
+        self.assertEqual(tom.render(outcome), "stopped=rate_reserve")
+        self.assertEqual(self.github.calls[-1][1], tom.GRAPHQL_URL)
+        self.assertEqual(len([c for c in self.github.calls if c[1] == tom.GRAPHQL_URL and
+                              "timelineItems" in json.loads(c[2])["query"]]), 1)
+
     def test_a_baseline_without_room_for_a_request_stops_before_any_other_read(self):
         for resource in ("core", "graphql"):
             with self.subTest(resource=resource):
@@ -1565,9 +1709,11 @@ class DocumentationTest(unittest.TestCase):
                        "same content as an earlier page of the same read",
                        "even when its events have no IDs",
                        "before the next page is requested",
-                       "a failed REST or GraphQL response that still reports its allowance",
-                       "its response reported no allowance below 50%",
-                       "a response reported less than 50% (a failed response included)",
+                       "Every allowance a response reports is checked, whatever its status",
+                       "A body that is too large or isn't JSON still has its headers checked",
+                       "the more cautious one decides the next request",
+                       "no allowance its response reported, in its headers or body, was below 50%",
+                       "any allowance a response reported in its headers or body was below 50%",
                        "Before each request", "After each response",
                        "`GET /rate_limit`"):
             with self.subTest(phrase=phrase):
@@ -1626,11 +1772,16 @@ class UrllibTransportTest(unittest.TestCase):
                 self.assertEqual(caught.exception.reason, "source_unavailable")
         self.assertEqual(opener.requests, [])
 
-    def test_http_errors_become_responses_without_bodies(self):
-        error = tom.urllib.error.HTTPError("https://api.github.com/x", 404, HOSTILE, {}, io.BytesIO(b"x"))
-        transport = tom.UrllibTransport("t", opener=FakeOpener(error=error))
-        response = transport.send("GET", "https://api.github.com/repos/x", None, 7)
-        self.assertEqual((response.status, response.body), (404, b""))
+    def test_http_errors_become_responses_with_bounded_bodies(self):
+        too_large = b"{}" + b" " * tom.MAX_BODY + b"tail"
+        for raw, expected in ((b"x", b"x"), (too_large, too_large[:tom.MAX_BODY + 1]), (None, b"")):
+            with self.subTest(size=None if raw is None else len(raw)):
+                error = tom.urllib.error.HTTPError("https://api.github.com/x", 404, HOSTILE, {},
+                                                   None if raw is None else io.BytesIO(raw))
+                transport = tom.UrllibTransport("t", opener=FakeOpener(error=error))
+                response = transport.send("GET", "https://api.github.com/repos/x", None, 7)
+                self.assertEqual((response.status, response.body), (404, expected))
+                self.assertEqual(len(response.body), min(len(raw or b""), tom.MAX_BODY + 1))
 
     def test_http_errors_keep_their_headers(self):
         headers = {"X-RateLimit-Remaining": "10", "X-RateLimit-Limit": "5000"}
@@ -1641,14 +1792,40 @@ class UrllibTransportTest(unittest.TestCase):
                                                    io.BytesIO(HOSTILE.encode()))
                 transport = tom.UrllibTransport("t", opener=FakeOpener(error=error))
                 response = transport.send("GET", "https://api.github.com/repos/x", None, 7)
-                self.assertEqual((response.status, response.headers, response.body), (403, expected, b""))
+                self.assertEqual((response.status, response.headers, response.body),
+                                 (403, expected, HOSTILE.encode()))
 
-    def test_oversized_bodies(self):
-        opener = FakeOpener(FakeHTTPResponse(b" " * (tom.MAX_BODY + 1)))
+    def test_oversized_bodies_come_back_bounded_with_their_headers(self):
+        opener = FakeOpener(FakeHTTPResponse(b" " * (tom.MAX_BODY + 100)))
         transport = tom.UrllibTransport("t", opener=opener)
+        response = transport.send("GET", "https://api.github.com/repos/x", None, 7)
+        self.assertEqual((response.status, len(response.body)), (200, tom.MAX_BODY + 1))
+        self.assertEqual(response.headers, {"x-ratelimit-remaining": "4990", "link": "<x>"})
+
+    def test_an_oversized_error_body_with_low_headers_stops_with_rate_reserve(self):
+        low = {"X-RateLimit-Remaining": "10", "X-RateLimit-Limit": "5000"}
+        for name, opener in (
+                ("200", FakeOpener(type("Low", (FakeHTTPResponse,), {"headers": low})(
+                    b" " * (tom.MAX_BODY + 1)))),
+                ("403", FakeOpener(error=tom.urllib.error.HTTPError(
+                    "https://api.github.com/x", 403, HOSTILE, low, io.BytesIO(b" " * (tom.MAX_BODY + 1)))))):
+            with self.subTest(name=name):
+                reader = tom.Reader(tom.UrllibTransport("t", opener=opener), known_budget())
+                with self.assertRaises(tom.Stop) as caught:
+                    tom.read_head(reader)
+                self.assertEqual(caught.exception.reason, "rate_reserve")
+                self.assertEqual(len(opener.requests), 1)
+
+    def test_a_graphql_error_body_reports_its_allowance(self):
+        body = json.dumps({"errors": [{"message": HOSTILE}],
+                           "data": {"rateLimit": {"cost": 1, "remaining": 10, "limit": 5000}}}).encode()
+        error = tom.urllib.error.HTTPError(tom.GRAPHQL_URL, 502, HOSTILE, {}, io.BytesIO(body))
+        opener = FakeOpener(error=error)
+        reader = tom.Reader(tom.UrllibTransport("t", opener=opener), known_budget())
         with self.assertRaises(tom.Stop) as caught:
-            transport.send("GET", "https://api.github.com/repos/x", None, 7)
-        self.assertEqual(caught.exception.reason, "source_unavailable")
+            tom.read_history(reader, HEAD)
+        self.assertEqual(caught.exception.reason, "rate_reserve")
+        self.assertEqual(len(opener.requests), 1)
 
     def test_wall_clock_timer_can_interrupt_the_response_body_read(self):
         class ExpiringResponse(FakeHTTPResponse):
