@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 3
+review_rounds: 4
 updated: 2026-12-23
 ---
 
@@ -84,3 +84,4 @@ on the human's behalf.
 - 2026-12-23 — review round 2 evidence: 111 offline feature tests passed, including 70 targeted review tests on the final code patch; full harness ran 1546 tests with six workflow fixture errors due to base restoration and two CI prerequisite failures (pinned dependency-review action and PSScriptAnalyzer); checklist link and final Refs line verified in the PR description; no hosted read
 - 2026-12-23 — review round 3: 3 applied, 0 rejected, 1 escalated
 - 2026-12-23 — review round 3 evidence: 113 offline feature tests passed, including 28 run and authorization tests on the final code patch; full harness ran 1548 tests with six workflow fixture errors due to base restoration and two CI prerequisite failures (pinned dependency-review action and PSScriptAnalyzer); checklist link resolves to the unchanged checklist in the PR history; REST snapshot guarantee escalated; no hosted read
+- 2026-12-23 — review round 4: 0 applied, 0 rejected, 5 escalated
