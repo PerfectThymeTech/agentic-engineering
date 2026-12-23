@@ -286,6 +286,18 @@ class SnapshotTest(unittest.TestCase):
         with self.assertRaisesRegex(recovery.Unavailable, "Invalid GitHub identifier"):
             self.api.snapshot(7)
 
+    def test_recovery_requires_each_root_to_match_the_requested_pr_and_comment(self):
+        root = {"databaseId": 11, "createdAt": START, "body": "review"}
+        for suffix in ("7#discussion_r11", "8#discussion_r11", "7#discussion_r12"):
+            with self.subTest(suffix=suffix):
+                self.threads = [{"id": "t", "isResolved": True, "comments": connection([
+                    dict(root, url=f"https://github.com/{REPO}/pull/{suffix}")])}]
+                if suffix == "7#discussion_r11":
+                    self.assertEqual(self.api.snapshot(7).number, 7)
+                else:
+                    with self.assertRaisesRegex(recovery.Unavailable, "review thread outside this pull request"):
+                        self.api.snapshot(7)
+
     def test_later_pages_with_an_open_thread_or_active_session_are_not_skipped(self):
         self.thread_pages = [{"nodes": [], "pageInfo": {"hasNextPage": True, "endCursor": "page2"}},
                              connection([{"id": "t", "isResolved": False, "comments": connection([

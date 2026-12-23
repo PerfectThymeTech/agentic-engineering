@@ -272,7 +272,9 @@ class GitHub:
                 raise Pending("Repair has not re-converged", "repair")
             if code_review.pending(pr, timeline):
                 raise Pending("Pending Copilot review", "review")
-            threads = self.sweep.with_group_history(self.repo, number, self.threads(number), timeline, can_write,
+            threads = self.threads(number)
+            self.sweep.verify_review_roots(self.repo, number, threads)
+            threads = self.sweep.with_group_history(self.repo, number, threads, timeline, can_write,
                                                     graphql=self.graphql)
             if self.sweep.review_thread_counts(threads, can_write)[0]:
                 raise Ineligible("Unresolved review or pending triage decision")

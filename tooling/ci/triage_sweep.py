@@ -1725,6 +1725,17 @@ def verified_review_history(repo: str, number: int, decides: Callable[[str], boo
             print("Review history: " + json.dumps(report))
 
 
+def verify_review_roots(repo: str, number: int, threads: list[dict]) -> None:
+    """Bind every finding to the requested PR and its actual root comment before trusting links."""
+    server = (os.environ.get("GITHUB_SERVER_URL") or "https://github.com").rstrip("/")
+    for thread in threads:
+        root = (thread.get("comments") or [{}])[0]
+        if not isinstance(root.get("url"), str) or not re.fullmatch(
+                re.escape(f"{server}/{repo}/pull/{number}#discussion_r{root.get('databaseId')}"), root["url"],
+                re.IGNORECASE):
+            raise HistoryIncomplete("review thread outside this pull request")
+
+
 def _read_review_history(repo: str, number: int, decides: Callable[[str], bool],
                          report: dict) -> tuple[list[dict], list[dict]]:
     """Read one stable observation. Label events never attribute a decision, so no lock history is read."""
@@ -1734,15 +1745,10 @@ def _read_review_history(repo: str, number: int, decides: Callable[[str], bool],
     stats = {}
     timeline = fetch_timeline(repo, number, verify=True, stats=stats)
     report["timeline"] = stats
-    threads = with_group_history(repo, number, fetch_threads(repo, number, head=head), timeline, decides)
-    server = (os.environ.get("GITHUB_SERVER_URL") or "https://github.com").rstrip("/")
+    threads = fetch_threads(repo, number, head=head)
+    verify_review_roots(repo, number, threads)
+    threads = with_group_history(repo, number, threads, timeline, decides)
     for thread in threads:
-        # The finding's URL names the PR every link must point to, so it must be this PR's own comment (FR-001).
-        root = (thread.get("comments") or [{}])[0]
-        if not isinstance(root.get("url"), str) or not re.fullmatch(
-                re.escape(f"{server}/{repo}/pull/{number}#discussion_r{root.get('databaseId')}"), root["url"],
-                re.IGNORECASE):
-            raise HistoryIncomplete("review thread outside this pull request")
         # Establish every finding's authority inside the observation, so no reader reports an unread one as clean.
         thread_state(thread, decides)
     if _review_head(repo, number) != head:
