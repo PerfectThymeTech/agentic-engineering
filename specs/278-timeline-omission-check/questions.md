@@ -1,84 +1,106 @@
 ---
 feature: 278-timeline-omission-check
-gate: analyze
-round: 10
-status: answered
-presentation_id: P278j
+gate: implement
+round: 11
+status: open
+presentation_id: P278k
 ---
 
-# Implementation approval (round 10, answered)
+# Open question: implement round 11
 
-**P278j**: analyze pass 7 found no unresolved findings on design revision 4 at
-[`7f75f56`](https://github.com/PerfectThymeTech/agentic-engineering/blob/7f75f56a8d7f23fb1800bc07c3d35e010b17058a/specs/278-timeline-omission-check/spec.md#design-revision-4-implement-question-2026-12-23).
-It applies P278i Q19: **B**: every usable allowance a response reports, in
-its `X-RateLimit-*` headers or in its body (a GraphQL `data.rateLimit` with
-or without `errors`, the baseline's `resources`), is checked against the
-reserve before a failed response becomes `source_unavailable`, whatever its
-status, for both APIs and the baseline read. Of two reports for one API the
-most cautious one governs. A failure without any usable reported allowance
-still stops with `source_unavailable`, and nothing is retried. No risks were
-accepted. Size: 25 tasks (23 done, 2 open: T025 and T024), 8 story phases
-(limit 4), largest phase 5 tasks. The story-phase advisory is settled by
-Q16: **B**, one pull request with #176 checkpoints (one `tasks.md` phase per
-implement session, one commit and push per task).
+**P278k**: while running T024 (offline validation only) on `2357107`, I
+checked the review observation in
+[review 6486458244](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#pullrequestreview-6486458244)
+with an offline fake response, as asked in
+[PR #282 comment 8007933154](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8007933154).
+The observation holds: a GraphQL response with `errors`, an adequate
+allowance and a cost above the declared charge stops with
+`source_unavailable`, while
+[contracts/output.md](contracts/output.md) lists "a GraphQL response reports
+a cost above the declared charge" under `rate_reserve` without exception.
+Choosing which artifact governs needs a human decision. I didn't change the
+design, the code, the tests, the docs or the workflow, and T024 is not
+ticked.
 
 The agent paused because this decision needs a human. Answer from any device
 (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
 
 - **On the pull request**, add one comment that starts with `@copilot`, for
-  example: `@copilot P278j Q20: A` or `@copilot approve`. Keep the
-  presentation ID.
+  example: `@copilot P278k Q21: A`. Keep the presentation ID.
 - **In a live agent session**, answer in chat when the agent asks.
 
-Approval starts implementation of T025 and T024 only: the one offline
-transport and reader repair for every reported allowance (Phase 11) and the
-rerun of the checks (Phase 12). It doesn't change the workflow, dispatch it,
-authorize a hosted read or the use of a hosted result, lift the FR-010 block
-(Q13: B), decide any review thread or amend the
+No answer changes the workflow, dispatches it, authorizes a hosted read or
+the use of a hosted result, lifts the FR-010 block (Q13: B), decides a
+review thread or amends the
 [#185 hold](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7838024897).
+Earlier decisions are in the spec, the [ledger](gates.md) and
+[P278j](https://github.com/PerfectThymeTech/agentic-engineering/blob/2357107891e66676c1e6afed3bebd0a49f109ef7/specs/278-timeline-omission-check/questions.md)
+(Q20, approval of design `7f75f56`, which covers T025 and T024 only).
 
-Earlier decisions, all answered by @marvinbuss and recorded in the spec, the
-design and the [ledger](gates.md):
-[P278a](https://github.com/PerfectThymeTech/agentic-engineering/blob/5d57bc04c4eb5bf10ee8084b69e62e355230e770/specs/278-timeline-omission-check/questions.md) (Q1–Q5),
-[P278b](https://github.com/PerfectThymeTech/agentic-engineering/blob/0a034d8c0feca352937b419454f7d109d8016d4c/specs/278-timeline-omission-check/questions.md) (Q6–Q10),
-[P278c](https://github.com/PerfectThymeTech/agentic-engineering/blob/3d2b417ea33542287f8b5558dc8209bccc95a4d6/specs/278-timeline-omission-check/questions.md) (Q11, approval of `0a034d8`, which doesn't carry over),
-[P278d](https://github.com/PerfectThymeTech/agentic-engineering/blob/7b11ffe7907881935b0835248fca7a245859c129/specs/278-timeline-omission-check/questions.md) (Q12–Q13),
-[P278e](https://github.com/PerfectThymeTech/agentic-engineering/blob/b255e40b4ddbb74b2b8f95b02a39be9d3972be55/specs/278-timeline-omission-check/questions.md) (Q14–Q15),
-[P278f](https://github.com/PerfectThymeTech/agentic-engineering/blob/b8c5c5686d304eee7e0cf23d6f719a4fc27c2be9/specs/278-timeline-omission-check/questions.md) (Q16),
-[P278g](https://github.com/PerfectThymeTech/agentic-engineering/blob/54aaa1a94f7c2771290924b91948f2335a6d52c5/specs/278-timeline-omission-check/questions.md) (Q17, approval of `b8c5c56`, which doesn't carry over),
-[P278h](https://github.com/PerfectThymeTech/agentic-engineering/blob/e5241aaf7b9cf1075477f202d2e950989eff0a0d/specs/278-timeline-omission-check/questions.md) (Q18, approval of `3d275a7`, which doesn't carry over) and
-[P278i](https://github.com/PerfectThymeTech/agentic-engineering/blob/1116fd36fa61247800687f18355c043a8fc14130/specs/278-timeline-omission-check/questions.md) (Q19: B, which led to this revision).
+## Q21: Cost above the declared charge on a GraphQL response with errors
 
-### Analysis scan
+**Question:** Must a GraphQL response that reports a usable `rateLimit.cost` above the declared charge stop with `rate_reserve` even when it also carries `errors` or a non-200 status? (FR-009, plan *Budget*, contracts/output.md)
 
-```json
-{"revision": "7f75f56", "pass": 7, "finding_ids": ["SIZE"]}
-```
+Why it matters: today such a response stops with `source_unavailable`, and
+the contract's `rate_reserve` row says it should stop with `rate_reserve`.
 
-## Ready
-
-None besides Q20.
-
-## Settled
-
-- SIZE (story phases 8 > 4, MEDIUM, pass 7): settled by Q16: **B**
-  ([reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7996228544)),
-  verified again at `7f75f56`: `size.py measure --compare` with the answered
-  limits `["story_phases"]` adds none.
-
-## Q20: Implementation approval
-
-**Question:** Do you approve the spec, plan, and tasks for implementation?
-
-Why it matters: implementation starts automatically once you approve.
+**Recommended:** Option A: the contract's `rate_reserve` row, the data model
+and the docs already state the cost rule without exception, and stopping
+with `rate_reserve` is the more cautious result, as Q19: B chose for
+allowances.
 
 | Option | Description |
 | --- | --- |
-| A | Approve: start implementation |
-| B | Request changes (describe them) |
+| A | Any usable reported cost: a GraphQL body's integer `data.rateLimit.cost` above the declared charge stops with `rate_reserve` before `errors` or a non-200 status is mapped to `source_unavailable`. A missing or unusable cost on a failed response still stops with `source_unavailable`; on a successful response it still stops with `rate_reserve`. Design revision 5 at plan level: tasks, analyze and approval reopen, offline repair with tests first, fresh approval. |
+| B | Successful responses only: the cost check stays part of a successful GraphQL response's required source, as the plan's *Budget* reads now. A response with `errors` or a non-200 status stops with `source_unavailable` whatever its cost. No code change; contracts/output.md, the data model and the docs are narrowed to "a successful GraphQL response"; tasks, analyze and approval reopen for that docs-only task. |
+| Short | Give other direction (ten words) |
 
-**Answer:** A — approved by [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8007311080)
-on 2026-12-23 for design revision `7f75f56` (P278j). This approval starts
-implementation of T025 and T024 only. It doesn't change the workflow, dispatch
-it, authorize a hosted read or the use of a hosted result, lift the FR-010
-block (Q13: B), decide any review thread or amend the #185 hold.
+Depends on: none. Covers: [plan *Budget*](plan.md),
+[contracts/output.md](contracts/output.md) (`rate_reserve` and
+`source_unavailable` rows), [data-model](data-model.md) (*Budget*),
+[research R5](research.md), T025 ("keep ... the GraphQL cost check"),
+`docs/timeline-omission-check.md` (*Reserve checks* and the
+`stopped=rate_reserve` row). FR-009 in the spec doesn't mention the cost.
+
+Scope, premises and consequences:
+
+- **The disagreement.**
+  - [contracts/output.md](contracts/output.md) `rate_reserve`: "... or a
+    GraphQL response reports a cost above the declared charge", with no
+    status or `errors` exception. Its `source_unavailable` row ("a request
+    fails ... and its response reports no usable allowance below 50%")
+    doesn't mention the cost, so both rows match the probe.
+  - The data model: "After a response: refuse when the reported allowance is
+    below 50% or a GraphQL cost exceeds the declared charge."
+  - The docs: "After each response, ... and so does a GraphQL response that
+    reports a cost other than 0 or 1."
+  - The plan *Budget*: "After the response: ... A GraphQL response must also
+    report `rateLimit.cost` no higher than the declared charge", but later
+    "A response that succeeds still needs its required source: ...
+    `rateLimit` (with its `cost`) for GraphQL", after a failed response,
+    GraphQL `errors` included, is mapped to `source_unavailable`.
+- **What the code at `2357107` does** (`FakeGitHub` from
+  `tooling/tests/test_timeline_omission.py`, one GraphQL history request
+  each, `known_budget()`; the probe lived in `/tmp` and isn't committed):
+
+  | Case | `rateLimit` | Stop |
+  | --- | --- | --- |
+  | Probe: 200 with `errors` | cost 2, 4990 of 5000 | `source_unavailable` |
+  | Ordinary cost control: 200 without `errors` | cost 2, 4990 of 5000 | `rate_reserve` |
+  | Control: 200 with `errors` | cost 1, 4990 of 5000 | `source_unavailable` |
+  | Control: 200 with `errors` | cost 2, 10 of 5000 | `rate_reserve` |
+  | 502 with a readable body | cost 2, 4990 of 5000 | `source_unavailable` |
+  | 200 with `errors` | no cost, 4990 of 5000 | `source_unavailable` |
+
+  `Reader._send` checks every usable allowance, then maps `errors` in
+  `Reader.graphql` to `source_unavailable` before `Budget.charged` reads
+  the cost.
+- **A:** the probe and the 502 case stop with `rate_reserve`. The plan's
+  *Budget* says the cost is checked before a failure is mapped; the
+  contract, data model and docs keep their wording. New task, tests first,
+  then T024.
+- **B:** the code stays. The contract's `rate_reserve` row, the data model
+  and the docs say the cost rule applies to a successful GraphQL response,
+  and a docs-only task aligns them before T024.
+- Either way, nothing is retried, every usable allowance is still checked
+  first (Q19: B), and no request follows the stop.

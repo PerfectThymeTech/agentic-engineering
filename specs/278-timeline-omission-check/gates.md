@@ -1,7 +1,7 @@
 ---
 feature: 278-timeline-omission-check
 issue: 278
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 4
 plan: done
@@ -165,3 +165,7 @@ on the human's behalf.
 - 2026-12-23 — implement session: T025-T025 (Phase 11, US2 every reported allowance, design revision 4 approved by P278j Q20: A)
 - 2026-12-23 — T025: tests written first (22 failures and 1 error before the fix, mostly source_unavailable where rate_reserve was expected); UrllibTransport keeps a bounded HTTP error body and returns an oversized body bounded with its headers; the reader observes every usable reported allowance (X-RateLimit headers for the request's API, GraphQL data.rateLimit with or without errors, baseline resources) before mapping a status or unreadable body to source_unavailable, keeps the most cautious report per API and refuses below 50%; docs/timeline-omission-check.md Reserve checks and stop-reason rows updated; 149/149 timeline tests OK; locally 1578 tests run, only the 2 known test_supply_chain failures that need CI-installed tools; git diff e6a4d41 -- .github/workflows/ empty; existing readers unchanged against origin/main (FR-015); no hosted read, dispatch or workflow change
 - 2026-12-23 — paused after T025: Phase 11 done; next Phase 12 (T024), offline validation only
+- 2026-12-23 — resumed: T024 (Phase 12: Polish) at 2357107 for @marvinbuss (PR #282 comment 8007933154); sole writer rechecked (only this Copilot run 51432429759 in progress on the branch; SDD gates run 51430002449 attempt 2 is a check, not a writer), PR head 2357107, base main 872994a already merged, scope P278j Q20: A design 7f75f56 (spec.md and plan.md unchanged since 7f75f56, tasks.md differs only by the T025 tick) Phase 12 T024 offline validation only
+- 2026-12-23 — T024 checks at 2357107 (T024 not ticked): git diff --stat origin/main (872994a) -- tooling/ci/triage_sweep.py .github/workflows/sdd-gates.yml .github/workflows/sdd-review-triage.md is empty (FR-015); git diff e6a4d41 -- .github/workflows/ is empty; Harness checks Unit tests passed on 2357107 (CI run 51430003238 attempt 1, job 158920152116, success); locally 1578 tests run, only the 2 known test_supply_chain failures that need CI-installed tools; 149/149 timeline tests OK; PR #282 description links contracts/review-checklist.md at 7f75f56, identical at 2357107 (git diff 7f75f56 empty); no human box ticked
+- 2026-12-23 — T024 cost probe (review 6486458244) at 2357107 fails against contracts/output.md: offline FakeGitHub GraphQL 200 with errors and rateLimit cost 2, 4990 of 5000 stops source_unavailable after 1 request, while the rate_reserve row names any GraphQL cost above the declared charge; ordinary cost control (200 without errors, cost 2) stops rate_reserve; 502 with a readable cost-2 body also stops source_unavailable; plan Budget ties the cost to a successful response's required source; no design, code, test, docs or workflow change; completion not granted
+- 2026-12-23 — implement question posted (P278k, round 11, Q21): cost above the declared charge on a GraphQL response with errors; T024 waits for the answer
