@@ -522,8 +522,8 @@ reports `equivalence not established` (`fault source unknown`). The
 known case is the pre-check: its last read is a REST source whose
 `user.login` isn't a string, which the script reaches only past earlier
 conditions, or the object node read of a source whose `created_at`
-`stamp()` rejects, which it reaches only past the node comparisons, and
-a later thread holds a value the script throws on. The reads and the
+`stamp()` rejects, which it reaches only past the node comparisons (Q77 A),
+and a later thread holds a value the script throws on. The reads and the
 `Review history:` report are the same whether the script threw on the
 source or rejected it and threw on the thread, so neither view is proven
 (discussion_r5034580164). Telling them apart would need `groupSource`'s
@@ -624,7 +624,7 @@ complete and fault-free the start digest, boundary identity digest and
 counts match while the boundary digest doesn't) → `equivalence not
 established` (`fault source unknown`: the reader failed closed and the
 records leave a possible throw site in both views, R5 *Unproven fault
-source*) → `rest incomplete`
+source*; position Q76 A) → `rest incomplete`
 (REST view incomplete, partial, duplicated, ambiguous or mismatched) →
 `graphql inconsistent` (GraphQL view the same) → `agree`. The log writes
 each outcome with spaces replaced by hyphens (Q37 A,
@@ -670,7 +670,8 @@ failed. Attribute an unproven fault source to the view of the last read
 script rejected that source and threw on earlier-read thread data, it
 prints the wrong view. Rank `fault source unknown` with the binding
 reasons, above `observation changed`: not chosen; a proven head change,
-drift or input change would be hidden behind an unproven one (Q76).
+drift or input change would be hidden behind an unproven one (Q76 B;
+Q76 A chose the position above).
 Evaluate `groupSource`'s conditions in Python, report the throw site
 from the host or read again to tell the two paths apart: rejected by
 the maintainer (no new reader, no copy of `groupSource`, no host signal,
