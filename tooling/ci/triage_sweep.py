@@ -554,11 +554,13 @@ def finding_state(thread: dict, decides: Callable[[str], bool],
     def after(i: int, c: dict) -> bool:
         return i > position if position is not None else c["createdAt"] >= decision.created
 
-    # 3. An edit to the escalation D answered can invalidate D, but cannot open a new occurrence.
-    answered = next((c for i, c in reversed(replies) if not after(i, c) and not c.get("isMinimized")
-                     and ESCALATION.match(c["body"])
+    # 3. The root, the latest escalation or the escalation D answered, edited after D, makes D stale. An
+    # edited escalation still opens no new occurrence (step 6 counts only trusted ones).
+    shown = [(i, c) for i, c in replies if not c.get("isMinimized") and ESCALATION.match(c["body"])]
+    latest = shown[-1][1] if shown else {}
+    answered = next((c for i, c in reversed(shown) if not after(i, c)
                      and (_unmodified_reply(c) or (c.get("lastEditedAt") or "") > decision.created)), {})
-    if any((c.get("lastEditedAt") or "") > decision.created for c in (root, answered)):
+    if any((c.get("lastEditedAt") or "") > decision.created for c in (root, latest, answered)):
         return FindingState(entry, "human", "stale")
     later = [(i, c, links(c)) for i, c in trusted if after(i, c)]
     if any(found and found.conflict for _, _, found in later):

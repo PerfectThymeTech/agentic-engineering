@@ -2460,14 +2460,14 @@ class FindingStateTest(unittest.TestCase):
                           ("E21", "follow", "", self.r(23))})
 
     def test_only_trusted_escalations_open_a_new_occurrence(self):
-        for changes, expected in (({"lastEditedAt": at(6)}, "handled"), ({"isMinimized": True}, "handled"),
-                                  ({}, "human")):
+        # An escalation edited after D makes D stale (contract step 3); a minimized one is ignored.
+        for changes, expected in (({"lastEditedAt": at(6)}, ("human", "stale")),
+                                  ({"isMinimized": True}, ("handled", "")), ({}, ("human", "escalated"))):
             with self.subTest(changes=changes):
                 item = finding(1, escalate(2, 2), decide(3, "triage: apply", 3),
                                dict(escalate(4, 4, "\n" + choices.none_line(1)), **changes),
                                outcome(5, f"{FIX}\n{linked(1, 3)}", 5))
-                self.assertEqual(self.observed([item]),
-                                 {("E1", expected, "escalated" if expected == "human" else "", None)})
+                self.assertEqual(self.observed([item]), {("E1", *expected, None)})
         for changes in ({"lastEditedAt": at(3)}, {"isMinimized": True}):
             with self.subTest(changes=changes):
                 invalid = dict(escalate(2, 2), **changes)
