@@ -11,7 +11,7 @@ analyze_passes: 9
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: done
 converge: pending
 converge_passes: 2
 converge_gap_passes: 0
@@ -193,3 +193,8 @@ on the human's behalf.
 - 2026-12-23 — implement session: T026-T026 (Phase 12, US2 every reported GraphQL cost, design revision 6 approved by P278m Q23: A)
 - 2026-12-23 — T026: tests written first (7 failures before the repair, each source_unavailable where rate_reserve was expected: GraphQL 200 with errors and 502 with a readable body, each with cost 2 and an allowance above the reserve; the one-request cost-2 control without a usable allowance for 200 with errors, 502 readable body and 200 without errors, plus 200 with only unusable allowances; and the fixed-line run with a hostile 502); Budget.overcharged stops with rate_reserve for an integer (not boolean) GraphQL data.rateLimit.cost above the declared charge, read in Reader._send after the allowances and before a non-200 status, GraphQL errors or a missing required allowance is mapped to source_unavailable; positive controls (cost missing, string, boolean, fraction, negative, 0 or 1; too large or non-JSON body) keep source_unavailable, a successful cost 0 or 1 continues, a successful cost 2 or missing still stops rate_reserve; docs/timeline-omission-check.md Reserve checks and the rate_reserve and source_unavailable rows updated; 155/155 timeline tests OK; locally 1584 tests run, only the 2 known test_supply_chain failures that need CI-installed tools; git diff e6a4d41 -- .github/workflows/ empty; FR-015 diff against origin/main empty; no hosted read, dispatch or workflow change
 - 2026-12-23 — paused after T026: Phase 12 done; next Phase 13 (T024), offline validation only
+- 2026-12-23 — resumed: T024 (Phase 13: Polish) at ebe6a0b for @marvinbuss (PR #282 comment 8010447988); sole writer rechecked (only this Copilot run 51448047777 in progress on the branch; SDD gates run 51444667694 attempt 3 is a check, not a writer, failing only on implement and converge pending and T024 unchecked), PR head ebe6a0b, base main 872994a already merged; scope P278m Q23: A design a841ef3 (spec.md and plan.md unchanged since a841ef3, tasks.md differs only by the T026 tick)
+- 2026-12-23 — T024: git diff --stat origin/main (872994a) -- tooling/ci/triage_sweep.py .github/workflows/sdd-gates.yml .github/workflows/sdd-review-triage.md is empty (FR-015); git diff e6a4d41 -- .github/workflows/ is empty; Harness checks Unit tests passed on ebe6a0b (CI run 51444668048 attempt 1, job 158970650522, success); locally 1584 tests run, only the 2 known test_supply_chain failures that need CI-installed tools; 155/155 timeline tests OK, including the 8 cost tests (the review 6486458244 probe now stops rate_reserve); FR-018 checklist link repinned to a841ef3 (contracts/review-checklist.md identical at a841ef3 and the head); no hosted read, dispatch or workflow change
+- 2026-12-23 — review 6487419532 body-only observation checked offline, evidence only: rest_start (line 168, unchanged since T002 ee73b91) tests event == labeled first and Python's or short-circuits, so _label is never read for other events; {event: cross-referenced}, {event: commented} and {event: cross-referenced, label: null} return None, labeled without label stops invalid_event; test_other_events_and_labels_are_skipped passes; no change
+- 2026-12-23 — implementation complete
+- 2026-12-23 — paused after T024: Phase 13 done, implementation complete; next converge pass 3 (session scope per PR comment 8010447988)

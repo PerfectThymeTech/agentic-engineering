@@ -372,7 +372,7 @@ read.
 
 ## Phase 13: Polish
 
-- [ ] T024 Rerun T013's checks on the code from Phases 9 to 12, confirm
+- [X] T024 Rerun T013's checks on the code from Phases 9 to 12, confirm
   that `git diff e6a4d41 -- .github/workflows/` is empty, and keep the
   FR-018 checklist link in the pull request description, pointing at the
   revised `contracts/review-checklist.md`. Check: T013's commands pass, the
