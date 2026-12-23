@@ -374,6 +374,13 @@ class CompletionTest(unittest.TestCase):
             with self.subTest(pages=pages):
                 self.assertStops("repeated_page", lambda: tom.check_graphql_pages(pages))
 
+    def test_graphql_terminal_cursor_must_also_be_new(self):
+        pages = graphql_pages(100, 19)
+        pages[-1]["pageInfo"]["endCursor"] = "c1"
+        self.assertStops("repeated_page", lambda: tom.check_graphql_pages(pages))
+        pages[-1]["pageInfo"]["endCursor"] = "c2"
+        self.assertEqual(len(tom.check_graphql_pages(pages)), 119)
+
     def test_graphql_page_limit(self):
         self.assertStops("page_limit", lambda: tom.check_graphql_pages(graphql_pages(*[100] * 11)))
         self.assertStops("page_limit", lambda: tom.check_graphql_pages(graphql_pages(100, total=1001)))

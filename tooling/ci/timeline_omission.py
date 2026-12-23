@@ -367,11 +367,12 @@ def check_graphql_pages(pages: object) -> list:
         if number < len(pages):
             if not more or not cursor or not items:
                 raise Stop("incomplete_read")
+        elif more:
+            raise Stop("page_limit" if len(pages) == MAX_PAGES else "incomplete_read")
+        if cursor is not None:
             if cursor in cursors:
                 raise Stop("repeated_page")
             cursors.add(cursor)
-        elif more:
-            raise Stop("page_limit" if len(pages) == MAX_PAGES else "incomplete_read")
         for node in items:
             _seen(ids, node, "id")
         nodes.extend(items)
