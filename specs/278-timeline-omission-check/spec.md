@@ -67,6 +67,36 @@ authorizes a hosted read.
   and sanitized output? → A: The repository's usual review agents and the
   maintainer who merges, using a checklist for the four topics. (FR-018)
 
+### Design revision 2 (review decisions, 2026-12-23)
+
+Decisions by @marvinbuss in review threads on PR #282 at `9ddab06` and
+`3d2b417`, handed to this design revision by
+[comment 7994684225](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7994684225).
+They reopen clarify and every later gate. None of them approves
+implementation, changes a workflow, authorizes a hosted read or dispatch,
+or amends the #185 hold.
+
+- E5032479844 and E5032646269 ([decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#discussion_r5032804408)):
+  head stability is *sampled*, not continuous. Two complete, matching
+  observations per source; every sampled head equals the authorized head;
+  any observed change or incomplete evidence stops the check; the
+  documentation states that a change and return between samples can go
+  undetected. Source restrictions and budgets stay. (FR-007)
+- E5032693342 ([decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#discussion_r5033021102)):
+  a repeated nonempty REST page stops with `repeated_page` even when its
+  events have no usable IDs. Valid unrelated records aren't rejected only
+  because they lack IDs. (FR-008)
+- E5032693346 ([decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#discussion_r5033021100)):
+  reserve checks before each request and after each response, for both
+  APIs. A request that would spend the known 50% reserve isn't sent, and any
+  response below the reserve stops the check, the last one included. (FR-009)
+- E5032810579 ([decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#discussion_r5033021150)):
+  a trusted entry point covers both the workflow definition and the script,
+  bound to reviewed default-branch code before the job token is used. A
+  checkout pin alone isn't enough. If that can't be established within the
+  read-only permissions and constraints, the feature is blocked. (FR-010;
+  feasibility is open as Q13)
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Prove the comparison offline (Priority: P1)
@@ -126,13 +156,25 @@ The hosted run itself is not part of the test.
    isn't a listed maintainer with write access, bound to another run or
    missing the hold-amendment link, **When** the run starts, **Then** it stops
    before any history is read.
-3. **Given** the pull request head changes during the run, **When** the change
-   is detected, **Then** the run stops without a classification.
+3. **Given** any head sample during the run differs from the authorized head,
+   or a sample is missing or unreadable, **When** it is observed, **Then** the
+   run stops without a classification.
 4. **Given** a page, request, time or reserve limit is reached before both
    passes are complete, **When** the next request would be made, **Then** the
-   run stops and the limit isn't raised.
+   run stops and the limit isn't raised. A request whose charge would take an
+   API below its 50% reserve is never sent.
 5. **Given** a second attempt of the same run, **When** it starts, **Then** it
    stops before any history is read.
+6. **Given** a read in which a nonempty page repeats an earlier page of the
+   same read, even if its events have no usable IDs and both passes see the
+   same repetition, **When** the read is checked, **Then** the run stops with
+   `repeated_page` and no classification.
+7. **Given** any response that reports an allowance below the reserve, the
+   last response included, **When** it is received, **Then** the run stops
+   without a classification.
+8. **Given** a run whose workflow definition or script isn't the reviewed
+   default-branch code, **When** it is started, **Then** it doesn't produce a
+   result that counts. (FR-010; how this is established is open as Q13)
 
 ---
 
@@ -162,7 +204,14 @@ outcome. They can say what each outcome leaves undecided.
 - A source has no review starts: this is missing evidence, so the check stops.
 - Two starts share the same second: if their order can't be established from
   the evidence, the check stops.
-- An event appears twice, or a page repeats: the check stops.
+- An event appears twice, or a page repeats: the check stops. A nonempty page
+  that repeats an earlier page of the same read stops the check even when
+  none of its events has a usable ID.
+- The head changes and changes back between two samples: the check can't see
+  it. Head stability is sampled, not continuous (FR-007), and the
+  documentation says so.
+- Another job uses the same API allowance during the run: the next response
+  shows it, and the check stops if the allowance is below the reserve.
 - An event has no identity, actor, action, label or time: the check stops.
 - The actor's login matches but the immutable identity doesn't: they are
   different actors, so the check stops.
@@ -212,12 +261,23 @@ outcome. They can say what each outcome leaves undecided.
   #185. It MUST NOT use a third source, combine histories, vote or fall back
   from one source to the other.
 - **FR-007**: The check MUST read each source twice, each time to proven
-  completion, with the pull request head unchanged throughout. Both passes MUST
-  give identical observations for each source.
+  completion, and both passes MUST give identical observations for each
+  source. Head stability is **sampled**, not continuous: the check MUST
+  sample #185's head at fixed points of the run
+  [NEEDS CLARIFICATION: Q12, where the samples are taken], and every sample
+  MUST equal the head named in the authorization. Any sample that differs, is
+  missing or can't be read MUST stop the check. GraphQL pages that report the
+  head count as samples too. The documentation MUST state that a head change
+  and return between two samples can go undetected, and that a REST timeline
+  page carries no revision of its own.
 - **FR-008**: The check MUST stop on missing or ambiguous evidence, an
   unavailable source, an incomplete or repeated page, changed inputs, a
-  mismatched authorization or an exhausted limit. A stop MUST NOT include a
-  classification or partial counts, and nothing retries automatically.
+  mismatched authorization or an exhausted limit. A repeated page is detected
+  by the page content itself, not only by event IDs: a nonempty page whose
+  content equals an earlier page of the same read stops the check, whether or
+  not its events have usable IDs. Unrelated events without IDs are not
+  rejected for that reason alone. A stop MUST NOT include a classification or
+  partial counts, and nothing retries automatically.
 - **FR-009**: The check MUST enforce all of these limits. The first one reached
   stops the run, and no limit may be raised during a run:
 
@@ -231,9 +291,20 @@ outcome. They can say what each outcome leaves undecided.
   | Remaining allowance kept for each API | 50% |
   | Attempts | First only |
 
+  The reserve is checked twice for each request to either API. Before
+  sending, the request is refused unless the last known remaining allowance
+  minus the request's charge still keeps 50% of the limit; an unknown
+  allowance or charge counts as not keeping it. After the response, any
+  reported allowance below 50% of the limit stops the check, the last
+  response included.
+
 - **FR-010**: The check MUST start only by hand and run only reviewed code from
   the default branch. It MUST NOT run code or accept instructions from a pull
-  request.
+  request. The trusted entry point MUST cover both the workflow definition and
+  the script, bound to reviewed default-branch code before the job token is
+  used; a checkout pin alone isn't enough. If this can't be established within
+  FR-011, the feature is blocked.
+  [NEEDS CLARIFICATION: Q13, whether and how this can be established]
 - **FR-011**: The check MUST use only the job's own token, with at most read
   access to actions, contents, issues and pull requests. It MUST NOT need a
   personal token, a new credential or new infrastructure.
@@ -295,9 +366,12 @@ outcome. They can say what each outcome leaves undecided.
 - **SC-001**: 100% of the offline examples give the expected outcome, and at
   least one example covers each classification and each stop reason.
 - **SC-002**: No example with incomplete, ambiguous or changing evidence gives
-  a classification.
+  a classification, including a repeated page without event IDs and a head
+  sample that differs from the authorized head.
 - **SC-003**: Every simulated run stays within all limits in FR-009. Every run
-  without a valid authorization makes zero history requests.
+  without a valid authorization makes zero history requests. At each API's
+  reserve boundary the fake transport records that the refused request was
+  never sent.
 - **SC-004**: Across all simulated outcomes and failures, the output contains
   zero identifiers, logins, tokens or raw history entries.
 - **SC-005**: Comparing the repository and #185 before and after a simulated run
@@ -327,8 +401,9 @@ outcome. They can say what each outcome leaves undecided.
   at that size need about 16 history requests plus head checks, which fits the
   limits. Because 4 reads of 10 pages would use all 40 history requests, the
   request limit can stop a run before the page limit does.
-- Two matching passes show that the evidence was stable during one run. They
-  don't show that the omission is reproducible.
+- Two matching passes show that the evidence was stable at the sampled
+  points during one run. They don't show that it was stable between samples,
+  and they don't show that the omission is reproducible.
 - The result appears only in the run's own output. No file is published.
 - A run that reports a classification ends as successful, whichever
   classification it is. A run that stops ends as failed. Neither status feeds a

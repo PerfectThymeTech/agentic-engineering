@@ -2,17 +2,17 @@
 feature: 278-timeline-omission-check
 issue: 278
 awaiting: agent
-clarify: passed
+clarify: pending
 clarify_rounds: 1
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 2
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 1
 converge_gap_passes: 0
 review_rounds: 5
@@ -86,3 +86,5 @@ on the human's behalf.
 - 2026-12-23 — review round 3 evidence: 113 offline feature tests passed, including 28 run and authorization tests on the final code patch; full harness ran 1548 tests with six workflow fixture errors due to base restoration and two CI prerequisite failures (pinned dependency-review action and PSScriptAnalyzer); checklist link resolves to the unchanged checklist in the PR history; REST snapshot guarantee escalated; no hosted read
 - 2026-12-23 — review round 4: 0 applied, 0 rejected, 5 escalated
 - 2026-12-23 — review round 5: 0 applied, 0 rejected, 3 escalated
+- 2026-12-23 — resumed: design revision 2 at 3d2b417 for @marvinbuss (PR #282 comment 7994684225); sole writer rechecked (only this Copilot run in progress on the branch); inline decisions: discussion_r5032804408 (E5032479844/E5032646269), discussion_r5033021102 (E5032693342), discussion_r5033021100 (E5032693346), discussion_r5033021150 (E5032810579)
+- 2026-12-23 — gates reopened for design revision 2: spec FR-007, FR-008, FR-009 and FR-010 change per the four maintainer decisions; implementation approval 25daba2 no longer covers the design
