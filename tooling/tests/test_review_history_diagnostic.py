@@ -303,6 +303,34 @@ class TransportTest(unittest.TestCase):
                 transport.gh_text(args)
         self.assertEqual(opener.calls, [])
 
+    def test_an_explicit_method_on_graphql_is_refused_before_sending(self):
+        # E5033496920: GraphQL goes only as POST, so `-X`/`--method` on it would be silently ignored otherwise.
+        fields = ["-f", f"query={triage_sweep.LABELS_QUERY}", "-f", "owner=octo", "-f", "name=repo", "-F", "pr=14"]
+        for flag in ("-X", "--method"):
+            for value in ("GET", "get", "POST"):
+                for where, args in (("first", ["api", "graphql", flag, value, *fields]),
+                                    ("last", ["api", "graphql", *fields, flag, value])):
+                    opener = RefusingOpener(self)
+                    transport = self.transport(opener)
+                    transport.begin_stage("gates")
+                    with self.subTest(flag=flag, value=value, where=where):
+                        with self.assertRaises(diagnostic.Refused):
+                            transport.gh_text(args)
+                        self.assertEqual((opener.calls, transport.records), ([], []))
+        # Controls: implicit GraphQL is sent as POST, and an explicit GET still reads an allowed REST path.
+        data, calls = control(), []
+        transport = self.transport(control_opener(data, calls))
+        transport.begin_stage("gates")
+        labels = json.loads(transport.gh_text(["api", "graphql", *fields]))
+        self.assertIn("timelineItems", labels["data"]["repository"]["pullRequest"])
+        for flag in ("-X", "--method"):
+            with self.subTest(control=flag):
+                pull = json.loads(transport.gh_text(["api", flag, "GET", f"repos/{self.REPO}/pulls/{self.PR}"]))
+                self.assertEqual(pull["head"]["sha"], data["head"])
+                self.assertEqual(transport.gh_text(["api", flag, "GET", f"repos/{self.REPO}/pulls/{self.PR}",
+                                                    "--jq", ".head.sha"]), data["head"] + "\n")
+        self.assertEqual([method for method, _ in calls], ["POST", "GET", "GET", "GET", "GET"])
+
     def test_redirect_off_host_is_refused_before_the_second_send(self):
         calls = []
 

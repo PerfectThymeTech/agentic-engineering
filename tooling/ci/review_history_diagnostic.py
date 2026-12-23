@@ -878,7 +878,7 @@ class Transport:
         argv = list(args)
         if not argv or argv[0] != "api":
             raise Refused()
-        paginate = slurp = False
+        paginate = slurp = method = False
         jq = None
         raw, typed, positional = {}, {}, []
         rest, index = argv[1:], 0
@@ -898,6 +898,7 @@ class Transport:
                 elif arg in ("-X", "--method"):
                     if value.upper() != "GET":
                         raise Refused()
+                    method = True
                 else:
                     name, sep, item = value.partition("=")
                     if not sep or not name:
@@ -918,7 +919,8 @@ class Transport:
         endpoint = positional[0]
         try:
             if endpoint == "graphql":
-                if paginate or slurp or jq is not None or "query" not in raw:
+                # GraphQL is sent only as POST; an explicit method would ask for something else (E5033496920).
+                if method or paginate or slurp or jq is not None or "query" not in raw:
                     raise Refused()
                 query = raw.pop("query")
                 variables = dict(raw)
