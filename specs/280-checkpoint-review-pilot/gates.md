@@ -2,7 +2,7 @@
 feature: 280-checkpoint-review-pilot
 issue: 280
 awaiting: agent
-clarify: pending
+clarify: passed
 clarify_rounds: 0
 plan: pending
 tasks: pending
@@ -42,3 +42,5 @@ on the human's behalf.
 <!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
 
 ## History
+
+- 2026-12-23 — clarify passed after 0 question rounds; full scan found no questions to ask
