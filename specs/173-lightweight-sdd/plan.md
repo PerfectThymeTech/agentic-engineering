@@ -2,7 +2,8 @@
 
 **Branch**: `copilot/lightweight-sdd-default` | **Date**: 2026-12-18 | **Spec**: [#173](spec.md)
 
-**Input**: FR-001–008, SC-001–004 and [P173a](spec.md#clarifications).
+**Input**: FR-001–008, SC-001–004, [P173a](spec.md#clarifications) and
+converge round 7 answers Q11 A and Q12 A ([session 2026-12-23](spec.md#session-2026-12-23)).
 
 ## Summary
 
@@ -98,7 +99,23 @@ See [research](research.md), [scope and transitions](data-model.md),
    `.github/workflows/sdd-spec-review.md` to verify the evidence against
    the diff and cited source, not to execute PR code. Compile its lock.
    Document the flow in `docs/process.md` and `CHANGELOG.md`.
-5. **Verification (SC-001–004).** Build independent expected outcomes in
+5. **Binding proof and diagram choice (FR-001, FR-003, FR-006–007; Q11 A,
+   Q12 A).** In the shared evaluator, a verified `manual` or `contract`
+   citation still satisfies the requirement link but never selects
+   lightweight: report standard with the reason that binding proof is
+   absent. Only a verified approved `spec` citation can select lightweight.
+   This is conservative; no binding record is designed here. For possible
+   interaction impact, read one `Diagram decision:` line from the current
+   spec through the safe regular-file reader (or the grant revision in
+   history). Only `not required` omits `diagram`. `required`, a missing,
+   duplicate or other value keeps `diagram` and `diagram index` due at plan
+   stage, checked as substantive `Diagram:` and `Diagram index:` labels in
+   the plan, and grouped in one task per FR-007. Agents never write the
+   decision line without the human answer. Align the clarify, plan and
+   specify commands, independent review guidance, process documentation and
+   both validator copies. The approved-obligation floor still retains a
+   diagram that an earlier grant required.
+6. **Verification (SC-001–004).** Build independent expected outcomes in
    `tooling/tests/` before changing each behavior. Compare the same cases
    across installed commands, local and hosted checks, status and reviewer
    instructions. Record observations in ledger history, not task text.
@@ -113,4 +130,7 @@ The [constitutional review](https://github.com/PerfectThymeTech/agentic-engineer
 covered the original artifact policy. These safeguards preserve principles
 I–VII and all existing gates, require no additional privileges and do not
 extend that approval to the revised design. Obtain fresh implementation
-approval before making the changes.
+approval before making the changes. Q11 A and Q12 A add
+conservative checks only; they need no new permission and narrow no
+existing obligation. A verifiable binding record for manuals and contracts
+is out of scope until separately designed.

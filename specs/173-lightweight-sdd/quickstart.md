@@ -20,8 +20,8 @@ different feature's artifacts or grant real approvals for a test.
 
    | Fixture | Expected result |
    | --- | --- |
-   | Count-once repair against approved requirement, then binding versioned manual/contract | Lightweight. First task fails with two instead of one; same test passes with one. Delete either observation or mismatch the test ID: completion fails. Label only, unknown source or changed intent: no lightweight. |
-   | Keyboard navigation change | Standard. Require visual clarification, layout, reading order and accessible use; group any required diagram with its index. |
+   | Count-once repair against approved requirement, then versioned manual/contract | Approved spec: lightweight. Manual or contract (any authority text, including an arbitrary self-asserted note): valid link, standard track. Spec case: First task fails with two instead of one; same test passes with one. Delete either observation or mismatch the test ID: completion fails. Label only, unknown source or changed intent: no lightweight. |
+   | Keyboard navigation change | Standard. Require visual clarification, layout, reading order and accessible use. `Diagram decision: not required` omits the diagram; `required`, missing, duplicate or unknown keeps `diagram` and `diagram index` due at plan and blocks without them; group both in one task. |
    | Compatible shared format addition | Standard. Require contract and compatibility. Empty contract fails. Breaking variant requires high risk and rollout evidence. |
    | Irreversible record overwrite after approval | High risk, model and recovery plan required. Try on resume and again before completion. Old approval cannot advance either. Unchanged repeat causes no further reset; shrinking scope never lowers approved requirements. |
    | Substantive-design validation | Empty `Decision:` or `Rationale:` labels, a header-only table, and bracketed clarification placeholders each remain missing. One valid contract plus one invalid contract still fails. A symlinked spec or ledger and an external resolved path both fail. |

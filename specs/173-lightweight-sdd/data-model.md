@@ -11,9 +11,12 @@ Transition: A reset ends authorization, not the evidence floor. Until a recordle
   and affected code; never ask the author to pick a track. Record `repair`
   (boolean), `expected` (observable result), `source` (null or kind,
   revision, anchored reference and basis for authority), and `impact`.
-  For lightweight, the source identifies one approved requirement or one
-  binding versioned contract/manual statement. Check its original text,
-  revision and approval or binding status; a quotation alone is insufficient.
+  A source identifies one approved requirement or one binding versioned
+  contract/manual statement. Check its original text, revision and approval
+  or binding status; a quotation alone is insufficient. Per Q11 A, only an
+  approved `spec` source can select lightweight. A verified `manual` or
+  `contract` source satisfies the requirement link but selects at least
+  standard, because its self-asserted `authority` is not binding proof.
   Read the current spec through the safe regular-file boundary; reject a
   symlink or a resolved path outside the repository before trusting scope.
 - **Impact**: for each of `internalOnly`, `intentChanged`, `interaction`,
@@ -22,6 +25,13 @@ Transition: A reset ends authorization, not the evidence floor. Until a recordle
   fact. A new interface counts, even if backward compatible. Unknown is
   not “no”. Contradictions such as internal-only plus a changed contract
   retain the stricter impact and require resolution.
+- **Diagram decision** (Q12 A): for possible interaction impact, the
+  clarified visual decision in `spec.md` carries exactly one
+  `Diagram decision: required` or `Diagram decision: not required` line,
+  written only from the human answer. Only `not required` omits `diagram`.
+  Any other state (missing, duplicate, unknown or unreadable) keeps
+  `diagram` and `diagram index` required. Plan evidence names them in
+  `Diagram:` and `Diagram index:` lines.
 - **Approved obligations**: the plan records the resulting track, reason
   and required evidence names. Preserve this minimum and the scope from
   the approval revision when comparing current work. A pre-existing
