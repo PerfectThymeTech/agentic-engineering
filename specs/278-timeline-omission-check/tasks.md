@@ -112,7 +112,7 @@ both sources twice at one head and reports through the vocabulary.
   stopped. Write tests first for each User Story 2 scenario (1–5), including
   the earlier sizes (7 REST pages and 1 GraphQL page) within the limits, and
   for the `not_default_branch` and `wrong_repository` stops.
-- [ ] T010 [US2] Add `.github/workflows/timeline-omission-check.yml` per
+- [X] T010 [US2] Add `.github/workflows/timeline-omission-check.yml` per
   `contracts/workflow.md`. Pin checkout to the SHA and `# v7.0.1` comment
   already used in `.github/workflows/sdd-conflicts.yml`. In
   `tooling/tests/test_timeline_omission.py`, add text tests that require

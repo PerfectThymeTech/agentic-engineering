@@ -1,0 +1,46 @@
+# Manual, read-only check of one fact: is #185's REST timeline an ordered
+# omission of its GraphQL label history? (specs/278-timeline-omission-check)
+# It runs only from the default branch, on the first attempt, for a
+# maintainer's single-use written authorization on #185, and it prints one
+# line. It writes nothing: no comments, labels, artifacts, caches or
+# dispatches. The script checks the branch, attempt, repository and
+# authorization again and stops with a fixed reason
+# (tooling/ci/timeline_omission.py).
+name: Timeline omission check
+
+on:
+  workflow_dispatch:
+    inputs:
+      authorization:
+        description: The ID of the authorization comment on #185
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  check:
+    name: Timeline omission check
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: timeline-omission-check
+      cancel-in-progress: false
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compare the timeline with the label history
+        # The input reaches the script only through the environment.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTHORIZATION: ${{ inputs.authorization }}
+          SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
+        run: python3 tooling/ci/timeline_omission.py

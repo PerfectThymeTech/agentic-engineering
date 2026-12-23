@@ -1074,6 +1074,62 @@ class RunTest(unittest.TestCase):
                          (0, "classification=ordered-omission timeline=12 history=19 omission=end\n"))
 
 
+class WorkflowTest(unittest.TestCase):
+    """contracts/workflow.md, checked as text."""
+
+    def setUp(self):
+        self.text = (ROOT / tom.WORKFLOW).read_text(encoding="utf-8")
+        self.lines = [line for line in self.text.splitlines() if not line.lstrip().startswith("#")]
+
+    def block(self, key, indent=""):
+        """The lines nested under `key:` at `indent`."""
+        start = self.lines.index(f"{indent}{key}:")
+        out = []
+        for line in self.lines[start + 1:]:
+            if line.strip() and not line.startswith(indent + " "):
+                break
+            if line.strip():
+                out.append(line)
+        return out
+
+    def test_only_a_manual_trigger_with_one_required_input(self):
+        self.assertEqual([line.strip() for line in self.block("on")],
+                         ["workflow_dispatch:", "inputs:", "authorization:",
+                          "description: The ID of the authorization comment on #185",
+                          "required: true", "type: string"])
+
+    def test_exactly_the_four_read_permissions(self):
+        self.assertEqual(self.block("permissions"),
+                         ["  actions: read", "  contents: read", "  issues: read",
+                          "  pull-requests: read"])
+        self.assertEqual(self.text.count("permissions:"), 1)
+        self.assertNotIn("write", "\n".join(self.lines))
+
+    def test_default_branch_first_attempt_and_limits(self):
+        self.assertIn("    if: github.ref == format('refs/heads/{0}', "
+                      "github.event.repository.default_branch) && github.run_attempt == 1\n",
+                      self.text)
+        for line in ("    timeout-minutes: 5", "      group: timeline-omission-check",
+                     "      cancel-in-progress: false", "          persist-credentials: false"):
+            self.assertIn(line, self.lines)
+
+    def test_checkout_is_pinned(self):
+        uses = [line.strip() for line in self.lines if line.strip().startswith(("uses:", "- uses:"))]
+        self.assertEqual(uses, ["uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"])
+
+    def test_the_input_reaches_the_script_only_through_env(self):
+        expressions = [line.strip() for line in self.lines if "${{" in line]
+        self.assertEqual(expressions, ["GH_TOKEN: ${{ github.token }}",
+                                       "AUTHORIZATION: ${{ inputs.authorization }}",
+                                       "SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}"])
+        self.assertIn("        run: python3 tooling/ci/timeline_omission.py", self.lines)
+        self.assertEqual(self.text.count("run:"), 1)
+
+    def test_no_side_effects(self):
+        for word in ("upload-artifact", "cache", "secrets.", "gh ", "curl", "pull_request", "schedule"):
+            self.assertNotIn(word, "\n".join(self.lines))
+
+
 class FakeOpener:
     def __init__(self, response=None, error=None):
         self.response, self.error, self.requests = response, error, []
