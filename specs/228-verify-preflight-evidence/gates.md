@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: pending
-converge_passes: 7
+converge: converged
+converge_passes: 8
 converge_gap_passes: 3
 review_rounds: 25
 updated: 2026-12-23
@@ -185,3 +185,5 @@ on the human's behalf.
 - 2026-12-23 — implement session: T014–T014 (Phase 8: Base integrations)
 - 2026-12-23 — T014 done: check_advance verifies each historical base integration against merged_tree of its parents; extra content stops (Reconcile a base integration that differs from its clean merge), conflicted parents stop for maintainer reconciliation; history() keeps earlier confirmed tasks and credits nothing from the merge onward. Regression test_base_integration_requires_its_exact_clean_merge: 6 failures before the fix, test_ordinary 86 OK after, full suite 1515 with only the 2 CI-only supply-chain prerequisites failing locally; source and installed ordinary.py byte-identical (specify 1.4.7 extension add --dev)
 - 2026-12-23 — implementation complete
+- 2026-12-23 — converge pass 8 (full, initial after T014) on ca3c3df (tree eeed815, base 872994a, approval 911b2c9 for design 48ff83d, no drift): 56/56 keys checked, 14/14 tasks, no gaps, next=eligible; checks success: local test_ordinary 86 OK, installed ordinary.py parity, action pins, ShellCheck; CI run 51349290809 attempt 1 (Harness checks 158640436593, Project checks 158640435899, Dependency review 158640436609); SDD gates run 51349290962 stopped before evaluating gates on 'Review history incomplete: round starts disagree' while the Copilot review of the new head was queued, so it is not pass evidence and reruns on the next push; CodeQL 0 alerts
+- 2026-12-23 — converged after 8 pass(es); tests green
