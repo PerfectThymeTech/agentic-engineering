@@ -3271,26 +3271,62 @@ esac
                         publish(guards, live(**changes))
 
     def test_t007_matrix_is_identical_at_every_entry_point_without_lock_history(self):
-        # E5034843441: the T007 matrix through the pre-check, snapshot, publication, gates, sweep and grouped
-        # selection gives exact, identical state and URL sets for 0, 1,000, missing or reordered lock events,
-        # and no entry point reads lock history to attribute a decision.
         d = decisions
-        matrix = [d.finding(1, d.escalate(2, 2), d.decide(3, "triage: apply", 3), d.outcome(4, f"{d.FIX}\n{d.linked(1, 3)}", 5)),
-                  d.finding(11, d.escalate(12, 2), d.decide(13, "triage: reject -- not needed", 4)),
-                  d.finding(21, d.escalate(22, 2)),
-                  d.finding(31, d.escalate(32, 2), d.decide(33, "triage: apply", 3), d.outcome(34, d.FIX, 5))]
+        group_url = f"{d.PR_URL}#issuecomment-401"
+        group = dict(d.comment("triage: apply E111 E121 @0123456789ab", 401, 3, "owner", "User"), html_url=group_url)
+        original = dict(databaseId="401", createdAt=group["created_at"], lastEditedAt=None, isMinimized=False,
+                        body=group["body"], author=self.OWNER)
+        audit = d.choices.audit_line(d.PR_URL, "E111", d.choices.parse(group))
+        matrix = [
+            d.finding(1, d.escalate(2, 2), d.decide(3, "triage: apply", 3),
+                      d.outcome(4, f"{d.FIX}\n{d.linked(1, 3)}", 5), resolved=True),
+            d.finding(11, d.escalate(12, 2), d.decide(13, "triage: reject -- not needed", 4), resolved=True),
+            d.finding(21, d.escalate(22, 2)),
+            d.finding(31, d.escalate(32, 2), d.decide(33, "triage: apply", 3), d.outcome(34, d.FIX, 5)),
+            d.finding(41, d.escalate(42, 2), d.decide(43, "triage: apply", 3),
+                      d.decide(44, "triage: apply", 4, edited=6), d.outcome(45, f"{d.FIX}\n{d.linked(41, 43)}", 5)),
+            d.finding(51, d.escalate(52, 2), d.decide(53, "triage: apply", 3), edited=4),
+            d.finding(61, d.escalate(62, 2), d.decide(63, "triage: apply", 3, edited=6),
+                      d.outcome(64, f"{d.FIX}\n{d.linked(61, 63)}", 5)),
+            d.finding(71, d.escalate(72, 2), d.decide(73, "triage: apply", 3, login="stranger")),
+            d.finding(81, d.escalate(82, 2), d.decide(83, "triage: apply", 3),
+                      d.outcome(84, f"{d.FIX}\n{d.linked(81, 83)}", 4),
+                      d.escalate(85, 5, "\n" + d.choices.none_line(81))),
+            d.finding(91, d.escalate(92, 2), d.decide(93, "triage: apply", 3),
+                      d.outcome(94, f"Applied in fix.\n{d.linked(91, 93)}", 5)),
+            d.finding(101, d.escalate(102, 2), d.decide(103, "triage: apply", 3),
+                      d.outcome(104, f"{d.FIX}\n{d.linked(101, 103).replace('/pull/14', '/pull/15')}", 5)),
+            d.finding(111, d.escalate(112, 2), d.outcome(114, f"{d.FIX}\n{audit}", 5), resolved=True),
+            d.finding(121, d.escalate(122, 2)),
+        ]
         owner = lambda login: login == "owner"
-        expected = {("PRRT_1", "handled", None), ("PRRT_11", "follow", f"{d.PR_URL}#discussion_r13"),
-                    ("PRRT_21", "human", None), ("PRRT_31", "human", None)}
+        inline = {"PRRT_11": (11, 13, "reject", ""), "PRRT_41": (41, 44, "apply", d.at(6)),
+                  "PRRT_91": (91, 93, "apply", "")}
+        human = {"PRRT_21", "PRRT_31", "PRRT_51", "PRRT_61", "PRRT_71", "PRRT_81", "PRRT_101"}
+        handled = {"PRRT_1", "PRRT_111"}
+        held = "PRRT_121"
+        expected = ({(tid, "handled", None, None) for tid in handled}
+                    | {(tid, "human", None, None) for tid in human}
+                    | {(tid, "follow", f"{d.PR_URL}#discussion_r{cid}", action)
+                       for tid, (_, cid, action, _) in inline.items()} | {(held, "follow", group_url, "apply")})
 
         def nodes():
             return [dict(t, line=1, originalLine=1, comments={"pageInfo": {"hasNextPage": False, "endCursor": None},
                                                                "nodes": t["comments"]}) for t in json.loads(json.dumps(matrix))]
 
         def states(threads):
-            return {(t["id"], s.state, s.decision.url if s.decision else None)
+            return {(t["id"], s.state, s.decision.url if s.decision else None, s.decision.action if s.decision else None)
                     for t in threads for s in [triage_sweep.thread_state(t, owner)]}
 
+        def reply(root, body):
+            return {"type": "reply_to_pull_request_review_comment", "comment_id": root, "body": body,
+                    "output_id": f"reply-{root}"}
+
+        replies = [reply(11, "Not applied: not needed.\n" + d.linked(11, 13)),
+                   *[reply(root, f"Applied in fix.\nEvidence: passed at `{'a' * 12}`: regression.\n"
+                                 + d.linked(root, cid)) for root, cid in ((41, 44), (91, 93))]]
+        items = [*replies, *[{"type": "resolve_pull_request_review_thread", "thread_id": f"PRRT_{root}",
+                             "depends-on": f"reply-{root}"} for root in (41, 91)]]
         locks = [f"2026-12-15T{i // 3600 % 24:02d}:{i // 60 % 60:02d}:{i % 60:02d}Z" for i in range(1000)]
         histories = {"none": [], "1,000": locks, "missing": locks[1::2], "reordered": locks[::-1]}
         locked = {"state": "open", "draft": False, "labels": [{"name": triage_sweep.LOCK_LABEL}],
@@ -3299,42 +3335,66 @@ esac
             labels = [{"id": f"L{i}", "createdAt": t, "label": {"name": "sdd:review-triage"}} for i, t in enumerate(history)]
             events = [{"id": i, "event": "labeled", "created_at": t, "label": {"name": "sdd:review-triage"}}
                       for i, t in enumerate(history, 1)]
+            events.insert(0, group)
             with self.subTest(history=name):
-                self.assertEqual(states([dict(t, comments=t["comments"]["nodes"]) for t in nodes()]), expected)
                 pre = self.precheck("pull_request_review", {"pull_request": {"number": 14}}, nodes(),
-                                    labels=labels, events=events)
-                self.assertEqual((pre["pending"], pre["needs_triage"], pre["reads"]), ([["PRRT_11", 13]], "true", ["rest"]))
-                data = self.snapshot(nodes(), labels=labels, events=events)
+                                    labels=labels, events=events, source=original)
+                self.assertCountEqual(pre["pending"], [[tid, row[1]] for tid, row in inline.items()] + [[held, None]])
+                self.assertEqual((pre["needs_triage"], pre["reads"]), ("true", ["rest"]))
+                data = self.snapshot(nodes(), labels=labels, events=events, source=original)
                 self.assertEqual(self.snapshot_reads, ["rest"])
-                rows = {(t["thread_id"], t["decision"]) for t in data["unresolved_threads"] if t["needs_action"]}
-                self.assertEqual(rows, {("PRRT_11", "reject")})
+                rows = {t["thread_id"]: (t["reply_to_comment_id"], t["decision"], t["decision_line"])
+                        for t in data["unresolved_threads"] + data["resolved_threads"] if t["needs_action"]}
+                self.assertEqual(rows, {tid: (root, action, d.linked(root, cid))
+                                        for tid, (root, cid, action, _) in inline.items()})
                 guards = json.loads(self.outputs["inline_guards"])
-                self.assertEqual([(g["thread"], g["action"], g["source"]) for g in guards],
-                                 [("PRRT_11", "reject", f"{d.PR_URL}#discussion_r13")])
-                live = [dict(t, comments=t["comments"]["nodes"]) for t in nodes()]
-                env = {"GITHUB_REPOSITORY": "octo/repo", "GITHUB_RUN_ATTEMPT": "1", "GH_AW_AGENT_OUTPUT": "detected.json",
-                       "INLINE_GUARDS": self.outputs["inline_guards"]}
+                self.assertEqual({g["thread"]: (g["root"], g["source"], g["action"], g["edited"]) for g in guards},
+                                 {tid: (root, f"{d.PR_URL}#discussion_r{cid}", action, edit)
+                                  for tid, (root, cid, action, edit) in inline.items()})
+                live = json.loads(json.dumps(matrix))
+                env = {"GITHUB_REPOSITORY": "octo/repo", "GITHUB_RUN_ATTEMPT": "1", "DECISION_ID": "",
+                       "GH_AW_AGENT_OUTPUT": "detected.json", "INLINE_GUARDS": self.outputs["inline_guards"]}
                 with patch.dict(os.environ, env), patch.object(sys, "argv", ["sweep", "--verify-decisions"]), \
                         patch.object(triage_sweep, "select_prs", return_value=[locked]), \
                         patch.object(triage_sweep, "fetch_timeline", return_value=events), \
                         patch.object(triage_sweep, "fetch_threads", return_value=live), \
                         patch.object(triage_sweep, "_review_head", return_value="a" * 40), \
-                        patch.object(triage_sweep, "permission_checker", return_value=owner), \
-                        patch.object(triage_sweep, "fetch_lock_events", side_effect=AssertionError("no lock history")), \
+                        patch.object(triage_sweep, "original_response", return_value=True), \
+                        patch.object(triage_sweep, "fetch_lock_events", side_effect=AssertionError("no inline claim")), \
                         patch.object(triage_sweep, "_pr_nodes", side_effect=AssertionError("no lock history")), \
-                        patch.object(Path, "read_text", return_value=json.dumps({"items": []})), \
-                        patch.object(triage_sweep.triage_decisions, "check_inline_outputs"), \
                         redirect_stdout(StringIO()):
-                    triage_sweep.validate_live_decisions("octo/repo", 14, owner)
-                    self.assertEqual(states(live), expected)
-                    # Gates, sweep and grouped selection read the same states from the same observation.
-                    self.assertEqual(triage_sweep.review_thread_counts(live, owner), (4, ["PRRT_21", "PRRT_31"]))
-                    self.assertEqual(triage_sweep.pending_decision(live, owner)[0], d.at(4))
-                    self.assertEqual({t["id"] for t in live if triage_sweep.gates_stale_since({"labels": []}, [t], owner)},
-                                     {"PRRT_21", "PRRT_31"})
-                    view = triage_sweep.decision_view("octo/repo", dict(locked, number=14), live, owner, events)
+                    _, read = triage_sweep.verified_review_history("octo/repo", 14, owner, head="a" * 40)
+                    self.assertEqual(states(read), expected)
+                    self.assertEqual(triage_sweep.review_thread_counts(read, owner), (len(matrix) - len(handled), sorted(human)))
+                    self.assertEqual({t["id"]: c["databaseId"] for t in read
+                                      if (c := triage_sweep.awaited_decision(t, owner))},
+                                     {tid: row[1] for tid, row in inline.items()})
+                    self.assertEqual({t["id"] for t in read if triage_sweep.pending_decision([t], owner)[0]}, set(inline))
+                    view = triage_sweep.decision_view("octo/repo", dict(locked, number=14), read, owner, events)
                     self.assertEqual({t["id"]: kind for t, _, kind in view.entries.values()},
-                                     {"PRRT_1": "resolution pending", "PRRT_11": "reject", "PRRT_21": "", "PRRT_31": ""})
+                                     {**dict.fromkeys(human | {held}, ""), **{tid: r[2] for tid, r in inline.items()}})
+                    self.assertTrue(any("E121" in line and group_url in line
+                                        for line in triage_sweep.finding_actions(read, owner)))
+
+                    def publish(outputs):
+                        with patch.object(Path, "read_text", return_value=json.dumps({"items": outputs})):
+                            triage_sweep.validate_live_decisions("octo/repo", 14, owner)
+
+                    publish(items)
+                    for outputs, reason in (
+                            (items[1:], "E11 needs one reply"),
+                            ([reply(11, "Not applied: not needed.\n" + d.linked(11, 14)), *items[1:]],
+                             "E11 must carry the supplied link line"),
+                            ([*items, reply(121, "Not applied: outside the validated claim.")],
+                             "Reply is outside the locked review batch")):
+                        with self.assertRaisesRegex(ValueError, reason):
+                            publish(outputs)
+                    changed = next(t for t in live if t["id"] == "PRRT_41")["comments"][3]
+                    with patch.dict(changed, lastEditedAt=d.at(7)), self.assertRaisesRegex(ValueError, "decision changed"):
+                        publish(items)
+                    next(t for t in live if t["id"] == "PRRT_11")["comments"].append(d.outcome(15, replies[0]["body"], 7))
+                    with self.assertRaisesRegex(ValueError, "E11 already carried out its decision"):
+                        publish(items)
 
     def test_snapshot_explain_flags_stay_false_without_a_decision(self):
         # Control for an untriaged finding: no decision means no pending or explain flag, and nothing dereferences one.
@@ -3816,6 +3876,8 @@ esac
                                         "base": {"repo": {"full_name": "octo/repo"}}}, **(pr_state or {})))
             if args[:2] == ["api", "repos/octo/repo/collaborators/owner/permission"]:
                 return json.dumps({"permission": permission})
+            if args[0] == "api" and "/collaborators/" in args[1]:
+                return json.dumps({"permission": "read"})
             if args[:2] == ["api", "--paginate"] and args[-1] == "repos/octo/repo/issues/14/timeline?per_page=100":
                 out["reads"].append("rest")
                 return json.dumps([events[i:i + 100] for i in range(0, len(events), 100)] or [[]])
