@@ -711,11 +711,11 @@ class GateScriptsSourceTest(unittest.TestCase):
 
             # Every file the old workflow can run must match, not just the three gate entry points.
             sweep = extracted / "triage_sweep.py"
-            trusted = sweep.read_bytes()
+            original = sweep.read_bytes()
             for change in ("sweep", "extra", "link", "cache"):
                 with self.subTest(change=change):
                     if change == "sweep":
-                        sweep.write_bytes(trusted + b"\nUNRESOLVED = 0\n")
+                        sweep.write_bytes(original + b"\nUNRESOLVED = 0\n")
                     elif change == "extra":
                         (extracted / "code_review.py").write_text("import os\n")
                     elif change == "link":
@@ -726,11 +726,11 @@ class GateScriptsSourceTest(unittest.TestCase):
                     entry = subprocess.run([sys.executable, "-I", str(extracted / "sdd_gates.py")], cwd=checkout,
                                            env=env, capture_output=True, text=True)
                     self.assertIn("do not match the trusted default branch", entry.stderr)
-                    sweep.write_bytes(trusted)
+                    sweep.write_bytes(original)
                     for extra in ("code_review.py", "linked.py", "__pycache__/planted.txt"):
                         (extracted / extra).unlink(missing_ok=True)
             # A pull request that changes tooling/ci made old workflows extract the event commit instead.
-            (checkout / "tooling/ci/triage_sweep.py").write_bytes(trusted + b"\nUNRESOLVED = 0\n")
+            (checkout / "tooling/ci/triage_sweep.py").write_bytes(original + b"\nUNRESOLVED = 0\n")
             git("commit", "-qam", "candidate harness")
             candidate = git("rev-parse", "HEAD")
             rejected(dict(env, GITHUB_SHA=candidate))
