@@ -62,3 +62,4 @@ on the human's behalf.
 - 2026-12-23 — implement session: T001–T002 (Phase 2: Foundational)
 - 2026-12-23 — T001 done: linked_decisions and none_line added; test_triage_decisions passes (5 new LinkLineTest cases)
 - 2026-12-23 — T002 done: finding_state and FindingState added to triage_sweep.py; FindingStateTest matrix (18 cases) passes; full suite green apart from 2 environment-only test_supply_chain failures that also fail on the base
+- 2026-12-23 — paused after T002: Phase 2: Foundational done
