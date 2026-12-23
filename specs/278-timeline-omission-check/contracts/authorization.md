@@ -1,5 +1,8 @@
 # Contract: written authorization
 
+**Blocked (FR-010, Q13):** these steps apply only after a separate human
+decision lifts the block on the hosted run.
+
 A maintainer authorizes one run by posting a **new comment on #185** that
 contains this block, before dispatching the workflow:
 

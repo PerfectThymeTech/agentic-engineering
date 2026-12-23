@@ -159,11 +159,11 @@ can say what each outcome leaves undecided (SC-006).
   pull request description for the FR-018 review. Check: the pull request
   description contains the link, and it opens the checklist.
 
-## Phase 6: Design revision 2 (review decisions)
+## Phase 6: User Story 2 - Design revision 2 for the hosted reader (Priority: P2)
 
-**Goal**: Apply the four maintainer decisions from review (spec
-*Design revision 2*): sampled head stability, repeated page content, reserve
-checks before and after every request, and the trusted entry point.
+**Goal**: Apply three of the four maintainer decisions from review (spec
+*Design revision 2*) to the reader: sampled head stability, repeated page
+content, and reserve checks before and after every request.
 **Independent test**: the new tests in `tooling/tests/test_timeline_omission.py`
 run offline with the fake transport. No hosted run, dispatch or live read.
 
@@ -196,6 +196,16 @@ run offline with the fake transport. No hosted run, dispatch or live read.
   GraphQL pages, head₂, REST pages, head₃, GraphQL pages, head₄; and the
   earlier sizes (7 REST pages, 1 GraphQL page) use 21 history requests,
   within the limits.
+## Phase 7: User Story 3 - Design revision 2 for the documentation (Priority: P3)
+
+**Goal**: Record the FR-010 blocker that replaces the trusted entry point
+(Q13): the hosted run is blocked, the workflow isn't changed or dispatched,
+and no run's result counts until a separate human decision lifts the block.
+Document the revised reader guarantees.
+**Independent test**: a reviewer reads `docs/timeline-omission-check.md` and
+finds the blocker before any authorization step. No hosted run, dispatch or
+live read.
+
 - [ ] T018 [US3] Record the FR-010 blocker (Q13, `contracts/workflow.md`
   *Trusted entry point*) in `docs/timeline-omission-check.md`: before the
   steps to authorize and start the run, state that the hosted run is blocked,
@@ -211,6 +221,8 @@ run offline with the fake transport. No hosted run, dispatch or live read.
   samples can go undetected (FR-007); repeated page content (FR-008); and the
   reserve checks before and after each request (FR-009). Keep T018's blocker
   statement and the test that every stop reason appears in the page.
+## Phase 8: Polish
+
 - [ ] T020 Rerun T013's checks on the revised code, and keep the FR-018
   checklist link in the pull request description, pointing at the revised
   `contracts/review-checklist.md`. Check: T013's commands pass, and the link
@@ -220,13 +232,17 @@ run offline with the fake transport. No hosted run, dispatch or live read.
 
 T001 → T002 → T003 → T004. T005 needs only T001. T006 needs T001. T007 needs
 T005 and T006. T008 needs T007. T009 needs T004 and T008. T010 needs T009.
-T011 needs T009. T012 and T013 come last, then T014. In Phase 6, T015, T016 and T017
-follow T014 in any order, T018 follows T014, T019 needs T015–T018, and T020
-comes last. All tasks share
+T011 needs T009. T012 and T013 come last, then T014. In Phases 6–8, T015, T016
+and T017 follow T014 in any order, T018 follows T014, T019 needs T015–T018,
+and T020 comes last. All tasks share
 `tooling/ci/timeline_omission.py` and its test file, so none are `[P]`.
 
 ## Implementation Strategy
 
 MVP is Phase 1 and Phase 2 (offline comparison, FR-005). Phase 3 adds the
-hosted path, which only runs later under a separate authorization. Phase 4
-documents it. One implement session takes one phase.
+hosted path and Phase 4 documents it. Phases 6–8 apply design revision 2:
+Phase 6 revises the reader, Phase 7 records the blocker and documents the
+revision, and Phase 8 reruns the checks. The hosted run is blocked (FR-010,
+Q13): the workflow isn't dispatched, and no run's result counts until a
+separate human decision lifts the block. One implement session takes one
+phase.
