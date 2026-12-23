@@ -15,6 +15,7 @@ import json
 import os
 import queue
 import re
+import select
 import shutil
 import socket
 import ssl
@@ -2180,9 +2181,18 @@ def host_precheck(transport: Transport, script: str, env: dict, *, node: str | N
     threading.Thread(target=pump, daemon=True).start()
 
     def write(message):
-        child.stdin.write(json.dumps(message).encode() + b"\n")
-        child.stdin.flush()
+        # Each write waits under the same deadline as each read: a child that stops reading can't hold a full
+        # pipe past the cap (E5037707395).
+        data = memoryview(json.dumps(message).encode() + b"\n")
+        while data:
+            left = ends - time.monotonic()
+            if left <= 0 or not select.select([], [fd], [], left)[1]:
+                raise cap
+            with contextlib.suppress(BlockingIOError):
+                data = data[os.write(fd, data):]
     try:
+        fd = child.stdin.fileno()
+        os.set_blocking(fd, False)
         write({"script": script, "owner": transport.repo.split("/")[0], "repo": transport.repo.split("/")[1],
                "pr": transport.pr, "env": env})
         names = None

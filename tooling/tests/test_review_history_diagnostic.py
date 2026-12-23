@@ -12,6 +12,7 @@ import re
 import select
 import shlex
 import shutil
+import signal
 import socket
 import unittest
 import subprocess
@@ -3227,6 +3228,74 @@ class PrecheckStageTest(unittest.TestCase):
         with patch.object(diagnostic, "STAGE_SECONDS", 0.5):
             result, _, _ = self.run_script("for (;;) {}\n")
         self.assertOutcome(result, "stopped", "stage time cap")
+
+    BIG = 1 << 20
+    STALLED_CALL = '{"type":"hello","env":[]}\n{"type":"call","id":1,"name":"pull","args":{}}\n'
+
+    def host_child(self, tmp, body, deadline, script):
+        """Run `host_precheck` against a stub child with a 1 MiB reply; the child, the calls and the elapsed time."""
+        stub = Path(tmp, "node")
+        stub.write_text(body)
+        stub.chmod(0o700)
+        calls, children, real = [], [], subprocess.Popen
+
+        def opener(method, url, headers, body, timeout):
+            calls.append(url)
+            return response(200, {"head": {"sha": "a" * 40}, "padding": "x" * self.BIG},
+                            x_accepted_github_permissions=accepted("/repos/octo/repo/pulls/14"),
+                            x_ratelimit_remaining="4999", x_ratelimit_limit="5000")
+
+        def spawn(*args, **kwargs):
+            children.append(real(*args, **kwargs))
+            return children[-1]
+        budget = diagnostic.Budget(time.time)
+        budget.ready = True
+        transport = diagnostic.Transport("octo/repo", 14, opener=opener, budget=budget)
+        with patch.object(diagnostic, "STAGE_SECONDS", 0.5 if deadline == "stage" else 60):
+            transport.begin_stage("precheck")
+        if deadline == "run":
+            budget.run_deadline = time.time() + 0.5
+        started = time.monotonic()
+        with patch.object(diagnostic.subprocess, "Popen", side_effect=spawn):
+            try:
+                outcome = diagnostic.host_precheck(transport, script, {}, node=str(stub))
+            except diagnostic.Stop as stop:
+                outcome = stop
+        return outcome, children, calls, time.monotonic() - started
+
+    def test_a_child_that_stops_reading_stdin_stops_at_the_earlier_deadline_and_is_killed(self):
+        """E5037707395: the start message and a reply are written under the stage or run deadline, then cleaned up."""
+        sleep = shlex.quote(shutil.which("sleep"))
+        stalls = {"start message": "", "reply": self.STALLED_CALL}
+        for scope, reason in (("stage", "stage time cap"), ("run", "run time cap")):
+            for name, lines in stalls.items():
+                with self.subTest(name, scope=scope), tempfile.TemporaryDirectory() as tmp:
+                    # Never reads its stdin; ends by itself only after 5 seconds. A small start message fits the pipe.
+                    body = f"#!/bin/sh\nprintf '%s' {shlex.quote(lines)}\nexec {sleep} 5\n"
+                    outcome, children, calls, elapsed = self.host_child(tmp, body, scope,
+                                                                        "" if lines else "x" * self.BIG)
+                    self.assertIsInstance(outcome, diagnostic.Stop)
+                    self.assertEqual((outcome.reason, outcome.scope), (reason, scope))
+                    self.assertLess(elapsed, 4)
+                    self.assertEqual(len(children), 1)
+                    self.assertEqual(children[0].returncode, -signal.SIGKILL)
+                    self.assertEqual(len(calls), 1 if lines else 0)
+
+    def test_a_child_that_reads_its_stdin_receives_large_messages_whole(self):
+        """E5037707395 control: a 1 MiB start message and a 1 MiB reply arrive whole, within the deadline."""
+        with tempfile.TemporaryDirectory() as tmp:
+            body = (f"#!{sys.executable}\nimport json, sys\n"
+                    "start = json.loads(sys.stdin.readline())\n"
+                    f"sys.stdout.write({self.STALLED_CALL!r})\nsys.stdout.flush()\n"
+                    "reply = json.loads(sys.stdin.readline())\n"
+                    'print(json.dumps({"type": "done", "reports": 1, "report": {"script": len(start["script"]), '
+                    '"padding": len(reply["value"]["padding"]), "id": reply["id"]}}), flush=True)\n')
+            outcome, children, calls, elapsed = self.host_child(tmp, body, "stage", "x" * self.BIG)
+        self.assertIsInstance(outcome, diagnostic.HostResult)
+        self.assertEqual(outcome.report, {"script": self.BIG, "padding": self.BIG, "id": 1})
+        self.assertEqual((outcome.env, outcome.reports, outcome.failed), ([], 1, False))
+        self.assertEqual(len(calls), 1)
+        self.assertLess(elapsed, 0.5)
 
     @needs_node
     def test_closed_draft_or_fork_returns_before_any_history_read(self):
