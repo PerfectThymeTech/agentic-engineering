@@ -71,3 +71,4 @@ on the human's behalf.
 - 2026-12-23 — implement session: T011–T012 (Phase 4: User Story 3)
 - 2026-12-23 — hosted run outstanding: needs a #185 hold amendment and a single-use authorization (FR-017)
 - 2026-12-23 — T012 check: gates.py status prints no History (markdown or json); the outstanding-run entry is in the ledger History in gates.md
+- 2026-12-23 — paused after T012: Phase 4: User Story 3 done
