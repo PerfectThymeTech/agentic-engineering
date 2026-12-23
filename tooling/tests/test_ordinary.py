@@ -809,9 +809,9 @@ class OrdinaryResumeTest(unittest.TestCase):
                     data["checkpoint"]["transitions"][0]["validation"] = records
                     check(1, reason, confirmed, unproven, data)
 
-    def reapprove(self):
+    def reapprove(self, source=None):
         """A second approval of a design whose T001 was ticked and tested under the first, then a tested T002."""
-        source = DECISION.replace("101", "102")
+        source = source or DECISION.replace("101", "102")
         ledger, prompt = self.feature / "gates.md", self.feature / "questions.md"
         approved = ledger.read_text()
         ledger.write_text(approved.replace("approval: approved\napproved_by: reviewer\n", "approval: pending\n")
@@ -906,6 +906,36 @@ class OrdinaryResumeTest(unittest.TestCase):
             result, _ = self.host_resume(*reads("@copilot P42b Q5: A"))
         self.assertEqual(reason, result["reason"])
         self.assert_facts(result, **self.tips(), pending=[])
+
+    def test_host_rejects_an_approval_consumed_by_an_earlier_round(self):
+        self.prepare("- [ ] T003 Third\n")
+        self.evidence["session"]["scope"] = ["T002", "T003"]
+        self.reapprove(DECISION)
+        reason = "Verify the reviewed revision, approval round and decision source"
+        # The first round's reply, simple or named, can't approve the second round's presentation.
+        for body in ("@copilot approve", "@copilot P42b Q5: A"):
+            with self.subTest(body=body):
+                first = self.reapproved_reads()
+                first[1]["approval"].update(id=101, html_url=DECISION, body=body)
+                result, _ = self.host_resume(first, deepcopy(first))
+                self.assert_inspection(result)
+                self.assertEqual(([], reason), (result["scope"], result["reason"]))
+                self.assertIsNone(result["confirmed"])
+
+    def test_host_credits_a_current_round_approval(self):
+        self.prepare("- [ ] T003 Third\n")
+        self.evidence["session"]["scope"] = ["T002", "T003"]
+        self.reapprove()
+        unproven = "Verify tests on the introducing commit of each completed task"
+        # Control: the second round's own reply, simple or named, still verifies its approval and progress.
+        for body in ("@copilot approve", "@copilot P42b Q5: A"):
+            with self.subTest(body=body):
+                first = self.reapproved_reads()
+                first[1]["approval"]["body"] = body
+                result, _ = self.host_resume(first, deepcopy(first))
+                self.assert_inspection(result)
+                self.assertEqual(unproven, result["reason"])
+                self.assert_facts(result, **self.tips(), confirmed=["T002"], unproven=["T001"], pending=[])
 
     def test_host_keeps_the_prefix_before_a_rejected_base_integration(self):
         tips = self.tips
@@ -2209,13 +2239,14 @@ class OrdinaryResumeTest(unittest.TestCase):
         self.assert_inspection(result)
         self.assert_facts(result, local=tips["local"], unfinished=False)
 
-        # A host refusal before the installed check reports the revisions it matched and no unchecked progress.
+        # A host refusal of the head's checks on the first read still re-proves the earlier tested progress.
         first = self.host_reads()
         rerun(first)
-        with patch.object(ordinary_host, "installed_resume") as child:
+        with patch.object(ordinary_host, "installed_resume", wraps=ordinary_host.installed_resume) as child:
             result, _ = self.host_resume(first, deepcopy(first))
-        child.assert_not_called()
-        self.assert_facts(result, **tips, pending=[])
+        child.assert_called_once()
+        self.assert_inspection(result)
+        self.assert_facts(result, **tips, **progress)
 
     def test_host_final_read_withdraws_unsupported_pending_work(self):
         sha = self.pending_task()
@@ -2355,6 +2386,135 @@ class OrdinaryResumeTest(unittest.TestCase):
                     self.assertEqual([], result["scope"])
                 self.assertEqual(2, host.assignment.call_count)
                 self.assert_facts(result, **known)
+
+    def test_host_withdraws_local_facts_when_a_git_refresh_fails(self):
+        progress = dict(confirmed=["T001"], unproven=[])
+        genuine, git = ordinary_host.observe_local, ordinary_host.git
+
+        def failing(calls, status=False):
+            """Fail the given local Git refreshes: every read, or only the working-tree status after HEAD."""
+            seen = []
+
+            def broken(*args):
+                if args[0] == "status":
+                    raise subprocess.CalledProcessError(128, "git")
+                return git(*args)
+
+            def observe(report):
+                seen.append(report)
+                if len(seen) not in calls:
+                    return genuine(report)
+                if not status:
+                    raise subprocess.CalledProcessError(128, "git")
+                with patch.object(ordinary_host, "git", broken):
+                    return genuine(report)
+            return observe
+
+        def unchanged(last):
+            pass
+
+        def takeover(last):
+            last[1]["takeovers"] = ["new owner"]
+
+        def unreachable(last):
+            last[1] = OSError("GitHub unavailable")
+
+        tips = self.tips()
+        revisions = dict(head=tips["head"], base=tips["base"])
+        # A failed refresh leaves no earlier local fact, clean tree or progress standing; the stop and scope stand.
+        for name, change, fail, result_, known in (
+                ("stable", unchanged, failing(()), "consistent", dict(tips, **progress, pending=[])),
+                ("first read", unchanged, failing({1}), "stop", {}),
+                ("final read", unchanged, failing({2}), "stop", revisions),
+                ("final status", unchanged, failing({2}, status=True), "stop", revisions),
+                ("takeover", takeover, failing(()), "stop", dict(tips, **progress, pending=[])),
+                ("takeover refresh", takeover, failing({3}), "stop", revisions),
+                ("unreachable", unreachable, failing({2}), "stop", revisions)):
+            with self.subTest(name):
+                last = list(self.host_reads())
+                change(last)
+                with patch.object(ordinary_host, "observe_local", fail):
+                    result, _ = self.host_resume(self.host_reads(), last)
+                self.assertEqual(result_, result["result"], result)
+                if result_ == "stop":
+                    self.assert_inspection(result)
+                    self.assertEqual([], result["scope"])
+                self.assert_facts(result, **known)
+
+        sha = self.pending_task()
+        first, checks = self.host_reads(), self.evidence["action"]["pre_save"]
+        rules = [dict(workflow=11, name="Harness", gate="published", tasks=[], paths=[]),
+                 dict(workflow=11, name="Unit", gate="pre-save", tasks=["T002"], paths=[])]
+        tips = self.tips()
+        # A tested pending commit and a clean tree from the first read never outlive a failed final refresh.
+        for name, fail, result_, known in (
+                ("stable", failing(()), "preservable", dict(tips, **progress, pending=[sha])),
+                ("final read", failing({2}), "stop", revisions),
+                ("final status", failing({2}, status=True), "stop", revisions)):
+            with self.subTest(name, save=True):
+                with patch.object(ordinary_host, "observe_local", fail):
+                    result, _ = self.host_resume(deepcopy(first), deepcopy(first), rules=rules, save="T002",
+                                                 checks=[checks, checks])
+                self.assertEqual(result_, result["result"], result)
+                if result_ == "stop":
+                    self.assert_inspection(result)
+                    self.assertNotIn("commit", result)
+                self.assert_facts(result, **known)
+
+    def test_host_keeps_proven_progress_when_the_first_head_validation_refuses(self):
+        def rerun(first):
+            first[1]["validation"]["runs"][0]["status"] = "in_progress"
+
+        def failed(first):
+            first[1]["validation"]["runs"][0]["conclusion"] = "failure"
+
+        def unavailable(first):
+            first[3] = OSError("Validation unavailable")
+
+        def reads(change):
+            first = list(self.published_reads())
+            change(first)
+            return first, list(deepcopy(first))
+
+        # Control: without an integration, the head's own pending checks leave tested T001 standing.
+        first, last = reads(rerun)
+        with patch.object(ordinary_host, "installed_resume", wraps=ordinary_host.installed_resume) as child:
+            result, _ = self.host_resume(first, last)
+        child.assert_called_once()
+        self.assert_inspection(result)
+        validation = result["reason"]
+        self.assert_facts(result, **self.tips(), confirmed=["T001"], unproven=[], pending=[])
+
+        # A clean integration keeps both tested ticks; the head's refusal still grants no work.
+        self.integrate_then_tick(False)
+        first, last = reads(rerun)
+        result, _ = self.host_resume(first, last)
+        self.assert_inspection(result)
+        self.assertEqual(([], validation), (result["scope"], result["reason"]))
+        self.assert_facts(result, **self.tips(), confirmed=["T001", "T002"], unproven=[], pending=[])
+
+        for case, (change, _) in self.rejected_integrations().items():
+            if case in ("spec", "task_intent"):
+                continue  # Approval drift refuses before validation; its own test covers the prefix.
+            self.integrate_then_tick(change)
+            for head in (rerun, failed, unavailable):
+                with self.subTest(case=case, head=head.__name__):
+                    first, last = reads(head)
+                    result, _ = self.host_resume(first, last)
+                    self.assert_inspection(result)
+                    self.assertEqual([], result["scope"])
+                    if head is rerun:
+                        self.assertEqual(validation, result["reason"])
+                    # The prefix before the refused integration stands; the later tick earns nothing.
+                    self.assert_facts(result, **self.tips(), confirmed=["T001"], unproven=[], pending=[])
+            # The child's own claims never add the later tick.
+            good = json.loads(self.resume(self.evidence).stdout)
+            with self.subTest(case=case, forged=True), patch.object(
+                    ordinary_host, "installed_resume", return_value=subprocess.CompletedProcess(
+                        [], 1, json.dumps(dict(good, confirmed=["T001", "T002"], unproven=[])), "")):
+                result, _ = self.host_resume(*reads(rerun))
+                self.assertEqual(validation, result["reason"])
+                self.assert_facts(result, **self.tips(), pending=[])
 
     def test_host_refreshes_local_facts_when_the_final_writer_check_stops(self):
         genuine = ordinary_host.verify_writer
@@ -2752,7 +2912,9 @@ class OrdinaryResumeTest(unittest.TestCase):
                     with patch.object(ordinary_host, "installed_resume", wraps=ordinary_host.installed_resume) as child:
                         result, _ = self.host_resume(first if on_refresh else last, last)
                     self.assert_inspection(result)
-                    self.assertEqual(int(on_refresh), child.call_count)
+                    # A first-read refusal runs the installed check once to re-prove earlier progress only.
+                    self.assertEqual(1, child.call_count)
+                    self.assertEqual([], result["scope"])
 
     def test_host_stops_when_current_attempt_order_is_unknown(self):
         first = self.host_reads()
@@ -2768,7 +2930,8 @@ class OrdinaryResumeTest(unittest.TestCase):
                 with patch.object(ordinary_host, "installed_resume", wraps=ordinary_host.installed_resume) as child:
                     result, _ = self.host_resume(unclear, unclear)
                 self.assert_inspection(result)
-                child.assert_not_called()
+                child.assert_called_once()
+                self.assertEqual([], result["scope"])
 
     def test_host_requires_complete_scoped_validation_run_listing(self):
         first = self.host_reads()
@@ -2989,10 +3152,11 @@ class OrdinaryResumeTest(unittest.TestCase):
                 if case == "clean":
                     self.assertEqual("consistent", result["result"], result)
                     continue
-                # The host refuses the ordered parents with other content itself, before the installed check.
-                child.assert_not_called()
+                # The host refuses the ordered parents with other content itself; the installed check only inspects.
+                child.assert_called_once()
                 self.assert_inspection(result)
-                self.assertEqual("Verify the tested revision and ordered merge parents", result["reason"])
+                self.assertEqual(([], "Verify the tested revision and ordered merge parents"),
+                                 (result["scope"], result["reason"]))
 
     def test_host_revalidates_both_sides_of_integrated_base_rename(self):
         stale = self.host_reads()[1]["validation"]

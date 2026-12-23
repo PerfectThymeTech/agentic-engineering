@@ -326,7 +326,8 @@ def verify_approval(feature, github, evidence):
             and prompt["revision"] == approval["reviewed"]
             and ledger["approval_round"] == approval["round"]
             and ledger["data"]["approved_by"].lstrip("@") == user["login"]
-            and ordinary.has_approval_source(ledger["history"][-1], approval["source"]),
+            and ordinary.has_approval_source(ledger["history"][-1], approval["source"])
+            and not any(ordinary.has_approval_source(entry, approval["source"]) for entry in ledger["history"][:-1]),
             "Verify the reviewed revision, approval round and decision source")
     require(approval_reply(comment["body"], text),
             "Verify the original unedited human approval and current write access")
@@ -720,6 +721,15 @@ def observe_local(report):
         withdraw(report, "pending")
 
 
+def refresh_local(report):
+    """Refresh local Git, or withdraw every fact that rests on the earlier local read."""
+    try:
+        observe_local(report)
+    except (Stop, ordinary.Stop, *INCOMPLETE):
+        withdraw(report, "local", "unfinished", "pending", *PROGRESS)
+        raise
+
+
 def frozen(value):
     """Detach a host read from the publisher's records, so later host calls can't change what was checked."""
     return json.loads(json.dumps(value, allow_nan=False))
@@ -736,12 +746,10 @@ def collect(feature, host, report, request=None):
         if request is None:
             # Without its final reads nothing re-proves progress or pending work, but local Git is still current.
             withdraw(report, *PROGRESS, *(["pending"] if report["pending"] else []))
-            try:
-                observe_local(report)
-            except INCOMPLETE:
-                withdraw(report, "local", "unfinished", "pending")
+            with contextlib.suppress(Stop, ordinary.Stop, *INCOMPLETE):
+                refresh_local(report)
         raise
-    observe_local(report)
+    refresh_local(report)
     pending = report["pending"]
 
     def verify_pending(rules):
@@ -768,7 +776,7 @@ def collect(feature, host, report, request=None):
         earlier = {key: report[key] for key in PROGRESS}
         withdraw(report, *PROGRESS, *(["pending"] if claimed else []))
         with contextlib.suppress(Stop, ordinary.Stop, *INCOMPLETE):
-            observe_local(report)
+            refresh_local(report)
             require(report["local"] == local, "Reconcile local work")
             verify_approval(feature, github, evidence)
             rules = frozen(host.validation_policy())
@@ -789,8 +797,14 @@ def collect(feature, host, report, request=None):
         verify_validation(feature, github, evidence, rules, host)
     except (Stop, *INCOMPLETE):
         # The head's own checks don't contradict earlier tasks or a tested pending commit: keep what still holds.
-        with contextlib.suppress(Stop, *INCOMPLETE):
-            verify_history(earlier, rules)
+        # A first read has no earlier agreement, so it re-proves the checkpoint facts as a refusal does, but only
+        # when the approved tasks and their required checks hold and just the head's own results refuse.
+        with contextlib.suppress(Stop, ordinary.Stop, *INCOMPLETE):
+            if request is not None:
+                applicable_checks(feature, github["pr"], evidence, rules)
+                recover(feature, host, request, assignment, github, evidence, rules, report)
+            else:
+                verify_history(earlier, rules)
             if pending:
                 verify_pending(rules)
         raise
@@ -891,10 +905,11 @@ def keep_prefix(feature, evidence, child, event, report):
 
 
 def recover(feature, host, request, assignment, github, evidence, rules, report):
-    """A first-read writer stop has no earlier agreement to recheck: re-prove the checkpoint facts as a refusal does.
+    """A first-read stop has no earlier agreement to recheck: re-prove the checkpoint facts as a refusal does.
 
-    The writer stop and its empty scope stand. Keep only the host's own matching revisions and the progress that
-    both the installed check and the host's history verify; claimed pending work needs the publisher's own tests.
+    The writer or validation stop and its empty scope stand. Keep only the host's own matching revisions and the
+    progress that both the installed check and the host's history verify; claimed pending work needs the
+    publisher's own tests.
     """
     event, task = request
     sides = ("head", "base")
