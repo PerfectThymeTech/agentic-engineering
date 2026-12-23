@@ -1,12 +1,40 @@
 ---
 feature: 283-direct-review-decisions
 gate: analyze
-round: 1
-status: answered
-presentation_id: P283b
+round: 2
+status: open
+revision: cc7dbe3599639207b1ced27901802d1e3dade208
 ---
 
-# Analyze pass 1 (answered)
+# Implementation approval
+
+Analyze pass 2 on the design at `cc7dbe3` found no unresolved findings,
+after the P283b answers were applied. Review the
+[spec](https://github.com/PerfectThymeTech/agentic-engineering/blob/cc7dbe3599639207b1ced27901802d1e3dade208/specs/283-direct-review-decisions/spec.md), [plan](https://github.com/PerfectThymeTech/agentic-engineering/blob/cc7dbe3599639207b1ced27901802d1e3dade208/specs/283-direct-review-decisions/plan.md) and
+[tasks](https://github.com/PerfectThymeTech/agentic-engineering/blob/cc7dbe3599639207b1ced27901802d1e3dade208/specs/283-direct-review-decisions/tasks.md) at that revision.
+
+## Q11: Implementation approval
+
+**Question:** Do you approve the spec, plan, and tasks for implementation?
+
+Why it matters: implementation starts automatically once you approve.
+It replaces the #215/#241 round-start rule with the direct-link rule
+(P283a Q4) and keeps unlinked legacy findings blocking (P283a Q2).
+
+| Option | Description |
+| --- | --- |
+| A | Approve: start implementation |
+| B | Request changes (describe them) |
+
+Answer with a separate pull request comment, for example
+`@copilot approve`, or `@copilot request changes: <what to change>`.
+Approval doesn't authorize a live diagnostic, a lock or a triage run
+on #185, or lift the
+[#185 hold](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7838024897).
+
+---
+
+## Analyze pass 1 (answered)
 
 **P283b**: [@marvinbuss answered Q6: A, Q7: A, Q8: A, Q9: A, Q10: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990748421)
 on 2026-12-23. Q7 and Q9 are recorded in the
@@ -55,9 +83,9 @@ Implementation approval is asked separately after a clean pass.
 | [U1](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/specs/283-direct-review-decisions/research.md#L143-L160) | MEDIUM | research.md:143-160; spec.md:218-229 | Outcome evidence for triage instructions is planned but not in FR-004 | Q9 |
 | [A1](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/specs/283-direct-review-decisions/plan.md) | MEDIUM | plan.md (Source Code); .github/workflows/sdd-review-triage.md:366-367 | Imported review-triager agent instructions aren't planned for the FR-003 link line | Q10 |
 
-## Ready
+### Ready
 
-## Q6: Constrained-field citations
+### Q6: Constrained-field citations
 
 **Question:** How should tasks cite the constrained data-model fields? (C1, HIGH)
 
@@ -86,7 +114,7 @@ Depends on: none. Covers: [C1](https://github.com/PerfectThymeTech/agentic-engin
 
 **Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990748421).
 
-## Q7: Reject in a resolved thread
+### Q7: Reject in a resolved thread
 
 **Question:** Should a `triage: reject` in a resolved thread still need a linked triage reply? (I1, HIGH)
 
@@ -113,7 +141,7 @@ Depends on: none. Covers: [I1](https://github.com/PerfectThymeTech/agentic-engin
 
 **Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990748421).
 
-## Q8: Test coverage gaps
+### Q8: Test coverage gaps
 
 **Question:** How should the tasks cover SC-001, SC-002 entry points, SC-003 and SC-004? (G2 HIGH, G1 MEDIUM, G3 MEDIUM)
 
@@ -143,7 +171,7 @@ Depends on: none. Covers: [G2, G1, G3](spec.md#measurable-outcomes).
 
 **Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990748421).
 
-## Q9: Instructions outcome evidence
+### Q9: Instructions outcome evidence
 
 **Question:** What outcome evidence handles a `triage: <instructions>` decision? (U1, MEDIUM)
 
@@ -168,7 +196,7 @@ Depends on: none. Covers: [U1](https://github.com/PerfectThymeTech/agentic-engin
 
 **Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990748421).
 
-## Q10: Imported triager instructions
+### Q10: Imported triager instructions
 
 **Question:** How should the imported review-triager instructions learn the FR-003 link line? (A1, MEDIUM)
 
@@ -196,11 +224,11 @@ Depends on: none. Covers: [A1](https://github.com/PerfectThymeTech/agentic-engin
 
 **Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990748421).
 
-## Blocked
+### Blocked
 
 None.
 
-## Settled
+### Settled
 
 - Q6–Q10 (P283b, analyze pass 1): settled by the reply above; see each
   **Answer** line.
