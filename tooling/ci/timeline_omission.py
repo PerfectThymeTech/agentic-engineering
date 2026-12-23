@@ -435,15 +435,14 @@ class Budget:
         return min(left, REQUEST_SECONDS)
 
     def record(self, api: str, remaining: object, limit: object) -> None:
-        """Keep an API's reported allowance; the first report is checked at once."""
+        """Keep and check every reported allowance, including the final response."""
         if api not in APIS:
             raise ValueError("unknown api")
         if type(remaining) is not int or type(limit) is not int or not 0 <= remaining <= limit \
                 or limit < 1:
             self._refuse("source_unavailable")
-        first = api not in self.reserve
         self.reserve[api] = (remaining, limit)
-        if first and remaining < limit * RESERVE:
+        if remaining < limit * RESERVE:
             self._refuse("rate_reserve")
 
 

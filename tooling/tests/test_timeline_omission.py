@@ -487,16 +487,14 @@ class BudgetTest(unittest.TestCase):
         self.clock.now += 290
         self.assertEqual(self.budget.request("rest"), 10)
 
-    def test_reserve_is_checked_before_each_request(self):
+    def test_a_later_low_report_refuses_immediately_for_both_apis(self):
         self.budget.request("rest")
         self.budget.record("rest", 5000, 5000)
         self.budget.request("rest")
         self.budget.record("rest", 2500, 5000)
         self.budget.request("rest")
-        self.budget.record("rest", 2499, 5000)
-        self.budget.request("graphql")
-        self.budget.record("graphql", 4000, 5000)
-        self.assertRefuses("rate_reserve", lambda: self.budget.request("rest"))
+        self.assertRefuses("rate_reserve", lambda: self.budget.record("rest", 2499, 5000))
+        self.assertRefuses("rate_reserve", lambda: self.budget.request("graphql"))
 
     def test_the_first_report_of_each_api_is_checked_at_once(self):
         self.budget.request("graphql")
@@ -1112,6 +1110,28 @@ class RunTest(unittest.TestCase):
         low = {"x-ratelimit-remaining": "2499", "x-ratelimit-limit": "5000"}
         self.github.patch["timeline_page"] = lambda g, u, p, d: replace(d(u, p), headers=dict(d(u, p).headers, **low))
         self.assertEqual(self.outcome(), tom.Stopped("rate_reserve"))
+
+    def test_final_rest_response_below_reserve_stops(self):
+        def low_on_final_head(github, url, payload, default):
+            response = default(url, payload)
+            if len(github.calls) == 25:
+                return replace(response, headers=dict(REST_RATE, **{"x-ratelimit-remaining": "2499"}))
+            return response
+
+        self.github.patch["pull"] = low_on_final_head
+        self.assertEqual(self.outcome(), tom.Stopped("rate_reserve"))
+        self.assertEqual(len(self.github.calls), 25)
+
+    def test_final_graphql_page_below_reserve_stops_before_final_head_check(self):
+        def low_on_final_page(github, url, payload, default):
+            data = json.loads(default(url, payload).body)
+            if len(github.calls) == 24:
+                data["data"]["rateLimit"] = dict(GRAPHQL_RATE, remaining=2499)
+            return respond(data)
+
+        self.github.patch["labels"] = low_on_final_page
+        self.assertEqual(self.outcome(), tom.Stopped("rate_reserve"))
+        self.assertEqual(len(self.github.calls), 24)
 
     def test_scenario_5_a_second_attempt(self):
         self.assertStopsBeforeHistory("not_first_attempt", dict(self.env, GITHUB_RUN_ATTEMPT="2"))
