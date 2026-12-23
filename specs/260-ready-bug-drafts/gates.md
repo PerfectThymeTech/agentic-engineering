@@ -11,12 +11,12 @@ analyze_passes: 11
 accepted_risks: 1
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: done
 converge: pending
 converge_passes: 2
 converge_gap_passes: 0
 review_rounds: 10
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # Gate ledger: 260-ready-bug-drafts
@@ -127,3 +127,5 @@ on the human's behalf.
 - 2026-12-22 — implementation approval requested (Q16, analyze round 6, design revision da48b6c5a85051cf3a521b22aa3cd9d130aa5554)
 - 2026-12-22 — review round 10: 0 applied, 0 rejected, 3 escalated
 - 2026-12-22 — approved for implementation by @marvinbuss (Q16: A, PR #262 comment 7972428185, design revision da48b6c5a85051cf3a521b22aa3cd9d130aa5554; head 5b6af00 verified, design files unchanged since da48b6c, sole writer)
+- 2026-12-23 — T005 done: publish_handoff sends at most one issue body PATCH; a ready readback with the trust snapshot and byte-identical handoff region gets the race line, any other ready, raised or unusable outcome gets the neutral line, with no notice or second write; return to draft keeps the fallback; test_readiness 173 OK, test_pr_state 100 OK, full suite 1429 with only the 2 environment-only test_supply_chain failures
+- 2026-12-23 — implementation complete

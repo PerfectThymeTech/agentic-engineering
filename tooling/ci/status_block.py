@@ -384,8 +384,8 @@ def revision(pr: dict) -> tuple:
             (head.get("repo") or {}).get("full_name"), head.get("sha"), base.get("sha"), base.get("ref"))
 
 
-def with_handoff(body: str, item: notify.Handoff | None) -> str:
-    """Change only the handoff at the front of the owned status, not the author's text or gate details."""
+def handoff_region(body: str) -> tuple[int, int, str]:
+    """The exact handoff slice at the front of the owned status, separators included, and its newline."""
     region = status_region(body)
     if not region:
         raise ValueError("Missing status region")
@@ -395,15 +395,27 @@ def with_handoff(body: str, item: notify.Handoff | None) -> str:
     before, separator, rest = block.partition(heading)
     if not separator or heading in rest:
         raise ValueError("Ambiguous status heading")
+    start = end = region.start() + len(before) + len(heading)
     if HANDOFF_START in body or HANDOFF_END in body:
         if (body.count(HANDOFF_START) != 1 or body.count(HANDOFF_END) != 1
                 or not rest.startswith(HANDOFF_START + newline) or HANDOFF_END + newline * 2 not in rest):
             raise ValueError("Ambiguous handoff region")
-        rest = rest.split(HANDOFF_END + newline * 2, 1)[1]
+        end += rest.index(HANDOFF_END + newline * 2) + len(HANDOFF_END + newline * 2)
+    return start, end, newline
+
+
+def with_handoff(body: str, item: notify.Handoff | None) -> str:
+    """Change only the handoff at the front of the owned status, not the author's text or gate details."""
+    start, end, newline = handoff_region(body)
+    notice = ""
     if item:
-        notice = notify.handoff_body(item).replace("\n", newline)
-        rest = newline.join((HANDOFF_START, notice, HANDOFF_END, "", rest))
-    return body[:region.start()] + before + heading + rest + body[region.end():]
+        notice = newline.join((HANDOFF_START, notify.handoff_body(item).replace("\n", newline), HANDOFF_END, "", ""))
+    return body[:start] + notice + body[end:]
+
+
+def handoff_slice(body: str) -> str:
+    start, end, _ = handoff_region(body)
+    return body[start:end]
 
 
 def start_notice(event: ReadyHandoff, starts: tuple[Start, ...]) -> notify.Handoff:
@@ -437,6 +449,34 @@ def current_handoff(item: notify.Handoff, holds: Holds) -> notify.Handoff:
     return item
 
 
+ISSUE_RACE = ("**Manual action required** · `{head}` · Maintainer: this pull request became ready while the sweep "
+              "published the draft-only notice about its ineligible closing issue (shown as **Manual action "
+              "required** or **Held**), so that notice no longer applies. Remove it from the pull request status; "
+              "the sweep doesn't remove it.")
+ISSUE_UNCONFIRMED = ("**Manual action required** · `{head}` · Maintainer: the sweep tried to publish the draft-only "
+                     "notice about this pull request's ineligible closing issue (shown as **Manual action required** "
+                     "or **Held**) but couldn't confirm the result. If the pull request is ready, remove that notice "
+                     "from its status if it's there; if it's still a draft, a later sweep rechecks it while it stays "
+                     "in scope.")
+
+
+def trust_snapshot(current: tuple) -> tuple:
+    """A `revision()` without draft, body and updated_at, which a ready transition and the write itself change."""
+    return current[:2] + current[3:5] + current[7:]
+
+
+def confirmed_revision(pr: dict) -> tuple | None:
+    """The revision of a usable post-write read, or None when a compared field is missing or malformed."""
+    try:
+        current = revision(pr)
+    except notify.REVIEW_READ_ERRORS:
+        return None
+    if (type(pr.get("draft")) is not bool or pr.get("state") != "open" or not isinstance(pr.get("body"), str)
+            or any(value is None for index, value in enumerate(current) if index != 6)):  # 6: updated_at
+        return None
+    return current
+
+
 def publish_handoff(item: notify.Handoff, *, repo: str, issue: str, pr: dict,
                     read_pr: Callable[[], dict], read_holds: Callable[[dict], Holds],
                     patch_body: Callable[[str], None], notice: Callable[[str, str], None],
@@ -445,6 +485,8 @@ def publish_handoff(item: notify.Handoff, *, repo: str, issue: str, pr: dict,
     text = notify.handoff_body(item)
     issue_handoff = item.kind == "issue"
     live = pr
+    # After the one `issue` body PATCH, never write again: report a ready race or an unknown state instead.
+    report = None
     try:
         body = pr["body"]
         if (pr["state"] != "open" or pr["head"]["repo"]["full_name"] != repo
@@ -459,8 +501,20 @@ def publish_handoff(item: notify.Handoff, *, repo: str, issue: str, pr: dict,
         if revision(live) != revision(pr):
             raise ValueError("Concurrent PR change")
         if updated != body:
+            if issue_handoff:
+                report = ISSUE_UNCONFIRMED
             patch_body(updated)
             live = read_pr()
+            if issue_handoff:
+                current_revision = confirmed_revision(live)
+                if current_revision is None:
+                    raise ValueError("Unconfirmed handoff write")
+                if not live["draft"]:
+                    if (trust_snapshot(current_revision) == trust_snapshot(revision(pr))
+                            and handoff_slice(live["body"]) == handoff_slice(updated)):
+                        report = ISSUE_RACE
+                    raise ValueError("Ready during publication")
+                report = None
             expected = {**pr, "body": updated, "updated_at": live.get("updated_at")}
             if revision(live) != revision(expected):
                 raise ValueError("Handoff changed while publishing")
@@ -473,7 +527,9 @@ def publish_handoff(item: notify.Handoff, *, repo: str, issue: str, pr: dict,
         notice(item.round_id, text)
         return True
     except notify.REVIEW_READ_ERRORS:
-        if issue_handoff and live.get("draft") is False:
+        if report:
+            text = report.format(head=item.head[:12])
+        elif issue_handoff and isinstance(live, dict) and live.get("draft") is False:
             return False
         if summary is not None:
             print(text, file=summary)

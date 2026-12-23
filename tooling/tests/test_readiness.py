@@ -109,7 +109,7 @@ class DraftFixture(unittest.TestCase):
     def setUp(self):
         repo = {"id": 18, "full_name": REPO}
         self.pr = {
-            "number": 7, "node_id": "PR_7", "state": "open", "draft": True,
+            "number": 7, "node_id": "PR_7", "state": "open", "draft": True, "title": "feat(example): Example",
             "created_at": "2026-12-10T09:00:00Z", "body": "Closes #42", "labels": [],
             "user": {"type": "User", "login": "author", "id": 33}, "changed_files": 2,
             "head": {"repo": repo.copy(), "ref": BRANCH, "sha": HEAD},
@@ -2071,6 +2071,240 @@ class SweepTest(SweepFixture):
                     self.assertEqual(result["body"], self.pr["body"])
                     self.assertEqual(result["summary"], "")
                     self.assertFalse(result["comments"] or result["writes"] or result["validation"])
+
+    RACE_LINE = (f"**Manual action required** · `{HEAD[:12]}` · Maintainer: this pull request became ready while the "
+                 "sweep published the draft-only notice about its ineligible closing issue (shown as **Manual action "
+                 "required** or **Held**), so that notice no longer applies. Remove it from the pull request status; "
+                 "the sweep doesn't remove it.\n")
+    NEUTRAL_LINE = (f"**Manual action required** · `{HEAD[:12]}` · Maintainer: the sweep tried to publish the draft-only "
+                    "notice about this pull request's ineligible closing issue (shown as **Manual action required** or "
+                    "**Held**) but couldn't confirm the result. If the pull request is ready, remove that notice from "
+                    "its status if it's there; if it's still a draft, a later sweep rechecks it while it stays in "
+                    "scope.\n")
+
+    def publication(self, during_patch=None, *, setup=None, readback=None, tracked=False, labels=None):
+        """Sweep an ineligible draft, logging every body PATCH and the tracking writes made after fixture setup."""
+        case = type(self)(self._testMethodName)
+        case.setUp()
+        try:
+            case.issue_labels = [{"name": "sdd:triage"}] if labels is None else labels
+            if setup:
+                setup(case)
+            if tracked:
+                case.store.open()
+            calls, comments = len(case.calls), [row.copy() for row in case.comments]
+            patches, after_write = [], []
+            request = case.api.gh
+
+            def gh(args, *, timeout):
+                if args[1:4] == ["--method", "PATCH", f"repos/{REPO}/pulls/7"]:
+                    patches.append(args[-1].removeprefix("body="))
+                    write = lambda: request(args, timeout=timeout)  # noqa: E731
+                    try:
+                        return during_patch(case, write) if during_patch else write()
+                    finally:
+                        after_write.append(True)
+                if after_write == [True] and readback and args[-1] == f"repos/{REPO}/pulls/7":
+                    after_write.append(False)
+                    return readback(case, lambda: request(args, timeout=timeout))
+                return request(args, timeout=timeout)
+
+            with patch.object(case.api, "gh", gh):
+                case.sweep()
+            return {"draft": case.pr["draft"], "body": case.pr["body"], "summary": case.summary.getvalue(),
+                    "patches": patches, "writes": len(case.writes), "tracking": case.calls[calls:],
+                    "comments": [row["body"] for row in case.comments], "before": [row["body"] for row in comments],
+                    "validation": case.ci.call_count, "tracked": tracked}
+        finally:
+            case.doCleanups()
+
+    def assert_race_report(self, result, line, *, patches=1):
+        self.assertEqual(len(result["patches"]), patches)
+        self.assertEqual(result["summary"], line)
+        self.assertEqual(result["tracking"], [])
+        self.assertEqual(result["comments"], result["before"])
+        self.assertFalse(result["writes"] or result["validation"])
+
+    @staticmethod
+    def made_ready(case, write, *, edit=None):
+        response = write()
+        case.event("ready_for_review")
+        case.pr["body"] += "\n\nAuthor edit after the write."
+        if edit:
+            edit(case)
+        return response
+
+    def test_draft_made_ready_at_the_issue_write_gets_only_the_race_line(self):
+        for tracked in (False, True):
+            with self.subTest(tracked=tracked):
+                result = self.publication(self.made_ready, tracked=tracked)
+                self.assert_race_report(result, self.RACE_LINE)
+                self.assertFalse(result["draft"])
+                self.assertEqual(result["body"], result["patches"][0] + "\n\nAuthor edit after the write.")
+                self.assertIn("isn't an eligible SDD request type", status_block.handoff_slice(result["body"]))
+
+    def test_race_line_covers_hold_return_and_crlf_renderings(self):
+        def returned(case):
+            case.event("ready_for_review")
+            case.event("convert_to_draft")
+
+        def crlf(case):
+            case.pr["body"] = case.pr["body"].replace("\n", "\r\n")
+
+        renderings = {"hold": (lambda case: case.event("labeled"), "sdd:hold-ready"),
+                      "return": (returned, "returned to draft"),
+                      "crlf": (crlf, "\r\n<!-- sdd-handoff:end -->\r\n\r\n")}
+        for name, (setup, written) in renderings.items():
+            for tracked in (False, True):
+                with self.subTest(rendering=name, tracked=tracked):
+                    result = self.publication(self.made_ready, setup=setup, tracked=tracked)
+                    self.assert_race_report(result, self.RACE_LINE)
+                    self.assertIn(written, result["patches"][0])
+
+    def test_each_race_guard_alone_gets_the_neutral_line(self):
+        def retarget_ref(case):
+            case.pr["base"]["ref"] = "release"
+
+        def retarget_sha(case):
+            case.pr["base"]["sha"] = "d" * 40
+
+        def exempt(case):
+            case.pr["labels"].append({"name": "sdd:exempt"})
+
+        def edited(case):
+            case.pr["body"] = case.pr["body"].replace("isn't an eligible SDD request type", "isn't eligible")
+
+        def moved(case):
+            region = status_block.handoff_slice(case.pr["body"])
+            body = case.pr["body"].replace(region, "")
+            case.pr["body"] = body.replace("Gate details\n", "Gate details\n" + region)
+
+        for name, edit in (("base ref", retarget_ref), ("base sha", retarget_sha), ("exempt", exempt),
+                           ("edited region", edited), ("moved region", moved)):
+            for tracked in (False, True):
+                with self.subTest(guard=name, tracked=tracked):
+                    result = self.publication(lambda case, write: self.made_ready(case, write, edit=edit),
+                                              tracked=tracked)
+                    self.assert_race_report(result, self.NEUTRAL_LINE)
+
+    def test_unconfirmed_issue_write_gets_the_neutral_line(self):
+        def failed(case, read):
+            raise subprocess.CalledProcessError(1, "gh")
+
+        def without(*path):
+            def read(case, original):
+                live = json.loads(original())
+                parent = live
+                for key in path[:-1]:
+                    parent = parent[key]
+                del parent[path[-1]]
+                return json.dumps(live)
+            return read
+
+        def replaced(**changes):
+            return lambda case, original: json.dumps({**json.loads(original()), **changes})
+
+        def raised(case, write):
+            raise subprocess.CalledProcessError(1, "gh")
+
+        def applied_then_raised(case, write):
+            write()
+            raise subprocess.CalledProcessError(1, "gh")
+
+        readbacks = {"failed read": failed, "list": lambda case, original: "[]",
+                     "not json": lambda case, original: "{", "no draft": without("draft"),
+                     "draft not bool": replaced(draft="true"), "closed": replaced(state="closed"),
+                     "no head sha": without("head", "sha"), "no body": without("body"),
+                     "body not str": replaced(body=None), "no title": without("title"),
+                     "no labels": without("labels"), "no base ref": without("base", "ref")}
+        for name, readback in readbacks.items():
+            for tracked in (False, True):
+                with self.subTest(readback=name, tracked=tracked):
+                    result = self.publication(readback=readback, tracked=tracked)
+                    self.assert_race_report(result, self.NEUTRAL_LINE)
+                    self.assertTrue(result["draft"])
+        for name, during in (("raised", raised), ("applied then raised", applied_then_raised)):
+            for tracked in (False, True):
+                with self.subTest(patch=name, tracked=tracked):
+                    result = self.publication(during, tracked=tracked)
+                    self.assert_race_report(result, self.NEUTRAL_LINE)
+                    self.assertEqual(result["body"] == result["patches"][0], name == "applied then raised")
+
+    def test_return_to_draft_during_the_write_keeps_the_draft_fallback(self):
+        def bounce(case, write):
+            response = write()
+            case.event("ready_for_review")
+            case.event("convert_to_draft")
+            return response
+
+        issue = self.publication()["summary"]
+        self.assertIn("isn't an eligible SDD request type", issue)
+        for tracked in (False, True):
+            with self.subTest(tracked=tracked):
+                result = self.publication(bounce, tracked=tracked)
+                self.assert_race_report(result, issue)
+                self.assertTrue(result["draft"])
+
+    def test_race_report_controls(self):
+        first = self.publication()
+        self.assertEqual(len(first["patches"]), 1)
+        self.assertEqual(len(first["comments"]), 1)
+        self.assertIn("isn't an eligible SDD request type", first["summary"])
+
+        def published(case):
+            case.sweep()
+            case.summary = StringIO()
+
+        again = self.publication(setup=published)
+        self.assertEqual(again["patches"], [])
+        self.assertEqual(again["summary"], first["summary"])
+        self.assertEqual(again["comments"], first["comments"])
+
+        def ready_before_write(case):
+            read_holds = readiness_github.read_holds
+
+            def mark_ready(api, pr):
+                holds = read_holds(api, pr)
+                if reader.call_count == 3:
+                    case.event("ready_for_review")
+                return holds
+
+            reader = case.enterContext(patch.object(readiness_github, "read_holds", side_effect=mark_ready))
+
+        for tracked in (False, True):
+            with self.subTest(tracked=tracked):
+                ready = self.publication(setup=ready_before_write, tracked=tracked)
+                self.assert_race_report(ready, "", patches=0)
+
+    def test_disputed_and_uncertain_handoffs_keep_their_race_behavior(self):
+        def disputed(case):
+            state = case.store.open()
+            round_id = readiness_github.read_holds(case.api, case.pr).round_id
+            ready = readiness.Reservation(round_id, HEAD, "ready", 50, 1, writer=81, history="f" * 64)
+            case.store.update(state, state.reserve(ready).finish(ready, "disputed"))
+
+        def uncertain(case):
+            case.issue_labels = [{"name": "bug"}]
+            case.during_write = lambda: "{}"
+            case.sweep()
+            case.issue_labels = [{"name": "sdd:triage"}]
+            case.summary = StringIO()
+            case.pr["body"] = status_block.with_handoff(case.pr["body"], None)
+
+        for name, setup, text in (("disputed", disputed, "racing change"),
+                                  ("uncertain", uncertain, "do not repeat the operation")):
+            with self.subTest(kind=name):
+                quiet = self.publication(setup=setup)
+                raced = self.publication(self.made_ready, setup=setup)
+                self.assertIn(text, raced["summary"])
+                self.assertNotIn("couldn't confirm", raced["summary"])
+                self.assertNotIn("became ready while", raced["summary"])
+                self.assertEqual(raced["summary"], quiet["summary"])
+                self.assertEqual(raced["patches"], quiet["patches"])
+                self.assertEqual(raced["tracking"], [])
+                self.assertEqual(raced["comments"], raced["before"])
+                self.assertEqual(status_block.handoff_slice(raced["body"]), status_block.handoff_slice(quiet["body"]))
+                self.assertEqual(len(raced["patches"]), 1)
 
     def test_corrected_issue_label_promotes_and_replaces_the_notice(self):
         self.issue_labels = [{"name": "sdd:triage"}]
