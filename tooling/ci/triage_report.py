@@ -237,6 +237,7 @@ class Selection:
     grouped_source: int | None = None
     stale_inline_source: tuple[int, str | None] | None = None
     display_revision: str | None = None  # A known response revision shown without binding its instruction.
+    issued_node: str | None = None  # The node a bound index was issued for, when no instruction carries it.
 
 
 def _text(value: object) -> str:
@@ -704,9 +705,11 @@ def grouped(snapshot: Snapshot) -> list[Selection]:
         # Written at another head than its index was issued for, the response never bound to that index:
         # it carries no instruction, so its effects stay blocking history and never earn credit.
         public = _public(snapshot, source)
+        nodes = {e["key"]: e["thread"] for e in record["entries"]}
         return [Selection(entry, state=RECONFIRM, reason=STALE,
                           grouped_source=source if public and entry in winner.ids else None,
-                          display_revision=found.revision if entry in winner.ids else None) for entry in named]
+                          display_revision=found.revision if entry in winner.ids else None,
+                          issued_node=nodes.get(entry)) for entry in named]
     issued_entries = {e["key"]: e for e in record["entries"]}
 
     def issued(entry: str) -> Instruction:
@@ -722,7 +725,9 @@ def grouped(snapshot: Snapshot) -> list[Selection]:
         return everyone(INCOMPLETE, GAP)
     if changed or issued_entries != current:
         # Keep the original decision attached so its earlier effects stay readable as history, never as credit.
-        return [Selection(entry, issued(entry) if entry in winner.ids else None, RECONFIRM, STALE) for entry in named]
+        return [Selection(entry, issued(entry) if entry in winner.ids else None, RECONFIRM, STALE,
+                          issued_node=issued_entries[entry]["thread"] if entry in issued_entries else None)
+                for entry in named]
     return [_revision(snapshot, entry, issued(entry)) for entry in winner.ids]
 
 
@@ -866,8 +871,10 @@ def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | N
 
 
 def _links(snapshot: Snapshot, entry: str | None, instruction: Instruction | None,
-           found: Proof | None, grouped_source: int | None = None, *, inline_source: int | None = None) -> dict[str, str]:
-    """Only public GitHub links built from validated numbers and hashes; nothing copied from input."""
+           found: Proof | None, grouped_source: int | None = None, *, inline_source: int | None = None,
+           node: str | None = None) -> dict[str, str]:
+    """Only public GitHub links built from validated numbers and hashes; nothing copied from input.
+    The thread link needs the known node (`node`, else the instruction's), never a matching root alone."""
     pr = f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}"
     links = {}
     if instruction and _number(instruction.source):
@@ -879,7 +886,8 @@ def _links(snapshot: Snapshot, entry: str | None, instruction: Instruction | Non
         links["instruction"] = f"{pr}#issuecomment-{grouped_source}"
     elif inline_source:
         links["instruction"] = f"{pr}#discussion_r{inline_source}"
-    if entry and re.fullmatch(r"E[1-9][0-9]*", entry) and _thread(snapshot, entry):
+    expected = node if node is not None else (instruction.thread if instruction else None)
+    if entry and re.fullmatch(r"E[1-9][0-9]*", entry) and _thread(snapshot, entry, expected):
         links["thread"] = f"{pr}#discussion_r{entry[1:]}"
     if found:
         links["verdict"] = f"{pr}#discussion_r{found.verdict}"
@@ -901,7 +909,8 @@ def judge(snapshot: Snapshot, chosen: Selection) -> Classification:
             via = "inline"
         elif chosen.display_revision:
             revision = chosen.display_revision
-        links = _links(snapshot, entry, instruction, None, chosen.grouped_source, inline_source=source)
+        links = _links(snapshot, entry, instruction, None, chosen.grouped_source, inline_source=source,
+                       node=None if instruction else chosen.issued_node)
         return Classification(entry, chosen.state, chosen.reason, revision, via, links)
     if not all(snapshot.covered(s) for s in ("threads", "permissions", "commits")):
         return Classification(entry, INCOMPLETE, GAP, revision, via, _links(snapshot, entry, instruction, None))
@@ -1053,8 +1062,13 @@ def _resolution_transitions(snapshot: Snapshot, source: int, entry: str, revisio
     malformed = False
     for event in snapshot.history["timeline"]:
         if (event.get("event") != "review_thread_resolution" or _number(event.get("source")) != source
-                or f"E{_number(event.get('root'))}" != entry or event.get("revision") != revision):
+                or f"E{_number(event.get('root'))}" != entry):
             continue
+        if not _HEAD.fullmatch(_text(event.get("revision"))):
+            malformed = True  # No revision to attribute it to: it can never prove this one's absence.
+            continue
+        if event.get("revision") != revision:
+            continue  # A valid other revision is that revision's evidence, never this one's.
         before, after = event.get("before"), event.get("after")
         run, attempt = _number(event.get("run")), _number(event.get("attempt"))
         if (event.get("thread") != thread["id"] or not isinstance(before, bool) or not isinstance(after, bool)
@@ -1260,6 +1274,7 @@ def effects(snapshot: Snapshot) -> list[Effect]:
     for (source, entry, revision), (instruction, _) in observed.items():
         if instruction is not None and revision is not None:
             targets.setdefault((source, entry, revision), None)
+    unattributed: dict[tuple[int, str], set[str]] = {}
     for event in snapshot.history["timeline"]:
         if event.get("event") != "review_thread_resolution":
             continue
@@ -1269,6 +1284,8 @@ def effects(snapshot: Snapshot) -> list[Effect]:
         if source and root and _HEAD.fullmatch(revision):
             target = (source, f"E{root}", revision)
             targets.setdefault(target, None)
+        elif source and root:
+            unattributed.setdefault((source, f"E{root}"), set()).add(_text(event.get("thread")))
     results = []
     for target in dict.fromkeys((*targets, *observed)):
         source, entry, revision = target
@@ -1294,6 +1311,19 @@ def effects(snapshot: Snapshot) -> list[Effect]:
             elif revision is not None and target in targets:
                 key = (source, entry, revision, kind)
                 results.append(read(snapshot, key, receipts.get(key, []), instruction, context_missing=context_missing))
+    for (source, entry), nodes in unattributed.items():
+        if any(target[:2] == (source, entry) for target in targets):
+            continue  # Each of its readings already treats the unattributed observation as uncertainty.
+        # A transition without a valid revision is never absence: one blocking row, attributed to no revision.
+        node = nodes.pop() if len(nodes) == 1 else ""
+        instruction = (instructions.get((source, entry))
+                       or _historical_inline(snapshot, source, _thread(snapshot, entry))
+                       or _historical_grouped(snapshot, source, entry))
+        if instruction and instruction.thread and instruction.thread != node:
+            node = ""
+        results.append(Effect(source, _identity(snapshot, entry, node), None, "resolution",
+                              {"receipts": None, "readbacks": None}, UNCERTAIN, ("transition",),
+                              _links(snapshot, entry, instruction, None, node=node)))
     return results
 
 
@@ -1309,7 +1339,8 @@ def render(snapshot: Snapshot) -> dict:
     for item in classify(snapshot):
         targets.append(item.entry)
         # A target ID is printed only when it names one recorded thread; otherwise the ordinal identifies it.
-        extra = {"entry": item.entry} if item.entry and "thread" in item.links else {}
+        named = item.entry and re.fullmatch(r"E[1-9][0-9]*", item.entry) and _thread(snapshot, item.entry)
+        extra = {"entry": item.entry} if named else {}
         rows.append(_row("thread" if item.entry else "group", item.state, item.reason, item.revision,
                          item.links, via=item.via, **extra))
     pr = f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}"

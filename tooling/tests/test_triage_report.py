@@ -1516,6 +1516,75 @@ class EffectTest(unittest.TestCase):
                     self.assertEqual((resolution.state, resolution.blocking, resolution.missing),
                                      ("uncertain", True, ("transition",)))
 
+    def test_transition_without_a_valid_revision_is_never_absence(self):
+        """E5034162339: an omitted or malformed revision cannot be attributed, so it never proves absence."""
+        transition = {"event": "review_thread_resolution", "source": 901, "root": 10, "thread": "PRRT_10",
+                      "run": RUN, "attempt": 1, "before": False, "after": True}
+        malformed = ("omitted", None, "", 7, True, HEAD[:12], HEAD.upper(), HEAD + "0")
+        # Existing rows: with receipts (open thread, failed write) or with a selected instruction only.
+        for revision in malformed:
+            for start in (interrupted, lambda: acknowledged((10,))):
+                with self.subTest(revision=revision, start=start.__name__):
+                    document = start()
+                    observation = dict(transition)
+                    if revision != "omitted":
+                        observation["revision"] = revision
+                    document["history"]["timeline"].append(observation)
+                    resolution = [e for e in report.effects(report.load(document)) if e.kind == "resolution"]
+                    self.assertEqual([(e.revision, e.state, e.blocking, e.missing) for e in resolution],
+                                     [(HEAD, "uncertain", True, ("transition",))])
+        # It also withholds a confirmation that the attributed transition alone would earn.
+        document = interrupted()
+        self.resolve(document)
+        document["history"]["timeline"].append(dict(transition, revision=None))
+        self.assertEqual(effects(document), [self.CONFIRMED, ("E10", "resolution", "uncertain", ("transition",))])
+        # Controls: a valid other revision is that revision's own history, never this reading's evidence.
+        for start, state in ((interrupted, "absent"), (lambda: self.resolved(), "confirmed")):
+            document = start()
+            document["history"]["timeline"].append(dict(transition, revision=OLD))
+            found = [(e.revision, e.kind, e.state) for e in report.effects(report.load(document))]
+            self.assertIn((HEAD, "resolution", state), found)
+            self.assertIn((OLD, "resolution", "uncertain"), found)
+
+    def resolved(self):
+        document = interrupted()
+        self.resolve(document)
+        return document
+
+    def test_transition_only_observation_without_a_valid_revision_reads_uncertain(self):
+        """E5034162339: with no reading to join, it gets its own blocking row attributed to no revision."""
+        pr = "https://github.com/octo/repo/pull/14"
+        transition = {"event": "review_thread_resolution", "root": 10, "run": RUN, "attempt": 1,
+                      "before": False, "after": True}
+        for source, instruction in ((901, {"instruction": f"{pr}#issuecomment-901"}), (999, {})):
+            for node, verified in (("PRRT_10", True), ("PRRT_99", False), ("omitted", False), (5, False)):
+                for revision in ("omitted", None, HEAD[:12], 7):
+                    with self.subTest(source=source, node=node, revision=revision):
+                        document = acknowledged((10,))
+                        recorded = document["history"]
+                        # A later group supersedes 901, so no selection or receipt reads this source.
+                        recorded["timeline"].append(comment(902, "triage: explain why", "2026-12-03T01:00:00Z"))
+                        observation = dict(transition, source=source)
+                        for field, value in (("thread", node), ("revision", revision)):
+                            if value != "omitted":
+                                observation[field] = value
+                        recorded["timeline"].append(observation)
+                        result = report.render(report.load(document))
+                        self.assertEqual([(e["kind"], e["state"], e["blocking"], e["revision"], e["current"],
+                                           e["missing"], e["observations"]) for e in result["effects"]],
+                                         [("resolution", "uncertain", True, None, False, ["transition"],
+                                           {"receipts": None, "readbacks": None})])
+                        [row] = result["effects"]
+                        expected = dict(instruction, **({"thread": f"{pr}#discussion_r10"} if verified else {}))
+                        self.assertEqual(row["links"], expected)
+                        self.assertEqual(row.get("thread"), 10 if verified else None)
+        # Without a source or root nothing identifies it, as before.
+        for field in ("source", "root"):
+            document = acknowledged((10,))
+            document["history"]["timeline"].append(comment(902, "triage: explain why", "2026-12-03T01:00:00Z"))
+            document["history"]["timeline"].append({**transition, "source": 901, field: None})
+            self.assertEqual(report.effects(report.load(document)), [])
+
     def test_receipts_need_a_triage_run_on_this_branch(self):
         for name, change in (("other branch", {"ref": "refs/heads/other"}), ("no branch", {"ref": None}),
                              ("other workflow", {"path": ".github/workflows/ci.yml"}), ("no workflow", {"path": None})):
@@ -2278,6 +2347,28 @@ class EffectReportTest(unittest.TestCase):
                           ("E10", "reconfirmation_required", "stale", self.NEW, "unknown")])
         self.assertFalse(any(e.state == "confirmed" for e in report.effects(loaded)))
 
+    def test_unbound_stale_target_links_its_thread_by_the_issued_node_only(self):
+        """E5034162329: a response at another head binds no instruction, yet its index's node still decides."""
+        pr = "https://github.com/octo/repo/pull/14"
+        for node in ("PRRT_10", "PRRT_99"):
+            with self.subTest(node=node):
+                document = acknowledged((10, 30))
+                recorded = document["history"]
+                recorded["timeline"][1]["body"] = f"triage: resolve E10 @{recorded['indexes'][0]['code']}"
+                recorded["commits"].append({"sha": self.NEW, "pushed_at": "2026-12-02T12:00:00Z"})
+                document["head"] = self.NEW
+                recorded["threads"][0]["id"] = node
+                loaded = report.load(document)
+                self.assertEqual([(s.entry, s.instruction, s.issued_node) for s in report.select(loaded)],
+                                 [("E10", None, "PRRT_10")])
+                [item] = report.render(loaded)["items"]
+                self.assertEqual((item["entry"], item["state"], item["reason"], item["revision"]),
+                                 ("E10", "reconfirmation_required", "stale", self.NEW))
+                expected = {"instruction": f"{pr}#issuecomment-901"}
+                if node == "PRRT_10":
+                    expected["thread"] = f"{pr}#discussion_r10"
+                self.assertEqual(item["links"], expected)
+
     def issued_node(self, node, receipt_node=None, moved=False, superseded=False):
         """interrupted() with both effects published and observed. E10's index was issued for node PRRT_10;
         the thread, its reply, receipts and transition are now recorded under `node`."""
@@ -2306,6 +2397,9 @@ class EffectReportTest(unittest.TestCase):
                               for e in result["effects"]],
                              [(kind, "confirmed", HEAD, not moved, 10) for kind in report.KINDS])
             self.assertIn("reply", result["effects"][0]["links"])
+            # E5034162329: the issued node verifies the thread link on the item and both effect rows.
+            for row in (*result["items"], *result["effects"]):
+                self.assertEqual(row["links"]["thread"], "https://github.com/octo/repo/pull/14#discussion_r10")
         for receipt_node in (None, "PRRT_10"):
             for moved in (False, True):
                 with self.subTest(receipt_node=receipt_node, moved=moved):
@@ -2320,6 +2414,9 @@ class EffectReportTest(unittest.TestCase):
                         self.assertNotIn("thread", effect)  # The changed node is no verified identity.
                         self.assertNotIn("reply", effect["links"])
                         self.assertEqual(effect["links"]["instruction"], link)
+                    # E5034162329: no thread link by root alone; the instruction link stays.
+                    for row in (*result["items"], *result["effects"]):
+                        self.assertEqual(row["links"], {"instruction": link})
         # The stale selection keeps the issued node, so proof and both readers look up that thread only.
         document = interrupted()
         document["history"]["threads"][0]["id"] = "PRRT_99"
