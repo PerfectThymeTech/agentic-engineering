@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -32,8 +32,8 @@
 ## Notes
 
 - Items marked incomplete require spec updates before `/speckit-clarify` or `/speckit-plan`
-- FR-004, FR-012 and FR-017 each have one open marker. They are the first
-  questions of the clarify loop. Apart from those markers, the requirements
-  are testable as written.
+- The open markers in FR-004, FR-012 and FR-017 were resolved by the P278a
+  answers (spec Clarifications, session 2026-12-23). FR-018 was split out of
+  FR-017.
 - The two GitHub histories, the job token and the numeric limits are
   constraints from issue #278, not design choices.

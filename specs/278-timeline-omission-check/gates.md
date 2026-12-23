@@ -3,7 +3,7 @@ feature: 278-timeline-omission-check
 issue: 278
 awaiting: human
 clarify: in-progress
-clarify_rounds: 0
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -45,3 +45,4 @@ on the human's behalf.
 
 - 2026-12-23 — clarify started: run status and single-use defaults recorded as assumptions before the first scan
 - 2026-12-23 — clarify round 1: 5 question(s) posted
+- 2026-12-23 — clarify round 1: 5 answered, 0 deferred (P278a, @marvinbuss, PR #282 comment 7988947337); spec updated, later gates stay pending

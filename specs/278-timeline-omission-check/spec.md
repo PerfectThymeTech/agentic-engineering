@@ -36,6 +36,36 @@ are separate human decisions.
   label history of #185, the only two sources in scope.
 - **Ordered omission**: every timeline start matches a label-history start,
   the matches appear in the same order, and the timeline has fewer starts.
+- **Trusted actor**: GitHub Actions' bot, recognized by its immutable account
+  identity. The triage workflow adds the lock with its own job token.
+- **Listed maintainer**: a person the repository names as a maintainer, the
+  same list the SDD workflows already use.
+
+## Clarifications
+
+### Session 2026-12-23
+
+Answers by @marvinbuss to presentation P278a ([reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7988947337)) on specification
+`b760098`. None of them approves implementation, amends the #185 hold or
+authorizes a hosted read.
+
+- Q1: Which accounts may have added the triage lock for a review start to
+  count, and what happens if another account added one? → A: Only GitHub
+  Actions' bot, matched by its immutable ID. A start by any other account stops
+  the check. (FR-004)
+- Q2: Where is the written authorization for the hosted run recorded, and who
+  may give it? → A: A new comment on #185 by a listed maintainer who has write
+  access or higher. (FR-012)
+- Q3: How is it confirmed that the #185 hold was amended for the named run? →
+  A: The maintainer confirms it. The authorization must link the amendment
+  comment, and the check requires that link. (FR-012)
+- Q4: Is this feature complete when the reviewed, offline-proven check is
+  merged, with the hosted run still outstanding? → A: Yes. The hosted run is a
+  later maintainer action, recorded as outstanding in the ledger and
+  documentation. (FR-017)
+- Q5: Who does the independent review of identity binding, isolation, budgets
+  and sanitized output? → A: The repository's usual review agents and the
+  maintainer who merges, using a checklist for the four topics. (FR-018)
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -92,8 +122,10 @@ The hosted run itself is not part of the test.
 1. **Given** a valid authorization and two identical, complete passes at one
    head, **When** the run finishes, **Then** it reports only the
    classification, the two counts and, for an ordered omission, its position.
-2. **Given** a missing, edited, reused or mismatched authorization, **When**
-   the run starts, **Then** it stops before any history is read.
+2. **Given** an authorization that is missing, edited, written by someone who
+   isn't a listed maintainer with write access, bound to another run or
+   missing the hold-amendment link, **When** the run starts, **Then** it stops
+   before any history is read.
 3. **Given** the pull request head changes during the run, **When** the change
    is detected, **Then** the run stops without a classification.
 4. **Given** a page, request, time or reserve limit is reached before both
@@ -133,7 +165,9 @@ outcome. They can say what each outcome leaves undecided.
 - An event appears twice, or a page repeats: the check stops.
 - An event has no identity, actor, action, label or time: the check stops.
 - The actor's login matches but the immutable identity doesn't: they are
-  different actors.
+  different actors, so the check stops.
+- Someone added the lock label by hand on #185: the start isn't by the trusted
+  actor, so the check stops.
 - A source reports more pages than it returns, or can't show that its last page
   was reached: the read is incomplete, so the check stops.
 - The timeline has a start that the label history lacks: not an ordered
@@ -163,9 +197,10 @@ outcome. They can say what each outcome leaves undecided.
 - **FR-003**: For an ordered omission, the check MUST state whether starts are
   missing internally, at the end or both. An omission is at the end when no
   retained start follows it. Otherwise it is internal.
-- **FR-004**: Only starts by a trusted actor, identified by immutable identity,
-  may support a classification. [NEEDS CLARIFICATION: which actors are trusted,
-  and does a start by anyone else stop the check?]
+- **FR-004**: Every review start in either source MUST be by the trusted actor,
+  matched by immutable identity. A start by any other account, or one whose
+  actor can't be identified, MUST stop the check. Such starts are never left
+  out to reach a classification.
 - **FR-005**: The comparison MUST be demonstrated offline, without network
   access or credentials, before any hosted run. The examples MUST cover the
   scenarios of User Story 1, including a missing suffix, ambiguous order,
@@ -202,11 +237,18 @@ outcome. They can say what each outcome leaves undecided.
 - **FR-011**: The check MUST use only the job's own token, with at most read
   access to actions, contents, issues and pull requests. It MUST NOT need a
   personal token, a new credential or new infrastructure.
-- **FR-012**: Before reading any history, the check MUST verify a separate,
-  unedited, single-use written authorization bound to the repository, pull
-  request, head, workflow, reviewed revision and run number.
-  [NEEDS CLARIFICATION: where is it recorded, who may give it, and how is the
-  hold amendment confirmed?]
+- **FR-012**: Before reading any history, the check MUST verify a written
+  authorization that is all of the following, and stop otherwise:
+  - a comment on #185, created before the run and never edited;
+  - written by a listed maintainer who has write access or higher;
+  - naming the repository, the pull request, its head, the workflow, the
+    reviewed revision and the run number, all matching the run;
+  - linking the comment on #185 that amends the hold for this run.
+
+  The check requires the link but doesn't judge the amendment's wording. The
+  maintainer who writes the authorization confirms the amendment. Because it
+  names one run number and only the first attempt may run, an authorization
+  can be used once.
 
 **Output and effect**
 
@@ -227,10 +269,14 @@ outcome. They can say what each outcome leaves undecided.
 
 **Delivery**
 
-- **FR-017**: The feature MUST have an independent review of identity binding,
-  isolation, budgets and sanitized output before any hosted run.
-  [NEEDS CLARIFICATION: is the feature complete at merge with the hosted run
-  outstanding, and who does this review?]
+- **FR-017**: The feature is complete when the reviewed check, proven offline,
+  is merged. The hosted run is a later maintainer action. The ledger and the
+  documentation MUST record it as outstanding, together with the hold
+  amendment and authorization it needs.
+- **FR-018**: Before merge, the repository's usual review agents and the
+  maintainer who merges MUST review identity binding, isolation, budgets and
+  sanitized output, using a checklist with one section per topic. The author
+  of the check doesn't review it.
 
 ### Key Entities
 
@@ -238,8 +284,8 @@ outcome. They can say what each outcome leaves undecided.
   event identity, actor identity, action, label, UTC time and position.
 - **Observation**: the ordered review starts from one complete read of one
   source at one head.
-- **Authorization**: a maintainer's single-use written permission for one named
-  run.
+- **Authorization**: a listed maintainer's unedited comment on #185 that names
+  one run and links the hold amendment.
 - **Outcome**: a classification with counts and position, or a stop reason.
 
 ## Success Criteria *(mandatory)*
@@ -258,6 +304,9 @@ outcome. They can say what each outcome leaves undecided.
   shows zero changes, and the existing history checks still pass unchanged.
 - **SC-006**: A reviewer can state, from the documentation alone, what each
   outcome proves and what it leaves to human review.
+- **SC-007**: Every simulated authorization that breaks one rule of FR-012 (wrong
+  place, author, access, edit, binding or missing amendment link) stops the run
+  before any history request.
 
 ## Out of Scope
 
@@ -285,5 +334,8 @@ outcome. They can say what each outcome leaves undecided.
   classification it is. A run that stops ends as failed. Neither status feeds a
   gate.
 - Single use covers every outcome: a run that stops has used its authorization,
-  and another run needs a new one.
+  and another run needs a new one. A new run always has a new run number, so an
+  old authorization can't match it.
+- Reading the authorization and the maintainer's access counts towards the
+  total request limit, not the history request limit.
 - Decisions made for #257 are context here, not answers for this feature.
