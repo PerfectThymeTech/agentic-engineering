@@ -251,7 +251,8 @@ class ClassifyTest(unittest.TestCase):
             self.assertEqual(caught.exception.reason, "passes_differ")
 
 
-TIMELINE = "https://api.github.com/repositories/1/issues/185/timeline?per_page=100&page="
+TIMELINE_ID_PATH = "/repositories/1482206844/issues/185/timeline"
+TIMELINE = f"https://api.github.com{TIMELINE_ID_PATH}?per_page=100&page="
 
 
 def link(**rels):
@@ -588,7 +589,7 @@ class FakeGitHub:
     def route(self, path):
         if path == f"{REPO_PATH}/pulls/185":
             return "pull"
-        if path.endswith("/issues/185/timeline"):
+        if path in (f"{REPO_PATH}/issues/185/timeline", TIMELINE_ID_PATH):
             return "timeline_page"
         for prefix, route in ((f"{REPO_PATH}/issues/comments/", "comment"),
                               (f"{REPO_PATH}/actions/runs/", "run"),
@@ -603,12 +604,11 @@ class FakeGitHub:
     def timeline_page(self, url, payload):
         page = int(parse_qs(urlsplit(url).query).get("page", ["1"])[0])
         count = max(1, -(-len(self.timeline) // 100))
-        link = f"https://api.github.com/repositories/1/issues/185/timeline?per_page=100&page="
         rels = []
         if page < count:
-            rels += [f'<{link}{page + 1}>; rel="next"', f'<{link}{count}>; rel="last"']
+            rels += [f'<{TIMELINE}{page + 1}>; rel="next"', f'<{TIMELINE}{count}>; rel="last"']
         if page > 1:
-            rels += [f'<{link}{page - 1}>; rel="prev"', f'<{link}1>; rel="first"']
+            rels += [f'<{TIMELINE}{page - 1}>; rel="prev"', f'<{TIMELINE}1>; rel="first"']
         headers = dict(REST_RATE, **({"link": ", ".join(rels)} if rels else {}))
         return respond(self.timeline[(page - 1) * 100:page * 100], headers=headers)
 
@@ -752,6 +752,32 @@ class ReaderTest(unittest.TestCase):
         self.github.timeline = timeline_events(5, others=1100)
         self.assertStops("page_limit", lambda: tom.read_timeline(self.reader))
         self.assertEqual(len(self.github.calls), 1)
+
+    def test_pagination_links_are_bound_to_the_target_repository(self):
+        for path in ("/repos/example/fixture/issues/185/timeline", "/repositories/1/issues/185/timeline"):
+            for rel in ("next", "last"):
+                with self.subTest(path=path, rel=rel):
+                    github = FakeGitHub(timeline_events(5, others=100))
+                    header = link(next=2, last=2).replace(
+                        f'{TIMELINE}2>; rel="{rel}"',
+                        f'https://api.github.com{path}?per_page=100&page=2>; rel="{rel}"',
+                    )
+                    github.patch["timeline_page"] = lambda g, u, p, d: respond(
+                        g.timeline[:100], headers=dict(REST_RATE, link=header),
+                    )
+                    reader = tom.Reader(github, tom.Budget(Clock()))
+                    self.assertStops("incomplete_read", lambda: tom.read_timeline(reader))
+                    self.assertEqual(len(github.calls), 1)
+
+    def test_named_pagination_links_are_accepted(self):
+        def named(github, url, payload, default):
+            response = default(url, payload)
+            header = response.headers["link"].replace(TIMELINE_ID_PATH, f"{REPO_PATH}/issues/185/timeline")
+            return tom.Response(200, dict(response.headers, link=header), response.body)
+
+        self.github.patch["timeline_page"] = named
+        self.assertEqual(len(tom.read_timeline(self.reader)), 12)
+        self.assertEqual(len(self.github.calls), 7)
 
     def test_next_links_stay_on_the_api_and_never_repeat(self):
         self.github.timeline = timeline_events(5, others=300)

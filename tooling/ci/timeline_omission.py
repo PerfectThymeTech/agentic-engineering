@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 import notify
 
 REPOSITORY = "PerfectThymeTech/agentic-engineering"
+REPOSITORY_ID = 1482206844
 PULL_REQUEST = 185
 LOCK_LABEL = "sdd:review-triage"
 WORKFLOW = ".github/workflows/timeline-omission-check.yml"
@@ -34,6 +35,8 @@ RESERVE = 0.5
 REQUEST_SECONDS = 30
 APIS = ("rest", "graphql")
 API = "https://api.github.com"
+_TIMELINE_PATH = f"/repos/{REPOSITORY}/issues/{PULL_REQUEST}/timeline"
+_TIMELINE_ID_PATH = f"/repositories/{REPOSITORY_ID}/issues/{PULL_REQUEST}/timeline"
 GRAPHQL_URL = f"{API}/graphql"
 MAX_BODY = 10 * 1024 * 1024
 
@@ -247,12 +250,23 @@ def rest_links(header: object) -> dict[str, str]:
     return links
 
 
+def _timeline_link(url: str) -> bool:
+    if not url.startswith(f"{API}/"):
+        return False
+    parts = urlsplit(url)
+    # GitHub can emit Link headers using the numeric repository route.
+    return parts.path in (_TIMELINE_PATH, _TIMELINE_ID_PATH) and not parts.fragment
+
+
 def rest_last_page(header: object) -> int:
     """The page count the first REST page reports: 1 without links."""
     links = rest_links(header)
     if not links:
         return 1
-    pages = parse_qs(urlsplit(links.get("last", "")).query).get("page", [])
+    url = links.get("last", "")
+    if not _timeline_link(url):
+        raise Stop("incomplete_read")
+    pages = parse_qs(urlsplit(url).query).get("page", [])
     if len(pages) != 1 or not (pages[0].isascii() and pages[0].isdecimal()):
         raise Stop("incomplete_read")
     last = int(pages[0])
@@ -560,15 +574,10 @@ def read_head(reader: Reader, history: bool = True) -> str:
     return sha
 
 
-def _timeline_link(url: str) -> bool:
-    parts = urlsplit(url)
-    return url.startswith(f"{API}/") and parts.path.endswith(f"/issues/{PULL_REQUEST}/timeline")
-
-
 def read_timeline(reader: Reader) -> tuple[ReviewStart, ...]:
     """One complete read of the REST timeline, as review starts in list order."""
     reader.budget.begin_read()
-    url: str | None = f"{API}/repos/{REPOSITORY}/issues/{PULL_REQUEST}/timeline?per_page={PAGE_SIZE}"
+    url: str | None = f"{API}{_TIMELINE_PATH}?per_page={PAGE_SIZE}"
     requested: set[str] = set()
     pages: list[tuple[object, object]] = []
     while url is not None:
