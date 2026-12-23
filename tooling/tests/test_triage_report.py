@@ -1320,6 +1320,7 @@ class RenderTest(unittest.TestCase):
     def test_every_state_uses_the_fixed_vocabulary(self):
         document = six(grouped=False)
         document["history"]["findings"] = [{"kind": "body", "review": 5}, {"kind": "185"}]
+        document["history"]["reviews"] = [{"id": 5}]
         document["coverage"]["publications"] = "rate_limit"
         threads = document["history"]["threads"]
         threads[:0] = [thread(200, person(210, "triage: reject", "2026-12-03T00:00:00Z")),
@@ -1336,6 +1337,42 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(result["items"][8]["links"], {"review": "https://github.com/octo/repo/pull/14#pullrequestreview-5"})
         for key, value in report.STEPS.items():
             self.assertEqual(len(key + value), 4)
+
+    def test_finding_links_only_a_review_recorded_on_this_pr(self):
+        """E5035152173: a positive review ID alone links nothing; the row stays either way."""
+        pr = "https://github.com/octo/repo/pull/14"
+        api = "https://api.github.com/repos/octo/repo/pulls/14"
+        recorded = {"id": 5, "pull_request_url": api, "html_url": f"{pr}#pullrequestreview-5", "state": "COMMENTED"}
+        cases = {
+            "id only": ([{"id": 5}], "complete", True),
+            "with this PR's URLs": ([recorded], "complete", True),
+            "identical copies": ([recorded, dict(recorded)], "complete", True),
+            "beside other reviews": ([{"id": 6}, recorded], "complete", True),
+            "not recorded": ([], "complete", False),
+            "another review": ([{"id": 6}], "complete", False),
+            "another PR": ([dict(recorded, pull_request_url=api[:-2] + "15")], "complete", False),
+            "another review URL": ([dict(recorded, html_url=f"{pr}#pullrequestreview-6")], "complete", False),
+            "another PR's review URL": ([dict(recorded, html_url=recorded["html_url"].replace("/14#", "/15#"))],
+                                        "complete", False),
+            "mistyped URL": ([dict(recorded, pull_request_url=None)], "complete", False),
+            "mistyped ID": ([{"id": "5"}], "complete", False),
+            "conflicting copies": ([recorded, dict(recorded, state="APPROVED")], "complete", False),
+            "reviews gap": ([recorded], "missing_page", False),
+            "reviews untrusted": ([recorded], "untrusted", False),
+        }
+        for name, (reviews, coverage, linked) in cases.items():
+            for review in (5, True, "5", 0):
+                with self.subTest(case=name, review=review):
+                    document = six()
+                    document["history"]["findings"] = [{"kind": "body", "review": review}]
+                    document["history"]["reviews"] = reviews
+                    document["coverage"]["reviews"] = coverage
+                    result = report.render(report.load(document))
+                    [row] = [i for i in result["items"] if i["kind"] == "finding"]
+                    self.assertEqual((row["state"], row["reason"], row["actor"], row["step"]),
+                                     ("awaiting_integration", "unsupported_identity", "integration", "check_185"))
+                    expected = {"review": f"{pr}#pullrequestreview-5"} if linked and review == 5 else {}
+                    self.assertEqual(row["links"], expected)
 
     def test_findings_do_not_change_thread_results(self):
         plain = report.render(report.load(six()))["items"]
@@ -2636,6 +2673,83 @@ class EffectReportTest(unittest.TestCase):
                 self.assertEqual(resolution["links"].get("instruction"), expected_link)
                 if node != "PRRT_10":
                     self.assertEqual(resolution["missing"], ["history" if grouped else "transition"])
+
+    def test_superseded_rootless_transition_keeps_its_node_identified_thread(self):
+        """E5035152189: without a root, a source, revision and a node naming one recorded thread still keep a
+        blocking uncertain resolution row, the node identifying the thread for display only, never credit."""
+        pr = "https://github.com/octo/repo/pull/14"
+
+        def superseded(grouped, roots=(10,)):
+            document = acknowledged(roots, grouped=grouped)
+            history = document["history"]
+            thread = history["threads"][0]
+            thread.update(isResolved=True, resolvedBy=dict(BOT))
+            thread["comments"].append(person(17, "triage: reject -- another reason", "2026-12-05T00:00:00Z"))
+            for other in history["threads"][1:]:
+                other["comments"].pop()  # Only E10 has an instruction.
+            if grouped:
+                history["timeline"].append(comment(902, "triage: explain why", "2026-12-05T00:00:00Z"))
+            return document
+
+        def earlier(document):
+            """The rows for the superseded source: the current reject is at the new head."""
+            return [e for e in self.moved(document)["effects"] if e["revision"] != self.NEW]
+
+        transition = {"event": "review_thread_resolution", "thread": "PRRT_10", "revision": HEAD,
+                      "run": RUN, "attempt": 1, "before": False, "after": True}
+        for grouped, source, anchor in ((False, 13, "discussion_r"), (True, 901, "issuecomment-")):
+            for root in ("omitted", None, True, 0, "10", "E10"):
+                for revision, shown in ((HEAD, HEAD), ("omitted", None), (HEAD[:12], None)):
+                    with self.subTest(grouped=grouped, root=root, revision=revision):
+                        document = superseded(grouped)
+                        observation = {k: v for k, v in {**transition, "source": source, "root": root,
+                                                         "revision": revision}.items() if v != "omitted"}
+                        document["history"]["timeline"].append(observation)
+                        [row] = earlier(document)
+                        self.assertEqual((row["kind"], row["state"], row["blocking"], row["current"], row["revision"],
+                                          row["missing"], row["observations"], row["thread"]),
+                                         ("resolution", "uncertain", True, False, shown, ["transition"],
+                                          {"receipts": None, "readbacks": None}, 10))
+                        self.assertEqual(row["links"], {"instruction": f"{pr}#{anchor}{source}",
+                                                        "thread": f"{pr}#discussion_r10"})
+                        self.assertNotIn("item", row)
+        rootless = {**transition, "source": 13}
+        # Controls, unrelated: a node naming another recorded thread identifies that thread, never E10.
+        document = superseded(False, (10, 30))
+        document["history"]["timeline"].append({**rootless, "thread": "PRRT_30"})
+        [row] = earlier(document)
+        self.assertEqual((row["state"], row["thread"], row["links"]),
+                         ("uncertain", 30, {"thread": f"{pr}#discussion_r30"}))
+        # A valid revision for which the source's instruction was not issued keeps no instruction link.
+        document = superseded(False)
+        document["history"]["timeline"].append({**rootless, "revision": OLD})
+        [row] = earlier(document)
+        self.assertEqual((row["revision"], row["state"], row["links"]), (OLD, "uncertain", {"thread": f"{pr}#discussion_r10"}))
+        # Ambiguous or unidentifiable nodes name no target: no invented row (7999197213).
+        for name, change in (("unrecorded node", lambda h: h["timeline"].append({**rootless, "thread": "PRRT_99"})),
+                             ("no node", lambda h: h["timeline"].append(
+                                 {k: v for k, v in rootless.items() if k != "thread"})),
+                             ("malformed node", lambda h: h["timeline"].append({**rootless, "thread": 10})),
+                             ("shared node", lambda h: (h["threads"].append(dict(copy.deepcopy(h["threads"][1]),
+                                                                                 id="PRRT_10")),
+                                                        h["timeline"].append(rootless))),
+                             ("shared root", lambda h: (h["threads"].append(dict(copy.deepcopy(h["threads"][0]),
+                                                                                 id="PRRT_11")),
+                                                        h["timeline"].append(rootless)))):
+            with self.subTest(control=name):
+                document = superseded(False, (10, 30))
+                change(document["history"])
+                self.assertEqual(earlier(document), [])
+        # Valid: with the root recorded, the full identity reads it as before.
+        document = superseded(False)
+        document["history"]["timeline"].append({**rootless, "root": 10})
+        [row] = [e for e in earlier(document) if e["kind"] == "resolution"]
+        self.assertEqual((row["state"], row["blocking"], row["revision"]), ("uncertain", True, HEAD))
+        # With a reading for the same source, entry and revision, that reading alone keeps it uncertain.
+        document = superseded(False)
+        document["history"]["timeline"].extend([{**rootless, "root": 10}, rootless])
+        self.assertEqual([(e["revision"], e["state"], e["missing"]) for e in earlier(document)
+                          if e["kind"] == "resolution"], [(HEAD, "uncertain", ["transition"])])
 
     def test_superseded_group_keeps_receipt_only_instruction_link(self):
         """E5032509274: a receipt alone still finds its original response, never its issued context."""

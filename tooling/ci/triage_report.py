@@ -1282,18 +1282,21 @@ def effects(snapshot: Snapshot) -> list[Effect]:
     for (source, entry, revision), (instruction, _) in observed.items():
         if instruction is not None and revision is not None:
             targets.setdefault((source, entry, revision), None)
-    unattributed: dict[tuple[int, str], set[str]] = {}
+    unattributed: dict[tuple[int, str, str | None], set[str]] = {}
     for event in snapshot.history["timeline"]:
         if event.get("event") != "review_thread_resolution":
             continue
         # Source, root and revision identify the candidate; read() validates the thread node without credit.
         source, root = _number(event.get("source")), _number(event.get("root"))
-        revision = _text(event.get("revision"))
+        revision, node = _text(event.get("revision")), _text(event.get("thread"))
         if source and root and _HEAD.fullmatch(revision):
             target = (source, f"E{root}", revision)
             targets.setdefault(target, None)
-        elif source and root:
-            unattributed.setdefault((source, f"E{root}"), set()).add(_text(event.get("thread")))
+        elif source and (root or (root := _root_of(snapshot, node))):
+            # Without a valid revision, or without a root but with a node that names one recorded thread
+            # (display only, never proof), it is attributed to no full identity: blocking, never credit.
+            known = revision if _HEAD.fullmatch(revision) else None
+            unattributed.setdefault((source, f"E{root}", known), set()).add(node)
     results = []
     for target in dict.fromkeys((*targets, *observed)):
         source, entry, revision = target
@@ -1319,26 +1322,53 @@ def effects(snapshot: Snapshot) -> list[Effect]:
             elif revision is not None and target in targets:
                 key = (source, entry, revision, kind)
                 results.append(read(snapshot, key, receipts.get(key, []), instruction, context_missing=context_missing))
-    for (source, entry), nodes in unattributed.items():
-        if any(target[:2] == (source, entry) for target in targets):
+    for (source, entry, known), nodes in unattributed.items():
+        if any(target[:2] == (source, entry) and (known is None or target[2] == known) for target in targets):
             continue  # Each of its readings already treats the unattributed observation as uncertainty.
-        # A transition without a valid revision is never absence: one blocking row, attributed to no revision.
+        # A transition without a full identity is never absence: one blocking row, attributed to no other revision.
         node = nodes.pop() if len(nodes) == 1 else ""
         instruction = (instructions.get((source, entry))
                        or _historical_inline(snapshot, source, _thread(snapshot, entry))
                        or _historical_grouped(snapshot, source, entry))
+        if instruction and known and instruction.revision != known:
+            instruction = None
         if instruction and instruction.thread and instruction.thread != node:
             node = ""
-        results.append(Effect(source, _identity(snapshot, entry, node), None, "resolution",
+        results.append(Effect(source, _identity(snapshot, entry, node), known, "resolution",
                               {"receipts": None, "readbacks": None}, UNCERTAIN, ("transition",),
                               _links(snapshot, entry, instruction, None, node=node)))
     return results
+
+
+def _root_of(snapshot: Snapshot, node: str) -> int | None:
+    """The root of the one recorded thread a valid node names, only to display a rootless observation."""
+    holders = [t for t in snapshot.history["threads"] if _NODE.fullmatch(node) and t.get("id") == node]
+    comments = holders[0].get("comments") if len(holders) == 1 else None
+    root = _number(comments[0].get("databaseId")) if isinstance(comments, list) and comments \
+        and isinstance(comments[0], dict) else None
+    return root if root and _thread(snapshot, f"E{root}", node) is holders[0] else None
 
 
 def _row(kind: str, state: str, reason: str, revision: str | None, links: Mapping[str, str], **extra: str) -> dict:
     actor, step = STEPS[(state, reason)]
     return {"kind": kind, "state": state, "reason": reason, "actor": actor, "step": step,
             "revision": revision, "links": dict(links), **extra}
+
+
+def _review(snapshot: Snapshot, value: object) -> int | None:
+    """A finding's review ID, only when the completely read reviews of this PR record it once; a recorded
+    URL naming another PR or review disputes it. A positive ID alone links nothing."""
+    review = _number(value)
+    if not review or not snapshot.covered("reviews"):
+        return None
+    pr = f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}"
+    urls = {"pull_request_url": f"https://api.github.com/repos/{snapshot.pr.repository}/pulls/{snapshot.pr.number}",
+            "html_url": f"{pr}#pullrequestreview-{review}"}
+    copies = {json.dumps(r, sort_keys=True) for r in snapshot.history["reviews"] if _number(r.get("id")) == review}
+    if len(copies) != 1:
+        return None
+    record = json.loads(copies.pop())
+    return review if all(record[field] == url for field, url in urls.items() if field in record) else None
 
 
 def render(snapshot: Snapshot) -> dict:
@@ -1354,7 +1384,7 @@ def render(snapshot: Snapshot) -> dict:
     pr = f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}"
     for finding in snapshot.history["findings"]:
         # Body-only and #185-specific findings wait for integration; never mirror them onto a thread (FR-017).
-        review = _number(finding.get("review"))
+        review = _review(snapshot, finding.get("review"))
         rows.append(_row("finding", AWAITING, "unsupported_identity", snapshot.head,
                          {"review": f"{pr}#pullrequestreview-{review}"} if review else {}))
     for source, state in snapshot.gaps:
