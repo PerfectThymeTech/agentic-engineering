@@ -95,7 +95,24 @@ or amends the #185 hold.
   bound to reviewed default-branch code before the job token is used. A
   checkout pin alone isn't enough. If that can't be established within the
   read-only permissions and constraints, the feature is blocked. (FR-010;
-  feasibility is open as Q13)
+  Q13 below: it can't, so the hosted run is blocked)
+
+Answers by @marvinbuss to presentation P278d
+([reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7994963693))
+on revision `e6a4d41`. Neither approves implementation, changes a workflow,
+authorizes a hosted read or dispatch, or amends the #185 hold.
+
+- Q12: Where should the check take REST samples of #185's head, given that a
+  change and return between two samples can't be detected in any option? →
+  A: Around every read: before the first read and after each of the four
+  reads, five REST samples (21 of 40 history requests at the earlier sizes).
+  (FR-007)
+- Q13: Since GitHub can't stop code from another ref from running with a
+  read-only job token, should a result count only when GitHub's run record
+  proves it ran the reviewed default-branch code, or should the feature be
+  blocked? → A: Block the feature: no further workflow change or dispatch;
+  the ledger records the blocker. The offline work of design revision 2
+  continues under a fresh approval. (FR-010, FR-016, FR-017)
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -141,7 +158,9 @@ and authorized one named run, that maintainer starts the check by hand. It
 reads both sources twice and reports a classification or a fixed stop reason.
 
 **Why this priority**: This is the fact the maintainer needs, but it depends on
-User Story 1 and on separate human decisions.
+User Story 1 and on separate human decisions. The hosted run is blocked
+(FR-010, Q13), so this story is proven offline only until a separate human
+decision lifts the block.
 
 **Independent Test**: Offline, simulate a full run with recorded-style
 responses, including valid and invalid authorizations and exhausted limits.
@@ -172,9 +191,10 @@ The hosted run itself is not part of the test.
 7. **Given** any response that reports an allowance below the reserve, the
    last response included, **When** it is received, **Then** the run stops
    without a classification.
-8. **Given** a run whose workflow definition or script isn't the reviewed
-   default-branch code, **When** it is started, **Then** it doesn't produce a
-   result that counts. (FR-010; how this is established is open as Q13)
+8. **Given** that no trusted entry point can be established within FR-011,
+   **When** a maintainer reads the documentation or the ledger, **Then** both
+   say that the hosted run is blocked, that the workflow must not be
+   dispatched, and that no run's result counts. (FR-010, Q13)
 
 ---
 
@@ -263,9 +283,9 @@ outcome. They can say what each outcome leaves undecided.
 - **FR-007**: The check MUST read each source twice, each time to proven
   completion, and both passes MUST give identical observations for each
   source. Head stability is **sampled**, not continuous: the check MUST
-  sample #185's head at fixed points of the run
-  [NEEDS CLARIFICATION: Q12, where the samples are taken], and every sample
-  MUST equal the head named in the authorization. Any sample that differs, is
+  sample #185's head over REST before the first read and after each of the
+  four reads (head₀ to head₄, Q12), and every sample MUST equal the head
+  named in the authorization. Any sample that differs, is
   missing or can't be read MUST stop the check. GraphQL pages that report the
   head count as samples too. The documentation MUST state that a head change
   and return between two samples can go undetected, and that a REST timeline
@@ -302,9 +322,12 @@ outcome. They can say what each outcome leaves undecided.
   the default branch. It MUST NOT run code or accept instructions from a pull
   request. The trusted entry point MUST cover both the workflow definition and
   the script, bound to reviewed default-branch code before the job token is
-  used; a checkout pin alone isn't enough. If this can't be established within
-  FR-011, the feature is blocked.
-  [NEEDS CLARIFICATION: Q13, whether and how this can be established]
+  used; a checkout pin alone isn't enough. This can't be established within
+  FR-011 ([research R9](research.md#r9-trusted-entry-point)), so the hosted
+  run is **blocked** (Q13): the workflow MUST NOT be changed further or
+  dispatched, no run's result counts, and the ledger MUST record the
+  blocker. Lifting the block needs a separate human decision outside this
+  feature's constraints.
 - **FR-011**: The check MUST use only the job's own token, with at most read
   access to actions, contents, issues and pull requests. It MUST NOT need a
   personal token, a new credential or new infrastructure.
@@ -336,14 +359,17 @@ outcome. They can say what each outcome leaves undecided.
 - **FR-016**: The documentation MUST say how to authorize and start the single
   run, what each outcome means and what remains for human review. That includes
   whether the omission is reproducible and whether the corrections allowed by
-  #241 have been ruled out.
+  #241 have been ruled out. It MUST state first that the hosted run is
+  blocked (FR-010): the workflow must not be dispatched, and no run's result
+  counts until a separate human decision lifts the block.
 
 **Delivery**
 
 - **FR-017**: The feature is complete when the reviewed check, proven offline,
-  is merged. The hosted run is a later maintainer action. The ledger and the
-  documentation MUST record it as outstanding, together with the hold
-  amendment and authorization it needs.
+  is merged. The hosted run is a later maintainer action, and it is blocked
+  by FR-010. The ledger and the documentation MUST record it as outstanding
+  and blocked, together with the blocker, the hold amendment and the
+  authorization it needs.
 - **FR-018**: Before merge, the repository's usual review agents and the
   maintainer who merges MUST review identity binding, isolation, budgets and
   sanitized output, using a checklist with one section per topic. The author
@@ -390,6 +416,9 @@ outcome. They can say what each outcome leaves undecided.
 - Verification of the locked stages (#258) and execution of #250 or #257.
 - Finding GitHub's cause, or assuming a fixed cutoff.
 - Replacing the separate requirements of #241 or #258.
+- Establishing a trusted entry point outside FR-011, such as a new
+  credential, a settings change or new infrastructure, or lifting the FR-010
+  block.
 
 ## Assumptions
 
@@ -398,8 +427,8 @@ outcome. They can say what each outcome leaves undecided.
   the gate ledger, and the hosted run needs the hold amendment and its own
   authorization.
 - The earlier run needed 7 timeline pages and 1 label-history page. Two passes
-  at that size need about 16 history requests plus head checks, which fits the
-  limits. Because 4 reads of 10 pages would use all 40 history requests, the
+  at that size need 16 history pages plus 5 REST head samples, 21 of the 40
+  history requests, which fits the limits. Because 4 reads of 10 pages would use all 40 history requests, the
   request limit can stop a run before the page limit does.
 - Two matching passes show that the evidence was stable at the sampled
   points during one run. They don't show that it was stable between samples,

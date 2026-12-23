@@ -1,9 +1,9 @@
 ---
 feature: 278-timeline-omission-check
 issue: 278
-awaiting: human
-clarify: pending
-clarify_rounds: 2
+awaiting: agent
+clarify: passed
+clarify_rounds: 4
 plan: pending
 tasks: pending
 analyze: pending
@@ -90,3 +90,7 @@ on the human's behalf.
 - 2026-12-23 — gates reopened for design revision 2: spec FR-007, FR-008, FR-009 and FR-010 change per the four maintainer decisions; implementation approval 25daba2 no longer covers the design
 - 2026-12-23 — design revision 2: plan, research (R5, R9), data model, contracts, quickstart, checklist revised; tasks T015–T020 added (Phase 6)
 - 2026-12-23 — clarify round 2: 2 question(s) posted (P278d, round 4); Q11 approval for 0a034d8 doesn't carry over
+- 2026-12-23 — clarify round 4 reply: P278d Q12: A, Q13: B by @marvinbuss (https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7994963693), presented at e6a4d41; decisions.py: both settled, no reply issues; spec changes, plan, tasks, analyze and approval stay pending
+- 2026-12-23 — clarify round 4: 2 answered, 0 deferred (P278d, @marvinbuss, PR #282 comment 7994963693); FR-007 head samples around every read (head₀–head₄), FR-010/FR-016/FR-017 hosted run blocked, no further workflow change or dispatch
+- 2026-12-23 — blocked: hosted run of the check (FR-010, Q13: B): no trusted entry point binding workflow definition and script to reviewed default-branch code can be established within FR-011; the workflow isn't changed further or dispatched, and no run's result counts until a separate human decision lifts the block
+- 2026-12-23 — clarify passed after 4 round(s); fresh scan found no remaining questions
