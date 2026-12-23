@@ -1,14 +1,96 @@
 ---
 feature: 254-review-history-diagnostic
 gate: analyze
-round: 19
-status: answered
-revision: f1f7fb22916c4306e3f66c98837eadd7d19e1fc8
+round: 20
+status: open
+presentation_id: P254q
 ---
 
-# Implementation approval
+# Open questions: analyze round 20
 
-## Q75: Implementation approval
+The agent paused because these decisions need a human. Answer them from any
+device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
+
+- **On the pull request**, add one comment that starts with `@copilot`, for
+  example: `@copilot P254q Q76: A, Q77: A`. Copy the presentation ID
+  `P254q`.
+- **In a live agent session**, answer in chat when the agent asks.
+
+Name any or all ready IDs in one reply. Omitted items stay open.
+`Q76: yes` or `Q76: recommended` accepts that recommendation. Short answers
+allow ten words. Write `accept Qn: <reason>` to accept one of these MEDIUM
+findings as a known risk instead.
+
+**Presentation `P254q`** · design revision `aa36d3e` · gate analyze ·
+ready Q76, Q77 · prior presentations `P254a`–`P254p`.
+
+This pass reviews the design change that follows your decision on review
+E5034153418
+([discussion_r5034728711](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#discussion_r5034728711),
+on the evidence in
+[discussion_r5034580164](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#discussion_r5034580164)):
+when a reader fails closed with an error that names no view and no
+recorded transport fault, and the stage's records leave a possible throw
+site in both views, the stage reports `equivalence not established`
+(`fault source unknown`); a possible throw site in only one view keeps
+that view's outcome. Changed: [spec](spec.md) FR-004, FR-005, an edge
+case and a clarification entry; [research](research.md) R5 *Unproven
+fault source* and R6; [data model](data-model.md) state machine;
+[outcome log contract](contracts/outcome-log.md) (one new fixed reason);
+[quickstart](quickstart.md) one row; [plan](plan.md) summary and
+rejected alternatives; [tasks](tasks.md) Phase 10 (T027, T028). No new
+reader, no copy of `groupSource`, no host signal, no transport change.
+Implementation approval is asked separately once these are settled.
+
+### Analysis scan
+
+```json
+{"revision": "aa36d3e", "pass": 20, "finding_ids": ["F1", "F2"]}
+```
+
+## Ready
+
+## Q76: Position of `fault source unknown`
+
+**Question:** Where should `equivalence not established` (`fault source unknown`) rank in the R6 outcome precedence? (F1 MEDIUM)
+
+Why it matters: it decides whether a proven head change, drift, input change or access fault still prints when the fault's view is unknown.
+
+**Recommended:** Option A: it replaces only the guess between the two view-fault outcomes, so every proven outcome that already outranks them keeps winning ("preserve precise attribution when proven").
+
+| Option | Description |
+| --- | --- |
+| A | In place of `rest incomplete` and `graphql inconsistent`: after `source skipped` and `eligibility at later head`, before `rest incomplete` (as drafted in `aa36d3e`) |
+| B | With the binding reasons: after `reader decision differs`, before `observation changed` |
+| Short | Provide a different short answer (10 words) |
+
+Depends on: none. Covers: [spec FR-005](spec.md#functional-requirements); F1 MEDIUM at `aa36d3e`, research.md R6, data-model.md Outcome state machine; no attributable human answer for the position ([discussion_r5034728711](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#discussion_r5034728711) sets the outcome, not its rank).
+Scope, premises and consequences: Level 1 stages only. Neither option can reach `agree`. With B, a stage whose head changed during the run and whose fault source is unknown prints `fault source unknown` instead of `head changed`.
+
+## Q77: A matched node followed by a later thread throw
+
+**Question:** Should a pre-check run whose last read is an object node for a source whose `created_at` `stamp()` rejects, followed by a later thread value the script throws on, report `fault source unknown`? (F2 MEDIUM)
+
+Why it matters: when the node actually matched, the script really threw on the REST source, but only the node comparisons in `groupSource` show that.
+
+**Recommended:** Option A: elimination over the records is the only rule that needs no Python copy of `groupSource`'s node comparisons, which your decision rules out.
+
+| Option | Description |
+| --- | --- |
+| A | Yes: both views hold a possible throw site, so `fault source unknown`; the existing object-node subtest with the later thread moves (T027) |
+| B | No: a node whose compared fields equal the REST source proves `stamp()` was reached, so `rest incomplete` (evaluates part of `groupSource` in Python) |
+| Short | Provide a different short answer (10 words) |
+
+Depends on: none. Covers: [research R5 *Unproven fault source*](research.md), [T027](tasks.md#phase-10-cross-cutting-unproven-fault-source-review-e5034153418); F2 MEDIUM at `aa36d3e`; evidence [discussion_r5034580164](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#discussion_r5034580164).
+Scope, premises and consequences: pre-check only (gates and sweep per T027's matrix). Without the later thread value, the same records keep `rest incomplete`. B conflicts with "do not duplicate groupSource" in discussion_r5034728711.
+
+## Blocked
+
+None.
+
+## Earlier approval (design `f1f7fb2`, superseded by the E5034153418 design change)
+
+### Q75: Implementation approval (answered A at `f1f7fb2`; doesn't cover the Phase 10 design)
 
 **Question:** Do you approve the spec, plan, and tasks for implementation?
 
