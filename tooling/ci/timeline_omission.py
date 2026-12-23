@@ -867,10 +867,19 @@ def _default_branch(env: Mapping[str, str]) -> bool:
     return type(branch) is str and branch != "" and env.get("GITHUB_REF") == f"refs/heads/{branch}"
 
 
+def _sample(reader: Reader, head: str) -> None:
+    """One REST sample of #185's head; it must equal the authorized head (FR-007)."""
+    if read_head(reader) != head:
+        raise Stop("head_changed")
+
+
 def _pass(reader: Reader, head: str) -> tuple[tuple[ReviewStart, ...], tuple[ReviewStart, ...], set[str]]:
+    """One pass; a head sample follows each read (head1 to head4)."""
     timeline, timeline_skipped = read_timeline(reader)
+    _sample(reader, head)
     validate(timeline)
     history, history_skipped = read_history(reader, head)
+    _sample(reader, head)
     validate(history)
     # A skipped event is evidence only if the other source calls that same ID a start.
     conflicts = ({start.event_id for start in timeline} & history_skipped
@@ -892,16 +901,10 @@ def run(env: Mapping[str, str] | None = None, transport: Transport | None = None
     reader = Reader(UrllibTransport(env.get("GH_TOKEN", "")) if transport is None else transport,
                     budget)
     reader.baselines()
-    authorized = authorize(reader, env, listed_maintainers(env, ROOT))
-    head = read_head(reader)
-    if head != authorized:
-        raise Stop("head_changed")
+    head = authorize(reader, env, listed_maintainers(env, ROOT))
+    _sample(reader, head)  # head0
     first = _pass(reader, head)
-    if read_head(reader) != head:
-        raise Stop("head_changed")
     second = _pass(reader, head)
-    if read_head(reader) != head:
-        raise Stop("head_changed")
     same_passes(first, second)
     timeline, history, conflicts = first
     outcome = (Classified(NOT_ORDERED_OMISSION, len(timeline), len(history))

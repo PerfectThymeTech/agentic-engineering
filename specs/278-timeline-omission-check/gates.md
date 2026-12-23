@@ -110,3 +110,4 @@ on the human's behalf.
 - 2026-12-23 — approved for implementation by @marvinbuss (P278g Q17: A, design b8c5c56): https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7997561436
 - 2026-12-23 — implement session: T015–T017 (Phase 6: User Story 2)
 - 2026-12-23 — T016: reserve baselines from one GET /rate_limit, charge-aware refusal before sending, GraphQL cost check; 132 timeline tests OK
+- 2026-12-23 — T017: REST head samples head0-head4 bracket every read; earlier sizes use 21 history requests (28 total); 134 timeline tests OK

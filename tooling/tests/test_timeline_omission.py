@@ -1140,9 +1140,9 @@ class RunTest(unittest.TestCase):
 
     def test_scenario_1_the_earlier_sizes_classify_within_the_limits(self):
         self.assertEqual(self.outcome(), tom.Classified("ordered-omission", 12, 19, "end"))
-        # The rate baselines, 6 authorization requests, then head0, 7 + 1 pages, head1,
-        # 7 + 1 pages, head2.
-        self.assertEqual((len(self.github.calls), len(self.history_calls()) - 1), (26, 19))
+        # The rate baselines, 6 authorization requests, then 7 + 1 + 7 + 1 pages and the
+        # five head samples: 21 of the 40 history requests.
+        self.assertEqual((len(self.github.calls), len(self.history_calls()) - 1), (28, 21))
         self.assertEqual(self.github.calls[0][1], tom.RATE_LIMIT_URL)
         self.assertEqual(self.github.methods(), {("GET", "GET"), ("POST", tom.GRAPHQL_URL)})
 
@@ -1208,23 +1208,56 @@ class RunTest(unittest.TestCase):
         self.assertStopsBeforeHistory("authorization_mismatch", dict(self.env, SDD_MAINTAINERS="octocat"))
 
     def test_scenario_3_head_changes(self):
-        for changed_on in (2, 3, 4):  # head0, head1, head2 (the authorization read is 1)
-            with self.subTest(changed_on=changed_on):
-                self.github = FakeGitHub(timeline_events(12), history_nodes(19))
-                reads = []
+        # The authorization read is 1; head0 to head4 are reads 2 to 6. A change that
+        # returns before the next sample still stops when a sample sees it.
+        for changed_on in (2, 3, 4, 5, 6):
+            for returns in (False, True):
+                with self.subTest(changed_on=changed_on, returns=returns):
+                    self.github = FakeGitHub(timeline_events(12), history_nodes(19))
+                    reads = []
 
-                def pull(github, url, payload, default, changed_on=changed_on):
-                    reads.append(url)
-                    sha = "e" * 40 if len(reads) >= changed_on else HEAD
-                    return respond({"number": 185, "head": {"sha": sha}})
+                    def pull(github, url, payload, default, changed_on=changed_on,
+                             returns=returns):
+                        reads.append(url)
+                        changed = len(reads) == changed_on if returns else len(reads) >= changed_on
+                        return respond({"number": 185, "head": {"sha": "e" * 40 if changed else HEAD}})
 
-                self.github.patch["pull"] = pull
-                self.assertEqual(self.outcome(), tom.Stopped("head_changed"))
+                    self.github.patch["pull"] = pull
+                    self.assertEqual(self.outcome(), tom.Stopped("head_changed"))
+                    self.assertEqual(len(reads), changed_on)
         self.github = FakeGitHub(timeline_events(12), history_nodes(19))
         self.github.patch["labels"] = lambda g, u, p, d: respond({"data": {
             "rateLimit": GRAPHQL_RATE, "repository": {"pullRequest": {
                 "headRefOid": "e" * 40, "timelineItems": g.history_page(None)}}}})
         self.assertEqual(self.outcome(), tom.Stopped("head_changed"))
+
+    def test_a_failed_head_sample_stops(self):
+        for failed_on in (2, 3, 4, 5, 6):
+            with self.subTest(failed_on=failed_on):
+                self.github = FakeGitHub(timeline_events(12), history_nodes(19))
+                reads = []
+
+                def pull(github, url, payload, default, failed_on=failed_on):
+                    reads.append(url)
+                    if len(reads) == failed_on:
+                        return respond({"message": "Bad Gateway"}, status=502)
+                    return default(url, payload)
+
+                self.github.patch["pull"] = pull
+                self.assertEqual(self.outcome(), tom.Stopped("source_unavailable"))
+                self.assertEqual(len(reads), failed_on)
+
+    def test_head_samples_bracket_every_read(self):
+        self.assertEqual(self.outcome(), tom.Classified("ordered-omission", 12, 19, "end"))
+        kinds = []
+        for call in self.github.calls[7:]:  # after the baselines and the authorization
+            method, url = call[0], call[1].split("?")[0]
+            kind = "graphql" if method == "POST" else "head" if url.endswith("/pulls/185") else "rest"
+            if not kinds or kinds[-1][0] != kind or kind == "head":
+                kinds.append([kind, 0])
+            kinds[-1][1] += 1
+        self.assertEqual(kinds, [["head", 1], ["rest", 7], ["head", 1], ["graphql", 1], ["head", 1],
+                                 ["rest", 7], ["head", 1], ["graphql", 1], ["head", 1]])
 
     def test_passes_differ(self):
         def labels(github, url, payload, default):
@@ -1253,13 +1286,13 @@ class RunTest(unittest.TestCase):
         clock = Clock()
 
         def finish_late(github, url, payload, default):
-            if len(github.calls) == 26:  # final head check in the seven-page fixture
+            if len(github.calls) == 28:  # head4 in the seven-page fixture
                 clock.now += 181
             return default(url, payload)
 
         self.github.patch["pull"] = finish_late
         self.assertEqual(self.outcome(clock=clock), tom.Stopped("time_limit"))
-        self.assertEqual(len(self.github.calls), 26)
+        self.assertEqual(len(self.github.calls), 28)
 
     def test_scenario_4_rate_reserve(self):
         low = {"x-ratelimit-remaining": "2499", "x-ratelimit-limit": "5000"}
@@ -1279,24 +1312,24 @@ class RunTest(unittest.TestCase):
     def test_final_rest_response_below_reserve_stops(self):
         def low_on_final_head(github, url, payload, default):
             response = default(url, payload)
-            if len(github.calls) == 26:
+            if len(github.calls) == 28:
                 return replace(response, headers=dict(REST_RATE, **{"x-ratelimit-remaining": "2499"}))
             return response
 
         self.github.patch["pull"] = low_on_final_head
         self.assertEqual(self.outcome(), tom.Stopped("rate_reserve"))
-        self.assertEqual(len(self.github.calls), 26)
+        self.assertEqual(len(self.github.calls), 28)
 
     def test_final_graphql_page_below_reserve_stops_before_final_head_check(self):
         def low_on_final_page(github, url, payload, default):
             data = json.loads(default(url, payload).body)
-            if len(github.calls) == 25:
+            if len(github.calls) == 27:
                 data["data"]["rateLimit"] = dict(GRAPHQL_RATE, remaining=2499)
             return respond(data)
 
         self.github.patch["labels"] = low_on_final_page
         self.assertEqual(self.outcome(), tom.Stopped("rate_reserve"))
-        self.assertEqual(len(self.github.calls), 25)
+        self.assertEqual(len(self.github.calls), 27)
 
     def test_scenario_5_a_second_attempt(self):
         self.assertStopsBeforeHistory("not_first_attempt", dict(self.env, GITHUB_RUN_ATTEMPT="2"))

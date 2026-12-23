@@ -186,7 +186,7 @@ run offline with the fake transport. No hosted run, dispatch or live read.
   was never sent; a last response below the reserve stops; the baseline read
   counts toward the total limit only, and a run without a valid
   authorization still makes zero history requests (SC-003).
-- [ ] T017 [US2] In `tooling/ci/timeline_omission.py`, sample #185's head
+- [X] T017 [US2] In `tooling/ci/timeline_omission.py`, sample #185's head
   over REST before the first read and after each of the four reads (head₀ to
   head₄, plan *Reads*, Q12) and compare every sample, GraphQL `headRefOid`
   included, with the head named in the authorization (FR-007). Write tests
