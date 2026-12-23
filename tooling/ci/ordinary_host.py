@@ -5,6 +5,7 @@ companion runs only from a private copy of digest-verified bytes. Run from the i
 yet: do not substitute environment variables, branch data or a run lookup.
 """
 
+import contextlib
 import hashlib
 import json
 import os
@@ -23,6 +24,8 @@ from tooling.speckit.extensions.agentic.scripts.python import gates, ordinary
 INSTALLED = sdd_gates.GATES.with_name("ordinary.py")
 # The installed check imports only its sibling gates.py; a private copy leaves nothing else to shadow.
 VERIFIER = (INSTALLED, sdd_gates.GATES)
+PROGRESS = ("confirmed", "unproven")
+INCOMPLETE = (OSError, subprocess.SubprocessError, ValueError, TypeError, LookupError, AttributeError, RuntimeError)
 
 
 class Publisher(Protocol):
@@ -105,11 +108,32 @@ def copilot_run_scope(run, caller):
             and "refs/heads/" + run["head_branch"] == caller["ref"])
 
 
-def verify_writer(assignment, github, evidence):
+def withdraw(report, *facts):
+    """Drop facts that a later read contradicts or hasn't confirmed yet."""
+    for key in facts:
+        report[key] = None
+        report["observed"].pop(key, None)
+
+
+def verify_writer(assignment, github, evidence, report):
     caller = assignment["caller"]
     session = evidence["session"]
     repo, number = caller["repository"], caller["pr"]
     pr = github["pr"]
+
+    def refreshed(side):
+        tip = pr[side]
+        try:
+            tracked = git("show-ref", "--verify", "--hash", "refs/remotes/origin/" + tip["ref"])
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return (tip["repo"]["full_name"] == repo and re.fullmatch("[a-f0-9]{40}", tip["sha"])
+                and tracked == tip["sha"]
+                and evidence["action"][side] == dict(repository=repo, ref="refs/heads/" + tip["ref"], sha=tip["sha"]))
+
+    if report["head"] is not None and not all(pr[side]["sha"] == report[side] and refreshed(side)
+                                              for side in ("head", "base")):
+        withdraw(report, "head", "base", "pending", *PROGRESS)
     require(identifiers(assignment["round"]) and assignment["round"] == evidence["approval"]["round"]
             and assignment["approval"] == evidence["approval"]["transition"],
             "Match the publisher to the current approval transition and round")
@@ -124,11 +148,11 @@ def verify_writer(assignment, github, evidence):
             and pr["number"] == number and caller["ref"] == "refs/heads/" + pr["head"]["ref"],
             "Verify the open PR and resolve holds, triage or takeover requests")
     for side in ("head", "base"):
-        tip = pr[side]
-        require(tip["repo"]["full_name"] == repo and re.fullmatch("[a-f0-9]{40}", tip["sha"])
-                and git("show-ref", "--verify", "--hash", "refs/remotes/origin/" + tip["ref"]) == tip["sha"]
-                and evidence["action"][side] == dict(repository=repo, ref="refs/heads/" + tip["ref"], sha=tip["sha"]),
-                "Refresh the exact PR head and base")
+        require(refreshed(side), "Refresh the exact PR head and base")
+    ordinary.observe(report, "GitHub PR and matching remote-tracking refs",
+                     head=pr["head"]["sha"], base=pr["base"]["sha"])
+    if report["local"] == report["head"]:
+        ordinary.observe(report, "local Git", pending=[])
 
     run = github["run"]
     runs = rows(github["runs"], "workflow_runs")
@@ -164,15 +188,14 @@ def verify_writer(assignment, github, evidence):
 
 
 def git(*args):
-    return subprocess.run(["git", "--no-optional-locks", "--no-replace-objects", "-c", "core.fsmonitor=false",
-                           *args], check=True, capture_output=True, text=True, timeout=5).stdout.rstrip("\n")
+    """Text with universal newlines from the installed verifier's isolated Git read."""
+    return ordinary.read_git(*args).decode("utf-8").replace("\r\n", "\n").replace("\r", "\n").rstrip("\n")
 
 
 def task_text(revision, feature):
     """tasks.md with LF or CRLF lines only; text mode would turn a lone CR into a line the other parsers miss."""
-    data = subprocess.run(["git", "--no-optional-locks", "--no-replace-objects", "-c", "core.fsmonitor=false",
-                           "show", f"{revision}:{feature}/tasks.md"], check=True, capture_output=True, timeout=5)
-    text = data.stdout.decode("utf-8").replace("\r\n", "\n").rstrip("\r\n")
+    data = ordinary.read_git("show", f"{revision}:{feature}/tasks.md")
+    text = data.decode("utf-8").replace("\r\n", "\n").rstrip("\r\n")
     require(not re.search(r"[\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029]", text),
             "Use only LF or CRLF line breaks in tasks.md")
     return text
@@ -378,7 +401,7 @@ def introducing_result(host, pr, workflow, name, commit, base):
             and check["suite_id"] == run["check_suite_id"] and check["name"] == name
             and check["app"] == "github-actions" and isinstance(tested, str)
             and re.fullmatch("[0-9a-f]{40}", tested) is not None, INTRODUCING)
-    require(git("show", "-s", "--format=%P", tested).split() == [base, commit] if tested != commit
+    require(ordinary.exact_merge(tested, base, commit) if tested != commit
             else git("merge-base", base, commit) == base, INTRODUCING)
     # GitHub can report a successful check while its run or job failed or is unfinished: credit only full agreement.
     unmet = [row for row in (check, job, run) if (row["status"], row["conclusion"]) != ("completed", "success")]
@@ -406,6 +429,45 @@ def verify_transitions(github, evidence, rules, host):
         observed = [introducing_result(host, pr, workflow, name, commit, base)
                     for workflow, name in introducing_checks(rules, transition["task"], commit, base)]
         require(records == observed, INTRODUCING)
+
+
+def host_progress(feature, evidence):
+    """Split tasks ticked at the PR head by host-verified validation of the commit that introduced each tick.
+
+    Return None if the host can't establish it, so a caller never falls back to supplied claims.
+    """
+    action = evidence["action"]
+    try:
+        head, transition = action["head"]["sha"], evidence["approval"]["transition"]
+        commits = git("rev-list", "--first-parent", "--reverse", "--max-count=257", f"{transition}..{head}").splitlines()
+        require(len(commits) <= 256, "Reconcile complete approval and launch history")
+        ticked, introduced = set(), {}
+        for sha in (transition, *commits):
+            states = ordinary.tasks(task_text(sha, feature))
+            current = {task for task, (_, done) in states.items() if done}
+            if sha != transition:
+                introduced.update(dict.fromkeys(current - ticked, sha))
+            ticked = current
+        result = {key: [] for key in PROGRESS}
+        for task in states:
+            if task in ticked:
+                records = [item.get("validation") for item in evidence["checkpoint"]["transitions"]
+                           if (item["task"], item["commit"]) == (task, introduced.get(task))]
+                proven = len(records) == 1 and ordinary.tested(records[0], introduced[task], action["base"]["sha"])
+                result["confirmed" if proven else "unproven"].append(task)
+        return result
+    except (Stop, ordinary.Stop, *INCOMPLETE):
+        return None
+
+
+def credit(report, claims, progress):
+    """Keep the installed check's facts only where the host's own reads agree; never copy its claims."""
+    if any(claims.get(key) != report[key] for key in ("local", "head", "base")):
+        return
+    if progress is not None and all(claims.get(key) == progress[key] for key in PROGRESS):
+        ordinary.observe(report, "host-read history and introducing-commit validation", **progress)
+    if report["local"] != report["head"] and claims.get("pending") == [report["local"]]:
+        ordinary.observe(report, "local Git", pending=[report["local"]])
 
 
 def verify_relays(feature, assignment, github, policy):
@@ -484,16 +546,35 @@ def verify_limits(feature, assignment, evidence):
             "Preserve the shutdown reserve and session limit", "agent")
 
 
-def collect(feature, host):
+def collect(feature, host, report):
     assignment = host.assignment() if host is not None else None
     require(assignment, "Native host binding unavailable; inspect only")
     github = host.github()
     evidence = host.observations()
-    verify_writer(assignment, github, evidence)
+    local = git("rev-parse", "HEAD")
+    if report["local"] not in (None, local):
+        withdraw(report, "pending", *PROGRESS)
+    ordinary.observe(report, "local Git", local=local,
+                     unfinished=bool(git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")))
+    verify_writer(assignment, github, evidence, report)
+    earlier = {key: report[key] for key in PROGRESS}
+    withdraw(report, *PROGRESS)
     verify_approval(feature, github, evidence)
     rules = host.validation_policy()
-    verify_validation(feature, github, evidence, rules, host)
-    verify_transitions(github, evidence, rules, host)
+
+    def verify_history():
+        verify_transitions(github, evidence, rules, host)
+        if earlier["confirmed"] is not None and host_progress(feature, evidence) == earlier:
+            ordinary.observe(report, "host-read history and introducing-commit validation", **earlier)
+
+    try:
+        verify_validation(feature, github, evidence, rules, host)
+    except (Stop, *INCOMPLETE):
+        # The head's own checks don't contradict tasks proven on earlier commits: keep those that still hold.
+        with contextlib.suppress(Stop, *INCOMPLETE):
+            verify_history()
+        raise
+    verify_history()
     action = evidence["action"]
     if action["event"] == "save":
         required = applicable_checks(feature, github["pr"], evidence, rules, "pre-save")
@@ -563,7 +644,7 @@ def installed_resume(feature, evidence, task=None, verifier=None):
 
 
 def refusal(child, event):
-    """Report the installed check's own first blocker; any other output stays a maintainer stop."""
+    """Return the installed check's own first blocker and report; any other output stays a maintainer stop."""
     try:
         report = json.loads(child.stdout)
     except ValueError:
@@ -571,8 +652,8 @@ def refusal(child, event):
     if (child.returncode == 1 and isinstance(report, dict) and report.get("event") == event
             and report.get("result") == "stop" and report.get("actor") in ("agent", "maintainer")
             and isinstance(report.get("reason"), str) and report["reason"].strip() and report["reason"].isprintable()):
-        return Stop(report["reason"], report["actor"])
-    return Stop("Installed check refused; inspect current status")
+        return Stop(report["reason"], report["actor"]), report
+    return Stop("Installed check refused; inspect current status"), None
 
 
 def resume(feature: Path, host: Publisher | None = None) -> dict:
@@ -589,43 +670,62 @@ def save(feature: Path, task: str, host: Publisher | None = None) -> dict:
 
 def verify(feature, host, event, task):
     """Check around one installed invocation. The result is not a reusable grant."""
+    report = dict(event=event, result="stop", actor="maintainer", task=None, scope=[],
+                  **dict.fromkeys(ordinary.FACTS), observed={})
     try:
-        require(re.fullmatch(r"specs/[0-9]{3,}-[a-z0-9-]+", str(feature))
-                and feature.resolve() == feature.absolute()
-                and all(not (feature / name).is_symlink() for name in (*sdd_gates.APPROVED_ARTIFACTS, "gates.md")),
-                "Use a regular feature directory in the checkout")
-        require(host is not None, "Native host binding unavailable; inspect only")
-        trusted_dependencies()
-        evidence, first = collect(feature, host)
-        action = evidence["action"]
-        require(action["event"] == event and (event == "resume" or task == action["task"]),
-                "Match the requested event and task")
-        with tempfile.TemporaryDirectory() as private:
-            child = installed_resume(feature, evidence, task, trusted_verifier(host, Path(private)))
-        if child.returncode != 0:
-            raise refusal(child, event)
-        report = json.loads(child.stdout)
-        current = task_text(action["head"]["sha"], feature)
-        confirmed = re.findall(r"^\s*- \[[xX]\] (T[0-9]+)\b", current, re.M)
-        remaining = [task for task in evidence["session"]["scope"] if task not in confirmed]
-        saving = event == "save"
-        require(report["event"] == event and report["result"] == ("preservable" if saving else "consistent")
-                and report["confirmed"] == confirmed and report["unproven"] == []
-                and remaining and action["task"] == remaining[0]
-                and report["scope"] == ([] if saving else remaining)
-                and report["task"] == (None if saving else action["task"])
-                and report["pending"] == ([action["local"]] if saving else [])
-                and report["local"] == action["local"] and report["unfinished"] is False
-                and report["head"] == action["head"]["sha"] and report["base"] == action["base"]["sha"],
-                "Reconcile the installed result with the requested task, scope and revisions")
-        _, final = collect(feature, host)
-        require(first == final, "Refresh changed observations before acting")
-        if saving:
-            return dict(result="preservable", actor="agent", task=None, commit=action["local"],
-                        reason="Confirm remote inclusion after one fast-forward")
-        return dict(result="consistent", actor="agent", task=remaining[0], reason="Ordinary checks agree")
+        check(feature, host, event, task, report)
     except Stop as exc:
-        reason, actor = str(exc), exc.actor
-    except (OSError, subprocess.SubprocessError, ValueError, TypeError, LookupError, AttributeError, RuntimeError):
-        reason, actor = "Refresh incomplete host, GitHub or installed observations", "maintainer"
-    return dict(result="stop", actor=actor, task=None, reason=reason)
+        report.update(reason=str(exc), actor=exc.actor)
+    except INCOMPLETE:
+        report.update(reason="Refresh incomplete host, GitHub or installed observations")
+    report["unknown"] = [key for key in ordinary.FACTS if report[key] is None]
+    report["unavailable"] = {key: "Not observed: " + report["reason"] for key in report["unknown"]}
+    return report
+
+
+def check(feature, host, event, task, report):
+    """Fill the report from the host's own reads; only a complete pass changes its result, task or scope."""
+    require(re.fullmatch(r"specs/[0-9]{3,}-[a-z0-9-]+", str(feature))
+            and feature.resolve() == feature.absolute()
+            and all(not (feature / name).is_symlink() for name in (*sdd_gates.APPROVED_ARTIFACTS, "gates.md")),
+            "Use a regular feature directory in the checkout")
+    require(host is not None, "Native host binding unavailable; inspect only")
+    trusted_dependencies()
+    evidence, first = collect(feature, host, report)
+    action = evidence["action"]
+    require(action["event"] == event and (event == "resume" or task == action["task"]),
+            "Match the requested event and task")
+    with tempfile.TemporaryDirectory() as private:
+        child = installed_resume(feature, evidence, task, trusted_verifier(host, Path(private)))
+    progress = host_progress(feature, evidence)
+    if child.returncode != 0:
+        stop, claims = refusal(child, event)
+        if claims is not None:
+            credit(report, claims, progress)
+        raise stop
+    claims = json.loads(child.stdout)
+    current = task_text(action["head"]["sha"], feature)
+    confirmed = re.findall(r"^\s*- \[[xX]\] (T[0-9]+)\b", current, re.M)
+    remaining = [task for task in evidence["session"]["scope"] if task not in confirmed]
+    saving = event == "save"
+    require(claims["event"] == event and claims["result"] == ("preservable" if saving else "consistent")
+            and claims["confirmed"] == confirmed and claims["unproven"] == []
+            and remaining and action["task"] == remaining[0]
+            and claims["scope"] == ([] if saving else remaining)
+            and claims["task"] == (None if saving else action["task"])
+            and claims["pending"] == ([action["local"]] if saving else [])
+            and claims["local"] == action["local"] and claims["unfinished"] is False
+            and claims["head"] == action["head"]["sha"] and claims["base"] == action["base"]["sha"],
+            "Reconcile the installed result with the requested task, scope and revisions")
+    credit(report, claims, progress)
+    require(report["confirmed"] == confirmed,
+            "Reconcile the installed result with the requested task, scope and revisions")
+    _, final = collect(feature, host, report)
+    require(first == final and report["confirmed"] == confirmed and report["unproven"] == [],
+            "Refresh changed observations before acting")
+    if saving:
+        report.update(result="preservable", actor="agent", commit=action["local"],
+                      reason="Confirm remote inclusion after one fast-forward")
+    else:
+        report.update(result="consistent", actor="agent", task=remaining[0], scope=remaining,
+                      reason="Ordinary checks agree")

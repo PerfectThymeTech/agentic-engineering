@@ -552,6 +552,14 @@ class OrdinaryResumeTest(unittest.TestCase):
                      merge_order=[dict(self.introduced(introducing, later)[0],
                                        sha=self.git("commit-tree", "HEAD^{tree}", "-p", introducing,
                                                     "-p", later, "-m", "test merge"))])
+        # Correct ordered parents don't prove content: neither side's own tree nor an extra edit is the merge.
+        (self.work / "extra.txt").write_text("never part of either side\n")
+        self.git("add", "extra.txt")
+        for name, tree in dict(without_base=introducing + "^{tree}", without_task=later + "^{tree}",
+                               extra=self.git("write-tree")).items():
+            cases[name] = [dict(self.introduced(introducing, later)[0],
+                                sha=self.git("commit-tree", tree, "-p", later, "-p", introducing, "-m", "test merge"))]
+        self.git("rm", "-qf", "extra.txt")
         for name, records in cases.items():
             with self.subTest(case=name):
                 data = deepcopy(self.evidence)
@@ -566,6 +574,37 @@ class OrdinaryResumeTest(unittest.TestCase):
             self.introduced(introducing, later)[0],
             sha=self.git("commit-tree", "HEAD^{tree}", "-p", later, "-p", introducing, "-m", "test merge"))]
         self.assertEqual(["T001"], json.loads(self.resume(data).stdout)["confirmed"])
+
+    def test_expected_merge_ignores_checkout_configuration_and_writes_nothing(self):
+        base = self.evidence["action"]["base"]["sha"]
+        ran = self.work.parent / "driver-ran"
+        blob = {side: subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=self.work, env=self.env, check=True,
+                                     input=side, text=True, capture_output=True).stdout.strip()
+                for side in ("base", "ours", "theirs")}
+
+        def commit(content, *parents):
+            self.git("read-tree", base)
+            self.git("update-index", "--add", "--cacheinfo", f"100644,{blob[content]},shared.txt")
+            return self.git("commit-tree", self.git("write-tree"), *(arg for sha in parents for arg in ("-p", sha)),
+                            "-m", content)
+
+        fork = commit("base", base)
+        ours, theirs = commit("ours", fork), commit("theirs", fork)
+        merges = {(left, right): commit(content, left, right) for left, right, content in
+                  ((fork, theirs, "theirs"), (ours, theirs, "theirs"))}
+        self.git("read-tree", "HEAD")
+        (self.work / ".git/info").mkdir(exist_ok=True)
+        (self.work / ".git/info/attributes").write_text("shared.txt merge=forged\n")
+        self.git("config", "merge.forged.driver", f"touch '{ran}'; cp %B %A")
+        ordinary = ordinary_host.ordinary
+        before = self.git("count-objects", "-v")
+        with chdir(self.work):
+            self.assertTrue(ordinary.exact_merge(merges[fork, theirs], fork, theirs))
+            self.assertFalse(ordinary.exact_merge(merges[fork, theirs], ours, theirs))
+            # A real conflict has no expected content, even if the checkout's own driver would resolve it.
+            self.assertFalse(ordinary.exact_merge(merges[ours, theirs], ours, theirs))
+        self.assertFalse(ran.exists())
+        self.assertEqual(before, self.git("count-objects", "-v"))
 
     def test_status_rejects_mismatched_action_and_revisions(self):
         refs = self.git("ls-remote", "origin")
@@ -1366,6 +1405,209 @@ class OrdinaryResumeTest(unittest.TestCase):
         self.assertIsNone(result["task"])
         self.assertNotIn("next", result)
 
+    def assert_facts(self, result, **known):
+        """Every contract field is present; facts carry their source and time, or are named as unknown with a reason."""
+        facts = ordinary_host.ordinary.FACTS
+        self.assertLessEqual({"event", "result", "actor", "reason", "task", "scope", *facts,
+                              "observed", "unknown", "unavailable"}, result.keys())
+        self.assertEqual({key: known.get(key) for key in facts}, {key: result[key] for key in facts}, result)
+        unknown = [key for key in facts if key not in known]
+        self.assertEqual(unknown, result["unknown"])
+        self.assertEqual({key: "Not observed: " + result["reason"] for key in unknown}, result["unavailable"])
+        self.assertEqual(set(known), result["observed"].keys())
+        for observed in result["observed"].values():
+            self.assertTrue(observed["source"])
+            self.assertRegex(observed["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+
+    def decision(self, result):
+        return {key: result[key] for key in ("result", "actor", "task", "reason")}
+
+    def tips(self):
+        action = self.evidence["action"]
+        return dict(local=action["local"], head=action["head"]["sha"], base=action["base"]["sha"], unfinished=False)
+
+    def test_host_returns_observed_facts_with_eligible_results(self):
+        progress = dict(confirmed=["T001"], unproven=[])
+        first = self.host_reads()
+        before = deepcopy(first)
+        before[2]["action"]["event"] = "before"
+        for event, (result, _) in dict(resume=self.host_resume(first, deepcopy(first)),
+                                       before=self.host_resume(before, deepcopy(before), before="T002")).items():
+            with self.subTest(event=event):
+                self.assertEqual((event, "consistent", "T002", ["T002"]),
+                                 tuple(result[key] for key in ("event", "result", "task", "scope")))
+                self.assert_facts(result, **self.tips(), **progress, pending=[])
+        sha = self.pending_task()
+        first, checks = self.host_reads(), self.evidence["action"]["pre_save"]
+        rules = [dict(workflow=11, name="Harness", gate="published", tasks=[], paths=[]),
+                 dict(workflow=11, name="Unit", gate="pre-save", tasks=["T002"], paths=[])]
+        save = partial(self.host_resume, rules=rules, save="T002", checks=[checks, checks])
+        result, _ = save(first, deepcopy(first))
+        self.assertEqual(("save", "preservable", None, [], sha),
+                         tuple(result[key] for key in ("event", "result", "task", "scope", "commit")))
+        self.assert_facts(result, **self.tips(), **progress, pending=[sha])
+        taken = deepcopy(first)
+        taken[2]["session"]["takeover"] = ["new owner"]
+        for last in (first, taken):
+            # The installed check refuses the first; the second reaches it, then loses ownership on the final read.
+            result, _ = save(taken if last is first else first, deepcopy(taken))
+            self.assert_inspection(result)
+            self.assertNotIn("commit", result)
+            self.assert_facts(result, **self.tips(), **progress, pending=[sha])
+
+    def test_host_refusal_keeps_only_independently_supported_progress(self):
+        taken = self.host_reads()
+        taken[2]["session"]["takeover"] = ["new owner"]
+        result, _ = self.host_resume(taken, deepcopy(taken))
+        self.assert_inspection(result)
+        self.assertEqual(("resume", []), (result["event"], result["scope"]))
+        self.assert_facts(result, **self.tips(), confirmed=["T001"], unproven=[], pending=[])
+
+        # The child's own claims never add progress, scope or a revision the host did not establish.
+        child = json.loads(self.resume(taken[2]).stdout)
+        self.assertEqual("stop", child["result"])
+        for claim in (dict(confirmed=["T001", "T002"]), dict(confirmed=[], unproven=["T001"]), dict(confirmed=None),
+                      dict(head="a" * 40), dict(local="a" * 40), dict(base=None)):
+            with self.subTest(claim=claim):
+                forged = dict(child, scope=["T009"], task="T009", pending=["b" * 40], secret="undisclosed", **claim)
+                with patch.object(ordinary_host, "installed_resume", return_value=subprocess.CompletedProcess(
+                        [], 1, json.dumps(forged), "")):
+                    result, _ = self.host_resume(taken, deepcopy(taken))
+                self.assert_inspection(result)
+                self.assertEqual((child["reason"], []), (result["reason"], result["scope"]))
+                self.assertNotIn("undisclosed", json.dumps(result))
+                self.assert_facts(result, **self.tips(), pending=[])
+
+        # Remote inclusion without a passing introducing commit stays unproven, whatever the child claims.
+        unproven = self.host_reads()
+        failing = self.introducing_reads
+
+        def failed(*args, **kwargs):
+            page = failing(*args, **kwargs)
+            page["workflow_runs"][0]["conclusion"] = "failure"
+            return page
+
+        record = unproven[2]["checkpoint"]["transitions"][0]
+        record["validation"] = [dict(self.introduced(record["commit"])[0], result="failure")]
+        with patch.object(self, "introducing_reads", failed):
+            result, _ = self.host_resume(unproven, deepcopy(unproven))
+            self.assert_inspection(result)
+            self.assert_facts(result, **self.tips(), confirmed=[], unproven=["T001"], pending=[])
+            with patch.object(ordinary_host, "installed_resume", return_value=subprocess.CompletedProcess(
+                    [], 1, json.dumps(child), "")):
+                result, _ = self.host_resume(unproven, deepcopy(unproven))
+            self.assert_facts(result, **self.tips(), pending=[])
+
+        # A commit that did not introduce the tick can't support it, even with passing checks.
+        moved = deepcopy(taken)
+        moved[2]["checkpoint"]["transitions"][0].update(
+            commit=self.evidence["approval"]["transition"],
+            validation=self.introduced(self.evidence["approval"]["transition"]))
+        with patch.object(ordinary_host, "installed_resume", return_value=subprocess.CompletedProcess(
+                [], 1, json.dumps(child), "")):
+            result, _ = self.host_resume(moved, deepcopy(moved))
+        self.assertEqual(child["reason"], result["reason"])
+        self.assert_facts(result, **self.tips(), pending=[])
+
+    def test_host_final_read_withdraws_contradicted_facts(self):
+        progress = dict(confirmed=["T001"], unproven=[], pending=[])
+        tips = self.tips()
+
+        def takeover(last):
+            last[1]["takeovers"] = ["new owner"]
+
+        def limits(last):
+            last[2]["policy"]["relays"] = ["unverified"]
+
+        def rerun(last):
+            last[1]["validation"]["runs"][0]["status"] = "in_progress"
+
+        def moved(last):
+            takeover(last)
+            last[1]["pr"]["head"]["sha"] = "0" * 40
+
+        genuine, reads = self.introducing_reads, []
+
+        def contradicted(*args, **kwargs):
+            page = genuine(*args, **kwargs)
+            reads.append(page)
+            if len(reads) > 1:
+                page["workflow_runs"][0].update(status="in_progress", conclusion=None)
+            return page
+
+        # The head's own rerun leaves proven tasks alone; a rerun of the introducing commit's checks doesn't.
+        for change, introducing, known in (
+                (takeover, genuine, dict(tips, **progress)), (limits, genuine, dict(tips, **progress)),
+                (rerun, genuine, dict(tips, **progress)), (rerun, contradicted, dict(tips, pending=[])),
+                (moved, genuine, dict(local=tips["local"], unfinished=False))):
+            with self.subTest(change=change.__name__, introducing=introducing.__name__):
+                last = deepcopy(self.host_reads())
+                change(last)
+                with patch.object(self, "introducing_reads", introducing), \
+                        patch.object(ordinary_host, "installed_resume", wraps=ordinary_host.installed_resume) as child:
+                    result, _ = self.host_resume(self.host_reads(), last)
+                child.assert_called_once()
+                self.assert_inspection(result)
+                self.assert_facts(result, **known)
+        self.assertEqual(2, len(reads))
+
+        # Progress the final read can't re-derive never accompanies an eligible result.
+        with patch.object(ordinary_host, "host_progress", side_effect=[dict(confirmed=["T001"], unproven=[]), None]):
+            result, _ = self.host_resume(self.host_reads(), self.host_reads())
+        self.assert_inspection(result)
+        self.assert_facts(result, **tips, pending=[])
+
+        def dirty(*args):
+            child = installed(*args)
+            (self.work / "input.txt").write_text("edited during the check\n")
+            return child
+
+        installed = ordinary_host.installed_resume
+        with patch.object(ordinary_host, "installed_resume", dirty):
+            result, _ = self.host_resume(self.host_reads(), self.host_reads())
+        self.assert_inspection(result)
+        self.assert_facts(result, **dict(tips, unfinished=True), **progress)
+
+        # A tracking ref pruned between the reads no longer supports the head it matched.
+        self.git("checkout", "--", "input.txt")
+
+        def pruned(*args):
+            child = installed(*args)
+            self.git("update-ref", "-d", f"refs/remotes/origin/{BRANCH}")
+            return child
+
+        with patch.object(ordinary_host, "installed_resume", pruned):
+            result, _ = self.host_resume(self.host_reads(), self.host_reads())
+        self.git("update-ref", f"refs/remotes/origin/{BRANCH}", tips["head"])
+        self.assert_inspection(result)
+        self.assert_facts(result, local=tips["local"], unfinished=False)
+
+        # A host refusal before the installed check reports the revisions it matched and no unchecked progress.
+        first = self.host_reads()
+        rerun(first)
+        with patch.object(ordinary_host, "installed_resume") as child:
+            result, _ = self.host_resume(first, deepcopy(first))
+        child.assert_not_called()
+        self.assert_facts(result, **tips, pending=[])
+
+    def test_host_git_reads_ignore_ambient_configuration_and_never_fetch(self):
+        traced, fetched = self.work.parent / "traced", self.work.parent / "fetched"
+        config = self.work.parent / "ambient"
+        config.write_text(f"[trace2]\n\teventTarget = {traced}\n")
+        self.git("config", "remote.origin.promisor", "true")
+        self.git("config", "remote.origin.uploadpack", f"touch '{fetched}'; false")
+        ambient = dict(self.env, GIT_CONFIG_GLOBAL=str(config), GIT_DIR=str(self.work.parent / "elsewhere"),
+                       HOME=str(self.work.parent))
+        absent = "1" * 40
+        for name, read in dict(git=lambda sha: ordinary_host.git("show", f"{sha}:{FEATURE}/tasks.md"),
+                               task_text=lambda sha: ordinary_host.task_text(sha, FEATURE)).items():
+            with self.subTest(reader=name), chdir(self.work), patch.dict(os.environ, ambient, clear=True):
+                self.assertIn("T001", read(self.evidence["action"]["local"]))
+                with self.assertRaises(subprocess.CalledProcessError):
+                    read(absent)
+                self.assertFalse(traced.exists())
+                self.assertFalse(fetched.exists())
+
     def test_host_checks_twice_around_installed_resume(self):
         refs = self.git("ls-remote", "origin")
         with patch.object(ordinary_host, "installed_resume", wraps=ordinary_host.installed_resume) as child:
@@ -1422,17 +1664,17 @@ class OrdinaryResumeTest(unittest.TestCase):
         refs = self.git("ls-remote", "origin")
         reserve = dict(result="stop", actor="agent", task=None, reason="Preserve the shutdown reserve and session limit")
         with patch.object(ordinary_host, "installed_resume", wraps=ordinary_host.installed_resume) as child:
-            self.assertEqual(reserve, self.host_resume(first, deepcopy(first), before="T002")[0])
+            self.assertEqual(reserve, self.decision(self.host_resume(first, deepcopy(first), before="T002")[0]))
             child.assert_not_called()
             with patch.object(ordinary_host, "time") as clock:
                 clock.time.return_value = start + 60
-                self.assertEqual(reserve, self.host_resume(first, deepcopy(first), before="T002")[0])
+                self.assertEqual(reserve, self.decision(self.host_resume(first, deepcopy(first), before="T002")[0]))
                 child.assert_called_once()
                 taken = deepcopy(first)
                 taken[2]["session"]["takeover"] = ["new owner"]
                 self.assertEqual(dict(result="stop", actor="maintainer", task=None,
                                       reason="Resolve holds, takeover or triage before acting"),
-                                 self.host_resume(taken, deepcopy(taken), before="T002")[0])
+                                 self.decision(self.host_resume(taken, deepcopy(taken), before="T002")[0]))
                 self.assertEqual(2, child.call_count)
                 rival = deepcopy(first)
                 rival[2]["session"]["active"].append(dict(rival[2]["session"]["caller"], session="session-3"))
@@ -1449,7 +1691,7 @@ class OrdinaryResumeTest(unittest.TestCase):
                 clock.time.return_value = start + 60
                 child.return_value = subprocess.CompletedProcess([], code, output, "")
                 self.assertEqual(dict(result="stop", actor="maintainer", task=None, reason=refused),
-                                 self.host_resume(first, deepcopy(first), before="T002")[0])
+                                 self.decision(self.host_resume(first, deepcopy(first), before="T002")[0]))
         self.assertEqual(refs, self.git("ls-remote", "origin"))
         self.assertEqual("", self.git("status", "--porcelain"))
 
@@ -1639,6 +1881,7 @@ class OrdinaryResumeTest(unittest.TestCase):
         genuine = self.introduced(commit)[0]
         merge = {order: self.git("commit-tree", f"{commit}^{{tree}}", "-p", order[0], "-p", order[1], "-m", "test")
                  for order in ((base, commit), (commit, base))}
+        unrelated = self.git("commit-tree", f"{base}^{{tree}}", "-p", base, "-p", commit, "-m", "test")
         reads = self.introducing_reads
 
         def altered(change):
@@ -1663,10 +1906,12 @@ class OrdinaryResumeTest(unittest.TestCase):
                         superseded=altered(newer),
                         other_pr=altered(lambda page: page["workflow_runs"][0].update(pr=44)),
                         attempt=altered(lambda page: page["jobs"][0].update(run_attempt=2)),
-                        reversed=altered(lambda page: page["checks"][0].update(head_sha=merge[(commit, base)])))
+                        reversed=altered(lambda page: page["checks"][0].update(head_sha=merge[(commit, base)])),
+                        unrelated=altered(lambda page: page["checks"][0].update(head_sha=unrelated)))
         cases = [(name, [record], None) for name, record in forged.items()]
         cases += [(name, [genuine], read) for name, read in observed.items()]
         cases.append(("reversed merge", [dict(genuine, sha=merge[(commit, base)])], observed["reversed"]))
+        cases.append(("unrelated merge", [dict(genuine, sha=unrelated)], observed["unrelated"]))
         for name, records, read in cases:
             with self.subTest(case=name), \
                     patch.object(ordinary_host, "installed_resume", wraps=ordinary_host.installed_resume) as child:
@@ -1875,7 +2120,9 @@ class OrdinaryResumeTest(unittest.TestCase):
         child.assert_not_called()
         for event, result in results.items():
             with self.subTest(event=event):
-                self.assertEqual(expected, result)
+                self.assertEqual(expected, self.decision(result))
+                self.assertEqual((event, []), (result["event"], result["scope"]))
+                self.assert_facts(result)
         self.assertEqual(refs, self.git("ls-remote", "origin"))
         self.assertEqual("", self.git("status", "--porcelain"))
 
