@@ -1,0 +1,284 @@
+# Feature Specification: Ordered omission check for the hosted timeline
+
+**Feature Branch**: `copilot/feature-check-hosted-timeline`
+
+**Issue**: #278
+
+**Created**: 2026-12-23
+
+**Status**: Draft
+
+**Input**: [Issue #278](https://github.com/PerfectThymeTech/agentic-engineering/issues/278).
+Determine one fact for [#241 FR-004](https://github.com/PerfectThymeTech/agentic-engineering/blob/b909f9e2f8d1f3ecc604c6dcd490a4ef98cc51cc/specs/241-hosted-lock-history/spec.md):
+on pull request #185, are the review starts in the PR timeline an exact,
+strictly shorter, ordered subsequence of the review starts in the GraphQL
+label history?
+
+## Background
+
+[Hosted SDD gates](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/51188555169)
+stopped on #185 because the two sources disagreed: 12 starts in the PR
+timeline, 19 in the GraphQL label history. Counts alone can't tell missing
+events from reordered or substituted ones. #254 / #257 compares counts and
+digests, so it can't establish an ordered omission either, and the same
+disagreement blocks it.
+
+The [#185 hold](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7838024897)
+stays in force. Writing, approving or merging this feature doesn't authorize
+a hosted read, change the hold or change how review history is trusted. Those
+are separate human decisions.
+
+**Terms**
+
+- **Review start**: an event that adds the triage lock label
+  (`sdd:review-triage`) to the pull request.
+- **Timeline** and **label history**: the PR REST timeline and the GraphQL
+  label history of #185, the only two sources in scope.
+- **Ordered omission**: every timeline start matches a label-history start,
+  the matches appear in the same order, and the timeline has fewer starts.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Prove the comparison offline (Priority: P1)
+
+A maintainer runs the comparison on prepared example histories and sees that
+it separates an ordered omission from agreement, reordering and substitution,
+and that it stops when the evidence is incomplete.
+
+**Why this priority**: A hosted result is worth nothing unless the comparison
+is known to be right. This story needs no hosted read and no authorization.
+
+**Independent Test**: Run the prepared examples without network access or
+credentials and compare each outcome with the expected one.
+
+**Acceptance Scenarios**:
+
+1. **Given** timeline `A C` and label history `A B C`, **When** they are
+   compared, **Then** the result is an ordered omission: 2 of 3 starts, with
+   an internal omission.
+2. **Given** `A B` and `A B C`, **When** they are compared, **Then** the
+   result is an ordered omission at the end.
+3. **Given** `A C` and `A B C D`, **When** they are compared, **Then** the
+   result is an ordered omission, both internal and at the end.
+4. **Given** `A B C` in both sources, **When** they are compared, **Then** the
+   result is agreement.
+5. **Given** `C A` or `A D` against `A B C`, **When** they are compared,
+   **Then** the result is not an ordered omission.
+6. **Given** an event that has the same identity in both sources but a
+   different actor, **When** they are compared, **Then** the result is never
+   an ordered omission or agreement.
+7. **Given** starts whose order can't be established, a read that didn't
+   reach proven completion, or inputs that differ between passes, **When** the
+   comparison runs, **Then** it stops with the matching fixed reason and gives
+   no classification.
+
+---
+
+### User Story 2 - Get one authorized hosted answer (Priority: P2)
+
+After the check is reviewed and merged, and a maintainer has amended the hold
+and authorized one named run, that maintainer starts the check by hand. It
+reads both sources twice and reports a classification or a fixed stop reason.
+
+**Why this priority**: This is the fact the maintainer needs, but it depends on
+User Story 1 and on separate human decisions.
+
+**Independent Test**: Offline, simulate a full run with recorded-style
+responses, including valid and invalid authorizations and exhausted limits.
+The hosted run itself is not part of the test.
+
+**Acceptance Scenarios**:
+
+1. **Given** a valid authorization and two identical, complete passes at one
+   head, **When** the run finishes, **Then** it reports only the
+   classification, the two counts and, for an ordered omission, its position.
+2. **Given** a missing, edited, reused or mismatched authorization, **When**
+   the run starts, **Then** it stops before any history is read.
+3. **Given** the pull request head changes during the run, **When** the change
+   is detected, **Then** the run stops without a classification.
+4. **Given** a page, request, time or reserve limit is reached before both
+   passes are complete, **When** the next request would be made, **Then** the
+   run stops and the limit isn't raised.
+5. **Given** a second attempt of the same run, **When** it starts, **Then** it
+   stops before any history is read.
+
+---
+
+### User Story 3 - Know what the answer does not decide (Priority: P3)
+
+A maintainer who reads the result can see what still needs human judgment
+before anyone considers changing the history policy.
+
+**Why this priority**: The main risk after a correct answer is reading too much
+into it.
+
+**Independent Test**: Give a reviewer the documentation and one example of each
+outcome. They can say what each outcome leaves undecided.
+
+**Acceptance Scenarios**:
+
+1. **Given** any outcome, **When** the run ends, **Then** no gate, label, lock,
+   pull request, hold or policy has changed.
+2. **Given** an ordered omission, **When** a maintainer reads the
+   documentation, **Then** it says that reproducibility and ruling out the
+   corrections allowed by #241 still need human review.
+
+### Edge Cases
+
+- The omission is at the beginning: a later start is retained, so it counts as
+  internal.
+- A source has no review starts: this is missing evidence, so the check stops.
+- Two starts share the same second: if their order can't be established from
+  the evidence, the check stops.
+- An event appears twice, or a page repeats: the check stops.
+- An event has no identity, actor, action, label or time: the check stops.
+- The actor's login matches but the immutable identity doesn't: they are
+  different actors.
+- A source reports more pages than it returns, or can't show that its last page
+  was reached: the read is incomplete, so the check stops.
+- The timeline has a start that the label history lacks: not an ordered
+  omission.
+- Both sources agree when the run happens: the result is agreement. It doesn't
+  explain or cancel the earlier disagreement.
+- Unrelated label or timeline events: they don't take part in the comparison,
+  but they count towards page and request limits.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+**Comparison**
+
+- **FR-001**: The check MUST compare review starts one for one by repository,
+  pull request, immutable event identity, immutable actor identity, action,
+  label, UTC time and order. It MUST NOT infer identity from a login, a count
+  or a time alone.
+- **FR-002**: The check MUST report exactly one classification for complete,
+  unambiguous evidence:
+  - *ordered omission*: as defined under Terms;
+  - *agreement*: both sources have the same starts in the same order;
+  - *not an ordered omission*: anything else, including reordering,
+    substitution, an extra timeline start or a mismatch in any compared
+    property.
+- **FR-003**: For an ordered omission, the check MUST state whether starts are
+  missing internally, at the end or both. An omission is at the end when no
+  retained start follows it. Otherwise it is internal.
+- **FR-004**: Only starts by a trusted actor, identified by immutable identity,
+  may support a classification. [NEEDS CLARIFICATION: which actors are trusted,
+  and does a start by anyone else stop the check?]
+- **FR-005**: The comparison MUST be demonstrated offline, without network
+  access or credentials, before any hosted run. The examples MUST cover the
+  scenarios of User Story 1, including a missing suffix, ambiguous order,
+  differing actors, incomplete paging and changing inputs.
+
+**Hosted run**
+
+- **FR-006**: The check MUST read only the timeline and the label history of
+  #185. It MUST NOT use a third source, combine histories, vote or fall back
+  from one source to the other.
+- **FR-007**: The check MUST read each source twice, each time to proven
+  completion, with the pull request head unchanged throughout. Both passes MUST
+  give identical observations for each source.
+- **FR-008**: The check MUST stop on missing or ambiguous evidence, an
+  unavailable source, an incomplete or repeated page, changed inputs, a
+  mismatched authorization or an exhausted limit. A stop MUST NOT include a
+  classification or partial counts, and nothing retries automatically.
+- **FR-009**: The check MUST enforce all of these limits. The first one reached
+  stops the run, and no limit may be raised during a run:
+
+  | Limit | Value |
+  | --- | --- |
+  | Pages per read | 10 |
+  | History requests, including head checks | 40 |
+  | Requests in total | 60 |
+  | Time for reading history | 3 minutes |
+  | Time for the whole job | 5 minutes |
+  | Remaining allowance kept for each API | 50% |
+  | Attempts | First only |
+
+- **FR-010**: The check MUST start only by hand and run only reviewed code from
+  the default branch. It MUST NOT run code or accept instructions from a pull
+  request.
+- **FR-011**: The check MUST use only the job's own token, with at most read
+  access to actions, contents, issues and pull requests. It MUST NOT need a
+  personal token, a new credential or new infrastructure.
+- **FR-012**: Before reading any history, the check MUST verify a separate,
+  unedited, single-use written authorization bound to the repository, pull
+  request, head, workflow, reviewed revision and run number.
+  [NEEDS CLARIFICATION: where is it recorded, who may give it, and how is the
+  hold amendment confirmed?]
+
+**Output and effect**
+
+- **FR-013**: The output MUST contain only a classification, the two counts and
+  the omission position, or one stop reason from a fixed list. It MUST NOT
+  contain raw history, event or actor identifiers, logins or tokens, including
+  in error messages.
+- **FR-014**: No outcome may change a gate, update a pull request, take a triage
+  lock, establish equivalence for the five stages of #241, authorize another
+  read or release a hold.
+- **FR-015**: The check MUST stay separate from #257 and from the live gate
+  path. Existing readers and their selection and trust rules MUST behave as
+  before.
+- **FR-016**: The documentation MUST say how to authorize and start the single
+  run, what each outcome means and what remains for human review. That includes
+  whether the omission is reproducible and whether the corrections allowed by
+  #241 have been ruled out.
+
+**Delivery**
+
+- **FR-017**: The feature MUST have an independent review of identity binding,
+  isolation, budgets and sanitized output before any hosted run.
+  [NEEDS CLARIFICATION: is the feature complete at merge with the hosted run
+  outstanding, and who does this review?]
+
+### Key Entities
+
+- **Review start**: one lock-label addition, with repository, pull request,
+  event identity, actor identity, action, label, UTC time and position.
+- **Observation**: the ordered review starts from one complete read of one
+  source at one head.
+- **Authorization**: a maintainer's single-use written permission for one named
+  run.
+- **Outcome**: a classification with counts and position, or a stop reason.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: 100% of the offline examples give the expected outcome, and at
+  least one example covers each classification and each stop reason.
+- **SC-002**: No example with incomplete, ambiguous or changing evidence gives
+  a classification.
+- **SC-003**: Every simulated run stays within all limits in FR-009. Every run
+  without a valid authorization makes zero history requests.
+- **SC-004**: Across all simulated outcomes and failures, the output contains
+  zero identifiers, logins, tokens or raw history entries.
+- **SC-005**: Comparing the repository and #185 before and after a simulated run
+  shows zero changes, and the existing history checks still pass unchanged.
+- **SC-006**: A reviewer can state, from the documentation alone, what each
+  outcome proves and what it leaves to human review.
+
+## Out of Scope
+
+- The hosted run itself, the hold amendment and the run authorization.
+- A third source, combined histories, voting or fallback.
+- Changes to history selection, trust policy, gates or triage.
+- Verification of the locked stages (#258) and execution of #250 or #257.
+- Finding GitHub's cause, or assuming a fixed cutoff.
+- Replacing the separate requirements of #241 or #258.
+
+## Assumptions
+
+- The issue says "Backlog only". A maintainer has since assigned it, which
+  allows this specification work. Implementation still needs the approval in
+  the gate ledger, and the hosted run needs the hold amendment and its own
+  authorization.
+- The earlier run needed 7 timeline pages and 1 label-history page. Two passes
+  at that size need about 16 history requests plus head checks, which fits the
+  limits. Because 4 reads of 10 pages would use all 40 history requests, the
+  request limit can stop a run before the page limit does.
+- Two matching passes show that the evidence was stable during one run. They
+  don't show that the omission is reproducible.
+- The result appears only in the run's own output. No file is published.
+- Decisions made for #257 are context here, not answers for this feature.
