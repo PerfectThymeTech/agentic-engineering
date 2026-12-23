@@ -1,7 +1,7 @@
 ---
 feature: 278-timeline-omission-check
 issue: 278
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 4
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 5
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 1
@@ -107,3 +107,4 @@ on the human's behalf.
 - 2026-12-23 — analyze pass 5 at b8c5c56 (spec, plan and tasks unchanged since 799b3ae): scan {SIZE}; SIZE story_phases 5 > 4 settled as the verified continuing keep (Q16: B, size.py --compare added []); decisions.py: no ready, blocked or reply issues; every FR-001–FR-018 mapped to tasks; no constitution conflict; no evidence direction in tasks.md
 - 2026-12-23 — analyze passed after 5 pass(es); waiting for approval
 - 2026-12-23 — approval question posted (P278g, round 7, Q17) for design revision b8c5c56; Q11's approval of 0a034d8 doesn't carry over
+- 2026-12-23 — approved for implementation by @marvinbuss (P278g Q17: A, design b8c5c56): https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7997561436
