@@ -1,13 +1,13 @@
 ---
 feature: 278-timeline-omission-check
 issue: 278
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 4
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 6
+analyze: passed
+analyze_passes: 7
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -158,3 +158,5 @@ on the human's behalf.
 - 2026-12-23 — tasks created or updated: design revision 4 adds Phase 11 (T025, US2, one offline transport and reader repair, tests first); the Polish phase becomes Phase 12 and T024 is reworded to cover Phases 9 to 11; T001-T023 unchanged
 - 2026-12-23 — analyze reset for design revision 4; P278h Q18: A approval of design 3d275a7 superseded
 - 2026-12-23 — tasks refined before analyze pass 7: T025's failing-test list names the baseline and GraphQL 200 cases where a body report is above and a header report below the reserve (plan Budget, FR-009 as revised by P278i Q19: B); tasks=done stays
+- 2026-12-23 — analyze pass 7 at 7f75f56: no unresolved findings (SIZE settled by Q16: B, compare adds none); analyze passed after 7 pass(es); waiting for approval
+- 2026-12-23 — approval question posted (P278j, round 10, Q20) for design revision 7f75f56; Q18's approval of 3d275a7 doesn't carry over
