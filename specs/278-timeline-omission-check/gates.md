@@ -72,3 +72,6 @@ on the human's behalf.
 - 2026-12-23 — hosted run outstanding: needs a #185 hold amendment and a single-use authorization (FR-017)
 - 2026-12-23 — T012 check: gates.py status prints no History (markdown or json); the outstanding-run entry is in the ledger History in gates.md
 - 2026-12-23 — paused after T012: Phase 4: User Story 3 done
+- 2026-12-23 — resumed: T013 (Phase 5: Polish)
+- 2026-12-23 — implement session: T013–T014 (Phase 5: Polish)
+- 2026-12-23 — T013 evidence: git diff --stat origin/main for triage_sweep.py, sdd-gates.yml and sdd-review-triage.md is empty (FR-015); Harness checks Unit tests passed on 6d1e48a (CI run 51322922864, job 158550451824); locally 1535/1537 pass, the 2 test_supply_chain failures need CI-installed tools

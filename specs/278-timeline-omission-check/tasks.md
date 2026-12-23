@@ -150,7 +150,7 @@ can say what each outcome leaves undecided (SC-006).
 
 ## Phase 5: Polish
 
-- [ ] T013 Confirm that no existing reader changed (FR-015) and run the
+- [X] T013 Confirm that no existing reader changed (FR-015) and run the
   whole suite. Check: `git diff --stat origin/main -- tooling/ci/triage_sweep.py .github/workflows/sdd-gates.yml .github/workflows/sdd-review-triage.md`
   is empty, and `python3 -m unittest discover -s tooling/tests -v` (Harness
   checks, *Unit tests*) passes. Record the result in the pull request.
