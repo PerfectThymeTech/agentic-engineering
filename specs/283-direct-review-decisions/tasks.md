@@ -249,7 +249,7 @@ line, inline recheck line or handoff receipt, every reader reports
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T009 Rewrite the decision sections of "Automated review triage" and
+- [X] T009 Rewrite the decision sections of "Automated review triage" and
   "Comparing review history" in `docs/process.md`, and the review-history
   troubleshooting in `docs/setup.md`, with the inline, grouped and legacy
   examples and the removal list from
