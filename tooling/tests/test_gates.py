@@ -486,6 +486,122 @@ class SddGatesTest(unittest.TestCase):
         self.assertFalse(sdd_gates.evaluate(docs_only, draft=False, exempt=True, triage_running=True)["ok"])
         self.assertTrue(sdd_gates.evaluate(docs_only, draft=False, exempt=True)["ok"])
 
+    def test_ready_pull_requests_need_a_review_of_the_final_material_revision(self):
+        def git(*args):
+            return subprocess.run(["git", "-c", "core.autocrlf=false", *args], check=True, capture_output=True,
+                                  text=True, encoding="utf-8").stdout.strip()
+
+        def commit(name):
+            git("add", "-A")
+            git("commit", "-q", "-m", name)
+            return git("rev-parse", "HEAD")
+
+        def ledger(*args):
+            subprocess.run([sys.executable, ".specify/extensions/agentic/scripts/python/gates.py", args[0],
+                            "--feature-dir", str(self.feature), *args[1:]], check=True, capture_output=True)
+
+        git("init", "-q", "-b", "main")
+        git("config", "user.email", "t@example.com")
+        git("config", "user.name", "t")
+        Path(".gitignore").write_text("/.gitignore\n/out/\n/specs/\n__pycache__/\n", encoding="utf-8")
+        base = commit("base")
+        git("update-ref", "refs/remotes/origin/main", base)
+        Path(".gitignore").write_text("/.gitignore\n/out/\n__pycache__/\n", encoding="utf-8")
+        for name in ("plan.md", "tasks.md"):
+            (self.feature / name).write_text("# Done\n", encoding="utf-8")
+        Path("src").mkdir()
+        Path("src/app.py").write_text("one\n", encoding="utf-8")
+        ledger("set", *PASSED)
+        reviewed = commit("feature")
+        Path("out").mkdir()
+        reviews = Path("out/reviews.jsonl")
+        env = {"BASE_SHA": base, "BASE_REF": "main", "IS_DRAFT": "false", "EXEMPT": "false", "PR_BODY": "Closes #7",
+               "UNRESOLVED_THREADS": "0", "TRIAGE_RUNNING": "false", "COPILOT_REVIEWS": str(reviews),
+               "GITHUB_STEP_SUMMARY": "", "GITHUB_OUTPUT": "", "CHANGED_FILES": "", "APPROVAL_HISTORY": ""}
+
+        def check(head, *problems, **changes):
+            values = {k: v for k, v in {**env, "HEAD_SHA": head, **changes}.items() if v is not None}
+            with patch.dict(os.environ, values), redirect_stdout(StringIO()) as out:
+                for name in changes.keys() - values.keys():
+                    os.environ.pop(name, None)
+                code = sdd_gates.main()
+            for problem in problems:
+                self.assertIn(problem, out.getvalue())
+            self.assertEqual(code, 1 if problems else 0, out.getvalue())
+            if not problems:
+                self.assertNotIn("Copilot", out.getvalue())
+
+        def review(login="copilot-pull-request-reviewer[bot]", at="2026-12-20T10:00:00Z", **changes):
+            return {"user": {"login": login, "type": "Bot"}, "state": "COMMENTED", "body": "", "commit_id": reviewed,
+                    "submitted_at": at, **changes}
+
+        required = "Copilot code review required: "
+        next_step = (". Re-request a review from Copilot unless one is already running; this check refreshes when it "
+                     "finishes.")
+        outdated = "Update the branch from the default branch."
+        missing = f"{required}no completed Copilot review{next_step}"
+        check(reviewed, outdated)
+        check(reviewed, outdated, COPILOT_REVIEWS=None)
+        check(reviewed, outdated, BASE_REF=None)
+        reviews.write_text("", encoding="utf-8")
+        check(reviewed, missing)
+        reviews.write_text("[]\n", encoding="utf-8")
+        check(reviewed, outdated)
+        reviews.write_text("".join(json.dumps(r) + "\n" for r in (
+            review("github-actions[bot]", "2026-12-20T09:00:00Z"), review())), encoding="utf-8")
+        check(reviewed)
+        reviews.write_text("".join(json.dumps(r) + "\n" for r in (
+            review(), review(at="2026-12-20T11:00:00Z", state="CHANGES_REQUESTED"))), encoding="utf-8")
+        check(reviewed, f"{required}a Copilot review requests changes; it blocks until Copilot approves or a person "
+                        f"dismisses it{next_step}")
+        reviews.write_text("".join(json.dumps(r) + "\n" for r in (
+            review(), review(at="2026-12-20T11:00:00Z", state="CHANGES_REQUESTED"),
+            review(at="2026-12-20T12:00:00Z", state="APPROVED"))), encoding="utf-8")
+        check(reviewed)
+
+        ledger("log", "round 1 answered")
+        bookkeeping = commit("ledger")
+        check(bookkeeping)
+        check(bookkeeping, "unresolved review thread", UNRESOLVED_THREADS="1")
+        check(bookkeeping, "Review triage is in progress", TRIAGE_RUNNING="true")
+
+        Path("src/app.py").write_text("two\n", encoding="utf-8")
+        late = commit("late edit")
+        stale = f"{required}the last completed review covers `{reviewed[:7]}`, and "
+        stale += "`specs/007-login/gates.md`, `src/app.py` changed since"
+        check(late, stale, next_step)
+        check(late, IS_DRAFT="true")
+        check(late, EXEMPT="true")
+        Path("out/files.txt").write_text("docs/process.md\n", encoding="utf-8")
+        check(late, CHANGED_FILES="out/files.txt")
+
+        # The queue's commit also holds the entries ahead of this pull request: only its own head counts.
+        git("switch", "-q", "--detach", base)
+        Path("ahead.py").write_text("ahead\n", encoding="utf-8")
+        commit("an entry ahead")
+        git("merge", "-q", "--squash", bookkeeping)
+        queued = commit("queued")
+        Path("out/files.txt").write_text("src/app.py\nspecs/007-login/gates.md\n", encoding="utf-8")
+        check(queued, CHANGED_FILES="out/files.txt", APPROVAL_HISTORY=bookkeeping)
+        check(queued, stale, CHANGED_FILES="out/files.txt", APPROVAL_HISTORY=late)
+
+    def test_assessments_need_no_code_review(self):
+        paths = [f"{self.make_assessment()}/decision.md"]
+        result = sdd_gates.evaluate(paths, draft=False, exempt=False, references={42},
+                                    uncovered=lambda: self.fail("read the reviews of an assessment"))
+        self.assertFalse(result["ok"], "its own ledger still counts")
+
+    def test_the_workflow_loads_every_review_for_the_coverage_check(self):
+        workflow = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
+        load_step, rest = workflow.split("        id: pr\n", 1)[1].split("      - name: Count review threads\n", 1)
+        self.assertIn('gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${pr}/reviews?per_page=100" --jq \'.[]\'',
+                      load_step)
+        self.assertIn('> "${RUNNER_TEMP}/reviews.jsonl"', load_step)
+        evaluate = rest.split("        id: eval\n", 1)[1].split("      - name:", 1)[0]
+        self.assertIn('COPILOT_REVIEWS="${RUNNER_TEMP}/reviews.jsonl"', evaluate)
+        self.assertIn('BASE_REF="$(jq -r .base.ref "${pr}")"', evaluate)
+        self.assertRegex(evaluate, r"export .*\bBASE_REF\b.*\bCOPILOT_REVIEWS\b")
+
     def make_assessment(self, name="042-offline-sync"):
         target = Path(".specify/extensions/agentic/scripts/python/gates.py")
         directory = Path(".specify/assessments", name)
@@ -953,7 +1069,7 @@ class TriageSweepTest(unittest.TestCase):
         return [
             {"event": "review_requested", "created_at": "2026-12-05T21:27:00Z",
              "actor": {"login": "requester", "type": "User"}, "requested_reviewer": self.COPILOT},
-            {"event": "reviewed", "submitted_at": self.REVIEW_AT, "user": self.COPILOT},
+            {"event": "reviewed", "submitted_at": self.REVIEW_AT, "user": self.COPILOT, "state": "commented"},
             *extra,
         ]
 
@@ -1192,6 +1308,8 @@ class TriageSweepTest(unittest.TestCase):
             ("api", "repos/octo/repo/pulls/14", "--jq", ".head.sha"): self.HEAD,
             ("api", "repos/octo/repo", "--jq", ".default_branch"): "main\n",
             ("api", "repos/octo/repo/collaborators/maintainer/permission"): '{"permission":"admin"}',
+            ("api", "--paginate", "--slurp", "repos/octo/repo/actions/workflows/sdd-gates.yml/runs"
+             f"?head_sha={self.HEAD}&per_page=100"): json.dumps([{"workflow_runs": []}]),
         }
         for blocked, dispatched in (("", True), ("someone, Maintainer", False)):
             env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", "BLOCKED_USERS": blocked}
@@ -1322,6 +1440,7 @@ class TriageSweepTest(unittest.TestCase):
                              return_value=self.timeline() if timeline is None else timeline), \
                 patch.object(triage_sweep, "fetch_triage_runs", return_value=list(triage_runs)), \
                 patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=list(recent)), \
+                patch.object(triage_sweep, "fetch_lock_events", return_value=[]), \
                 patch.object(triage_sweep, "fetch_sweep_runs", return_value=list(sweep_runs)), \
                 patch.object(triage_sweep, "fetch_dispatched_triage_runs",
                              side_effect=AssertionError("unexpected run listing") if dispatched is None
@@ -1475,9 +1594,9 @@ class TriageSweepTest(unittest.TestCase):
                       "vars.AGENTIC_WORKFLOWS == 'on'", "vars.SDD_AUTO_FIX_CI == 'on'",
                       "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)",
                       "github.event_name != 'pull_request'", "!inputs.wait",
-                      "group: sdd-ci-recovery-pr-${{ matrix.pr }}", "cancel-in-progress: false",
+                      "group: sdd-code-review-pr-${{ matrix.pr }}", "cancel-in-progress: false", "queue: max",
                       "name: sdd-ci-recovery", "deployment: false", "persist-credentials: false",
-                      "ref: ${{ github.sha }}", "SDD_CI_STATE_KEY: ${{ secrets.SDD_CI_STATE_KEY }}",
+                      "ref: ${{ github.sha }}", "fetch-depth: 0", "SDD_CI_STATE_KEY: ${{ secrets.SDD_CI_STATE_KEY }}",
                       "python3 tooling/ci/triage_sweep.py --recover-ci"):
             self.assertIn(guard, job)
         self.assertNotIn("contents: write", job)
@@ -1804,6 +1923,8 @@ class TriageSweepTest(unittest.TestCase):
             ("api", "repos/octo/repo/pulls/14", "--jq", ".head.sha"): sha,
             ("api", "repos/octo/repo", "--jq", ".default_branch"): "main\n",
             ("api", "repos/octo/repo/collaborators/requester/permission"): '{"permission":"write"}',
+            ("api", "--paginate", "--slurp", "repos/octo/repo/actions/workflows/sdd-gates.yml/runs"
+             f"?head_sha={sha}&per_page=100"): json.dumps([{"workflow_runs": []}]),
         }
         runs = []
         env = {"GITHUB_REPOSITORY": "octo/repo", "HEAD_SHA": sha}
@@ -1853,6 +1974,8 @@ class TriageSweepTest(unittest.TestCase):
             ("api", "--paginate", "--slurp", "repos/octo/repo/issues/14/timeline?per_page=100"):
                 json.dumps([self.timeline()]),
             ("api", "repos/octo/repo/pulls/14", "--jq", ".head.sha"): self.HEAD,
+            ("api", "--paginate", "--slurp", "repos/octo/repo/actions/workflows/sdd-gates.yml/runs"
+             f"?head_sha={self.HEAD}&per_page=100"): json.dumps([{"workflow_runs": []}]),
         }
         with patch.object(triage_sweep.os, "environ", env), redirect_stdout(StringIO()) as out, \
                 patch.object(triage_sweep, "fetch_triage_runs", side_effect=AssertionError("unexpected run lookup")), \
@@ -2107,6 +2230,103 @@ class ModelDocsTest(unittest.TestCase):
                 for job in ("agent", "detection"):
                     self.assertEqual(re.findall(r"COPILOT_MODEL: (\S+)", jobs[job]), [self.engine_model(workflow)],
                                      job)
+
+
+class SpecReviewGuardTest(unittest.TestCase):
+    """The readiness fallback requests Copilot only if nothing else has (#271)."""
+
+    STEP = "    - name: Keep the Copilot request only when it is the first\n"
+    OTHER = [{"type": "submit_pull_request_review", "body": "$(id) `x` \u2705", "event": "COMMENT"},
+             {"type": "add_labels", "labels": ["sdd:spec-conformant"]},
+             {"type": "remove_labels", "labels": ["sdd:re-review"]}]
+    REQUEST = {"type": "add_reviewer", "reviewers": ["copilot"]}
+
+    def guard(self, items, *, requested=(), reviews=(), fail="", raw=None):
+        """Run the workflow's own script; return the kept output, its log and the `gh` calls."""
+        bash, jq = shutil.which("bash"), shutil.which("jq")
+        if not bash or not jq:
+            self.skipTest("bash or jq isn't installed")
+        source = (ROOT / ".github/workflows/sdd-spec-review.md").read_text(encoding="utf-8")
+        step = source.split(self.STEP, 1)[1].split("\n  create-pull-request-review-comment:", 1)[0]
+        script = dedent(step.split("      run: |\n", 1)[1])
+        self.assertNotIn("${{", script)
+        fake = r'''#!/usr/bin/env bash
+echo "$*" >> gh.log
+case "$2 $3" in
+  "repos/octo/repo/pulls/14 --jq") name=pull ;;
+  "--paginate repos/octo/repo/pulls/14/reviews?per_page=100") name=reviews ;;
+  *) echo "unexpected gh call: $*" >&2; exit 1 ;;
+esac
+jq -r "${!#}" "$name.json"
+if [ "$FAIL" = "$name" ]; then echo "HTTP 502" >&2; exit 1; fi
+'''
+        output = raw if raw is not None else json.dumps({"items": items, "errors": []})
+        users = [[{"user": {"login": login}, "state": state} for login, state in page] for page in reviews]
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, text in (("gh", fake), ("step.sh", script), ("output.json", output),
+                               ("pull.json", json.dumps({"requested_reviewers": [{"login": r} for r in requested]})),
+                               ("reviews.json", "\n".join(map(json.dumps, users)))):
+                Path(tmp, name).write_bytes(text.encode("utf-8"))
+            env = dict(os.environ, PATH=os.pathsep.join([tmp, os.path.dirname(jq), os.environ.get("PATH", "")]),
+                       GH_AW_AGENT_OUTPUT="output.json", RUNNER_TEMP=".", GITHUB_REPOSITORY="octo/repo", PR="14", FAIL=fail)
+            result = subprocess.run([bash, "-c", "chmod +x gh && bash step.sh"], cwd=tmp, env=env, capture_output=True,
+                                    text=True, encoding="utf-8", timeout=30, stdin=subprocess.DEVNULL)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            log = Path(tmp, "gh.log")
+            calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+            return Path(tmp, "output.json").read_text(encoding="utf-8"), result.stdout, calls
+
+    def test_the_request_stays_only_without_a_copilot_request_or_review(self):
+        items = [self.OTHER[0], self.REQUEST, *self.OTHER[1:]]
+        person = [("octocat", "APPROVED")]
+        copilot = "copilot-pull-request-reviewer[bot]"
+        cases = {
+            "absent": ({}, True),
+            "only people": (dict(requested=["octocat"], reviews=[person]), True),
+            "another bot": (dict(requested=["copilot-swe-agent"], reviews=[[("github-actions[bot]", "COMMENTED")]]), True),
+            "pending": (dict(requested=["octocat", "Copilot"]), False),
+            "completed": (dict(reviews=[[(copilot, "COMMENTED")]]), False),
+            "completed, second page": (dict(reviews=[person, [(copilot, "COMMENTED")]]), False),
+            "failed or dismissed": (dict(reviews=[[(copilot, "DISMISSED")]]), False),
+        }
+        for name, (state, kept) in cases.items():
+            with self.subTest(state=name):
+                output, log, calls = self.guard(items, **state)
+                self.assertEqual(json.loads(output), {"items": items if kept else self.OTHER, "errors": []})
+                self.assertEqual("::notice::" in log, not kept)
+                self.assertNotIn("::warning::", log)
+                self.assertEqual(len(calls), 2)
+
+    def test_every_copilot_login_counts(self):
+        for login in triage_sweep.COPILOT_REVIEWERS:
+            with self.subTest(login=login):
+                self.assertEqual(json.loads(self.guard([self.REQUEST], requested=[login])[0])["items"], [])
+
+    def test_a_failed_read_drops_the_request_with_a_warning(self):
+        for fail in ("pull", "reviews"):
+            with self.subTest(fail=fail):
+                output, log, _ = self.guard([*self.OTHER, self.REQUEST], fail=fail)
+                self.assertEqual(json.loads(output)["items"], self.OTHER)
+                self.assertIn("::warning::", log)
+
+    def test_without_a_request_nothing_is_read_or_changed(self):
+        same = json.dumps({"items": self.OTHER}, indent=1)
+        for raw in (same, '{"items": []}', "", "not JSON"):
+            with self.subTest(raw=raw):
+                self.assertEqual(self.guard(None, raw=raw, requested=["Copilot"]), (raw, "", []))
+
+    def test_the_guard_runs_after_detection_and_before_the_writes_with_the_same_permissions(self):
+        lock = (ROOT / ".github/workflows/sdd-spec-review.lock.yml").read_text(encoding="utf-8")
+        job = lock.split("\n  safe_outputs:\n", 1)[1]
+        self.assertIn("needs.detection.result == 'success'", job.split("runs-on:", 1)[0])
+        permissions = job.split("    permissions:\n", 1)[1].split("    timeout-minutes:", 1)[0]
+        self.assertEqual(re.findall(r"^ +([\w-]+: \w+)", permissions, re.M), ["issues: write", "pull-requests: write"])
+        before, after = job.split("- name: Keep the Copilot request only when it is the first\n", 1)
+        self.assertIn("id: setup-agent-output-env", before)
+        self.assertNotIn("- name: Process Safe Outputs", before)
+        step = after.split("- name: Process Safe Outputs", 1)[0]
+        self.assertIn("GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}", step)
+        self.assertNotRegex(step, r"(?m)^        if:")
 
 
 class TriageWorkflowTest(unittest.TestCase):
@@ -3198,6 +3418,72 @@ esac
         # A round that pushed nothing may have had its patch diverted to a review pull request.
         self.assertIn("if: always() && steps.notifier.outcome == 'success' && env.PUSHED_SHA == ''", diverted)
         self.assertIn('run: python3 tooling/ci/notify.py diverted --number "${PR}"', diverted)
+
+    def test_a_round_that_pushed_requests_one_review_and_never_fails_for_it(self):
+        bash = shutil.which("bash")
+        if not bash:
+            self.skipTest("bash isn't installed")
+        finish = self.block("  finish:\n", "\n  request_review:\n", 0)
+        self.assertNotIn("code_review.py", finish)
+        self.assertNotIn("fetch-depth", finish, "only the requester needs full history")
+        job = self.block("  request_review:\n", "\n---\n", 0)
+        for line in ("needs: [lock, safe_outputs]",
+                     "if: always() && needs.lock.result != 'skipped' && needs.safe_outputs.outputs.push_commit_sha != ''",
+                     "group: sdd-code-review-pr-${{ github.event.pull_request.number || inputs.item_number }}",
+                     "cancel-in-progress: false", "queue: max", "fetch-depth: 0", "persist-credentials: false",
+                     "PUSHED_SHA: ${{ needs.safe_outputs.outputs.push_commit_sha }}",
+                     "EVIDENCE: ${{ needs.lock.outputs.evidence }}"):
+            self.assertIn(line, job)
+        permissions = job.split("    permissions:\n", 1)[1].split("    env:\n", 1)[0]
+        self.assertEqual(permissions.split(), ["contents:", "read", "issues:", "write", "pull-requests:", "write"])
+        self.assertNotIn("sparse-checkout", job)
+        script = job.split("      - name: Request one Copilot review of this round's push\n", 1)[1]
+        script = script.split("        run: |\n", 1)[1]
+        self.assertNotIn("${{", script)
+        python = shutil.which("python3") or sys.executable
+        for evidence, before in (('{"head": "abc", "branch": "f", "checks": []}', "abc"), ("", ""), ("{}", "")):
+            for code in (0, 1):
+                with self.subTest(evidence=evidence, code=code):
+                    fake = (f'python3() {{ if [ "$1" = -c ]; then "{python}" "$@"; return; fi\n'
+                            f'  printf "call:"; printf " [%s]" "$@"; echo; return {code}; }}\nset -eo pipefail\n')
+                    result = subprocess.run([bash], input=(fake + dedent(script)).encode("utf-8"),
+                                            env=dict(os.environ, PR="14", PUSHED_SHA="def", EVIDENCE=evidence),
+                                            capture_output=True)
+                    out = result.stdout.decode("utf-8")
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(out.splitlines()[0], "call: [tooling/ci/code_review.py] [request] [--number] [14] "
+                                     f"[--before] [{before}] [--after] [def]")
+                    self.assertEqual("::warning::" in out, bool(code))
+
+    def test_both_review_requesters_share_one_queued_group_without_new_permissions(self):
+        sweep = (ROOT / ".github" / "workflows" / "sdd-triage-sweep.yml").read_text(encoding="utf-8")
+        recover = sweep.split("\n  recover:\n", 1)[1].split("\n  sweep:\n", 1)[0]
+        self.assertIn("group: sdd-code-review-pr-${{ matrix.pr }}\n      cancel-in-progress: false\n      queue: max",
+                      recover)
+        self.assertNotIn("sdd-ci-recovery-pr-", sweep)
+        lock = (ROOT / ".github" / "workflows" / "sdd-review-triage.lock.yml").read_text(encoding="utf-8")
+        compiled = lock.split("\n  request_review:\n", 1)[1].split("\n  safe_outputs:\n", 1)[0]
+        self.assertIn("group: sdd-code-review-pr-${{ github.event.pull_request.number || inputs.item_number }}",
+                      compiled)
+        self.assertIn("queue: max", compiled)
+        self.assertNotIn("actions: write", compiled)
+        self.assertNotIn("contents: write", compiled)
+
+    def test_write_enabled_review_requesters_run_only_default_branch_code(self):
+        # Both jobs can write, so neither may execute the pull request's copy of the requester.
+        lock = (ROOT / ".github" / "workflows" / "sdd-review-triage.lock.yml").read_text(encoding="utf-8")
+        compiled = lock.split("\n  request_review:\n", 1)[1].split("\n  safe_outputs:\n", 1)[0]
+        checkout, run = compiled.split("- name: Check out the requester\n", 1)[1].split("\n      - name: ", 1)
+        self.assertIn("ref: ${{ github.event.repository.default_branch }}", checkout)
+        self.assertIn("fetch-depth: 0", checkout)
+        self.assertIn("persist-credentials: false", checkout)
+        self.assertEqual(compiled.count("uses: actions/checkout@"), 1)
+        self.assertIn("python3 tooling/ci/code_review.py request", run)
+        sweep = (ROOT / ".github" / "workflows" / "sdd-triage-sweep.yml").read_text(encoding="utf-8")
+        recover = sweep.split("\n  recover:\n", 1)[1].split("\n  sweep:\n", 1)[0]
+        self.assertEqual(recover.count("uses: actions/checkout@"), 1)
+        self.assertIn("ref: ${{ github.sha }}", recover)
+        self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", recover)
 
     def test_an_answered_explain_request_gets_no_second_answer(self):
         locks = ("2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z")
