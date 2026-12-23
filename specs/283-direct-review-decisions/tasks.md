@@ -260,7 +260,7 @@ line, inline recheck line or handoff receipt, every reader reports
   Check: `python3 -m unittest discover -s tooling/tests -v` (Harness
   checks) passes, and a manual read shows all three examples and the
   removal list in `docs/process.md`.
-- [ ] T010 Run the full quickstart validation (§1 to §4) on the final
+- [X] T010 Run the full quickstart validation (§1 to §4) on the final
   head and record the observed results with
   `gates.py log --feature-dir specs/283-direct-review-decisions`.
   Check: `python3 -m unittest discover -s tooling/tests -v` and
