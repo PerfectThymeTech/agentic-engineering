@@ -1522,6 +1522,62 @@ class StageRunnerTest(unittest.TestCase):
                 self.assertEqual([r for r in transport.records if r.view == "graphql"], [])
                 self.assertTrue(all("pullRequest(number: 15)" not in str(c) for c in calls))
 
+    def test_every_reader_head_read_must_show_the_authorized_head(self):
+        # E5033269766: the reader's own `--jq .head.sha` reads are head observations too, so a head that differs
+        # only between the diagnostic's two equal outer samples is `head changed`, never `agree`.
+        other, original = "b" * 40, triage_sweep._review_head
+
+        def run(stage, shown, graphql=None):
+            """`shown` maps the reader's nth own head read to the head it sees; every other read sees the control's."""
+            reader_reads, outer = [], []
+
+            def review_head(*args):
+                reader_reads.append(1)
+                try:
+                    return original(*args)
+                finally:
+                    reader_reads.append(0)
+
+            def override(method, path, request):
+                if path == "/repos/octo/repo/pulls/14":
+                    pull = control()["pull"]
+                    if reader_reads and reader_reads[-1] == 1:
+                        pull["head"]["sha"] = shown.get(reader_reads.count(1), pull["head"]["sha"])
+                    else:
+                        outer.append(pull["head"]["sha"])
+                    return response(200, pull, x_accepted_github_permissions=accepted(path))
+                if graphql and path == "/graphql" and "headRefOid" in request.get("query", ""):
+                    data = control()
+                    data["head"] = graphql
+                    return control_opener(data, [])(method, f"{API}{path}", {}, json.dumps(request).encode(), None)
+            with patch.object(triage_sweep, "_review_head", review_head):
+                result, transport, _ = self.run_stage(stage, override=override)
+            self.assertEqual(outer, [control()["head"]] * 2)
+            return result, transport, reader_reads.count(1)
+        # Gates reads the head itself at the start and at the end; the sweep binds the outer head and reads it
+        # again only at the end.
+        cases = {
+            ("gates", "both reader reads"): ({1: other, 2: other}, None),
+            ("gates", "both reader reads and GraphQL"): ({1: other, 2: other}, other),
+            ("gates", "the reader's first read"): ({1: other}, None),
+            ("gates", "the reader's last read"): ({2: other}, None),
+            ("gates", "an unreadable reader head"): ({1: "not-a-sha"}, None),
+            ("sweep", "the reader's last read"): ({1: other}, None),
+            ("sweep", "an unreadable reader head"): ({1: "not-a-sha"}, None),
+        }
+        for (stage, name), (shown, graphql) in cases.items():
+            with self.subTest(stage=stage, case=name):
+                result, transport, _ = run(stage, shown, graphql)
+                self.assertOutcome(result, "observation changed", "head changed")
+                self.assertEqual(result.binding["decision"], "demonstrated")
+                self.assertIn((stage, shown[min(shown)]), transport.heads)
+        for stage, count in (("gates", 2), ("sweep", 1)):
+            with self.subTest(stage=stage, case="every read shows the authorized head"):
+                result, transport, reads = run(stage, {})
+                self.assertOutcome(result, "agree", "none")
+                self.assertEqual(reads, count)
+                self.assertEqual(transport.heads, [(stage, control()["head"])] * count)
+
     def test_a_head_that_moved_before_bind_is_a_scope_mismatch_without_history_reads(self):
         def moved(method, path, request):
             if path == "/repos/octo/repo/pulls/14":
@@ -2583,6 +2639,30 @@ class PrecheckStageTest(unittest.TestCase):
         lock_text, source_text = step_texts(script)
         return self.run_stage(lock_text=lock_text, source_text=source_text,
                               pinned_digest=hashlib.sha256(script.encode()).hexdigest(), **changes)
+
+    @needs_node
+    def test_the_scripts_own_head_read_must_show_the_authorized_head(self):
+        # E5033269766, adjacent: the script's final `pulls.get` is a head observation too, between equal outer reads.
+        for name, shown in (("another head", "b" * 40), ("an unreadable head", "not-a-sha"),
+                            ("the authorized head", control()["head"])):
+            reads = []
+
+            def override(method, path, request):
+                if path == "/repos/octo/repo/pulls/14":
+                    reads.append(1)
+                    pull = control()["pull"]
+                    if len(reads) == 2:
+                        pull["head"]["sha"] = shown
+                    return response(200, pull, x_accepted_github_permissions=accepted(path))
+            with self.subTest(name):
+                result, transport, _ = self.run_stage(override=override)
+                self.assertEqual(len(reads), 3)
+                if shown == control()["head"]:
+                    self.assertOutcome(result, "agree", "none")
+                else:
+                    self.assertOutcome(result, "observation changed", "head changed")
+                    self.assertEqual(result.binding["decision"], "demonstrated")
+                self.assertEqual(transport.heads, [("precheck", shown)])
 
     def test_a_moved_head_is_a_scope_mismatch_before_the_script_runs(self):
         def moved(method, path, request):
@@ -3840,6 +3920,22 @@ class CliTest(unittest.TestCase):
             "server URL with a path": {"GITHUB_SERVER_URL": "https://github.com/octo"},
             "server URL as the API host": {"GITHUB_SERVER_URL": API},
         }
+        # E5033269992: matching names aren't enough; the server must be GitHub.com or one GHE.com subdomain.
+        for name, server in {"unrelated host": "evil.example", "GitHub.com as a prefix": "github.com.evil.example",
+                             "GitHub.com subdomain": "octo.github.com", "GHE.com as a prefix": "octo.ghe.com.evil.example",
+                             "GHE.com itself": "ghe.com", "nested GHE.com subdomain": "a.octo.ghe.com",
+                             "GHE.com look-alike": "octo-ghe.com", "GHE.com subdomain with a leading hyphen": "-octo.ghe.com",
+                             "GHE.com subdomain with a trailing hyphen": "octo-.ghe.com",
+                             "GHE.com subdomain over 63 characters": f"{'o' * 64}.ghe.com",
+                             "upper case GHE.com": "OCTO.ghe.com"}.items():
+            refused[name] = {"GITHUB_SERVER_URL": f"https://{server}", "GITHUB_API_URL": f"https://api.{server}",
+                             "GITHUB_GRAPHQL_URL": f"https://api.{server}/graphql"}
+        for server in ("octo-1.ghe.com", "o.ghe.com", f"{'o' * 63}.ghe.com"):
+            with self.subTest("supported GHE.com subdomain", server=server):
+                self.assertEqual(diagnostic.platform_api({"GITHUB_SERVER_URL": f"https://{server}",
+                                                          "GITHUB_API_URL": f"https://api.{server}",
+                                                          "GITHUB_GRAPHQL_URL": f"https://api.{server}/graphql"}),
+                                 (f"https://api.{server}", f"https://{server}"))
         for name, changes in refused.items():
             with self.subTest(name):
                 env = {k: v for k, v in dict(public, **changes).items() if v is not None}

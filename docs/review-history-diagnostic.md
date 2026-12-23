@@ -93,11 +93,12 @@ of these cases:
   unreadable rate limit, or headroom already below the reserve. Before
   any API call, the runner's own `GITHUB_SERVER_URL`, `GITHUB_API_URL`
   and `GITHUB_GRAPHQL_URL` must form one `https://<host>`,
-  `https://api.<host>`, `https://api.<host>/graphql` set (GitHub.com and
-  GHE.com). Every request goes to that API host. A missing or
-  inconsistent value, or a platform whose GraphQL endpoint lies
-  elsewhere, such as GitHub Enterprise Server, refuses the run with
-  `bad input`.
+  `https://api.<host>`, `https://api.<host>/graphql` set, where
+  `<host>` is `github.com` or one `<subdomain>.ghe.com`. Every request
+  goes to that API host. A missing or inconsistent value, any other
+  host (even one whose names match), or a platform whose GraphQL
+  endpoint lies elsewhere, such as GitHub Enterprise Server, refuses the
+  run with `bad input`.
 - **A stage or the run stops on a cap.** The caps are 20 pages per view,
   60 requests per stage, 200 per run, 3 minutes per stage and 10 minutes
   per run, with 2 minutes kept for a clean exit. The run never sends a

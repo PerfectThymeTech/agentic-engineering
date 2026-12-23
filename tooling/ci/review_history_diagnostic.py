@@ -573,6 +573,9 @@ class Transport:
         self._token = token
         self.stage = ""
         self.records: list[Record] = []
+        # Every head a reader's own head read showed (`--jq .head.sha`, the pre-check's `pulls.get`), by stage: head
+        # observations too (E5033269766).
+        self.heads: list[tuple[str, str]] = []
         self.faults: list[dict] = []
         self.views: dict[tuple[str, str], View] = {}
         self.sent = 0
@@ -933,6 +936,7 @@ class Transport:
                 sha = self.get_json(f"{self.api_url}/{endpoint}", purpose=purpose).get("head", {}).get("sha")
                 if not isinstance(sha, str):
                     raise HttpError(200)
+                self.heads.append((self.stage, sha))
                 return sha + "\n"
             if paginate:
                 return json.dumps(self.rest_pages(endpoint, purpose=purpose, view=view))
@@ -1752,9 +1756,12 @@ def classify(transport: Transport, stage: str, reader, derivation: Derivation, d
     if _access_differs(transport, stage, derivation):
         return "equivalence not established", "access differs"
     binding["access"] = "demonstrated"
+    # Every head the stage saw: the outer samples, the readers' GraphQL `headRefOid` and their own head reads,
+    # so a head that differs only between two equal outer samples still counts (E5033269766).
     head = head_changed or any(r.stage == stage and r.path == "/graphql" and r.purpose == "reader"
                                and _safe_pull(r.data).get("headRefOid") not in (None, live_head)
-                               for r in transport.records)
+                               for r in transport.records) \
+        or any(seen != live_head for at, seen in transport.heads if at == stage)
     evidence = Evidence({source: bool(reasons[source]) for source in VIEWS}, False, head,
                         {source: bool(reasons[source]) and _starts_differ(derivation.views[source], digests)
                          for source in VIEWS})
@@ -1975,6 +1982,9 @@ def _serve(transport: Transport, name, args, timeline: Iterator[list]) -> dict:
             raise Refused()
         data = transport.get_json(f"{transport.api_url}/{path}", purpose=purpose)
         transport._record(None, purpose, "GET", "/" + path, data)
+        if name == "pull" and isinstance(data, dict) and isinstance(data.get("head"), dict) \
+                and isinstance(data["head"].get("sha"), str):
+            transport.heads.append((transport.stage, data["head"]["sha"]))
         return {"ok": True, "value": data}
     except HttpError as err:
         return {"ok": False, "status": err.status}
@@ -2220,7 +2230,8 @@ def check_dispatch(inputs: dict, env: dict) -> dict:
     return values
 
 
-PLATFORM_HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}")
+# The supported platforms' server hosts: GitHub.com, or one GHE.com subdomain (E5033269992).
+PLATFORM_SERVER = re.compile(r"github\.com|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.ghe\.com")
 
 
 def platform_api(env: dict) -> tuple[str, str]:
@@ -2228,20 +2239,17 @@ def platform_api(env: dict) -> tuple[str, str]:
     `GITHUB_SERVER_URL`, checked before any API call (contracts/transport.md: every endpoint is relative to
     `GITHUB_API_URL`, GraphQL is its `/graphql`).
 
-    Only an `https://api.<server host>` API whose GraphQL endpoint is that base's `/graphql` fits (GitHub.com and
-    GHE.com). A missing, malformed or inconsistent value, or a platform whose GraphQL endpoint lies elsewhere (such
-    as GHES's `/api/graphql`), refuses: there is no public-host fallback and no dispatch input selects an origin.
+    Only a supported server (`https://github.com` or `https://<subdomain>.ghe.com`) with the API at
+    `https://api.<server host>` and GraphQL at that base's `/graphql` fits. A missing, malformed, inconsistent or
+    unsupported value, including any other host whose names merely match and GHES (whose GraphQL endpoint is
+    `/api/graphql`), refuses: there is no public-host fallback and no dispatch input selects an origin.
     """
-    hosts = {}
-    for name in ("GITHUB_SERVER_URL", "GITHUB_API_URL"):
-        value = env.get(name)
-        host = value[len("https://"):] if isinstance(value, str) and value.startswith("https://") else ""
-        if not PLATFORM_HOST.fullmatch(host):
-            raise AuthorizationRefused("bad input")
-        hosts[name] = host
-    server, api = (f"https://{hosts[name]}" for name in ("GITHUB_SERVER_URL", "GITHUB_API_URL"))
-    if (hosts["GITHUB_API_URL"] != f"api.{hosts['GITHUB_SERVER_URL']}"
-            or env.get("GITHUB_GRAPHQL_URL") != f"{api}/graphql"):
+    value = env.get("GITHUB_SERVER_URL")
+    host = value[len("https://"):] if isinstance(value, str) and value.startswith("https://") else ""
+    if not PLATFORM_SERVER.fullmatch(host):
+        raise AuthorizationRefused("bad input")
+    server, api = f"https://{host}", f"https://api.{host}"
+    if env.get("GITHUB_API_URL") != api or env.get("GITHUB_GRAPHQL_URL") != f"{api}/graphql":
         raise AuthorizationRefused("bad input")
     return api, server
 
