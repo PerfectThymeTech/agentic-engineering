@@ -1,13 +1,13 @@
 ---
 feature: 278-timeline-omission-check
 issue: 278
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 4
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 7
+analyze: in-progress
+analyze_passes: 8
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -176,3 +176,5 @@ on the human's behalf.
 - 2026-12-23 — plan created or updated: design revision 5 (P278k Q21: A): plan Budget 'Every reported cost' checks a usable integer GraphQL data.rateLimit.cost above the declared charge after the allowances and before a failed response is mapped; required-source wording no longer implies a missing cost is source_unavailable on success; research R5, data-model, contracts/output.md (rate_reserve and source_unavailable rows), contracts/review-checklist.md and quickstart revised; spec, code, tests, docs and workflow unchanged
 - 2026-12-23 — tasks created or updated: design revision 5 adds Phase 12 (T026, US2, one offline reader repair for every reported GraphQL cost, tests first); the Polish phase becomes Phase 13 and T024 is reworded to cover Phases 9 to 12; T001-T023 and T025 unchanged
 - 2026-12-23 — analyze reset for design revision 5; P278j Q20: A approval of design 7f75f56 superseded
+- 2026-12-23 — analyze pass 8 at 461f887 (design revision 5): scan {SIZE, I1}; SIZE story_phases 9 > 4 settled as the verified continuing keep (Q16: B, size.py --compare added []); I1 (HIGH, Inconsistency): FR-009 sends a failure without a usable allowance to source_unavailable, the plan's Every reported cost sends a usable cost above the charge to rate_reserve; decisions.py: Q22 ready, Q16 settled, no reply issues, both scan IDs dispositioned; every FR-001–FR-018 mapped to tasks (FR-009 → T023, T025, T026); no constitution conflict; no evidence direction in tasks.md
+- 2026-12-23 — analyze pass 8: 1 finding(s) posted as questions (P278l, round 12, Q22); P278k frozen at b32edf1
