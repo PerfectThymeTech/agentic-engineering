@@ -7,6 +7,8 @@ yet: do not substitute environment variables, branch data or a run lookup.
 
 import contextlib
 import hashlib
+import importlib.machinery
+import importlib.util
 import json
 import os
 import re
@@ -18,8 +20,41 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
 
-from tooling.ci import auto_continue, sdd_gates
-from tooling.speckit.extensions.agentic.scripts.python import gates, ordinary
+DISTRIBUTION = Path(__file__).resolve().parents[2]
+
+
+def distributed(name):
+    """Execute a host dependency only from this module's distribution, never via sys.path or checkout packages.
+
+    Modules loaded earlier are reused as they are; trusted_dependencies() refuses any from elsewhere.
+    """
+    parts = name.split(".")
+    for depth in range(1, len(parts) + 1):
+        qualified = ".".join(parts[:depth])
+        if qualified not in sys.modules:
+            location = DISTRIBUTION.joinpath(*parts[:depth])
+            if depth < len(parts):
+                spec = importlib.machinery.ModuleSpec(qualified, None, is_package=True)
+                spec.submodule_search_locations = [str(location)]
+            else:
+                spec = importlib.util.spec_from_file_location(qualified, location.with_suffix(".py"))
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[qualified] = module
+            try:
+                if depth == len(parts):
+                    spec.loader.exec_module(module)
+            except BaseException:
+                del sys.modules[qualified]
+                raise
+            if depth > 1:
+                setattr(sys.modules[".".join(parts[:depth - 1])], parts[depth - 1], module)
+    return sys.modules[name]
+
+
+auto_continue = distributed("tooling.ci.auto_continue")
+sdd_gates = distributed("tooling.ci.sdd_gates")
+gates = distributed("tooling.speckit.extensions.agentic.scripts.python.gates")
+ordinary = distributed("tooling.speckit.extensions.agentic.scripts.python.ordinary")
 
 INSTALLED = sdd_gates.GATES.with_name("ordinary.py")
 # The installed check imports only its sibling gates.py; a private copy leaves nothing else to shadow.
@@ -648,7 +683,11 @@ def trusted_dependencies():
 
 
 def trusted_verifier(host, private):
-    """Copy approved verifier bytes from a trusted root outside the checkout; never run checkout code."""
+    """Copy verifier bytes from a trusted root outside the checkout; never run checkout code.
+
+    The provider's digests are not their own proof: each file must match the host's own trusted
+    distribution copy, which Spec Kit sync installs byte for byte.
+    """
     source = host.verifier()
     require(isinstance(source, dict) and source.keys() == {"root", "digests"}
             and isinstance(source["root"], str) and isinstance(source["digests"], dict)
@@ -659,13 +698,13 @@ def trusted_verifier(host, private):
     require(root.is_absolute() and root.resolve() == root
             and not any(contains(checkout, path) or contains(path, checkout) for path in (root, *loaded)),
             "Load the host and verifier outside the inspected checkout; inspect only")
-    for path in VERIFIER:
+    for path, module in zip(VERIFIER, (ordinary, gates)):
         origin = root / path
         require(not origin.is_symlink() and origin.resolve() == origin and origin.is_file(),
                 "Verify the trusted verifier source; inspect only")
         data = origin.read_bytes()
-        require(re.fullmatch("[0-9a-f]{64}", str(source["digests"][str(path)]))
-                and hashlib.sha256(data).hexdigest() == source["digests"][str(path)],
+        expected = hashlib.sha256(Path(module.__file__).read_bytes()).hexdigest()
+        require(source["digests"][str(path)] == expected == hashlib.sha256(data).hexdigest(),
                 "Verify the approved verifier digests; inspect only")
         (private / path.name).write_bytes(data)
     return private / INSTALLED.name

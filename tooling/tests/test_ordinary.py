@@ -215,6 +215,55 @@ class OrdinaryComparisonTest(unittest.TestCase):
         self.assertEqual({"completed", "elapsed_seconds", "runner_seconds"}, set(report["unavailable"]))
 
 
+class OrdinaryHostImportTest(unittest.TestCase):
+    """The host executes its verifier dependencies only from its own distribution, even ahead of a hostile checkout."""
+
+    HOSTILE = ("tooling/__init__.py", "tooling/ci/auto_continue.py", "tooling/ci/sdd_gates.py",
+               "tooling/speckit/__init__.py", "tooling/speckit/extensions/agentic/scripts/python/gates.py",
+               "tooling/speckit/extensions/agentic/scripts/python/ordinary.py")
+    LOADERS = dict(
+        package="import tooling.ci.ordinary_host as host",
+        file=("import importlib.util\n"
+              "spec = importlib.util.spec_from_file_location('tooling.ci.ordinary_host', root + "
+              "'/tooling/ci/ordinary_host.py')\n"
+              "host = importlib.util.module_from_spec(spec)\n"
+              "sys.modules[spec.name] = host\n"
+              "spec.loader.exec_module(host)"),
+        unguarded="from tooling.ci import auto_continue")
+
+    def load(self, loader, *, packaged):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        checkout, marker = Path(temp.name) / "checkout", Path(temp.name) / "executed"
+        for name in self.HOSTILE:
+            if packaged or name != "tooling/__init__.py":
+                (checkout / name).parent.mkdir(parents=True, exist_ok=True)
+                (checkout / name).write_text(f"open({str(marker)!r}, 'a').write(__file__ + '\\n')\n")
+        script = (f"import json, sys\nroot = {str(ROOT)!r}\nsys.path[:0] = [{str(checkout)!r}, root]\n"
+                  + self.LOADERS[loader] + "\n")
+        if loader != "unguarded":
+            script += ("print(json.dumps([host.auto_continue.__file__, host.sdd_gates.__file__, host.gates.__file__,"
+                       " host.ordinary.__file__, host.ordinary.gates is host.gates]))\n")
+        child = subprocess.run([sys.executable, "-I", "-B", "-c", script], cwd=checkout, capture_output=True,
+                               text=True, timeout=30, env=dict(PATH=os.environ["PATH"]))
+        executed = marker.read_text().splitlines() if marker.exists() else []
+        return child, executed, checkout
+
+    def test_host_never_executes_checkout_dependencies_while_loading(self):
+        # Negative control: an ordinary package import runs the checkout's copy first.
+        child, executed, checkout = self.load("unguarded", packaged=False)
+        self.assertEqual(0, child.returncode, child.stderr)
+        self.assertEqual([str(checkout / "tooling/ci/auto_continue.py")], executed)
+        for loader, packaged in (("package", False), ("file", True)):
+            with self.subTest(loader=loader):
+                child, executed, _ = self.load(loader, packaged=packaged)
+                self.assertEqual(0, child.returncode, child.stderr)
+                self.assertEqual([], executed)
+                *files, shared = json.loads(child.stdout)
+                self.assertEqual([str(ROOT / name) for name in self.HOSTILE[1:3] + self.HOSTILE[4:]], files)
+                self.assertTrue(shared)
+
+
 class OrdinaryResumeTest(unittest.TestCase):
     def git(self, *args):
         return subprocess.run(["git", *args], cwd=self.work, env=self.env, check=True,
@@ -1396,7 +1445,7 @@ class OrdinaryResumeTest(unittest.TestCase):
         (self.trusted / ordinary_host.INSTALLED).write_text(f"print({forged!r})\n")
         moved = self.verifier_source()
         cases = dict(missing=None, checkout=self.verifier_source(self.work), stale=tampered,
-                     parent=dict(moved, root=str(self.trusted.parent)),
+                     self_attested=moved, parent=dict(moved, root=str(self.trusted.parent)),
                      relative=dict(moved, root="trusted"), partial=dict(moved, digests={}))
         for name, source in cases.items():
             with self.subTest(source=name), \
