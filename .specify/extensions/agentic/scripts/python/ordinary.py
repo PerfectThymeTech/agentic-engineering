@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -62,15 +63,19 @@ def observations():
     return data
 
 
-def git(*args):
+def read_git(*args, **env):
     # Never resolve a supplied endpoint or run a checkout's hooks or filesystem monitor.
     result = subprocess.run(
         ["git", "--no-optional-locks", "--no-replace-objects", "-c", "core.fsmonitor=false",
          "-c", "core.hooksPath=/dev/null", *args],
         env={"PATH": os.environ["PATH"], "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
-             "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"},
+             "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0", **env},
         capture_output=True, check=True, timeout=5)
-    return result.stdout.decode("utf-8").rstrip("\n")
+    return result.stdout
+
+
+def git(*args, **env):
+    return read_git(*args, **env).decode("utf-8").rstrip("\n")
 
 
 FACTS = ("local", "head", "base", "confirmed", "unproven", "pending", "unfinished")
@@ -171,6 +176,29 @@ def parents(sha):
         return None
 
 
+def merged_tree(base, commit):
+    """Tree of the clean merge of commit into base, or None on conflict.
+
+    A scratch repository borrows the objects, so nothing is written to the checkout and none of its
+    configuration, attributes or merge drivers can shape the expected content.
+    """
+    objects = Path(git("rev-parse", "--git-path", "objects")).resolve()
+    with tempfile.TemporaryDirectory() as scratch:
+        git("init", "-q", "--bare", "--template=", scratch)
+        (Path(scratch) / "objects/info/alternates").write_text(f"{objects}\n", encoding="utf-8")
+        try:
+            return git("merge-tree", "--write-tree", "--no-messages", revision(base), revision(commit), GIT_DIR=scratch)
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode == 1:
+                return None
+            raise
+
+
+def exact_merge(sha, base, commit):
+    """Whether sha merges commit into base with exactly the content that merge produces."""
+    return parents(sha) == [base, commit] and git("rev-parse", sha + "^{tree}") == merged_tree(base, commit)
+
+
 def tested(records, commit, base):
     """Whether successful latest-attempt results bind the task's introducing commit; never the current head's."""
     if records is None:
@@ -184,12 +212,11 @@ def tested(records, commit, base):
                 and isinstance(record["result"], str), "Verify transition validation records")
         seen.add(record["check"])
         tested_base = revision(record["base"])
-        merge = parents(record["sha"])
         proven = proven and (record["result"] == "success" and record["attempt"] == record["latest_attempt"]
                              and parents(tested_base) is not None
                              and git("merge-base", tested_base, base) == tested_base
                              and (git("merge-base", tested_base, commit) == tested_base
-                                  if record["sha"] == commit else merge == [tested_base, commit]))
+                                  if record["sha"] == commit else exact_merge(record["sha"], tested_base, commit)))
     return proven
 
 
