@@ -127,6 +127,8 @@ Decide once, at the start, and reuse the answer for every gate in this session:
    `evidence.required` and `evidence.omitted` for the recorded scope;
    `missing` lists only items already due. Do not ask for a track, infer
    one from a bug label, generate placeholders or remove existing documents.
+   A manual or contract citation without independent binding proof selects
+   at least standard; only an approved spec selects lightweight.
    All tracks follow the same gates.
 
    **Reassess scope on every resume**, before applying answers or advancing

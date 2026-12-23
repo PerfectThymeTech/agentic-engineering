@@ -229,9 +229,11 @@ diff proves low risk.
 - **Lightweight** restores one documented requirement internally, with
   unchanged intent and no other impact. For example, a counter returns
   two for the same ID twice in one batch instead of one. Cite the exact
-  approved spec requirement (such as `specs/001-count/spec.md#FR-001`)
-  or binding versioned manual or contract, its full commit SHA and why
-  it applies. Keep the short spec, justified plan (technology, rejected
+  approved spec requirement (such as `specs/001-count/spec.md#FR-001`),
+  its full commit SHA and why it applies. A versioned manual or contract
+  is a valid requirement link too, but its authority is self-asserted, so
+  without independent binding proof it selects at least standard. Keep
+  the short spec, justified plan (technology, rejected
   alternatives and checks), tasks and ledger, plus applicable checklists
   and questions. Don't create research, a model, quickstart, contracts
   or diagrams, or ask questions just to fill them.

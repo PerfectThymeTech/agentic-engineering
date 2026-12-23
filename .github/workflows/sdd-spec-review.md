@@ -278,7 +278,9 @@ its reviews, comments, and labels.
    compare the issue, full diff and approval history with `sdd-scope`,
    plan and status. For repairs, verify the original requirement and its
    authority at the cited revision and HEAD, and check test results against
-   the actual changes. Accept legitimately omitted artifacts. Report missing
+   the actual changes. Only an approved spec may select lightweight; a
+   manual or contract citation selects at least standard. Accept
+   legitimately omitted artifacts. Report missing
    applicable designs, unsafe downgrades or stale approval as findings.
    Check visual decisions, accessibility and required index companions
    together. Don't infer safety from a label or a missing file.

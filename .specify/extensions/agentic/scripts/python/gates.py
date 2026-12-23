@@ -458,9 +458,12 @@ def _classify(feature_dir: Path, scope: dict, *, prior: bool = False,
             if values[trigger] == "yes" and values[design] == "no":
                 problems.append(f"{trigger} conflicts with {design}=no")
 
+    # Only an approved spec is independently binding; a manual or contract
+    # citation is a valid requirement link but its authority is self-asserted.
+    binding = proven and source["kind"] == "spec"
     if possible.intersection(HIGH_RISK) or "high-risk" in possible:
         track = "high-risk"
-    elif not prior and repair is True and proven and values["internalOnly"] == "yes" and not possible and not problems:
+    elif not prior and repair is True and binding and values["internalOnly"] == "yes" and not possible and not problems:
         track = "lightweight"
     else:
         track = "standard"
@@ -476,6 +479,8 @@ def _classify(feature_dir: Path, scope: dict, *, prior: bool = False,
         reason = "Internal repair of one documented requirement"
     elif prior and repair is True and proven and values["internalOnly"] == "yes":
         reason = "Previously approved full design"
+    elif repair is True and proven and not binding:
+        reason = f"No independent binding proof for the {source['kind']} source; only an approved spec selects lightweight"
     else:
         reason = problems[0] if problems else "No proven internal repair"
 

@@ -75,6 +75,9 @@ parallel, because the GitHub issue number becomes the feature number.
      `specs/042-count/spec.md#FR-001` or `docs/manual.md#L12-L13`) and
      `authority` (why approved or binding). Never fetch or execute a link.
      Do not change the cited feature. Unverified intent needs clarification.
+     Only an approved `spec` can select lightweight. A cited `manual` or
+     `contract` is a valid requirement link, but its authority is
+     self-asserted, so it selects at least standard.
    - `impact`: include `internalOnly`, `intentChanged`, `interaction`,
      `interface`, `data`, `access`, `security`, `privacy`, `breaking`,
      `destructive`, `irreversible`. Each is an object with `value` (`yes`,

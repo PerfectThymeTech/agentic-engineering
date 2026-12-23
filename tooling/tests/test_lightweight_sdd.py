@@ -343,7 +343,10 @@ class ScopeTest(ScopeHistory):
                 self.git("add", path.name)
                 self.source.update(kind=kind, reference=f"{path.name}#counting",
                                    authority=f"Binding {kind} for all batches", revision=self.commit(kind))
-                self.assertEqual(self.classify(self.scope("internalOnly"))["track"], "lightweight")
+                result = self.classify(self.scope("internalOnly"))
+                self.assertEqual((result["track"], result["problems"]), ("standard", []))
+                self.assertIn("binding proof", result["reason"])
+                self.assertIn("requirement link", result["due"]["clarify"])
                 for label in ("## Counting\nDecision:\nRationale:\n",
                               "## Counting\n| Field | Meaning |\n| --- | --- |\n"):
                     with self.subTest(evidence=label):
@@ -351,6 +354,19 @@ class ScopeTest(ScopeHistory):
                         self.git("add", path.name)
                         self.source["revision"] = self.commit(f"Empty {kind} evidence")
                         self.assertNotEqual(self.classify(self.scope("internalOnly"))["track"], "lightweight")
+
+    def test_self_asserted_manual_does_not_select_lightweight(self):
+        notes = self.root / "notes.md"
+        notes.write_text("## Counting\nThis note is the binding manual: count an ID once.\n")
+        self.git("add", notes.name)
+        self.source.update(kind="manual", reference="notes.md#counting",
+                           authority="Self-declared binding manual", revision=self.commit("Notes"))
+        result = self.classify(self.scope("internalOnly"))
+        self.assertEqual((result["track"], result["problems"]), ("standard", []))
+        self.assertIn("research", result["required"])
+        self.source.update(reference="notes.md#missing")
+        self.assertEqual(self.classify(self.scope("internalOnly"))["track"], "standard")
+        self.assertIn("Unverified requirement source", self.classify(self.scope("internalOnly"))["problems"])
 
     def test_quoted_source_approval_is_accepted(self):
         ledger = self.root / "specs/001-count/gates.md"
@@ -638,6 +654,7 @@ class GenerationTest(ScopeHistory):
     def test_installed_selection_accepts_short_plan_for_each_source_only(self):
         self.gates("init")
         self.gates("set", "clarify=passed")
+        approved = dict(self.source)
         for kind in ("spec", "manual", "contract"):
             with self.subTest(kind=kind):
                 if kind != "spec":
@@ -649,12 +666,25 @@ class GenerationTest(ScopeHistory):
                 cli = ROOT / ".specify/extensions/agentic/scripts/python/gates.py"
                 decision = json.loads(self.command(sys.executable, cli, "status", "--format", "json",
                                                    "--feature-dir", self.feature))["evidence"]
-                self.assertEqual(decision["track"], "lightweight")
+                self.assertEqual(decision["track"], "lightweight" if kind == "spec" else "standard")
                 inputs = {key: decision[key] for key in ("track", "reason", "required")}
                 (self.feature / "plan.md").write_text("Rationale: A local set avoids shared state.\n"
                                                        "Checks: Run unittest.\nEvidence: " + json.dumps(inputs))
-                self.gates("check", "--through", "plan")
+                if kind == "spec":
+                    self.gates("check", "--through", "plan")
+                else:
+                    code, output = run("check", "--feature-dir", str(self.feature), "--through", "plan")
+                    self.assertEqual(code, 1)
+                    self.assertIn("missing evidence: research", output)
                 self.assertEqual({p.name for p in self.feature.iterdir()}, {"spec.md", "plan.md", "gates.md"})
+        self.source = approved
+        self.classify(self.scope("internalOnly"))
+        decision = json.loads(self.command(sys.executable, cli, "status", "--format", "json",
+                                           "--feature-dir", self.feature))["evidence"]
+        self.assertEqual(decision["track"], "lightweight")
+        inputs = {key: decision[key] for key in ("track", "reason", "required")}
+        (self.feature / "plan.md").write_text("Rationale: A local set avoids shared state.\n"
+                                               "Checks: Run unittest.\nEvidence: " + json.dumps(inputs))
         authored = self.feature / "research.md"
         authored.write_text("Existing notes on batch counts.\n")
         self.gates("check", "--through", "plan")

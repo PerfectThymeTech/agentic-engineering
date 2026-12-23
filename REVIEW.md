@@ -46,14 +46,16 @@ label, small diff or green check doesn't establish scope.
 Every track needs the expected outcome, justified plan and checks, tasks,
 ledger and all human and quality gates. For repairs, verify the exact
 requirement at the cited revision and at HEAD: an approved spec or a
-binding versioned contract or manual. Check the first task's failed
+versioned contract or manual. Only an approved spec may select
+lightweight; a manual or contract without independent binding proof
+selects at least standard. Check the first task's failed
 reproduction and linked fix against the passing regression in ledger
 history: same test and requirement, checked revisions, expected mismatch
 then success. An unrelated failure doesn't count.
 
 | Scope | Review evidence |
 | --- | --- |
-| Lightweight | Only an internal repair restoring one verified requirement with unchanged intent and no other impact may omit research, data model, quickstart, contracts and diagrams. |
+| Lightweight | Only an internal repair restoring one requirement from a verified approved spec, with unchanged intent and no other impact, may omit research, data model, quickstart, contracts and diagrams. |
 | Standard | Otherwise require substantive research, data model and quickstart. Add every applicable row below. |
 | Interaction | Human visual decision, flow, layout, reading order and accessible use. Group any required diagram and index entry in the same task and commit. Don't demand a diagram for nonvisual work. |
 | Interface | Populated contract and caller compatibility, even for a backward-compatible addition. |

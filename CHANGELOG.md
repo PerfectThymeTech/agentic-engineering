@@ -43,7 +43,9 @@ and how to upgrade a repository created from the template.
   Proven internal repairs keep the requirement, plan, tasks and failing
   and passing test evidence without unrelated design documents. Status
   shows the track, reason and gaps. Expanded scope reopens affected gates
-  without dropping previously approved obligations (#173).
+  without dropping previously approved obligations. Only an approved spec
+  selects the lightweight track; a cited manual or contract stays a valid
+  requirement link but selects at least standard (#173).
 - Develop with Claude Opus 5.5, review with GPT-6.2 Sol (maintainer's
   choice, 2026-12-21; see [models per agent](docs/setup.md#models-per-agent)).
   `sdd-developer`, `idea-assessor` and the intakes' `assign-to-agent.model`
