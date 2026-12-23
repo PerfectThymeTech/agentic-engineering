@@ -161,7 +161,7 @@ def control_opener(data, calls):
             pages = data["rest_timeline_pages"]
             index = int(query.get("page", "1")) - 1
             if index + 1 < len(pages):
-                extra["link"] = f'<{API}{path}?per_page=100&page={index + 2}>; rel="next"'
+                extra["link"] = f'<{parts.scheme}://{parts.netloc}{path}?per_page=100&page={index + 2}>; rel="next"'
             return response(200, pages[index], **extra)
         if method == "GET" and path == f"/repos/{repo}/pulls/{pr}":
             return response(200, data["pull"], **extra)
@@ -3586,6 +3586,11 @@ class AuthorizationTest(unittest.TestCase):
 
 
 TOKEN = "ghs_PlantedTokenValue0123456789abcdef"
+PLATFORM_ENV = {"GITHUB_API_URL": API, "GITHUB_GRAPHQL_URL": f"{API}/graphql"}
+GHE_ENV = {"GITHUB_SERVER_URL": "https://octo.ghe.com", "GITHUB_API_URL": "https://api.octo.ghe.com",
+           "GITHUB_GRAPHQL_URL": "https://api.octo.ghe.com/graphql"}
+GHES_ENV = {"GITHUB_SERVER_URL": "https://ghes.example.com", "GITHUB_API_URL": "https://ghes.example.com/api/v3",
+            "GITHUB_GRAPHQL_URL": "https://ghes.example.com/api/graphql"}
 AUTH_PATHS = re.compile(r"/rate_limit|/repos/octo/repo/actions/(?:runs/7|workflows/[^/]+/runs)"
                         rf"|/repos/octo/repo/issues/comments/{APPROVAL_ID}")
 
@@ -3641,7 +3646,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(sorted(path.relative_to(source) for path in source.rglob("*")), before)
 
     def env(self, **changes):
-        env = dict(AUTH_ENV, **STAGE_ENV, GITHUB_TOKEN=TOKEN, GITHUB_SHA=self.revision,
+        env = dict(AUTH_ENV, **STAGE_ENV, **PLATFORM_ENV, GITHUB_TOKEN=TOKEN, GITHUB_SHA=self.revision,
                    GITHUB_WORKFLOW_SHA=self.revision, INPUT_PR="14", INPUT_APPROVAL=APPROVAL_ID, INPUT_REFERENCE="185-v2",
                    GITHUB_OUTPUT=str(self.output), GITHUB_STEP_SUMMARY=str(self.summary), PATH=os.environ.get("PATH"))
         env.update(changes)
@@ -3695,6 +3700,60 @@ class CliTest(unittest.TestCase):
         self.assertEqual(lines[3].count("reference=185-v2"), 1)
         self.assertTrue(all(method in ("GET", "POST") for method, _, _ in calls))
         self.assertEqual(f"requests={len(calls)}", re.search(r"requests=\d+", lines[5])[0])
+
+    @needs_node
+    def test_every_request_goes_to_the_runners_own_api_host(self):
+        """E5032798377: the public and a non-public (GHE.com) API base serve the same approved calls."""
+        sent = {}
+        for name, env, server in (("public", {}, "https://github.com"), ("GHE.com", GHE_ENV, "https://octo.ghe.com")):
+            with self.subTest(name):
+                data = json.loads(json.dumps(control()).replace("https://github.com/", f"{server}/"))
+                code, _, stages, run, calls = self.main(data=data, env=env)
+                self.assertEqual((code, run["run"], run["reason"]), (0, "complete", "none"))
+                for match in stages[:3]:
+                    self.assertEqual((match["outcome"], match["reason"]), ("agree", "none"))
+                api = urlsplit(env.get("GITHUB_API_URL", API))
+                self.assertEqual({(urlsplit(url).scheme, urlsplit(url).netloc) for _, url, _ in calls},
+                                 {("https", api.netloc)})
+                sent[name] = [(method, urlsplit(url).path, urlsplit(url).query, body) for method, url, body in calls]
+        self.assertEqual(sent["public"], sent["GHE.com"])
+
+    def test_unavailable_or_inconsistent_platform_configuration_refuses_before_any_call(self):
+        public = dict(STAGE_ENV, **PLATFORM_ENV)
+        self.assertEqual(diagnostic.platform_api(public), (API, "https://github.com"))
+        self.assertEqual(diagnostic.platform_api(GHE_ENV), ("https://api.octo.ghe.com", "https://octo.ghe.com"))
+        ghe_api = {"GITHUB_API_URL": GHE_ENV["GITHUB_API_URL"], "GITHUB_GRAPHQL_URL": GHE_ENV["GITHUB_GRAPHQL_URL"]}
+        refused = {
+            "GHES GraphQL beside the REST base": GHES_ENV,
+            "GHES with GraphQL under the REST base": dict(GHES_ENV,
+                                                          GITHUB_GRAPHQL_URL=f"{GHES_ENV['GITHUB_API_URL']}/graphql"),
+            "no API URL": {"GITHUB_API_URL": None}, "no GraphQL URL": {"GITHUB_GRAPHQL_URL": None},
+            "no server URL": {"GITHUB_SERVER_URL": None}, "empty API URL": {"GITHUB_API_URL": ""},
+            "plain HTTP": {"GITHUB_API_URL": "http://api.github.com",
+                           "GITHUB_GRAPHQL_URL": "http://api.github.com/graphql"},
+            "explicit port": {"GITHUB_API_URL": f"{API}:443", "GITHUB_GRAPHQL_URL": f"{API}:443/graphql"},
+            "trailing slash": {"GITHUB_API_URL": f"{API}/"}, "API path": {"GITHUB_API_URL": f"{API}/v3",
+                                                                          "GITHUB_GRAPHQL_URL": f"{API}/v3/graphql"},
+            "user info": {"GITHUB_API_URL": "https://user@api.github.com"},
+            "query": {"GITHUB_API_URL": f"{API}?x=1"}, "upper case": {"GITHUB_API_URL": "https://API.github.com"},
+            "line break": {"GITHUB_API_URL": f"{API}\n"},
+            "API host of another server": ghe_api, "public API for a GHE.com server": dict(GHE_ENV, **PLATFORM_ENV),
+            "GraphQL on another host": {"GITHUB_GRAPHQL_URL": GHE_ENV["GITHUB_GRAPHQL_URL"]},
+            "GraphQL on another path": {"GITHUB_GRAPHQL_URL": f"{API}/api/graphql"},
+            "server URL with a path": {"GITHUB_SERVER_URL": "https://github.com/octo"},
+            "server URL as the API host": {"GITHUB_SERVER_URL": API},
+        }
+        for name, changes in refused.items():
+            with self.subTest(name):
+                env = {k: v for k, v in dict(public, **changes).items() if v is not None}
+                with self.assertRaises(diagnostic.AuthorizationRefused) as caught:
+                    diagnostic.platform_api(env)
+                self.assertEqual(caught.exception.reason, "bad input")
+                code, lines, stages, run, calls = self.main(env=changes)
+                self.assertEqual((code, run["run"], run["reason"]), (1, "refused", "bad input"))
+                self.assertEqual(calls, [])
+                for match in stages[:3]:
+                    self.assertNotRun(match, "bad input")
 
     def test_workflow_revision_must_match_the_checkout(self):
         other_revision = "0" * 40

@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 11
+converge_passes: 12
 converge_gap_passes: 0
 review_rounds: 18
 updated: 2026-12-23
@@ -269,3 +269,6 @@ on the human's behalf.
 - 2026-12-23 — regressions: 13 new failing subtests on f7c90f8 code pass on b633b4f; positive controls (label at cut-off, last page naming itself, first/prev/last only) pass
 - 2026-12-23 — converge pass 11 (full, final) head b633b4f base 872994a tree a673058 approval 08c8b30: 82 keys checked, 0 gaps; module 200 OK, harness 1629 OK (2 skipped, CI env unset), action pins OK, precheck node --check OK; next=eligible
 - 2026-12-23 — converged after 11 pass(es); tests green
+- 2026-12-23 — review E5032798377 fixed in the commit after 42c8d4d (design unchanged, contracts/transport.md: endpoints relative to GITHUB_API_URL, any other host refused; FR-013 no fallback): the entry point takes its API base and web origin only from the runner's GITHUB_SERVER_URL, GITHUB_API_URL and GITHUB_GRAPHQL_URL, which must be https://<host>, https://api.<host> and https://api.<host>/graphql (GitHub.com, GHE.com); a missing, malformed or inconsistent value, or GHES's separate /api/graphql endpoint, refuses the run with bad input before any API call; no public-host fallback, no dispatch input selects an origin; workflow unchanged (the runner's default environment supplies the values and the step overrides none)
+- 2026-12-23 — regressions: the GHE.com end-to-end run and the platform refusal matrix (20 configurations, run refused with zero requests) fail on 42c8d4d and pass after the fix; the public control still completes with agree and the identical request sequence
+- 2026-12-23 — converge pass 12 (E5032798377, focused): spec/plan/tasks/contracts unchanged; transport endpoints now relative to the runner's GITHUB_API_URL; 0 gaps; module 202 OK, harness 1631 (2 CI-only local failures); gates check merge OK

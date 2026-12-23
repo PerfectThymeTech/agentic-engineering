@@ -32,6 +32,7 @@ from typing import Callable
 from unittest import mock
 from urllib.parse import parse_qsl, quote, urljoin, urlsplit
 
+# The transport's default for offline tests only; a run takes its API base from `platform_api` (E5032798377).
 API_URL = "https://api.github.com"
 PURPOSES = ("reader", "auxiliary", "enrichment", "diagnostic", "identity")
 VIEWS = ("rest", "graphql")
@@ -2057,6 +2058,32 @@ def check_dispatch(inputs: dict, env: dict) -> dict:
     return values
 
 
+PLATFORM_HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}")
+
+
+def platform_api(env: dict) -> tuple[str, str]:
+    """The API base and web origin from the runner's own `GITHUB_API_URL`, `GITHUB_GRAPHQL_URL` and
+    `GITHUB_SERVER_URL`, checked before any API call (contracts/transport.md: every endpoint is relative to
+    `GITHUB_API_URL`, GraphQL is its `/graphql`).
+
+    Only an `https://api.<server host>` API whose GraphQL endpoint is that base's `/graphql` fits (GitHub.com and
+    GHE.com). A missing, malformed or inconsistent value, or a platform whose GraphQL endpoint lies elsewhere (such
+    as GHES's `/api/graphql`), refuses: there is no public-host fallback and no dispatch input selects an origin.
+    """
+    hosts = {}
+    for name in ("GITHUB_SERVER_URL", "GITHUB_API_URL"):
+        value = env.get(name)
+        host = value[len("https://"):] if isinstance(value, str) and value.startswith("https://") else ""
+        if not PLATFORM_HOST.fullmatch(host):
+            raise AuthorizationRefused("bad input")
+        hosts[name] = host
+    server, api = (f"https://{hosts[name]}" for name in ("GITHUB_SERVER_URL", "GITHUB_API_URL"))
+    if (hosts["GITHUB_API_URL"] != f"api.{hosts['GITHUB_SERVER_URL']}"
+            or env.get("GITHUB_GRAPHQL_URL") != f"{api}/graphql"):
+        raise AuthorizationRefused("bad input")
+    return api, server
+
+
 def parse_approval(body) -> dict:
     """The one approval block in a comment body: each key once, in order, nothing else (`approval malformed`)."""
     if not isinstance(body, str):
@@ -2426,6 +2453,7 @@ def _execute(state: dict, results: dict, env: dict, *, opener: Opener, clock: Ca
     repo = env.get("GITHUB_REPOSITORY") or ""
     if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo):
         raise AuthorizationRefused("bad input")
+    api_url, server_url = platform_api(env)
     path = Path(references) / f"{values['reference']}.json"
     bound = _file_digest(path)
     digests = load_reference(references, values["reference"], repository=repo, pr=int(values["pr"]))
@@ -2433,7 +2461,7 @@ def _execute(state: dict, results: dict, env: dict, *, opener: Opener, clock: Ca
         raise ReferenceRejected()
     state["reference"], state["digests"] = values["reference"], digests
     transport = Transport(repo, int(values["pr"]), token=env.get("GITHUB_TOKEN") or "", opener=opener,
-                          budget=Budget(clock))
+                          api_url=api_url, budget=Budget(clock))
     state["transport"] = transport
     authorization = authorize(transport, inputs, env, codeowners=_text(ROOT / ".github/CODEOWNERS"))
     revision = env.get("GITHUB_SHA") or ""
@@ -2457,7 +2485,7 @@ def _execute(state: dict, results: dict, env: dict, *, opener: Opener, clock: Ca
                 transport, reader, digests, approved_head=approved_head, revision=revision, identify=identify,
                 lock_text=_text(ROOT / PRECHECK_LOCK), source_text=_text(ROOT / PRECHECK_SOURCE),
                 blocked_users=env.get("BLOCKED_USERS") or "",
-                server_url=env.get("GITHUB_SERVER_URL") or "https://github.com", clock=utc_clock,
+                server_url=server_url, clock=utc_clock,
                 unchanged=unchanged, node=node)
         else:
             results[stage] = run_python_stage(transport, stage, reader, digests, approved_head=approved_head,
