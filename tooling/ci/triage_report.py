@@ -26,8 +26,8 @@ from types import MappingProxyType
 from typing import IO, Mapping
 
 import triage_decisions  # tooling/ci, next to this script; pure parsing only
-from triage_sweep import (NON_WRITE_ROLES, WRITE_ROLES, HistoryIncomplete, _kind,
-                          awaited_decision, blocked_fix, pending_escalation, verified_recheck)
+from triage_sweep import (DECISION, ESCALATION, NON_WRITE_ROLES, WRITE_ROLES, HistoryIncomplete, _kind, _login,
+                          is_triage_reply)
 
 SOURCES = ("threads", "timeline", "permissions", "indexes", "reviews", "commits", "runs", "jobs",
            "publications", "findings")
@@ -55,6 +55,128 @@ _DECISION = re.compile(r"^[ \t]*triage:(?![ \t]*(?:apply|resolve|reject)[ \t]+(?
                        r"(?:[^\r\n]*@|[ \t]*(?:[-,;.*]|E[0-9]+\b|\r?$)))[ \t]*(\w*)([^\r\n]*)", re.I | re.M)
 _PERMISSION_ROLES = WRITE_ROLES | NON_WRITE_ROLES
 _INDEX_FIELDS = frozenset({"grouped_completed", "completed_action", "completed_reply", "grouped_handoff", "handoff"})
+
+
+# The pre-#283 decision helpers, kept only for this offline report of recorded history. The live rule is
+# triage_sweep.finding_state.
+def awaited_decision(thread: dict, decides: Callable[[str], bool], locks: list[str]) -> dict | None:
+    """The person's `triage:` reply in a thread that triage still has to carry out, or None. One rule for
+    the triage workflow's pre-check and thread snapshot, this sweep, and SDD gates:
+    - the newest reply by someone who `decides` (write access, not blocked) wins;
+    - it counts after the start of the round that wrote the thread's last triage reply (a round reads the
+      threads after taking the lock), or at any time when triage hasn't replied yet (#112);
+    - an answered `triage: explain` question doesn't count;
+    - in a resolved thread it counts too, except `triage: reject`, which the resolution already carried
+      out (#109). Triage replies there without resolving it again."""
+    comments = thread.get("comments") or []
+    # Only replies count as triage output: a reviewer's own comment may quote the footer.
+    last = max((i for i, c in enumerate(comments) if i > 0 and is_triage_reply(c)), default=-1)
+    since = ""
+    if last != -1:
+        replied = comments[last].get("createdAt") or ""
+        since = max((lock for lock in locks if lock <= replied), default=replied)
+    newest = _newest_decision(comments, since, decides)
+    if not newest:
+        return None
+    if last != -1 and (receipt := blocked_fix(thread, comments[last], decides)) and receipt.source == newest.get("url"):
+        return None
+    if verified_recheck(comments, newest):
+        return None
+    if _is_explain(newest) and _answered(comments, newest):
+        return None
+    if thread.get("isResolved") and _kind(newest) == "reject":
+        return None
+    return newest
+
+
+def _newest_decision(comments: list[dict], since: str, decides: Callable[[str], bool]) -> dict | None:
+    # Pages are chronological. Reverse order also prefers the later comment on ties.
+    for comment in reversed(comments):
+        if (comment.get("createdAt") or "") <= since or not DECISION.search(comment.get("body") or ""):
+            continue
+        author = comment.get("author") or {}
+        if not author.get("__typename") or not _login(author):
+            raise HistoryIncomplete("missing decision author")
+        if author["__typename"] == "User" and decides(_login(author)):
+            return comment
+    return None
+
+
+def _is_explain(comment: dict) -> bool:
+    return _kind(comment) == "explain"
+
+
+def _answered(comments: list[dict], question: dict) -> bool:
+    """A `triage: explain` question whose answer, a later triage reply, links it."""
+    link = re.compile(rf"discussion_r{question.get('databaseId')}\b")
+    return any((c.get("createdAt") or "") > (question.get("createdAt") or "") and is_triage_reply(c)
+               and link.search(c.get("body") or "") for c in comments)
+
+
+def blocked_fix(thread: dict, escalation: dict, decides: Callable[[str], bool]) -> triage_decisions.Handoff | None:
+    """Only the linked decision is spent, even when it arrived after the round took its lock."""
+    receipt = triage_decisions.handoff(escalation)
+    comments = thread["comments"]
+    if not receipt or receipt.entry != f"E{comments[0].get('databaseId')}":
+        return None
+    if thread.get("grouped_handoff") and thread["grouped_handoff"] == escalation.get("databaseId"):
+        return receipt
+    for c in comments:
+        if (c.get("url") == receipt.source and c["createdAt"] < escalation["createdAt"]
+                and (c.get("author") or {}).get("__typename") == "User" and decides(_login(c["author"]))
+                and DECISION.search(c.get("body") or "") and _kind(c) in ("apply", "instructions")):
+            return receipt
+    return None
+
+
+def pending_escalation(thread: dict, decides: Callable[[str], bool], locks: list[str]) -> dict | None:
+    """The escalation reply a thread waits on a person for, or None. One rule for SDD gates' count and for
+    reopening: the newest `triage:` reply by a person who `decides` (write access, not blocked) since the
+    round that wrote the thread's latest escalation started is missing, or is a `triage: explain` question
+    (a newer question waits on a person again, even after an earlier decision was carried out). Like the
+    triage pre-check, a reply posted after that round took its lock counts even if it predates the
+    escalation: the round may not have read it. A decision hands the thread to triage."""
+    comments = thread.get("comments") or []
+    # Only replies count: a reviewer's own comment may quote an escalation.
+    escalations = [c for i, c in enumerate(comments)
+                   if i > 0 and is_triage_reply(c) and ESCALATION.match(c.get("body") or "")]
+    if not escalations:
+        return None
+    escalation = escalations[-1]
+    escalated_at = escalation.get("createdAt") or ""
+    since = max((lock for lock in locks if lock <= escalated_at), default=escalated_at)
+    newest = _newest_decision(comments, since, decides)
+    if (thread.get("grouped_completed", "") > escalated_at
+            and (not newest or newest["createdAt"] < thread["grouped_completed"])):
+        return None
+    receipt = blocked_fix(thread, escalation, decides)
+    if receipt and newest and _kind(newest) not in ("reject", "explain"):
+        if newest.get("url") == receipt.source:
+            return escalation
+        # Manual resolution and an unsupported "Applied" reply cannot retire a blocked fix.
+        if not awaited_decision(thread, decides, locks) and not verified_recheck(comments, newest):
+            return escalation
+    return escalation if newest is None or _is_explain(newest) else None
+
+
+def verified_recheck(comments: list[dict], decision: dict) -> dict | None:
+    if not decision.get("url") or _kind(decision) not in ("apply", "instructions"):
+        return None
+    root = comments[0].get("databaseId")
+    line = triage_decisions.recheck_line(root, decision["url"])
+    replies = [c for c in comments[1:] if is_triage_reply(c)]
+    prior = next((c for c in reversed(replies) if ESCALATION.match(c.get("body") or "")), None)
+    receipt = triage_decisions.handoff(prior) if prior else None
+    if not receipt or receipt.entry != f"E{root}":
+        return None
+    reply = replies[-1]
+    body = reply.get("body") or ""
+    if (prior["createdAt"] < decision["createdAt"] < reply["createdAt"]
+            and not reply.get("lastEditedAt") and not reply.get("isMinimized")
+            and line in body.splitlines() and triage_decisions.completed(body, "apply")):
+        return reply
+    return None
+
 
 RECONFIRM = "reconfirmation_required"
 INCOMPLETE = "incomplete"

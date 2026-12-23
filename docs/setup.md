@@ -410,12 +410,16 @@ secret:
   3 times per review.
 - It also dispatches triage, acting for the person, when a person with write
   access (not in `GH_AW_GITHUB_BLOCKED_USERS`) replied `triage: ...` in a
-  thread and no triage reply followed: the same rule as the triage's
-  pre-check and thread snapshot (`awaited_decision` in
-  `tooling/ci/triage_sweep.py`), including the round that wrote the thread's
-  last triage reply and answered `triage: explain` questions. A reply counts
-  also before triage's first reply in the thread, and in a resolved thread
-  unless it's `triage: reject` (resolving already did that). The reply's own run usually
+  thread and no triage reply linked that decision with its outcome: the same
+  rule as the triage's pre-check and thread snapshot (`finding_state` in
+  `tooling/ci/triage_sweep.py`, see
+  [how a decision reaches its finding](process.md#how-a-decision-reaches-its-finding)).
+  A triage reply counts only if it links that exact decision; when a round
+  started doesn't matter, and no reader requests lock history for it. A
+  reply counts also before triage's first reply in the thread, and in a
+  resolved thread, `triage: reject` included: the resolution isn't
+  evidence, so triage posts a linked `Not applied: <reason>` reply (#283).
+  The reply's own run usually
   handles it, but it uses the triage workflow from the pull request's merge
   commit, and on a pull request behind `main` an older copy can skip it
   (seen on #63). The sweep waits while a triage run for the pull request is
@@ -424,17 +428,20 @@ secret:
 - `SDD gates` counts review threads with the same rules
   (`triage_sweep.py --count-review-threads`). An escalated thread waits on a
   person until somebody with write access (and not blocked) replies with a
-  `triage:` decision since the round that wrote the latest escalation started
-  (as in the triage's pre-check); a newer `triage: explain` waits again, even
-  after triage answers it. An escalation resolved without such a decision
+  `triage:` decision after the latest escalation (as in the triage's
+  pre-check); a newer `triage: explain` waits again, even after triage
+  answers it. A legacy decision that no triage reply links (no inline
+  recheck line, grouped audit line or handoff receipt) also waits on a
+  person: the step summary lists each such finding with a link and one
+  action under **Review findings that need a person**. An escalation resolved without such a decision
   (Copilot code review resolves its own threads when a re-review finds them
   addressed, outdated or not, and a person's **Resolve** doesn't decide
   either) still counts as unresolved and escalated. The workflows'
   `GITHUB_TOKEN` can't unresolve a thread that someone else resolved, so it's
   flagged instead of reopened. A
-  resolved thread with a decision that triage hasn't carried out yet (any
-  but `triage: reject`) also counts as unresolved, until a triage reply
-  follows it (#109).
+  resolved thread with a decision that triage hasn't carried out yet also
+  counts as unresolved, until a triage reply links it with its outcome
+  (#109, #283).
 - While a thread waits on a person but `sdd:needs-input` isn't set (no event
   runs `SDD gates` when Copilot resolves a thread, or a dispatch was lost),
   the sweep refreshes `SDD gates`, which sets the label and mentions the

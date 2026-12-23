@@ -85,6 +85,56 @@ def recheck_line(root: int, source: str) -> str:
     return f"Decision E{root}: [decision]({source})"
 
 
+def none_line(root: int) -> str:
+    """A reply that acted on no human decision says so (direct decision rule, link lines)."""
+    return f"Decision E{root}: none"
+
+
+LINK_LINE = re.compile(r"(?:Decision|Handoff) E[0-9]+:")
+RECHECK = re.compile(r"Decision (E[1-9][0-9]*): \[decision\]\((https://[^()\s]+)\)")
+AUDIT = re.compile(r"Decision (E[1-9][0-9]*): (?:apply|resolve|reject) by `[^`\s]+` \(\[source\]\((https://[^()\s]+)\)\)")
+NONE = re.compile(r"Decision (E[1-9][0-9]*): none")
+EXPLAINED = re.compile(r"💬 \*\*Explained\*\* \(\[question\]\((https://[^()\s]+)\)\):")
+
+
+class Links(NamedTuple):
+    """The decisions one reply links. `entry` is "" when only an explained answer names its question."""
+    entry: str
+    decisions: frozenset[str]
+    conflict: bool
+
+
+def linked_decisions(body: str, pr_url: str) -> Links | None:
+    """The decision a reply's link lines name, an empty set for `none`, or None for a legacy reply with
+    no link line. Lines that disagree, are malformed or name another PR are a conflict, never a link."""
+    found = []
+    explained = EXPLAINED.match(body)
+    if explained:
+        found.append(("", explained[1], "discussion_r"))
+    for line in body.splitlines():
+        if not LINK_LINE.match(line):
+            continue
+        if match := NONE.fullmatch(line):
+            found.append((match[1], "", ""))
+        elif match := RECHECK.fullmatch(line):
+            found.append((match[1], match[2], "discussion_r"))
+        elif match := AUDIT.fullmatch(line):
+            found.append((match[1], match[2], "issuecomment-"))
+        elif match := HANDOFF.fullmatch(line):
+            found.append((match[1], match[2], ""))
+        else:
+            found.append(("?", "", ""))
+    if not found:
+        return None
+    entries = {entry for entry, _, _ in found if entry}
+    decisions = frozenset(url for _, url, _ in found if url)
+    nothing = any(not url for entry, url, _ in found if entry != "?")
+    conflict = ("?" in entries or len(entries) > 1 or len(decisions) > 1 or (nothing and bool(decisions))
+                or any(not re.fullmatch(re.escape(pr_url) + r"#(?:discussion_r|issuecomment-)[0-9]+", url)
+                       or not url.removeprefix(pr_url + "#").startswith(anchor) for _, url, anchor in found if url))
+    return Links(min(entries, default=""), decisions, conflict)
+
+
 def completed(body: str, action: str, head: str = "", pushed: bool = False) -> bool:
     if action == "reject":
         return bool(re.match(r"Not applied: [^\s]", body))
@@ -119,8 +169,21 @@ def check_resolution(key: str, answer: dict, closures: list[dict], resolved: boo
         raise ValueError(f"{key} must resolve only after its verified reply.")
 
 
-def check_inline_outputs(guards: list[dict], items: list[dict], *, grouped: tuple = ()) -> None:
+def check_link(key: str, body: str, url: str, source: str) -> None:
+    """A reply carries one link: the guard's decision, or `none` when it acted on no decision (FR-003)."""
+    found = linked_decisions(body, url)
+    if (found is None or found.conflict or found.entry not in ("", key)
+            or found.decisions != frozenset([source] if source else [])):
+        raise ValueError(f"{key} must carry the supplied link line for {'its decision' if source else 'no decision'}.")
+
+
+def check_inline_outputs(guards: list[dict], items: list[dict], *, grouped: tuple = (), url: str = "") -> None:
     """Check decided handoffs and explicit rechecks against the lock job's original targets."""
+    if not url:
+        prefixes = {g["source"].split("#", 1)[0] for g in guards if g.get("source")}
+        if len(prefixes) > 1:
+            raise ValueError("The locked review batch names more than one pull request.")
+        url = next(iter(prefixes), "")
     roots = {str(g["root"]) for g in guards} | {root for root, _ in grouped}
     threads = {g["thread"] for g in guards} | {thread for _, thread in grouped}
     for item in items:
@@ -143,6 +206,9 @@ def check_inline_outputs(guards: list[dict], items: list[dict], *, grouped: tupl
         previous = HANDOFF.fullmatch(guard.get("previous", ""))
         if not body.strip():
             raise ValueError(f"{key} needs a nonempty acknowledgment.")
+        if action != "review" and not guard.get("source"):
+            raise ValueError(f"{key} has no decision to carry out.")
+        check_link(key, body, url, guard.get("source", "") if action != "review" else "")
         if action == "explain":
             if closures or not body.startswith(f"💬 **Explained** ([question]({guard['source']})):"):
                 raise ValueError(f"{key} needs an answer linked to the question, not a resolution.")
@@ -155,12 +221,14 @@ def check_inline_outputs(guards: list[dict], items: list[dict], *, grouped: tupl
                 continue
             expected = Handoff(key, guard["source"], guard["branch"], guard["head"])
             check_handoff(body, expected, Handoff(*previous.groups()) if previous else None)
-        elif previous or action == "apply" or body.startswith("Applied in "):
+        elif previous or action in ("apply", "instructions") or body.startswith("Applied in "):
             if previous and recheck_line(guard["root"], guard["source"]) not in body.splitlines():
                 raise ValueError(f"{key} must link the exact inline recheck decision.")
-            check_completion(key, "apply", guard["head"], answer, pushes, closures, guard["resolved"])
+            # Instructions need a verified change or a reasoned refusal; an acknowledgment alone is no outcome.
+            outcome = "reject" if action == "instructions" and body.startswith("Not applied: ") else "apply"
+            check_completion(key, outcome, guard["head"], answer, pushes, closures, guard["resolved"])
         else:
-            # Instructions may ask for an acknowledgment without a code change.
+            # A finding no person decided on may be acknowledged without a code change.
             check_resolution(key, answer, closures, guard["resolved"])
 
 
@@ -174,7 +242,7 @@ def check_outputs(view: View, selected: Response, items: list[dict], guards: lis
     if selected.action == "resolve" and (pushes or guards):
         raise ValueError("Grouped resolve verifies the existing head; it cannot share edits or push.")
     targets = tuple((key[1:], view.entries[key][0]["id"]) for key in selected.ids)
-    check_inline_outputs(guards or [], items, grouped=targets)
+    check_inline_outputs(guards or [], items, grouped=targets, url=view.url)
     for key, (thread, _, pending) in view.entries.items():
         answers = [i for i in replies if str(i.get("comment_id")) == key[1:]]
         closures = [i for i in resolves if i.get("thread_id") == thread["id"]]
@@ -188,6 +256,7 @@ def check_outputs(view: View, selected: Response, items: list[dict], guards: lis
         body = answer.get("body") or ""
         if audit_line(view.url, key, selected) not in body.splitlines():
             raise ValueError(f"{key} is missing its original decision link.")
+        check_link(key, body, view.url, f"{view.url}#issuecomment-{selected.id}")
         if selected.action != "reject" and body.startswith("🙋 **Escalated:**") and not closures:
             check_handoff(body, Handoff(key, f"{view.url}#issuecomment-{selected.id}", view.branch, view.head))
             continue
@@ -215,6 +284,11 @@ class View:
     def __init__(self, repo: str, pr: dict, timeline: list[dict], entries: list[tuple]):
         self.repo, self.number, self.head = repo, pr["number"], pr["head"]["sha"]
         self.branch = quote(pr["head"].get("ref") or "")
+        # The live labels of this read; None when they weren't read, so selection can't establish the lock.
+        labels = pr.get("labels")
+        self.labels = (frozenset(label["name"] for label in labels)
+                       if isinstance(labels, list) and all(isinstance(label, dict) and isinstance(label.get("name"), str)
+                                                           for label in labels) else None)
         self.url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/pull/{self.number}"
         indexes = index_comments(timeline)
         if len(indexes) > 1:
@@ -354,6 +428,9 @@ class View:
                 state = (f"[handoff]({link}) · [decision]({blocked.source}) blocked on "
                          f"`{blocked.branch}` at `{blocked.revision[:7]}` · Next: maintainer")
                 extra = "- After the fix lands, reply `triage: apply` in the original thread."
+            elif thread.get("legacy") and not decision:
+                state = f"legacy decision not linked to its outcome · {hidden}Next: maintainer"
+                extra = f"- Reply `triage: <decision>` in the thread, or name `{key}` here."
             elif decision == "resolution pending":
                 receipt = f"{self.url}#discussion_r{thread['completed_reply']}"
                 state = f"[{thread['completed_action']} recorded]({receipt}), resolution pending · Next: maintainer"

@@ -89,6 +89,8 @@ class SnapshotTest(unittest.TestCase):
                 data = {"repository": self.blobs}
             elif "reviewThreads" in query:
                 threads = self.thread_pages.pop(0) if self.thread_pages else connection(self.threads)
+                for comment in (c for t in threads["nodes"] for c in t["comments"]["nodes"]):
+                    comment["databaseId"] = str(comment["databaseId"])  # GitHub's BigInt format
                 data = {"repository": {"pullRequest": {"reviewThreads": threads}}}
             elif "IssueComment" in query:
                 self.assertIn("id=IC_401", args)
@@ -249,12 +251,14 @@ class SnapshotTest(unittest.TestCase):
         bot = {"login": "github-actions", "__typename": "Bot"}
         footer = "\n<!-- gh-aw-agentic-workflow: review, workflow_id: sdd-review-triage, run: x -->"
         audit = f"Decision E11: apply by `owner` ([source](https://github.com/{REPO}/pull/7#issuecomment-401))"
+        url = f"https://github.com/{REPO}/pull/7#discussion_r"
         self.threads = [{"id": "t", "isResolved": True, "comments": connection([
-            {"databaseId": 11, "body": "review"},
-            {"databaseId": 12, "author": bot, "createdAt": "2026-12-10T09:30:00Z",
-             "body": "🙋 **Escalated:** Choose." + footer},
-            {"databaseId": 13, "author": bot, "createdAt": LATER,
-             "body": f"Applied in `fix(ci): test`.\n\n{audit}\n\nEvidence: passed at `{HEAD[:12]}`: test." + footer},
+            {"databaseId": 11, "url": url + "11", "createdAt": "2026-12-10T09:00:00Z", "body": "review"},
+            {"databaseId": 12, "url": url + "12", "author": bot, "createdAt": "2026-12-10T09:30:00Z",
+             "body": "🙋 **Escalated:** Choose." + footer, "lastEditedAt": None, "isMinimized": False},
+            {"databaseId": 13, "url": url + "13", "author": bot, "createdAt": LATER,
+             "body": f"Applied in `fix(ci): test`.\n\n{audit}\n\nEvidence: passed at `{HEAD[:12]}`: test." + footer,
+             "lastEditedAt": None, "isMinimized": False},
         ])}]
         with patch.object(triage_sweep, "gh_text", side_effect=AssertionError("unbounded transport")):
             self.assertEqual(self.api.snapshot(7).agent_id, 55)
@@ -262,9 +266,44 @@ class SnapshotTest(unittest.TestCase):
             with self.assertRaises(recovery.Ineligible):
                 self.api.snapshot(7)
 
+    def test_incomplete_review_evidence_is_unavailable_never_settled(self):
+        root = {"databaseId": 11, "url": f"https://github.com/{REPO}/pull/7#discussion_r11", "createdAt": START,
+                "body": "review"}
+        unknown = {"databaseId": 12, "url": f"https://github.com/{REPO}/pull/7#discussion_r12", "createdAt": LATER,
+                   "author": None}
+        footer = "\n<!-- gh-aw-agentic-workflow: review, workflow_id: sdd-review-triage, run: x -->"
+        for reason, body in (("missing decision author", "triage: apply"),
+                             ("missing triage reply author", "Applied in fix." + footer)):
+            self.threads = [{"id": "t", "isResolved": True, "comments": connection([root, dict(unknown, body=body)])}]
+            with self.subTest(reason=reason), self.assertRaisesRegex(recovery.Unavailable, reason):
+                self.api.snapshot(7)
+
+    def test_invalid_comment_database_id_makes_review_evidence_unavailable(self):
+        root = {"databaseId": 11, "url": f"https://github.com/{REPO}/pull/7#discussion_r11", "createdAt": START,
+                "body": "review"}
+        reply = dict(root, databaseId="not-a-decimal-id", url=f"https://github.com/{REPO}/pull/7#discussion_r12",
+                     createdAt=LATER, body="Thanks")
+        self.threads = [{"id": "t", "isResolved": True, "comments": connection([root, reply])}]
+        with self.assertRaisesRegex(recovery.Unavailable, "Invalid GitHub identifier"):
+            self.api.snapshot(7)
+
+    def test_recovery_requires_each_root_to_match_the_requested_pr_and_comment(self):
+        root = {"databaseId": 11, "createdAt": START, "body": "review"}
+        for suffix in ("7#discussion_r11", "8#discussion_r11", "7#discussion_r12"):
+            with self.subTest(suffix=suffix):
+                self.threads = [{"id": "t", "isResolved": True, "comments": connection([
+                    dict(root, url=f"https://github.com/{REPO}/pull/{suffix}")])}]
+                if suffix == "7#discussion_r11":
+                    self.assertEqual(self.api.snapshot(7).number, 7)
+                else:
+                    with self.assertRaisesRegex(recovery.Unavailable, "review thread outside this pull request"):
+                        self.api.snapshot(7)
+
     def test_later_pages_with_an_open_thread_or_active_session_are_not_skipped(self):
         self.thread_pages = [{"nodes": [], "pageInfo": {"hasNextPage": True, "endCursor": "page2"}},
-                             connection([{"id": "t", "isResolved": False, "comments": connection([])}])]
+                             connection([{"id": "t", "isResolved": False, "comments": connection([
+                                 {"databaseId": 11, "url": f"https://github.com/{REPO}/pull/7#discussion_r11",
+                                  "createdAt": START, "body": "review"}])}])]
         with self.assertRaisesRegex(recovery.Ineligible, "review"):
             self.api.snapshot(7)
         self.assertFalse(self.thread_pages)

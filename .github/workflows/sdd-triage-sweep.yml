@@ -42,8 +42,10 @@
 # request and dispatch state. A job that dispatched triage holds its slot
 # until the new run is listed (up to 30 seconds), so the next job sees it;
 # dedupe stays best-effort if GitHub lists the run later than that. The script skips a pull request that has no untriaged Copilot
-# thread or pending `triage:` reply, whose triage round started, or whose
-# dispatch is visible, and waits while a triage run for it is still going.
+# thread or pending `triage:` reply, whose triage round started since that reply
+# (dispatch dedupe only; decisions are tied to findings by their direct reply
+# links, never by lock history), or whose dispatch is visible, and waits while a
+# triage run for it is still going.
 name: SDD triage sweep
 # Runs that wait for a Copilot review are named after the pull request, so the
 # sweep can tell whether one is waiting (WAITER_TITLE in triage_sweep.py).
