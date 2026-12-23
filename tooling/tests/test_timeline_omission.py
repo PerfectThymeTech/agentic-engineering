@@ -1,11 +1,13 @@
 import io
 import json
+import signal
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import call, patch
 from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1094,6 +1096,18 @@ class RunTest(unittest.TestCase):
     def test_scenario_4_time_limit(self):
         self.assertEqual(self.outcome(clock=TickingClock(10)), tom.Stopped("time_limit"))
 
+    def test_final_head_response_crossing_history_deadline_is_not_accepted(self):
+        clock = Clock()
+
+        def finish_late(github, url, payload, default):
+            if len(github.calls) == 25:  # final head check in the seven-page fixture
+                clock.now += 181
+            return default(url, payload)
+
+        self.github.patch["pull"] = finish_late
+        self.assertEqual(self.outcome(clock=clock), tom.Stopped("time_limit"))
+        self.assertEqual(len(self.github.calls), 25)
+
     def test_scenario_4_rate_reserve(self):
         low = {"x-ratelimit-remaining": "2499", "x-ratelimit-limit": "5000"}
         self.github.patch["timeline_page"] = lambda g, u, p, d: replace(d(u, p), headers=dict(d(u, p).headers, **low))
@@ -1274,6 +1288,23 @@ class UrllibTransportTest(unittest.TestCase):
         with self.assertRaises(tom.Stop) as caught:
             transport.send("GET", "https://api.github.com/repos/x", None, 7)
         self.assertEqual(caught.exception.reason, "source_unavailable")
+
+    def test_wall_clock_timer_can_interrupt_the_response_body_read(self):
+        class ExpiringResponse(FakeHTTPResponse):
+            def read(self, size):
+                handler = signal.getsignal(signal.SIGALRM)
+                if callable(handler):
+                    handler(signal.SIGALRM, None)
+                return super().read(size)
+
+        response = ExpiringResponse(b"{}")
+        transport = tom.UrllibTransport("t", opener=FakeOpener(response))
+        previous = signal.getsignal(signal.SIGALRM)
+        with patch.object(signal, "setitimer") as timer, self.assertRaises(TimeoutError):
+            transport.send("GET", "https://api.github.com/repos/x", None, 7)
+        self.assertEqual(timer.call_args_list, [call(signal.ITIMER_REAL, 7), call(signal.ITIMER_REAL, 0)])
+        self.assertEqual(signal.getsignal(signal.SIGALRM), previous)
+        self.assertTrue(response.closed)
 
     def test_redirects_are_not_followed(self):
         handler = tom._NoRedirect()

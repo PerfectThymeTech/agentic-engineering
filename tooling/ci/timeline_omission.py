@@ -7,6 +7,7 @@ contracts/output.md). Nothing read from GitHub is ever printed.
 import json
 import os
 import re
+import signal
 import sys
 import time
 import urllib.error
@@ -382,7 +383,7 @@ def check_graphql_pages(pages: object) -> list:
 
 
 class Budget:
-    """FR-009 limits, checked before every request (research R5). A refusal is final."""
+    """Enforce the FR-009 limits. A refusal is final."""
 
     def __init__(self, clock: Callable[[], float]):
         self.clock = clock
@@ -400,6 +401,16 @@ class Budget:
         """Start counting the pages of one read of one source."""
         self.pages = 0
 
+    def time_left(self, now: float | None = None) -> float:
+        """Return time until the earliest active deadline, or stop if it has passed."""
+        now = self.clock() if now is None else now
+        left = JOB_SECONDS - (now - self.started)
+        if self.history_started is not None:
+            left = min(left, HISTORY_SECONDS - (now - self.history_started))
+        if left <= 0:
+            self._refuse("time_limit")
+        return left
+
     def request(self, api: str, history: bool = True, page: bool = False) -> float:
         """Admit one request or refuse it; returns the request's timeout in seconds."""
         if api not in APIS:
@@ -411,19 +422,13 @@ class Budget:
         if (history and self.history >= HISTORY_REQUESTS) or self.total >= TOTAL_REQUESTS:
             self._refuse("request_limit")
         now = self.clock()
-        left = JOB_SECONDS - (now - self.started)
-        if history:
-            started = now if self.history_started is None else self.history_started
-            left = min(left, HISTORY_SECONDS - (now - started))
-        elif self.history_started is not None:
-            left = min(left, HISTORY_SECONDS - (now - self.history_started))
-        if left <= 0:
-            self._refuse("time_limit")
+        left = self.time_left(now)
         reported = self.reserve.get(api)
         if reported and reported[0] < reported[1] * RESERVE:
             self._refuse("rate_reserve")
         if history and self.history_started is None:
             self.history_started = now
+            left = min(left, HISTORY_SECONDS)
         self.history += history
         self.total += 1
         self.pages += page
@@ -474,6 +479,10 @@ def _read_only(method: str, url: str, body: bytes | None) -> bool:
     return type(query) is str and query.lstrip().startswith("query") and "mutation" not in query
 
 
+def _request_timeout(_signum, _frame):
+    raise TimeoutError
+
+
 class UrllibTransport:
     """REST GETs and GraphQL queries over urllib with the job token (research R1)."""
 
@@ -489,7 +498,10 @@ class UrllibTransport:
         if body is not None:
             headers["Content-Type"] = "application/json"
         request = urllib.request.Request(url, data=body, headers=headers, method=method)
+        # This Linux CLI owns SIGALRM on its main thread; a socket timeout only bounds inactivity.
+        previous = signal.signal(signal.SIGALRM, _request_timeout)
         try:
+            signal.setitimer(signal.ITIMER_REAL, timeout)
             with self._opener.open(request, timeout=timeout) as response:
                 data = response.read(MAX_BODY + 1)
                 status = response.status
@@ -497,6 +509,9 @@ class UrllibTransport:
         except urllib.error.HTTPError as error:
             error.close()
             return Response(error.code, {}, b"")
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, previous)
         if len(data) > MAX_BODY:
             raise Stop("source_unavailable")
         return Response(status, received, data)
@@ -554,6 +569,8 @@ class Reader:
             raise
         except Exception:
             raise Stop("source_unavailable") from None
+        finally:
+            self.budget.time_left()
 
     def rest(self, url: str, history: bool = True, page: bool = False) -> tuple[str | None, object]:
         response, data = self._send("rest", "GET", url, None, history, page)
@@ -819,7 +836,9 @@ def run(env: Mapping[str, str] | None = None, transport: Transport | None = None
         raise Stop("head_changed")
     for one, two in zip(first, second):
         same_passes(one, two)
-    return compare(*first)
+    outcome = compare(*first)
+    budget.time_left()
+    return outcome
 
 
 def _emit(line: str, env: Mapping[str, str]) -> None:
