@@ -129,6 +129,7 @@ def _archived_helper() -> bytes:
     directory = Path(__file__).resolve().parent
     if directory != Path(os.environ["RUNNER_TEMP"]).resolve() / "harness/tooling/ci":
         raise RuntimeError("Missing trusted ledger helper; update the SDD gates workflow")
+    sys.dont_write_bytecode = True  # a later step must find no cache that could shadow the verified source
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     branch = event["repository"]["default_branch"]
     ref = f"refs/remotes/origin/{branch}"
@@ -161,9 +162,8 @@ def _archived_helper() -> bytes:
         if path.is_symlink():
             raise mismatch
         if "__pycache__" in path.relative_to(directory).parts:
-            if not (path.is_dir() and path.name == "__pycache__" or path.is_file() and path.suffix == ".pyc"):
-                raise mismatch
-        elif path.is_file():
+            raise mismatch  # unverified bytecode can be imported instead of the hashed source
+        if path.is_file():
             found.append(name)
         elif not path.is_dir() or not any(key.startswith(name + "/") for key in trusted):
             raise mismatch

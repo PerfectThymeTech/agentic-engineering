@@ -164,12 +164,21 @@ class ApprovalHistoryTest(ApprovalHistory):
         return Path(FEATURE, "gates.md").read_text(encoding="utf-8")
 
     def test_direct_approval_survives_task_tick_and_squash_not_a_changed_baseline(self):
+        # The recording commit also edits plan.md: the baseline stays D (approval.md "Compare to D even if the
+        # recording commit changed text"), and that plan edit is material against D, so it reopens tasks.
         self.write("plan.md", "Not the approved plan.\n")
         self.record_approval()
         self.assertEqual(self.verify(), self.design)
+        result = approval.evaluate(FEATURE, **self.evidence())
+        self.assertEqual((result.decision, result.D, result.earliest_gate), ("reopened", self.design, "tasks"))
+        self.assertEqual({(d.path, d.rule) for d in result.differences if d.path != "plan.md"},
+                         {("tasks.md", "task-tick")})
+        self.assertIn(self.recording, {d.revision for d in result.differences if d.path == "plan.md"})
         self.squash_for_queue()
         self.reply["body"] = f"@copilot+gpt-6.3-astra:high approve {self.request}"
         self.assertEqual(self.verify(), self.design)
+        result = approval.evaluate(FEATURE, **self.evidence(), approval_history=self.candidate)
+        self.assertEqual((result.decision, result.D, result.earliest_gate), ("reopened", self.design, "tasks"))
 
     def test_linked_markdown_question_requires_direct_reply_even_after_a_notice(self):
         self.question = (
@@ -217,6 +226,26 @@ class ApprovalHistoryTest(ApprovalHistory):
         listed = self.revision("checklist in question", 2)
         with self.assertRaises(approval.ReviewRequired):
             approval.pending_request(FEATURE, self.repository, self.number, listed)
+
+    def test_first_publication_needs_the_writer_s_lower_pass_count_unlike_a_reset(self):
+        # speckit.analyze.wrap.md commits D with the previous pass count and raises it only in the question
+        # commit, so D's count equal to the round is a replay of a published round, not a first publication.
+        ledger = self.analyzed.replace("analyze_passes: 1\n", "")
+        for previous, accepted in (("", True), ("analyze_passes: 0\n", True), ("analyze_passes: 1\n", False),
+                                   ("analyze_passes: 2\n", False)):
+            with self.subTest(previous=previous):
+                self.git("switch", "-q", "--detach", self.design)
+                self.write("gates.md", ledger + previous + "approval: pending\nawaiting: agent\n---\n")
+                design = self.revision("design pass count", 5)
+                self.write("gates.md", self.analyzed + "approval: pending\nawaiting: human\n---\n")
+                self.write("questions.md", self.question.replace(self.design, design))
+                request = self.revision("publish question", 6)
+                if accepted:
+                    found = approval.pending_request(FEATURE, self.repository, self.number, request)
+                    self.assertEqual((found.question, found.design, found.round), (request, design, 1))
+                else:
+                    with self.assertRaisesRegex(approval.ReviewRequired, "Not the first publication"):
+                        approval.pending_request(FEATURE, self.repository, self.number, request)
 
     def test_short_reply_requires_one_matching_unedited_prior_notice(self):
         self.record_approval()
@@ -1348,6 +1377,35 @@ class ApprovalDecisionTest(ApprovalHistory):
             self.assertEqual(result.decision, "not approved")
         self.gates("set", "analyze=passed", "analyze_passes=2")
         self.assertEqual(self.evaluate().decision, "not approved")
+
+    def test_withdrawal_needs_reopened_analysis_or_a_strictly_later_valid_pass(self):
+        # Maintainer decision on PR #224 (comment 7994149765): a different pass number is not enough.
+        approved = self.ledger.read_text(encoding="utf-8")
+        self.assertIn("analyze: passed\nanalyze_passes: 1\n", approved)
+        withdrawn = (self.analyzed + "approval: pending\nawaiting: agent\n---\n").replace(
+            "analyze: passed\nanalyze_passes: 1\n", "analyze: {analyze}\nanalyze_passes: {passes}\n")
+        cases = [("pending", "1", True), ("in-progress", "1", True), ("in-progress", "0", True),
+                 ("passed", "2", True), ("passed", "10", True),
+                 ("passed", "1", False), ("passed", "0", False), ("passed", "01", False), ("passed", "02", False),
+                 ("passed", "-2", False), ("passed", "+2", False), ("passed", "2.0", False), ("passed", "x", False),
+                 ("passed", "", False), ("passed", "\u0662", False), ("passed", "2 # later", False),
+                 ("done", "2", False), ("", "2", False), ("Passed", "2", False)]
+        for analyze, passes, reset in cases:
+            with self.subTest(analyze=analyze, passes=passes):
+                self.ledger.write_text(withdrawn.format(analyze=analyze, passes=passes), encoding="utf-8")
+                for result in (self.evaluate(), approval.evaluate(FEATURE)):
+                    if reset:
+                        self.assertEqual(result.decision, "not approved")
+                    else:
+                        self.assertEqual((result.decision, result.unavailable_reason),
+                                         ("review required", "Approval removed without reopening analysis"))
+        # The pass is compared with the approved ledger's own, so a malformed approved count fails closed.
+        self.ledger.write_text(approved.replace("analyze_passes: 1\n", "analyze_passes: one\n"), encoding="utf-8")
+        self.commit("malformed approved count")
+        self.ledger.write_text(withdrawn.format(analyze="passed", passes="2"), encoding="utf-8")
+        self.assertEqual(approval.evaluate(FEATURE).unavailable_reason, "Approval removed without reopening analysis")
+        self.ledger.write_text(withdrawn.format(analyze="in-progress", passes="2"), encoding="utf-8")
+        self.assertEqual(approval.evaluate(FEATURE).decision, "not approved")
 
 
 class TaskApprovalTest(ApprovalHistory):

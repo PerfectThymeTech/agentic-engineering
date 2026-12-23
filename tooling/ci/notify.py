@@ -1512,6 +1512,9 @@ def main(argv: list[str] | None = None, *, verifier=None) -> int:
     runner = os.environ.get("RUNNER_TEMP")
     here = Path(__file__).resolve().parent
     if runner and here == Path(runner).resolve() / "harness/tooling/ci":
+        sys.dont_write_bytecode = True  # no cache may shadow the verified source
+        if os.path.lexists(here / "__pycache__"):
+            sys.exit("Extracted gate scripts do not match the trusted default branch")
         sys.path.insert(0, str(here))
         import sdd_gates  # only an old workflow's extracted harness: check it before loading other siblings
 

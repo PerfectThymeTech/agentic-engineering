@@ -26,6 +26,11 @@ from typing import TYPE_CHECKING, Callable, TextIO
 from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+if (os.environ.get("RUNNER_TEMP") and Path(__file__).resolve().parent
+        == Path(os.environ["RUNNER_TEMP"]).resolve() / "harness/tooling/ci"):
+    sys.dont_write_bytecode = True  # an old workflow's extracted harness: no cache may shadow verified source
+    if os.path.lexists(Path(__file__).resolve().parent / "__pycache__"):
+        sys.exit("Extracted gate scripts do not match the trusted default branch")
 import sdd_gates  # noqa: E402  (tooling/ci, next to this script; imports only the standard library)
 
 sdd_gates.verify_harness()  # before any other sibling module loads from an old workflow's extracted harness

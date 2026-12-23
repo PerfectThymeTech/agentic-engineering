@@ -1314,15 +1314,18 @@ def original_ledger(feature, candidate):
 
 
 def _check_withdrawal(feature, current, head):
-    """A pending ledger after an approval must come from a reset that reopened or repeated analysis."""
+    """A pending ledger after an approval must reopen analysis or record a strictly later analysis pass."""
     path = f"{feature}/gates.md"
     for revision in _git("log", "--first-parent", "--format=%H", _commit(head), "--", path).decode().split():
         if not _git("ls-tree", "-z", revision, "--", path):
             continue  # A deleted ledger proves nothing; keep looking for the last recorded approval.
         earlier, _ = _record(revision, path)
         if earlier.get("approval") == "approved":
-            _require(current.get("analyze") != "passed"
-                     or current.get("analyze_passes") != earlier.get("analyze_passes"),
+            passes = [str(value) for value in (earlier.get("analyze_passes"), current.get("analyze_passes"))]
+            later = (all(re.fullmatch(r"0|[1-9][0-9]*", value, re.ASCII) for value in passes)
+                     and int(passes[1]) > int(passes[0]))
+            _require(current.get("analyze") in ("pending", "in-progress")
+                     or current.get("analyze") == "passed" and later,
                      "Approval removed without reopening analysis")
             return
 

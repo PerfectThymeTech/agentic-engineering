@@ -4,6 +4,7 @@ import inspect
 import json
 import multiprocessing
 import os
+import py_compile
 import re
 import shutil
 import subprocess
@@ -692,23 +693,41 @@ class GateScriptsSourceTest(unittest.TestCase):
             event = root / "event.json"
             event.write_text(json.dumps({"repository": {"default_branch": "main"}}))
             env = dict(os.environ, GITHUB_EVENT_PATH=str(event), RUNNER_TEMP=str(root / "runner"))
-            code = ("import sys; sys.path.insert(0, sys.argv[1]); import sdd_gates, status_block, notify, triage_sweep; "
+            # Entry points disable bytecode writes before importing a sibling, as this inline import must too.
+            code = ("import sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); "
+                    "import sdd_gates, status_block, notify, triage_sweep; "
                     "assert sdd_gates.run_gates('check') == (0, 'trusted'); "
                     "assert status_block.gate_status(status_block.Path('specs/007-login')).strip() == 'trusted'; "
                     "assert notify.merge_ready('specs/007-login')")
             run = subprocess.run([sys.executable, "-I", "-c", code, str(extracted)], cwd=checkout, env=env,
                                  capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)
-            self.assertTrue(any((extracted / "__pycache__").glob("*.pyc")))
+            self.assertFalse(os.path.lexists(extracted / "__pycache__"))
             entry = subprocess.run([sys.executable, "-I", str(extracted / "sdd_gates.py")], cwd=checkout, env=env,
                                    capture_output=True, text=True)
             self.assertIn("KeyError: 'BASE_SHA'", entry.stderr)
+            # Consecutive steps of one job run the entry points in turn; none leaves a cache for the next.
+            steps = (("status_block.py", ["--number", "1", "--ledger-dir", "specs/007-login"]),
+                     ("triage_sweep.py", ["--count-review-threads"]), ("notify.py", ["ready", "--number", "1"]))
+            for script, args in steps * 2:
+                entry = subprocess.run([sys.executable, "-I", str(extracted / script), *args], cwd=checkout,
+                                       env=env, capture_output=True, text=True)
+                self.assertNotIn("do not match the trusted default branch", entry.stderr)
+                self.assertFalse(os.path.lexists(extracted / "__pycache__"), script)
 
             def rejected(env=env):
                 failed = subprocess.run([sys.executable, "-I", "-c", code, str(extracted)], cwd=checkout, env=env,
                                         capture_output=True, text=True)
                 self.assertNotEqual(failed.returncode, 0)
                 self.assertNotIn("checkout helper executed", failed.stderr)
+                self.assertNotIn("cache executed", failed.stdout + failed.stderr)
+
+            def forge(module):
+                """An unchecked-hash cache loads without comparing its source, so only rejection keeps it out."""
+                evil = root / f"{module}.py"
+                evil.write_text("raise SystemExit('cache executed')\n")
+                py_compile.compile(str(evil), cfile=importlib.util.cache_from_source(str(extracted / f"{module}.py")),
+                                   invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH, doraise=True)
 
             # Every file the old workflow can run must match, not just the three gate entry points.
             sweep = extracted / "triage_sweep.py"
@@ -722,14 +741,15 @@ class GateScriptsSourceTest(unittest.TestCase):
                     elif change == "link":
                         (extracted / "linked.py").symlink_to(sweep)
                     else:
-                        (extracted / "__pycache__" / "planted.txt").write_text("x\n")
+                        forge("triage_sweep")
                     rejected()
                     entry = subprocess.run([sys.executable, "-I", str(extracted / "sdd_gates.py")], cwd=checkout,
                                            env=env, capture_output=True, text=True)
                     self.assertIn("do not match the trusted default branch", entry.stderr)
                     sweep.write_bytes(original)
-                    for extra in ("code_review.py", "linked.py", "__pycache__/planted.txt"):
+                    for extra in ("code_review.py", "linked.py"):
                         (extracted / extra).unlink(missing_ok=True)
+                    shutil.rmtree(extracted / "__pycache__", ignore_errors=True)
             # Each entry point checks the extracted tree before it loads a sibling module (#178).
             sibling = extracted / "auto_continue.py"
             kept = sibling.read_bytes()
@@ -744,6 +764,17 @@ class GateScriptsSourceTest(unittest.TestCase):
                     self.assertNotIn("sibling executed", entry.stdout + entry.stderr)
                     self.assertIn("do not match the trusted default branch", entry.stderr)
             sibling.write_bytes(kept)
+            # A planted cache of the guard itself or of a later sibling is refused before it can load (#178).
+            for module in ("sdd_gates", "auto_continue"):
+                for script, args in steps:
+                    with self.subTest(cache=module, entry=script):
+                        forge(module)
+                        entry = subprocess.run([sys.executable, "-I", str(extracted / script), *args], cwd=checkout,
+                                               env=env, capture_output=True, text=True)
+                        self.assertNotEqual(entry.returncode, 0)
+                        self.assertNotIn("cache executed", entry.stdout + entry.stderr)
+                        self.assertIn("do not match the trusted default branch", entry.stderr)
+                        shutil.rmtree(extracted / "__pycache__")
             # Outside an old workflow's extracted harness, sparse checkouts without the ledger CLI still load.
             sparse = root / "sparse/tooling/ci"
             shutil.copytree(extracted, sparse, ignore=shutil.ignore_patterns("__pycache__"))
