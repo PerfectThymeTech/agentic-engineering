@@ -106,7 +106,7 @@ class Stop(Exception):
 
 
 _NODE_ID = re.compile(r"[A-Za-z0-9_=+/-]{1,128}")
-_UTC_SECOND = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+_UTC_SECOND = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", re.ASCII)
 
 
 @dataclass(frozen=True)
@@ -135,13 +135,13 @@ def _event_id(value: object) -> str:
     return value
 
 
-def _utc_second(value: object) -> str:
+def _utc_second(value: object, *, reason: str = "invalid_event") -> str:
     if type(value) is not str or not _UTC_SECOND.fullmatch(value):
-        raise Stop("invalid_event")
+        raise Stop(reason)
     try:
         datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
     except ValueError:
-        raise Stop("invalid_event") from None
+        raise Stop(reason) from None
     return value
 
 
@@ -714,9 +714,7 @@ def _comment(reader: Reader, comment_id: str, reason: str) -> dict:
 
 
 def _created(comment: dict) -> str:
-    created = comment.get("created_at")
-    _mismatch(type(created) is str and bool(_UTC_SECOND.fullmatch(created)))
-    return created
+    return _utc_second(comment.get("created_at"), reason="authorization_mismatch")
 
 
 def _fields(body: object) -> dict[str, str]:
@@ -750,9 +748,10 @@ def authorize(reader: Reader, env: Mapping[str, str], maintainers: list[str]) ->
     _mismatch(bool(_AUTHORIZATION_ID.fullmatch(run_id)))
     _, run_data = _read_or("authorization_mismatch", lambda: reader.rest(
         f"{API}/repos/{REPOSITORY}/actions/runs/{run_id}", history=False))
-    started = _get(run_data, "run_started_at")
-    _mismatch(type(_get(run_data, "id")) is int and run_data["id"] == int(run_id) and type(started) is str
-              and bool(_UTC_SECOND.fullmatch(started)) and created < started)
+    _mismatch(type(run_data) is dict and type(run_data.get("id")) is int
+              and run_data["id"] == int(run_id))
+    started = _utc_second(run_data.get("run_started_at"), reason="authorization_mismatch")
+    _mismatch(created < started)
     node_id = comment.get("node_id")
     _mismatch(type(node_id) is str and bool(_NODE_ID.fullmatch(node_id)))
     data = _read_or("authorization_mismatch", lambda: reader.graphql(

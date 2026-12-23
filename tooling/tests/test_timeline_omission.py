@@ -868,6 +868,8 @@ def broken_authorizations():
         "created after the run started": comment(created_at="2026-12-23T10:06:00Z"),
         "created as the run started": comment(created_at="2026-12-23T10:05:00Z"),
         "malformed creation time": comment(created_at=HOSTILE),
+        "calendar-invalid authorization time": comment(created_at="2026-12-23T09:60:00Z"),
+        "calendar-invalid run start time": lambda g: setattr(g, "run_started", "2026-12-23T10:60:00Z"),
         "edited": edit(lastEditedAt="2026-12-23T10:01:00Z"),
         "created edit": edit(includesCreatedEdit=True),
         "not a comment": edit(__typename="PullRequest"),
@@ -893,6 +895,8 @@ def broken_authorizations():
             {"900": hold_comment(issue_url=ISSUE_URL.replace("/185", "/186"))}),
         "hold after the authorization": lambda g: g.comments.update(
             {"900": hold_comment(created_at="2026-12-23T10:00:01Z")}),
+        "calendar-invalid hold time": lambda g: g.comments.update(
+            {"900": hold_comment(created_at="2026-00-00T00:00:00Z")}),
         "author not listed": comment(user=dict(MAINTAINER, login="octocat")),
         "author is a bot": comment(user=dict(MAINTAINER, type="Bot")),
         "author without an id": comment(user=dict(MAINTAINER, id="501")),
