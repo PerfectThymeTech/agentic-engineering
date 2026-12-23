@@ -1,0 +1,62 @@
+# Data model: Ordered omission check
+
+All of these exist only in memory, and nothing is stored.
+
+## ReviewStart
+
+| Field | REST timeline | GraphQL label history | Rule |
+| --- | --- | --- | --- |
+| repository | the target constant | the target constant | must equal `PerfectThymeTech/agentic-engineering` |
+| pull request | the target constant | the target constant | must equal 185 |
+| event identity | `node_id` | `id` | non-empty string, unique within a source |
+| actor account ID | `actor.id` | `actor.databaseId` (Bot) | must equal the trusted bot's ID |
+| actor node ID | `actor.node_id` | `actor.id` (Bot) | must equal the trusted bot's node ID |
+| action | `event == "labeled"` | `__typename == "LabeledEvent"` | normalized to `labeled` |
+| label | `label.name` | `label.name` | `sdd:review-triage` |
+| UTC time | `created_at` | `createdAt` | `YYYY-MM-DDTHH:MM:SSZ` |
+
+Only events whose action is `labeled` and whose label is `sdd:review-triage`
+become starts. All other events are skipped, but still have to be well-formed
+enough to be counted (R2). A missing or malformed field on a start stops the
+check with `invalid_event`.
+
+## Observation
+
+The ordered tuple of `ReviewStart`s from one complete read of one source at one
+head. Validation:
+
+- not empty (`no_starts`);
+- no repeated event identity (`repeated_event`);
+- every actor trusted (`untrusted_actor`);
+- times strictly increasing (`ambiguous_order`).
+
+Two observations of the same source match when the tuples are equal.
+
+## Authorization
+
+Parsed from one #185 comment ([contract](contracts/authorization.md)): the
+comment ID, the author's account ID and login, the creation time, the edit
+state, the declared repository, the pull request, the head SHA, the workflow
+path, the revision SHA, the run number and the hold-amendment URL.
+
+## Budget
+
+Counters and deadlines from FR-009. States:
+`open → refused(<limit>)`. A refusal is final for the run.
+
+## Outcome
+
+One of:
+
+- `Classified(kind, timeline_count, history_count, position)`, where `kind`
+  is `ordered-omission`, `agreement` or `not-ordered-omission`, and `position`
+  is `internal`, `end` or `both` for an ordered omission only;
+- `Stopped(reason)`, where `reason` comes from the [fixed list](contracts/output.md).
+
+```text
+authorize ─fail→ Stopped
+    │ok
+head₀ → pass1(REST, GraphQL) → head₁ → pass2(REST, GraphQL) → head₂ ─any change/limit/invalid→ Stopped
+    │all equal
+compare(pass1.REST, pass1.GraphQL) → Classified
+```
