@@ -11,7 +11,7 @@ analyze_passes: 3
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: done
 converge: pending
 converge_passes: 1
 converge_gap_passes: 0
@@ -101,3 +101,5 @@ on the human's behalf.
 - 2026-12-23 — implementation approval requested (Q12) for the design at 2769ca2
 - 2026-12-23 — approved for implementation by @marvinbuss (https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-8003670879; Q12, design 2769ca2)
 - 2026-12-23 — resumed: T002
+- 2026-12-23 — T002 done: finding_state keeps a linked apply without verified fix evidence in follow with the same decision (US1 scenario 4); matrix, precheck and live-publication tests updated; stale grouped edited-receipt expectation (pre-existing CI failure since c05f46b, edited replies link nothing) corrected to legacy/human
+- 2026-12-23 — implement done: 10/10 tasks

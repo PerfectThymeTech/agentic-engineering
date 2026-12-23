@@ -849,8 +849,8 @@ locked snapshot and publication all call it and agree on each finding
 
 | State | Meaning | Who acts |
 | --- | --- | --- |
-| **Needs a human** | Escalated, handed off, edited after its outcome, legacy, conflicting or unproven | A person decides, inline or in **Review decisions** |
-| **Needs follow-through** | A valid decision that no trusted triage reply has linked with its outcome yet | Triage (the sweep dispatches it) |
+| **Needs a human** | Escalated, handed off, edited after its outcome, legacy, conflicting, or linked without the evidence a decision other than `apply` requires (unproven) | A person decides, inline or in **Review decisions** |
+| **Needs follow-through** | A valid decision that no trusted triage reply has linked with its outcome yet. An `apply` that a reply links without a verified fix stays here with the same decision | Triage (the sweep dispatches it) |
 | **Handled** | A later trusted triage reply links that exact decision and carries the evidence its action requires | Nobody |
 
 A decision is linked, not inferred. Each triage reply that acts on finding
@@ -863,7 +863,10 @@ resolution, a marker and an index entry never decide a finding, and a
 request to apply isn't proof of a fix. Publication
 re-reads the decision and head before it writes: a newer, edited or
 superseded decision stays pending, and a repeated delivery finds the
-decision already linked and writes nothing.
+decision already linked with its outcome and writes nothing. A linked
+`apply` reply without a verified fix isn't an outcome: the same decision
+stays pending, nobody decides again, and a later round can still publish
+the fix.
 
 **Inline example.** Copilot finds a missing null check in `E901`, and
 triage escalates it (needs a human). You reply `triage: apply` in the

@@ -1908,6 +1908,16 @@ class DecisionTest(unittest.TestCase):
                 sweep.main()
             self.assertEqual(sweep.thread_state(self.threads[0], self.writer).decision.url, newer["url"])
             self.threads[0]["comments"].remove(newer)
+            # A linked apply reply without a verified fix isn't repeat delivery: the same decision stays pending,
+            # so its guard stays publishable (US1 scenario 4).
+            unproven = reply(399, f"Applied in abc1234.\n{choices.recheck_line(11, url)}" + FOOTER, 7)
+            self.threads[0]["comments"].append(unproven)
+            state = sweep.thread_state(self.threads[0], self.writer)
+            self.assertEqual((state.state, state.reason, state.decision.url), ("follow", "", url))
+            self.assertEqual(sweep.main(), 0)
+            # An edit to the decision after that reply still refuses the guard (FR-007).
+            with patch.dict(source, {"lastEditedAt": at(8)}), self.assertRaisesRegex(ValueError, "decision changed"):
+                sweep.main()
             done = reply(400, f"Applied in fix.\nEvidence: passed at `{HEAD[:12]}`: test.\n"
                               f"{choices.recheck_line(11, url)}" + FOOTER, 8)
             self.threads[0]["comments"].append(done)
@@ -2539,8 +2549,44 @@ class FindingStateTest(unittest.TestCase):
                            outcome(4, f"Applied in abc1234.\n{linked(1, 3)}", 4)),
                    finding(11, escalate(12, 2), decide(13, "triage: reject -- no", 3),
                            outcome(14, f"{FIX}\n{linked(11, 13)}", 4))]
-        self.assertEqual(self.observed(threads), {("E1", "human", "unproven", None),
+        self.assertEqual(self.observed(threads), {("E1", "follow", "", self.r(3)),
                                                   ("E11", "human", "unproven", None)})
+
+    def test_an_unproven_apply_stays_pending_with_its_decision(self):
+        """US1 scenario 4: an inline or grouped apply linked by a reply without a verified fix keeps the same
+        decision in follow-through. A later linked reply with a fix handles it, and an edit to the decision
+        after the unproven reply still asks a person again (FR-007)."""
+        request = "Applied in abc1234."
+        source = choices.Response(4400, "owner", at(3), "apply", ("E11", "E21"), "1a2b3c4d5e6f", "")
+        audit = {key: choices.audit_line(PR_URL, key, source) for key in ("E11", "E21")}
+        grouped = {"E11": [grouped_decision(4400)], "E21": [grouped_decision(4400)]}
+        threads = [finding(1, escalate(2, 2), decide(3, "triage: apply", 3), outcome(4, f"{request}\n{linked(1, 3)}", 4)),
+                   finding(11, escalate(12, 2), outcome(14, f"{request}\n{audit['E11']}", 4)),
+                   finding(21, escalate(22, 2), outcome(24, f"Not applied: tests failed.\n{audit['E21']}", 4)),
+                   finding(31, escalate(32, 2), decide(33, "triage: apply", 3),
+                           outcome(34, f"Done.\n{linked(31, 33)}", 4))]
+        group = f"{PR_URL}#issuecomment-4400"
+        self.assertEqual(self.observed(threads, grouped),
+                         {("E1", "follow", "", self.r(3)), ("E11", "follow", "", group),
+                          ("E21", "follow", "", group), ("E31", "follow", "", self.r(33))})
+        self.assertEqual({s.reason for s in (sweep.finding_state(t, self.decides, grouped) for t in threads)}, {""})
+
+        fixed = [finding(1, escalate(2, 2), decide(3, "triage: apply", 3), outcome(4, f"{request}\n{linked(1, 3)}", 4),
+                         outcome(5, f"{FIX}\n{linked(1, 3)}", 5)),
+                 finding(11, escalate(12, 2), outcome(14, f"{request}\n{audit['E11']}", 4),
+                         outcome(15, f"{FIX}\n{audit['E11']}", 5))]
+        self.assertEqual(self.observed(fixed, grouped), {("E1", "handled", "", None), ("E11", "handled", "", None)})
+
+        edited = finding(1, escalate(2, 2), decide(3, "triage: apply", 3, edited=5),
+                         outcome(4, f"{request}\n{linked(1, 3)}", 4))
+        newer = finding(11, escalate(12, 2), decide(13, "triage: apply", 3),
+                        outcome(14, f"{request}\n{linked(11, 13)}", 4), decide(15, "triage: reject -- not needed", 5))
+        reopened = finding(21, escalate(22, 2), decide(23, "triage: apply", 3),
+                           outcome(24, f"{request}\n{linked(21, 23)}", 4),
+                           escalate(25, 5, "\n" + choices.none_line(21)))
+        self.assertEqual(self.observed([edited, newer, reopened]),
+                         {("E1", "human", "edited", None), ("E11", "follow", "", self.r(15)),
+                          ("E21", "human", "escalated", None)})
 
     def test_grouped_partial_completion(self):
         source = choices.Response(4400, "owner", at(3), "apply", ("E1", "E11"), "1a2b3c4d5e6f", "")

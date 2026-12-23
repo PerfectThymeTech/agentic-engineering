@@ -575,6 +575,9 @@ def finding_state(thread: dict, decides: Callable[[str], bool],
     # 9. A request is never proof: the reply carries the evidence D's action requires.
     if _evidence(receipt["body"], decision.action):
         return FindingState(entry, "handled", receipt=receipt)
+    # An apply without a verified fix stays pending with the same decision; nobody decides again (US1 scenario 4).
+    if decision.action == "apply":
+        return FindingState(entry, "follow", decision=decision)
     return FindingState(entry, "human", "unproven")
 
 

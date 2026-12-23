@@ -1223,20 +1223,21 @@ class TriageSweepTest(unittest.TestCase):
                 action, _, actor = self.plan(timeline=timeline, threads=[thread])
                 self.assertEqual((action, actor), ("dispatch", "maintainer"))
         # Only a reply that links the decision, with the evidence its action requires, records that it was carried
-        # out. Anything less waits on a person and isn't carried out again.
+        # out. An apply linked without a verified fix stays pending with the same decision for triage to carry out
+        # (US1 scenario 4); anything else less waits on a person and isn't carried out again.
         apply, reject = self.reply(later, "triage: apply"), self.reply(later, "triage: reject Not reachable.")
         done = "2026-12-05T22:10:00Z"
-        for decision, answer, counts in (
-            (apply, self.linked(done, apply), (0, [])),
-            (reject, self.linked(done, reject, "Not applied: not reachable."), (0, [])),
-            (apply, self.linked(done, apply, "Applied in fix(ci): x."), (1, ["T1"])),
-            (apply, self.triaged(done, "Applied in fix(ci): x." + self.EVIDENCE), (1, ["T1"])),
-            (reject, self.linked(done, reject), (1, ["T1"])),
+        for decision, answer, counts, action in (
+            (apply, self.linked(done, apply), (0, []), "skip"),
+            (reject, self.linked(done, reject, "Not applied: not reachable."), (0, []), "skip"),
+            (apply, self.linked(done, apply, "Applied in fix(ci): x."), (1, []), "dispatch"),
+            (apply, self.triaged(done, "Applied in fix(ci): x." + self.EVIDENCE), (1, ["T1"]), "skip"),
+            (reject, self.linked(done, reject), (1, ["T1"]), "skip"),
         ):
             with self.subTest(decision=decision["body"], counts=counts):
                 thread = resolved(decision, answer)
                 self.assertEqual(triage_sweep.review_thread_counts([thread], decides), counts)
-                self.assertEqual(self.plan(timeline=timeline, threads=[thread])[0], "skip")
+                self.assertEqual(self.plan(timeline=timeline, threads=[thread])[0], action)
 
     def test_later_reply_wins_when_resolved_thread_decisions_share_a_timestamp(self):
         decides = lambda login: login == "maintainer"
@@ -2980,9 +2981,10 @@ esac
         locks = ["2026-12-08T01:00:00Z", "2026-12-08T01:20:00Z"]
         for result, pending, state in [
                 (done, False, ("handled", "")),
-                # A reply linked to another decision answers nothing; one without evidence proves nothing.
+                # A reply linked to another decision answers nothing; one without evidence proves nothing, so the
+                # same apply decision stays pending for triage (US1 scenario 4).
                 (dict(done, body=done["body"].replace(url + "5", url + "3")), True, ("follow", "")),
-                (dict(done, body=done["body"].replace("Evidence:", "Skipped:")), True, ("human", "unproven")),
+                (dict(done, body=done["body"].replace("Evidence:", "Skipped:")), True, ("follow", "")),
                 (dict(done, author=self.STRANGER), True, ("follow", "")),
                 (dict(done, isMinimized=True), True, ("follow", ""))]:
             with self.subTest(result=result):
@@ -2991,7 +2993,7 @@ esac
                 self.assertEqual(triage_sweep.thread_state(raw, lambda _: True)[1:3], state)
                 self.assertEqual(triage_sweep.review_thread_counts([raw], lambda _: True),
                                  (int(pending), ["A"] if state[0] == "human" else []))
-                # The pre-check starts triage only for follow-through; an unproven outcome waits on a person.
+                # The pre-check starts triage only for follow-through.
                 self.assertEqual(self.precheck("pull_request_review", {"pull_request": {"number": 14}}, [t], locks)
                                  ["needs_triage"], str(state[0] == "follow").lower())
                 self.snapshot([t], locks=locks, evidence={"head": "b" * 40, "branch": "x"})
@@ -4103,13 +4105,15 @@ esac
                 self.assertEqual((gates["labels"], pre["labels"], snap["labels"]), ("removed",) * 3)
                 self.assertEqual(self.outputs["run_agent"], "false")
         # No lock history decides these any more: the read completes, and a broken link leaves T11 open (FR-004).
-        # An unusable decision or outcome waits on a person; an edited receipt only needs the follow-through again.
+        # An unusable decision or outcome waits on a person: an edited receipt no longer proves the grouped selection,
+        # so the unlinked escalation after the inline decision reads as legacy. An apply receipt without a verified
+        # fix only needs the follow-through again (US1 scenario 4).
         for record, change, needs in ((source, {"lastEditedAt": decisions.at(4)}, "false"),
                                       (source, {"isMinimized": True}, "false"),
                                       (event, {"performed_via_github_app": {"id": 1}}, "false"),
                                       (receipt, {"author": self.OWNER}, "false"),
-                                      (receipt, {"lastEditedAt": decisions.at(9)}, "true"),
-                                      (receipt, {"body": receipt["body"].replace("passed", "unverified")}, "false")):
+                                      (receipt, {"lastEditedAt": decisions.at(9)}, "false"),
+                                      (receipt, {"body": receipt["body"].replace("passed", "unverified")}, "true")):
             with self.subTest(change=change), patch.dict(record, change):
                 for report in self.history_reports(*args, source=source, needs=needs):
                     self.assertEqual((report["reason"], report["labels"]), ("", "removed"))
