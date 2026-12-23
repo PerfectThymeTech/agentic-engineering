@@ -1272,14 +1272,18 @@ def _check_auxiliary(records: list[Record], views: dict, reader, stage: str = ""
                 access = True
                 continue
             # The script threw while reading this source when its run failed with this read, or the source's node
-            # read, as its last: `.toLowerCase()` on a non-string login, then `stamp()` on `created_at`.
+            # read, as its last: `.toLowerCase()` on a non-string login, then `stamp()` on `created_at`. It reaches
+            # `stamp()` only past `const { node }` and `!node` on an object node: a node read it throws on or rejects
+            # there is the record it stopped at, not this source (E5034153418).
             last = reads[-1] if reads else None
             if not thrown or last is None:
                 continue
             node_read = any(comment is record and node is last for comment, node in _accepted_comments(records))
+            envelope = last.data.get("data") if isinstance(last.data, dict) else None
             if last is record and not isinstance(user["login"], str):
                 views["rest"].faults.add("invalid")
-            elif node_read and data.get("updated_at") == data.get("created_at"):
+            elif node_read and isinstance(envelope, dict) and isinstance(envelope.get("node"), dict) \
+                    and data.get("updated_at") == data.get("created_at"):
                 try:
                     _utc(data.get("created_at"))
                 except InvalidRecord:

@@ -3370,6 +3370,38 @@ class PrecheckStageTest(unittest.TestCase):
                                        "invalid record")
 
     @needs_node
+    def test_a_node_read_the_script_stops_at_is_not_blamed_on_its_source(self):
+        # E5034153418: `stamp()` on the source's `created_at` runs only past `const { node }` and `!node` on an
+        # object node. A node read the script throws on, or rejects before a later thread's untyped throw, is the
+        # record it stopped at: its source's unreached time gives no REST fault.
+        cases = [({"data": None}, False, False), ({}, False, False), ({"data": {}}, True, False),
+                 ({"data": {"node": "x"}}, True, False), ({"data": {"node": 5}}, True, False),
+                 (None, False, True), (None, True, True)]
+        for envelope, later, reached in cases:
+            with self.subTest(envelope=envelope, later=later):
+                data = self.two_sources()
+                thread = next(t for t in data["review_threads"] if t["id"] == "PRRT_T08")
+                del thread["comments"]["nodes"][-1]
+                if later:
+                    broken = json.loads(json.dumps(data["review_threads"][-1]))
+                    broken.update(id="PRRT_T99", isResolved=False)
+                    for index, comment in enumerate(broken["comments"]["nodes"]):
+                        comment["databaseId"] = str(9901 + index)
+                    broken["comments"]["nodes"][0]["createdAt"] = "nope"
+                    data["review_threads"].append(broken)
+                data["issue_comment_nodes"]["IC_9401"]["createdAt"] = "nope"
+                source = self.first_source(data, lambda c: c.update(created_at="nope", updated_at="nope"))
+
+                def override(method, path, request, envelope=envelope, source=source):
+                    if envelope is not None and method == "POST" and request["variables"].get("id") == "IC_9401":
+                        return response(200, envelope)
+                    return source(method, path, request)
+                result, _, report, derivation = self.staged(data, override, ref_data=control())
+                self.assertEqual(report["reason"], "review data unavailable or invalid")
+                self.assertEqual(derivation.views["rest"].faults, {"invalid"} if reached else set())
+                self.assertOutcome(result, "rest incomplete" if reached else "graphql inconsistent", "invalid record")
+
+    @needs_node
     def test_an_out_of_order_comment_gives_the_same_class_as_gates(self):
         data = control()
         data["review_threads"][0]["comments"]["nodes"][1]["createdAt"] = "2000-01-03T00:00:10Z"
