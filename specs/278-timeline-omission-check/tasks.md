@@ -326,9 +326,44 @@ dispatch or live read.
   `source_unavailable` rows in `docs/timeline-omission-check.md`. Check:
   `python3 -m unittest tooling.tests.test_timeline_omission` passes.
 
-## Phase 12: Polish
+## Phase 12: User Story 2 - Design revision 5 for every reported cost (Priority: P2)
 
-- [ ] T024 Rerun T013's checks on the code from Phases 9 to 11, confirm
+**Goal**: One offline repair of the reader for P278k Q21: A (FR-009,
+plan *Budget*, contracts/output.md `rate_reserve` row): a usable integer
+GraphQL cost above the declared charge stops with `rate_reserve` before
+GraphQL `errors` or a non-200 status is mapped to `source_unavailable`.
+The workflow isn't changed or dispatched (FR-010).
+**Independent test**: simulated runs through the fake transport in
+`tooling/tests/test_timeline_omission.py`. No hosted run, dispatch or live
+read.
+
+- [ ] T026 [US2] In `tooling/ci/timeline_omission.py`, make `Reader` read a
+  GraphQL `data.rateLimit.cost` from any body within `MAX_BODY` that parses
+  as JSON, whatever the status and with or without `errors`, after it
+  checks the reported allowances and before it maps a non-200 status or
+  GraphQL `errors` to `source_unavailable`, and stop with `rate_reserve`
+  when the cost is an integer (not a boolean) above the declared charge
+  (plan *Budget*, *Every reported cost*). Keep the allowance checks of
+  T025 and the cost check of a successful response. Write tests first in
+  `tooling/tests/test_timeline_omission.py`; before the repair they fail
+  with `source_unavailable` where `rate_reserve` is expected: a GraphQL
+  200 with `errors` and a non-200 GraphQL response with a readable body,
+  each reporting cost 2 and an allowance above the reserve; each stops
+  with `rate_reserve` after 1 request and the fake transport records no
+  later request. Positive controls: a failed GraphQL response whose cost
+  is missing, a string, a boolean, a fraction, negative, 0 or 1, or whose
+  body is too large or isn't JSON, with an adequate allowance, stops with
+  `source_unavailable`; a successful response with cost 2 or without a
+  cost still stops with `rate_reserve`, and with cost 0 or 1 continues;
+  a failed response with cost 2 and an allowance below the reserve stops
+  with `rate_reserve`; no hostile value is printed. Update the *Reserve
+  checks* paragraph and the `rate_reserve` and `source_unavailable` rows
+  in `docs/timeline-omission-check.md`. Check:
+  `python3 -m unittest tooling.tests.test_timeline_omission` passes.
+
+## Phase 13: Polish
+
+- [ ] T024 Rerun T013's checks on the code from Phases 9 to 12, confirm
   that `git diff e6a4d41 -- .github/workflows/` is empty, and keep the
   FR-018 checklist link in the pull request description, pointing at the
   revised `contracts/review-checklist.md`. Check: T013's commands pass, the
@@ -340,9 +375,9 @@ T001 → T002 → T003 → T004. T005 needs only T001. T006 needs T001. T007 nee
 T005 and T006. T008 needs T007. T009 needs T004 and T008. T010 needs T009.
 T011 needs T009. T012 and T013 come last, then T014. In Phases 6–8, T015, T016
 and T017 follow T014 in any order, T018 follows T014, T019 needs T015–T018,
-and T020 comes last. In Phases 9–12, T021, T022 and T023 (design revision 3)
-follow T020 in any order, T025 (design revision 4) needs T023, and T024
-comes last. All tasks share
+and T020 comes last. In Phases 9–13, T021, T022 and T023 (design revision 3)
+follow T020 in any order, T025 (design revision 4) needs T023, T026
+(design revision 5) needs T025, and T024 comes last. All tasks share
 `tooling/ci/timeline_omission.py` and its test file, so none are `[P]`.
 
 ## Implementation Strategy
@@ -355,5 +390,7 @@ Q13): the workflow isn't dispatched, and no run's result counts until a
 separate human decision lifts the block. Phases 9 and 10 apply design revision
 3: Phase 9 aligns the ordering test, and Phase 10 is its offline reader
 repair. Phase 11 applies design revision 4 (Q19: B), one offline repair
-that checks every reported allowance, and Phase 12 reruns the checks. None
+that checks every reported allowance. Phase 12 applies design revision 5
+(Q21: A), one offline repair that checks every reported GraphQL cost, and
+Phase 13 reruns the checks. None
 of them changes the workflow or lifts the block. One implement session takes one phase.

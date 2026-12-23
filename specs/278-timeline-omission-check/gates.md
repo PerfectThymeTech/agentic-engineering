@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 4
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 7
 accepted_risks: 0
@@ -174,3 +174,5 @@ on the human's behalf.
 - 2026-12-23 — implement round 11 reply: P278k Q21: A by @marvinbuss (https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8009013042), presented at 8407d7e: any usable reported integer GraphQL cost above the declared charge stops with rate_reserve before errors or a non-200 status is mapped to source_unavailable; the specified missing or unusable cost behavior stays; revise plan, tasks and analysis offline and ask for fresh approval; no implementation under this answer
 - 2026-12-23 — gates reopened for design revision 5 (P278k Q21: A): plan Budget cost rule changes (spec unchanged: FR-009 doesn't mention the cost, so clarify stays passed); tasks, analyze and approval pending; implementation approval P278j Q20: A (design 7f75f56) no longer covers the design; T024 stays open; FR-010 block, Q13: B decision and #185 hold unchanged
 - 2026-12-23 — plan created or updated: design revision 5 (P278k Q21: A): plan Budget 'Every reported cost' checks a usable integer GraphQL data.rateLimit.cost above the declared charge after the allowances and before a failed response is mapped; required-source wording no longer implies a missing cost is source_unavailable on success; research R5, data-model, contracts/output.md (rate_reserve and source_unavailable rows), contracts/review-checklist.md and quickstart revised; spec, code, tests, docs and workflow unchanged
+- 2026-12-23 — tasks created or updated: design revision 5 adds Phase 12 (T026, US2, one offline reader repair for every reported GraphQL cost, tests first); the Polish phase becomes Phase 13 and T024 is reworded to cover Phases 9 to 12; T001-T023 and T025 unchanged
+- 2026-12-23 — analyze reset for design revision 5; P278j Q20: A approval of design 7f75f56 superseded
