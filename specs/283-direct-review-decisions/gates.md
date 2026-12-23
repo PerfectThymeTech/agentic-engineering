@@ -1,7 +1,7 @@
 ---
 feature: 283-direct-review-decisions
 issue: 283
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: pending
-converge_passes: 2
+converge_passes: 3
 converge_gap_passes: 0
 review_rounds: 8
 updated: 2026-12-23
@@ -109,3 +109,5 @@ on the human's behalf.
 - 2026-12-23 — converge pass 2: appended and implemented T011-T012. Snapshot rows now come from the shared observation; every acting thread is guarded with root revision and decision edit; publication refuses a root edited after the snapshot. E5036231394 disproven (newest=-1 short-circuits; no-decision control test added). Lock regenerated with gh-aw v1.4.8 (release checksum verified); unittest 1473 run, only the 2 known env-only supply-chain failures. Open for a person: E5035250832 (grouped reason/author for partial follow-through outside a claim), E5035434909, E5035500451/E5036920255, E5036993994. Converge stays pending for pass 3 after those decisions
 - 2026-12-23 — merged review round 7 ledger record (39c043f) without rebase; E5037124421 (decision guards drop the edit stamp) is covered by T011 guards; E5037124503, E5037124574, E5037124644 and escalation E5036920255 await triage or a maintainer
 - 2026-12-23 — review round 8: 0 applied, 0 rejected, 5 escalated
+- 2026-12-23 — resumed: converge pass 3 repair (comment 8005985722; sole writer at 9b11925, main 872994a already merged)
+- 2026-12-23 — converge pass 3: appended and implemented T013 (explicit none for undecided escalations, edited/minimized replies never handle an undecided open finding, review guard aligned with the snapshot, manual-closure line for open handled threads, PR binding of review roots verified as a gap and fixed, instructions prompt wording aligned with FR-004); unittest 1477 run, only the 2 known env-only supply-chain failures; grouped carry-forward (r5037318065) needs a claim-policy choice: asked as Q13 (P283c)

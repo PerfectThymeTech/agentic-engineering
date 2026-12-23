@@ -2857,6 +2857,7 @@ esac
             cmd = self.comment(100 + i, self.OWNER, f"2026-12-08T01:10:{i:02d}Z", "triage: apply")
             t = self.escalated(f"T{i}", cmd)
             t["comments"]["nodes"][0]["databaseId"] = i
+            t["comments"]["nodes"][0]["url"] = f"https://github.com/octo/repo/pull/14#discussion_r{i}"
             t["comments"]["nodes"][1]["databaseId"] = 200 + i
             t["isResolved"] = i == 1
             threads.append(t)
@@ -2888,6 +2889,7 @@ esac
         for i in range(41, 71):
             t = self.escalated(f"T{i}")
             t["comments"]["nodes"][0]["databaseId"] = i
+            t["comments"]["nodes"][0]["url"] = f"https://github.com/octo/repo/pull/14#discussion_r{i}"
             t["comments"]["nodes"][1]["databaseId"] = 200 + i
             t["isResolved"] = i == 41
             selected.append(t)

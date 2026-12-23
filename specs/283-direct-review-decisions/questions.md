@@ -1,12 +1,54 @@
 ---
 feature: 283-direct-review-decisions
-gate: analyze
+gate: converge
 round: 3
-status: answered
+status: open
 revision: 2769ca2b9b7b05390977b9f0807d7328f4aa7f3b
 ---
 
-# Implementation approval
+# Converge pass 3: grouped follow-through
+
+**P283c**: one question from converge pass 3. T013 carried out the other
+maintainer decisions in
+[comment 8005985722](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-8005985722).
+The approved design at `2769ca2` is unchanged.
+
+## Q13: Unfinished targets of a partially completed grouped response
+
+**Question:** How should verified unfinished targets of a partially
+completed grouped response
+([r5037318065](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#discussion_r5037318065),
+E5035250832 and E5037242579) reach the agent?
+
+Why it matters: the decision asks to carry only the unfinished targets
+with the original author, reason and audit, through the existing claim,
+reset and revalidation checks. Those checks can't do that as they stand.
+The sweep never replays a claimed response. A reset rotates the index, so
+the original response is no longer selectable. Publication
+(`check_outputs`) requires one audit reply for every target the response
+names, completed ones included. Each option below changes claim policy
+differently.
+
+| Option | Description |
+| --- | --- |
+| A | Let grouped preparation re-select the claimed response after a verified reset for its unfinished targets only (`follow` with that grouped decision), with the original author, reason and audit. Completed targets get no reply. Selection, publication and the claim checks change to accept it |
+| B | Keep claim policy. An unfinished grouped target stays pending and is never shown to the agent without the `grouped` payload. The gates summary links it and asks for a fresh grouped or inline decision |
+| C | Something else (describe it) |
+
+**Recommended:** B. It adds no new authority, replays nothing and
+reuses the existing selection checks. A needs new claim-policy rules
+and tests in selection, recovery and publication.
+
+Answer with one pull request comment that starts with `@copilot`, for
+example `@copilot P283c Q13: B`. An answer decides this question only. It
+doesn't decide a review thread, authorize a live diagnostic, a dispatch or
+a triage run on #185, or lift the
+[#185 hold](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7838024897).
+
+---
+
+
+## Implementation approval (answered)
 
 The [maintainer decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-8000299247)
 for E5034843431 and E5035250857 changed the approved design at `cc7dbe3`,
@@ -25,7 +67,7 @@ The [spec](https://github.com/PerfectThymeTech/agentic-engineering/blob/2769ca2b
 
 Analyze pass 3 on that design found no unresolved findings.
 
-## Q12: Implementation approval
+### Q12: Implementation approval
 
 **Question:** Do you approve the spec, plan, and tasks at `2769ca2` for implementation?
 

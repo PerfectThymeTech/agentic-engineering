@@ -2545,6 +2545,91 @@ class FindingStateTest(unittest.TestCase):
     def test_untriaged_open_finding_needs_triage(self):
         self.assertEqual(self.observed([finding(1)]), {("E1", "follow", "", None)})
 
+    def precheck(self, threads):
+        pr = {"state": "open", "draft": False, "head": {"sha": HEAD, "repo": {"full_name": REPO}}}
+        with patch.dict(os.environ, {"GITHUB_EVENT_NAME": "pull_request"}, clear=True), \
+                patch.object(sweep, "gh_text", return_value=json.dumps(pr)), \
+                patch.object(sweep, "verified_review_history", return_value=([], threads)):
+            return sweep.triage_precheck(REPO, 14, self.decides)[0]
+
+    def publishable_review(self, thread):
+        """Whether publication accepts a review of an undecided thread the snapshot offered."""
+        guard = {"thread": thread["id"], "root": thread["comments"][0]["databaseId"], "resolved": thread["isResolved"],
+                 "head": HEAD, "branch": "feat", "revision": sweep.root_revision(thread["comments"][0]),
+                 "action": "review"}
+        pr = dict(PR, labels=[{"name": sweep.LOCK_LABEL}], head={"sha": HEAD, "ref": "feat", "repo": {"full_name": REPO}})
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp, "agent.json")
+            out.write_text(json.dumps({"items": []}), encoding="utf-8")
+            env = {"INLINE_GUARDS": json.dumps([guard]), "GH_AW_AGENT_OUTPUT": str(out)}
+            with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["sweep", "--verify-decisions"]), \
+                    patch.object(sweep, "select_prs", return_value=[pr]), \
+                    patch.object(sweep, "verified_review_history", return_value=([], [thread])), \
+                    patch.object(choices, "check_inline_outputs"):
+                try:
+                    sweep.validate_live_decisions(REPO, 14, self.decides)
+                except ValueError:
+                    return False
+        return True
+
+    def test_an_invalidated_reply_never_handles_an_undecided_open_finding(self):
+        """E5035500451/E5036920255: an open finding with no decision or escalation whose only triage reply was
+        edited or minimized still needs triage (follow(None)) in every reader, the pre-check and publication."""
+        def hidden(number, body):
+            reply = outcome(number, body, 4)
+            reply["isMinimized"] = True
+            return reply
+
+        invalid = [finding(1, outcome(4, FIX, 4, edited=5)), finding(11, hidden(14, FIX)),
+                   finding(21, outcome(24, f"{FIX}\n{choices.none_line(21)}", 4, edited=5)),
+                   finding(31, hidden(34, f"Not applied: not needed.\n{choices.none_line(31)}"))]
+        self.assertEqual(self.observed(invalid), {(f"E{k}", "follow", "", None) for k in (1, 11, 21, 31)})
+        for item in invalid:
+            with self.subTest(item["id"]):
+                self.assertTrue(self.precheck([item]))
+                self.assertTrue(self.publishable_review(item))
+        # Controls: a trusted reply handles the finding; a resolved thread with only invalid output is not pending.
+        trusted = finding(41, outcome(44, f"{FIX}\n{choices.none_line(41)}", 4))
+        resolved = finding(51, outcome(54, FIX, 4, edited=5), resolved=True)
+        self.assertEqual(self.observed([trusted]), {("E41", "handled", "", None)})
+        self.assertEqual(sweep.finding_state(resolved, self.decides).state, "handled")
+        self.assertFalse(self.precheck([trusted]))
+        self.assertFalse(self.publishable_review(trusted))
+
+    def test_only_an_explicit_none_link_answers_an_undecided_escalation(self):
+        """E5035434909: after an escalation with no valid decision, only a later trusted reply that states
+        `Decision E<root>: none` (and nothing else) clears it. An unlinked legacy reply keeps it blocking."""
+        legacy = finding(1, escalate(2, 2), outcome(4, FIX, 4))
+        legacy_reject = finding(11, escalate(12, 2), outcome(14, "Not applied: not needed.", 4))
+        linked_none = finding(21, escalate(22, 2), outcome(24, f"{FIX}\n{choices.none_line(21)}", 4))
+        other = finding(31, escalate(32, 2), outcome(34, f"{FIX}\n{choices.none_line(31)}\n{linked(31, 33)}", 4))
+        self.assertEqual(self.observed([legacy, legacy_reject, linked_none, other]),
+                         {("E1", "human", "escalated", None), ("E11", "human", "escalated", None),
+                          ("E21", "handled", "", None), ("E31", "human", "conflict", None)})
+        self.assertEqual(sweep.review_thread_counts([dict(legacy, isResolved=True)], self.decides), (1, ["PRRT_1"]))
+
+    def test_a_posted_outcome_on_an_open_thread_asks_for_manual_closure(self):
+        """E5036993994: a still-open thread whose verified outcome is posted keeps blocking and is listed once for
+        a maintainer to resolve. Triage doesn't repeat the reply and nothing closes it automatically."""
+        receipt = f"{FIX}\n{linked(1, 3)}"
+        open_done = finding(1, escalate(2, 2), decide(3, "triage: apply", 3), outcome(4, receipt, 4))
+        undecided_done = finding(11, outcome(14, f"{FIX}\n{choices.none_line(11)}", 4))
+        closed = dict(open_done, id="PRRT_21", isResolved=True)
+        self.assertEqual(sweep.review_thread_counts([open_done, undecided_done, closed], self.decides), (2, []))
+        self.assertFalse(self.precheck([open_done, undecided_done]))
+        closure = (f"- [E{{0}}]({{1}}) · outcome posted ([reply]({{2}})): resolve the thread; triage won't "
+                   "repeat the reply.")
+        self.assertEqual(sweep.finding_actions([open_done, undecided_done, closed], self.decides),
+                         [closure.format(1, self.r(1), self.r(4)), closure.format(11, self.r(11), self.r(14))])
+        # A newer decision or an edited finding is evaluated afresh, never offered for closure.
+        newer = finding(1, escalate(2, 2), decide(3, "triage: apply", 3), outcome(4, receipt, 4),
+                        decide(5, "triage: reject -- not needed", 5))
+        stale = finding(1, escalate(2, 2), decide(3, "triage: apply", 3), outcome(4, receipt, 4), edited=6)
+        self.assertEqual(sweep.finding_actions([newer], self.decides), [])
+        self.assertIn("· needs a human (stale):", sweep.finding_actions([stale], self.decides)[0])
+        self.assertEqual(len(sweep.finding_actions([stale], self.decides)), 1)
+        self.assertIn("needs a human (stale)", sweep.finding_actions([stale], self.decides)[0])
+
     def test_instructions_need_a_fix_or_a_reasoned_rejection(self):
         acknowledged = finding(1, escalate(2, 2), decide(3, "triage: rename the helper", 3),
                                outcome(4, f"Done.\n{linked(1, 3)}", 4))
@@ -2697,6 +2782,24 @@ class FindingStateTest(unittest.TestCase):
                                        {"E11": [grouped_decision(4400, "reject", 3)]}),
                          {("E11", "human", "conflict", None)})
 
+    def test_the_shared_read_binds_every_finding_to_the_requested_pr(self):
+        """E5037368721 (FR-001, FR-009): a root comment whose URL names another PR, repository or anchor stops the
+        read before any state, count or dispatch. The requested PR's own finding is the positive control."""
+        def read(item):
+            with patch.object(sweep, "_review_head", return_value=HEAD), \
+                    patch.object(sweep, "fetch_timeline", return_value=[]), \
+                    patch.object(sweep, "fetch_threads", return_value=[item]), redirect_stdout(StringIO()):
+                return sweep.verified_review_history(REPO, PR["number"], self.decides, reader="gates")[1]
+
+        self.assertEqual([t["id"] for t in read(finding(1, escalate(2, 2)))], ["PRRT_1"])
+        for name, url in {"other PR": "https://github.com/octo/repo/pull/15#discussion_r1",
+                          "other repository": "https://github.com/octo/other/pull/14#discussion_r1",
+                          "other anchor": f"{PR_URL}#discussion_r9", "issue comment": f"{PR_URL}#issuecomment-1"}.items():
+            item = finding(1, escalate(2, 2))
+            item["comments"][0]["url"] = url
+            with self.subTest(name), self.assertRaises(sweep.HistoryIncomplete):
+                read(item)
+
     def test_an_incomplete_read_stops(self):
         no_author = decide(3, "triage: apply", 3)
         no_author["author"] = None
@@ -2785,7 +2888,10 @@ class LegacyFindingTest(unittest.TestCase):
         done = [outcome(6, f"{FIX}\n{linked(1, 5)}", 6)]
         self.assertEqual(self.observed([first(fresh, done), other]),
                          {("E1", "handled", "", None), ("E11", "human", "legacy", None)})
-        self.assertEqual(self.actions([first(fresh, done), other]), [self.action(11)])
+        self.assertEqual(self.actions([dict(first(fresh, done), isResolved=True), other]), [self.action(11)])
+        # Until a maintainer resolves its thread, the handled finding is listed for manual closure only (E5036993994).
+        self.assertEqual([line.split(" · ")[1].split(" (")[0] for line in self.actions([first(fresh, done), other])],
+                         ["outcome posted", "needs a human"])
         # A grouped answer works the same way.
         source = choices.Response(4400, "owner", at(5), "apply", ("E11",), "1a2b3c4d5e6f", "")
         answered = finding(11, *other["comments"][1:],

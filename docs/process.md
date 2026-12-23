@@ -889,6 +889,22 @@ blocked, so its reply escalates with a
 ``Handoff E902: [decision](…) on `feat` at `<sha>` `` receipt, and E902
 needs a human again. The two outcomes don't affect each other.
 
+**Escalations, invalidated replies and open threads.** An escalated
+finding with no decision clears only when a later trusted triage reply
+carries an explicit ``Decision E<root>: none`` line: a reply without a
+link line is legacy and leaves it with a person. An edited or minimized
+triage reply is no evidence: a finding without a decision whose only
+reply was edited stays pending for triage. Every reader also checks that
+each finding belongs to the pull request it reads. When a verified
+outcome is posted but its thread is still open, the **Count review
+threads** summary lists the thread for you to resolve, and the gate keeps
+blocking until you do. Triage doesn't repeat the reply or close the
+thread itself:
+
+```text
+- [E901](https://github.com/o/r/pull/7#discussion_r901) · outcome posted ([reply](https://github.com/o/r/pull/7#discussion_r906)): resolve the thread; triage won't repeat the reply.
+```
+
 **Legacy example.** `E801` was escalated and answered with
 `triage: apply` before link lines existed, and triage replied without one.
 Only the three existing link lines count as links to an old decision: the

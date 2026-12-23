@@ -1675,8 +1675,9 @@ How this workflow carries out your decisions:
   the same evidence format and make the reply depend on the push when
   there is one. For every resolution, use the corresponding reply's
   `output_id` as `depends-on`. A rejection starts `Not applied: <reason>`.
-  A free-form instruction without an edit still needs an acknowledgment
-  before resolution. Reply only to the selected group and other threads
+  A free-form instruction ends with a verified fix and its `Evidence:`
+  line, or with `Not applied: <reason>`; either reply includes the
+  `decision_line`. An acknowledgment alone is no outcome. Reply only to the selected group and other threads
   with `needs_action: true` in this snapshot. Never act on overflow.
 - The round summary and labels may depend on the push call only, never on a
   resolve call. A resolve is skipped when the thread is already resolved

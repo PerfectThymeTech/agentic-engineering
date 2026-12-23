@@ -521,10 +521,12 @@ def finding_state(thread: dict, decides: Callable[[str], bool],
         if escalations:
             # Only an unedited later reply answers an escalation, and never through a decision that doesn't
             # count, such as one from a person without write access (US2 scenario 5).
+            # It must state `Decision E<root>: none`: an unlinked legacy reply can't clear it (FR-003, FR-008).
             answer = trusted[-1] if trusted and trusted[-1][0] > escalations[-1] else None
-            if not answer or ((found := links(answer[1])) and found.decisions):
+            if not answer or not (found := links(answer[1])) or found.decisions:
                 return FindingState(entry, "human", "escalated")
-        if not replies and not thread["isResolved"]:
+        # Edited or minimized triage output is no reply: the open finding still needs triage (step 2).
+        if not trusted and not thread["isResolved"]:
             return FindingState(entry, "follow")
         return FindingState(entry, "handled", receipt=trusted[-1][1] if trusted else None)
 
@@ -1235,7 +1237,8 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
         # Re-read the live decision with the shared rule: no lock time decides which wording governs (FR-006).
         state = thread_state(thread, decides)
         if guard.get("action") == "review":
-            if state.decision or any(is_triage_reply(c) for c in thread["comments"][1:]):
+            # The same rule as the snapshot: a decision or trusted reply since then supersedes the review.
+            if state.state != "follow" or state.decision:
                 raise ValueError("A new decision or triage reply superseded this review.")
             continue
         source = guard.get("source") or ""
@@ -1286,6 +1289,13 @@ def finding_actions(threads: list[dict], decides: Callable[[str], bool]) -> list
         why = f" ({state.reason})" if state.reason else ""
         lines.append((int(state.entry[1:]), f"- [{state.entry}]({thread['comments'][0]['url']}) · needs a human{why}: "
                       f"reply `triage: <decision>` in the thread, or name `{state.entry}` in **Review decisions**."))
+    for thread in threads:
+        # A verified outcome is posted but its thread is still open: a maintainer resolves it. Triage never
+        # repeats the reply and nothing closes it automatically; gates keeps counting it until then.
+        state = thread_state(thread, decides)
+        if state.state == "handled" and state.receipt and not thread["isResolved"]:
+            lines.append((int(state.entry[1:]), f"- [{state.entry}]({thread['comments'][0]['url']}) · outcome posted "
+                          f"([reply]({state.receipt['url']})): resolve the thread; triage won't repeat the reply."))
     return [line for _, line in sorted(lines)]
 
 
@@ -1703,7 +1713,14 @@ def _read_review_history(repo: str, number: int, decides: Callable[[str], bool],
     timeline = fetch_timeline(repo, number, verify=True, stats=stats)
     report["timeline"] = stats
     threads = with_group_history(repo, number, fetch_threads(repo, number, head=head), timeline, decides)
+    server = (os.environ.get("GITHUB_SERVER_URL") or "https://github.com").rstrip("/")
     for thread in threads:
+        # The finding's URL names the PR every link must point to, so it must be this PR's own comment (FR-001).
+        root = (thread.get("comments") or [{}])[0]
+        if not isinstance(root.get("url"), str) or not re.fullmatch(
+                re.escape(f"{server}/{repo}/pull/{number}#discussion_r{root.get('databaseId')}"), root["url"],
+                re.IGNORECASE):
+            raise HistoryIncomplete("review thread outside this pull request")
         # Establish every finding's authority inside the observation, so no reader reports an unread one as clean.
         thread_state(thread, decides)
     if _review_head(repo, number) != head:
