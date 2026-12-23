@@ -11,7 +11,7 @@ analyze_passes: 5
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: done
 converge: pending
 converge_passes: 1
 converge_gap_passes: 0
@@ -118,3 +118,7 @@ on the human's behalf.
 - 2026-12-23 — T019: docs describe GET /rate_limit baselines, head samples head0-head4 around every read (a change and return between samples can go undetected; REST timeline pages carry no revision), repeated page content by SHA-256 of sorted-key JSON within a read, and reserve checks before each request and after each response incl. GraphQL cost; stop-reason rows for repeated_page, head_changed and rate_reserve revised; 136 timeline tests OK; full suite 1563/1565 (2 test_supply_chain need CI-installed tools, as before); workflow diff vs e6a4d41 empty
 - 2026-12-23 — paused after T019: Phase 7 (User Story 3) done; next Phase 8 (T020)
 - 2026-12-23 — review round 8: 0 applied, 0 rejected, 1 escalated
+- 2026-12-23 — resumed: T020 (Phase 8: Polish) at 1ff59ad for @marvinbuss (PR #282 comment 7999222140); sole writer rechecked (only this Copilot run 51375177420 in progress on the branch), PR head 1ff59ad, base main 872994a already merged, scope P278g Q17: A Phase 8 T020
+- 2026-12-23 — T020 evidence at 1ff59ad: git diff --stat origin/main (872994a) -- tooling/ci/triage_sweep.py .github/workflows/sdd-gates.yml .github/workflows/sdd-review-triage.md is empty (FR-015); git diff e6a4d41 -- .github/workflows/ is empty (workflow unchanged); Harness checks Unit tests passed on 1ff59ad (CI run 51373172086 attempt 1, job 158723127222, conclusion success); locally 1563/1565 pass, the 2 test_supply_chain failures need CI-installed tools (dependency review action checkout, PSScriptAnalyzer), as before; 136/136 timeline tests OK; PR #282 description links contracts/review-checklist.md at 1ff59ad, which opens the revised checklist (last changed in c150dc5); no hosted read, dispatch or workflow change
+- 2026-12-23 — implementation complete
+- 2026-12-23 — paused after T020: Phase 8: Polish done; next converge pass 2, held per the human's T020-only scope (PR #282 comment 7999222140)

@@ -223,7 +223,7 @@ live read.
   statement and the test that every stop reason appears in the page.
 ## Phase 8: Polish
 
-- [ ] T020 Rerun T013's checks on the revised code, and keep the FR-018
+- [X] T020 Rerun T013's checks on the revised code, and keep the FR-018
   checklist link in the pull request description, pointing at the revised
   `contracts/review-checklist.md`. Check: T013's commands pass, and the link
   opens the revised checklist.
