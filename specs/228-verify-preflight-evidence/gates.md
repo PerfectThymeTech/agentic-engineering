@@ -13,10 +13,10 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 4
+converge_passes: 5
 converge_gap_passes: 3
 review_rounds: 19
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # Gate ledger: 228-verify-preflight-evidence
@@ -160,3 +160,5 @@ on the human's behalf.
 - 2026-12-22 — review fix E5010364580 (6b45dd7): host credits introducing-commit validation only when it equals the host's own Actions reads (run, latest attempt, job, check, tested sha, base, result) covering every applicable published rule; inclusion stays separate from tested completion
 - 2026-12-22 — review fix E5010364614 (7aa7d59, 6b45dd7): host stops before any read unless every loaded verifier dependency, including gates and ordinary, comes from its trusted distribution outside the checkout
 - 2026-12-22 — converge recheck: Converged; fixes realize the approved Validation contract with no design change, so no gate reopened; E5009349904, E5009466517 and E5009466523 rechecked on the final tree
+- 2026-12-23 — review fix E5010364580 (919007e): introducing-commit validation is success only when its run, job and check are all completed successes; contradictory or unfinished states are now reported as unproven and block resume; 11 contradictory states regression-tested and reproduced end to end before the fix; companion verify_validation already required all three; no design change, gates unchanged
+- 2026-12-23 — converge recheck: Converged after 5 pass(es), 3 nonconverging; full pass on 919007e (tree 74ca744, base 8e65ebe, approval 5afe136), 52/52 keys, 13/13 tasks, no gaps, next=eligible; local CI-equivalent suite 1373 OK, 0 skipped, merge preview with main b909f9e 1484 OK; pins, ShellCheck, actionlint, PSScriptAnalyzer, gh aw compile and sync parity clean
