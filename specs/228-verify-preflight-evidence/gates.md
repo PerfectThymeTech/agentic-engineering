@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 6
+converge_passes: 7
 converge_gap_passes: 3
 review_rounds: 25
 updated: 2026-12-23
@@ -169,3 +169,5 @@ on the human's behalf.
 - 2026-12-23 — review fixes E5025864858, E5025906854, E5025906921, E5025974434, E5026058943 (cb2f89b, sync dad6ec6): host returns every contract result field from its own reads, keeps supported facts on refusal and withdraws contradicted ones; a tested merge needs the exact clean-merge tree, not just ordered parents, in host and installed check; host git() and task_text() share the installed isolated reader; no design change, gates unchanged
 - 2026-12-23 — converge recheck: Converged after 6 pass(es), 3 nonconverging; full pass on dad6ec6 (tree df75f18, base 872994a, approval 5afe136), 52/52 keys, 13/13 tasks, no gaps, next=eligible; local CI-equivalent suite 1489 OK, 0 skipped, merge preview with main 872994a 1507 OK; pins, ShellCheck, actionlint, PSScriptAnalyzer, gh aw compile and sync parity clean
 - 2026-12-23 — review round 25: 6 applied, 0 rejected, 1 escalated; verified six already-landed fixes at 50dbf22cf033 with 13 passing ordinary regressions and source/installed byte parity. No implementation or gate change.
+- 2026-12-23 — review fixes E5030327691, E5030412958, E5030412953 (962ab56, af5fbf6, sync 53f1958): the source and installed check accept a current test merge only with the exact clean-merge tree, as for transitions; the host withdraws a pending claim that a final read, dirty checkout or failed pre-save check no longer supports and keeps independently proven progress; no design change, gates unchanged
+- 2026-12-23 — converge recheck: Converged after 7 pass(es), 3 nonconverging; full pass on af5fbf6 (tree 6746d1e, base 872994a, approval 5afe136), 52/52 keys, 13/13 tasks, no gaps, next=eligible; local CI-equivalent suite 1492 OK, 0 skipped, merge preview with main 872994a 1510 OK, 0 skipped; pins, ShellCheck, actionlint, gh aw compile and sync parity clean, PSScriptAnalyzer no errors (1 existing warning)
