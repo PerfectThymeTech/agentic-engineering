@@ -1,13 +1,13 @@
 ---
 feature: 283-direct-review-decisions
 issue: 283
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 2
+analyze: passed
+analyze_passes: 3
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -97,3 +97,5 @@ on the human's behalf.
 - 2026-12-23 — review round 4: 0 applied, 0 rejected, 1 escalated
 - 2026-12-23 — design reconciled for E5034843431/E5035250857 per maintainer decision https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-8000299247 (US1 scenario 4; thread decision https://github.com/PerfectThymeTech/agentic-engineering/pull/284#discussion_r5035052053): contract step 9 and repeat delivery, data-model transitions, research R4 and T002 now keep an unproven linked apply follow(D); T002 reworded and reopened, so analyze, approval, implement and converge reopen; spec and plan unchanged
 - 2026-12-23 — analyze started (pass 3) on the reconciled design
+- 2026-12-23 — analyze passed after 3 pass(es) on 2769ca2 (scan pass 3: no findings); waiting for approval
+- 2026-12-23 — implementation approval requested (Q12) for the design at 2769ca2

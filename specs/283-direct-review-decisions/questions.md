@@ -1,19 +1,61 @@
 ---
 feature: 283-direct-review-decisions
 gate: analyze
-round: 2
-status: answered
-revision: cc7dbe3599639207b1ced27901802d1e3dade208
+round: 3
+status: open
+revision: 2769ca2b9b7b05390977b9f0807d7328f4aa7f3b
 ---
 
-# Implementation approval (approved)
+# Implementation approval
+
+The [maintainer decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-8000299247)
+for E5034843431 and E5035250857 changed the approved design at `cc7dbe3`,
+so the Q11 approval no longer covers it. In the design at `2769ca2`, a
+valid, current `apply` decision linked by a trusted reply without a
+verified fix stays *needs follow-through* with the same decision
+(US1 scenario 4). It is not handled, not a new human decision and not
+repeat delivery. Edited, superseded, ambiguous and newly escalated
+decisions, the `instructions` rule, the publication checks and the
+FR-007 fix are unchanged. The
+[contract](https://github.com/PerfectThymeTech/agentic-engineering/blob/2769ca2b9b7b05390977b9f0807d7328f4aa7f3b/specs/283-direct-review-decisions/contracts/decision-rule.md) (step 9 and repeat delivery),
+[data model](https://github.com/PerfectThymeTech/agentic-engineering/blob/2769ca2b9b7b05390977b9f0807d7328f4aa7f3b/specs/283-direct-review-decisions/data-model.md) (Finding state and transitions),
+[research R4](https://github.com/PerfectThymeTech/agentic-engineering/blob/2769ca2b9b7b05390977b9f0807d7328f4aa7f3b/specs/283-direct-review-decisions/research.md) and
+[T002](https://github.com/PerfectThymeTech/agentic-engineering/blob/2769ca2b9b7b05390977b9f0807d7328f4aa7f3b/specs/283-direct-review-decisions/tasks.md) were reconciled. T002 is reopened.
+The [spec](https://github.com/PerfectThymeTech/agentic-engineering/blob/2769ca2b9b7b05390977b9f0807d7328f4aa7f3b/specs/283-direct-review-decisions/spec.md) and [plan](https://github.com/PerfectThymeTech/agentic-engineering/blob/2769ca2b9b7b05390977b9f0807d7328f4aa7f3b/specs/283-direct-review-decisions/plan.md) are unchanged.
+
+Analyze pass 3 on that design found no unresolved findings.
+
+## Q12: Implementation approval
+
+**Question:** Do you approve the spec, plan, and tasks at `2769ca2` for implementation?
+
+Why it matters: implementation resumes once you approve. It redoes
+T002 (unproven `apply` stays `follow` with its decision, plus the
+matrix and `validate_live_decisions` cases and the `docs/process.md`
+wording), then the consolidated workflow guard batch and the
+entry-point replay handoff.
+
+| Option | Description |
+| --- | --- |
+| A | Approve: resume implementation |
+| B | Request changes (describe them) |
+
+Answer with a separate pull request comment, for example
+`@copilot approve`, or `@copilot request changes: <what to change>`.
+Approval doesn't decide any review thread, authorize a live diagnostic,
+a lock or a triage run on #185, or lift the
+[#185 hold](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7838024897).
+
+---
+
+## Implementation approval at `cc7dbe3` (superseded)
 
 Analyze pass 2 on the design at `cc7dbe3` found no unresolved findings,
 after the P283b answers were applied. Review the
 [spec](https://github.com/PerfectThymeTech/agentic-engineering/blob/cc7dbe3599639207b1ced27901802d1e3dade208/specs/283-direct-review-decisions/spec.md), [plan](https://github.com/PerfectThymeTech/agentic-engineering/blob/cc7dbe3599639207b1ced27901802d1e3dade208/specs/283-direct-review-decisions/plan.md) and
 [tasks](https://github.com/PerfectThymeTech/agentic-engineering/blob/cc7dbe3599639207b1ced27901802d1e3dade208/specs/283-direct-review-decisions/tasks.md) at that revision.
 
-## Q11: Implementation approval
+### Q11: Implementation approval
 
 **Question:** Do you approve the spec, plan, and tasks for implementation?
 
@@ -37,7 +79,7 @@ on #185, or lift the
 
 ---
 
-## Analyze pass 1 (answered)
+### Analyze pass 1 (answered)
 
 **P283b**: [@marvinbuss answered Q6: A, Q7: A, Q8: A, Q9: A, Q10: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990748421)
 on 2026-12-23. Q7 and Q9 are recorded in the
