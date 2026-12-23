@@ -1,13 +1,13 @@
 ---
 feature: 173-lightweight-sdd
 issue: 173
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
-tasks: pending
-analyze: pending
-analyze_passes: 7
+tasks: done
+analyze: passed
+analyze_passes: 8
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -190,3 +190,6 @@ on the human's behalf.
 - 2026-12-23 — reset recorded after a170fb1: its completion paragraph edit changed a list-wide tasks.md line while tasks=done; tasks=pending until re-marked (no wording change)
 - 2026-12-23 — analyze pass 7: 2 finding(s) posted as questions. P173e on f18fd99: A1 MEDIUM → Q13 (size.py cannot classify Phase 9–11 headings), A2 MEDIUM → Q14 (T021 omits CHANGELOG.md). Scan {"revision":"f18fd996c3e483ee405b6e28a888618a75793298","pass":7,"finding_ids":["A1","A2"]}. decisions.py: both ready, dispositions complete, no reply issues. check --through tasks OK; evidence standard (intentChanged, interface, data), none due. FR-001→T020, FR-003/FR-006–007→T021, E4975923745→completion paragraph. Counters converge_passes=4, converge_gap_passes=3, review_rounds=20 and the pass-4, history and merge holds are unchanged. Implementation approval follows separately.
 - 2026-12-23 — analyze answers applied: @marvinbuss P173e Q13: A, Q14: A at https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7990748395 on 0ac7fcd (live head, sole writer). decisions.py against the frozen P173e list and pass-7 scan settled A1 and A2 with no reply issues. Q13 A: Phase 9-11 headings prefixed 'Convergence —' (size.py measure: 21 tasks, 4 story phases, largest 4, none exceeded). Q14 A: T021 now lists CHANGELOG.md. These list-wide and task-wording edits reset tasks, analyze and approval (approved_by cleared); implement and converge stay pending. Scope reassessed on resume: issue, Q11/Q12 design and full diff unchanged apart from these edits; evidence standard (intentChanged, interface, data). Counters converge_passes=4, converge_gap_passes=3, review_rounds=20 and the pass-4, history and merge holds are unchanged.
+- 2026-12-23 — tasks created or updated: applied P173e Q13 A (Phase 9-11 headings prefixed 'Convergence —') and Q14 A (T021 lists CHANGELOG.md); no other task wording, ID or tick changed.
+- 2026-12-23 — analyze pass 8: 0 findings on design 5ef875a. Scan {"revision":"5ef875af3784e2c4233abbecbd02f8516b7e0424","pass":8,"finding_ids":[]}; decisions.py returned no ready, blocked or reply issues. check --through tasks OK; evidence standard (intentChanged, interface, data), none due; size.py measure 21 tasks, 4 story phases, largest 4, none exceeded. FR-001→T020, FR-003/FR-006–007→T021, CHANGELOG.md in both, E4975923745→completion paragraph. Open review thread r5031613489 (queue pairing) checked read-only: queue_members stops at the target and zip truncates to the earlier members, so pairing stays positional; left to review triage.
+- 2026-12-23 — analyze passed after 8 pass(es); waiting for approval (Q15, round 9, design 5ef875a)

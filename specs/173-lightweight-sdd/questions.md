@@ -1,13 +1,49 @@
 ---
 feature: 173-lightweight-sdd
 gate: analyze
-round: 8
-status: answered
-presentation_id: P173e
-revision: f18fd996c3e483ee405b6e28a888618a75793298
+round: 9
+status: open
+revision: 5ef875af3784e2c4233abbecbd02f8516b7e0424
 ---
 
-# Open questions: analyze round 8 · P173e
+# Implementation approval · round 9
+
+Analyze pass 8 on the [current design](https://github.com/PerfectThymeTech/agentic-engineering/tree/5ef875af3784e2c4233abbecbd02f8516b7e0424/specs/173-lightweight-sdd)
+found no unresolved findings. Since [Q10](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7845817260)
+the design adds the [Q11 A and Q12 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7990002721)
+changes (FR-001, FR-003, plan item 5, T020–T021) and the
+[P173e Q13 A and Q14 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7990748395) task
+corrections. Those changes reset approval, so Q10 no longer authorizes
+implementation.
+
+### Analysis scan
+
+```json
+{"revision":"5ef875af3784e2c4233abbecbd02f8516b7e0424","pass":8,"finding_ids":[]}
+```
+
+## Q15: Implementation approval
+
+**Question:** Do you approve the spec, plan, and tasks for implementation?
+
+Why it matters: implementation starts automatically once you approve. It
+covers the two open tasks, T020 then T021 (Phase 11), followed by the
+fresh final reassessment and convergence pass (E4975923745). It doesn't
+authorize resolving review threads without verification, changing
+permissions, rollout or merge. The pass-4 record, all counters and the
+history and merge holds stay in place. All 16 checklist items are complete.
+
+| Option | Description |
+| --- | --- |
+| A | Approve: start implementation |
+| B | Request changes (describe them) |
+
+Reply in one pull request comment, for example `@copilot Q15: A` or
+`@copilot approve`.
+
+---
+
+# Previous round: analyze round 8 · P173e (answered)
 
 Analyze pass 7 reviewed the revised design for
 [Q11 A and Q12 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7990002721)
@@ -26,9 +62,9 @@ risk. Omitted questions stay open.
 {"revision":"f18fd996c3e483ee405b6e28a888618a75793298","pass":7,"finding_ids":["A1","A2"]}
 ```
 
-## Ready
+### Ready
 
-## Q13: Phase heading grouping (A1)
+### Q13: Phase heading grouping (A1)
 
 **Question:** How should the Phase 9–11 headings name their grouping so review size can be measured? (A1)
 
@@ -54,7 +90,7 @@ approval.
 **Answer:** [@marvinbuss selected P173e Q13: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7990748395) at `0ac7fcd`.
 Applied: the Phase 9–11 headings now start with `Convergence —`.
 
-## Q14: Changelog entry for T021 (A2)
+### Q14: Changelog entry for T021 (A2)
 
 **Question:** Should T021 also add the required `CHANGELOG.md` Unreleased line? (A2)
 
@@ -79,11 +115,11 @@ task changes.
 **Answer:** [@marvinbuss selected P173e Q14: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7990748395) at `0ac7fcd`.
 Applied: T021 now lists `CHANGELOG.md`.
 
-## Blocked
+### Blocked
 
 None.
 
-## Settled
+### Settled
 
 - Q13 (A1) and Q14 (A2): option A from [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7990748395),
   reconciled with `decisions.py` against the frozen P173e list (both settled,
@@ -164,7 +200,7 @@ record the human diagram choice in the spec; missing or unknown requires
 the diagram and its index entry. The agent does not choose it. Integrated
 into FR-003; design gates reopened.
 
-## Not reproduced (no change)
+### Not reproduced (no change)
 
 - **E5009728059:** `MergeQueueEntry.headCommit` is the entry's merge group
   commit, not the pull request head. It is empty while the entry is still
@@ -181,7 +217,7 @@ into FR-003; design gates reopened.
   because the failing snapshot no longer exists. That is the intended
   fail-closed result for one commit per task.
 
-## Blocked
+### Blocked
 
 - **E4975923745:** the fresh final reassessment and full convergence pass
   wait on Q11 and Q12. Either code fix, or a gate reset, changes the final
