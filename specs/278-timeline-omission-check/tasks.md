@@ -63,7 +63,7 @@ run without network access or credentials.
   same event ID; the same event with another actor (stops); an omission at the
   beginning counted as internal; and passes that differ by one field or by
   order.
-- [ ] T005 [US1] In `tooling/ci/timeline_omission.py`, add pure
+- [X] T005 [US1] In `tooling/ci/timeline_omission.py`, add pure
   completion checks over page sequences (research R2): REST `Link`
   `rel="last"` against pages read, a final page with `rel="next"`, an empty
   page before the end and more than 10 pages (`page_limit`); GraphQL

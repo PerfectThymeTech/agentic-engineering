@@ -249,6 +249,140 @@ class ClassifyTest(unittest.TestCase):
             self.assertEqual(caught.exception.reason, "passes_differ")
 
 
+TIMELINE = "https://api.github.com/repositories/1/issues/185/timeline?per_page=100&page="
+
+
+def link(**rels):
+    return ", ".join(f'<{TIMELINE}{page}>; rel="{rel}"' for rel, page in rels.items()) or None
+
+
+def rest_pages(*sizes, last=None):
+    """REST pages as the API links them: next and last on all but the final page."""
+    count = len(sizes)
+    pages = []
+    for number, size in enumerate(sizes, 1):
+        rels = {"next": number + 1} if number < count else {}
+        if number == 1 and count > 1:
+            rels["last"] = count if last is None else last
+        events = [{"event": "commented", "node_id": f"IC_{number}_{i}"} for i in range(size)]
+        pages.append((link(**rels), events))
+    return pages
+
+
+def graphql_pages(*sizes, total=None):
+    total = sum(sizes) if total is None else total
+    pages = []
+    for number, size in enumerate(sizes, 1):
+        more = number < len(sizes)
+        pages.append({"totalCount": total,
+                      "pageInfo": {"hasNextPage": more, "endCursor": f"c{number}" if more else None},
+                      "nodes": [{"__typename": "LabeledEvent", "id": f"LE_{number}_{i}"}
+                                for i in range(size)]})
+    return pages
+
+
+class CompletionTest(unittest.TestCase):
+    def assertStops(self, reason, make):
+        with self.assertRaises(tom.Stop) as caught:
+            make()
+        self.assertEqual(caught.exception.reason, reason)
+
+    def test_limits(self):
+        self.assertEqual((tom.MAX_PAGES, tom.PAGE_SIZE), (10, 100))
+
+    def test_complete_rest_reads(self):
+        self.assertEqual(tom.check_rest_pages(rest_pages(0)), [])
+        self.assertEqual(len(tom.check_rest_pages(rest_pages(3))), 3)
+        self.assertEqual(len(tom.check_rest_pages(rest_pages(100, 100, 7))), 207)
+        self.assertEqual(len(tom.check_rest_pages(rest_pages(*[100] * 10))), 1000)
+
+    def test_rest_last_page(self):
+        self.assertEqual(tom.rest_last_page(None), 1)
+        self.assertEqual(tom.rest_last_page(link(next=2, last=7)), 7)
+        self.assertStops("page_limit", lambda: tom.rest_last_page(link(next=2, last=11)))
+        for header in (link(next=2), link(next=2, last=0), HOSTILE, f"<{TIMELINE}x>; rel=\"last\"",
+                       link(next=2, last=3) + ", " + link(last=4), "<a>; rel=last"):
+            with self.subTest(header=header):
+                self.assertStops("incomplete_read", lambda: tom.rest_last_page(header))
+
+    def test_incomplete_rest_reads(self):
+        reported_more = rest_pages(100, 100, last=3)
+        early_end = rest_pages(100, 0, 5)
+        final_has_next = rest_pages(100, 5)
+        final_has_next[-1] = (link(next=3), final_has_next[-1][1])
+        for pages in ([], reported_more, early_end, final_has_next, rest_pages(100, 100, 5, last=2)):
+            with self.subTest(pages=pages):
+                self.assertStops("incomplete_read", lambda: tom.check_rest_pages(pages))
+
+    def test_rest_page_limit(self):
+        self.assertStops("page_limit", lambda: tom.check_rest_pages(rest_pages(*[100] * 11)))
+        self.assertStops("page_limit", lambda: tom.check_rest_pages(rest_pages(100, 5, last=11)))
+        pages = rest_pages(*[100] * 10)
+        pages[-1] = (link(next=11), pages[-1][1])
+        self.assertStops("page_limit", lambda: tom.check_rest_pages(pages))
+
+    def test_rest_repeats(self):
+        pages = rest_pages(100, 100, 5)
+        pages[1] = (link(next=2), pages[1][1])
+        self.assertStops("repeated_page", lambda: tom.check_rest_pages(pages))
+        pages = rest_pages(100, 5)
+        pages[1][1][0]["node_id"] = pages[0][1][0]["node_id"]
+        self.assertStops("repeated_page", lambda: tom.check_rest_pages(pages))
+
+    def test_invalid_rest_bodies(self):
+        for body in (None, {}, HOSTILE):
+            with self.subTest(body=body):
+                self.assertStops("source_unavailable", lambda: tom.check_rest_pages([(None, body)]))
+
+    def test_complete_graphql_reads(self):
+        self.assertEqual(tom.check_graphql_pages(graphql_pages(0)), [])
+        self.assertEqual(len(tom.check_graphql_pages(graphql_pages(100, 19))), 119)
+
+    def test_incomplete_graphql_reads(self):
+        more = graphql_pages(100, 19)
+        more[-1]["pageInfo"]["hasNextPage"] = True
+        more[-1]["pageInfo"]["endCursor"] = "c9"
+        changed = graphql_pages(100, 19)
+        changed[1]["totalCount"] = 120
+        short = graphql_pages(100, 19, total=120)
+        stopped_early = graphql_pages(100, 19)
+        stopped_early[0]["pageInfo"]["hasNextPage"] = False
+        empty_middle = graphql_pages(100, 0, 19)
+        no_cursor = graphql_pages(100, 19)
+        no_cursor[0]["pageInfo"]["endCursor"] = None
+        for pages in ([], more, changed, short, stopped_early, empty_middle, no_cursor):
+            with self.subTest(pages=pages):
+                self.assertStops("incomplete_read", lambda: tom.check_graphql_pages(pages))
+
+    def test_graphql_repeats(self):
+        cursor = graphql_pages(100, 100, 19)
+        cursor[1]["pageInfo"]["endCursor"] = "c1"
+        node = graphql_pages(100, 19)
+        node[1]["nodes"][0]["id"] = node[0]["nodes"][0]["id"]
+        for pages in (cursor, node):
+            with self.subTest(pages=pages):
+                self.assertStops("repeated_page", lambda: tom.check_graphql_pages(pages))
+
+    def test_graphql_page_limit(self):
+        self.assertStops("page_limit", lambda: tom.check_graphql_pages(graphql_pages(*[100] * 11)))
+        self.assertStops("page_limit", lambda: tom.check_graphql_pages(graphql_pages(100, total=1001)))
+        pages = graphql_pages(*[100] * 10, total=1000)
+        pages[-1]["pageInfo"].update(hasNextPage=True, endCursor="c10")
+        self.assertStops("page_limit", lambda: tom.check_graphql_pages(pages))
+
+    def test_invalid_graphql_pages(self):
+        bad = [None, HOSTILE, {}]
+        for key, value in (("totalCount", "3"), ("totalCount", True), ("totalCount", -1),
+                           ("pageInfo", None), ("nodes", None), ("nodes", {})):
+            bad.append(dict(graphql_pages(3)[0], **{key: value}))
+        for info in ({"endCursor": None}, {"hasNextPage": "no", "endCursor": None},
+                     {"hasNextPage": False, "endCursor": 7}):
+            bad.append(dict(graphql_pages(3)[0], pageInfo=info))
+        for page in bad:
+            with self.subTest(page=page):
+                self.assertStops("source_unavailable", lambda: tom.check_graphql_pages([page]))
+
+
 class RenderTest(unittest.TestCase):
     def test_classified_lines(self):
         cases = (

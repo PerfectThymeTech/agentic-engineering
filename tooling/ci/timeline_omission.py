@@ -10,11 +10,15 @@ import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from urllib.parse import parse_qs, urlsplit
 
 REPOSITORY = "PerfectThymeTech/agentic-engineering"
 PULL_REQUEST = 185
 LOCK_LABEL = "sdd:review-triage"
 WORKFLOW = ".github/workflows/timeline-omission-check.yml"
+
+MAX_PAGES = 10
+PAGE_SIZE = 100
 
 TRUSTED_ACTOR_ID = 41898282
 TRUSTED_ACTOR_TYPE = "Bot"
@@ -206,6 +210,128 @@ def same_passes(first: object, second: object) -> None:
     """Stop unless two passes of one source gave identical observations."""
     if type(first) is not tuple or type(second) is not tuple or first != second:
         raise Stop("passes_differ")
+
+
+_LINK = re.compile(r'<([^<>\s]+)>; rel="([a-z]+)"')
+
+
+def rest_links(header: object) -> dict[str, str]:
+    """Parse a REST `Link` header strictly; anything unexpected is incomplete."""
+    if header is None:
+        return {}
+    if type(header) is not str:
+        raise Stop("incomplete_read")
+    links: dict[str, str] = {}
+    for part in header.split(", "):
+        match = _LINK.fullmatch(part)
+        if not match or match.group(2) in links:
+            raise Stop("incomplete_read")
+        links[match.group(2)] = match.group(1)
+    return links
+
+
+def rest_last_page(header: object) -> int:
+    """The page count the first REST page reports: 1 without links."""
+    links = rest_links(header)
+    if not links:
+        return 1
+    pages = parse_qs(urlsplit(links.get("last", "")).query).get("page", [])
+    if len(pages) != 1 or not (pages[0].isascii() and pages[0].isdecimal()):
+        raise Stop("incomplete_read")
+    last = int(pages[0])
+    if last < 1:
+        raise Stop("incomplete_read")
+    if last > MAX_PAGES:
+        raise Stop("page_limit")
+    return last
+
+
+def _seen(seen: set[str], item: object, key: str) -> None:
+    value = item.get(key) if type(item) is dict else None
+    if type(value) is str:
+        if value in seen:
+            raise Stop("repeated_page")
+        seen.add(value)
+
+
+def check_rest_pages(pages: object) -> list:
+    """Return the events of a proven-complete REST timeline read (research R2).
+
+    `pages` holds one `(link_header, body)` pair per page, in reading order.
+    """
+    if type(pages) is not list or not pages:
+        raise Stop("incomplete_read")
+    if any(type(page) is not tuple or len(page) != 2 for page in pages):
+        raise Stop("source_unavailable")
+    last = rest_last_page(pages[0][0])
+    if len(pages) > MAX_PAGES:
+        raise Stop("page_limit")
+    events: list = []
+    next_urls: set[str] = set()
+    ids: set[str] = set()
+    for number, (header, body) in enumerate(pages, 1):
+        if type(body) is not list:
+            raise Stop("source_unavailable")
+        following = rest_links(header).get("next")
+        if number < len(pages):
+            if following is None or not body:
+                raise Stop("incomplete_read")
+            if following in next_urls:
+                raise Stop("repeated_page")
+            next_urls.add(following)
+        elif following is not None:
+            raise Stop("page_limit" if len(pages) == MAX_PAGES else "incomplete_read")
+        for event in body:
+            _seen(ids, event, "node_id")
+        events.extend(body)
+    if len(pages) != last:
+        raise Stop("incomplete_read")
+    return events
+
+
+def _connection(page: object) -> tuple[int, bool, str | None, list]:
+    if type(page) is not dict:
+        raise Stop("source_unavailable")
+    total, info, nodes = page.get("totalCount"), page.get("pageInfo"), page.get("nodes")
+    if type(total) is not int or total < 0 or type(info) is not dict or type(nodes) is not list:
+        raise Stop("source_unavailable")
+    more, cursor = info.get("hasNextPage"), info.get("endCursor")
+    if type(more) is not bool or (cursor is not None and type(cursor) is not str):
+        raise Stop("source_unavailable")
+    return total, more, cursor, nodes
+
+
+def check_graphql_pages(pages: object) -> list:
+    """Return the nodes of a proven-complete GraphQL connection read (research R2).
+
+    `pages` holds the `timelineItems` connection of each page, in reading order.
+    """
+    if type(pages) is not list or not pages:
+        raise Stop("incomplete_read")
+    connections = [_connection(page) for page in pages]
+    total = connections[0][0]
+    if len(pages) > MAX_PAGES or total > MAX_PAGES * PAGE_SIZE:
+        raise Stop("page_limit")
+    nodes: list = []
+    cursors: set[str] = set()
+    ids: set[str] = set()
+    for number, (count, more, cursor, items) in enumerate(connections, 1):
+        if count != total:
+            raise Stop("incomplete_read")
+        if number < len(pages):
+            if not more or not cursor or not items:
+                raise Stop("incomplete_read")
+            if cursor in cursors:
+                raise Stop("repeated_page")
+            cursors.add(cursor)
+        elif more:
+            raise Stop("page_limit" if len(pages) == MAX_PAGES else "incomplete_read")
+        for node in items:
+            _seen(ids, node, "id")
+        nodes.extend(items)
+    if len(nodes) != total:
+        raise Stop("incomplete_read")
+    return nodes
 
 
 def render(outcome: Outcome) -> str:
