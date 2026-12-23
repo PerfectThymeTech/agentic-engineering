@@ -39,7 +39,8 @@ run without network access or credentials.
 
 - [ ] T002 [US1] In `tooling/ci/timeline_omission.py`, add the normalizers
   from REST timeline events and GraphQL `LabeledEvent` nodes to
-  `ReviewStart`. They follow data-model.md ReviewStart.event identity,
+  `ReviewStart`. They follow data-model.md ReviewStart.repository,
+  ReviewStart.pull request, ReviewStart.event identity,
   ReviewStart.actor account ID, ReviewStart.actor node ID, ReviewStart.action,
   ReviewStart.label and ReviewStart.UTC time. Other events are skipped, and a
   start with a missing or malformed field stops with `invalid_event`. Add the
