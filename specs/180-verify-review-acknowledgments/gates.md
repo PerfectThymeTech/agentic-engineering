@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 13
+converge_passes: 14
 converge_gap_passes: 1
 review_rounds: 31
 updated: 2026-12-23
@@ -179,3 +179,5 @@ on the human's behalf.
 - 2026-12-23 — converge pass 13 (full, intermediate: missing baseline or impact evidence) at 230ab24 vs main 872994a (merge-tree clean, no shared paths), approval bb4e098 (design 84ed457), tree d72a5a5: 55/55 keys checked (18 FR, 9 AC, 8 SC, plan:offline-report, T015-T023, constitution I-VII, 3 tests); 0 gaps, 0 open tasks; approval_drift []; checks triage_report (143), fixture_replay (six, interrupted byte-identical and repeatable), focused_baseline (264), diff_check and harness (1554 run; merge preview 1572 run; only the 2 CI-provisioned supply-chain checks fail locally, as at 033d86d) succeeded locally; CI verifies the pushed head; next=eligible
 - 2026-12-23 — converged after 13 pass(es); tests green
 - 2026-12-23 — review-history hold preserved; not changed by this feature
+- 2026-12-23 — author-side repair batch 13 (maintainer-authorized, PR #250 comment 7997756066, offline report only; sole writer at b3866a7, approved design 84ed457 unchanged): aeb7e77 fixes Copilot review 6481380309. E5034162329: item and effect thread links need the known node (the instruction's, or the issued node a bound index records for a target whose response binds no instruction), never a matching root alone; a changed node keeps the instruction link but loses the thread link on the item and both effect rows, the issued node keeps it, and the printed target ID rule is unchanged. E5034162339: a resolution observation with a valid source and root but an omitted or malformed revision (missing, null, empty, non-string, short, uppercase or overlong) is never absence: every reading of that source and root reads uncertain/transition and blocking, and with no reading it gets one resolution row attributed to no revision (uncertain/transition, not current, counts unknown) whose thread link and identity need the node it names; a valid other revision stays its own history and never changes this reading. 4 tests (3 new, 1 extended; all failing before the fix, with issued-node, confirmed, absent and other-revision controls); fixtures byte-identical; grouped grammar and E5020003141 index-render rule unchanged
+- 2026-12-23 — converge pass 14 (full) at aeb7e77 vs main 872994a (merge preview clean, 146 report tests pass merged), approval bb4e098 (design 84ed457), tree 78fb37d: 55/55 keys checked (18 FR, 9 AC, 8 SC, plan:offline-report, T015-T023, constitution I-VII, 3 tests); 0 gaps, 0 open tasks; approval_drift []; checks triage_report (146), fixture_replay (six, interrupted byte-identical before and after), diff_check, gates check OK and harness (only the 2 CI-provisioned supply-chain checks fail locally, as at b3866a7) succeeded locally; CI verifies the pushed head; next=eligible
