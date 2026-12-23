@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 9
+converge_passes: 10
 converge_gap_passes: 1
 review_rounds: 31
 updated: 2026-12-23
@@ -162,4 +162,8 @@ on the human's behalf.
 - 2026-12-23 — author-side repair batch 8 (maintainer-authorized, PR #250 comment 7992794214, offline report only; sole writer at 5e3df6d, approved design 84ed457 unchanged except the T023 tick): 7be44c1 fixes spec review 6479222813. E5032509262: a resolution with a matched success receipt and transition now confirms only with the instruction's exact-head proof (apply/resolve) or explicit reason (reject); otherwise uncertain/proof or uncertain/reason, and a proof-history gap reads uncertain/history. E5032509274: a receipt-only superseded grouped target resolves its original response like reply-only and transition-only targets: uncertain/history, blocking, instruction link only for a unique unminimized response. 3 new tests (9 subtests failed before the fix); no existing test changed; fixtures byte-identical
 - 2026-12-23 — converge pass 9 (full, intermediate: missing baseline or impact evidence) at 7be44c1 vs main b909f9e, approval bb4e098 (design 84ed457), tree fd2d91c: 55/55 keys checked (18 FR, 9 AC, 8 SC, plan:offline-report, T015-T023, constitution I-VII, 3 tests); 0 gaps, 0 open tasks; checks triage_report (133), fixture_replay (six, interrupted byte-identical and repeatable), focused_baseline (264), diff_check and harness (1544 OK, 2 CI-only skips) succeeded locally; CI verifies the pushed head; next=eligible
 - 2026-12-23 — converged after 9 pass(es); tests green
+- 2026-12-23 — review-history hold preserved; not changed by this feature
+- 2026-12-23 — author-side repair batch 9 (maintainer-authorized, PR #250 comment 7993390661, offline report only; sole writer at 04ab94e, approved design 84ed457 unchanged except the T023 tick): 4f79717 fixes Copilot review 6479632707. E5032780861: index, record and escalation comment identities compare as positive integers, so a JSON boolean or float never binds an index. E5032780914 and E5032780969: proof needs the whole canonical 'Applied in `<sha>`.' first line and exactly one whole 'Evidence: passed at `<rev12>`: [checks](<run URL>)' line; extra text, other labels or a second Evidence line prove nothing. E5032781003: a known reply whose recorded run tested another revision earns no credit at the instruction's revision and stays visible as uncertain history at its run's revision. E5032781048 is a stale generated status block: no count edits. 4 new tests (29 subtests failed before the fix); no existing test changed; fixtures byte-identical; E5020003141 index-render rule unchanged
+- 2026-12-23 — converge pass 10 (full, intermediate: missing baseline or impact evidence) at 4f79717 vs main 872994a (merge-tree clean, no shared paths), approval bb4e098 (design 84ed457), tree 06134a3: 55/55 keys checked (18 FR, 9 AC, 8 SC, plan:offline-report, T015-T023, constitution I-VII, 3 tests); 0 gaps, 0 open tasks; approval_drift []; checks triage_report (137), fixture_replay (six, interrupted byte-identical and repeatable), focused_baseline (264), diff_check and harness (1548 run; only the 2 CI-provisioned supply-chain checks fail locally, as at 04ab94e) succeeded locally; CI verifies the pushed head; next=eligible
+- 2026-12-23 — converged after 10 pass(es); tests green
 - 2026-12-23 — review-history hold preserved; not changed by this feature
