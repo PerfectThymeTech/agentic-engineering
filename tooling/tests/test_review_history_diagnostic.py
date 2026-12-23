@@ -1899,7 +1899,7 @@ class StageRunnerTest(unittest.TestCase):
         unreadable += [entry(status="renamed"), entry(filename=""), entry(filename=None), entry(filename={}),
                        {"status": "modified"}, None, "tooling/ci/x.py", ["docs/a.md"]]
         for bad in unreadable:
-            for files in ([bad], [entry(), bad], [bad, entry()]):
+            for files in ([bad], [entry(filename="docs/z.md"), bad], [bad, entry(filename="docs/z.md")]):
                 with self.subTest(files=files):
                     data = control()
                     data["files"] = files
@@ -1915,7 +1915,7 @@ class StageRunnerTest(unittest.TestCase):
             if path.endswith("/files"):
                 reads.append(path)
                 if len(reads) == 2:
-                    return response(200, [entry(previous_filename={})])
+                    return response(200, [entry(filename="docs/b.md", previous_filename={})])
                 return response(200, [entry()], link=f'<{API}{path}?per_page=100&page=2>; rel="next"')
         data = control()
         data["pull"]["changed_files"] = 2
@@ -1966,8 +1966,62 @@ class StageRunnerTest(unittest.TestCase):
                     self.assertOutcome(result, "equivalence not established", "gates ran PR code")
                     self.assertEqual(history_calls(calls), [])
 
+    def test_gates_needs_a_file_list_without_repeated_filenames(self):
+        # E5037231681, E5037302306: a repeated row can fill the PR total while another file goes unlisted, so a
+        # matching count with a repeated current filename never shows the whole diff (FR-002, research.md R1).
+        def entry(name, **fields):
+            return {"filename": name, "status": "modified", **fields}
+        within = {"repeated row": [entry("docs/a.md"), entry("docs/a.md")],
+                  "repeated after another": [entry("docs/a.md"), entry("docs/b.md"), entry("docs/a.md")],
+                  "repeated with another status": [entry("docs/a.md", status="added"), entry("docs/a.md", status="removed")],
+                  "rename onto a listed name": [entry("docs/a.md"),
+                                                entry("docs/a.md", status="renamed", previous_filename="docs/c.md")]}
+        for name, files in within.items():
+            with self.subTest(name):
+                data = control()
+                data["files"] = files
+                data["pull"]["changed_files"] = len(files)
+                result, _, calls = self.run_stage("gates", data)
+                self.assertOutcome(result, "equivalence not established", "gates ran PR code")
+                self.assertEqual(result.binding["reader_digest"], "unknown")
+                self.assertEqual(history_calls(calls), [])
+                result, _, _ = self.run_stage("sweep", data)
+                self.assertOutcome(result, "agree", "none")
+
+        first = [entry(f"docs/{n}.md") for n in range(100)]
+        for name, second in {"repeated across pages": [entry("docs/0.md"), entry("docs/100.md")],
+                             "repeated last row": [entry("docs/100.md"), entry("docs/99.md")],
+                             "distinct": [entry("docs/100.md"), entry("docs/101.md")]}.items():
+            reads = []
+
+            def paged(method, path, request, second=second):
+                if path.endswith("/files"):
+                    reads.append(path)
+                    if len(reads) == 1:
+                        return response(200, first, link=f'<{API}{path}?per_page=100&page=2>; rel="next"')
+                    return response(200, second)
+            with self.subTest(name):
+                data = control()
+                data["pull"]["changed_files"] = 102
+                result, _, calls = self.run_stage("gates", data, paged)
+                self.assertEqual(len(reads), 2)
+                if name == "distinct":
+                    self.assertOutcome(result, "agree", "none")
+                else:
+                    self.assertOutcome(result, "equivalence not established", "gates ran PR code")
+                    self.assertEqual(result.binding["reader_digest"], "unknown")
+                    self.assertEqual(history_calls(calls), [])
+
+        # Only current names must be unique: a rename away from a name another entry now uses lists both changes.
+        data = control()
+        data["files"] = [entry("docs/b.md", status="renamed", previous_filename="docs/a.md"),
+                         entry("docs/a.md", status="added")]
+        data["pull"]["changed_files"] = 2
+        result, _, _ = self.run_stage("gates", data)
+        self.assertOutcome(result, "agree", "none")
+
     def test_a_readable_file_list_outside_the_gate_scripts_lets_gates_read(self):
-        for files in ([{"filename": "docs/a.md", "status": status} for status in ("added", "modified", "removed")],
+        for files in ([{"filename": f"docs/{status}.md", "status": status} for status in ("added", "modified", "removed")],
                       [{"filename": "docs/a.md"}],
                       [{"filename": "docs/b.md", "status": "renamed", "previous_filename": "docs/a.md"}],
                       [{"filename": "tooling/cipher.py", "status": "renamed", "previous_filename": "tooling/ci.py"}]):

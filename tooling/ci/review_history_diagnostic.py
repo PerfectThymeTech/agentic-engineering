@@ -1745,7 +1745,8 @@ def _live_pull(transport: Transport) -> dict:
 def _gates_ran_pr_code(transport: Transport, pull: dict) -> bool:
     """Gates loads the PR's scripts when its three-dot diff touches `tooling/ci` (R1, Q30).
 
-    Only a listing that holds exactly the bound PR's `changed_files` shows the whole diff.
+    Only a listing that holds exactly the bound PR's `changed_files`, each under a distinct current filename, shows
+    the whole diff.
     """
     total = pull.get("changed_files")
     if type(total) is not int or total < 0:
@@ -1758,6 +1759,8 @@ def _gates_ran_pr_code(transport: Transport, pull: dict) -> bool:
     files = [entry for page in pages for entry in page]
     if len(files) >= FILES_LIMIT or len(files) != total:
         return True
+    # A repeated current filename, on one page or across pages, could fill the total while a file goes unlisted.
+    listed = set()
     for entry in files:
         if not isinstance(entry, dict):
             return True
@@ -1768,6 +1771,9 @@ def _gates_ran_pr_code(transport: Transport, pull: dict) -> bool:
             names.append(entry.get("previous_filename"))
         if any(not isinstance(name, str) or not name or name.startswith("tooling/ci/") for name in names):
             return True
+        if names[0] in listed:
+            return True
+        listed.add(names[0])
     return False
 
 
