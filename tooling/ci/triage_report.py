@@ -20,7 +20,7 @@ import json
 import re
 import sys
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from types import MappingProxyType
 from typing import IO, Mapping
@@ -224,7 +224,7 @@ class Instruction:
     targets: tuple[str, ...]
     created: str
     grouped: bool
-    thread: str | None = None  # The node that supplied an inline instruction.
+    thread: str | None = None  # The node that supplied an inline instruction, or a grouped target's issued node.
 
 
 @dataclass(frozen=True)
@@ -236,6 +236,7 @@ class Selection:
     reason: str = ""
     grouped_source: int | None = None
     stale_inline_source: tuple[int, str | None] | None = None
+    display_revision: str | None = None  # A known response revision shown without binding its instruction.
 
 
 def _text(value: object) -> str:
@@ -704,8 +705,14 @@ def grouped(snapshot: Snapshot) -> list[Selection]:
         # it carries no instruction, so its effects stay blocking history and never earn credit.
         public = _public(snapshot, source)
         return [Selection(entry, state=RECONFIRM, reason=STALE,
-                          grouped_source=source if public and entry in winner.ids else None) for entry in named]
+                          grouped_source=source if public and entry in winner.ids else None,
+                          display_revision=found.revision if entry in winner.ids else None) for entry in named]
     issued_entries = {e["key"]: e for e in record["entries"]}
+
+    def issued(entry: str) -> Instruction:
+        # Each target keeps the node its index was issued for, so proof and effects never match by root alone.
+        return replace(found, thread=issued_entries[entry]["thread"])
+
     observed_threads = {_text(t.get("id")): _raw_thread(t) for t in snapshot.history["threads"]}
     changed = record["head"] != snapshot.head or any(
         e["thread"] in observed_threads and _raw_thread(e["state"]) != observed_threads[e["thread"]]
@@ -715,8 +722,8 @@ def grouped(snapshot: Snapshot) -> list[Selection]:
         return everyone(INCOMPLETE, GAP)
     if changed or issued_entries != current:
         # Keep the original decision attached so its earlier effects stay readable as history, never as credit.
-        return [Selection(entry, found if entry in winner.ids else None, RECONFIRM, STALE) for entry in named]
-    return [_revision(snapshot, entry, found) for entry in winner.ids]
+        return [Selection(entry, issued(entry) if entry in winner.ids else None, RECONFIRM, STALE) for entry in named]
+    return [_revision(snapshot, entry, issued(entry)) for entry in winner.ids]
 
 
 def select(snapshot: Snapshot) -> list[Selection]:
@@ -892,6 +899,8 @@ def judge(snapshot: Snapshot, chosen: Selection) -> Classification:
         if chosen.stale_inline_source:
             source, revision = chosen.stale_inline_source
             via = "inline"
+        elif chosen.display_revision:
+            revision = chosen.display_revision
         links = _links(snapshot, entry, instruction, None, chosen.grouped_source, inline_source=source)
         return Classification(entry, chosen.state, chosen.reason, revision, via, links)
     if not all(snapshot.covered(s) for s in ("threads", "permissions", "commits")):
@@ -1229,8 +1238,8 @@ def effects(snapshot: Snapshot) -> list[Effect]:
         instruction = chosen.instruction
         if not instruction:
             continue
-        for entry in instruction.targets:
-            instructions.setdefault((instruction.source, entry), instruction)
+        # One selection per target: a grouped target's instruction carries that target's issued node.
+        instructions.setdefault((instruction.source, chosen.entry), instruction)
         stale = chosen.state == RECONFIRM and chosen.reason == STALE and instruction.revision
         if stale or not chosen.state and judge(snapshot, chosen).state in (PROVEN, DISMISSED):
             targets[(instruction.source, chosen.entry, instruction.revision)] = None

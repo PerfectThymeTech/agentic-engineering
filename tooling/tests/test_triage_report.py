@@ -2240,9 +2240,10 @@ class EffectReportTest(unittest.TestCase):
             for after in (None, later):
                 with self.subTest(observed=observed, after=after):
                     result = self.responded_at_new(bound=False, observed=observed, after=after)
+                    # E5033745228: the response's known revision is shown, but no instruction is reattached.
                     self.assertEqual([(i["entry"], i["state"], i["reason"], i["revision"], i["via"], i["links"])
                                       for i in result["items"]],
-                                     [("E10", "reconfirmation_required", "stale", None, "unknown",
+                                     [("E10", "reconfirmation_required", "stale", self.NEW, "unknown",
                                        {"instruction": link,
                                         "thread": "https://github.com/octo/repo/pull/14#discussion_r10"})])
                     self.assertTrue(result["effects"])
@@ -2257,6 +2258,83 @@ class EffectReportTest(unittest.TestCase):
         unbound["head"] = self.NEW
         self.assertEqual([(s.entry, s.instruction, s.state, s.reason, s.grouped_source) for s in selected(unbound)],
                          [("E10", None, "reconfirmation_required", "stale", 901)])
+
+    def test_unbound_response_revision_is_display_only_for_its_named_targets(self):
+        """E5033745228: only the response's own targets show its revision; nothing else changes."""
+        document = acknowledged((10, 30))
+        recorded = document["history"]
+        code = recorded["indexes"][0]["code"]
+        recorded["timeline"][1]["body"] = f"triage: resolve E10 @{code}"
+        recorded["timeline"].insert(1, comment(899, f"triage: resolve E30 @{code}", "2026-12-02T01:00:00Z",
+                                               login="reader"))
+        recorded["commits"].append({"sha": self.NEW, "pushed_at": "2026-12-02T12:00:00Z"})
+        document["head"] = self.NEW
+        loaded = report.load(document)
+        self.assertEqual([(s.entry, s.instruction, s.grouped_source, s.display_revision)
+                          for s in report.select(loaded)],
+                         [("E30", None, None, None), ("E10", None, 901, self.NEW)])
+        self.assertEqual([(c.entry, c.state, c.reason, c.revision, c.via) for c in report.classify(loaded)],
+                         [("E30", "reconfirmation_required", "stale", None, "unknown"),
+                          ("E10", "reconfirmation_required", "stale", self.NEW, "unknown")])
+        self.assertFalse(any(e.state == "confirmed" for e in report.effects(loaded)))
+
+    def issued_node(self, node, receipt_node=None, moved=False, superseded=False):
+        """interrupted() with both effects published and observed. E10's index was issued for node PRRT_10;
+        the thread, its reply, receipts and transition are now recorded under `node`."""
+        document = interrupted()
+        recorded = document["history"]
+        recorded["threads"][0].update(id=node, isResolved=True, resolvedBy=dict(BOT))
+        recorded["runs"][-1]["conclusion"] = "success"
+        recorded["publications"] = [receipt("reply", thread=receipt_node or node, reply=15),
+                                    receipt("resolution", thread=receipt_node or node)]
+        recorded["timeline"].append({"event": "review_thread_resolution", "source": 901, "root": 10,
+                                     "thread": receipt_node or node, "revision": HEAD, "run": RUN, "attempt": 1,
+                                     "before": False, "after": True})
+        if superseded:
+            recorded["timeline"].append(comment(902, "triage: explain why", "2026-12-03T01:00:00Z"))
+        if moved:
+            return self.moved(document)
+        return report.render(report.load(document))
+
+    def test_grouped_effects_keep_the_issued_thread_node(self):
+        """E5033745245: a matching root on another node never confirms a grouped reply or resolution."""
+        link = "https://github.com/octo/repo/pull/14#issuecomment-901"
+        # Control: the issued node, current or as history after a push, confirms both kinds.
+        for moved in (False, True):
+            result = self.issued_node("PRRT_10", moved=moved)
+            self.assertEqual([(e["kind"], e["state"], e["revision"], e["current"], e.get("thread"))
+                              for e in result["effects"]],
+                             [(kind, "confirmed", HEAD, not moved, 10) for kind in report.KINDS])
+            self.assertIn("reply", result["effects"][0]["links"])
+        for receipt_node in (None, "PRRT_10"):
+            for moved in (False, True):
+                with self.subTest(receipt_node=receipt_node, moved=moved):
+                    result = self.issued_node("PRRT_99", receipt_node=receipt_node, moved=moved)
+                    self.assertEqual([(i["entry"], i["state"], i["reason"], i["revision"], i["via"])
+                                      for i in result["items"]],
+                                     [("E10", "reconfirmation_required", "stale", HEAD, "grouped")])
+                    self.assertEqual([(e["kind"], e["state"], e["blocking"], e["revision"], e["current"])
+                                      for e in result["effects"]],
+                                     [(kind, "uncertain", True, HEAD, not moved) for kind in report.KINDS])
+                    for effect in result["effects"]:
+                        self.assertNotIn("thread", effect)  # The changed node is no verified identity.
+                        self.assertNotIn("reply", effect["links"])
+                        self.assertEqual(effect["links"]["instruction"], link)
+        # The stale selection keeps the issued node, so proof and both readers look up that thread only.
+        document = interrupted()
+        document["history"]["threads"][0]["id"] = "PRRT_99"
+        [chosen] = selected(document)
+        self.assertEqual((chosen.state, chosen.reason, chosen.instruction.thread), ("reconfirmation_required",
+                                                                                     "stale", "PRRT_10"))
+        # Missing issued context: both nodes stay history without credit.
+        for node in ("PRRT_10", "PRRT_99"):
+            with self.subTest(node=node, superseded=True):
+                result = self.issued_node(node, superseded=True)
+                self.assertEqual([(e["kind"], e["state"], e["blocking"], e["missing"]) for e in result["effects"]],
+                                 [(kind, "uncertain", True, ["history"]) for kind in report.KINDS])
+        # Bound current selections carry their own issued node, target by target.
+        self.assertEqual([(s.entry, s.instruction.thread) for s in selected(six())],
+                         [(f"E{root}", f"PRRT_{root}") for root in ROOTS])
 
     def test_attributed_reply_survives_without_source_or_receipt(self):
         for origin in ("known", "missing", "ambiguous"):
