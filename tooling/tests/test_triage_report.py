@@ -691,6 +691,36 @@ class GroupSelectionTest(unittest.TestCase):
                 self.assertNotIn("instruction", item["links"])
                 self.assertEqual(result["effects"], [])
 
+    def test_index_identities_must_be_positive_integers(self):
+        """E5032780861: a JSON boolean or other non-integer never binds as the index or escalation ID."""
+        def issued(escalation):
+            document = acknowledged((10,))
+            recorded = document["history"]
+            recorded["threads"][0]["comments"][1]["databaseId"] = escalation
+            recorded["indexes"] = [record(recorded["threads"])]
+            recorded["indexes"][0]["comment"] = 1
+            recorded["timeline"] = [index(cid=1, body=recorded["indexes"][0]["rendered"]),
+                                    comment(901, f"triage: resolve E10 @{recorded['indexes'][0]['code']}",
+                                            "2026-12-03T00:00:00Z")]
+            return document
+        proven = [("E10", "proven_fix", "matching_proof")]
+        self.assertEqual(classified(issued(11)), proven)
+        self.assertEqual(classified(issued(1)), proven)
+        cases = [("index", value) for value in (True, 1.0, "1", None)] + \
+                [("comment", value) for value in (True, 1.0, "1")] + \
+                [("escalation", value) for value in (True, 1.0, "1")]
+        for field, value in cases:
+            with self.subTest(field=field, value=value):
+                document = issued(1)
+                recorded = document["history"]
+                if field == "index":
+                    recorded["timeline"][0]["id"] = value
+                elif field == "comment":
+                    recorded["indexes"][0]["comment"] = value
+                else:
+                    recorded["indexes"][0]["entries"][0]["escalation"] = value
+                self.assertEqual(classified(document), [("E10", "reconfirmation_required", "unclear_claim")])
+
     def test_unclaimed_index_requires_one_original_response_across_all_comments(self):
         for action in ("resolve", "reject"):
             with self.subTest(action=action):
@@ -909,6 +939,43 @@ class ProofTest(unittest.TestCase):
                 result = report.render(report.load(document))
                 self.assertEqual(result["head"], HEAD)
                 self.assertIsNone(result["items"][0]["revision"])
+
+    def test_proof_needs_the_whole_canonical_applied_and_checks_lines(self):
+        """E5032780914, E5032780969: extra text around the SHA or checks URL proves nothing."""
+        applied = f"Applied in `{FIX}`."
+        checks = f"Evidence: passed at `{HEAD[:12]}`: [checks](https://github.com/octo/repo/actions/runs/7/attempts/1)"
+        malformed = {
+            "applied prefix": (applied, f"Applied in unrelated `{FIX}`."),
+            "applied suffix": (applied, f"Applied in `{FIX}`. and more"),
+            "applied unquoted": (applied, f"Applied in {FIX}."),
+            "applied no period": (applied, f"Applied in `{FIX}`"),
+            "applied short sha": (applied, f"Applied in `{FIX[:12]}`."),
+            "evidence forged text": (checks, checks.replace("[checks](", "forged text (")),
+            "evidence other label": (checks, checks.replace("[checks]", "[logs]")),
+            "evidence suffix": (checks, checks + " and more"),
+            "evidence prefix": (checks, checks.replace(": [checks]", ": see [checks]")),
+            "evidence other host": (checks, checks.replace("https://github.com/", "https://example.com/")),
+            "evidence other repo": (checks, checks.replace("octo/repo", "octo/fork")),
+            "evidence second line": (checks, f"{checks}\nEvidence: passed at `{HEAD[:12]}`: other"),
+        }
+        for grouped in (False, True):
+            with self.subTest(grouped=grouped, case="canonical"):
+                self.assertEqual(classified(acknowledged((10,), grouped=grouped)),
+                                 [("E10", "proven_fix", "matching_proof")])
+            for name, (before, after) in malformed.items():
+                with self.subTest(grouped=grouped, case=name):
+                    document = acknowledged((10,), grouped=grouped)
+                    recorded = document["history"]
+                    found = recorded["threads"][0]["comments"][2]
+                    found["body"] = found["body"].replace(before, after)
+                    if grouped:  # Issue the index over the recorded thread, so only the proof differs.
+                        recorded["indexes"] = [record(recorded["threads"])]
+                        recorded["timeline"] = [index(body=recorded["indexes"][0]["rendered"]),
+                                                comment(901, f"triage: resolve E10 @{recorded['indexes'][0]['code']}",
+                                                        "2026-12-03T00:00:00Z")]
+                    reason = "missing_proof" if grouped else "edit"  # A resolve, or an apply that needs the edit.
+                    self.assertEqual(classified(document), [("E10", "outstanding", reason)])
+                    self.assertNotIn("verdict", report.render(report.load(document))["items"][0]["links"])
 
     def test_malformed_later_verdict_blocks_older_proof(self):
         document = acknowledged((10,), grouped=False)
@@ -1805,6 +1872,17 @@ class EffectTest(unittest.TestCase):
             self.comments(document).append(reply)
         self.assertEqual(self.changed(conflicting_reply)[0], ("E10", "reply", "uncertain", ("observation",)))
 
+    def test_published_reply_needs_the_whole_canonical_proof_lines(self):
+        """E5032780914, E5032780969: a reply with extra text around its SHA or checks URL confirms nothing."""
+        link = "[checks](https://github.com/octo/repo/actions/runs/7/attempts/1)"
+        for before, after in ((f"Applied in `{FIX}`.", f"Applied in unrelated `{FIX}`."),
+                              (link, link.replace("[checks](", "forged text ("))):
+            with self.subTest(after=after):
+                def forged(document):
+                    comment = self.comments(document)[-1]
+                    comment["body"] = comment["body"].replace(before, after)
+                self.assertEqual(self.changed(forged)[0], ("E10", "reply", "uncertain", ("observation",)))
+
     def test_unreceipted_disposition_with_conflicting_head_is_uncertain(self):
         def unreceipted(document, body):
             self.comments(document)[-1]["body"] = body
@@ -1980,6 +2058,44 @@ class EffectReportTest(unittest.TestCase):
         self.assertEqual({(e["state"], e["revision"], e["current"]) for e in six_moved["effects"]},
                          {("absent", HEAD, False)})
         self.assertEqual(len(six_moved["effects"]), 12)
+
+    def test_known_reply_from_a_run_at_another_revision_earns_no_current_credit(self):
+        """E5032781003: a known reply's recorded run must have tested the instruction's revision."""
+        def reading(document):
+            return [(e["kind"], e["state"], e["revision"], e["current"], e["missing"], "reply" in e["links"])
+                    for e in report.render(report.load(document))["effects"]]
+        self.assertEqual(reading(interrupted())[0], ("reply", "confirmed", HEAD, True, [], True))
+        for receipts in (True, False):
+            for moved in (False, True):
+                with self.subTest(receipts=receipts, moved=moved):
+                    document = interrupted()
+                    recorded = document["history"]
+                    recorded["runs"][-1]["head_sha"] = OLD
+                    if not receipts:
+                        recorded["publications"].clear()
+                    if moved:
+                        document["head"] = self.NEW
+                        recorded["commits"].append({"sha": self.NEW, "pushed_at": "2026-12-04T00:00:00Z"})
+                    found = reading(document)
+                    self.assertFalse(any(state == "confirmed" or link for _, state, _, _, _, link in found))
+                    replies = [row for row in found if row[0] == "reply"]
+                    self.assertEqual(replies[0][:4], ("reply", "uncertain", HEAD, not moved))
+                    self.assertEqual(replies[0][4], ["receipt"] if receipts else ["observation"])
+                    # The reply stays visible as uncertain history at the revision its run tested.
+                    self.assertEqual(replies[1], ("reply", "uncertain", OLD, False, ["source", "receipt"], False))
+        dismissal = history([thread(10, person(13, "triage: reject -- already covered", "2026-12-03T00:00:00Z"),
+                                    triage(15, "Not applied: already covered\n"
+                                           "Decision E10: [decision](https://github.com/octo/repo/pull/14#discussion_r13)",
+                                           "2026-12-03T00:05:00Z", footer=footer()))],
+                            runs=[{"id": RUN, "attempt": 1, "head_sha": OLD, "ref": "refs/heads/feature",
+                                   "path": TRIAGE_PATH}],
+                            publications=[receipt("reply", source=13, action="reject", reason="already covered",
+                                                  reply=15)])
+        found = reading(dismissal)
+        self.assertEqual([row[:4] for row in found if row[0] == "reply"],
+                         [("reply", "uncertain", HEAD, True), ("reply", "uncertain", OLD, False)])
+        dismissal["history"]["runs"][0]["head_sha"] = HEAD
+        self.assertEqual(reading(dismissal)[0][:2], ("reply", "confirmed"))
 
     def test_attributed_reply_survives_without_source_or_receipt(self):
         for origin in ("known", "missing", "ambiguous"):

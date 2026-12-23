@@ -540,7 +540,8 @@ def _claim_conflict(snapshot: Snapshot, attempts: list[dict], claim: int, issued
 def _bound_index(snapshot: Snapshot, index: dict, record: dict) -> bool:
     body, head, issued = _text(index.get("body")), _text(record.get("head")), _time(record.get("issued"))
     claim, entries, code = record.get("claim"), record.get("entries"), _text(record.get("code"))
-    if (index.get("id") != _number(record.get("comment")) or not _number(record.get("comment"))
+    # Both identities must be positive integers; a JSON boolean never stands in for a comment ID.
+    if (_number(index.get("id")) != _number(record.get("comment")) or not _number(record.get("comment"))
             or index.get("minimized") or body != record.get("rendered") or not issued
             or not _HEAD.fullmatch(head) or not isinstance(entries, list) or not entries
             or (claim is not None and not _number(claim))):
@@ -563,7 +564,7 @@ def _bound_index(snapshot: Snapshot, index: dict, record: dict) -> bool:
                 or key != f"E{comments[0]['databaseId']}"):
             return False
         escalation, escalated_at = next(_escalations(comments), (None, ""))
-        if not escalation or not escalated_at or escalation["databaseId"] != entry.get("escalation"):
+        if not escalation or not escalated_at or escalation["databaseId"] != _number(entry.get("escalation")):
             return False
         if decision == "handoff":
             handoff = triage_decisions.handoff(escalation)
@@ -783,13 +784,16 @@ def _contains_commit(snapshot: Snapshot, revision: str, fix: str) -> bool:
 def _proof_reference(snapshot: Snapshot, body: str, revision: str) -> tuple[str, tuple[int, int]] | None:
     if not triage_decisions.completed(body, "resolve", revision):
         return None
-    commit = re.match(r"Applied in [^\n]*?\b([0-9a-f]{40})\b", body)
+    # Only the canonical lines, whole: extra text around a SHA or checks URL proves nothing.
+    commit = re.match(r"Applied in `([0-9a-f]{40})`\.$", body, re.M)
     server = re.escape(f"https://github.com/{snapshot.pr.repository}/actions/runs/")
-    evidence = re.findall(rf"^Evidence: passed at `{revision[:12]}`: [^\n]*?\({server}([1-9][0-9]*)/attempts/([1-9][0-9]*)\)",
-                          body, re.M)
-    if not commit or len(evidence) != 1:
+    lines = [line for line in body.splitlines() if line.startswith("Evidence:")]
+    evidence = re.fullmatch(rf"Evidence: passed at `{revision[:12]}`: "
+                            rf"\[checks\]\({server}([1-9][0-9]*)/attempts/([1-9][0-9]*)\)", lines[0]) \
+        if len(lines) == 1 else None
+    if not commit or not evidence:
         return None
-    run, attempt = evidence[0]
+    run, attempt = evidence.groups()
     return commit[1], (int(run), int(attempt))
 
 
@@ -989,6 +993,10 @@ def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruct
         if references != [source] or attribution not in body.splitlines():
             doubtful = True
             continue
+        observed = _observed_reply_revision(snapshot, comment, body)
+        if observed is not None and observed != revision:
+            doubtful = True  # Its recorded run tested another revision; never credit it to this one.
+            continue
         if instruction.action == "reject":
             matches = bool(instruction.reason and body.splitlines()[0] == f"Not applied: {instruction.reason}")
         else:
@@ -1126,7 +1134,7 @@ def _historical_inline(snapshot: Snapshot, source: int, thread: dict | None) -> 
         return None
     comments = thread["comments"]
     positions = [pos for pos, comment in enumerate(comments[1:], 1) if isinstance(comment, dict)
-                 and comment.get("databaseId") == source]
+                 and _number(comment.get("databaseId")) == source]
     if len(positions) != 1:
         return None
     # Reconstruct intent at the original comment, not at the current decision or escalation.
@@ -1189,12 +1197,14 @@ def _observed_replies(snapshot: Snapshot, selections: Mapping[tuple[int, str], I
                         instruction = _historical_grouped(snapshot, source, entry)
                         context_missing = True
                 created = _time(comment.get("createdAt"))
-                if instruction and instruction.revision:
+                verified = (len(references) == 1 and _number(comment.get("databaseId")) and trusted_reply(comment)
+                            and _thread(snapshot, entry) is thread)
+                revision = _observed_reply_revision(snapshot, comment, body) if verified else None
+                if instruction and instruction.revision and not (revision and revision != instruction.revision):
                     if not created or created >= instruction.created:
                         yield (source, entry, instruction.revision), (instruction, context_missing)
-                elif (len(references) == 1 and _number(comment.get("databaseId")) and trusted_reply(comment)
-                      and _thread(snapshot, entry) is thread):
-                    revision = _observed_reply_revision(snapshot, comment, body)
+                elif verified:
+                    # Unknown source, or a recorded run at another revision: history without credit.
                     yield (source, entry, revision), (None, True)
 
 
