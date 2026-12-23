@@ -2294,6 +2294,86 @@ class EffectTest(unittest.TestCase):
         self.assertEqual(self.changed(lambda d: (closed(dict(BOT))(d), d["history"]["publications"].pop()))[1],
                          ("E10", "resolution", "uncertain", ("receipt",)))
 
+    def test_unrecognized_resolver_never_reports_uninspected_zero_readbacks(self):
+        """E5036220695: without a recognized resolver the transitions are still read and counted."""
+        transition = {"event": "review_thread_resolution", "source": 901, "root": 10, "thread": "PRRT_10",
+                      "revision": HEAD, "run": RUN, "attempt": 1, "before": False, "after": True}
+        resolvers = {"omitted": ..., "null": None, "user": {"__typename": "User", "login": "maintainer"},
+                     "other bot": {"__typename": "Bot", "login": "dependabot"}, "mistyped": "github-actions"}
+        for name, resolver in resolvers.items():
+            for observed in (0, 1):
+                with self.subTest(resolver=name, observed=observed):
+                    document = interrupted()
+                    state = document["history"]["threads"][0]
+                    state["isResolved"] = True
+                    if resolver is not ...:
+                        state["resolvedBy"] = resolver
+                    document["history"]["timeline"].extend([transition] * observed)
+                    resolution = report.effects(report.load(document))[1]
+                    self.assertEqual((resolution.state, resolution.blocking, resolution.missing),
+                                     ("uncertain", True, ("transition",)))
+                    # A matching transition counts once; with complete history and none recorded, zero is proven.
+                    self.assertEqual(dict(resolution.observations), {"receipts": 1, "readbacks": observed})
+        document = interrupted()
+        document["history"]["threads"][0]["isResolved"] = True
+        document["history"]["timeline"].append(transition)
+        document["coverage"]["timeline"] = "missing_page"
+        resolution = report.effects(report.load(document))[1]
+        self.assertEqual(dict(resolution.observations), {"receipts": None, "readbacks": None})  # Unknown, not 0.
+
+    @staticmethod
+    def inline_reply(cid, source=901, at="2026-12-03T00:06:00Z"):
+        url = f"https://github.com/octo/repo/pull/14#discussion_r{source}"
+        return triage(cid, f"Applied in `{FIX}`.\nEvidence: passed at `{HEAD[:12]}`: "
+                           f"[checks](https://github.com/octo/repo/actions/runs/7/attempts/1)\n\n"
+                           + report.triage_decisions.recheck_line(10, url), at, footer=footer())
+
+    @staticmethod
+    def readings(document):
+        return [(e.kind, e.state, e.blocking, e.missing, dict(e.observations), e.links.get("instruction"),
+                 e.links.get("reply")) for e in report.effects(report.load(document))]
+
+    def test_inline_and_grouped_sources_sharing_a_numeric_id_never_overwrite_each_other(self):
+        """E5036220704: receipts and transitions name only the numeric ID, so at one target and revision an
+        inline and a grouped source stay separate, blocking and uncredited, whichever reply comes last."""
+        pr = "https://github.com/octo/repo/pull/14"
+        unknown = {"receipts": None, "readbacks": None}
+        expected = [(kind, "uncertain", True, ("source",), unknown, f"{pr}#{anchor}901", None)
+                    for anchor in ("discussion_r", "issuecomment-") for kind in ("reply", "resolution")]
+        for replies in ((15,), (16,), (15, 16), (16, 15), ()):
+            for resolved in (False, True):
+                with self.subTest(replies=replies, resolved=resolved):
+                    document = interrupted()
+                    comments = self.comments(document)
+                    grouped = comments.pop()
+                    comments.insert(3, person(901, "triage: apply", "2026-12-02T12:00:00Z"))
+                    posted = {15: grouped, 16: self.inline_reply(16)}
+                    comments.extend(posted[cid] for cid in replies)
+                    # Receipts that could only fit the inline instruction's action stay unbound too.
+                    document["history"]["publications"] = [
+                        receipt("reply", reply=16, action="apply"),
+                        receipt("resolution", action="apply", outcome="failure", readback="absent")]
+                    if resolved:
+                        self.resolve(document)
+                    self.assertEqual(self.readings(document), expected)
+                    items = [row.get("item") for row in report.render(report.load(document))["effects"]]
+                    self.assertTrue(items[0] == items[1] != items[2] == items[3] and None not in items)
+
+    def test_one_numeric_id_at_another_revision_keeps_each_source_reading(self):
+        """E5036220704 control: an inline source at another revision never replaces the grouped source."""
+        pr = "https://github.com/octo/repo/pull/14"
+        document = interrupted()
+        self.comments(document).insert(3, person(901, "triage: apply", "2026-12-01T11:00:00Z"))
+        grouped = self.readings(interrupted())
+        self.assertEqual(grouped[0][:4] + grouped[1][:4],
+                         ("reply", "confirmed", False, ()) + ("resolution", "absent", False, ()))
+        self.assertEqual(self.readings(document),
+                         [("reply", "absent", False, (), {"receipts": 0, "readbacks": 0}, f"{pr}#discussion_r901", None),
+                          ("resolution", "absent", False, (), {"receipts": 0, "readbacks": 0},
+                           f"{pr}#discussion_r901", None),
+                          *grouped])
+        self.assertEqual([e.revision for e in report.effects(report.load(document))], [FIX, FIX, HEAD, HEAD])
+
     def test_confirmed_resolution_does_not_depend_on_reply_readback(self):
         for reply_id in (None, 15):
             with self.subTest(reply_id=reply_id):

@@ -1116,11 +1116,11 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
         closer = thread.get("resolvedBy") if isinstance(thread.get("resolvedBy"), dict) else {}
         present = thread.get("isResolved") is True and closer.get("__typename") == "Bot" \
             and closer.get("login") in _TRIAGE_AUTHORS
-        if thread.get("isResolved") is not False and not present:
-            return effect(UNCERTAIN, "transition", seen=0)  # A closed conversation alone proves nothing.
-        seen, origins, doubtful = [], set(), False
+        seen, origins = [], set()
         transitions, doubtful = _resolution_transitions(snapshot, source, entry, revision, thread)
-        count = len(transitions)
+        count = len(transitions)  # Read before any verdict, so a count is never reported without inspection.
+        if thread.get("isResolved") is not False and not present:
+            return effect(UNCERTAIN, "transition", seen=count)  # A closed conversation alone proves nothing.
         if doubtful:
             return effect(UNCERTAIN, "transition", seen=count)
     receipt_states: dict[tuple[int, int], set[str]] = {}
@@ -1212,8 +1212,9 @@ def _observed_reply_revision(snapshot: Snapshot, comment: dict, body: str) -> st
     return head if _HEAD.fullmatch(head) else None
 
 
-def _observed_replies(snapshot: Snapshot, selections: Mapping[tuple[int, str], Instruction]
-                      ) -> Iterator[tuple[tuple[int, str, str | None], tuple[Instruction | None, bool]]]:
+def _observed_replies(snapshot: Snapshot, selections: Mapping[tuple[int, str, bool], Instruction]
+                      ) -> Iterator[tuple[tuple[int, str, str | None], bool, tuple[Instruction | None, bool]]]:
+    """Each attributed reply with its source's comment type (grouped or inline), which the key keeps."""
     for thread in snapshot.history["threads"]:
         comments = thread.get("comments")
         if not isinstance(comments, list) or not comments or not isinstance(comments[0], dict):
@@ -1229,12 +1230,12 @@ def _observed_replies(snapshot: Snapshot, selections: Mapping[tuple[int, str], I
             references = attribution.findall(body)
             for anchor, reference in references:
                 source = int(reference)
-                context_missing = False
-                if anchor == "discussion_r":
+                context_missing, grouped = False, anchor != "discussion_r"
+                if not grouped:
                     instruction = _historical_inline(snapshot, source, thread)
                 else:
-                    instruction = selections.get((source, entry))
-                    if not instruction or not instruction.grouped:
+                    instruction = selections.get((source, entry, True))
+                    if not instruction:
                         # The original response identifies the effect, not the full issued context.
                         instruction = _historical_grouped(snapshot, source, entry)
                         context_missing = True
@@ -1244,24 +1245,25 @@ def _observed_replies(snapshot: Snapshot, selections: Mapping[tuple[int, str], I
                 revision = _observed_reply_revision(snapshot, comment, body) if verified else None
                 if instruction and instruction.revision and not (revision and revision != instruction.revision):
                     if not created or created >= instruction.created:
-                        yield (source, entry, instruction.revision), (instruction, context_missing)
+                        yield (source, entry, instruction.revision), grouped, (instruction, context_missing)
                 elif verified:
                     # Unknown source, or a recorded run at another revision: history without credit.
-                    yield (source, entry, revision), (None, True)
+                    yield (source, entry, revision), grouped, (None, True)
 
 
 def effects(snapshot: Snapshot) -> list[Effect]:
     """Read both kinds independently for acknowledgments, receipts, replies and resolution observations.
     Repeated observations count once; an earlier revision stays history, never current credit."""
     selections = select(snapshot)
-    instructions: dict[tuple[int, str], Instruction] = {}
+    # Keyed by comment type too: an inline and a grouped comment can share a numeric ID.
+    instructions: dict[tuple[int, str, bool], Instruction] = {}
     targets: dict[tuple[int, str, str], None] = {}
     for chosen in selections:
         instruction = chosen.instruction
         if not instruction:
             continue
         # One selection per target: a grouped target's instruction carries that target's issued node.
-        instructions.setdefault((instruction.source, chosen.entry), instruction)
+        instructions.setdefault((instruction.source, chosen.entry, instruction.grouped), instruction)
         stale = chosen.state == RECONFIRM and chosen.reason == STALE and instruction.revision
         if stale or not chosen.state and judge(snapshot, chosen).state in (PROVEN, DISMISSED):
             targets[(instruction.source, chosen.entry, instruction.revision)] = None
@@ -1278,10 +1280,19 @@ def effects(snapshot: Snapshot) -> list[Effect]:
             raise ValueError("receipt")  # A receipt without an identity is misshapen input.
         targets[(source, f"E{root}", revision)] = None
         receipts.setdefault((source, f"E{root}", revision, receipt["kind"]), []).append(receipt)
-    observed = dict(_observed_replies(snapshot, instructions))
-    for (source, entry, revision), (instruction, _) in observed.items():
-        if instruction is not None and revision is not None:
-            targets.setdefault((source, entry, revision), None)
+    observed: dict[tuple[int, str, str | None], dict[bool, tuple[Instruction | None, bool]]] = {}
+    for target, grouped, observation in _observed_replies(snapshot, instructions):
+        observed.setdefault(target, {})[grouped] = observation
+        if observation[0] is not None and target[2] is not None:
+            targets.setdefault(target, None)
+
+    def typed(source: int, entry: str) -> dict[bool, Instruction]:
+        """The identifiable instruction of each comment type with this numeric ID for this target."""
+        found = {grouped: instructions.get((source, entry, grouped)) for grouped in (False, True)}
+        found[False] = found[False] or _historical_inline(snapshot, source, _thread(snapshot, entry))
+        found[True] = found[True] or _historical_grouped(snapshot, source, entry)
+        return {grouped: instruction for grouped, instruction in found.items() if instruction}
+
     unattributed: dict[tuple[int, str, str | None], set[str]] = {}
     for event in snapshot.history["timeline"]:
         if event.get("event") != "review_thread_resolution":
@@ -1300,13 +1311,32 @@ def effects(snapshot: Snapshot) -> list[Effect]:
     results = []
     for target in dict.fromkeys((*targets, *observed)):
         source, entry, revision = target
-        observation = observed.get(target)
+        replies = observed.get(target, {})
+        candidates = {grouped: instruction for grouped, instruction in typed(source, entry).items()
+                      if instruction.revision == revision}
+        kinds = {*replies, *candidates}
+        if target in targets and len(kinds) > 1:
+            # Receipts and transitions name only the numeric ID: with an inline and a grouped source at this
+            # target and revision, neither can be bound uniquely, and one type's reply never picks the
+            # other's evidence. Each source keeps its own blocking rows, with no credit and no counts.
+            for grouped in sorted(kinds):
+                instruction = (replies.get(grouped) or (None, True))[0] or candidates.get(grouped)
+                identity = _identity(snapshot, entry, instruction.thread if instruction else None)
+                for kind in KINDS:
+                    results.append(Effect(source, identity, revision, kind, {"receipts": None, "readbacks": None},
+                                          UNCERTAIN, ("source",), _links(snapshot, entry, instruction, None)))
+            continue
+        # Otherwise every attributed reply here has one comment type, or none identifies its source.
+        observation = next(iter(replies.values()), None)
         orphan_reply = observation is not None and observation[0] is None
         if observation is not None:
             instruction, context_missing = observation
         else:
-            instruction = (instructions.get((source, entry))
-                           or _historical_inline(snapshot, source, _thread(snapshot, entry)))
+            selected = [instructions[key] for key in ((source, entry, False), (source, entry, True))
+                        if key in instructions]
+            matching = [instruction for instruction in selected if instruction.revision == revision]
+            instruction = (matching or selected or [None])[0] \
+                or _historical_inline(snapshot, source, _thread(snapshot, entry))
             context_missing = False
             if not instruction:  # A receipt or transition alone still finds its original response.
                 instruction = _historical_grouped(snapshot, source, entry)
@@ -1327,11 +1357,9 @@ def effects(snapshot: Snapshot) -> list[Effect]:
             continue  # Each of its readings already treats the unattributed observation as uncertainty.
         # A transition without a full identity is never absence: one blocking row, attributed to no other revision.
         node = nodes.pop() if len(nodes) == 1 else ""
-        instruction = (instructions.get((source, entry))
-                       or _historical_inline(snapshot, source, _thread(snapshot, entry))
-                       or _historical_grouped(snapshot, source, entry))
-        if instruction and known and instruction.revision != known:
-            instruction = None
+        # Display only: a link only when one source of either comment type can be meant.
+        options = [i for i in typed(source, entry).values() if not known or i.revision == known]
+        instruction = options[0] if len(options) == 1 else None
         if instruction and instruction.thread and instruction.thread != node:
             node = ""
         results.append(Effect(source, _identity(snapshot, entry, node), known, "resolution",
