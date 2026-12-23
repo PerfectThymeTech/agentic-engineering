@@ -53,9 +53,12 @@ remaining allowance and limit (unknown until `GET /rate_limit` reports it)
 and the declared charge per request (REST 1, GraphQL 1). Before a request:
 refuse unless `remaining − charge ≥ ⌈limit × 50%⌉`. After a response: refuse
 when the reported allowance is below 50% or a GraphQL cost exceeds the
-declared charge. An error response's usable rate information (REST headers
-on a non-200 response, GraphQL `rateLimit` with `errors`) is checked the same
-way before the failure is reported (design revision 3). States: `open → refused(<limit>)`. A refusal is final for
+declared charge. Every usable allowance a response reports (its
+`X-RateLimit-*` headers for the request's API, a GraphQL `data.rateLimit`
+with or without `errors`, the baseline's `resources`) is checked the same
+way, whatever the status and even when the body is unreadable or too large,
+before a failure is reported; of several for one API, the most cautious
+becomes the last known allowance (design revision 4). States: `open → refused(<limit>)`. A refusal is final for
 the run.
 
 ## Outcome

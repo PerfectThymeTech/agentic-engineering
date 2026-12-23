@@ -39,10 +39,13 @@ items. The author of the check doesn't tick them.
 - [ ] The reserve is checked before sending, with the request's charge, and
   after every response, the last included. Tests show that a refused request
   is never sent, for REST and for GraphQL.
-- [ ] An error response's usable rate information (REST headers, GraphQL
-  `rateLimit` with `errors`) is checked before a source failure: below the
-  reserve stops with `rate_reserve` and no further request; without usable
-  rate information the stop is `source_unavailable`.
+- [ ] Every usable allowance a response reports (its `X-RateLimit-*`
+  headers for either API, a GraphQL `rateLimit` with or without `errors`,
+  the baseline's `resources`) is checked before a source failure, whatever
+  the status and even when the body is unreadable or too large: below the
+  reserve stops with `rate_reserve` and no further request, and the most
+  cautious report becomes the last known allowance; without any usable
+  reported allowance the stop is `source_unavailable`.
 - [ ] A repeated nonempty page stops the read even when its events have no
   IDs, and valid pages with unrelated ID-less events still pass. The check
   runs before the next REST link or GraphQL cursor is followed, and tests

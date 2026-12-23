@@ -148,6 +148,25 @@ lifts the FR-010 block or amends the #185 hold.
 The last two are one offline repair, implemented only after a fresh
 implementation approval.
 
+### Design revision 4 (implement question, 2026-12-23)
+
+Answer by @marvinbuss to presentation P278i
+([reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8006715801))
+at `8dea5c5`, raised while validating design revision 3 (T024). It reopens
+clarify and every later gate. It doesn't approve implementation, change a
+workflow, authorize a hosted read or dispatch, use a hosted result, lift the
+FR-010 block or amend the #185 hold.
+
+- Q19: Which reported allowance must a failed response have checked against
+  the reserve before it stops with `source_unavailable`? → B: Any usable
+  reported allowance. Every allowance a response reports, in its headers or
+  in its body, is checked against the reserve, whatever the response's
+  status, for both APIs and the baseline read, including a GraphQL response
+  with errors and a response whose body is unreadable or too large. Any
+  report below 50% stops with `rate_reserve` and no further request. A
+  failure without any usable reported allowance still stops with
+  `source_unavailable`. (FR-009, US2 acceptance 7, SC-003)
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Prove the comparison offline (Priority: P1)
@@ -226,10 +245,12 @@ The hosted run itself is not part of the test.
    same repetition, **When** that page is received, **Then** the run stops
    with `repeated_page` and no classification, and no later page is
    requested.
-7. **Given** any response that reports an allowance below the reserve, the
-   last response and an error response included, **When** it is received,
-   **Then** the run stops with `rate_reserve`, without a classification and
-   without another request.
+7. **Given** any response that reports a usable allowance below the reserve,
+   in its headers or its body, whatever its status, the last response, the
+   baseline read, an error response, a GraphQL response with errors and a
+   response whose body is unreadable or too large included, **When** it is
+   received, **Then** the run stops with `rate_reserve`, without a
+   classification and without another request.
 8. **Given** that no trusted entry point can be established within FR-011,
    **When** a maintainer reads the documentation or the ledger, **Then** both
    say that the hosted run is blocked, that the workflow must not be
@@ -272,7 +293,11 @@ outcome. They can say what each outcome leaves undecided.
 - Another job uses the same API allowance during the run: the next response
   shows it, and the check stops if the allowance is below the reserve.
 - A request fails, but its response reports an allowance below the reserve:
-  the check stops with `rate_reserve`, not `source_unavailable`.
+  the check stops with `rate_reserve`, not `source_unavailable`. This holds
+  wherever the response reports it (headers or body), whatever the status,
+  and even when the body is unreadable or too large.
+- One response reports two allowances for the same API, and only one is
+  below the reserve: the check stops with `rate_reserve`.
 - An event has no identity, actor, action, label or time: the check stops.
 - The actor's login matches but the immutable identity doesn't: they are
   different actors, so the check stops.
@@ -362,11 +387,18 @@ outcome. They can say what each outcome leaves undecided.
   minus the request's charge still keeps 50% of the limit; an unknown
   allowance or charge counts as not keeping it. After the response, any
   reported allowance below 50% of the limit stops the check, the last
-  response included. This holds for error responses too: a failed REST or
-  GraphQL response that reports usable rate information is checked against
-  the reserve before it is treated as a source failure, and an allowance
-  below 50% stops the check with `rate_reserve` and no further request. A
-  failure without usable rate information stops with `source_unavailable`.
+  response included. Every usable allowance a response reports is
+  checked: in its headers or its body, whatever its status, for both APIs
+  and for the baseline read, including a GraphQL response with errors and a
+  response whose body is unreadable or too large. An allowance is usable
+  when both its remaining amount and its limit are whole numbers and the
+  remaining amount is between zero and the limit, which is at least one.
+  Allowances are checked before a failed response is treated as a source
+  failure, and any one below 50% stops the check with `rate_reserve` and no
+  further request. When one response reports more than one allowance for an
+  API, every one is checked, and the most cautious becomes the last known
+  allowance. A failure without any usable reported allowance stops with
+  `source_unavailable`.
 
 - **FR-010**: The check MUST start only by hand and run only reviewed code from
   the default branch. It MUST NOT run code or accept instructions from a pull
@@ -449,7 +481,10 @@ outcome. They can say what each outcome leaves undecided.
   without a valid authorization makes zero history requests. At each API's
   reserve boundary the fake transport records that the refused request was
   never sent, including after an error response that reports an allowance
-  below the reserve.
+  below the reserve. Every response path that can report a usable allowance
+  (headers or body, any status, the baseline read, an unreadable or too
+  large body) has an example below the reserve that stops with
+  `rate_reserve`.
 - **SC-004**: Across all simulated outcomes and failures, the output contains
   zero identifiers, logins, tokens or raw history entries.
 - **SC-005**: Comparing the repository and #185 before and after a simulated run

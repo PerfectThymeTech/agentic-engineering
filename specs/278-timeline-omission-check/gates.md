@@ -1,16 +1,16 @@
 ---
 feature: 278-timeline-omission-check
 issue: 278
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 4
 plan: done
 tasks: done
-analyze: passed
+analyze: pending
 analyze_passes: 6
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
+approval: pending
+approved_by:
 implement: pending
 converge: pending
 converge_passes: 2
@@ -150,3 +150,10 @@ on the human's behalf.
 - 2026-12-23 — T024 checks at 79f7225 (T024 not ticked): git diff --stat origin/main (872994a) -- tooling/ci/triage_sweep.py .github/workflows/sdd-gates.yml .github/workflows/sdd-review-triage.md is empty (FR-015); git diff e6a4d41 -- .github/workflows/ is empty; Harness checks Unit tests passed on 79f7225 (CI run 51416750971 attempt 1, job 158874661344, success); locally 1571 tests run, only the 2 known test_supply_chain failures that need CI-installed tools (dependency review action checkout, PSScriptAnalyzer); 142/142 timeline tests OK; PR #282 description links contracts/review-checklist.md at 3d275a7, identical to 79f7225 (git diff 3d275a7 empty) and matching FR-002, FR-008 and FR-009 as revised; no human box ticked
 - 2026-12-23 — T024 rate review: FR-009, US2 acceptance 7 and docs/timeline-omission-check.md require any failed response's reported allowance to be checked, while plan Budget, research R5, data-model and T023 name only REST headers on non-200 and GraphQL rateLimit with errors; offline fake-transport probes at 79f7225 show 4 paths with a reported allowance below 50% stopping source_unavailable (REST 200 oversized body, GET /rate_limit baseline 200 with invalid body, GraphQL 200 errors or unreadable body with low X-RateLimit headers and no usable rateLimit, GraphQL 200 errors with rateLimit above and headers below); interpretation question posted, no design, code, test, docs or workflow change
 - 2026-12-23 — implement question posted (P278i, round 9, Q19): rate information on failed responses; T024 waits for the answer
+- 2026-12-23 — resumed: design revision 4 at 8dea5c5 for @marvinbuss (PR #282 comment 8006715801); sole writer rechecked (only this Copilot run 51424433546 in progress on the branch), PR head 8dea5c5, base main 872994a already merged
+- 2026-12-23 — implement round 9 reply: P278i Q19: B by @marvinbuss (https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8006715801), presented at 8dea5c5; reconcile design revision 4 with FR-009 and US2 acceptance 7 for any usable reported allowance; no implementation under this answer
+- 2026-12-23 — gates reopened for design revision 4 (P278i Q19: B): spec FR-009, US2 acceptance 7, edge case and SC-003 change; implementation approval P278h Q18: A (design 3d275a7) no longer covers the design; T024 stays open; FR-010 block, Q13: B decision and #185 hold unchanged
+- 2026-12-23 — clarify passed after 4 round(s); fresh scan of design revision 4 (FR-009, US2 acceptance 7, edge cases, SC-003, Design revision 4 clarification) found no remaining questions; P278i Q19: B settles every changed behavior
+- 2026-12-23 — plan created or updated: design revision 4 (P278i Q19: B): plan Budget 'Every reported allowance' replaces the design revision 3 error-response rule; research R5, data-model, contracts/output.md, contracts/review-checklist.md and quickstart revised; no code, test, docs or workflow change
+- 2026-12-23 — tasks created or updated: design revision 4 adds Phase 11 (T025, US2, one offline transport and reader repair, tests first); the Polish phase becomes Phase 12 and T024 is reworded to cover Phases 9 to 11; T001-T023 unchanged
+- 2026-12-23 — analyze reset for design revision 4; P278h Q18: A approval of design 3d275a7 superseded

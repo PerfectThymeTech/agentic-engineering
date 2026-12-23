@@ -284,9 +284,50 @@ read.
   Update the `rate_reserve` and `source_unavailable` rows in
   `docs/timeline-omission-check.md`.
 
-## Phase 11: Polish
+## Phase 11: User Story 2 - Design revision 4 for every reported allowance (Priority: P2)
 
-- [ ] T024 Rerun T013's checks on the code from Phases 9 and 10, confirm
+**Goal**: One offline repair of the transport and the reader for P278i Q19:
+B (FR-009, US2 acceptance 7, SC-003, plan *Budget*): every usable allowance
+a response reports, in its headers or its body, is checked against the
+reserve before a failed response becomes `source_unavailable`, whatever its
+status, for both APIs and the baseline read. The workflow isn't changed or
+dispatched (FR-010).
+**Independent test**: simulated runs through the fake transport and the
+fake opener in `tooling/tests/test_timeline_omission.py`. No hosted run,
+dispatch or live read.
+
+- [ ] T025 [US2] In `tooling/ci/timeline_omission.py`, make
+  `UrllibTransport` return the status, headers and a body of at most
+  `MAX_BODY + 1` bytes for every response, an HTTP error and a body that is
+  too large included, and make `Reader` collect every usable allowance a
+  response reports (`X-RateLimit-*` headers for the request's API, a
+  GraphQL `data.rateLimit` with or without `errors`, the baseline's
+  `resources`), check each one against the reserve and keep the most
+  cautious per API, before it maps a non-200 status, a body over
+  `MAX_BODY`, invalid JSON or GraphQL `errors` to `source_unavailable`
+  (plan *Budget*). Keep the required sources of a successful response and
+  the GraphQL cost check. Write tests first in
+  `tooling/tests/test_timeline_omission.py`; before the repair they fail
+  with `source_unavailable` where `rate_reserve` is expected: a REST 200
+  whose body is too large with low headers, a baseline 200 with an invalid
+  body and low headers, a GraphQL 200 with `errors` and no usable
+  `rateLimit` or an unreadable body and low headers, a GraphQL response
+  with a `rateLimit` above and headers below the reserve, and a GraphQL
+  non-200 whose readable body reports a low `rateLimit`; each stops with
+  `rate_reserve` after 1 request and the fake transport records no later
+  request. Positive controls: usable reports above the reserve continue
+  as before; a failure without any usable reported allowance (missing,
+  partial or malformed headers and body) stops with `source_unavailable`;
+  when one response's two reports differ, the most cautious refuses the
+  next request without sending it; no hostile value is printed. Update the
+  transport tests for error bodies and bodies that are too large, and the
+  *Reserve checks* paragraph and the `rate_reserve` and
+  `source_unavailable` rows in `docs/timeline-omission-check.md`. Check:
+  `python3 -m unittest tooling.tests.test_timeline_omission` passes.
+
+## Phase 12: Polish
+
+- [ ] T024 Rerun T013's checks on the code from Phases 9 to 11, confirm
   that `git diff e6a4d41 -- .github/workflows/` is empty, and keep the
   FR-018 checklist link in the pull request description, pointing at the
   revised `contracts/review-checklist.md`. Check: T013's commands pass, the
@@ -298,8 +339,9 @@ T001 → T002 → T003 → T004. T005 needs only T001. T006 needs T001. T007 nee
 T005 and T006. T008 needs T007. T009 needs T004 and T008. T010 needs T009.
 T011 needs T009. T012 and T013 come last, then T014. In Phases 6–8, T015, T016
 and T017 follow T014 in any order, T018 follows T014, T019 needs T015–T018,
-and T020 comes last. In Phases 9–11 (design revision 3), T021, T022 and
-T023 follow T020 in any order, and T024 comes last. All tasks share
+and T020 comes last. In Phases 9–12, T021, T022 and T023 (design revision 3)
+follow T020 in any order, T025 (design revision 4) needs T023, and T024
+comes last. All tasks share
 `tooling/ci/timeline_omission.py` and its test file, so none are `[P]`.
 
 ## Implementation Strategy
@@ -309,7 +351,8 @@ hosted path and Phase 4 documents it. Phases 6–8 apply design revision 2:
 Phase 6 revises the reader, Phase 7 records the blocker and documents the
 revision, and Phase 8 reruns the checks. The hosted run is blocked (FR-010,
 Q13): the workflow isn't dispatched, and no run's result counts until a
-separate human decision lifts the block. Phases 9–11 apply design revision
-3: Phase 9 aligns the ordering test, Phase 10 is the one offline reader
-repair, and Phase 11 reruns the checks. None of them changes the workflow or
-lifts the block. One implement session takes one phase.
+separate human decision lifts the block. Phases 9 and 10 apply design revision
+3: Phase 9 aligns the ordering test, and Phase 10 is its offline reader
+repair. Phase 11 applies design revision 4 (Q19: B), one offline repair
+that checks every reported allowance, and Phase 12 reruns the checks. None
+of them changes the workflow or lifts the block. One implement session takes one phase.

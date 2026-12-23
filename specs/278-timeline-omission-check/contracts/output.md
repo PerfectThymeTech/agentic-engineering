@@ -29,7 +29,7 @@ stopped=<reason>
 | `wrong_repository` | The repository isn't the target |
 | `authorization_missing` | No input, the input isn't digits, or the comment can't be read |
 | `authorization_mismatch` | The comment breaks any rule in [authorization.md](authorization.md) |
-| `source_unavailable` | A history or head request fails or returns invalid JSON, and its response reports no allowance below 50% |
+| `source_unavailable` | A request fails, returns a body that is too large or invalid JSON, or lacks its required allowance, and its response reports no usable allowance below 50% in its headers or body |
 | `incomplete_read` | Completion isn't proven (R2) |
 | `repeated_page` | A page, cursor or event repeats, including a nonempty page whose content equals an earlier page of the same read, with or without event IDs; it stops before the next page is requested |
 | `invalid_event` | A start is missing, or has a malformed, required field |
@@ -41,7 +41,7 @@ stopped=<reason>
 | `page_limit` | A read would need more than 10 pages |
 | `request_limit` | The next request would exceed 40 history requests or 60 in total |
 | `time_limit` | A deadline from FR-009 is reached |
-| `rate_reserve` | The next request's charge would take its API below 50% of its limit, the allowance is unknown, any response reports less than 50% (an error response included), or a GraphQL response reports a cost above the declared charge |
+| `rate_reserve` | The next request's charge would take its API below 50% of its limit, the allowance is unknown, any usable allowance a response reports, in its headers or body, is less than 50% (whatever its status, the baseline, an error response and an unreadable or too large body included), or a GraphQL response reports a cost above the declared charge |
 | `internal_error` | Any other exception |
 
 A stop never includes a classification or counts (FR-008).

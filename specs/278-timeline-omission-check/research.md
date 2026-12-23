@@ -101,12 +101,19 @@ and from how this repository already uses those APIs.
   - Before sending: refuse unless `remaining − charge ≥ ⌈limit × 50%⌉` with the
     last reported values. With an unknown allowance the request isn't sent.
   - After every response, the last included: below 50% stops the run.
-  - Error responses too (design revision 3,
+  - Every reported allowance (design revision 4,
+    [P278i Q19: B](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8006715801),
+    which widens design revision 3's
     [decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#discussion_r5036776685)):
-    a non-200 REST response's `X-RateLimit-*` headers, kept by the
-    transport, and a GraphQL `rateLimit` returned with `errors` are checked
-    before the response is reported as a source failure. Below 50% stops
-    with `rate_reserve`; a failure without usable rate information stops with
+    a response can report an allowance in its `X-RateLimit-*` headers (both
+    APIs, any status, the baseline included) and in its body (a GraphQL
+    `data.rateLimit`, also with `errors`, and the baseline's `resources`).
+    Each usable one is checked before the response is mapped to a source
+    failure, even when the body is unreadable or too large, which is why the
+    transport returns the headers with a body cut at `MAX_BODY + 1` bytes and
+    reads HTTP error bodies the same way. Any one below 50% stops with
+    `rate_reserve`; the most cautious becomes the last known allowance. A
+    failure without any usable reported allowance stops with
     `source_unavailable`.
   - The baselines come from one `GET /rate_limit` before the authorization.
     It reports `resources.core` and `resources.graphql`, and GitHub doesn't
@@ -125,6 +132,17 @@ and from how this repository already uses those APIs.
     decision: a request at exactly 50% would spend the reserve.
   - Assuming the first request of each API fits. Rejected: the allowance is
     unknown then.
+  - Checking only REST headers on a non-200 response and a GraphQL
+    `rateLimit` with `errors` (design revision 3). Rejected by Q19: B: a
+    REST body that is too large, a baseline with an invalid body, and a
+    GraphQL response with `errors` or an unreadable body could report an
+    allowance below the reserve and still stop with `source_unavailable`.
+  - Keeping only the last of several reports for one API. Rejected: when
+    the headers and the body disagree, the higher one could let the next
+    request spend the reserve; the most cautious one can't.
+  - Requiring headers on every GraphQL response or the baseline. Rejected:
+    their bodies already carry the required allowance, and a missing
+    optional header must not turn a good response into a failure.
 
 ## R6. Listed maintainers
 

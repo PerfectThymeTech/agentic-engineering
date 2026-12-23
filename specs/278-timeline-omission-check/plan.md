@@ -27,6 +27,17 @@ stays on the branch. The reader repair (FR-008, FR-009) and the aligned
 ordering test are one offline change, made only after this design is approved
 again. The FR-010 block and the workflow are unchanged.
 
+**Design revision 4** (2026-12-23) follows the answer to P278i
+([Q19: B](spec.md#design-revision-4-implement-question-2026-12-23)): every
+usable allowance a response reports, in its headers or its body, is checked
+against the reserve, whatever its status, for both APIs and the baseline
+read, including a GraphQL response with `errors` and a body that is
+unreadable or too large (FR-009, US2 acceptance 7). It replaces the narrow
+error-response rule of design revision 3 (*Budget* below). The
+implementation from design `3d275a7` stays on the branch; the reader repair
+is one offline change, made only after this design is approved again. The
+FR-010 block and the workflow are unchanged.
+
 ## Summary
 
 Add one standard-library Python module that answers one question: are
@@ -191,12 +202,32 @@ the live readers can't be affected (FR-015).
     the last included, and below 50% stops with `rate_reserve`. A GraphQL
     response must also report `rateLimit.cost` no higher than the declared
     charge, or the run stops with `rate_reserve`.
-  - **Error responses** (design revision 3): the transport keeps the headers
-    of an HTTP error, and the reader checks the REST rate headers of a
-    non-200 response, or the GraphQL `rateLimit` that comes with `errors`,
-    before it reports a source failure. Below 50% stops with `rate_reserve`
-    and no further request. Without usable rate information the failure
-    still stops with `source_unavailable`.
+  - **Every reported allowance** (design revision 4, replacing the
+    error-response rule of design revision 3): the transport returns the
+    status, headers and body of every response, an HTTP error included, and
+    reads each body to at most `MAX_BODY + 1` bytes, so a body that is too
+    large still comes back with its headers. For each response, whatever
+    its status, the reader first collects every usable allowance it reports:
+    - its `X-RateLimit-Remaining` and `X-RateLimit-Limit` headers, for the
+      API of the request (the baseline `GET /rate_limit` counts as REST);
+    - from a body within `MAX_BODY` that parses as JSON: a GraphQL
+      `data.rateLimit` (with or without `errors`, any status), or the
+      baseline's `resources.core` and `resources.graphql`.
+
+    An allowance is usable when `remaining` and `limit` are both integers
+    with `0 ≤ remaining ≤ limit` and `limit ≥ 1`; an unusable one is
+    ignored. Every usable allowance is checked, and any one below 50% stops
+    with `rate_reserve` and no further request. Of several for one API, the
+    most cautious (the least `remaining − ⌈limit × 50%⌉`) becomes the last
+    known allowance for the next check before sending. Only then is a
+    failed response mapped: a non-200 status, a body over `MAX_BODY`,
+    invalid JSON or GraphQL `errors` or missing `data` stop with
+    `source_unavailable`. A response that succeeds still needs its required
+    source: REST headers for a REST read, `rateLimit` (with its `cost`) for
+    GraphQL, and both `resources` for the baseline; a missing or unusable
+    required source stops with `source_unavailable`, as before. A transport
+    failure without a response reports no allowance and stops with
+    `source_unavailable`. Nothing retries.
 - **Trusted entry point** (FR-010, **Q13: B**): the job token is issued to
   every job GitHub starts, and a manual dispatch runs the workflow definition
   and checkout of the selected ref. Within FR-011 (read-only job token, no

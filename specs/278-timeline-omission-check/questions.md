@@ -2,11 +2,11 @@
 feature: 278-timeline-omission-check
 gate: implement
 round: 9
-status: open
+status: answered
 presentation_id: P278i
 ---
 
-# Open question: implement round 9
+# Open question: implement round 9 (answered)
 
 **P278i**: while running T024 (offline validation only) on `79f7225`, I
 reviewed the rate cases on failed responses against FR-009 and US2
@@ -84,3 +84,11 @@ Scope, premises and consequences:
   and needs a fresh implementation approval before the repair.
 - Either way, a failure without any usable reported allowance still stops
   with `source_unavailable`, and nothing is retried.
+
+**Answer:** B — by [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8006715801)
+on 2026-12-23 (P278i): reconcile design revision 4 with FR-009 and US2
+acceptance 7 for any usable reported allowance, follow the design gates and
+stop for questions or fresh implementation approval. This answer doesn't
+approve implementation, change the workflow, dispatch it, authorize a hosted
+read, use a hosted result, decide a review thread or amend the #185 hold. Q13:
+B, the FR-010 block and the #185 hold are unchanged.

@@ -26,8 +26,9 @@ Expected results:
 | Repeated page with a further page linked, REST and GraphQL (US2-6) | `stopped=repeated_page`, and the fake transport never saw the next page request |
 | Request would spend the reserve, REST and GraphQL (US2-4) | `stopped=rate_reserve`, and the fake transport never saw that request |
 | Last response below the reserve (US2-7) | `stopped=rate_reserve` |
-| Error response below the reserve, REST headers and GraphQL `rateLimit` with `errors` (US2-7) | `stopped=rate_reserve`, with no further request |
-| Error response without usable rate information | `stopped=source_unavailable` |
+| Response below the reserve in headers or body, any status: REST error, REST body too large, baseline with an invalid body, GraphQL with `errors` or an unreadable body, GraphQL headers below with `rateLimit` above (US2-7) | `stopped=rate_reserve`, with no further request |
+| Two reports for one API, the lower one just at the reserve | the next request of that API is refused with `stopped=rate_reserve` and never sent |
+| Failed response without any usable reported allowance | `stopped=source_unavailable` |
 | Each limit reached (US2-4) | `stopped=page_limit`, `request_limit`, `time_limit` or `rate_reserve` |
 | Attempt 2 (US2-5) | `stopped=not_first_attempt`, with zero history requests |
 
