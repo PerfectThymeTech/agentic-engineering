@@ -1,13 +1,13 @@
 ---
 feature: 173-lightweight-sdd
 issue: 173
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
-tasks: pending
-analyze: pending
-analyze_passes: 6
+tasks: done
+analyze: in-progress
+analyze_passes: 7
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -188,3 +188,4 @@ on the human's behalf.
 - 2026-12-23 — plan created or updated: Q11 A (manual/contract source is a valid link but selects at least standard; only an approved spec selects lightweight) and Q12 A (one human Diagram decision line in spec.md; only 'not required' omits diagram, otherwise diagram and diagram index due at plan as Diagram:/Diagram index: labels). Updated plan item 5, data model, evidence contract, quickstart cases and research. Track for this feature unchanged (standard: intentChanged, interface, data); no new permission; constitutional compatibility unchanged (conservative checks only).
 - 2026-12-23 — tasks created or updated: Phase 11 adds T020 (Q11 A, E5009727995/E5009728101) and T021 (Q12 A, E5009728137), test-first with installed-copy regeneration in each push; completion paragraph now follows T020–T021 (E4975923745). Existing T001–T019 wording and ticks unchanged.
 - 2026-12-23 — reset recorded after a170fb1: its completion paragraph edit changed a list-wide tasks.md line while tasks=done; tasks=pending until re-marked (no wording change)
+- 2026-12-23 — analyze pass 7: 2 finding(s) posted as questions. P173e on f18fd99: A1 MEDIUM → Q13 (size.py cannot classify Phase 9–11 headings), A2 MEDIUM → Q14 (T021 omits CHANGELOG.md). Scan {"revision":"f18fd996c3e483ee405b6e28a888618a75793298","pass":7,"finding_ids":["A1","A2"]}. decisions.py: both ready, dispositions complete, no reply issues. check --through tasks OK; evidence standard (intentChanged, interface, data), none due. FR-001→T020, FR-003/FR-006–007→T021, E4975923745→completion paragraph. Counters converge_passes=4, converge_gap_passes=3, review_rounds=20 and the pass-4, history and merge holds are unchanged. Implementation approval follows separately.

@@ -1,10 +1,97 @@
 ---
 feature: 173-lightweight-sdd
-gate: converge
-round: 7
-status: answered
-revision: 5f9b43c2c09bc219522b0746f2773c84a402054a
+gate: analyze
+round: 8
+status: open
+presentation_id: P173e
+revision: f18fd996c3e483ee405b6e28a888618a75793298
 ---
+
+# Open questions: analyze round 8 · P173e
+
+Analyze pass 7 reviewed the revised design for
+[Q11 A and Q12 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7990002721)
+at `f18fd99`. It found two MEDIUM task defects. The agent didn't choose
+either answer. Implementation approval is asked separately after these
+are resolved.
+
+Answer both in one pull request comment that names the presentation ID,
+for example `@copilot P173e Q13: A, Q14: A`. `Q13: recommended` accepts
+the recommendation; `accept Q14: <reason>` accepts a finding as a known
+risk. Omitted questions stay open.
+
+### Analysis scan
+
+```json
+{"revision":"f18fd996c3e483ee405b6e28a888618a75793298","pass":7,"finding_ids":["A1","A2"]}
+```
+
+## Ready
+
+## Q13: Phase heading grouping (A1)
+
+**Question:** How should the Phase 9–11 headings name their grouping so review size can be measured? (A1)
+
+Why it matters: `size.py measure` (added to `main` by #248) stops with
+"unclear phase 'Phase 9: Review evidence integrity' contains story
+headings or [USn] tasks", so analyze cannot measure review size. Phases 10
+and 11 have the same problem.
+
+**Recommended:** Option A: it keeps every task's wording. Measured on a
+copy with A: 21 tasks, 4 story phases, largest phase 4, no limit exceeded.
+
+| Option | Description |
+| --- | --- |
+| A | Prefix each heading with the shared title, for example `## Phase 9: Convergence — Review evidence integrity`. |
+| B | Rename each heading after its user stories. They then count as story phases (7 > 4), which raises a SIZE finding. |
+| Short | Provide a different short answer (up to 10 words) |
+
+Depends on: none. Covers: A1 MEDIUM, [tasks.md#L103](https://github.com/PerfectThymeTech/agentic-engineering/blob/f18fd996c3e483ee405b6e28a888618a75793298/specs/173-lightweight-sdd/tasks.md#L103), also lines 118 and 124.
+Scope, premises and consequences: only the three `##` headings change. That
+changes list-wide `tasks.md` lines, so `tasks` and `analyze` rerun before
+approval.
+
+## Q14: Changelog entry for T021 (A2)
+
+**Question:** Should T021 also add the required `CHANGELOG.md` Unreleased line? (A2)
+
+Why it matters: [CONTRIBUTING.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/f18fd996c3e483ee405b6e28a888618a75793298/CONTRIBUTING.md#L48-L49) requires a
+line under **Unreleased** for harness changes. T020 lists `CHANGELOG.md`;
+T021 changes validator behavior (a missing diagram decision now requires
+the diagram) but doesn't list it.
+
+**Recommended:** Option A: each push stays self-contained, and the
+diagram rule is a separate change that adopters see.
+
+| Option | Description |
+| --- | --- |
+| A | Add `CHANGELOG.md` to T021's list of files to align. |
+| B | Keep T021 as is; T020's line covers both changes. |
+| Short | Provide a different short answer (up to 10 words) |
+
+Depends on: none. Covers: A2 MEDIUM, [tasks.md#L132](https://github.com/PerfectThymeTech/agentic-engineering/blob/f18fd996c3e483ee405b6e28a888618a75793298/specs/173-lightweight-sdd/tasks.md#L132).
+Scope, premises and consequences: rewording T021 before approval; no other
+task changes.
+
+## Blocked
+
+None.
+
+## Settled
+
+None at this revision. Q11 A and Q12 A are integrated in the
+[spec clarifications](https://github.com/PerfectThymeTech/agentic-engineering/blob/f18fd996c3e483ee405b6e28a888618a75793298/specs/173-lightweight-sdd/spec.md#session-2026-12-23).
+
+<details>
+<summary>Presentation record</summary>
+
+```json
+{"gate":"analyze","revision":"f18fd996c3e483ee405b6e28a888618a75793298","presentation_id":"P173e","ready_ids":["Q13","Q14"],"prior_ids":["P173a","P173b","P173c","P173d"]}
+```
+
+</details>
+
+# Previous round: converge round 7 (answered)
 
 # Open questions: converge round 7
 
@@ -16,7 +103,7 @@ choose either answer. Code is unchanged in this batch.
 Answer both in one pull request comment, for example
 `@copilot Q11: A, Q12: A`. Omitted questions stay open.
 
-## Q11: Binding status of a cited manual or contract (E5009727995, E5009728101)
+### Q11: Binding status of a cited manual or contract (E5009727995, E5009728101)
 
 **Question:** How should validation establish that a `manual` or `contract`
 citation is binding before it can select the lightweight track?
@@ -43,7 +130,7 @@ the full path") and FR-004 until B is designed separately.
 require at least standard for manual or contract evidence without
 independent binding proof. Integrated into FR-001; design gates reopened.
 
-## Q12: Persisting the human visual decision (E5009728137)
+### Q12: Persisting the human visual decision (E5009728137)
 
 **Question:** Where should the human visual decision record whether a
 diagram (and its index entry) is required?
@@ -112,7 +199,7 @@ cannot substitute for a decision after that reset.
 {"revision":"5e796b44ce86a985fb3c509a699a57b3141cedc1","pass":6,"finding_ids":[]}
 ```
 
-## Q10: Implementation approval
+### Q10: Implementation approval
 
 **Question:** Do you approve the spec, plan, and tasks for implementation?
 
