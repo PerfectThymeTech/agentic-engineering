@@ -71,11 +71,18 @@ order. The first match wins:
 8. If D is `explain` and L answers it: `human(escalated)` if an
    escalation precedes D, otherwise `handled`.
 9. If L carries the evidence D's action requires (see the
-   [data model](../data-model.md#outcome-receipt)) → `handled`;
-   otherwise → `human(unproven)`.
+   [data model](../data-model.md#outcome-receipt)) → `handled`.
+   If D's action is `apply` (inline or grouped) and L carries no
+   verified fix (for example, only a request, an acknowledgment or a
+   `Not applied` line) → `follow(D)`:
+   the same decision stays pending for a later round, and no person
+   decides again (US1 scenario 4). Otherwise → `human(unproven)`.
 
-A request to apply is never proof of a fix. A thread resolution, a
-label, a marker or an index entry is never a decision or a receipt.
+A request to apply is never proof of a fix. An unproven apply reply
+still counts as L for steps 4–8: an edit to D after it makes the
+finding `human(edited)` (FR-007), and a newer decision, a stale root
+or a new escalation still wins. A thread resolution, a label, a
+marker or an index entry is never a decision or a receipt.
 
 ## Revalidation and repeat delivery
 
@@ -87,8 +94,11 @@ label, a marker or an index entry is never a decision or a receipt.
   `source`, `action` and `edited`, and the head and branch are
   unchanged. Otherwise nothing that relies on the old decision is
   published, and the newer decision stays `follow`.
-- A second delivery of the same dispatch finds D already linked (step 4
-  onward) and publishes nothing.
+- A second delivery of the same dispatch finds D already linked with
+  an outcome (steps 7–9: `handled`, a handoff or an escalation) and
+  publishes nothing. A linked apply reply without a verified fix is
+  not an outcome: D stays `follow`, its guard stays publishable, and a
+  later reply that links D with a verified fix handles it.
 
 ## Examples
 

@@ -57,8 +57,8 @@ Fields: `state` (`human`, `follow` or `handled`), `reason` (only for
 
 | `state` | Field | Meaning |
 | --- | --- | --- |
-| `human` | `reason` ∈ {`escalated`, `handoff`, `legacy`, `edited`, `stale`, `conflict`, `unproven`} | A person must decide. The finding is linked, with one action: post a fresh `triage:` reply in the thread, or name `E<root>` in the grouped index. |
-| `follow` | `decision` (or none, for an untriaged open thread) | Triage must carry out the decision, or triage the new finding. |
+| `human` | `reason` ∈ {`escalated`, `handoff`, `legacy`, `edited`, `stale`, `conflict`, `unproven`} (`unproven` only for `reject`, `resolve`, `instructions` and `explain`; an unproven `apply` stays `follow`) | A person must decide. The finding is linked, with one action: post a fresh `triage:` reply in the thread, or name `E<root>` in the grouped index. |
+| `follow` | `decision` (or none, for an untriaged open thread) | Triage must carry out the decision, or triage the new finding. A linked `apply` reply without a verified fix keeps the same decision here. |
 | `handled` | `receipt` (or none) | Nothing is pending. An open thread still counts as unresolved in gates until it's resolved. |
 
 ### Transitions
@@ -69,6 +69,7 @@ follow(None) ── triage escalates ──────────────�
 follow(None) ── triage fixes/answers, no decision ──────────────▶ handled
 human(*)     ── authorized decision D ──────────────────────────▶ follow(D)
 follow(D)    ── trusted reply links D + valid evidence ─────────▶ handled
+follow(D)    ── trusted reply links apply D, no verified fix ───▶ follow(D)        (US1 scenario 4)
 follow(D)    ── trusted reply links D as a handoff/escalation ──▶ human(handoff | escalated)
 follow(D)    ── answer to explain D ────────────────────────────▶ human(escalated) if escalated, else handled
 follow(D)    ── new-format reply links other/none ──────────────▶ follow(D)        (Q4)
@@ -77,7 +78,7 @@ any linked D ── D edited after its linking reply ─────────
 legacy D     ── later legacy reply(ies), no link ───────────────▶ human(legacy)    (Q2)
 handled      ── newer escalation (new occurrence) ──────────────▶ human(escalated)
 D            ── root/escalation edited after D ─────────────────▶ human(stale)
-D linked     ── evidence missing or wrong for the action ───────▶ human(unproven)
+D linked     ── evidence missing or wrong, D isn't `apply` ─────▶ human(unproven)
 ```
 
 ## Read result (all readers)

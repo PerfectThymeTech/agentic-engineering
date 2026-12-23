@@ -124,8 +124,11 @@ confirmed in analyze ([P283b](https://github.com/PerfectThymeTech/agentic-engine
     Publication refuses the guard if the live value differs. This
     replaces `edited >= max(locks)` in `validate_live_decisions`, which
     read lock times.
-  - A repeated delivery finds the decision already `handled` (or linked
-    by a trusted reply), and so publishes nothing (FR-006).
+  - A repeated delivery finds the decision already linked with an
+    outcome (`handled`, a handoff or an escalation), and so publishes
+    nothing (FR-006). A linked `apply` reply without a verified fix
+    isn't an outcome: the decision stays `follow` (US1 scenario 4), and
+    it doesn't block a later valid publication.
 - **Rationale**: Comparing the decision's own edit stamp with the stamp
   captured by the snapshot is direct evidence. A lock time isn't.
 

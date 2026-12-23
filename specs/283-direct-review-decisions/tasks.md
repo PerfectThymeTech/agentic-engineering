@@ -55,7 +55,7 @@ reader uses. Neither is wired into a reader yet.
   conflicting lines, a wrong-PR URL, and a body with no link line (legacy).
   Check: `python3 -m unittest tooling.tests.test_triage_decisions -v`
   (quickstart §1) passes, including the new parser cases.
-- [X] T002 Add `FindingState` and `finding_state(thread, decides, grouped)`
+- [ ] T002 Add `FindingState` and `finding_state(thread, decides, grouped)`
   to `tooling/ci/triage_sweep.py`, following the nine steps of
   [contracts/decision-rule.md](contracts/decision-rule.md) and the
   transitions in `data-model.md` (Finding state.state, Finding
@@ -75,9 +75,17 @@ reader uses. Neither is wired into a reader yet.
   decision, a `triage: reject` in a resolved thread without a linked
   reply (`follow`), `instructions` with only an acknowledgment
   (`unproven`), grouped partial completion, repeat delivery of the same
-  receipt, an apply request without fix evidence (`unproven`), a
-  new-format reply that links another decision (Q4), and an incomplete
-  read or unverifiable author (`HistoryIncomplete`).
+  receipt, an inline or grouped apply linked by a reply without a
+  verified fix (`follow` with the same decision URL, US1 scenario 4,
+  never `handled` or `unproven`), then a later reply linking it with a
+  verified fix (`handled`), the unproven apply reply followed by an edit
+  to its decision (`edited`, FR-007), a new-format reply that links
+  another decision (Q4), and an incomplete read or unverifiable author
+  (`HistoryIncomplete`). Through `validate_live_decisions`, the unproven
+  apply reply is not repeat delivery: the guard stays publishable while
+  the state is `follow` with the same decision. Align the state table
+  and the repeated-delivery sentence in `docs/process.md` (How a decision
+  reaches its finding).
   Check: `python3 -m unittest tooling.tests.test_triage_decisions -v`
   (quickstart §1) passes with every matrix case.
 
