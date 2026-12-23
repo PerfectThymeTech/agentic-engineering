@@ -167,6 +167,26 @@ FR-010 block or amend the #185 hold.
   failure without any usable reported allowance still stops with
   `source_unavailable`. (FR-009, US2 acceptance 7, SC-003)
 
+### Design revision 6 (analyze question, 2026-12-23)
+
+Answer by @marvinbuss to presentation P278l
+([reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8009298972))
+at `461f887`, raised by analyze pass 8 (finding I1) after design revision 5
+(P278k Q21: A, [reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8009013042)).
+It reopens clarify and every later gate. It doesn't approve implementation,
+change a workflow, authorize a hosted read or dispatch, use a hosted result,
+lift the FR-010 block or amend the #185 hold.
+
+- Q22: How should a failed GraphQL response stop when it reports a usable
+  cost above the declared charge but no usable allowance? → A: With
+  `rate_reserve`. A GraphQL response that reports a usable (whole-number)
+  cost above the request's declared charge stops with `rate_reserve` and no
+  further request, whatever its status, with or without errors, and even
+  when it reports no usable allowance. A failure that reports neither a
+  usable allowance nor a usable cost above the charge stops with
+  `source_unavailable`. A missing or unusable cost keeps its specified
+  behavior. (FR-009, US2 acceptance 7, edge cases, SC-003)
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Prove the comparison offline (Priority: P1)
@@ -248,9 +268,11 @@ The hosted run itself is not part of the test.
 7. **Given** any response that reports a usable allowance below the reserve,
    in its headers or its body, whatever its status, the last response, the
    baseline read, an error response, a GraphQL response with errors and a
-   response whose body is unreadable or too large included, **When** it is
-   received, **Then** the run stops with `rate_reserve`, without a
-   classification and without another request.
+   response whose body is unreadable or too large included, or any GraphQL
+   response that reports a usable cost above the request's declared charge,
+   whatever its status, with or without errors and even without a usable
+   allowance, **When** it is received, **Then** the run stops with
+   `rate_reserve`, without a classification and without another request.
 8. **Given** that no trusted entry point can be established within FR-011,
    **When** a maintainer reads the documentation or the ledger, **Then** both
    say that the hosted run is blocked, that the workflow must not be
@@ -298,6 +320,11 @@ outcome. They can say what each outcome leaves undecided.
   and even when the body is unreadable or too large.
 - One response reports two allowances for the same API, and only one is
   below the reserve: the check stops with `rate_reserve`.
+- A GraphQL request fails, and its response reports a usable cost above the
+  declared charge but no usable allowance: the check stops with
+  `rate_reserve`, not `source_unavailable`. A failure that reports neither a
+  usable allowance nor a usable cost above the charge stops with
+  `source_unavailable`.
 - An event has no identity, actor, action, label or time: the check stops.
 - The actor's login matches but the immutable identity doesn't: they are
   different actors, so the check stops.
@@ -397,8 +424,12 @@ outcome. They can say what each outcome leaves undecided.
   failure, and any one below 50% stops the check with `rate_reserve` and no
   further request. When one response reports more than one allowance for an
   API, every one is checked, and the most cautious becomes the last known
-  allowance. A failure without any usable reported allowance stops with
-  `source_unavailable`.
+  allowance. A GraphQL response that reports a usable cost above the
+  request's declared charge also stops with `rate_reserve` and no further
+  request, whatever its status, with or without errors, and even when it
+  reports no usable allowance; a cost is usable when it is a whole number.
+  A failure without any usable reported allowance and without a usable
+  cost above the charge stops with `source_unavailable`.
 
 - **FR-010**: The check MUST start only by hand and run only reviewed code from
   the default branch. It MUST NOT run code or accept instructions from a pull
@@ -484,7 +515,11 @@ outcome. They can say what each outcome leaves undecided.
   below the reserve. Every response path that can report a usable allowance
   (headers or body, any status, the baseline read, an unreadable or too
   large body) has an example below the reserve that stops with
-  `rate_reserve`.
+  `rate_reserve`. A GraphQL response that reports a usable cost above the
+  declared charge stops with `rate_reserve` after that one request, with
+  errors, with a non-200 status and without a usable allowance included;
+  a failure that reports neither a usable allowance nor a usable cost above
+  the charge stops with `source_unavailable`.
 - **SC-004**: Across all simulated outcomes and failures, the output contains
   zero identifiers, logins, tokens or raw history entries.
 - **SC-005**: Comparing the repository and #185 before and after a simulated run

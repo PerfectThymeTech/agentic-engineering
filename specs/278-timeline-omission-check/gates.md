@@ -1,12 +1,12 @@
 ---
 feature: 278-timeline-omission-check
 issue: 278
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 4
-plan: done
-tasks: done
-analyze: in-progress
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 8
 accepted_risks: 0
 approval: pending
@@ -178,3 +178,7 @@ on the human's behalf.
 - 2026-12-23 — analyze reset for design revision 5; P278j Q20: A approval of design 7f75f56 superseded
 - 2026-12-23 — analyze pass 8 at 461f887 (design revision 5): scan {SIZE, I1}; SIZE story_phases 9 > 4 settled as the verified continuing keep (Q16: B, size.py --compare added []); I1 (HIGH, Inconsistency): FR-009 sends a failure without a usable allowance to source_unavailable, the plan's Every reported cost sends a usable cost above the charge to rate_reserve; decisions.py: Q22 ready, Q16 settled, no reply issues, both scan IDs dispositioned; every FR-001–FR-018 mapped to tasks (FR-009 → T023, T025, T026); no constitution conflict; no evidence direction in tasks.md
 - 2026-12-23 — analyze pass 8: 1 finding(s) posted as questions (P278l, round 12, Q22); P278k frozen at b32edf1
+- 2026-12-23 — resumed: design revision 6 at befd5ec for @marvinbuss (PR #282 comment 8009298972); sole writer rechecked (only this Copilot run 51441043290 in progress on the branch), PR head befd5ec, base main 872994a already merged
+- 2026-12-23 — analyze round 12 reply: P278l Q22: A by @marvinbuss (https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8009298972), presented at 461f887 (frozen at befd5ec); decisions.py: Q22 settled, no reply issues, I1 dispositioned to Q22, SIZE to Q16; amend FR-009, US2 and SC-003 so any usable reported integer GraphQL cost above the declared charge stops with rate_reserve, even on a failure without a usable allowance; a failure with neither a usable allowance nor a usable excess cost stays source_unavailable; T026 gains the one-request cost-2 control; no implementation under this answer
+- 2026-12-23 — gates reopened for design revision 6 (P278l Q22: A): spec FR-009, US2 acceptance 7, edge cases and SC-003 change; clarify and every later gate pending; no approval in force (P278j Q20: A of 7f75f56 already superseded); T024 and T026 stay open; FR-010 block, Q13: B decision and #185 hold unchanged
+- 2026-12-23 — clarify passed after 4 round(s); fresh scan of design revision 6 (FR-009, US2 acceptance 7, edge cases, SC-003, Design revision 6 clarification) found no remaining questions; P278l Q22: A settles every changed behavior: a usable whole-number GraphQL cost above the declared charge stops with rate_reserve whatever the status, errors or allowance; a failure with neither a usable allowance nor such a cost stays source_unavailable; a missing or unusable cost keeps its specified behavior
