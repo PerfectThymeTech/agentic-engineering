@@ -1129,6 +1129,118 @@ class OrdinaryResumeTest(unittest.TestCase):
                 self.assertEqual(("maintainer", []), (result["actor"], result["scope"]))
                 self.assert_facts(result, **tips(), pending=[])
 
+    def publish_rewrite(self, head, transition, introducing):
+        """Publish a rewritten branch at head with its approval transition and tested T001 tick."""
+        self.git("checkout", "-q", "-B", BRANCH, head)
+        self.git("push", "-q", "-f", "origin", "HEAD")
+        self.evidence["approval"]["transition"] = transition
+        self.observe_head(head)
+        for writer in (self.evidence["session"]["caller"], *self.evidence["session"]["active"]):
+            writer["launch"] = head
+        self.evidence["checkpoint"]["transitions"] = [dict(task="T001", commit=introducing, result="success",
+                                                           validation=self.introduced(introducing))]
+
+    def unrelated_review(self):
+        """Replay the branch so the presentation names a reviewed sibling, never an ancestor of the approval parent."""
+        approval = self.evidence["approval"]
+        reviewed, transition = approval["reviewed"], approval["transition"]
+        sibling = self.git("commit-tree", f"{reviewed}^{{tree}}", "-p", f"{reviewed}^",
+                           "-m", "docs(example): request approval elsewhere Refs #42")
+        prompt = self.feature / "questions.md"
+        self.git("checkout", "-q", "--detach", reviewed)
+        for sha in self.git("rev-list", "--reverse", f"{reviewed}..{self.evidence['action']['head']['sha']}").split():
+            self.git("checkout", sha, "--", ".")
+            if prompt.exists():
+                prompt.write_text(prompt.read_text().replace(reviewed, sibling))
+            head = self.commit(self.git("show", "-s", "--format=%s", sha))
+            transition = head if sha == approval["transition"] else transition
+        approval["reviewed"] = sibling
+        self.publish_rewrite(head, transition, head)
+
+    def side_transition(self):
+        """Leave the approval transition reachable only through a merge's side parent.
+
+        A newer first-parent T001 tick from its parent, with another ledger line, and a merge with a third ledger keep
+        the newest approved ledger stretch starting at the original transition.
+        """
+        transition, head = self.evidence["approval"]["transition"], self.evidence["action"]["head"]["sha"]
+        ledger = self.feature / "gates.md"
+        self.git("checkout", "-q", "--detach", f"{transition}^")
+        self.git("checkout", head, "--", ".")
+        later = int(time.time()) + 600
+        try:
+            for index, line in enumerate(("progress noted", "merged")):
+                stamp = f"{later + 600 * index} +0000"
+                self.env.update(GIT_AUTHOR_DATE=stamp, GIT_COMMITTER_DATE=stamp)
+                ledger.write_text(ledger.read_text() + f"- 2026-12-22 — {line}\n")
+                if index == 0:
+                    side = self.commit("feat(example): deliver first result (T001) Refs #42")
+                else:
+                    self.git("add", "-A")
+                    merge = self.git("commit-tree", self.git("write-tree"), "-p", side, "-p", head,
+                                     "-m", "merge the approved history")
+        finally:
+            for key in ("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"):
+                self.env.pop(key, None)
+        self.publish_rewrite(merge, transition, side)
+        with chdir(self.work):
+            self.assertEqual(transition, ordinary_host.sdd_gates.approved_commit(str(FEATURE), merge))
+        self.assertNotIn(transition, self.git("rev-list", "--first-parent", merge).split())
+
+    def test_host_matches_installed_approval_ancestry_and_first_parent_chain(self):
+        tips = self.tips
+
+        def approval():
+            reads = self.published_reads()
+            with chdir(self.work), patch.dict(os.environ, self.env, clear=True):
+                ordinary_host.verify_approval(FEATURE, reads[1], reads[2])
+
+        def progress(prefix):
+            with chdir(self.work), patch.dict(os.environ, self.env, clear=True):
+                return ordinary_host.host_progress(FEATURE, self.evidence, prefix=prefix)
+
+        def succeed():
+            # What an installed check that skipped the reviewed ancestry and first-parent rules would claim.
+            claims = dict(json.loads(self.resume(self.evidence).stdout), result="consistent", actor="agent",
+                          reason="Ordinary checks agree", confirmed=["T001"], unproven=[], task="T002",
+                          scope=["T002"], pending=[], unfinished=False, head=self.evidence["action"]["head"]["sha"],
+                          local=self.evidence["action"]["local"])
+            with patch.object(ordinary_host, "installed_resume", return_value=subprocess.CompletedProcess(
+                    [], 0, json.dumps(claims), "")):
+                return self.host_resume(self.published_reads(), self.published_reads())[0]
+
+        # Control: a linear history whose reviewed revision precedes the approval keeps its checks and progress.
+        with self.subTest(case="linear"):
+            approval()
+            for prefix in (False, True):
+                self.assertEqual(dict(confirmed=["T001"], unproven=[]), progress(prefix))
+            for result in (self.host_resume(self.published_reads(), self.published_reads())[0], succeed()):
+                self.assertEqual(("consistent", "T002"), (result["result"], result["task"]), result)
+                self.assert_facts(result, **tips(), confirmed=["T001"], unproven=[], pending=[])
+        cases = dict(reviewed=(self.unrelated_review, "Verify the reviewed revision, approval round and decision source",
+                               "Locate the actual approval transition after review"),
+                     side=(self.side_transition, "Reconcile complete approval and launch history",
+                           "Reconcile complete approval and launch history"))
+        for case, (change, reason, installed) in cases.items():
+            with self.subTest(case=case):
+                self.prepare()
+                change()
+                # The installed verifier refuses the same history.
+                child = self.resume(self.evidence)
+                self.assertEqual((1, installed), (child.returncode, json.loads(child.stdout)["reason"]), child.stdout)
+                with self.assertRaises(ordinary_host.Stop) as stopped:
+                    approval()
+                self.assertEqual(reason, str(stopped.exception))
+                if case == "side":
+                    # No prefix of a history the installed check rejects is credited.
+                    for prefix in (False, True):
+                        self.assertIsNone(progress(prefix))
+                for result in (succeed(), self.host_resume(self.published_reads(), self.published_reads())[0]):
+                    self.assert_inspection(result)
+                    self.assertEqual(("maintainer", []), (result["actor"], result["scope"]), result)
+                    self.assertIsNone(result["confirmed"], result)
+                    self.assertIsNone(result["unproven"], result)
+
     def test_later_unavailable_evidence_keeps_the_prefix_before_a_rejected_integration(self):
         tips = self.tips
         genuine = self.introducing_reads

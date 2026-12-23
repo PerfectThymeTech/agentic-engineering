@@ -306,6 +306,8 @@ def approval_reply(body, prompt):
 def verify_approval(feature, github, evidence):
     """Verify the recorded approval's author, write access, unedited reply, reviewed revision, round and source.
 
+    Like the installed check, the reviewed revision must precede the approval transition's parent, and the transition
+    must be on the head's first-parent chain, before any check is derived or progress credited from them.
     A reply that an earlier ledger entry already cites is refused. A plain `@copilot approve` stays an inspection-only
     limitation: GitHub records when the reply was created but not when questions.md was published, and Git dates are
     self-asserted, so nothing here proves it followed the current presentation, and passing this check never
@@ -329,11 +331,14 @@ def verify_approval(feature, github, evidence):
     drift = "Resolve approval transition, scope or design drift"
     require(transition and transition == approval["transition"] and str(feature) == approval["feature"]
             and sdd_gates.closing_issues(pr["body"]) == {int(feature.name.split("-")[0])}, drift)
+    since_approval(transition, head)
     text = git("show", f"{transition}^:{feature}/questions.md")
     prompt = auto_continue.parse_ledger(text)["data"]
     ledger = auto_continue.parse_ledger(git("show", f"{transition}:{feature}/gates.md"))
     require(prompt["gate"] == "analyze" and prompt["status"] == "open"
             and prompt["revision"] == approval["reviewed"]
+            and re.fullmatch("[0-9a-f]{40}", approval["reviewed"])
+            and git("merge-base", approval["reviewed"], f"{transition}^") == approval["reviewed"]
             and ledger["approval_round"] == approval["round"]
             and ledger["data"]["approved_by"].lstrip("@") == user["login"]
             and ordinary.has_approval_source(ledger["history"][-1], approval["source"])
@@ -570,18 +575,30 @@ def rejection(feature, sha, parents, base):
     return None
 
 
+def since_approval(transition, head):
+    """First-parent commits after the approval transition through head, oldest first, each with its parents.
+
+    Like the installed history, the transition must be on the head's first-parent chain: one reachable only through
+    a merge parent is refused, never prepended to that chain.
+    """
+    rows = [row.split() for row in git("rev-list", "--first-parent", "--parents", "--reverse", "--max-count=257",
+                                       f"{transition}..{head}").splitlines()]
+    require(len(rows) <= 256 and (rows[0][1:2] if rows else [head]) == [transition],
+            "Reconcile complete approval and launch history")
+    return rows
+
+
 def walk(feature, evidence):
     """First-parent commits since approval before the host's first refused base integration, its reason, and the
     commits known to follow from that integration onward.
 
-    Every merge, the approval transition included, must be the host's own accepted base integration; the walk stops
-    before the first one it refuses, so a refused transition leaves no commits.
+    The transition must be on the head's first-parent chain (since_approval). Every merge, the approval transition
+    included, must be the host's own accepted base integration; the walk stops before the first one it refuses, so a
+    refused transition leaves no commits.
     """
     action = evidence["action"]
     head, transition = action["head"]["sha"], ordinary.revision(evidence["approval"]["transition"])
-    rows = [row.split() for row in git("rev-list", "--first-parent", "--parents", "--reverse", "--max-count=257",
-                                       f"{transition}..{head}").splitlines()]
-    require(len(rows) <= 256, "Reconcile complete approval and launch history")
+    rows = since_approval(transition, head)
     parents = git("show", "-s", "--format=%P", transition).split()
     if len(parents) > 1:
         refused = rejection(feature, transition, parents, action["base"]["sha"])
