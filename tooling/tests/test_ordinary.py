@@ -294,6 +294,13 @@ class OrdinaryHostImportTest(unittest.TestCase):
         cases = {name: (preload + f"preload({name!r})\n", "package", False, name, [name.replace(".", "/") + ".py"])
                  for name in names}
         cases["object"] = (probe + f"sys.modules[{names[1]!r}] = Probe()\n", "package", False, names[1], [])
+        # A plain module whose own path is a str subclass: reading that value must not run its methods either.
+        text = ("class Text(str):\n    def __getattribute__(self, name):\n"
+                "        open(marker, 'a').write('touched ' + name + '\\n')\n"
+                "        return super().__getattribute__(name)\n")
+        cases["path"] = (text + f"sys.modules[{names[1]!r}] = module = type(sys)({names[1]!r})\n"
+                         f"module.__file__ = Text(root + '/' + {names[1].replace('.', '/') + '.py'!r})\n",
+                         "package", False, names[1], [])
         cases["parent"] = ("import tooling\n", "file", True, "tooling", ["tooling/__init__.py"])
         for case, (prelude, loader, packaged, refused, ran) in cases.items():
             with self.subTest(preloaded=case):
@@ -1035,6 +1042,92 @@ class OrdinaryResumeTest(unittest.TestCase):
                     self.assert_inspection(result)
                     self.assertEqual(("maintainer", []), (result["actor"], result["scope"]))
                     self.assert_facts(result, **tips(), pending=[])
+
+    def merged_transition(self, tick):
+        """Rewrite the approval transition as a merge of its parent and a side commit, then retick tested T001.
+
+        The side commit is the base, or with tick a T002 tick that the merge carries but no first-parent commit made.
+        """
+        transition = self.evidence["approval"]["transition"]
+        parent, side = self.git("rev-parse", f"{transition}^"), self.evidence["action"]["base"]["sha"]
+        tasks = self.feature / "tasks.md"
+
+        def tick_second():
+            tasks.write_text(tasks.read_text().replace("[ ] T002", "[X] T002"))
+            (self.work / "T002.txt").write_text("result\n")
+            self.git("add", "-A")
+
+        if tick:
+            self.git("checkout", "-q", "--detach", parent)
+            tick_second()
+            side = self.commit("feat(example): deliver second result (T002) Refs #42")
+        self.git("checkout", "-q", "--detach", transition)
+        if tick:
+            tick_second()
+        merge = self.git("commit-tree", self.git("write-tree"), "-p", parent, "-p", side, "-m", "record approval")
+        self.git("checkout", "-q", "-B", BRANCH, merge)
+        tasks.write_text(tasks.read_text().replace("[ ] T001", "[X] T001"))
+        (self.work / "first.txt").write_text("first result\n")
+        head = self.commit("feat(example): deliver first result (T001) Refs #42")
+        self.git("push", "-q", "-f", "origin", "HEAD")
+        self.evidence["approval"]["transition"] = merge
+        self.observe_head(head)
+        for writer in (self.evidence["session"]["caller"], *self.evidence["session"]["active"]):
+            writer["launch"] = head
+        self.evidence["checkpoint"]["transitions"] = [dict(task="T001", commit=head, result="success",
+                                                           validation=self.introduced(head))]
+        return merge
+
+    def test_host_verifies_the_approval_transition_before_counting_its_task_state(self):
+        tips = self.tips
+        reason = "Reconcile a merge outside the observed base history"
+
+        def progress(prefix):
+            with chdir(self.work), patch.dict(os.environ, self.env, clear=True):
+                return ordinary_host.host_progress(FEATURE, self.evidence, prefix=prefix)
+
+        def succeed():
+            # What an installed check that skipped the transition's own merge rule would claim.
+            claims = dict(json.loads(self.resume(self.evidence).stdout), result="consistent", actor="agent",
+                          reason="Ordinary checks agree", confirmed=["T001"], unproven=[], task="T002",
+                          scope=["T002"], pending=[], unfinished=False)
+            with patch.object(ordinary_host, "installed_resume", return_value=subprocess.CompletedProcess(
+                    [], 0, json.dumps(claims), "")):
+                return self.host_resume(self.published_reads(), self.published_reads())[0]
+
+        # Controls: a single-parent transition, alone or before a later clean base integration, keeps its progress.
+        for later in (False, True):
+            with self.subTest(case="single-parent", later=later):
+                self.prepare()
+                if later:
+                    self.integrate("later.txt", "later\n")
+                transition = self.evidence["approval"]["transition"]
+                self.assertEqual(1, len(self.git("show", "-s", "--format=%P", transition).split()))
+                self.assertEqual(dict(confirmed=["T001"], unproven=[]), progress(False))
+                for result in (self.host_resume(self.published_reads(), self.published_reads())[0], succeed()):
+                    self.assertEqual(("consistent", "T002"), (result["result"], result["task"]), result)
+                    self.assert_facts(result, **tips(), confirmed=["T001"], unproven=[], pending=[])
+        for tick in (False, True):
+            with self.subTest(case="merge", tick=tick):
+                self.prepare()
+                merge = self.merged_transition(tick)
+                self.assertEqual(2, len(self.git("show", "-s", "--format=%P", merge).split()))
+                # The host refuses the unchecked merge itself and counts none of its task state, on every path.
+                with self.assertRaises(ordinary_host.Rejected) as refused:
+                    progress(False)
+                self.assertEqual((reason, None), (str(refused.exception), refused.exception.progress))
+                self.assertIsNone(progress(True))
+                if tick:
+                    continue
+                result = succeed()
+                self.assert_inspection(result)
+                self.assertEqual(("maintainer", reason, []), (result["actor"], result["reason"], result["scope"]))
+                self.assert_facts(result, **tips(), pending=[])
+                # The installed check refuses the same merge; nothing is credited from it either.
+                result = self.host_resume(self.published_reads(), self.published_reads())[0]
+                self.assert_inspection(result)
+                self.assertEqual(("maintainer", []), (result["actor"], result["scope"]))
+                self.assert_facts(result, **tips(), pending=[])
 
     def test_later_unavailable_evidence_keeps_the_prefix_before_a_rejected_integration(self):
         tips = self.tips
@@ -2054,6 +2147,52 @@ class OrdinaryResumeTest(unittest.TestCase):
         host.github.assert_not_called()
         self.assertIn("trusted distribution", result["reason"])
         self.assertEqual("consistent", self.host_resume(self.host_reads(), self.host_reads())[0]["result"])
+
+    def test_host_rejects_malformed_dependency_entries_without_running_their_hooks(self):
+        touched = []
+
+        class Probe:
+            def __getattribute__(self, name):
+                touched.append(name)
+                raise AttributeError(name)
+
+        class Hooked(type(sys)):
+            def __getattribute__(self, name):
+                touched.append(name)
+                return super().__getattribute__(name)
+
+        class Name(str):
+            def split(self, *args):
+                touched.append("split")
+                return super().split(*args)
+
+        class Text(str):
+            def __getattribute__(self, name):
+                touched.append(name)
+                return super().__getattribute__(name)
+
+        hooked = Hooked("tooling.hooked")
+        hooked.__file__ = str(ordinary_host.DISTRIBUTION / "tooling/hooked.py")
+        cases = {"object": ("tooling.probe", Probe()), "subclass": ("tooling.hooked", hooked),
+                 "blocked": ("tooling.blocked", None), "name": (Name("tooling.named"), type(sys)("tooling.named")),
+                 "host": (ordinary_host.__name__, Probe()), "path": ("tooling.text", type(sys)("tooling.text"))}
+        cases["path"][1].__file__ = Text(ordinary_host.DISTRIBUTION / "tooling/text.py")
+        for case, (name, entry) in cases.items():
+            with self.subTest(entry=case), patch.dict(sys.modules, {name: entry}), \
+                    patch.object(ordinary_host, "installed_resume") as child:
+                touched.clear()
+                result, host = self.host_resume(self.host_reads(), self.host_reads())
+                # Refused before any hook of the entry runs, and before any host read or verifier.
+                self.assertEqual([], touched)
+                child.assert_not_called()
+                host.github.assert_not_called()
+                self.assert_inspection(result)
+                self.assertEqual(("maintainer", ordinary_host.UNTRUSTED), (result["actor"], result["reason"]))
+        # Control: plain distribution modules and namespace packages stay trusted dependencies.
+        plain = type(sys)("tooling.plain")
+        plain.__file__ = str(ordinary_host.DISTRIBUTION / "tooling/plain.py")
+        with patch.dict(sys.modules, {"tooling.plain": plain, "tooling.space": type(sys)("tooling.space")}):
+            self.assertEqual("consistent", self.host_resume(self.host_reads(), self.host_reads())[0]["result"])
 
     def assert_inspection(self, result):
         self.assertEqual("stop", result["result"])

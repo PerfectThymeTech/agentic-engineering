@@ -31,16 +31,17 @@ UNTRUSTED = "Load every host verifier dependency from the trusted distribution; 
 def reusable(module, origin):
     """Whether a module loaded earlier names origin as its file; distribution packages are namespaces (origin None).
 
-    Reads only the module's own attributes, never its hooks. That path is the module's own claim, not proof of origin:
-    code that ran in this process before the host can forge it, the host or the import machinery, and nothing here can
-    undo or rule that out. Only a launch that runs no checkout code before loading the host establishes provenance.
+    Reads only a plain module's own attributes and a plain str path, never their hooks. That path is the module's own
+    claim, not proof of origin: code that ran in this process before the host can forge it, the host or the import
+    machinery, and nothing here can undo or rule that out. Only a launch that runs no checkout code before loading the
+    host establishes provenance.
     """
     if type(module) is not types.ModuleType:
         return False
     path = vars(module).get("__file__")
     if origin is None:
         return path is None
-    return isinstance(path, str) and Path(path).resolve() == origin.resolve()
+    return type(path) is str and Path(path).resolve() == origin.resolve()
 
 
 def distributed(name):
@@ -573,13 +574,19 @@ def walk(feature, evidence):
     """First-parent commits since approval before the host's first refused base integration, its reason, and the
     commits known to follow from that integration onward.
 
-    Every merge must be the host's own accepted base integration; the walk stops before the first one it refuses.
+    Every merge, the approval transition included, must be the host's own accepted base integration; the walk stops
+    before the first one it refuses, so a refused transition leaves no commits.
     """
     action = evidence["action"]
-    head, transition = action["head"]["sha"], evidence["approval"]["transition"]
+    head, transition = action["head"]["sha"], ordinary.revision(evidence["approval"]["transition"])
     rows = [row.split() for row in git("rev-list", "--first-parent", "--parents", "--reverse", "--max-count=257",
                                        f"{transition}..{head}").splitlines()]
     require(len(rows) <= 256, "Reconcile complete approval and launch history")
+    parents = git("show", "-s", "--format=%P", transition).split()
+    if len(parents) > 1:
+        refused = rejection(feature, transition, parents, action["base"]["sha"])
+        if refused:
+            return [], refused, {transition, *(row[0] for row in rows)}
     commits = [transition]
     for index, (sha, *parents) in enumerate(rows):
         if len(parents) > 1:
@@ -603,7 +610,8 @@ def host_progress(feature, evidence, prefix=False):
 
     Only the tasks ticked before the host's first refused base integration can count (walk). With prefix,
     return that prefix; otherwise raise Rejected with it, whatever the installed check reports. Return None
-    if the host can't establish either, so a caller never falls back to supplied claims.
+    if the host can't establish either, so a caller never falls back to supplied claims; a refused approval
+    transition leaves no prefix, so none of its task state counts.
     """
     action = evidence["action"]
     try:
@@ -611,14 +619,14 @@ def host_progress(feature, evidence, prefix=False):
         commits, refused, later = walk(feature, evidence)
         # The same cutoff as verify_transitions: a known later record can't erase the prefix, any other must match.
         transitions = [item for item in evidence["checkpoint"]["transitions"] if not beyond(item, later)]
-        ticked, introduced = set(), {}
+        ticked, introduced, states = set(), {}, {}
         for sha in commits:
             states = ordinary.tasks(task_text(sha, feature))
             current = {task for task, (_, done) in states.items() if done}
             if sha != transition:
                 introduced.update(dict.fromkeys(current - ticked, sha))
             ticked = current
-        result = {key: [] for key in PROGRESS}
+        result = {key: [] for key in PROGRESS} if commits else None
         for task in states:
             if task in ticked:
                 # Like the child's credit, only the one successful transition of the introducing commit counts.
@@ -835,15 +843,20 @@ def contains(outer, inner):
 def trusted_dependencies():
     """Every host verifier module must name a file in the host's own distribution, outside the checkout.
 
-    Those paths are the modules' own claims: this catches a mismatched load, while origin rests on the trusted launch.
+    As in reusable, each entry must be a plain module under a plain name, read through its own attributes and never
+    its hooks; any other entry is refused. Those paths are the modules' own claims: this catches a mismatched load,
+    while origin rests on the trusted launch.
     """
     checkout = Path(git("rev-parse", "--show-toplevel")).resolve()
     distribution = Path(__file__).resolve().parents[2]
+    entries = list(sys.modules.items())
+    require(all(type(name) is str for name, _ in entries), UNTRUSTED)
     required = (sys.modules[__name__], auto_continue, sdd_gates, gates, ordinary)
-    loaded = [module for name, module in list(sys.modules.items()) if name.split(".")[0] == "tooling"]
-    paths = [getattr(module, "__file__", None) for module in required]
-    paths += [path for path in (getattr(module, "__file__", None) for module in loaded) if path is not None]
-    require(all(isinstance(path, str) for path in paths)
+    loaded = [module for name, module in entries if name.split(".")[0] == "tooling"]
+    require(all(type(module) is types.ModuleType for module in (*required, *loaded)), UNTRUSTED)
+    paths = [vars(module).get("__file__") for module in required]
+    paths += [path for path in (vars(module).get("__file__") for module in loaded) if path is not None]
+    require(all(type(path) is str for path in paths)
             and not contains(checkout, distribution) and not contains(distribution, checkout)
             and all(contains(distribution, Path(path).resolve()) and not contains(checkout, Path(path).resolve())
                     for path in paths),
