@@ -199,6 +199,25 @@ class ApprovalHistoryTest(ApprovalHistory):
         with self.assertRaises(approval.ReviewRequired):
             approval.pending_request(FEATURE, self.repository, self.number, qualified)
 
+    def test_request_fixture_is_the_analyze_writer_format_and_extra_lines_fail_closed(self):
+        wrap = (ROOT / "tooling/speckit/presets/agentic-sdd/commands/speckit.analyze.wrap.md").read_text(
+            encoding="utf-8")
+        block = next(part for part in wrap.split("   ```markdown\n")[1:] if "## Q1: Approve implementation" in part)
+        rendered = dedent(block.split("   ```\n", 1)[0])
+        for placeholder, value in (("<feature>", "007-login"), ("<n>", "1"), ("<owner/repo>", self.repository),
+                                   ("<PR>", str(self.number)), ("<issue>", "7"), ("<FEATURE_DIR>", FEATURE),
+                                   ("<D>", self.design)):
+            rendered = rendered.replace(placeholder, value)
+        self.assertEqual(rendered, self.question)
+        self.assertIsNotNone(approval.pending_request(FEATURE, self.repository, self.number, self.request))
+        # The writer reports checklist status in the PR comment; an extra line in the question can narrow scope.
+        self.git("switch", "-q", "--detach", self.design)
+        self.write("gates.md", self.analyzed + "approval: pending\nawaiting: human\n---\n")
+        self.write("questions.md", self.question + "\nChecklist: `requirements.md` is 16/16 checked.\n")
+        listed = self.revision("checklist in question", 2)
+        with self.assertRaises(approval.ReviewRequired):
+            approval.pending_request(FEATURE, self.repository, self.number, listed)
+
     def test_short_reply_requires_one_matching_unedited_prior_notice(self):
         self.record_approval()
         notice = self.notice()
@@ -1654,6 +1673,7 @@ class ProseComparisonTest(unittest.TestCase):
             "---\n\n{}\n\n---\n\n", "---\nsummary: example\n\n{}", "<!--\n\n{}", "<pre>\n\n{}",
             "````text\n```\n\n{}\n\n````\n", "<!-- note --> <unknown>\n\n{}",
             "The expression is `x < y.\n\n{}", "```bad`info\n\n{}\n\n```",
+            "<!-- a --!> b -->\n\n{}", "<!-- note --!>\n\n{}", "<!--\nnote --!>\n\n{}",
         ):
             with self.subTest(template=template):
                 self.assertEqual([d.rule for d in self.compare(template.format(before), template.format(after))],

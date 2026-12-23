@@ -227,7 +227,7 @@ class _Block(NamedTuple):
 _LITERAL_LABEL = (r"\b(?:examples?|commands?|samples?|output|input|code|powershell|pwsh|bash|zsh|sh|shell|cmd"
                   r"|cli|terminal|console|scripts?|sql|ya?ml|json|toml|xml|python|javascript|typescript)\b")
 _FENCE_OPEN = re.compile(r" {0,3}(`{3,})(?!`)[^`]*$| {0,3}(~{3,})[^\n]*$")
-_HTML_ENDS = {tag: re.compile(rf"</{tag}>" if tag != "!--" else "-->", re.I)
+_HTML_ENDS = {tag: re.compile(rf"</{tag}>" if tag != "!--" else "--!?>", re.I)
               for tag in ("!--", "pre", "script", "style", "textarea")}
 _HTML_OPEN = re.compile(r" {0,3}<(!--|(?:pre|script|style|textarea)(?=>))", re.I)
 _INLINE_CODE = re.compile(r"(?<![\\`])(`+)(?!`).+?(?<!`)\1(?!`)")
@@ -265,7 +265,8 @@ def _blocks(text):
                     html_end = _HTML_ENDS[opening[1].lower()]
                     start = opening.end()
                 if closing := html_end.search(line, start):
-                    opaque = bool(line[closing.end():].strip())
+                    # Browsers end a comment at "--!>" but CommonMark doesn't: keep the rest literal.
+                    opaque = bool(line[closing.end():].strip()) or closing[0] == "--!>"
                     html_end = None
                 continue
             if opening := _FENCE_OPEN.match(line):

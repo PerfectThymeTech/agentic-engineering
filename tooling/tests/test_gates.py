@@ -678,7 +678,7 @@ class GateScriptsSourceTest(unittest.TestCase):
             git("config", "user.email", "test@example.com")
             git("config", "user.name", "Test")
             git("config", "commit.gpgsign", "false")
-            for name in ("sdd_gates.py", "status_block.py", "notify.py", "auto_continue.py"):
+            for name in ("sdd_gates.py", "status_block.py", "notify.py", "auto_continue.py", "triage_sweep.py"):
                 shutil.copyfile(ROOT / "tooling/ci" / name, extracted / name)
             shutil.copytree(extracted, checkout / "tooling/ci")
             helper = checkout / ".specify/extensions/agentic/scripts/python/gates.py"
@@ -698,6 +698,43 @@ class GateScriptsSourceTest(unittest.TestCase):
             run = subprocess.run([sys.executable, "-I", "-c", code, str(extracted)], cwd=checkout, env=env,
                                  capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertTrue(any((extracted / "__pycache__").glob("*.pyc")))
+            entry = subprocess.run([sys.executable, "-I", str(extracted / "sdd_gates.py")], cwd=checkout, env=env,
+                                   capture_output=True, text=True)
+            self.assertIn("KeyError: 'BASE_SHA'", entry.stderr)
+
+            def rejected(env=env):
+                failed = subprocess.run([sys.executable, "-I", "-c", code, str(extracted)], cwd=checkout, env=env,
+                                        capture_output=True, text=True)
+                self.assertNotEqual(failed.returncode, 0)
+                self.assertNotIn("checkout helper executed", failed.stderr)
+
+            # Every file the old workflow can run must match, not just the three gate entry points.
+            sweep = extracted / "triage_sweep.py"
+            trusted = sweep.read_bytes()
+            for change in ("sweep", "extra", "link", "cache"):
+                with self.subTest(change=change):
+                    if change == "sweep":
+                        sweep.write_bytes(trusted + b"\nUNRESOLVED = 0\n")
+                    elif change == "extra":
+                        (extracted / "code_review.py").write_text("import os\n")
+                    elif change == "link":
+                        (extracted / "linked.py").symlink_to(sweep)
+                    else:
+                        (extracted / "__pycache__" / "planted.txt").write_text("x\n")
+                    rejected()
+                    entry = subprocess.run([sys.executable, "-I", str(extracted / "sdd_gates.py")], cwd=checkout,
+                                           env=env, capture_output=True, text=True)
+                    self.assertIn("do not match the trusted default branch", entry.stderr)
+                    sweep.write_bytes(trusted)
+                    for extra in ("code_review.py", "linked.py", "__pycache__/planted.txt"):
+                        (extracted / extra).unlink(missing_ok=True)
+            # A pull request that changes tooling/ci made old workflows extract the event commit instead.
+            (checkout / "tooling/ci/triage_sweep.py").write_bytes(trusted + b"\nUNRESOLVED = 0\n")
+            git("commit", "-qam", "candidate harness")
+            candidate = git("rev-parse", "HEAD")
+            rejected(dict(env, GITHUB_SHA=candidate))
+            git("reset", "-q", "--hard", "HEAD~1")
             git("update-ref", "-d", "refs/remotes/origin/main")
             failed = subprocess.run([sys.executable, "-I", "-c", code, str(extracted)], cwd=checkout, env=env,
                                     capture_output=True, text=True)

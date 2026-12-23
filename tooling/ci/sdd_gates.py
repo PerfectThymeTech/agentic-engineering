@@ -136,11 +136,42 @@ def _archived_helper() -> bytes:
     def git(*args):
         return subprocess.check_output(["git", "--no-replace-objects", *args], timeout=15)
 
+    def tree(commit):
+        return git("rev-parse", "--verify", f"{commit}^{{commit}}:tooling/ci").decode().strip()
+
     git("check-ref-format", ref)
     revision = git("rev-parse", "--verify", f"{ref}^{{commit}}").decode().strip()
-    for script in ("sdd_gates.py", "status_block.py", "notify.py"):
-        if git("cat-file", "blob", f"{revision}:tooling/ci/{script}") != (directory / script).read_bytes():
-            raise RuntimeError("Extracted gate scripts do not match the trusted default branch")
+    mismatch = RuntimeError("Extracted gate scripts do not match the trusted default branch")
+    # Old workflows extract the event commit's tooling/ci when the pull request changes it, so every script
+    # they run (triage_sweep.py and its imports too) must come from a tree identical to the trusted one.
+    fork = git("merge-base", revision, "HEAD").decode().strip()
+    if (git("diff-tree", "-r", "--name-only", fork, "HEAD", "--", "tooling/ci").strip()
+            and tree(os.environ.get("GITHUB_SHA") or "-") != tree(revision)):
+        raise mismatch
+    trusted = {}
+    for entry in git("ls-tree", "-r", "-z", f"{revision}:tooling/ci").decode().split("\0")[:-1]:
+        meta, name = entry.split("\t", 1)
+        mode, kind, blob = meta.split(" ")
+        if mode != "100644" and mode != "100755" or kind != "blob":
+            raise mismatch
+        trusted[name] = blob
+    found = []
+    for path in sorted(directory.rglob("*")):
+        name = path.relative_to(directory).as_posix()
+        if path.is_symlink():
+            raise mismatch
+        if "__pycache__" in path.relative_to(directory).parts:
+            if not (path.is_dir() and path.name == "__pycache__" or path.is_file() and path.suffix == ".pyc"):
+                raise mismatch
+        elif path.is_file():
+            found.append(name)
+        elif not path.is_dir() or not any(key.startswith(name + "/") for key in trusted):
+            raise mismatch
+    if sorted(trusted) != found:
+        raise mismatch
+    hashes = git("hash-object", "--no-filters", "--", *(str(directory / name) for name in found)).decode().split()
+    if hashes != [trusted[name] for name in found]:
+        raise mismatch
     return git("cat-file", "blob", f"{revision}:{LEDGER_CLI}")
 
 
@@ -510,6 +541,8 @@ def main() -> int:
         print("usage: sdd_gates.py [--approval-stdin]", file=sys.stderr)
         return 2
     staged = sys.argv[1:] == ["--approval-stdin"]
+    if not GATES.is_file():
+        _archived_helper()  # before any sibling module is imported from the extracted directory
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     base, head = os.environ["BASE_SHA"], os.environ["HEAD_SHA"]
