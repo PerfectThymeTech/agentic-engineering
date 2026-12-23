@@ -13,10 +13,10 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 7
+converge_passes: 8
 converge_gap_passes: 0
 review_rounds: 18
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # Gate ledger: 254-review-history-diagnostic
@@ -250,3 +250,8 @@ on the human's behalf.
 - 2026-12-22 — converge pass 7 (full, initial; approval f1f7fb2) at 0afc700 tree 2cd8222 base b909f9e: 80/80 keys checked (FR-001..015, US1-4 ACs, SC-001..008, plan R1-R10, T001..T026, constitution I-VII, 2 test groups), 0 omitted, 0 gaps, 0 open tasks; local checks success: module unittest 184, full harness 1595 OK (2 CI-only skips), check_action_pins, node --check, gates check; next=eligible; CI not yet run on this head
 - 2026-12-22 — converged after 7 pass(es); tests green
 - 2026-12-22 — review round 18: 0 applied, 0 rejected, 1 escalated; 21 audit-only replies (17 verified offline, 4 limited), no review threads closed
+- 2026-12-23 — review E5025010589 confirmed and fixed in bf0c421c: the pre-check replay credits only comments whose own node read shows the script accepted them, so a rejected comment sharing an accepted comment's node_id is not replayed (mixed, repeated, foreign, numeric and edited sources tested). Also fixed there: the falsy, missing and null continuation shapes next to E5024498959
+- 2026-12-23 — found in the same review and fixed: a list or object node_id stopped the run instead of giving access differs (86a73744); a throw in a later record was blamed on an earlier rejected REST source (86a73744, reworked in 6676efcc to use the script's own reported reason, no port of groupSource per R5 and T019). Each regression test failed before its fix. E5022231384 (non-object auxiliary node) does not fail at f6fbbf6; fixed earlier in d9fa8da
+- 2026-12-23 — residuals, each a non-agree outcome: one comment read twice, rejected then accepted, gives reader decision differs (Q66); a timelineItems page with a non-object pullRequest gives reader decision differs in the pre-check; a malformed rejected source followed by a later record that throws an unnamed error can name the REST view instead of the GraphQL view
+- 2026-12-23 — converge pass 8 (full, initial; approval f1f7fb2) at 6676efc tree 481071c base b909f9e: 80/80 keys checked (FR-001..015, US1-4 ACs, SC-001..008, plan R1-R10, T001..T026, constitution I-VII, 2 test groups), 0 omitted, 0 gaps, 0 open tasks; local checks success: full harness 1599 OK including the diagnostic module (2 CI-only skips; Linux, git 2.51.0, Node 24), check_action_pins, node --check, actionlint without ShellCheck; gh aw compile not rerun (no workflow changed since f6fbbf6); next=eligible; CI not yet run on this head
+- 2026-12-23 — converged after 8 pass(es); tests green
