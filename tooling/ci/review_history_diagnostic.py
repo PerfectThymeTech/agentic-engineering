@@ -389,6 +389,104 @@ def check_graphql(body: bytes | None) -> dict:
     raise Refused()
 
 
+_GRAPHQL_TOKEN = re.compile(r'\s*(\.\.\.|[{}()\[\]:!$=@]|""|-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|[_A-Za-z][_0-9A-Za-z]*)')
+
+
+def _graphql_tokens(document: str) -> list[str]:
+    """The stripped document's tokens; commas are insignificant in GraphQL, and anything unknown refuses."""
+    tokens, index, text = [], 0, document.replace(",", " ")
+    while text[index:].strip():
+        match = _GRAPHQL_TOKEN.match(text, index)
+        if not match:
+            raise Refused()
+        tokens.append(match[1])
+        index = match.end()
+    return tokens
+
+
+def _graphql_value(tokens: list[str], i: int):
+    if tokens[i] == "$":
+        if not re.fullmatch(r"[_A-Za-z]\w*", tokens[i + 1]):
+            raise Refused()
+        return ("$", tokens[i + 1]), i + 2
+    if tokens[i] == "[":
+        values, i = [], i + 1
+        while tokens[i] != "]":
+            value, i = _graphql_value(tokens, i)
+            values.append(value)
+        return tuple(values), i + 1
+    if tokens[i] in ("{", "}", "(", ")", "]", ":", "!", "=", "@", "$", "..."):
+        raise Refused()
+    return tokens[i], i + 1
+
+
+def _graphql_selections(tokens: list[str], i: int) -> tuple[list, int]:
+    """One selection set as (alias, field, arguments, selections); an inline fragment is (its type, `...`, {},
+    selections). Fragment spreads and directives refuse."""
+    if tokens[i] != "{":
+        raise Refused()
+    fields, i = [], i + 1
+    while tokens[i] != "}":
+        if tokens[i] == "...":
+            kind = tokens[i + 1:i + 3]
+            if kind[:1] != ["on"] or not re.fullmatch(r"[_A-Za-z]\w*", kind[1]):
+                raise Refused()
+            children, i = _graphql_selections(tokens, i + 3)
+            fields.append((kind[1], "...", {}, children))
+            continue
+        alias, name, i = None, tokens[i], i + 1
+        if tokens[i] == ":":
+            alias, name, i = name, tokens[i + 1], i + 2
+        if not re.fullmatch(r"[_A-Za-z]\w*", name) or (alias is not None and not re.fullmatch(r"[_A-Za-z]\w*", alias)):
+            raise Refused()
+        arguments = {}
+        if tokens[i] == "(":
+            i += 1
+            while tokens[i] != ")":
+                argument = tokens[i]
+                if argument in arguments or not re.fullmatch(r"[_A-Za-z]\w*", argument) or tokens[i + 1] != ":":
+                    raise Refused()
+                arguments[argument], i = _graphql_value(tokens, i + 2)
+            i += 1
+        children = None
+        if tokens[i] == "{":
+            children, i = _graphql_selections(tokens, i)
+        elif tokens[i] == "@":
+            raise Refused()
+        fields.append((alias, name, arguments, children))
+    return fields, i + 1
+
+
+# The reader queries' target binding (E5033014454): the nested fields the readers pass arguments to, the event types
+# they select from a label timeline, and the node types they look up by an ID this stage already read.
+GRAPHQL_FIELDS = frozenset({"reviewThreads", "comments", "timelineItems"})
+GRAPHQL_EVENTS = frozenset({"LabeledEvent", "UnlabeledEvent"})
+GRAPHQL_NODES = {"PullRequestReviewThread": "threads", "IssueComment": "comments"}
+
+
+def graphql_root(document: str) -> list:
+    """The operation's root selections; a document the selection grammar above can't read refuses."""
+    try:
+        tokens = _graphql_tokens(_strip_graphql(document))
+        root, end = _graphql_selections(tokens, tokens.index("{"))
+    except (IndexError, ValueError):
+        raise Refused() from None
+    if end != len(tokens):
+        raise Refused()
+    return root
+
+
+def _within(selections: list, events: frozenset) -> bool:
+    """No selection reaches past its parent: arguments only on the readers' own connections, and fragments only
+    on `events`."""
+    for kind, name, arguments, children in selections:
+        if (kind not in events if name == "..." else arguments and name not in GRAPHQL_FIELDS):
+            return False
+        if children and not _within(children, events):
+            return False
+    return True
+
+
 def _next_link(headers: dict) -> str | None:
     for part in (headers.get("link") or "").split(","):
         match = re.fullmatch(r'\s*<([^>]+)>\s*;\s*rel="next"\s*', part)
@@ -520,9 +618,73 @@ class Transport:
                 raise Refused()
             return path
         if method == "POST" and path == "/graphql" and not parts.query:
-            check_graphql(body)
+            self._bind_graphql(check_graphql(body))
             return path
         raise Refused()
+
+    def _bind_graphql(self, request: dict) -> None:
+        """A GraphQL request reads only this repository's PR, or a node this stage already read from it (E5033014454).
+
+        The readers' `repository(owner: $owner, name: $name) { pullRequest(number: $pr) { ... } }` must name this
+        repository and PR through its variables; a `node(id: $id)` lookup, a review thread's later comment page or a
+        grouped decision's IssueComment, takes only an ID this stage's own reads returned; the actor query is the one
+        reviewed document for label events this stage's GraphQL view returned. Anything else refuses before sending.
+        """
+        query, variables = request["query"], request.get("variables", {})
+        after = variables.get("after")
+        if after is not None and not isinstance(after, str):
+            raise Refused()
+        seen = self._seen()
+        if query == ACTOR_QUERY:
+            ids = variables.get("ids")
+            if (set(variables) != {"ids"} or not isinstance(ids, list) or not 0 < len(ids) <= ACTOR_BATCH
+                    or len(set(map(_id_key, ids))) != len(ids)
+                    or not all(isinstance(i, str) and i in seen["labels"] for i in ids)):
+                raise Refused()
+            return
+        root = graphql_root(query)
+        if len(root) != 1:
+            raise Refused()
+        alias, name, arguments, children = root[0]
+        owner, repository = self.repo.split("/")
+        if (alias is None and name == "repository" and arguments == {"owner": ("$", "owner"), "name": ("$", "name")}
+                and children and len(children) == 1):
+            alias, name, arguments, children = children[0]
+            if (alias is None and name == "pullRequest" and arguments == {"number": ("$", "pr")} and children
+                    and _within(children, GRAPHQL_EVENTS) and set(variables) <= {"owner", "name", "pr", "after"}
+                    and isinstance(variables.get("owner"), str) and variables["owner"] == owner
+                    and isinstance(variables.get("name"), str) and variables["name"] == repository
+                    and type(variables.get("pr")) is int and variables["pr"] == self.pr):
+                return
+        elif (alias is None and name == "node" and arguments == {"id": ("$", "id")} and children
+              and len(children) == 1 and children[0][1] == "..." and children[0][0] in GRAPHQL_NODES
+              and children[0][3] and _within(children[0][3], frozenset()) and set(variables) <= {"id", "after"}
+              and "id" in variables and _id_key(variables["id"]) in seen[GRAPHQL_NODES[children[0][0]]]):
+            return
+        raise Refused()
+
+    def _seen(self) -> dict:
+        """The IDs this stage's reads returned: review threads, commented events and read comments, label events."""
+        seen = {"threads": set(), "comments": set(), "labels": set()}
+        comment = re.compile(rf"/repos/{re.escape(self.repo)}/issues/comments/[1-9][0-9]*\Z")
+        for record in self.records:
+            if record.stage != self.stage:
+                continue
+            if record.method == "POST" and record.path == "/graphql":
+                threads = _safe_pull(record.data).get("reviewThreads")
+                nodes = threads.get("nodes") if isinstance(threads, dict) else None
+                seen["threads"].update(_id_key(n["id"]) for n in (nodes if isinstance(nodes, list) else [])
+                                       if isinstance(n, dict) and "id" in n)
+                labels = _label_nodes(record.data) if record.view == "graphql" else None
+                seen["labels"].update(n["id"] for n in (labels if isinstance(labels, list) else [])
+                                      if isinstance(n, dict) and isinstance(n.get("id"), str))
+            elif record.method == "GET":
+                data = record.data
+                events = ([e for e in data if isinstance(e, dict) and e.get("event") == "commented"]
+                          if record.view == "rest" and isinstance(data, list)
+                          else [data] if isinstance(data, dict) and comment.search(record.path) else [])
+                seen["comments"].update(_id_key(e["node_id"]) for e in events if "node_id" in e)
+        return seen
 
     # Sending -----------------------------------------------------------------------------------------------
     def _headers(self, body: bytes | None) -> dict:

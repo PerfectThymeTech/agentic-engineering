@@ -103,6 +103,12 @@ of these cases:
   per run, with 2 minutes kept for a clean exit. The run never sends a
   request that would take REST or GraphQL rate-limit headroom below half
   of the hourly limit, which keeps that reserve for normal automation.
+- **A stage stops on a refused request.** Each request is checked
+  before it's sent. A GraphQL read must name this repository and pull
+  request through the readers' `$owner`, `$name` and `$pr` variables,
+  and a node lookup or actor query may use only IDs that the same stage
+  has already read. Anything else stops the stage with
+  `refused request`, and nothing is sent.
 - **The run stops on uncertainty.** This covers uncertain visibility,
   missing inputs and its own errors.
 - **A stage can't prove equivalence.** It reports

@@ -211,6 +211,10 @@ def run_reader(transport, data, stage="sweep"):
     return timeline, threads, json.loads(out.getvalue().split("Review history: ", 1)[1])
 
 
+# The variables the unchanged readers send for the test repository and PR (E5033014454).
+BOUND = {"owner": "octo", "name": "repo", "pr": 14}
+
+
 class TransportTest(unittest.TestCase):
     """T002: the read-only transport (contracts/transport.md)."""
 
@@ -345,9 +349,8 @@ class TransportTest(unittest.TestCase):
                                                                          "timelineItems": page}}}})
         transport = self.transport(opener)
         transport.begin_stage("gates")
-        query = "query($after: String) { repository { pullRequest { timelineItems(itemTypes: [LABELED_EVENT]) { nodes { id } } } } }"
         for _ in pages:
-            transport.graphql(query, {}, purpose="reader", view="graphql")
+            transport.graphql(triage_sweep.LABELS_QUERY, BOUND, purpose="reader", view="graphql")
         return transport.views["gates", "graphql"]
 
     def test_graphql_label_pages_complete_and_partial(self):
@@ -383,6 +386,89 @@ class TransportTest(unittest.TestCase):
                 with self.subTest(cursor=cursor, pages=len(pages), more=False):
                     view = self.label_pages(*pages)
                     self.assertEqual((view.complete, view.faults), (True, set()))
+
+    def test_graphql_requests_name_this_repository_and_pr_or_refuse_before_sending(self):
+        # E5033014454: the operation kind isn't enough; a reader query must read this repository's PR.
+        pull = "query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, name: $name) { %s } }"
+        head = pull % "pullRequest(number: $pr) { headRefOid }"
+        node = "query($id: ID!) { node(id: $id) { %s } }"
+        cases = {
+            "another owner": (triage_sweep.LABELS_QUERY, dict(BOUND, owner="other")),
+            "another repository": (triage_sweep.THREADS_QUERY, dict(BOUND, name="other")),
+            "another PR": (triage_sweep.LOCK_EVENTS_QUERY, dict(BOUND, pr=15)),
+            "PR as a string": (triage_sweep.LABELS_QUERY, dict(BOUND, pr="14")),
+            "PR as a boolean": (head, dict(BOUND, pr=True)),
+            "PR as a float": (head, dict(BOUND, pr=14.0)),
+            "owner in another case": (head, dict(BOUND, owner="Octo")),
+            "missing PR": (head, {"owner": "octo", "name": "repo"}),
+            "no variables": (head, None),
+            "an extra variable": (head, dict(BOUND, other="x")),
+            "a cursor that isn't a string": (triage_sweep.LABELS_QUERY, dict(BOUND, after=5)),
+            "literal target": ('query { repository(owner: "octo", name: "repo") { pullRequest(number: 14) '
+                               '{ headRefOid } } }', None),
+            "literal PR": (pull % "pullRequest(number: 15) { headRefOid }", BOUND),
+            "swapped variables": (head.replace("owner: $owner, name: $name", "owner: $name, name: $owner"), BOUND),
+            "aliased root": (head.replace("{ repository", "{ r: repository"), BOUND),
+            "a second root field": (head[:-1] + "viewer { login } }", BOUND),
+            "a foreign second root": (head[:-1] + 'o: repository(owner: "x", name: "y") { id } }', BOUND),
+            "viewer only": ("query { viewer { login } }", None),
+            "a second PR": (pull % "pullRequest(number: $pr) { id } o: pullRequest(number: 15) { id }", BOUND),
+            "a repository field beside the PR": (pull % "pullRequest(number: $pr) { id } issues(first: 1) { totalCount }",
+                                                 BOUND),
+            "a nested PR lookup": (pull % "pullRequest(number: $pr) { repository { pullRequest(number: 15) { id } } }",
+                                   BOUND),
+            "a foreign fragment": (pull % "pullRequest(number: $pr) { timelineItems(first: 1) { nodes { "
+                                   "... on CrossReferencedEvent { source { ... on PullRequest { body } } } } } }", BOUND),
+            "a directive": (pull % "pullRequest(number: $pr) @include(if: true) { id }", BOUND),
+            "a fragment spread": (pull % "pullRequest(number: $pr) { ...F }", BOUND),
+            "an unread thread": (triage_sweep.COMMENTS_QUERY, {"id": "PRRT_other"}),
+            "an unread comment": (node % "... on IssueComment { body }", {"id": "IC_other"}),
+            "a node of another type": (node % "... on PullRequest { body }", {"id": "PR_other"}),
+            "a node without a fragment": (node % "id", {"id": "PRRT_other"}),
+            "a literal node": ('query { node(id: "PRRT_other") { ... on PullRequestReviewThread { id } } }', None),
+            "unread actors": (diagnostic.ACTOR_QUERY, {"ids": ["LE_other"]}),
+            "a changed actor query": (diagnostic.ACTOR_QUERY.replace("{ id }", "{ id login }"), {"ids": ["LE_other"]}),
+        }
+        for name, (document, variables) in cases.items():
+            with self.subTest(name):
+                opener = RefusingOpener(self)
+                transport = self.transport(opener)
+                transport.begin_stage("gates")
+                with self.assertRaises(diagnostic.Refused):
+                    transport.graphql(document, variables, purpose="reader", view="graphql")
+                self.assertEqual((opener.calls, transport.records), ([], []))
+
+    def test_node_lookups_take_only_ids_this_stage_read(self):
+        # E5033014454: the readers' node lookups and the actor query stay within what the stage already read.
+        data = control()
+        transport = self.transport(control_opener(data, []))
+        _, threads, report = run_reader(transport, data)
+        self.assertEqual(report["coverage"], "complete")
+        url = f"{API}/graphql"
+        comment = "query($id: ID!) { node(id: $id) { ... on IssueComment { body } } }"
+        labels = sorted(label_actors(data))
+        read = [
+            (triage_sweep.COMMENTS_QUERY, {"id": threads[0]["id"], "after": "c1"}),
+            (comment, {"id": "IC_9401"}),
+            (diagnostic.ACTOR_QUERY, {"ids": labels}),
+            (triage_sweep.LOCK_EVENTS_QUERY, BOUND),
+        ]
+        for document, variables in read:
+            body = json.dumps({"query": document, "variables": variables}).encode()
+            with self.subTest(document=document[:40], stage="sweep"):
+                self.assertEqual(transport.route("POST", url, body), "/graphql")
+        too_many = {"ids": [f"LE_{n}" for n in range(diagnostic.ACTOR_BATCH + 1)]}
+        for variables in ({"ids": []}, {"ids": labels[:1] * 2}, {"ids": [labels[0], 5]}, too_many,
+                          {"ids": labels[:1], "after": "c1"}, {"ids": labels[0]}):
+            body = json.dumps({"query": diagnostic.ACTOR_QUERY, "variables": variables}).encode()
+            with self.subTest(actors=variables), self.assertRaises(diagnostic.Refused):
+                transport.route("POST", url, body)
+        # Another stage hasn't read those IDs yet, so the same lookups refuse there.
+        transport.begin_stage("gates")
+        for document, variables in read[:3]:
+            body = json.dumps({"query": document, "variables": variables}).encode()
+            with self.subTest(document=document[:40], stage="gates"), self.assertRaises(diagnostic.Refused):
+                transport.route("POST", url, body)
 
     def rest_transport(self, pages):
         served = iter(pages)
@@ -662,7 +748,7 @@ class CapsTest(unittest.TestCase):
         # Every request sent left room for one more of the same cost above the reserve.
         self.assertGreaterEqual(core["remaining"], diagnostic.RESERVE * core["limit"] - core["cost"])
         # GraphQL has its own headroom.
-        transport.graphql("query { viewer { login } }", {}, purpose="reader")
+        transport.graphql(triage_sweep.LABELS_QUERY, BOUND, purpose="reader")
 
     def test_a_response_below_the_reserve_stops_before_the_next_send(self):
         transport, opener = self.started(limits=(1000, 1000), remaining=(1000, 1000))
@@ -670,7 +756,7 @@ class CapsTest(unittest.TestCase):
         transport.begin_stage("gates")
         with self.assertRaises(diagnostic.Stop) as stop:
             transport.gh_text(self.HEAD)
-            transport.graphql("query { viewer { login } }", {}, purpose="reader")
+            transport.graphql(triage_sweep.LABELS_QUERY, BOUND, purpose="reader")
         self.assertEqual((stop.exception.reason, stop.exception.scope), ("rate limit reserve", "stage"))
         self.assertLess(transport.budget.rate["core"]["remaining"], 500)
         self.assertEqual(self.sent(opener), ["/repos/octo/repo/pulls/14"])
@@ -1424,6 +1510,17 @@ class StageRunnerTest(unittest.TestCase):
                                                  reference="185-v2", counts=result.counts, observed=result.observed)
                     self.assertTrue(contract_line(line))
                     self.assertEqual(leaks(line, control_secrets(control())), [])
+
+    def test_a_reader_query_for_another_pr_stops_the_stage_before_sending(self):
+        # E5033014454: a reader whose GraphQL document names another PR never has that view recorded as this PR's.
+        foreign = triage_sweep.LABELS_QUERY.replace("pullRequest(number: $pr)", "pullRequest(number: 15)")
+        self.assertNotEqual(foreign, triage_sweep.LABELS_QUERY)
+        for stage in ("gates", "sweep"):
+            with self.subTest(stage=stage), patch.object(triage_sweep, "LABELS_QUERY", foreign):
+                result, transport, calls = self.run_stage(stage)
+                self.assertOutcome(result, "stopped", "refused request")
+                self.assertEqual([r for r in transport.records if r.view == "graphql"], [])
+                self.assertTrue(all("pullRequest(number: 15)" not in str(c) for c in calls))
 
     def test_a_head_that_moved_before_bind_is_a_scope_mismatch_without_history_reads(self):
         def moved(method, path, request):
