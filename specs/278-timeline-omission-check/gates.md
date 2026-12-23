@@ -112,3 +112,5 @@ on the human's behalf.
 - 2026-12-23 — T016: reserve baselines from one GET /rate_limit, charge-aware refusal before sending, GraphQL cost check; 132 timeline tests OK
 - 2026-12-23 — T017: REST head samples head0-head4 bracket every read; earlier sizes use 21 history requests (28 total); 134 timeline tests OK
 - 2026-12-23 — paused after T017: Phase 6 (User Story 2) done; next Phase 7 (T018-T019)
+- 2026-12-23 — resumed: T018 (Phase 7: User Story 3) at a4f1346 for @marvinbuss (PR #282 comment 7998431870); sole writer rechecked (only this Copilot run in progress on the branch), PR head a4f1346, base main 872994a, scope P278g Q17: A Phase 7 T018-T019
+- 2026-12-23 — implement session: T018–T019 (Phase 7: User Story 3)
