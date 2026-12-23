@@ -1,12 +1,12 @@
 ---
 feature: 173-lightweight-sdd
 issue: 173
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
-tasks: done
-analyze: in-progress
+tasks: pending
+analyze: pending
 analyze_passes: 7
 accepted_risks: 0
 approval: pending
@@ -189,3 +189,4 @@ on the human's behalf.
 - 2026-12-23 — tasks created or updated: Phase 11 adds T020 (Q11 A, E5009727995/E5009728101) and T021 (Q12 A, E5009728137), test-first with installed-copy regeneration in each push; completion paragraph now follows T020–T021 (E4975923745). Existing T001–T019 wording and ticks unchanged.
 - 2026-12-23 — reset recorded after a170fb1: its completion paragraph edit changed a list-wide tasks.md line while tasks=done; tasks=pending until re-marked (no wording change)
 - 2026-12-23 — analyze pass 7: 2 finding(s) posted as questions. P173e on f18fd99: A1 MEDIUM → Q13 (size.py cannot classify Phase 9–11 headings), A2 MEDIUM → Q14 (T021 omits CHANGELOG.md). Scan {"revision":"f18fd996c3e483ee405b6e28a888618a75793298","pass":7,"finding_ids":["A1","A2"]}. decisions.py: both ready, dispositions complete, no reply issues. check --through tasks OK; evidence standard (intentChanged, interface, data), none due. FR-001→T020, FR-003/FR-006–007→T021, E4975923745→completion paragraph. Counters converge_passes=4, converge_gap_passes=3, review_rounds=20 and the pass-4, history and merge holds are unchanged. Implementation approval follows separately.
+- 2026-12-23 — analyze answers applied: @marvinbuss P173e Q13: A, Q14: A at https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7990748395 on 0ac7fcd (live head, sole writer). decisions.py against the frozen P173e list and pass-7 scan settled A1 and A2 with no reply issues. Q13 A: Phase 9-11 headings prefixed 'Convergence —' (size.py measure: 21 tasks, 4 story phases, largest 4, none exceeded). Q14 A: T021 now lists CHANGELOG.md. These list-wide and task-wording edits reset tasks, analyze and approval (approved_by cleared); implement and converge stay pending. Scope reassessed on resume: issue, Q11/Q12 design and full diff unchanged apart from these edits; evidence standard (intentChanged, interface, data). Counters converge_passes=4, converge_gap_passes=3, review_rounds=20 and the pass-4, history and merge holds are unchanged.

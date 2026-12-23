@@ -100,7 +100,7 @@ compare source and installed behavior. Never edit the installed copy.
   Evaluate every transition between approvals and the final working design, preserving the strongest outstanding reset (E4977696001). A partial reset or later weaker edit cannot hide a stronger requirement.
   Check: quickstart review case 3 detects loss even with intact IDs and indented lines, rejects partial resets and requires tasks onward with fresh approval. Test successive task and spec edits in both orders, including an outstanding analysis reset followed by spec drift. Require clarification onward until a complete reset and fresh approval. Ordinary ticks and in-scope additions still pass. Verify generated instructions and CI agree.
 
-## Phase 9: Review evidence integrity
+## Phase 9: Convergence — Review evidence integrity
 
 After fresh approval, execute T016 → T019 in order. These test-first tasks
 add the open review safeguards; preserve every earlier task and generated-copy
@@ -115,13 +115,13 @@ rule.
 - [X] T019 [US3] Test then enforce conservative recovery from malformed approval metadata in `A/scripts/python/gates.py` and `tooling/ci/sdd_gates.py`, with `tooling/tests/test_lightweight_sdd.py`, `tooling/tests/test_reapproval.py` and `tooling/tests/test_gates.py` (FR-005 and E4976764452). Continue replaying after an invalid record while retaining its plausible obligations; permit corrected metadata only after a complete reset and fresh valid approval, without accepting missing proof as a downgrade. Regenerate the installed validator.
   Check: historical invalid, complete-reset, fresh-valid-approval and multi-entry queue histories agree in source and installed checks; established obligations remain.
 
-## Phase 10: Fresh completion proof
+## Phase 10: Convergence — Fresh completion proof
 
 - [X] T015 [US3] After T012–T014 and T016–T019, test then enforce the [two-stage completion contract](contracts/evidence.md#completion-proof) for every track in `A/scripts/python/gates.py`, `tooling/ci/sdd_gates.py`, `P/commands/speckit.implement.wrap.md` and `P/commands/speckit.converge.wrap.md` (FR-005, SC-003, C2, E4976764518, E4977467993). Update `docs/process.md` and regenerate the installed validator, composed commands, skills and matching metadata through Spec Kit in the same push.
   Test the first implementation-to-convergence transition in `tooling/tests/test_lightweight_sdd.py`, `tooling/tests/test_gates.py` and `tooling/tests/test_convergence.py`. Verify source and installed commands use `check --through implementation` before `implement=done`, without future proof. Retain repair checks and current scope. Only after an eligible full pass records final proof may `check --through completion` authorize `converge=converged`.
   Check: run quickstart case 4 and the fixture, sync and harness checks above. Reject initial, focused, missing or stale proof at final completion and merge, including scoped non-repairs after a code change. Accept fresh full proof for the checked snapshot. Exercise local and PR checks, unrelated queue entries and overlapping changes.
 
-## Phase 11: Conservative binding proof and diagram choice
+## Phase 11: Convergence — Conservative binding proof and diagram choice
 
 After fresh approval, execute T020 → T021 in order. Each changes the shared
 validator; run the fixture, sync and harness checks above for each push and
@@ -129,7 +129,7 @@ regenerate the installed copy through Spec Kit in the same push.
 
 - [ ] T020 [US1] Test then require at least standard for `manual` and `contract` sources in `A/scripts/python/gates.py` with `tooling/tests/test_lightweight_sdd.py` (FR-001, SC-002, Q11 A, E5009727995 and installed duplicate E5009728101). First change `test_binding_versioned_manual_and_contract` to expect standard with a valid requirement link and add an arbitrary self-asserted `notes.md` manual case; both must fail on the current validator. Keep approved-spec lightweight cases unchanged. Align `P/commands/speckit.specify.prepend.md`, `A/commands/speckit.agentic.start.md`, `REVIEW.md`, `.github/workflows/sdd-spec-review.md` (recompile its lock), `docs/process.md` and `CHANGELOG.md`.
   Check: fixture check shows standard with the binding-proof reason for verified manual and contract citations, no "Unverified requirement source" problem for them, lightweight for a verified approved spec and no lightweight for unverified sources. Source and installed results match; `gh aw compile --validate --no-check-update` yields no drift.
-- [ ] T021 [US2] Test then parse the human `Diagram decision:` line for interaction work in `A/scripts/python/gates.py` with `tooling/tests/test_lightweight_sdd.py` and `tooling/tests/test_gates.py` (FR-003, FR-006–007, SC-002, Q12 A, E5009728137). Add failing cases first for `required`, `not required`, missing, duplicate and unknown values and for a prior grant that required a diagram. Require `diagram` and `diagram index` at plan stage as `Diagram:` and `Diagram index:` plan labels unless the decision is `not required`. Align `P/commands/speckit.clarify.wrap.md`, `P/commands/speckit.plan.wrap.md`, `P/commands/speckit.tasks.wrap.md`, `REVIEW.md`, `.github/workflows/sdd-spec-review.md` (recompile its lock) and `docs/process.md`. Agents never write the decision without the human answer.
+- [ ] T021 [US2] Test then parse the human `Diagram decision:` line for interaction work in `A/scripts/python/gates.py` with `tooling/tests/test_lightweight_sdd.py` and `tooling/tests/test_gates.py` (FR-003, FR-006–007, SC-002, Q12 A, E5009728137). Add failing cases first for `required`, `not required`, missing, duplicate and unknown values and for a prior grant that required a diagram. Require `diagram` and `diagram index` at plan stage as `Diagram:` and `Diagram index:` plan labels unless the decision is `not required`. Align `P/commands/speckit.clarify.wrap.md`, `P/commands/speckit.plan.wrap.md`, `P/commands/speckit.tasks.wrap.md`, `REVIEW.md`, `.github/workflows/sdd-spec-review.md` (recompile its lock), `docs/process.md` and `CHANGELOG.md`. Agents never write the decision without the human answer.
   Check: fixture check omits the diagram only for `not required`; every other case lists both items as required and blocks `check --through plan` until both labels are substantive. Nonvisual work gains no diagram. Source and installed results, status and reviewer guidance agree.
 
 **Completion after all fixes (E4975923745, SC-003):** After T020 and

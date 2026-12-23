@@ -2,7 +2,7 @@
 feature: 173-lightweight-sdd
 gate: analyze
 round: 8
-status: open
+status: answered
 presentation_id: P173e
 revision: f18fd996c3e483ee405b6e28a888618a75793298
 ---
@@ -51,6 +51,9 @@ Scope, premises and consequences: only the three `##` headings change. That
 changes list-wide `tasks.md` lines, so `tasks` and `analyze` rerun before
 approval.
 
+**Answer:** [@marvinbuss selected P173e Q13: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7990748395) at `0ac7fcd`.
+Applied: the Phase 9–11 headings now start with `Convergence —`.
+
 ## Q14: Changelog entry for T021 (A2)
 
 **Question:** Should T021 also add the required `CHANGELOG.md` Unreleased line? (A2)
@@ -73,14 +76,20 @@ Depends on: none. Covers: A2 MEDIUM, [tasks.md#L132](https://github.com/PerfectT
 Scope, premises and consequences: rewording T021 before approval; no other
 task changes.
 
+**Answer:** [@marvinbuss selected P173e Q14: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7990748395) at `0ac7fcd`.
+Applied: T021 now lists `CHANGELOG.md`.
+
 ## Blocked
 
 None.
 
 ## Settled
 
-None at this revision. Q11 A and Q12 A are integrated in the
-[spec clarifications](https://github.com/PerfectThymeTech/agentic-engineering/blob/f18fd996c3e483ee405b6e28a888618a75793298/specs/173-lightweight-sdd/spec.md#session-2026-12-23).
+- Q13 (A1) and Q14 (A2): option A from [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7990748395),
+  reconciled with `decisions.py` against the frozen P173e list (both settled,
+  no reply issues).
+- Q11 A and Q12 A are integrated in the
+  [spec clarifications](https://github.com/PerfectThymeTech/agentic-engineering/blob/f18fd996c3e483ee405b6e28a888618a75793298/specs/173-lightweight-sdd/spec.md#session-2026-12-23).
 
 <details>
 <summary>Presentation record</summary>
