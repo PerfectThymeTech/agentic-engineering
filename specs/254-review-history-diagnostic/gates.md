@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 20
+converge_passes: 21
 converge_gap_passes: 0
 review_rounds: 18
 updated: 2026-12-23
@@ -321,3 +321,8 @@ on the human's behalf.
 - 2026-12-23 — checks at c73c6cd: module 221 OK (each fix commit also passes alone); harness 1650 with only the 2 known CI-only local supply-chain failures; check_action_pins OK; node --check on the pre-check OK; gates check OK; origin/main 872994a already an ancestor (no merge needed); no workflow, permission, reader, GHES or reference change; finding 2 (SDD gates: review history incomplete, round starts disagree) is the existing published history failure and was neither changed nor rerun
 - 2026-12-23 — converge pass 20 (full, review 6484774947) at c73c6cd plus this ledger: 82 keys (FR-001..015, 13 ACs, SC-001..008, plan R1-R10, 27 tasks, constitution I-VII, 2 test groups); diff since pass 19 (c6abd58) touches only _gates_ran_pr_code, the sweep skip branch, Budget.expired/_finalized, the pre-check result closure, their tests and the control fixture's changed_files; spec/plan/tasks/contracts unchanged; 0 gaps, no open tasks; convergence.py next=eligible; approval 193355f (Q78 A on design 8f8a11e)
 - 2026-12-23 — converged after 20 pass(es); tests green
+- 2026-12-23 — review 6485327767 E5037231681/E5037302306 fixed in 10c4c8d (R1, T006): tests first on a4345ad - repeated current filename within a page (repeat, repeat after another, other status, rename onto a listed name) and across pages (100 distinct + repeat, total 102) all reported agree; now gates ran PR code, reader_digest unknown, 0 history reads, sweep unaffected; distinct-name controls (two-page listing, rename a->b plus added a) still agree; positive control now uses distinct names
+- 2026-12-23 — review 6485327767 E5037302323 fixed in d3dbb75 (transport contract, R7): tests first on a4345ad - unparseable next/last targets (unbalanced IPv6, NFKC netloc) escaped as ValueError from the transport, gates file list, approval listing and identity, and the pre-check ended diagnostic error; now one request only: REST view partial page (rest incomplete), gates file list gates ran PR code before history, approval listing refuses (approval reused), identity unproven; valid page-2 controls, budgets and stop scopes unchanged
+- 2026-12-23 — checks at d3dbb75: module 227 OK; harness 1656 with only the 2 known CI-only supply-chain failures (PSScriptAnalyzer, pinned dependency-review action); action pins OK; node --check pre-check OK; gates check OK; main 872994a already an ancestor; no workflow, permission, reader, GHES or query-scope change; no live call
+- 2026-12-23 — converge pass 21 (full, after review 6485327767 fixes; head d3dbb75, base 872994a): 82 keys (FR-001..015, 13 ACs, SC-001..008, plan R1-R10, 27 tasks, constitution I-VII, 2 test groups), 0 gaps, convergence.py next=eligible, approval 193355f
+- 2026-12-23 — converged after 21 pass(es); tests green
