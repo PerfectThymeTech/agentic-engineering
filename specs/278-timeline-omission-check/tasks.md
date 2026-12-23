@@ -238,7 +238,7 @@ with `ambiguous_order`. Ordering validation isn't weakened.
 reach the classification only through `compare`. No hosted run, dispatch or
 live read.
 
-- [ ] T021 [US1] In `tooling/tests/test_timeline_omission.py`, revise
+- [X] T021 [US1] In `tooling/tests/test_timeline_omission.py`, revise
   `test_reordering_is_not_an_omission` so its assertions go through
   `compare` only: `C A` with the original times stops with `ambiguous_order`;
   `A D` against `A B C`, and `C A` in which C's time comes before A's, give

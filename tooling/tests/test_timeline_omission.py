@@ -207,11 +207,11 @@ class ClassifyTest(unittest.TestCase):
                 self.assertEqual(tom.render(outcome), line)
 
     def test_reordering_is_not_an_omission(self):
-        reordered = tom.classify(letters("C A"), letters("A B C"))
-        self.assertEqual(reordered, tom.Classified("not-ordered-omission", 2, 3))
         with self.assertRaises(tom.Stop) as caught:
             tom.compare(letters("C A"), letters("A B C"))
         self.assertEqual(caught.exception.reason, "ambiguous_order")
+        self.assertEqual(tom.compare(letters("A D"), letters("A B C")),
+                         tom.Classified("not-ordered-omission", 2, 3))
         early_c = letters("C A", C={"time": "2026-01-01T00:00:01Z"})
         self.assertEqual(tom.compare(early_c, letters("A B C")),
                          tom.Classified("not-ordered-omission", 2, 3))
