@@ -83,3 +83,4 @@ on the human's behalf.
 - 2026-12-23 — paused after T007: phase complete (Phase 4); next T008
 - 2026-12-23 — resumed: T008
 - 2026-12-23 — T008 done: legacy findings resolve only via the three link lines; gates step summary and the Review decisions index link each blocking finding with one action; LegacyFindingTest (link lines, no grandfathering, one action, SC-004) passes
+- 2026-12-23 — paused after T008: phase complete (Phase 5); next T009
