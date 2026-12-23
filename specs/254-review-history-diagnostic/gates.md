@@ -2,17 +2,17 @@
 feature: 254-review-history-diagnostic
 issue: 254
 awaiting: agent
-clarify: passed
+clarify: pending
 clarify_rounds: 3
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 19
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 12
 converge_gap_passes: 0
 review_rounds: 18
@@ -290,3 +290,5 @@ on the human's behalf.
 - 2026-12-23 — regressions: 5 cases gave rest incomplete on 55b9094 (node read data null or missing with no later fault; data without node, node "x" or node 5 then a later thread createdAt throw) and give graphql inconsistent after the fix; positive controls: an object node that matches still reaches stamp() and gives rest incomplete, with and without the later fault; the inline direction (earlier rejected REST, later auxiliary read) doesn't reproduce: test_a_later_throw_is_not_blamed_on_a_rejected_source and an earlier-rejected-REST-then-faulty-node fixture leave REST clean
 - 2026-12-23 — open decision (no change, R5 forbids a Python port of groupSource): when a source the script rejects without throwing (unreached non-string login after an earlier failing condition, or a node rejected by a comparison) is the last read before a later untyped throw on already-read thread data (createdAt or databaseId), the reads and report equal those of a reached throw, so the stage reports rest incomplete where the script threw on GraphQL; both are non-agree, no false agree
 - 2026-12-23 — converge pass 17 (E5034153418, focused): spec/plan/tasks/contracts unchanged; 0 gaps; module 211 OK, harness 1640 (2 CI-only local failures, also failing on the baseline); main 872994a is an ancestor
+- 2026-12-23 — resumed (maintainer comment 7998432424, head efefcd0, design only): E5034153418 maintainer decision https://github.com/PerfectThymeTech/agentic-engineering/pull/257#discussion_r5034728711 on the evidence in discussion_r5034580164 reopens the design for an ambiguous pre-check fault source; sole writer confirmed (efefcd0, this agent's E5034153418 commit, is the branch head and origin; no later writer), main 872994a is an ancestor
+- 2026-12-23 — spec change (fault source unknown, E5034153418 maintainer decision): clarify, plan, tasks, analyze, approval, implement and converge reopened; approval at f1f7fb2 no longer covers the changed design

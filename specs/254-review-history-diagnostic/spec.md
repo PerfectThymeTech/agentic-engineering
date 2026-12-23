@@ -127,6 +127,14 @@ Q66–Q69 change only the design and tasks; they are applied there.
 
 - Q70: How should FR-006 state the request deadline given the two bootstrap reads? → A: Option B. Each request, and the pre-check's Node child, ends at its earliest applicable deadline, with one cross-reference to research.md R8's bootstrap rule from FR-006, SC-005 and contracts/transport.md: until `GET /rate_limit` and the run record are read, only the job's 12-minute timeout bounds them and nothing else is sent; authorization requests then end at the run deadline, and stage requests and the Node child at the earlier of the stage and run deadlines. Covers FR-006, SC-005.
 
+Review E5034153418, maintainer decision (@marvinbuss,
+[PR #257 discussion_r5034728711](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#discussion_r5034728711),
+2026-12-23, on the evidence in
+[discussion_r5034580164](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#discussion_r5034580164)):
+design direction, not implementation approval.
+
+- E5034153418: What should a stage report when its records can't show which view's record the reader was dereferencing when it threw? → A: A conservative non-agreement that explicitly says the source is unknown: `equivalence not established` (`fault source unknown`), using the existing outcome. Precise attribution stays wherever the records prove it. No new reader, no copy of `groupSource`, no host signal and no transport change. Covers FR-004, FR-005.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Tell an incomplete read from a changed observation (Priority: P1)
@@ -257,6 +265,16 @@ explicitly checked by the operator.
   `reader decision differs`: a REST omission before a boundary reply
   stays `rest incomplete`. Readers that name the same fault differently
   agree as long as the view and outcome class match.
+- The pre-check throws an untyped error with no recorded transport
+  fault, and its records leave a possible throw site in each view: for
+  example, its last read is a REST source whose login isn't a string,
+  which it may have rejected on an earlier condition before throwing on
+  thread data it had already read. Telling the two apart would need the
+  script's own acceptance conditions run again, a throw site reported by
+  the host or another read, so the stage reports `equivalence not
+  established` (`fault source unknown`), not a guessed `rest incomplete`
+  or `graphql inconsistent`. When the records leave a possible throw site
+  in only one view, that view's outcome stays.
 - Duplicate events, or two events at the same UTC second whose order the
   view can't establish, are ambiguous, not agreement.
 - New label events after the reference's boundary are drift. They're
@@ -394,7 +412,9 @@ explicitly checked by the operator.
   `partial page` in that view; GraphQL `errors` and a missing or hidden
   author → `access differs` (FR-002, Q48); a generic category such as
   `review data unavailable or invalid` with no recorded transport fault
-  → a fault in the view whose source was being read (Q49); every other
+  → a fault in the view whose source was being read (Q49), or, when the
+  records leave a possible throw site in both views, the unknown-source
+  result of FR-005 (E5034153418); every other
   category → its listed fault in that view. The cross-check compares
   the view and its outcome class (`rest incomplete` or `graphql
   inconsistent`, `observation changed`, `source skipped`, `access
@@ -440,6 +460,17 @@ explicitly checked by the operator.
   the incident head can't be assumed at a later one. A head change or
   drift takes precedence; a start mismatch in the same view prevents
   this outcome; it takes precedence over a mismatch in the other view.
+  A view's fault outcome needs proof of the view: when a reader fails
+  closed with an error that names no view and no recorded transport
+  fault, and the stage's records leave a possible throw site in both
+  views, so only the reader's own acceptance conditions, a throw site
+  reported by the host or another read could tell which view's record it
+  was dereferencing, the stage reports `equivalence not established`
+  (reason `fault source unknown`), never `agree` and never a guessed
+  `rest incomplete` or `graphql inconsistent`. It takes the place of
+  those two outcomes in the precedence; every outcome that ranks above
+  them still wins, and precise attribution stays wherever the records
+  leave a possible throw site in only one view (E5034153418).
   Only `agree`, from an authorized run after the independent review, is
   that stage's read-only diagnostic evidence under #241 FR-007. Every
   other outcome leaves the stage unverified.

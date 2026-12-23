@@ -187,6 +187,25 @@ process or OS boundary, permission, secret, cache or token holder.
 
 ---
 
+## Phase 10: Cross-cutting unproven fault source (review E5034153418)
+
+**Purpose**: Maintainer decision on review E5034153418 (PR #257
+discussion_r5034728711, on the evidence in discussion_r5034580164): when a
+reader fails closed with no recorded transport fault and the stage's
+records leave a possible throw site in both views, report `equivalence not
+established` (`fault source unknown`) instead of a guessed view outcome,
+and keep precise attribution wherever the records leave a possible throw
+site in only one view (spec FR-004, FR-005; research.md R5 *Unproven
+fault source*, R6). No new reader, no copy of `groupSource`, no host
+signal and no transport change.
+
+- [ ] T027 [US1] Apply research.md R5 *Unproven fault source* and the R6 position of `fault source unknown` in `_check_auxiliary` and `derive` in `tooling/ci/review_history_diagnostic.py`, and add the reason to the fixed reasons of `contracts/outcome-log.md` (`data-model.md` Outcome state machine). Tests first, in the same commit, in `tooling/tests/test_review_history_diagnostic.py`, through the real extracted pre-check script: each discussion_r5034580164 case, a thrown run whose last read is a REST source with a non-string `user.login`, or the object node read of a source whose `created_at` `stamp()` rejects with `updated_at` equal to it, followed by a later thread whose `createdAt` or `databaseId` the script throws on, gives `equivalence-not-established` (`fault source unknown`), never `rest-incomplete`, `graphql-inconsistent` or `agree`, and isn't `reader decision differs`; positive controls with precise attribution unchanged: the same REST or node records with no later thread value the script throws on give `rest-incomplete`, a later thread value the script rejects with a reason of its own (as in `test_a_later_throw_is_not_blamed_on_a_rejected_source`) is no possible site of an untyped throw, a node read the script throws on itself (`data` null or missing) and a rejected node (no `node`, non-object node) followed by a later thread throw give `graphql-inconsistent`, `test_a_later_throw_is_not_blamed_on_a_rejected_source` and the earlier-rejected-REST-then-faulty-node fixture leave REST clean, and the unchanged control still gives `agree` in every stage. In the same test-first task, the object-node subtest of `test_a_node_read_the_script_stops_at_is_not_blamed_on_its_source` that adds the later thread's throw (`envelope=None, later=True`) moves to `fault source unknown`, because the node comparisons decide whether `stamp()` was reached; its subtest without the later thread stays `rest incomplete`. Precedence: with a head change, drift or input change during the stage the outcome stays `observation-changed`, with an access fault `access-differs`, and a stop stays `stopped`. For gates and sweep, extend the T019 matrix to show whether any of their thrown cases leaves a possible throw site in both views, and apply the same rule where one does; their existing outcomes otherwise stay unchanged.
+  Check: no Python port of `groupSource`, no new host message or field, no new request or transport path; every existing test passes unchanged except where this task names it.
+- [ ] T028 Repeat the T015 validation for the changed files. Record the observed results with `gates.py log`, not here. Depends on T027.
+  Check: all commands pass; no existing reader or workflow changed (SC-006, SC-007).
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
@@ -194,7 +213,8 @@ process or OS boundary, permission, secret, cache or token holder.
 - Setup (T001) → Foundational (T002–T005, in order) → US1 (T006–T009) →
   US2 (T010–T011) → US3 (T013, then T012) → US4 (T014) → Polish (T015)
   → Cross-cutting review follow-up (T016, T017, T019, T020, T021, then T018)
-  → Cross-cutting pre-check execution context (T026, T022, T023, then T024).
+  → Cross-cutting pre-check execution context (T026, T022, T023, then T024)
+  → Cross-cutting unproven fault source (T027, then T028).
 - US2's CLI (T011) needs the stage runners from US1; US3 (T013) extends the
   binding from T006 and T008 and the CLI from T011.
 - T012 (the workflow entry point) depends on T013, so every push that has

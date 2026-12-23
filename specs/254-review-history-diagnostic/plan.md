@@ -31,6 +31,16 @@ stage's binding is demonstrated or reported `equivalence not established`
 accepted under #241's offline reference acceptance. No hosted run happens
 during development (FR-015).
 
+Review E5034153418 (maintainer decision, design only): when a reader
+fails closed with no recorded transport fault and the stage's records
+leave a possible throw site in both views, the stage reports
+`equivalence not established` (`fault source unknown`) instead of a
+guessed view outcome; a possible throw site in only one view keeps that
+view's outcome ([research.md](research.md) R5 *Unproven fault source*,
+R6). The change sits in `_check_auxiliary` and `derive` only: no new
+reader, no copy of `groupSource`, no host signal, no transport change
+(Phase 10, T027–T028).
+
 ## Technical Context
 
 **Language/Version**: Python 3.12 standard library only (repository rule
@@ -208,6 +218,9 @@ the reason it was rejected (constitution VII). R10 has none.
 | R6 | Report several outcomes per stage | Violates FR-005 (exactly one outcome). |
 | R6 | Report `source skipped` whenever a fail-closed reader leaves the other view unread (Q52 B) | A fault in a read the reader made would print as a skipped source, the outcome Q50 rejected. |
 | R5 | Classify every non-access auxiliary-read fault as `reader decision differs` (Q54 B) | Hides which view's data failed. |
+| R5 | Attribute an unproven fault source to the view of the last read (behavior before E5034153418) | Prints the wrong view when the script rejected that source and threw on earlier-read thread data (discussion_r5034580164). |
+| R5 | Tell the two paths apart with `groupSource`'s conditions in Python, a host-reported throw site or another read | Rejected by the maintainer (discussion_r5034728711): no new reader, no copy of `groupSource`, no host signal, no transport change. |
+| R6 | Rank `fault source unknown` with the binding reasons, above `observation changed` (Q76 B) | A proven head change, drift or input change would be hidden behind an unproven fault source. |
 | R5 | One shared auxiliary shape rule, labeled stricter than the readers (Q58 B) | It would credit or fault sources differently from a stage's own reader; each stage uses its reader's rule in its own order. |
 | R5 | Keep the numeric-body fixtures as diagnostic-only faults stricter than both readers (Q63 B) | Both readers reject that value without throwing; the tests would assert a fault no reader has. The pre-check's acceptance is its own script's, consumed as is, not re-evaluated in Python. |
 | R1 | Leave the sweep's selection skip out of scope (Q55 B) | Sweep could print `agree` for a PR the hosted sweep would skip. |

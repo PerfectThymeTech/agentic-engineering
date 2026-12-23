@@ -60,11 +60,16 @@ whatever the stage outcomes are.
 `visibility uncertain`, `head changed`, `input changed`, `drift`,
 `partial page`, `duplicate event`, `ambiguous order`, `invalid record`,
 `digest mismatch`, `count mismatch`, `not read`, `eligibility at later head`,
+`fault source unknown`,
 `diagnostic error`, `needs controlled integration verification (#258)`.
 
 `input changed`: the digest file or a dispatch input changed during the
 stage (R6). `reader decision differs`: the derived records disagree with
-the reader's own decision (Q28). `diagnostic error`: an unexpected
+the reader's own decision (Q28). `fault source unknown`: with outcome
+`equivalence-not-established` only; the reader failed closed and the
+stage's records leave a possible throw site in both views, so neither
+view's fault outcome is proven (research.md R5, E5034153418).
+`diagnostic error`: an unexpected
 exception, whose text is never printed.
 ## Never printed
 

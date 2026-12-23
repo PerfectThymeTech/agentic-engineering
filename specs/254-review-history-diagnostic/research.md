@@ -499,7 +499,42 @@ A shape fault takes the Q54 outcome of the view whose record the reader
 dereferenced (GraphQL → `graphql inconsistent`, REST → `rest
 incomplete`), whatever exception type the reader raises. Any check
 stricter than the reader is diagnostic-only: it never changes which
-source is credited or the stage's outcome. The aggregate cross-check
+source is credited or the stage's outcome.
+
+**Unproven fault source** (review E5034153418, maintainer decision
+[discussion_r5034728711](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#discussion_r5034728711)
+on the evidence in
+[discussion_r5034580164](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#discussion_r5034580164)).
+A reader category that names its view (R5's table, and the pre-check's
+own typed reasons) already proves the view. When a reader fails closed
+with an untyped error (the pre-check's `review data unavailable or
+invalid`) and no recorded transport fault, the derivation attributes the
+throw to a view only by elimination over the stage's records: it lists each possible throw site the records hold, a
+value the reader would throw on if it reached it (the shape faults in
+the table above, and an invalid value in thread data the reader had
+already read, such as a later thread's `createdAt` or `databaseId`; a
+value the reader rejects with a category of its own is no such site),
+without deciding whether the reader's acceptance conditions let it reach
+that value. When every possible throw site lies in one view, the throw
+is proven to be in that view and the stage keeps that view's outcome.
+When the records leave possible throw sites in both views, the stage
+reports `equivalence not established` (`fault source unknown`). The
+known case is the pre-check: its last read is a REST source whose
+`user.login` isn't a string, which the script reaches only past earlier
+conditions, or the object node read of a source whose `created_at`
+`stamp()` rejects, which it reaches only past the node comparisons, and
+a later thread holds a value the script throws on. The reads and the
+`Review history:` report are the same whether the script threw on the
+source or rejected it and threw on the thread, so neither view is proven
+(discussion_r5034580164). Telling them apart would need `groupSource`'s
+conditions in Python, a throw site reported by the host, or another
+read; the design adds none of them. The rule changes only the printed
+outcome and reason, not the counts, and no unknown-source case reaches
+`agree`. The cross-check (Q49) is satisfied by a fault in either
+candidate view, so this case is never `reader decision differs`.
+Gates and sweep raise typed categories or a Python exception in their
+own frame; the same rule applies to them, and T027's matrix shows
+whether any of their cases leaves both views possible. The aggregate cross-check
 compares only the view and the outcome class, so it can miss a
 per-boundary difference; parity is shown by T019's per-boundary tests on
 an isolated thread, where crediting or rejecting the one source decides
@@ -586,7 +621,10 @@ didn't read a view: its own rule found no decisive or eligible boundary,
 or an R5 early return before any history read) → `equivalence not established` (`eligibility at later
 head`: live head ≠ `incident_head`, and in at least one view that is
 complete and fault-free the start digest, boundary identity digest and
-counts match while the boundary digest doesn't) → `rest incomplete`
+counts match while the boundary digest doesn't) → `equivalence not
+established` (`fault source unknown`: the reader failed closed and the
+records leave a possible throw site in both views, R5 *Unproven fault
+source*) → `rest incomplete`
 (REST view incomplete, partial, duplicated, ambiguous or mismatched) →
 `graphql inconsistent` (GraphQL view the same) → `agree`. The log writes
 each outcome with spaces replaced by hyphens (Q37 A,
@@ -627,7 +665,16 @@ other view unread and change the tests to match (Q52 B): rejected; a
 fault in a read the reader made would print as a skipped source, the
 outcome Q50 rejected. Classify every non-access auxiliary-read fault as
 `reader decision differs` (Q54 B): rejected; it hides which view's data
-failed. Treat an auxiliary value the reader rejects (an edited,
+failed. Attribute an unproven fault source to the view of the last read
+(the behavior before E5034153418): rejected by the maintainer; when the
+script rejected that source and threw on earlier-read thread data, it
+prints the wrong view. Rank `fault source unknown` with the binding
+reasons, above `observation changed`: not chosen; a proven head change,
+drift or input change would be hidden behind an unproven one (Q76).
+Evaluate `groupSource`'s conditions in Python, report the throw site
+from the host or read again to tell the two paths apart: rejected by
+the maintainer (no new reader, no copy of `groupSource`, no host signal,
+no transport change). Treat an auxiliary value the reader rejects (an edited,
 minimized or app-posted source, a foreign `html_url`) as `rest
 incomplete` or `graphql inconsistent` (reviews E5016787240 and
 E5016787356 as worded): rejected by the maintainer's direction to reuse

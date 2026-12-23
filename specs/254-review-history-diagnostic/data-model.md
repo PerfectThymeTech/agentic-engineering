@@ -142,6 +142,13 @@ authorized ──► bind ──unknown──► equivalence not established
                mismatch in the other view
                  │
                  ▼
+               reader failed closed with no recorded transport fault and
+               the records leave a possible throw site in both views
+               ──► equivalence not established (fault source unknown);
+               a possible throw site in only one view keeps that view's
+               outcome below (R5, E5034153418)
+                 │
+                 ▼
                REST: incomplete, faulted or digest/count mismatch ──► rest incomplete
                  │
                  ▼
