@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 10
+converge_passes: 11
 converge_gap_passes: 0
 review_rounds: 18
 updated: 2026-12-23
@@ -264,3 +264,8 @@ on the human's behalf.
 - 2026-12-23 — review E5031496341 confirmed and fixed in c97f5d4 (design unchanged, research.md R5, Q39): the pre-check report's lock counts are compared with lock starts counted before actor enrichment, and its timeline need with the decisive reply times, so a missing actor gives graphql inconsistent (invalid record) in the real pre-check like gates and sweep; a report whose labels or timeline pages, events or locks really differ still gives reader decision differs, with and without the missing actor. Each new regression failed on 8accf03 and passes on c97f5d4
 - 2026-12-23 — converge pass 10 (full, initial; approval f1f7fb2) at c97f5d4 tree 1a64bd0 base 872994a: 80/80 keys checked (FR-001..015, US1-4 ACs, SC-001..008, plan R1-R10, T001..T026, constitution I-VII, 2 test groups), 0 omitted, 0 gaps, 0 open tasks; approval drift none; merge tree equals head tree; local checks success: diagnostic module 198 OK, full harness 1627 OK (2 CI-only skips; Linux, git 2.56.1, Node 24), check_action_pins, node --check, gates check --require merge; actionlint and gh aw compile not rerun (no workflow changed since f6fbbf6); next=eligible; CI not yet run on this head
 - 2026-12-23 — converged after 10 pass(es); tests green
+- 2026-12-23 — review 6479213826 E5032502038 fixed in b633b4f: every valid label event on the pages read (not only lock starts) now counts as drift when later than the cut-off; reader precedence and lock digests unchanged; design unchanged
+- 2026-12-23 — review 6479213826 E5032502044 fixed in b633b4f: the approval run listing refuses an advertised later page (next or later/unreadable last) even when totals reconcile; design unchanged
+- 2026-12-23 — regressions: 13 new failing subtests on f7c90f8 code pass on b633b4f; positive controls (label at cut-off, last page naming itself, first/prev/last only) pass
+- 2026-12-23 — converge pass 11 (full, final) head b633b4f base 872994a tree a673058 approval 08c8b30: 82 keys checked, 0 gaps; module 200 OK, harness 1629 OK (2 skipped, CI env unset), action pins OK, precheck node --check OK; next=eligible
+- 2026-12-23 — converged after 11 pass(es); tests green
