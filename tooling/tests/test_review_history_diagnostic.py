@@ -1681,6 +1681,33 @@ MALFORMED_CONTINUATIONS = {"number node": lambda page: {"data": {"node": 5}},
                            "no node": lambda page: {"data": {}}}
 
 
+def reader_connection(name, element=None):
+    """The control with `element` in one of the readers' own GraphQL connections (E5038400414, Q21, Q24)."""
+    if name == "continuation comment":
+        return comment_continuation(lambda page: {"data": {"node": {"comments": dict(
+            page, nodes=[element, *page["nodes"]])}}})
+    data = control()
+    nodes = {"label node": data["graphql_label_pages"][0]["nodes"], "review thread": data["review_threads"],
+             "review comment": data["review_threads"][0]["comments"]["nodes"]}[name]
+    nodes.insert(1, element)
+    return data, None
+
+
+READER_CONNECTIONS = ("label node", "review thread", "review comment", "continuation comment")
+
+
+def without_enrichment(calls):
+    """The requests other than the reviewed actor query, whose IDs follow the label events the reader returned."""
+    return [call for call in calls if not (call[2] and b"nodes(ids:" in call[2])]
+
+
+def missing_enrichment_node(method, path, request):
+    """The reviewed actor query answering with a `null` node: enrichment's `graphql inconsistent` (Q24)."""
+    if "nodes(ids:" in request.get("query", ""):
+        ids = request["variables"]["ids"]
+        return response(200, {"data": {"nodes": [None, *({"id": i, "actor": {"id": "BOT_x"}} for i in ids[1:])]}})
+
+
 def malformed_envelope(query, body):
     """An override serving `body` for every GraphQL request whose query holds `query`."""
     def override(method, path, request):
@@ -1923,6 +1950,33 @@ class StageRunnerTest(unittest.TestCase):
                 # FR-002: a `null` node on a request the stage's reader made is an access difference.
                 result, _, _ = self.run_stage(stage, data, override)
                 self.assertOutcome(result, "equivalence not established", "access differs")
+
+    def test_a_null_node_in_a_reader_connection_is_an_access_difference(self):
+        # E5038400414, Q21, Q24: a `null` element in a connection the stage's reader read is `access differs`, as
+        # a `null` node on a lookup is; any other malformed element and enrichment's missing node stay GraphQL faults.
+        for stage in ("gates", "sweep"):
+            for name in READER_CONNECTIONS:
+                with self.subTest("null", stage=stage, connection=name):
+                    _, _, control_calls = self.run_stage(stage, *(
+                        comment_continuation() if name == "continuation comment" else (None, None)))
+                    result, transport, calls = self.run_stage(stage, *reader_connection(name))
+                    self.assertOutcome(result, "equivalence not established", "access differs")
+                    self.assertEqual(result.binding["access"], "unknown")
+                    # The reader saw the recorded responses unchanged and nothing was sent beyond the control's.
+                    self.assertTrue(set(without_enrichment(calls)) <= set(without_enrichment(control_calls)))
+                    self.assertLessEqual(len(calls), len(control_calls))
+                    self.assertEqual(transport.sent, len(calls))
+                for element in (5, "x", {}, []):
+                    with self.subTest("non-null", stage=stage, connection=name, element=element):
+                        result, transport, _ = self.run_stage(stage, *reader_connection(name, element))
+                        self.assertOutcome(result, "graphql inconsistent", "invalid record")
+                        self.assertFalse(any(f["kind"] == "access" for f in transport.faults))
+            with self.subTest("normal connections", stage=stage):
+                self.assertOutcome(self.run_stage(stage)[0], "agree", "none")
+                self.assertOutcome(self.run_stage(stage, *comment_continuation())[0], "agree", "none")
+            with self.subTest("missing enrichment node", stage=stage):
+                result, _, _ = self.run_stage(stage, override=missing_enrichment_node)
+                self.assertOutcome(result, "graphql inconsistent", "invalid record")
 
     def test_a_non_object_label_page_envelope_is_a_graphql_fault(self):
         for body in ({"data": "x"}, {"data": [1]}, {"data": 5}, {"data": {"repository": 5}}):
@@ -3033,6 +3087,31 @@ class PrecheckStageTest(unittest.TestCase):
             with self.subTest("label envelope", body=body):
                 result, _, _ = self.run_stage(override=malformed_envelope("timelineItems", body))
                 self.assertOutcome(result, "graphql inconsistent", "invalid record")
+
+    @needs_node
+    def test_a_null_node_in_a_reader_connection_is_an_access_difference(self):
+        # E5038400414, Q21, Q24: the script's own connections take the Python readers' rule.
+        for name in READER_CONNECTIONS:
+            with self.subTest("null", connection=name):
+                _, _, control_calls = self.run_stage(*(
+                    comment_continuation() if name == "continuation comment" else (None, None)))
+                result, transport, calls = self.run_stage(*reader_connection(name))
+                self.assertOutcome(result, "equivalence not established", "access differs")
+                self.assertEqual(result.binding["access"], "unknown")
+                self.assertTrue(set(without_enrichment(calls)) <= set(without_enrichment(control_calls)))
+                self.assertLessEqual(len(calls), len(control_calls))
+                self.assertEqual(transport.sent, len(calls))
+            for element in (5, "x", {}, []):
+                with self.subTest("non-null", connection=name, element=element):
+                    result, transport, _ = self.run_stage(*reader_connection(name, element))
+                    self.assertOutcome(result, "graphql inconsistent", "invalid record")
+                    self.assertFalse(any(f["kind"] == "access" for f in transport.faults))
+        with self.subTest("normal connections"):
+            self.assertOutcome(self.run_stage()[0], "agree", "none")
+            self.assertOutcome(self.run_stage(*comment_continuation())[0], "agree", "none")
+        with self.subTest("missing enrichment node"):
+            result, _, _ = self.run_stage(override=missing_enrichment_node)
+            self.assertOutcome(result, "graphql inconsistent", "invalid record")
 
     @needs_node
     def test_actor_body_errors_are_a_graphql_fault_not_access(self):

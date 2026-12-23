@@ -1522,10 +1522,16 @@ def _boundaries(reader, threads: list[dict], decides, starts: list[dict], state:
     return boundaries, eligible_times
 
 
+def _null_element(nodes) -> bool:
+    """A connection's `nodes` holding an explicit `null`: a node GitHub didn't show the reader (Q21, Q24)."""
+    return isinstance(nodes, list) and any(node is None for node in nodes)
+
+
 def _thread_page_faults(records: list[Record]) -> set:
     """Review-thread pages that don't hold a whole, advancing page; the reader's own page reads (Q50).
 
-    `access` marks a `null` continuation node, an access difference on a reader read (FR-002), not a view fault.
+    `access` marks a `null` continuation node or connection element, an access difference on a reader read
+    (FR-002, Q21, Q24), not a view fault.
     """
     faults, seen = set(), {}
 
@@ -1535,6 +1541,8 @@ def _thread_page_faults(records: list[Record]) -> set:
         except (KeyError, TypeError, AttributeError):
             faults.add("invalid")
             return []
+        if _null_element(nodes):
+            faults.add("access")
         if (not isinstance(nodes, list) or not isinstance(more, bool) or (not nodes and (cursors or more))
                 or (isinstance(cursor, str) and cursor in cursors)
                 or (more and (not isinstance(cursor, str) or not cursor))):
@@ -1612,6 +1620,9 @@ def derive(transport: Transport, stage: str, reader, *, actors: dict | None = No
             raise subprocess.CalledProcessError(1, ["gh", "api", "graphql"])
         return {"node": nodes[key]}
 
+    # A `null` element in the reader's own label connection is an access difference, not a label fault (E5038400414).
+    access = access or any(r.purpose == "reader" and r.view == "graphql" and _null_element(_label_nodes(r.data))
+                           for r in records)
     derivation = Derivation(views, access)
     # A throw on the source the script may have stopped at, or on a later thread value it may have read on to: with
     # no transport fault to name either, the records can't tell which (research.md R5, Q76, Q77).
