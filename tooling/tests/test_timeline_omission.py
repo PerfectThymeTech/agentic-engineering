@@ -342,6 +342,25 @@ class CompletionTest(unittest.TestCase):
         pages[1][1][0]["node_id"] = pages[0][1][0]["node_id"]
         self.assertStops("repeated_page", lambda: tom.check_rest_pages(pages))
 
+    def test_repeated_rest_page_content_without_ids(self):
+        body = [{"event": "commented"}, {"event": "committed", "sha": "f" * 40}]
+        pages = [(link(next=2, last=3), body), (link(next=3, last=3), [{"event": "renamed"}]),
+                 (None, json.loads(json.dumps(body)))]
+        self.assertStops("repeated_page", lambda: tom.check_rest_pages(pages))
+        self.assertStops("repeated_page", lambda: tom.check_rest_pages(pages))
+
+    def test_distinct_rest_pages_without_ids_are_complete(self):
+        pages = [(link(next=2, last=2), [{"event": "commented", "created_at": "2026-01-01T00:00:01Z"}]),
+                 (None, [{"event": "commented", "created_at": "2026-01-01T00:00:02Z"}])]
+        self.assertEqual(len(tom.check_rest_pages(pages)), 2)
+        self.assertEqual(len(tom.check_rest_pages(pages)), 2)
+
+    def test_repeated_graphql_page_content(self):
+        pages = graphql_pages(2, 2)
+        for page in pages:
+            page["nodes"] = [{"__typename": "Other"}, {"__typename": "Another"}]
+        self.assertStops("repeated_page", lambda: tom.check_graphql_pages(pages))
+
     def test_invalid_rest_bodies(self):
         for body in (None, {}, HOSTILE):
             with self.subTest(body=body):
@@ -1075,6 +1094,18 @@ class RunTest(unittest.TestCase):
 
                     self.github.patch[route] = read
                     self.assertEqual(self.outcome(), expected)
+
+    def test_a_repeated_page_without_ids_stops_even_when_both_passes_repeat_it(self):
+        page = [{"event": "commented", "created_at": "2026-01-01T00:00:00Z"}] * 100
+        self.github = FakeGitHub(page + list(page) + timeline_events(12), history_nodes(19))
+        self.assertEqual(self.outcome(), tom.Stopped("repeated_page"))
+        self.assertEqual(len([c for c in self.github.calls if "timeline" in c[1]]), 3)
+
+    def test_distinct_pages_of_unrelated_events_without_ids_classify(self):
+        others = [{"event": "commented", "created_at": f"2025-01-01T00:{i // 60:02d}:{i % 60:02d}Z"}
+                  for i in range(200)]
+        self.github = FakeGitHub(others + timeline_events(12), history_nodes(19))
+        self.assertEqual(self.outcome(), tom.Classified("ordered-omission", 12, 19, "end"))
 
     def test_scenario_2_invalid_authorizations_stop_before_history(self):
         self.assertStopsBeforeHistory("authorization_missing",

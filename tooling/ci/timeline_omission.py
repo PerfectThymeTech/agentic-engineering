@@ -4,6 +4,7 @@ The only output is one line from a fixed vocabulary (specs/278-timeline-omission
 contracts/output.md). Nothing read from GitHub is ever printed.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -310,6 +311,20 @@ def _seen(seen: set[str], item: object, key: str) -> None:
         seen.add(value)
 
 
+def _digest(digests: set[str], items: list) -> None:
+    """Stop on a nonempty page whose content equals an earlier page of the same read (FR-008)."""
+    if not items:
+        return
+    try:
+        text = json.dumps(items, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError):
+        raise Stop("source_unavailable") from None
+    digest = hashlib.sha256(text.encode("ascii")).hexdigest()
+    if digest in digests:
+        raise Stop("repeated_page")
+    digests.add(digest)
+
+
 def check_rest_pages(pages: object) -> list:
     """Return the events of a proven-complete REST timeline read (research R2).
 
@@ -324,12 +339,14 @@ def check_rest_pages(pages: object) -> list:
         raise Stop("page_limit")
     events: list = []
     ids: set[str] = set()
+    digests: set[str] = set()
     for number, (header, body) in enumerate(pages, 1):
         if type(body) is not list:
             raise Stop("source_unavailable")
         following = _rest_next_page(header, number, last)
         if (following is not None) != (number < len(pages)) or (following is not None and not body):
             raise Stop("incomplete_read")
+        _digest(digests, body)
         for event in body:
             _seen(ids, event, "node_id")
         events.extend(body)
@@ -362,6 +379,7 @@ def check_graphql_pages(pages: object) -> list:
     nodes: list = []
     cursors: set[str] = set()
     ids: set[str] = set()
+    digests: set[str] = set()
     for number, (count, more, cursor, items) in enumerate(connections, 1):
         if count != total:
             raise Stop("incomplete_read")
@@ -374,6 +392,7 @@ def check_graphql_pages(pages: object) -> list:
             if cursor in cursors:
                 raise Stop("repeated_page")
             cursors.add(cursor)
+        _digest(digests, items)
         for node in items:
             _seen(ids, node, "id")
         nodes.extend(items)

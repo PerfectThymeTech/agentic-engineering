@@ -167,7 +167,7 @@ content, and reserve checks before and after every request.
 **Independent test**: the new tests in `tooling/tests/test_timeline_omission.py`
 run offline with the fake transport. No hosted run, dispatch or live read.
 
-- [ ] T015 [US2] In `tooling/ci/timeline_omission.py`, detect repeated page
+- [X] T015 [US2] In `tooling/ci/timeline_omission.py`, detect repeated page
   content within each read (FR-008, plan *Repeated pages*): hash each nonempty
   page's canonical content and stop with `repeated_page` on a digest seen
   earlier in the same read; start a new set for each read. Write tests first
