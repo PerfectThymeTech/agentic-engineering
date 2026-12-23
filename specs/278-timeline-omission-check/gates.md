@@ -1,9 +1,9 @@
 ---
 feature: 278-timeline-omission-check
 issue: 278
-awaiting: agent
+awaiting: human
 clarify: pending
-clarify_rounds: 1
+clarify_rounds: 2
 plan: pending
 tasks: pending
 analyze: pending
@@ -89,3 +89,4 @@ on the human's behalf.
 - 2026-12-23 — resumed: design revision 2 at 3d2b417 for @marvinbuss (PR #282 comment 7994684225); sole writer rechecked (only this Copilot run in progress on the branch); inline decisions: discussion_r5032804408 (E5032479844/E5032646269), discussion_r5033021102 (E5032693342), discussion_r5033021100 (E5032693346), discussion_r5033021150 (E5032810579)
 - 2026-12-23 — gates reopened for design revision 2: spec FR-007, FR-008, FR-009 and FR-010 change per the four maintainer decisions; implementation approval 25daba2 no longer covers the design
 - 2026-12-23 — design revision 2: plan, research (R5, R9), data model, contracts, quickstart, checklist revised; tasks T015–T020 added (Phase 6)
+- 2026-12-23 — clarify round 2: 2 question(s) posted (P278d, round 4); Q11 approval for 0a034d8 doesn't carry over
