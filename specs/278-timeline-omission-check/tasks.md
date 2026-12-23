@@ -228,13 +228,78 @@ live read.
   `contracts/review-checklist.md`. Check: T013's commands pass, and the link
   opens the revised checklist.
 
+## Phase 9: User Story 1 - Design revision 3 for the ordering acceptance (Priority: P1)
+
+**Goal**: Align the validated-path test with US1 acceptance 5 and FR-002 as
+revised by design revision 3 (decision on E5036215223): only complete,
+validated sequences are classified, and `C A` with the original times stops
+with `ambiguous_order`. Ordering validation isn't weakened.
+**Independent test**: the US1 tests in `tooling/tests/test_timeline_omission.py`
+reach the classification only through `compare`. No hosted run, dispatch or
+live read.
+
+- [ ] T021 [US1] In `tooling/tests/test_timeline_omission.py`, revise
+  `test_reordering_is_not_an_omission` so its assertions go through
+  `compare` only: `C A` with the original times stops with `ambiguous_order`;
+  `A D` against `A B C`, and `C A` in which C's time comes before A's, give
+  *not an ordered omission*. Remove the direct `classify` call on the
+  unvalidated `C A` input. Keep every ordering check in
+  `tooling/ci/timeline_omission.py` unchanged, and confirm that
+  `docs/timeline-omission-check.md` still says `C A` stops with
+  `ambiguous_order`. Check: `python3 -m unittest tooling.tests.test_timeline_omission`
+  passes.
+
+## Phase 10: User Story 2 - Design revision 3 offline repair of the reader (Priority: P2)
+
+**Goal**: One offline repair of the reader for the decisions on E5036215255
+(FR-008) and E5036215233 (FR-009): a repeated page stops before the next page
+is requested, and rate information on error responses is checked before a
+generic source failure. The workflow isn't changed or dispatched (FR-010).
+**Independent test**: simulated runs through the fake transport in
+`tooling/tests/test_timeline_omission.py`. No hosted run, dispatch or live
+read.
+
+- [ ] T022 [US2] In `tooling/ci/timeline_omission.py`, check each nonempty
+  page for repeated content against the earlier pages of the same read as
+  soon as it is received, before `read_timeline` follows the next REST
+  `rel="next"` link and before `read_history` requests the next GraphQL
+  cursor (FR-008, plan *Repeated pages*). Keep the existing link, cursor and
+  event ID checks. Write tests first in
+  `tooling/tests/test_timeline_omission.py`: for REST and for GraphQL, a
+  repeated page that links a further page stops with `repeated_page`, and the
+  fake transport records that no later page was requested, including for
+  pages without event IDs; valid pages with unrelated ID-less events still
+  pass. Update the existing test that expected requests after a repeat, and
+  the repeated-page sentence in `docs/timeline-omission-check.md`.
+- [ ] T023 [US2] In `tooling/ci/timeline_omission.py`, keep the headers of an
+  HTTP error in the transport, and check the REST rate headers of a non-200
+  response and the GraphQL `rateLimit` returned with `errors` against the
+  reserve before reporting a source failure (FR-009, plan *Budget*). Below
+  50% stops with `rate_reserve` and no further request; a failure without
+  usable rate information stops with `source_unavailable`. Write tests first
+  in `tooling/tests/test_timeline_omission.py`: for REST and for GraphQL, an
+  error response below the reserve stops with `rate_reserve` and the fake
+  transport records no later request; an error response without usable rate
+  information stops with `source_unavailable`; no hostile value is printed.
+  Update the `rate_reserve` and `source_unavailable` rows in
+  `docs/timeline-omission-check.md`.
+
+## Phase 11: Polish
+
+- [ ] T024 Rerun T013's checks on the code from Phases 9 and 10, confirm
+  that `git diff e6a4d41 -- .github/workflows/` is empty, and keep the
+  FR-018 checklist link in the pull request description, pointing at the
+  revised `contracts/review-checklist.md`. Check: T013's commands pass, the
+  workflow diff is empty, and the link opens the revised checklist.
+
 ## Dependencies
 
 T001 → T002 → T003 → T004. T005 needs only T001. T006 needs T001. T007 needs
 T005 and T006. T008 needs T007. T009 needs T004 and T008. T010 needs T009.
 T011 needs T009. T012 and T013 come last, then T014. In Phases 6–8, T015, T016
 and T017 follow T014 in any order, T018 follows T014, T019 needs T015–T018,
-and T020 comes last. All tasks share
+and T020 comes last. In Phases 9–11 (design revision 3), T021, T022 and
+T023 follow T020 in any order, and T024 comes last. All tasks share
 `tooling/ci/timeline_omission.py` and its test file, so none are `[P]`.
 
 ## Implementation Strategy
@@ -244,5 +309,7 @@ hosted path and Phase 4 documents it. Phases 6–8 apply design revision 2:
 Phase 6 revises the reader, Phase 7 records the blocker and documents the
 revision, and Phase 8 reruns the checks. The hosted run is blocked (FR-010,
 Q13): the workflow isn't dispatched, and no run's result counts until a
-separate human decision lifts the block. One implement session takes one
-phase.
+separate human decision lifts the block. Phases 9–11 apply design revision
+3: Phase 9 aligns the ordering test, Phase 10 is the one offline reader
+repair, and Phase 11 reruns the checks. None of them changes the workflow or
+lifts the block. One implement session takes one phase.

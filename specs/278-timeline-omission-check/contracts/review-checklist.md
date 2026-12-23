@@ -9,6 +9,9 @@ items. The author of the check doesn't tick them.
   type, never by login, count or time alone.
 - [ ] The trusted actor constants are GitHub Actions' bot, and the tests pin
   them.
+- [ ] Only complete, validated sequences are classified: tests reach the
+  classification only through the full comparison, and `C A` with the
+  original times stops with `ambiguous_order` (US1 acceptance 5).
 - [ ] The authorization author is bound by account ID across the comment and
   the permission lookup.
 
@@ -21,7 +24,8 @@ items. The author of the check doesn't tick them.
 - [ ] No existing reader, gate, triage or sweep file changed (FR-015).
 - [ ] The hosted run is recorded as blocked (FR-010, Q13: B): the ledger and
   the documentation say the workflow must not be dispatched and no run's
-  result counts, and the workflow file is unchanged by design revision 2. No
+  result counts, and the workflow file is unchanged by design revisions 2
+  and 3. No
   claim of a trusted entry point rests on the job condition, the script's
   own checks or a checkout pin.
 - [ ] Head stability is described as sampled. head₀ to head₄ bracket every
@@ -35,8 +39,14 @@ items. The author of the check doesn't tick them.
 - [ ] The reserve is checked before sending, with the request's charge, and
   after every response, the last included. Tests show that a refused request
   is never sent, for REST and for GraphQL.
+- [ ] An error response's usable rate information (REST headers, GraphQL
+  `rateLimit` with `errors`) is checked before a source failure: below the
+  reserve stops with `rate_reserve` and no further request; without usable
+  rate information the stop is `source_unavailable`.
 - [ ] A repeated nonempty page stops the read even when its events have no
-  IDs, and valid pages with unrelated ID-less events still pass.
+  IDs, and valid pages with unrelated ID-less events still pass. The check
+  runs before the next REST link or GraphQL cursor is followed, and tests
+  show the next page is never requested.
 - [ ] Nothing retries, and no limit can be raised at run time.
 
 ## Sanitized output

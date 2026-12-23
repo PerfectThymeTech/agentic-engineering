@@ -31,6 +31,13 @@ and from how this repository already uses those APIs.
     request `totalCount` and `pageInfo`. Proven completion means the final page
     has `hasNextPage: false`, the number of nodes equals `totalCount` (the
     same on every page), and every cursor is new.
+  - **Repeated content** (design revision 3,
+    [decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#discussion_r5036776643)):
+    each nonempty page's canonical SHA-256 digest is compared with the
+    earlier pages of the same read as soon as the page arrives, before the
+    next `rel="next"` link or cursor is followed. A repeat stops with
+    `repeated_page`, and no later page is requested, even when the page's
+    events have no IDs.
 - **Rationale**: Completion is shown by the source itself, not assumed from a
   short page (FR-007, edge case "reports more pages than it returns").
 - **Alternatives**: Stopping at the first short page. Rejected: a short page
@@ -41,6 +48,10 @@ and from how this repository already uses those APIs.
 - **Decision**: A source's order is its list order. It must be strictly
   increasing in UTC seconds (`YYYY-MM-DDTHH:MM:SSZ`). Two starts in the same
   second, or times going backwards, stop the check with `ambiguous_order`.
+  The classification runs only on complete sequences that passed this check,
+  so `C A` with the original times of A and C stops with `ambiguous_order`
+  rather than giving *not an ordered omission* (design revision 3,
+  [decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#discussion_r5036776633)).
 - **Rationale**: Neither API documents an order for events in the same second,
   so list position isn't evidence of order (spec edge case).
 - **Alternatives**: Breaking ties by event ID. Rejected: IDs aren't
@@ -90,6 +101,13 @@ and from how this repository already uses those APIs.
   - Before sending: refuse unless `remaining − charge ≥ ⌈limit × 50%⌉` with the
     last reported values. With an unknown allowance the request isn't sent.
   - After every response, the last included: below 50% stops the run.
+  - Error responses too (design revision 3,
+    [decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#discussion_r5036776685)):
+    a non-200 REST response's `X-RateLimit-*` headers, kept by the
+    transport, and a GraphQL `rateLimit` returned with `errors` are checked
+    before the response is reported as a source failure. Below 50% stops
+    with `rate_reserve`; a failure without usable rate information stops with
+    `source_unavailable`.
   - The baselines come from one `GET /rate_limit` before the authorization.
     It reports `resources.core` and `resources.graphql`, and GitHub doesn't
     charge it against the REST allowance. It counts toward the 60 requests in

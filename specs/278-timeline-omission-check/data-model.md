@@ -32,6 +32,11 @@ head. Validation:
 - every actor trusted (`untrusted_actor`);
 - times strictly increasing (`ambiguous_order`).
 
+The repeated-page check runs on each nonempty page as it is received, before
+the next page is requested (design revision 3). Only complete observations
+that pass every check are classified, so `C A` with the original times stops
+with `ambiguous_order`.
+
 Two observations of the same source match when the tuples are equal.
 
 ## Authorization
@@ -48,7 +53,9 @@ remaining allowance and limit (unknown until `GET /rate_limit` reports it)
 and the declared charge per request (REST 1, GraphQL 1). Before a request:
 refuse unless `remaining − charge ≥ ⌈limit × 50%⌉`. After a response: refuse
 when the reported allowance is below 50% or a GraphQL cost exceeds the
-declared charge. States: `open → refused(<limit>)`. A refusal is final for
+declared charge. An error response's usable rate information (REST headers
+on a non-200 response, GraphQL `rateLimit` with `errors`) is checked the same
+way before the failure is reported (design revision 3). States: `open → refused(<limit>)`. A refusal is final for
 the run.
 
 ## Outcome

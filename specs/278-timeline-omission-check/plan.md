@@ -16,6 +16,17 @@ point can be established within FR-011 (Q13: B). The workflow isn't changed
 further or dispatched. The implementation from design `0a034d8` stays on the
 branch, but no code changes until the revised design is approved again.
 
+**Design revision 3** (2026-12-23) follows four later maintainer review
+decisions recorded in the [spec](spec.md#design-revision-3-review-decisions-2026-12-23):
+`C A` with its original times stops with `ambiguous_order` and only validated
+sequences are classified (US1 acceptance 5, FR-002); the Q13 attribution names
+option B; each nonempty page is checked for repetition before the next page is
+requested (FR-008); and rate information on error responses is checked before
+a generic source failure (FR-009). The implementation from design `b8c5c56`
+stays on the branch. The reader repair (FR-008, FR-009) and the aligned
+ordering test are one offline change, made only after this design is approved
+again. The FR-010 block and the workflow are unchanged.
+
 ## Summary
 
 Add one standard-library Python module that answers one question: are
@@ -128,7 +139,10 @@ the live readers can't be affected (FR-015).
   indices to be strictly increasing. Equal lengths give *agreement*, fewer
   timeline starts give *ordered omission*, and anything else gives *not an
   ordered omission*. A missing history start before the last match is
-  *internal*; one after it is *at the end*.
+  *internal*; one after it is *at the end*. Only complete sequences that pass
+  the checks above are classified: `compare` validates before it calls the
+  classifier, so `C A` with the original times stops with `ambiguous_order`
+  (design revision 3).
 - **Reads**: in this order:
   1. Read `GET /rate_limit` once for the REST and GraphQL baselines (see
      *Budget*).
@@ -157,7 +171,9 @@ the live readers can't be affected (FR-015).
   each nonempty page's parsed content is serialized canonically (sorted keys,
   no whitespace) and hashed with SHA-256. A digest seen earlier in the same
   read stops with `repeated_page`, whether or not the page's events have IDs.
-  Pass 2 starts a new set, because it re-reads the same pages on purpose. The
+  The check runs on each page as it is received, before the reader follows
+  the next REST `Link` or GraphQL cursor, so a repeat stops at once and no
+  later page is requested (design revision 3). Pass 2 starts a new set, because it re-reads the same pages on purpose. The
   existing checks on links, cursors and event IDs stay.
 - **Budget** ([R5](research.md#r5-budget)): one `Budget` object checks each
   request before it is sent: pages per read, history and total counts, both
@@ -175,6 +191,12 @@ the live readers can't be affected (FR-015).
     the last included, and below 50% stops with `rate_reserve`. A GraphQL
     response must also report `rateLimit.cost` no higher than the declared
     charge, or the run stops with `rate_reserve`.
+  - **Error responses** (design revision 3): the transport keeps the headers
+    of an HTTP error, and the reader checks the REST rate headers of a
+    non-200 response, or the GraphQL `rateLimit` that comes with `errors`,
+    before it reports a source failure. Below 50% stops with `rate_reserve`
+    and no further request. Without usable rate information the failure
+    still stops with `source_unavailable`.
 - **Trusted entry point** (FR-010, **Q13: B**): the job token is issued to
   every job GitHub starts, and a manual dispatch runs the workflow definition
   and checkout of the selected ref. Within FR-011 (read-only job token, no

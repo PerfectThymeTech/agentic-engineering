@@ -6,13 +6,13 @@ clarify: passed
 clarify_rounds: 4
 plan: done
 tasks: done
-analyze: passed
+analyze: in-progress
 analyze_passes: 5
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 2
 converge_gap_passes: 0
 review_rounds: 11
@@ -126,3 +126,9 @@ on the human's behalf.
 - 2026-12-23 — converged after 2 pass(es); tests green
 - 2026-12-23 — review round 10: 0 applied, 0 rejected, 4 escalated
 - 2026-12-23 — review round 11: 0 applied, 0 rejected, 4 escalated
+- 2026-12-23 — resumed: design revision 3 at 54aaa1a for @marvinbuss (PR #282 comment 8004208546, scope per triage round 11 comment 8004066536); sole writer rechecked (only this Copilot run 51408165912 in progress on the branch), PR head 54aaa1a, base main 872994a already merged; inline decisions: discussion_r5036776633 (E5036215223), discussion_r5036776686 (E5036215242), discussion_r5036776685 (E5036215233), discussion_r5036776643 (E5036215255)
+- 2026-12-23 — gates reopened for design revision 3: spec US1 acceptance 5, FR-002, FR-008, FR-009, US2 acceptance 6-7 and the Q13 attribution change per the four maintainer decisions; implementation approval d3ee1f0 (P278g Q17: A, design b8c5c56) no longer covers the design; FR-010 block, Q13: B decision and #185 hold unchanged
+- 2026-12-23 — clarify passed after 4 round(s); fresh scan of design revision 3 (US1 acceptance 5, FR-002, FR-008, FR-009, US2 acceptance 6-7, edge case, SC-002, SC-003, Q13 attribution) found no remaining questions; the four maintainer decisions settle every changed behavior
+- 2026-12-23 — plan created or updated: design revision 3 (plan, research R2/R3/R5, data-model, contracts/output.md, contracts/review-checklist.md, quickstart); no code, test, docs or workflow change
+- 2026-12-23 — tasks created or updated: design revision 3 adds Phase 9 (T021, US1), Phase 10 (T022-T023, US2, one offline reader repair) and Phase 11 (T024, Polish); T001-T020 unchanged
+- 2026-12-23 — analyze reset for design revision 3; P278g Q17: A approval of design b8c5c56 superseded

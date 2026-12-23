@@ -110,9 +110,43 @@ authorizes a hosted read or dispatch, or amends the #185 hold.
 - Q13: Since GitHub can't stop code from another ref from running with a
   read-only job token, should a result count only when GitHub's run record
   proves it ran the reviewed default-branch code, or should the feature be
-  blocked? → A: Block the feature: no further workflow change or dispatch;
+  blocked? → B: Block the feature: no further workflow change or dispatch;
   the ledger records the blocker. The offline work of design revision 2
   continues under a fresh approval. (FR-010, FR-016, FR-017)
+
+### Design revision 3 (review decisions, 2026-12-23)
+
+Decisions by @marvinbuss in review threads on PR #282 at `2eb42ce`, handed
+to this design revision by
+[comment 8004208546](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8004208546)
+(scope: [triage round 11](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8004066536)).
+They reopen clarify and every later gate. None of them approves
+implementation, changes a workflow, authorizes a hosted read or dispatch,
+lifts the FR-010 block or amends the #185 hold.
+
+- E5036215223 ([decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#discussion_r5036776633)):
+  non-increasing times stop the check with `ambiguous_order`, including
+  `C A` with the original times of A and C. Only complete, validated
+  sequences are classified; ordering validation isn't weakened. (US1
+  acceptance 5, FR-002)
+- E5036215242 ([decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#discussion_r5036776686)):
+  the Q13 attribution above names option B, as in the
+  [reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7994963693).
+  Only the option letter changed; the decision and the FR-010 block are
+  unchanged.
+- E5036215233 ([decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#discussion_r5036776685)):
+  available REST and GraphQL rate information on an error response is
+  checked before the response becomes a generic source failure. A failure
+  without usable rate information still stops with `source_unavailable`.
+  (FR-009, US2 acceptance 7)
+- E5036215255 ([decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#discussion_r5036776643)):
+  each nonempty page is checked for repeated content before the next REST
+  link or GraphQL cursor is followed. A repeat stops immediately with
+  `repeated_page`, and no later page is requested, including for pages
+  without event IDs. (FR-008, US2 acceptance 6)
+
+The last two are one offline repair, implemented only after a fresh
+implementation approval.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -139,8 +173,11 @@ credentials and compare each outcome with the expected one.
    result is an ordered omission, both internal and at the end.
 4. **Given** `A B C` in both sources, **When** they are compared, **Then** the
    result is agreement.
-5. **Given** `C A` or `A D` against `A B C`, **When** they are compared,
-   **Then** the result is not an ordered omission.
+5. **Given** `A D` against `A B C`, or `C A` in which C has another time that
+   comes before A's, **When** they are compared, **Then** the result is not
+   an ordered omission. **Given** `C A` with the original times of A and C,
+   **When** it is compared, **Then** its times go backwards, so the check
+   stops with `ambiguous_order` and gives no classification.
 6. **Given** an event that has the same identity in both sources but a
    different actor, **When** they are compared, **Then** the result is never
    an ordered omission or agreement.
@@ -186,11 +223,13 @@ The hosted run itself is not part of the test.
    stops before any history is read.
 6. **Given** a read in which a nonempty page repeats an earlier page of the
    same read, even if its events have no usable IDs and both passes see the
-   same repetition, **When** the read is checked, **Then** the run stops with
-   `repeated_page` and no classification.
+   same repetition, **When** that page is received, **Then** the run stops
+   with `repeated_page` and no classification, and no later page is
+   requested.
 7. **Given** any response that reports an allowance below the reserve, the
-   last response included, **When** it is received, **Then** the run stops
-   without a classification.
+   last response and an error response included, **When** it is received,
+   **Then** the run stops with `rate_reserve`, without a classification and
+   without another request.
 8. **Given** that no trusted entry point can be established within FR-011,
    **When** a maintainer reads the documentation or the ledger, **Then** both
    say that the hosted run is blocked, that the workflow must not be
@@ -232,6 +271,8 @@ outcome. They can say what each outcome leaves undecided.
   documentation says so.
 - Another job uses the same API allowance during the run: the next response
   shows it, and the check stops if the allowance is below the reserve.
+- A request fails, but its response reports an allowance below the reserve:
+  the check stops with `rate_reserve`, not `source_unavailable`.
 - An event has no identity, actor, action, label or time: the check stops.
 - The actor's login matches but the immutable identity doesn't: they are
   different actors, so the check stops.
@@ -257,7 +298,9 @@ outcome. They can say what each outcome leaves undecided.
   label, UTC time and order. It MUST NOT infer identity from a login, a count
   or a time alone.
 - **FR-002**: The check MUST report exactly one classification for complete,
-  unambiguous evidence:
+  unambiguous evidence. Only complete sequences that pass validation are
+  classified; a sequence whose times don't strictly increase, such as `C A`
+  with the original times, stops with `ambiguous_order` instead:
   - *ordered omission*: as defined under Terms;
   - *agreement*: both sources have the same starts in the same order;
   - *not an ordered omission*: anything else, including reordering,
@@ -295,7 +338,10 @@ outcome. They can say what each outcome leaves undecided.
   mismatched authorization or an exhausted limit. A repeated page is detected
   by the page content itself, not only by event IDs: a nonempty page whose
   content equals an earlier page of the same read stops the check, whether or
-  not its events have usable IDs. Unrelated events without IDs are not
+  not its events have usable IDs. Each nonempty page MUST be checked as soon
+  as it is received, before the next REST link or GraphQL cursor is
+  followed, so a repeat stops the read immediately and no later page is
+  requested. Unrelated events without IDs are not
   rejected for that reason alone. A stop MUST NOT include a classification or
   partial counts, and nothing retries automatically.
 - **FR-009**: The check MUST enforce all of these limits. The first one reached
@@ -316,7 +362,11 @@ outcome. They can say what each outcome leaves undecided.
   minus the request's charge still keeps 50% of the limit; an unknown
   allowance or charge counts as not keeping it. After the response, any
   reported allowance below 50% of the limit stops the check, the last
-  response included.
+  response included. This holds for error responses too: a failed REST or
+  GraphQL response that reports usable rate information is checked against
+  the reserve before it is treated as a source failure, and an allowance
+  below 50% stops the check with `rate_reserve` and no further request. A
+  failure without usable rate information stops with `source_unavailable`.
 
 - **FR-010**: The check MUST start only by hand and run only reviewed code from
   the default branch. It MUST NOT run code or accept instructions from a pull
@@ -393,11 +443,13 @@ outcome. They can say what each outcome leaves undecided.
   least one example covers each classification and each stop reason.
 - **SC-002**: No example with incomplete, ambiguous or changing evidence gives
   a classification, including a repeated page without event IDs and a head
-  sample that differs from the authorized head.
+  sample that differs from the authorized head. After a repeated page the
+  fake transport records no later page request, for both APIs.
 - **SC-003**: Every simulated run stays within all limits in FR-009. Every run
   without a valid authorization makes zero history requests. At each API's
   reserve boundary the fake transport records that the refused request was
-  never sent.
+  never sent, including after an error response that reports an allowance
+  below the reserve.
 - **SC-004**: Across all simulated outcomes and failures, the output contains
   zero identifiers, logins, tokens or raw history entries.
 - **SC-005**: Comparing the repository and #185 before and after a simulated run
