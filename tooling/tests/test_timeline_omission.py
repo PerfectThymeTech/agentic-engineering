@@ -3,6 +3,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -175,6 +176,77 @@ class ObservationTest(unittest.TestCase):
         for value in (None, [start()], (start(), None), (HOSTILE,)):
             with self.subTest(value=value):
                 self.assertStops("invalid_event", lambda: tom.validate(value))
+
+
+def letters(text, **changes):
+    """Starts named by letter; each letter has its own fixed second in both sources."""
+    return tuple(replace(start(name, f"2026-01-01T00:00:{ord(name) - 60:02d}Z"), **changes.get(name, {}))
+                 for name in text.split())
+
+
+class ClassifyTest(unittest.TestCase):
+    def test_user_story_1_and_quickstart_rows(self):
+        cases = (
+            ("A C", "A B C", "classification=ordered-omission timeline=2 history=3 omission=internal"),
+            ("A B", "A B C", "classification=ordered-omission timeline=2 history=3 omission=end"),
+            ("A C", "A B C D", "classification=ordered-omission timeline=2 history=4 omission=both"),
+            ("B C", "A B C", "classification=ordered-omission timeline=2 history=3 omission=internal"),
+            ("A B C", "A B C", "classification=agreement timeline=3 history=3"),
+            ("A D", "A B C", "classification=not-ordered-omission timeline=2 history=3"),
+            ("A B C D", "A B C", "classification=not-ordered-omission timeline=4 history=3"),
+            ("A B D", "A B C", "classification=not-ordered-omission timeline=3 history=3"),
+            ("A B", "A C", "classification=not-ordered-omission timeline=2 history=2"),
+        )
+        for timeline, history, line in cases:
+            with self.subTest(timeline=timeline, history=history):
+                outcome = tom.compare(letters(timeline), letters(history))
+                self.assertEqual(tom.render(outcome), line)
+
+    def test_reordering_is_not_an_omission(self):
+        reordered = tom.classify(letters("C A"), letters("A B C"))
+        self.assertEqual(reordered, tom.Classified("not-ordered-omission", 2, 3))
+        with self.assertRaises(tom.Stop) as caught:
+            tom.compare(letters("C A"), letters("A B C"))
+        self.assertEqual(caught.exception.reason, "ambiguous_order")
+        early_c = letters("C A", C={"time": "2026-01-01T00:00:01Z"})
+        self.assertEqual(tom.compare(early_c, letters("A B C")),
+                         tom.Classified("not-ordered-omission", 2, 3))
+
+    def test_a_property_that_differs_for_the_same_event_is_not_an_omission(self):
+        for change in ({"time": "2026-01-01T00:00:59Z"}, {"label": "sdd:feature"},
+                       {"action": "unlabeled"}, {"pull_request": 186},
+                       {"repository": "PerfectThymeTech/other"}):
+            with self.subTest(change=change):
+                outcome = tom.classify(letters("A C", C=change), letters("A B C"))
+                self.assertEqual(outcome, tom.Classified("not-ordered-omission", 2, 3))
+
+    def test_the_same_event_with_another_actor_stops(self):
+        for actor in ({"actor_id": 1}, {"actor_type": "User"}):
+            with self.subTest(actor=actor), self.assertRaises(tom.Stop) as caught:
+                tom.compare(letters("A C", C=actor), letters("A B C"))
+            self.assertEqual(caught.exception.reason, "untrusted_actor")
+        with self.assertRaises(tom.Stop) as caught:
+            tom.compare(letters("A C"), letters("A B C", B={"actor_id": 1}))
+        self.assertEqual(caught.exception.reason, "untrusted_actor")
+
+    def test_compare_validates_both_sources(self):
+        for timeline, history, reason in (((), letters("A"), "no_starts"),
+                                          (letters("A"), (), "no_starts"),
+                                          (letters("B A"), letters("A B"), "ambiguous_order")):
+            with self.subTest(reason=reason), self.assertRaises(tom.Stop) as caught:
+                tom.compare(timeline, history)
+            self.assertEqual(caught.exception.reason, reason)
+
+    def test_identical_passes_are_accepted(self):
+        self.assertIsNone(tom.same_passes(letters("A B"), letters("A B")))
+
+    def test_passes_that_differ_by_one_field_or_by_order_stop(self):
+        for second in (letters("A B", B={"time": "2026-01-01T00:00:59Z"}),
+                       letters("A B", A={"actor_id": 1}), letters("B A"), letters("A"),
+                       letters("A B C"), list(letters("A B"))):
+            with self.subTest(second=second), self.assertRaises(tom.Stop) as caught:
+                tom.same_passes(letters("A B"), second)
+            self.assertEqual(caught.exception.reason, "passes_differ")
 
 
 class RenderTest(unittest.TestCase):

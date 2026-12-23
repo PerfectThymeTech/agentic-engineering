@@ -54,7 +54,7 @@ run without network access or credentials.
   `ambiguous_order`
   (a same-second tie or times going backwards, research R3). Write tests
   first in `tooling/tests/test_timeline_omission.py`.
-- [ ] T004 [US1] In `tooling/ci/timeline_omission.py`, add
+- [X] T004 [US1] In `tooling/ci/timeline_omission.py`, add
   `classify(timeline, history)` (FR-002, FR-003, plan *Design*) and
   `same_passes(first, second)` (`passes_differ`). Write tests first in
   `tooling/tests/test_timeline_omission.py` for every row of User Story 1 and

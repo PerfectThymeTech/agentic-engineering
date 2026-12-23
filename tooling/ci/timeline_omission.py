@@ -178,6 +178,36 @@ def validate(observation: object) -> tuple[ReviewStart, ...]:
     return observation
 
 
+def classify(timeline: tuple[ReviewStart, ...], history: tuple[ReviewStart, ...]) -> Classified:
+    """Is the timeline an exact, strictly shorter, ordered subsequence of the history?"""
+    counts = len(timeline), len(history)
+    index = {item.event_id: position for position, item in enumerate(history)}
+    matched = []
+    for item in timeline:
+        position = index.get(item.event_id)
+        if position is None or history[position] != item or (matched and position <= matched[-1]):
+            return Classified(NOT_ORDERED_OMISSION, *counts)
+        matched.append(position)
+    if len(timeline) == len(history):
+        return Classified(AGREEMENT, *counts)
+    missing = set(range(len(history))) - set(matched)
+    internal = any(position < matched[-1] for position in missing)
+    end = any(position > matched[-1] for position in missing)
+    return Classified(ORDERED_OMISSION, *counts, "both" if internal and end else
+                      "internal" if internal else "end")
+
+
+def compare(timeline: object, history: object) -> Classified:
+    """Validate both observations, then classify them."""
+    return classify(validate(timeline), validate(history))
+
+
+def same_passes(first: object, second: object) -> None:
+    """Stop unless two passes of one source gave identical observations."""
+    if type(first) is not tuple or type(second) is not tuple or first != second:
+        raise Stop("passes_differ")
+
+
 def render(outcome: Outcome) -> str:
     """Return the single output line for an outcome."""
     if type(outcome) is Stopped:

@@ -61,3 +61,4 @@ on the human's behalf.
 - 2026-12-23 — implement session: T001–T001 (Phase 1: Foundational)
 - 2026-12-23 — paused after T001: Phase 1: Foundational done
 - 2026-12-23 — resumed: T002 (Phase 2: User Story 1)
+- 2026-12-23 — T004 note: a reorder of the same events (same times) can't pass validation; its times go backwards, so it stops with ambiguous_order (R3, US1-7). classify() itself returns not-ordered-omission for C A, and a reorder with a different time is not-ordered-omission (US1-5).
