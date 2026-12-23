@@ -67,3 +67,5 @@ on the human's behalf.
 - 2026-12-23 — implement session: T006–T010 (Phase 3: User Story 2)
 - 2026-12-23 — T008 authorization: 6 requests (comment, run, edits, hold comment, permission, head), none counted as history; CRLF comment bodies accepted. T009: the earlier sizes (7 REST pages, 1 GraphQL page) classify offline in 25 requests, 19 of them history. T010: actionlint v1.7.12 and check_action_pins pass.
 - 2026-12-23 — paused after T010: Phase 3: User Story 2 done
+- 2026-12-23 — resumed: T011 (Phase 4: User Story 3)
+- 2026-12-23 — implement session: T011–T012 (Phase 4: User Story 3)

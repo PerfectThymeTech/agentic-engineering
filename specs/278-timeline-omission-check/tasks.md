@@ -130,7 +130,7 @@ what each outcome means, and what remains for human review.
 **Independent test**: a reviewer reads `docs/timeline-omission-check.md` and
 can say what each outcome leaves undecided (SC-006).
 
-- [ ] T011 [US3] Write `docs/timeline-omission-check.md` (FR-016, FR-017):
+- [X] T011 [US3] Write `docs/timeline-omission-check.md` (FR-016, FR-017):
   - the hold amendment and the authorization block from
     `contracts/authorization.md`, including how to predict the run number;
   - how to dispatch the run;

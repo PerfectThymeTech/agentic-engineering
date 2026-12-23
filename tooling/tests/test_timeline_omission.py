@@ -1130,6 +1130,34 @@ class WorkflowTest(unittest.TestCase):
             self.assertNotIn(word, "\n".join(self.lines))
 
 
+class DocumentationTest(unittest.TestCase):
+    """docs/timeline-omission-check.md covers every output line (FR-016, FR-017)."""
+
+    def setUp(self):
+        self.text = (ROOT / "docs/timeline-omission-check.md").read_text(encoding="utf-8")
+
+    def test_every_stop_reason_is_documented(self):
+        for reason in tom.STOP_REASONS:
+            with self.subTest(reason=reason):
+                self.assertIn(f"`stopped={reason}`", self.text)
+
+    def test_every_classification_is_documented(self):
+        for kind in tom.KINDS:
+            self.assertIn(f"classification={kind}", self.text)
+        for position in tom.POSITIONS:
+            self.assertIn(f"omission={position}", self.text)
+
+    def test_the_authorization_block_and_workflow(self):
+        for key in tom.AUTHORIZATION_KEYS:
+            self.assertRegex(self.text, rf"\n *{key}: ")
+        self.assertRegex(self.text, r"\n *```timeline-omission-authorization\n")
+        self.assertIn(tom.WORKFLOW, self.text)
+
+    def test_what_remains_for_people(self):
+        for phrase in ("outstanding", "reproducible", "#241", "hold"):
+            self.assertIn(phrase, self.text)
+
+
 class FakeOpener:
     def __init__(self, response=None, error=None):
         self.response, self.error, self.requests = response, error, []
