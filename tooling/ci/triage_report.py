@@ -699,6 +699,12 @@ def grouped(snapshot: Snapshot) -> list[Selection]:
         return everyone(RECONFIRM, INVALID, latest if not reused else None)
     found = Instruction(source, winner.login, winner.action, winner.reason,
                         revision_at(snapshot, winner.created) or "", winner.ids, winner.created, True)
+    if found.revision and found.revision != record["head"]:
+        # Written at another head than its index was issued for, the response never bound to that index:
+        # it carries no instruction, so its effects stay blocking history and never earn credit.
+        public = _public(snapshot, source)
+        return [Selection(entry, state=RECONFIRM, reason=STALE,
+                          grouped_source=source if public and entry in winner.ids else None) for entry in named]
     issued_entries = {e["key"]: e for e in record["entries"]}
     observed_threads = {_text(t.get("id")): _raw_thread(t) for t in snapshot.history["threads"]}
     changed = record["head"] != snapshot.head or any(

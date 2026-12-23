@@ -2183,6 +2183,81 @@ class EffectReportTest(unittest.TestCase):
         dismissal["history"]["runs"][0]["head_sha"] = HEAD
         self.assertEqual(reading(dismissal)[0][:2], ("reply", "confirmed"))
 
+    def responded_at_new(self, bound, observed=("reply", "receipts", "transition"), after=None):
+        """One grouped resolve written at NEW with exact-head proof and publications there. The index was
+        issued at HEAD (unbound) or, when bound, at NEW after the branch moved; `after` moves the head again."""
+        document = acknowledged((10,))
+        recorded = document["history"]
+        target = recorded["threads"][0]
+        moved_at, proved_at = (("2026-12-01T20:00:00Z", "2026-12-01T21:00:00Z") if bound
+                               else ("2026-12-02T12:00:00Z", "2026-12-02T13:00:00Z"))
+        target["comments"].append(verdict(13, at=proved_at, head=self.NEW, run=8))
+        recorded["commits"].append({"sha": self.NEW, "pushed_at": moved_at, "parents": [HEAD]})
+        recorded["runs"] += [{"id": 8, "attempt": 1, "head_sha": self.NEW, "ref": "refs/heads/feature",
+                              "status": "completed", "conclusion": "success"},
+                             {"id": RUN, "attempt": 1, "head_sha": self.NEW, "ref": "refs/heads/feature",
+                              "path": TRIAGE_PATH, "status": "completed", "conclusion": "success"}]
+        recorded["jobs"].append({"run": 8, "attempt": 1, "conclusion": "success", "checkout": "head",
+                                 "tested": self.NEW})
+        if bound:
+            recorded["indexes"] = [record(recorded["threads"], head=self.NEW)]
+            recorded["timeline"] = [index(body=recorded["indexes"][0]["rendered"]),
+                                    comment(901, f"triage: resolve E10 @{recorded['indexes'][0]['code']}",
+                                            "2026-12-03T00:00:00Z")]
+        if "reply" in observed:
+            reply = published(15, run=RUN)
+            reply["body"] = reply["body"].replace(f"`{HEAD[:12]}`", f"`{self.NEW[:12]}`").replace(
+                "runs/7/attempts", "runs/8/attempts")
+            target["comments"].append(reply)
+        if "transition" in observed:
+            target.update(isResolved=True, resolvedBy=dict(BOT))
+            recorded["timeline"].append({"event": "review_thread_resolution", "source": 901, "root": 10,
+                                         "thread": "PRRT_10", "revision": self.NEW, "run": RUN, "attempt": 1,
+                                         "before": False, "after": True})
+        if "receipts" in observed:
+            recorded["publications"] = [receipt("reply", revision=self.NEW, **({"reply": 15} if "reply" in observed
+                                                                                  else {})),
+                                        receipt("resolution", revision=self.NEW)]
+        document["head"] = self.NEW
+        if after:
+            document["head"] = after
+            recorded["commits"].append({"sha": after, "pushed_at": "2026-12-04T00:00:00Z", "parents": [self.NEW]})
+        return report.render(report.load(document))
+
+    def test_grouped_response_at_another_head_than_its_index_earns_no_credit(self):
+        """E5033385172: a head change between issuance and response leaves the response unbound."""
+        link = "https://github.com/octo/repo/pull/14#issuecomment-901"
+        later = "f" * 40
+        # Controls: bound at NEW, both kinds confirm at the head they were written at, current only there.
+        for after in (None, later):
+            result = self.responded_at_new(bound=True, after=after)
+            self.assertEqual([(e["kind"], e["state"], e["revision"], e["current"]) for e in result["effects"]],
+                             [(kind, "confirmed", self.NEW, after is None) for kind in report.KINDS])
+            self.assertEqual([(i["state"], i["reason"], i["revision"], i["via"]) for i in result["items"]],
+                             [("reconfirmation_required", "stale", self.NEW, "grouped")])
+        variants = (("reply", "receipts", "transition"), ("receipts",), ("reply",), ("transition",))
+        for observed in variants:
+            for after in (None, later):
+                with self.subTest(observed=observed, after=after):
+                    result = self.responded_at_new(bound=False, observed=observed, after=after)
+                    self.assertEqual([(i["entry"], i["state"], i["reason"], i["revision"], i["via"], i["links"])
+                                      for i in result["items"]],
+                                     [("E10", "reconfirmation_required", "stale", None, "unknown",
+                                       {"instruction": link,
+                                        "thread": "https://github.com/octo/repo/pull/14#discussion_r10"})])
+                    self.assertTrue(result["effects"])
+                    for effect in result["effects"]:
+                        self.assertEqual((effect["state"], effect["blocking"], effect["revision"], effect["current"]),
+                                         ("uncertain", True, self.NEW, after is None))
+                        self.assertEqual(effect["links"].get("instruction"), link)
+                        self.assertNotIn("reply", effect["links"])
+        # No grouped instruction reaches effect confirmation, and the response's own selection carries none.
+        unbound = acknowledged((10,))
+        unbound["history"]["commits"].append({"sha": self.NEW, "pushed_at": "2026-12-02T12:00:00Z"})
+        unbound["head"] = self.NEW
+        self.assertEqual([(s.entry, s.instruction, s.state, s.reason, s.grouped_source) for s in selected(unbound)],
+                         [("E10", None, "reconfirmation_required", "stale", 901)])
+
     def test_attributed_reply_survives_without_source_or_receipt(self):
         for origin in ("known", "missing", "ambiguous"):
             with self.subTest(origin=origin):
