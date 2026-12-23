@@ -10,7 +10,7 @@
 
 **Independent Test**: The three checks in quickstart.md.
 
-- [ ] T001 [US1] Add `specs/280-checkpoint-review-pilot/sample-catalog.md` with a synthetic-data notice, records SYN-001 to SYN-003 and the line `Total records: 3` (FR-001, FR-002, FR-003).
+- [X] T001 [US1] Add `specs/280-checkpoint-review-pilot/sample-catalog.md` with a synthetic-data notice, records SYN-001 to SYN-003 and the line `Total records: 3` (FR-001, FR-002, FR-003).
   Check: run the three checks in `quickstart.md` before and after adding the
   file. They fail before and give the expected output after. Record the
   observed results in ledger history with `gates.py log`.
