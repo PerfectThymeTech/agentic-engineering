@@ -4,7 +4,7 @@ issue: 278
 awaiting: agent
 clarify: passed
 clarify_rounds: 4
-plan: pending
+plan: done
 tasks: pending
 analyze: pending
 analyze_passes: 2
@@ -94,3 +94,4 @@ on the human's behalf.
 - 2026-12-23 — clarify round 4: 2 answered, 0 deferred (P278d, @marvinbuss, PR #282 comment 7994963693); FR-007 head samples around every read (head₀–head₄), FR-010/FR-016/FR-017 hosted run blocked, no further workflow change or dispatch
 - 2026-12-23 — blocked: hosted run of the check (FR-010, Q13: B): no trusted entry point binding workflow definition and script to reviewed default-branch code can be established within FR-011; the workflow isn't changed further or dispatched, and no run's result counts until a separate human decision lifts the block
 - 2026-12-23 — clarify passed after 4 round(s); fresh scan found no remaining questions
+- 2026-12-23 — plan created or updated: design revision 2 with P278d answers (head₀–head₄ around every read; trusted entry point blocked, workflow unchanged); research R9, data model, contracts, quickstart and review checklist revised
