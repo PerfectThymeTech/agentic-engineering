@@ -473,10 +473,23 @@ def finding_state(thread: dict, decides: Callable[[str], bool],
     replies = [(i, c) for i, c in enumerate(comments) if i > 0 and is_triage_reply(c)]
     trusted = [(i, c) for i, c in replies if not c.get("lastEditedAt") and not c.get("isMinimized")]
 
-    # 2. D: the newest valid decision, inline or grouped. Pages are chronological: ties go to the later one.
+    def links(c: dict) -> triage_decisions.Links | None:
+        found = triage_decisions.linked_decisions(c["body"], pr_url)
+        if found and found.entry not in ("", entry):
+            return found._replace(conflict=True)
+        return found
+
+    def edited_after_link(i: int, c: dict) -> bool:
+        edited, source = c.get("lastEditedAt"), c.get("url")
+        return bool(edited and isinstance(source, str) and any(
+            j > i and edited > reply["createdAt"] and (found := links(reply))
+            and not found.conflict and found.decisions == {source} for j, reply in trusted))
+
+    # 2. Keep a linked decision in the ordering even if the edit removed its command. The edit check
+    # below will invalidate it rather than revive the outcome of an older decision (FR-007).
     newest_inline = None
     for i, c in reversed([*enumerate(comments)][1:]):
-        if c.get("isMinimized") or not DECISION.search(c["body"]):
+        if c.get("isMinimized") or not (DECISION.search(c["body"]) or edited_after_link(i, c)):
             continue
         author = c.get("author") or {}
         if not author.get("__typename") or not _login(author):
@@ -496,12 +509,6 @@ def finding_state(thread: dict, decides: Callable[[str], bool],
         # Two feeds can't order comments within one second: ask for a fresh decision.
         return FindingState(entry, "human", "conflict")
     escalations = [i for i, c in replies if ESCALATION.match(c["body"])]
-
-    def links(c: dict) -> triage_decisions.Links | None:
-        found = triage_decisions.linked_decisions(c["body"], pr_url)
-        if found and found.entry not in ("", entry):
-            return found._replace(conflict=True)
-        return found
 
     if newest_group and (not newest_inline or newest_group.created > newest_inline[1].created):
         decision, position = newest_group, None

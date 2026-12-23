@@ -2434,6 +2434,16 @@ class FindingStateTest(unittest.TestCase):
         self.assertEqual(self.observed([after, before]), {("E1", "human", "edited", None),
                                                           ("E11", "handled", "", None)})
 
+    def test_edit_removing_triage_syntax_does_not_restore_an_older_outcome(self):
+        after = finding(1, escalate(2, 2),
+                        decide(3, "triage: apply", 3), outcome(4, f"{FIX}\n{linked(1, 3)}", 4),
+                        decide(5, "No longer a triage command", 5, edited=7),
+                        outcome(6, f"Not applied: not needed.\n{linked(1, 5)}", 6))
+        self.assertEqual(self.observed([after]), {("E1", "human", "edited", None)})
+
+        after["comments"].append(decide(8, "triage: apply", 8))
+        self.assertEqual(self.observed([after]), {("E1", "follow", "", self.r(8))})
+
     def test_an_edited_or_unauthorized_answer_never_clears_an_escalation(self):
         edited = finding(1, escalate(2, 2), outcome(4, FIX, 4, edited=5))
         minimized = outcome(14, FIX, 4)
