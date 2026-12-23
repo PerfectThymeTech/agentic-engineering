@@ -1,13 +1,13 @@
 ---
 feature: 278-timeline-omission-check
 issue: 278
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: in-progress
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -49,3 +49,5 @@ on the human's behalf.
 - 2026-12-23 — clarify passed after 1 round(s); fresh scan found no remaining questions
 - 2026-12-23 — plan created or updated
 - 2026-12-23 — tasks created or updated
+- 2026-12-23 — analyze started: first pass on the new plan and tasks
+- 2026-12-23 — analyze pass 1: 5 finding(s) posted as questions (P278b, round 2)

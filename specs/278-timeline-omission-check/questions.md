@@ -1,152 +1,143 @@
 ---
 feature: 278-timeline-omission-check
-gate: clarify
-round: 1
-status: answered
-presentation_id: P278a
+gate: analyze
+round: 2
+status: open
+presentation_id: P278b
 ---
 
-# Clarify round 1 (answered)
+# Analyze round 2 (open)
 
-**P278a** — five questions on [specification `b760098`](https://github.com/PerfectThymeTech/agentic-engineering/blob/b760098a9b7f63056ab26ecd77f10de25ee395af/specs/278-timeline-omission-check/spec.md).
+**P278b** — five findings from analyze pass 1 on [revision `545ceaf`](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/spec.md) (spec, plan and tasks).
 
 The agent paused because these decisions need a human. Answer them from any
 device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
 
 - **On the pull request**, add one comment that starts with `@copilot`, for
-  example: `@copilot P278a Q1: A, Q2: yes, Q3: B`. Keep the presentation ID.
+  example: `@copilot P278b Q6: A, Q7: A, Q8: yes`. Keep the presentation ID.
 - **In a live agent session**, answer in chat when the agent asks.
 
 Name any or all questions in one reply. Questions you leave out stay open.
-`Q2: yes` or `Q2: recommended` accepts that recommendation. Short answers allow
-five words. All five affect scope, security or acceptance, so none can be
-deferred.
+`Q6: yes` or `Q6: recommended` accepts that recommendation. Short answers
+allow ten words. Option C on Q8–Q10 accepts that MEDIUM or LOW finding as a
+known risk; give a reason, for example `accept Q8: <reason>`. HIGH findings
+(Q6, Q7) must be fixed.
 
-No answer here approves implementation, amends the
+Implementation approval is a separate question after a clean pass. No answer
+here approves implementation, amends the
 [#185 hold](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7838024897)
 or authorizes a hosted read.
 
-**Answered:** [@marvinbuss answered Q1: A, Q2: A, Q3: A, Q4: A, Q5: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7988947337)
-on 2026-12-23. All five answers are in the
-[specification](spec.md#session-2026-12-23). None of them approves
-implementation, amends the #185 hold or authorizes a hosted read.
+Earlier decisions: [clarify round 1, P278a](https://github.com/PerfectThymeTech/agentic-engineering/blob/5d57bc04c4eb5bf10ee8084b69e62e355230e770/specs/278-timeline-omission-check/questions.md)
+(answered by @marvinbuss; recorded in the [spec Clarifications](spec.md#session-2026-12-23)).
+
+### Analysis scan
+
+```json
+{"revision": "545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77", "pass": 1, "finding_ids": ["I1", "I2", "T1", "C1", "C2"]}
+```
 
 ## Ready
 
-## Q1: Trusted actor
+## Q6: Actor identity binding
 
-**Question:** Which accounts may have added the triage lock for a review start to count, and what happens if another account added one? (FR-004)
+**Question:** How should the check bind the actor's identity, given that REST and GraphQL can return different node ID formats for the same account? (I1, HIGH)
 
-Why it matters: This decides which starts can support the answer, and whether one manual label change on #185 prevents any answer.
+Finding: Actor identity requires the bot's node ID to match across REST and GraphQL, but the two APIs can return different node ID formats for the same account, so valid starts could stop as untrusted_actor. ([research.md:50-63, data-model.md:13, plan.md:107-108](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/research.md#L50-L63))
 
-**Recommended:** Option A: It matches how the lock is really added, and it never hides an unexpected event.
+Why it matters: If the formats differ, every valid start stops the run as untrusted_actor and no answer is possible.
 
-| Option | Description |
-| --- | --- |
-| A | Only GitHub Actions' bot, matched by its immutable ID. A start by any other account stops the check. |
-| B | Only GitHub Actions' bot, matched by its immutable ID. Starts by other accounts are ignored in both sources. |
-| C | Any account, as long as its immutable ID is the same in both sources. |
-| Short | Provide a different short answer (<=5 words). |
-
-Depends on: none. Covers: [FR-004](spec.md#functional-requirements).
-
-- Scope: The actor rule for this check only. It does not change trust in the live gates.
-- Premises: The triage workflow adds the lock with its own job token, so its starts belong to GitHub Actions' bot. The issue forbids inferring identity from a login.
-- Consequences: With A, one start by anyone else ends the run without an answer. With B, such starts are left out of the counts, which may then differ from the 12 and 19 already reported. With C, a manual label change can count as a review start.
-
-**Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7988947337). Only GitHub Actions' bot, matched by its immutable ID. A start by any other account stops the check.
-
-## Q2: Written authorization
-
-**Question:** Where is the written authorization for the hosted run recorded, and who may give it? (FR-012)
-
-Why it matters: The check has to find and verify this record before it reads any history, and it decides who can allow a read of #185.
-
-**Recommended:** Option A: It keeps the permission beside the hold it depends on, and needs no new settings.
+**Recommended:** Option A: The numeric ID is immutable and identical across both APIs, so it binds identity without depending on ID formats.
 
 | Option | Description |
 | --- | --- |
-| A | A new comment on #185 by a listed maintainer who has write access or higher. |
-| B | A new comment on issue #278 by a listed maintainer who has write access or higher. |
-| C | An approval on a protected GitHub environment, given when the run starts. |
-| Short | Provide a different short answer (<=5 words). |
+| A | Match the actor by numeric account ID 41898282 and Bot type in both sources; drop the actor node ID. Update research R4, data-model.md, plan Design and T002. |
+| B | Keep the node ID too, and request the same format from both APIs with GitHub's next-ID header. Pin both constants. |
+| C | Keep the current design. |
+| Short | Provide a different short answer (<=10 words). |
 
-Depends on: none. Covers: [FR-012](spec.md#functional-requirements).
+Depends on: none. Covers: [spec.md#L186](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/spec.md#L186), [spec.md#L200](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/spec.md#L200), [research.md#L50-L63](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/research.md#L50-L63); I1 (HIGH).
+Scope, premises and consequences: How the trusted actor is matched in both sources (FR-001, FR-004). Numeric account IDs (REST actor.id, GraphQL databaseId) are immutable and the same in both APIs. Node ID formats can differ between the APIs for the same account. With A, a valid bot start can't fail because of an ID format, and a login is still never used. With B, the check depends on a format header and pins two constants. With C, a format difference stops every run.
 
-- Scope: The authorization for the single hosted run. It does not give one now.
-- Premises: The issue requires a separate, unedited, single-use authorization bound to repository, PR, head, workflow, reviewed revision and run number. The check may use only read access.
-- Consequences: With A or B, the check can confirm author, access and that the text was never edited. With A the record sits next to the hold on #185. With B it sits with this feature. With C, approval uses repository settings that this feature would have to add, and it leaves no unedited written text to check.
+## Q7: Authorization head check
 
-**Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7988947337). A new comment on #185 by a listed maintainer who has write access or higher.
+**Question:** How should the authorization's head be checked without making a history request before the authorization is valid? (I2, HIGH)
 
-## Q3: Hold amendment
+Finding: The authorization's head check uses the first head check, which counts as a history request, but SC-003 requires zero history requests for a run without a valid authorization. ([contracts/authorization.md:20-30, spec.md:221-232, spec.md:299-300](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/contracts/authorization.md#L20-L30))
 
-**Question:** How is it confirmed that the #185 hold was amended for the named run? (FR-012)
+Why it matters: As written, a run with a bad authorization still makes one history request, so SC-003 can't pass.
 
-Why it matters: The hold forbids the read today, so someone or something must confirm the amendment before the run.
-
-**Recommended:** Option A: The amendment is a human judgment. The link makes it traceable without adding more to verify.
+**Recommended:** Option A: It keeps SC-003 exact and binds the head before any history is read.
 
 | Option | Description |
 | --- | --- |
-| A | The maintainer confirms it. The authorization must link the amendment comment, and the check requires that link. |
-| B | The check also reads the amendment and verifies its author, its named run and that it was never edited. |
-| C | One comment serves as both the amendment and the authorization. |
-| Short | Provide a different short answer (<=5 words). |
+| A | Read the head once as an authorization request (total limit only), after the other checks; head₀ must then equal it or stop with head_changed. Update contracts/authorization.md, research R5 and T008. |
+| B | Reword SC-003 to allow one head check before the authorization is complete. |
+| C | Bind the head only after pass 1. |
+| Short | Provide a different short answer (<=10 words). |
 
-Depends on: none. Covers: [FR-012](spec.md#functional-requirements).
+Depends on: none. Covers: [spec.md#L221-L232](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/spec.md#L221-L232), [spec.md#L299-L300](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/spec.md#L299-L300), [contracts/authorization.md#L20-L30](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/contracts/authorization.md#L20-L30); I2 (HIGH).
+Scope, premises and consequences: The order of requests before the first history read (FR-012, SC-003). FR-009 counts head checks as history requests. SC-003 requires zero history requests for a run without a valid authorization. With A, an authorization with a wrong head costs one request towards the total limit and none towards history. With B, SC-003 is weakened. With C, the head isn't bound before reading.
 
-- Scope: Confirmation of the hold amendment before the single hosted run. The hold itself stays unchanged.
-- Premises: The issue requires a maintainer to expressly amend the hold for one named run. The authorization is a separate record from the amendment.
-- Consequences: With A, the check does not judge the wording of the amendment and relies on the maintainer for that. With B, the check needs a second fixed text format and an extra read. With C, one comment does both jobs, although the issue describes them separately.
+## Q8: Repeated event reason
 
-**Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7988947337). The maintainer confirms it. The authorization must link the amendment comment, and the check requires that link.
+**Question:** Which stop reason should a repeated event in one source report? (T1, MEDIUM)
 
-## Q4: Completion
+Finding: data-model.md names a stop reason repeated_event that the fixed list in contracts/output.md doesn't contain. ([data-model.md:29, tasks.md:51-52, contracts/output.md:34](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/data-model.md#L29))
 
-**Question:** Is this feature complete when the reviewed, offline-proven check is merged, with the hosted run still outstanding? (FR-017)
+Why it matters: An unlisted stop reason would break the fixed output contract or its tests.
 
-Why it matters: The check must be on the default branch before it can run, so the hosted acceptance criterion cannot be met before merge, and merging closes issue #278.
-
-**Recommended:** Option A: It delivers everything that can be proven before merge and keeps the run a separate decision.
+**Recommended:** Option A: One reason already covers repeats and the output stays small.
 
 | Option | Description |
 | --- | --- |
-| A | Yes. The hosted run is a later maintainer action, recorded as outstanding in the ledger and documentation. |
-| B | No. A maintainer reopens #278 after the merge and closes it once the hosted outcome is recorded. |
-| C | No. Deliver only the offline comparison here, and the hosted check under a new issue. |
-| Short | Provide a different short answer (<=5 words). |
+| A | Use repeated_page everywhere; change data-model.md Observation and the T003 wording. |
+| B | Add repeated_event to contracts/output.md and keep both reasons. |
+| C | Accept as a known risk. |
+| Short | Provide a different short answer (<=10 words). |
 
-Depends on: none. Covers: [FR-017](spec.md#functional-requirements).
+Depends on: none. Covers: [data-model.md#L29](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/data-model.md#L29), [contracts/output.md#L34](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/contracts/output.md#L34); T1 (MEDIUM).
+Scope, premises and consequences: The fixed stop-reason list (FR-008, FR-013). contracts/output.md is the fixed list; data-model.md uses another name. With A, the list stays as it is. With B, the list gains a more specific reason.
 
-- Scope: When this feature and issue #278 count as done. It does not authorize the run.
-- Premises: The issue allows only reviewed default-branch code to run. The pull request closes issue #278 when it merges.
-- Consequences: With A, #278 closes while the hosted answer is still unknown, and the documentation says so. With B, the issue shows the missing answer until the run ends, but someone has to reopen it. With C, two pull requests need review and the first gives no way to run the check.
+## Q9: Review checklist delivery
 
-**Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7988947337). Yes. The hosted run is a later maintainer action, recorded as outstanding in the ledger and documentation.
+**Question:** How should the FR-018 review checklist reach the reviewers? (C1, MEDIUM)
 
-## Q5: Independent review
+Finding: FR-018's review checklist exists only in contracts/, and no task puts it in front of the reviewers. ([spec.md:276-279, tasks.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/spec.md#L276-L279))
 
-**Question:** Who does the independent review of identity binding, isolation, budgets and sanitized output? (FR-017)
+Why it matters: FR-018's review may happen without the four topics in front of the reviewers.
 
-Why it matters: The issue requires this review before the hosted run, and the pull request needs to know whose result counts.
-
-**Recommended:** Option A: It keeps the review independent of the author and uses the process that already exists.
+**Recommended:** Option A: The review happens on the pull request, so the link belongs there.
 
 | Option | Description |
 | --- | --- |
-| A | The repository's usual review agents and the maintainer who merges, using a checklist for the four topics. |
-| B | A person other than the merging maintainer, who records the result on the pull request before merge. |
-| C | A separate security review after merge and before the authorization is written. |
-| Short | Provide a different short answer (<=5 words). |
+| A | Add task T014: link contracts/review-checklist.md from the PR description before it is marked ready. |
+| B | Add the checklist to docs/timeline-omission-check.md in T011. |
+| C | Accept as a known risk. |
+| Short | Provide a different short answer (<=10 words). |
 
-Depends on: none. Covers: [FR-017](spec.md#functional-requirements).
+Depends on: none. Covers: [spec.md#L276-L279](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/spec.md#L276-L279), [contracts/review-checklist.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/contracts/review-checklist.md); C1 (MEDIUM).
+Scope, premises and consequences: Where reviewers find the four review topics (FR-018). The checklist is in contracts/review-checklist.md. Reviewers read the pull request and the documentation. With A, reviewers see it on the PR they review. With B, it stays with the documentation after merge too.
 
-- Scope: The review of this check before the hosted run. The normal pull request reviews happen in every case.
-- Premises: This repository already runs separate review agents, and a person merges. The implementing agent never reviews its own work.
-- Consequences: With A, the four topics are a checklist in the normal reviews and no extra step is needed. With B, the pull request stays unmerged until a named person has recorded a result. With C, the check can merge first, but the run waits for that review.
+## Q10: Stop-reason test coverage
 
-**Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7988947337). The repository's usual review agents and the maintainer who merges, using a checklist for the four topics.
+**Question:** How should tasks cover the run-level stop reasons that no task names? (C2, LOW)
+
+Finding: No task names tests for the not_default_branch and wrong_repository stops, which SC-001 needs (one example per stop reason). ([tasks.md:104-109, spec.md:295-296](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/tasks.md#L104-L109))
+
+Why it matters: SC-001 needs one offline example for every stop reason; two would have none.
+
+**Recommended:** Option A: T009 already owns run(), so its tests are the natural place.
+
+| Option | Description |
+| --- | --- |
+| A | Extend T009's tests to name not_default_branch and wrong_repository. |
+| B | Add a separate task for these tests. |
+| C | Accept as a known risk. |
+| Short | Provide a different short answer (<=10 words). |
+
+Depends on: none. Covers: [spec.md#L295-L296](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/spec.md#L295-L296), [tasks.md#L104-L109](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/tasks.md#L104-L109); C2 (LOW).
+Scope, premises and consequences: Offline tests for SC-001. SC-001 needs one example for each stop reason. With A, every stop reason is reached through run(). With B, some are only rendered.
 
 ## Blocked
 
@@ -154,185 +145,253 @@ None.
 
 ## Settled
 
-None. Answers given for #241 and #257 belong to those features and aren't reused here.
+None in this round. Clarify decisions Q1–Q5 are settled in the spec.
 
-## Frozen presentation: P278a (answered)
+## Frozen presentation: P278b
 
 For the agent that reads the answers.
 
 ```json
 {
   "presentation": {
-    "gate": "clarify",
-    "revision": "b760098a9b7f63056ab26ecd77f10de25ee395af",
-    "presentation_id": "P278a",
+    "gate": "analyze",
+    "revision": "545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77",
+    "presentation_id": "P278b",
     "ready_ids": [
-      "Q1",
-      "Q2",
-      "Q3",
-      "Q4",
-      "Q5"
+      "Q6",
+      "Q7",
+      "Q8",
+      "Q9",
+      "Q10"
     ],
-    "prior_ids": []
+    "prior_ids": [
+      "P278a"
+    ]
+  },
+  "scan": {
+    "revision": "545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77",
+    "pass": 1,
+    "finding_ids": [
+      "I1",
+      "I2",
+      "T1",
+      "C1",
+      "C2"
+    ]
   },
   "choices": [
     {
       "feature": "278-timeline-omission-check",
-      "id": "Q1",
-      "question": "Which accounts may have added the triage lock for a review start to count, and what happens if another account added one?",
-      "decision": "Trusted actor",
-      "scope": "The actor rule for this check only. It does not change trust in the live gates.",
+      "id": "Q6",
+      "question": "How should the check bind the actor's identity, given that REST and GraphQL can return different node ID formats for the same account?",
+      "decision": "Actor identity binding",
+      "scope": "How the trusted actor is matched in both sources (FR-001, FR-004).",
       "premises": [
-        "The triage workflow adds the lock with its own job token, so its starts belong to GitHub Actions' bot.",
-        "The issue forbids inferring identity from a login."
+        "Numeric account IDs (REST actor.id, GraphQL databaseId) are immutable and the same in both APIs.",
+        "Node ID formats can differ between the APIs for the same account."
       ],
-      "consequences": "With A, one start by anyone else ends the run without an answer. With B, such starts are left out of the counts, which may then differ from the 12 and 19 already reported. With C, a manual label change can count as a review start.",
+      "consequences": "With A, a valid bot start can't fail because of an ID format, and a login is still never used. With B, the check depends on a format header and pins two constants. With C, a format difference stops every run.",
       "prerequisites": [],
       "options": {
-        "A": "Only GitHub Actions' bot, matched by its immutable ID. A start by any other account stops the check.",
-        "B": "Only GitHub Actions' bot, matched by its immutable ID. Starts by other accounts are ignored in both sources.",
-        "C": "Any account, as long as its immutable ID is the same in both sources.",
-        "Short": "Provide a different short answer (<=5 words)."
+        "A": "Match the actor by numeric account ID 41898282 and Bot type in both sources; drop the actor node ID. Update research R4, data-model.md, plan Design and T002.",
+        "B": "Keep the node ID too, and request the same format from both APIs with GitHub's next-ID header. Pin both constants.",
+        "C": "Keep the current design.",
+        "Short": "Provide a different short answer (<=10 words)."
       },
       "recommendation": "A",
-      "rationale": "It matches how the lock is really added, and it never hides an unexpected event.",
+      "rationale": "The numeric ID is immutable and identical across both APIs, so it binds identity without depending on ID formats.",
       "requirements": [
-        "https://github.com/PerfectThymeTech/agentic-engineering/blob/b760098a9b7f63056ab26ecd77f10de25ee395af/specs/278-timeline-omission-check/spec.md#functional-requirements"
+        "https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/spec.md#L186",
+        "https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/spec.md#L200",
+        "https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/research.md#L50-L63"
       ],
-      "findings": [],
+      "findings": [
+        {
+          "revision": "545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77",
+          "pass": 1,
+          "id": "I1",
+          "severity": "HIGH",
+          "location": "research.md:50-63, data-model.md:13, plan.md:107-108",
+          "summary": "Actor identity requires the bot's node ID to match across REST and GraphQL, but the two APIs can return different node ID formats for the same account, so valid starts could stop as untrusted_actor.",
+          "source": "https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/research.md#L50-L63"
+        }
+      ],
       "evidence": [],
       "presented": {
-        "gate": "clarify",
-        "revision": "b760098a9b7f63056ab26ecd77f10de25ee395af",
-        "presentation_id": "P278a",
+        "gate": "analyze",
+        "revision": "545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77",
+        "presentation_id": "P278b",
         "status": "ready"
       }
     },
     {
       "feature": "278-timeline-omission-check",
-      "id": "Q2",
-      "question": "Where is the written authorization for the hosted run recorded, and who may give it?",
-      "decision": "Written authorization",
-      "scope": "The authorization for the single hosted run. It does not give one now.",
+      "id": "Q7",
+      "question": "How should the authorization's head be checked without making a history request before the authorization is valid?",
+      "decision": "Authorization head check",
+      "scope": "The order of requests before the first history read (FR-012, SC-003).",
       "premises": [
-        "The issue requires a separate, unedited, single-use authorization bound to repository, PR, head, workflow, reviewed revision and run number.",
-        "The check may use only read access."
+        "FR-009 counts head checks as history requests.",
+        "SC-003 requires zero history requests for a run without a valid authorization."
       ],
-      "consequences": "With A or B, the check can confirm author, access and that the text was never edited. With A the record sits next to the hold on #185. With B it sits with this feature. With C, approval uses repository settings that this feature would have to add, and it leaves no unedited written text to check.",
+      "consequences": "With A, an authorization with a wrong head costs one request towards the total limit and none towards history. With B, SC-003 is weakened. With C, the head isn't bound before reading.",
       "prerequisites": [],
       "options": {
-        "A": "A new comment on #185 by a listed maintainer who has write access or higher.",
-        "B": "A new comment on issue #278 by a listed maintainer who has write access or higher.",
-        "C": "An approval on a protected GitHub environment, given when the run starts.",
-        "Short": "Provide a different short answer (<=5 words)."
+        "A": "Read the head once as an authorization request (total limit only), after the other checks; head\u2080 must then equal it or stop with head_changed. Update contracts/authorization.md, research R5 and T008.",
+        "B": "Reword SC-003 to allow one head check before the authorization is complete.",
+        "C": "Bind the head only after pass 1.",
+        "Short": "Provide a different short answer (<=10 words)."
       },
       "recommendation": "A",
-      "rationale": "It keeps the permission beside the hold it depends on, and needs no new settings.",
+      "rationale": "It keeps SC-003 exact and binds the head before any history is read.",
       "requirements": [
-        "https://github.com/PerfectThymeTech/agentic-engineering/blob/b760098a9b7f63056ab26ecd77f10de25ee395af/specs/278-timeline-omission-check/spec.md#functional-requirements"
+        "https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/spec.md#L221-L232",
+        "https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/spec.md#L299-L300",
+        "https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/contracts/authorization.md#L20-L30"
       ],
-      "findings": [],
+      "findings": [
+        {
+          "revision": "545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77",
+          "pass": 1,
+          "id": "I2",
+          "severity": "HIGH",
+          "location": "contracts/authorization.md:20-30, spec.md:221-232, spec.md:299-300",
+          "summary": "The authorization's head check uses the first head check, which counts as a history request, but SC-003 requires zero history requests for a run without a valid authorization.",
+          "source": "https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/contracts/authorization.md#L20-L30"
+        }
+      ],
       "evidence": [],
       "presented": {
-        "gate": "clarify",
-        "revision": "b760098a9b7f63056ab26ecd77f10de25ee395af",
-        "presentation_id": "P278a",
+        "gate": "analyze",
+        "revision": "545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77",
+        "presentation_id": "P278b",
         "status": "ready"
       }
     },
     {
       "feature": "278-timeline-omission-check",
-      "id": "Q3",
-      "question": "How is it confirmed that the #185 hold was amended for the named run?",
-      "decision": "Hold amendment",
-      "scope": "Confirmation of the hold amendment before the single hosted run. The hold itself stays unchanged.",
+      "id": "Q8",
+      "question": "Which stop reason should a repeated event in one source report?",
+      "decision": "Repeated event reason",
+      "scope": "The fixed stop-reason list (FR-008, FR-013).",
       "premises": [
-        "The issue requires a maintainer to expressly amend the hold for one named run.",
-        "The authorization is a separate record from the amendment."
+        "contracts/output.md is the fixed list; data-model.md uses another name."
       ],
-      "consequences": "With A, the check does not judge the wording of the amendment and relies on the maintainer for that. With B, the check needs a second fixed text format and an extra read. With C, one comment does both jobs, although the issue describes them separately.",
+      "consequences": "With A, the list stays as it is. With B, the list gains a more specific reason.",
       "prerequisites": [],
       "options": {
-        "A": "The maintainer confirms it. The authorization must link the amendment comment, and the check requires that link.",
-        "B": "The check also reads the amendment and verifies its author, its named run and that it was never edited.",
-        "C": "One comment serves as both the amendment and the authorization.",
-        "Short": "Provide a different short answer (<=5 words)."
+        "A": "Use repeated_page everywhere; change data-model.md Observation and the T003 wording.",
+        "B": "Add repeated_event to contracts/output.md and keep both reasons.",
+        "C": "Accept as a known risk.",
+        "Short": "Provide a different short answer (<=10 words)."
       },
       "recommendation": "A",
-      "rationale": "The amendment is a human judgment. The link makes it traceable without adding more to verify.",
+      "rationale": "One reason already covers repeats and the output stays small.",
       "requirements": [
-        "https://github.com/PerfectThymeTech/agentic-engineering/blob/b760098a9b7f63056ab26ecd77f10de25ee395af/specs/278-timeline-omission-check/spec.md#functional-requirements"
+        "https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/data-model.md#L29",
+        "https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/contracts/output.md#L34"
       ],
-      "findings": [],
+      "findings": [
+        {
+          "revision": "545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77",
+          "pass": 1,
+          "id": "T1",
+          "severity": "MEDIUM",
+          "location": "data-model.md:29, tasks.md:51-52, contracts/output.md:34",
+          "summary": "data-model.md names a stop reason repeated_event that the fixed list in contracts/output.md doesn't contain.",
+          "source": "https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/data-model.md#L29"
+        }
+      ],
       "evidence": [],
       "presented": {
-        "gate": "clarify",
-        "revision": "b760098a9b7f63056ab26ecd77f10de25ee395af",
-        "presentation_id": "P278a",
+        "gate": "analyze",
+        "revision": "545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77",
+        "presentation_id": "P278b",
         "status": "ready"
       }
     },
     {
       "feature": "278-timeline-omission-check",
-      "id": "Q4",
-      "question": "Is this feature complete when the reviewed, offline-proven check is merged, with the hosted run still outstanding?",
-      "decision": "Completion",
-      "scope": "When this feature and issue #278 count as done. It does not authorize the run.",
+      "id": "Q9",
+      "question": "How should the FR-018 review checklist reach the reviewers?",
+      "decision": "Review checklist delivery",
+      "scope": "Where reviewers find the four review topics (FR-018).",
       "premises": [
-        "The issue allows only reviewed default-branch code to run.",
-        "The pull request closes issue #278 when it merges."
+        "The checklist is in contracts/review-checklist.md.",
+        "Reviewers read the pull request and the documentation."
       ],
-      "consequences": "With A, #278 closes while the hosted answer is still unknown, and the documentation says so. With B, the issue shows the missing answer until the run ends, but someone has to reopen it. With C, two pull requests need review and the first gives no way to run the check.",
+      "consequences": "With A, reviewers see it on the PR they review. With B, it stays with the documentation after merge too.",
       "prerequisites": [],
       "options": {
-        "A": "Yes. The hosted run is a later maintainer action, recorded as outstanding in the ledger and documentation.",
-        "B": "No. A maintainer reopens #278 after the merge and closes it once the hosted outcome is recorded.",
-        "C": "No. Deliver only the offline comparison here, and the hosted check under a new issue.",
-        "Short": "Provide a different short answer (<=5 words)."
+        "A": "Add task T014: link contracts/review-checklist.md from the PR description before it is marked ready.",
+        "B": "Add the checklist to docs/timeline-omission-check.md in T011.",
+        "C": "Accept as a known risk.",
+        "Short": "Provide a different short answer (<=10 words)."
       },
       "recommendation": "A",
-      "rationale": "It delivers everything that can be proven before merge and keeps the run a separate decision.",
+      "rationale": "The review happens on the pull request, so the link belongs there.",
       "requirements": [
-        "https://github.com/PerfectThymeTech/agentic-engineering/blob/b760098a9b7f63056ab26ecd77f10de25ee395af/specs/278-timeline-omission-check/spec.md#functional-requirements"
+        "https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/spec.md#L276-L279",
+        "https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/contracts/review-checklist.md"
       ],
-      "findings": [],
+      "findings": [
+        {
+          "revision": "545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77",
+          "pass": 1,
+          "id": "C1",
+          "severity": "MEDIUM",
+          "location": "spec.md:276-279, tasks.md",
+          "summary": "FR-018's review checklist exists only in contracts/, and no task puts it in front of the reviewers.",
+          "source": "https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/spec.md#L276-L279"
+        }
+      ],
       "evidence": [],
       "presented": {
-        "gate": "clarify",
-        "revision": "b760098a9b7f63056ab26ecd77f10de25ee395af",
-        "presentation_id": "P278a",
+        "gate": "analyze",
+        "revision": "545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77",
+        "presentation_id": "P278b",
         "status": "ready"
       }
     },
     {
       "feature": "278-timeline-omission-check",
-      "id": "Q5",
-      "question": "Who does the independent review of identity binding, isolation, budgets and sanitized output?",
-      "decision": "Independent review",
-      "scope": "The review of this check before the hosted run. The normal pull request reviews happen in every case.",
+      "id": "Q10",
+      "question": "How should tasks cover the run-level stop reasons that no task names?",
+      "decision": "Stop-reason test coverage",
+      "scope": "Offline tests for SC-001.",
       "premises": [
-        "This repository already runs separate review agents, and a person merges.",
-        "The implementing agent never reviews its own work."
+        "SC-001 needs one example for each stop reason."
       ],
-      "consequences": "With A, the four topics are a checklist in the normal reviews and no extra step is needed. With B, the pull request stays unmerged until a named person has recorded a result. With C, the check can merge first, but the run waits for that review.",
+      "consequences": "With A, every stop reason is reached through run(). With B, some are only rendered.",
       "prerequisites": [],
       "options": {
-        "A": "The repository's usual review agents and the maintainer who merges, using a checklist for the four topics.",
-        "B": "A person other than the merging maintainer, who records the result on the pull request before merge.",
-        "C": "A separate security review after merge and before the authorization is written.",
-        "Short": "Provide a different short answer (<=5 words)."
+        "A": "Extend T009's tests to name not_default_branch and wrong_repository.",
+        "B": "Add a separate task for these tests.",
+        "C": "Accept as a known risk.",
+        "Short": "Provide a different short answer (<=10 words)."
       },
       "recommendation": "A",
-      "rationale": "It keeps the review independent of the author and uses the process that already exists.",
+      "rationale": "T009 already owns run(), so its tests are the natural place.",
       "requirements": [
-        "https://github.com/PerfectThymeTech/agentic-engineering/blob/b760098a9b7f63056ab26ecd77f10de25ee395af/specs/278-timeline-omission-check/spec.md#functional-requirements"
+        "https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/spec.md#L295-L296",
+        "https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/tasks.md#L104-L109"
       ],
-      "findings": [],
+      "findings": [
+        {
+          "revision": "545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77",
+          "pass": 1,
+          "id": "C2",
+          "severity": "LOW",
+          "location": "tasks.md:104-109, spec.md:295-296",
+          "summary": "No task names tests for the not_default_branch and wrong_repository stops, which SC-001 needs (one example per stop reason).",
+          "source": "https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/tasks.md#L104-L109"
+        }
+      ],
       "evidence": [],
       "presented": {
-        "gate": "clarify",
-        "revision": "b760098a9b7f63056ab26ecd77f10de25ee395af",
-        "presentation_id": "P278a",
+        "gate": "analyze",
+        "revision": "545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77",
+        "presentation_id": "P278b",
         "status": "ready"
       }
     }
