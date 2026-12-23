@@ -1,13 +1,13 @@
 ---
 feature: 280-checkpoint-review-pilot
 issue: 280
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 0
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: passed
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -46,3 +46,4 @@ on the human's behalf.
 - 2026-12-23 — clarify passed after 0 question rounds; full scan found no questions to ask
 - 2026-12-23 — plan created or updated
 - 2026-12-23 — tasks created or updated
+- 2026-12-23 — analyze passed after 1 pass(es); waiting for approval
