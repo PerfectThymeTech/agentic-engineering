@@ -143,7 +143,7 @@ can say what each outcome leaves undecided (SC-006).
 
   Add a test in `tooling/tests/test_timeline_omission.py` that every stop
   reason in the module appears in the page.
-- [ ] T012 [US3] Record the outstanding hosted run in the ledger with
+- [X] T012 [US3] Record the outstanding hosted run in the ledger with
   `gates.py log --feature-dir specs/278-timeline-omission-check "hosted run outstanding: needs a #185 hold amendment and a single-use authorization (FR-017)"`.
   Check: `gates.py status --feature-dir specs/278-timeline-omission-check`
   shows the entry in History.
