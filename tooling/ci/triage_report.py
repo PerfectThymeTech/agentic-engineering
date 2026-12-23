@@ -886,9 +886,13 @@ def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | N
             or current[0].get("ref") != f"refs/heads/{snapshot.pr.branch}"
             or current[0].get("status") != "completed" or current[0].get("conclusion") != "success"):
         return None
-    jobs = [j for j in snapshot.history["jobs"] if _number(j.get("run")) == run and _number(j.get("attempt")) == attempt]
-    if not jobs or any(j.get("conclusion") != "success" or j.get("checkout") != "head"
-                       or j.get("tested") != instruction.revision for j in jobs):
+    # Every job of the cited run needs a valid attempt no later than the cited one, so a malformed or newer
+    # record never disappears from the job set; earlier attempts stay their own evidence.
+    recorded = [j for j in snapshot.history["jobs"] if _number(j.get("run")) == run]
+    jobs = [j for j in recorded if _number(j.get("attempt")) == attempt]
+    if (not jobs or any(not _number(j.get("attempt")) or j["attempt"] > attempt for j in recorded)
+            or any(j.get("conclusion") != "success" or j.get("checkout") != "head"
+                   or j.get("tested") != instruction.revision for j in jobs)):
         return None
     return Proof(thread["id"], verdict["databaseId"], commit, (run, attempt))
 
@@ -1003,6 +1007,12 @@ def _disposition_like(body: str) -> bool:
     return body.lstrip().lower().startswith(tuple(d.lower().rstrip() for d in _DISPOSITIONS))
 
 
+def _possible_reply(comment: dict, body: str) -> bool:
+    """Whether an attributed comment could publish the instruction's outcome: it reads as a disposition, or a
+    possible triage author posted anything but an escalation (a handoff), so an unreadable outcome is noticed."""
+    return _disposition_like(body) or (trusted_reply(comment) is not False and not _ESCALATION.match(body))
+
+
 def _attribution(snapshot: Snapshot, entry: str) -> re.Pattern[str]:
     pr = re.escape(f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}")
     return re.compile(rf"^Decision {entry}: [^\n]*\({pr}#(issuecomment-|discussion_r)([1-9][0-9]*)\)", re.M)
@@ -1022,8 +1032,8 @@ def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruct
              revision: str) -> tuple[list[tuple[int, int]], bool]:
     """Visible, unedited triage replies after the instruction that attribute it and complete its action,
     with the run their final footer names. A verdict, handoff or another bot's text never counts.
-    Also reports whether an untrusted or incomplete comment attributes the instruction: that is never
-    evidence of absence."""
+    Also reports whether an untrusted, incomplete or malformed comment attributes the instruction: that is
+    never evidence of absence."""
     anchor = "issuecomment-" if instruction.grouped else "discussion_r"
     decision = _attribution(snapshot, entry)
     source = (anchor, str(instruction.source))
@@ -1041,13 +1051,13 @@ def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruct
         if created < instruction.created or source not in references:
             continue
         if created == instruction.created:
-            doubtful |= _disposition_like(body)
+            doubtful |= _possible_reply(comment, body)
             continue
         if not trusted_reply(comment) or comment.get("lastEditedAt") or comment.get("isMinimized"):
             doubtful = True
             continue
         if not triage_decisions.completed(body, instruction.action, revision):
-            doubtful |= _disposition_like(body)
+            doubtful |= _possible_reply(comment, body)
             continue
         if references != [source] or attribution not in body.splitlines():
             doubtful = True
@@ -1076,8 +1086,11 @@ def _receipt(snapshot: Snapshot, receipt: dict, instruction: Instruction | None,
     """A receipt belongs to its instruction only if every recorded field matches the original records,
     including a triage workflow run on this PR's branch; a shared SHA alone never identifies the publisher."""
     run, attempt = _number(receipt.get("run")), _number(receipt.get("attempt"))
-    runs = [r for r in snapshot.history["runs"] if _number(r.get("id")) == run and _number(r.get("attempt")) == attempt]
+    # A record of the same run without a valid attempt could be this attempt: the run history is ambiguous.
+    recorded = [r for r in snapshot.history["runs"] if _number(r.get("id")) == run]
+    runs = [r for r in recorded if _number(r.get("attempt")) == attempt]
     return bool(instruction and thread and run and attempt and len(runs) == 1
+                and all(_number(r.get("attempt")) for r in recorded)
                 and receipt.get("thread") == thread.get("id") and receipt.get("revision") == instruction.revision
                 and runs[0].get("head_sha") == instruction.revision
                 and runs[0].get("ref") == f"refs/heads/{snapshot.pr.branch}"
@@ -1260,7 +1273,7 @@ def _observed_replies(snapshot: Snapshot, selections: Mapping[tuple[int, str, bo
         entry = f"E{root}"
         attribution = _attribution(snapshot, entry)
         for comment in comments[1:]:
-            if not isinstance(comment, dict) or not _disposition_like(body := _text(comment.get("body"))):
+            if not isinstance(comment, dict) or not _possible_reply(comment, body := _text(comment.get("body"))):
                 continue
             references = attribution.findall(body)
             for anchor, reference in references:

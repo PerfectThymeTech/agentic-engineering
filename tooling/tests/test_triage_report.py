@@ -1405,6 +1405,52 @@ class ProofTest(unittest.TestCase):
                     records[collection][0][field] = value
                     self.assertEqual(classified(document), [("E10", "outstanding", "edit")])
 
+    def test_every_job_of_the_cited_run_needs_a_valid_attempt_no_later_than_the_cited_one(self):
+        """E5037965462: a malformed or newer job record of the cited run blocks proof, current and historical,
+        instead of disappearing from the job set; another run's or an earlier attempt's jobs stay separate."""
+        def reading(change, moved=False):
+            document = interrupted()
+            change(document["history"])
+            if moved:
+                document["head"] = "e" * 40
+                document["history"]["commits"].append({"sha": "e" * 40, "pushed_at": "2026-12-04T00:00:00Z"})
+            return [(e["kind"], e["state"], e["missing"]) for e in report.render(report.load(document))["effects"]]
+
+        job = {"run": 7, "attempt": 1, "conclusion": "success", "checkout": "head", "tested": HEAD}
+        failed = dict(job, conclusion="failure")
+
+        def retried(h):  # A failed first attempt, then the cited successful second attempt.
+            h["runs"].insert(0, dict(h["runs"][0], conclusion="failure"))
+            h["runs"][1]["attempt"] = 2
+            h["jobs"][:] = [failed, *(dict(j, attempt=2) for j in h["jobs"])]
+            for t in h["threads"]:
+                t["comments"][2] = verdict(t["comments"][0]["databaseId"] + 2, attempt=2)
+
+        cases = {**{f"attempt {value!r}": (lambda h, v=value: h["jobs"].append(dict(failed, attempt=v)))
+                    for value in (True, 1.0, "1", 0, -1, None)},
+                 "attempt omitted": lambda h: h["jobs"].append({"run": 7, "conclusion": "failure"}),
+                 "newer attempt": lambda h: h["jobs"].append(dict(job, attempt=2))}
+        for name, change in cases.items():
+            with self.subTest(name):
+                document = six()
+                change(document["history"])
+                self.assertEqual(classified(document), [(f"E{r}", "outstanding", "missing_proof") for r in ROOTS])
+                # The published reply's evidence no longer matches a proof, before and after a head move.
+                for moved in (False, True):
+                    self.assertEqual(reading(change, moved), [("reply", "uncertain", ["observation"]),
+                                                              ("resolution", "absent", [])])
+        # Controls: another run's malformed job, and the failed jobs of an earlier valid attempt, stay separate.
+        controls = {"other run": lambda h: h["jobs"].append({"run": 8, "conclusion": "failure"}),
+                    "earlier attempt": retried}
+        for name, change in controls.items():
+            with self.subTest(name):
+                document = six(grouped=False)
+                change(document["history"])
+                self.assertEqual(classified(document), [(f"E{r}", "proven_fix", "matching_proof") for r in ROOTS])
+        for moved in (False, True):
+            self.assertEqual(reading(controls["other run"], moved),
+                             [("reply", "confirmed", []), ("resolution", "absent", [])])
+
     def test_dismissals_need_an_explicit_reason(self):
         threads = [thread(10, person(20, "triage: reject -- duplicate of E30", "2026-12-03T00:00:00Z")),
                    thread(30, person(40, "triage: reject", "2026-12-03T00:00:00Z")),
@@ -3178,6 +3224,83 @@ class EffectReportTest(unittest.TestCase):
                 document["history"]["publications"] = []
                 self.assertEqual(rows(self.moved(document) if moved else report.render(report.load(document))),
                                  [("reply", "absent", False, [], not moved, False), absent])
+
+    def test_attributed_reply_without_a_disposition_is_a_possible_reply_never_absence(self):
+        """E5037965524 and E5037965630: a possible triage reply that attributes the exact source but has no
+        recognizable disposition is an unknown outcome, never absence and never dropped, current and after a
+        head move. An escalation (a handoff) or an unattributed comment stays an ordinary comment."""
+        rows = lambda result: [(e["kind"], e["state"], e["blocking"], e["missing"], e["current"]) for e in result["effects"]]
+        render = lambda document, moved: rows(self.moved(document) if moved else report.render(report.load(document)))
+        bodies = {"attribution only": "", "free text": "Done, see the patch.\n", "verdict prefix": "Applied:\n",
+                  "handoff": "🙋 **Escalated:** blocked\n"}
+
+        def current(body, moved, attributed=True, **changes):  # The grouped selection reads the reply, unreceipted.
+            document = interrupted()
+            reply = document["history"]["threads"][0]["comments"][-1]
+            tail = reply["body"][reply["body"].index("Decision E10:" if attributed else "\n\n<!-- gh-aw"):]
+            reply.update(body=body + tail, **changes)
+            document["history"]["publications"] = []
+            return render(document, moved)
+
+        def answered(body, moved, attributed=True):  # Only the reply finds the inline decision it answered.
+            source = person(13, "triage: reject -- already covered", "2026-12-03T00:00:00Z")
+            line = "Decision E10: [decision](https://github.com/octo/repo/pull/14#discussion_r13)" if attributed else ""
+            posted = triage(15, body + line, "2026-12-03T00:05:00Z", footer=footer())
+            document = history([thread(10, source, posted)], runs=[
+                {"id": RUN, "attempt": 1, "head_sha": HEAD, "ref": "refs/heads/feature", "path": TRIAGE_PATH}])
+            return render(document, moved)
+
+        for moved in (False, True):
+            unknown = ("reply", "uncertain", True, ["observation"], not moved)
+            absent = ("resolution", "absent", False, [], not moved)
+            for name, body in bodies.items():
+                if name == "handoff":
+                    continue
+                with self.subTest("current", body=name, moved=moved):
+                    self.assertEqual(current(body, moved), [unknown, absent])
+                with self.subTest("answered", body=name, moved=moved):
+                    self.assertEqual(answered(body, moved), [unknown, absent])
+                with self.subTest("same time", body=name, moved=moved):
+                    self.assertEqual(current(body, moved, createdAt="2026-12-03T00:00:00Z"), [unknown, absent])
+            # Controls: an escalation carrying the decision line (a blocked handoff) and a triage comment without
+            # it publish nothing for this source; a canonical reply without a receipt misses the receipt.
+            for name, body, attributed in (("handoff", bodies["handoff"], True),
+                                           ("unattributed", bodies["free text"], False)):
+                with self.subTest("ordinary", comment=name, moved=moved):
+                    self.assertEqual(current(body, moved, attributed),
+                                     [("reply", "absent", False, [], not moved), absent])
+                    self.assertEqual(answered(body, moved, attributed), [])
+            with self.subTest("canonical", moved=moved):
+                self.assertEqual(answered("Not applied: already covered\n", moved),
+                                 [("reply", "uncertain", True, ["receipt"], not moved), absent])
+                self.assertEqual(render(interrupted(), moved)[0], ("reply", "confirmed", False, [], not moved))
+
+    def test_same_run_record_without_a_valid_attempt_voids_the_receipt(self):
+        """E5037965596: a record of the receipt's run whose attempt is malformed or missing could be that
+        attempt, so the receipt no longer identifies its publisher, current and after a head move; a
+        malformed record of another run and a valid distinct attempt of the same run stay separate."""
+        def build(record, moved):
+            document = interrupted()
+            if record is not None:
+                document["history"]["runs"].append(record)
+            return [(e["kind"], e["state"], e["missing"], e["current"])
+                    for e in (self.moved(document) if moved else report.render(report.load(document)))["effects"]]
+
+        run = {"id": RUN, "head_sha": HEAD, "ref": "refs/heads/feature", "path": TRIAGE_PATH,
+               "status": "completed", "conclusion": "failure"}
+        for moved in (False, True):
+            for value in (True, 1.0, "1", 0, -1, None, "omitted"):
+                record = dict(run) if value == "omitted" else dict(run, attempt=value)
+                with self.subTest(attempt=value, moved=moved):
+                    self.assertEqual(build(record, moved), [("reply", "uncertain", ["receipt"], not moved),
+                                                            ("resolution", "uncertain", ["receipt"], not moved)])
+            absent = ("resolution", "absent", [], not moved)
+            with self.subTest("controls", moved=moved):
+                self.assertEqual(build(None, moved), [("reply", "confirmed", [], not moved), absent])
+                self.assertEqual(build(dict(run, id=99), moved), [("reply", "confirmed", [], not moved), absent])
+                # A valid second attempt keeps each receipt valid; only the run-only reply can't name its attempt.
+                self.assertEqual(build(dict(run, attempt=2), moved),
+                                 [("reply", "uncertain", ["attempt"], not moved), absent])
 
     def test_effect_without_an_identifiable_response_misses_its_source(self):
         """E5037755373: a receipt or transition whose response can't be identified names the missing source,
