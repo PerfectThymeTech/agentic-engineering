@@ -288,6 +288,8 @@ def approval_reply(body, prompt):
     """`@copilot approve`, or this presentation's named approval option; never another question or presentation.
 
     A mention may name a model and effort. The prompt must publish only its implementation approval question.
+    Only a named reply is tied to this presentation by its ID. A plain `@copilot approve` names none, and the approved
+    evidence can't show it was posted after this presentation was published (see verify_approval).
     """
     replies = ["approve"]
     data = auto_continue.parse_ledger(prompt)["data"]
@@ -301,6 +303,13 @@ def approval_reply(body, prompt):
 
 
 def verify_approval(feature, github, evidence):
+    """Verify the recorded approval's author, write access, unedited reply, reviewed revision, round and source.
+
+    A reply that an earlier ledger entry already cites is refused. A plain `@copilot approve` stays an inspection-only
+    limitation: GitHub records when the reply was created but not when questions.md was published, and Git dates are
+    self-asserted, so nothing here proves it followed the current presentation, and passing this check never
+    authorizes work.
+    """
     approval, pr = evidence["approval"], github["pr"]
     comment, access = github["approval"], github["access"]
     user = comment["user"]
