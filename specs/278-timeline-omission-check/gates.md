@@ -114,3 +114,4 @@ on the human's behalf.
 - 2026-12-23 — paused after T017: Phase 6 (User Story 2) done; next Phase 7 (T018-T019)
 - 2026-12-23 — resumed: T018 (Phase 7: User Story 3) at a4f1346 for @marvinbuss (PR #282 comment 7998431870); sole writer rechecked (only this Copilot run in progress on the branch), PR head a4f1346, base main 872994a, scope P278g Q17: A Phase 7 T018-T019
 - 2026-12-23 — implement session: T018–T019 (Phase 7: User Story 3)
+- 2026-12-23 — T018: docs state the FR-010 block (must not be dispatched, no run's result counts until a separate human decision lifts it) before Run it once on GitHub and every authorization step; DocumentationTest pins the order; 135 timeline tests OK; git diff e6a4d41 -- .github/workflows/timeline-omission-check.yml empty; blocked: hosted run entry already in History

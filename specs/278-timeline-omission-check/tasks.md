@@ -206,7 +206,7 @@ Document the revised reader guarantees.
 finds the blocker before any authorization step. No hosted run, dispatch or
 live read.
 
-- [ ] T018 [US3] Record the FR-010 blocker (Q13, `contracts/workflow.md`
+- [X] T018 [US3] Record the FR-010 blocker (Q13, `contracts/workflow.md`
   *Trusted entry point*) in `docs/timeline-omission-check.md`: before the
   steps to authorize and start the run, state that the hosted run is blocked,
   that the workflow must not be dispatched, and that no run's result counts

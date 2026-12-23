@@ -12,9 +12,16 @@ GitHub Actions' bot, matched by its account ID. Starts are compared one for
 one by repository, pull request, event ID, actor ID, action, label, UTC time
 and order. A login, a count or a time alone never identifies anything.
 
-> **Status: the hosted run is outstanding.** Merging the check doesn't run
-> it, amend the #185 hold or authorize a read. The steps below are a later
-> maintainer action.
+> **Status: the hosted run is blocked (FR-010).** The workflow must not be
+> dispatched, and no run's result counts until a separate human decision
+> lifts the block. The job condition and the script's checks are code from
+> the dispatched ref, and no trusted entry point binds the workflow
+> definition and the script to reviewed default-branch code before the job
+> token is used, so the workflow stays unchanged and unused.
+>
+> The run also stays outstanding. Merging the check doesn't run it, amend
+> the #185 hold or authorize a read. The steps below are a later maintainer
+> action, for after the block is lifted.
 
 The design is in [specs/278-timeline-omission-check](../specs/278-timeline-omission-check/spec.md).
 The code is `tooling/ci/timeline_omission.py`, and the workflow is
@@ -30,6 +37,10 @@ python3 -m unittest tooling.tests.test_timeline_omission -v
 ```
 
 ## Run it once on GitHub
+
+Don't follow these steps while the hosted run is blocked (see *Status*
+above). They describe the single run for after a separate human decision
+lifts the block.
 
 Only a listed maintainer can authorize the run: someone in the
 `SDD_MAINTAINERS` variable (or, without it, `.github/CODEOWNERS`) with

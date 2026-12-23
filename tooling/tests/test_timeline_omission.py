@@ -1443,6 +1443,19 @@ class DocumentationTest(unittest.TestCase):
         for phrase in ("outstanding", "reproducible", "#241", "hold"):
             self.assertIn(phrase, self.text)
 
+    def test_the_blocker_comes_before_the_authorization_steps(self):
+        blocker = self.text.find("**Status: the hosted run is blocked (FR-010).**")
+        self.assertNotEqual(blocker, -1)
+        statement = self.text[blocker:self.text.index("\n>\n", blocker)]
+        statement = " ".join(statement.replace("\n>", "\n").split())
+        for phrase in ("must not be dispatched", "no run's result counts",
+                       "separate human decision lifts the block"):
+            self.assertIn(phrase, statement)
+        for step in ("## Run it once on GitHub", "**Amend the hold.**",
+                     "**Post the authorization**", "**Dispatch the workflow**"):
+            with self.subTest(step=step):
+                self.assertLess(blocker, self.text.index(step))
+
 
 class FakeOpener:
     def __init__(self, response=None, error=None):
