@@ -44,7 +44,7 @@ reader uses. Neither is wired into a reader yet.
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete.
 
-- [ ] T001 Add the link-line grammar to `tooling/ci/triage_decisions.py`:
+- [X] T001 Add the link-line grammar to `tooling/ci/triage_decisions.py`:
   `none_line(root)` for `Decision E<root>: none`, and
   `linked_decisions(body, pr_url)`, which returns the decisions named by
   the recheck, audit, handoff and explained lines of

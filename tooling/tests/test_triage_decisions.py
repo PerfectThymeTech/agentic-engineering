@@ -2176,3 +2176,67 @@ class RunEvidenceTest(unittest.TestCase):
         found, _ = self.evidence(runs, jobs)
         self.assertEqual(len(found), 5)
         self.assertFalse(any(item["complete"] for item in found.values()))
+
+
+PR_URL = "https://github.com/octo/repo/pull/14"
+
+
+class LinkLineTest(unittest.TestCase):
+    """The link-line grammar (specs/283-direct-review-decisions/contracts/decision-rule.md#link-lines)."""
+
+    def links(self, body):
+        return choices.linked_decisions(body, PR_URL)
+
+    def test_each_line_names_one_decision(self):
+        inline, grouped = f"{PR_URL}#discussion_r905", f"{PR_URL}#issuecomment-4400"
+        source = choices.Response(4400, "maintainer", at(3), "apply", ("E901",), "1a2b3c4d5e6f", "")
+        cases = {
+            "recheck": (f"Applied in x\n{choices.recheck_line(901, inline)}\nEvidence: passed", "E901", inline),
+            "audit": (f"Applied in x\n{choices.audit_line(PR_URL, 'E901', source)}", "E901", grouped),
+            "handoff": (blocked(901, "issuecomment-4400"), "E901", grouped),
+            "explained": (f"💬 **Explained** ([question]({inline})): because", "", inline),
+            "none": (f"Applied in x\n{choices.none_line(901)}", "E901", None),
+        }
+        for name, (body, entry, url) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.links(body),
+                                 choices.Links(entry, frozenset({url} if url else ()), False))
+        self.assertEqual(choices.none_line(901), "Decision E901: none")
+
+    def test_handoff_and_audit_for_the_same_source_agree(self):
+        source = choices.Response(4400, "maintainer", at(3), "apply", ("E901",), "1a2b3c4d5e6f", "")
+        body = blocked(901, "issuecomment-4400") + "\n" + choices.audit_line(PR_URL, "E901", source)
+        self.assertEqual(self.links(body), choices.Links("E901", frozenset({f"{PR_URL}#issuecomment-4400"}), False))
+
+    def test_conflicting_lines_link_nothing(self):
+        cases = {
+            "two decisions": f"Decision E901: [decision]({PR_URL}#discussion_r905)\n"
+                             f"Decision E901: [decision]({PR_URL}#discussion_r906)",
+            "none and a decision": f"Decision E901: none\nDecision E901: [decision]({PR_URL}#discussion_r905)",
+            "two findings": f"Decision E901: [decision]({PR_URL}#discussion_r905)\n"
+                            f"Decision E902: [decision]({PR_URL}#discussion_r905)",
+            "malformed": "Decision E901: apply by someone",
+            "inline link to a PR comment": f"Decision E901: [decision]({PR_URL}#issuecomment-905)",
+            "audit link to a review comment":
+                f"Decision E901: apply by `maintainer` ([source]({PR_URL}#discussion_r4400))",
+        }
+        for name, body in cases.items():
+            with self.subTest(name):
+                self.assertTrue(self.links(body).conflict)
+
+    def test_wrong_pr_is_a_conflict(self):
+        for other in ("https://github.com/octo/repo/pull/15", "https://github.com/octo/other/pull/14",
+                      "https://github.com/octo/repo/pull/140"):
+            with self.subTest(other):
+                links = self.links(f"Applied in x\nDecision E901: [decision]({other}#discussion_r905)")
+                self.assertTrue(links.conflict)
+                self.assertEqual(links.decisions, frozenset({f"{other}#discussion_r905"}))
+        self.assertTrue(self.links(f"💬 **Explained** ([question](https://github.com/octo/repo/pull/15"
+                                   "#discussion_r905)): because").conflict)
+
+    def test_a_reply_without_a_link_line_is_legacy(self):
+        for body in ("Applied in abc1234.\nEvidence: passed at `abc1234def56`: tests",
+                     "Not applied: out of scope", "🙋 **Escalated:** Choose.\n**Recommended:** apply",
+                     f"See {PR_URL}#discussion_r905 and Decision E901 later", ""):
+            with self.subTest(body):
+                self.assertIsNone(self.links(body))

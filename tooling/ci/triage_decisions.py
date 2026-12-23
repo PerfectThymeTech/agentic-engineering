@@ -85,6 +85,56 @@ def recheck_line(root: int, source: str) -> str:
     return f"Decision E{root}: [decision]({source})"
 
 
+def none_line(root: int) -> str:
+    """A reply that acted on no human decision says so (direct decision rule, link lines)."""
+    return f"Decision E{root}: none"
+
+
+LINK_LINE = re.compile(r"(?:Decision|Handoff) E[0-9]+:")
+RECHECK = re.compile(r"Decision (E[1-9][0-9]*): \[decision\]\((https://[^()\s]+)\)")
+AUDIT = re.compile(r"Decision (E[1-9][0-9]*): (?:apply|resolve|reject) by `[^`\s]+` \(\[source\]\((https://[^()\s]+)\)\)")
+NONE = re.compile(r"Decision (E[1-9][0-9]*): none")
+EXPLAINED = re.compile(r"💬 \*\*Explained\*\* \(\[question\]\((https://[^()\s]+)\)\):")
+
+
+class Links(NamedTuple):
+    """The decisions one reply links. `entry` is "" when only an explained answer names its question."""
+    entry: str
+    decisions: frozenset[str]
+    conflict: bool
+
+
+def linked_decisions(body: str, pr_url: str) -> Links | None:
+    """The decision a reply's link lines name, an empty set for `none`, or None for a legacy reply with
+    no link line. Lines that disagree, are malformed or name another PR are a conflict, never a link."""
+    found = []
+    explained = EXPLAINED.match(body)
+    if explained:
+        found.append(("", explained[1], "discussion_r"))
+    for line in body.splitlines():
+        if not LINK_LINE.match(line):
+            continue
+        if match := NONE.fullmatch(line):
+            found.append((match[1], "", ""))
+        elif match := RECHECK.fullmatch(line):
+            found.append((match[1], match[2], "discussion_r"))
+        elif match := AUDIT.fullmatch(line):
+            found.append((match[1], match[2], "issuecomment-"))
+        elif match := HANDOFF.fullmatch(line):
+            found.append((match[1], match[2], ""))
+        else:
+            found.append(("?", "", ""))
+    if not found:
+        return None
+    entries = {entry for entry, _, _ in found if entry}
+    decisions = frozenset(url for _, url, _ in found if url)
+    nothing = any(not url for entry, url, _ in found if entry != "?")
+    conflict = ("?" in entries or len(entries) > 1 or len(decisions) > 1 or (nothing and bool(decisions))
+                or any(not re.fullmatch(re.escape(pr_url) + r"#(?:discussion_r|issuecomment-)[0-9]+", url)
+                       or not url.removeprefix(pr_url + "#").startswith(anchor) for _, url, anchor in found if url))
+    return Links(min(entries, default=""), decisions, conflict)
+
+
 def completed(body: str, action: str, head: str = "", pushed: bool = False) -> bool:
     if action == "reject":
         return bool(re.match(r"Not applied: [^\s]", body))

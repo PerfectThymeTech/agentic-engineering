@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -59,3 +59,5 @@ on the human's behalf.
 - 2026-12-23 — analyze passed after 2 pass(es); waiting for approval
 - 2026-12-23 — implementation approval requested (Q11)
 - 2026-12-23 — approved for implementation by @marvinbuss (https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7992625712; design cc7dbe3)
+- 2026-12-23 — implement session: T001–T002 (Phase 2: Foundational)
+- 2026-12-23 — T001 done: linked_decisions and none_line added; test_triage_decisions passes (5 new LinkLineTest cases)
