@@ -2833,7 +2833,7 @@ class PrecheckStageTest(unittest.TestCase):
     @needs_node
     def test_a_later_throw_is_not_blamed_on_a_rejected_source(self):
         # R5: a field the reader never reaches gives no fault. The source is the last read before the next thread's
-        # `invalid review comment`, so only its own checks tell whether the script threw on it.
+        # `invalid review comment`, a reason `groupSource` never gives, so the script didn't throw on the source.
         for reached, cases in ((True, self.REACHED_THROWS), (False, self.UNREACHED_THROWS)):
             for name, change in cases.items():
                 with self.subTest(name, reached=reached):
@@ -2842,11 +2842,15 @@ class PrecheckStageTest(unittest.TestCase):
                     del thread["comments"]["nodes"][-1]
                     broken = json.loads(json.dumps(data["review_threads"][-1]))
                     broken.update(id="PRRT_T99", isResolved=False)
+                    for index, comment in enumerate(broken["comments"]["nodes"]):
+                        comment["databaseId"] = str(9901 + index)
                     broken["comments"]["nodes"][0]["url"] = ""
                     data["review_threads"].append(broken)
                     if reached and name == "time":
                         data["issue_comment_nodes"]["IC_9401"]["createdAt"] = "nope"
-                    result, _, _, _ = self.staged(data, self.first_source(data, change), ref_data=control())
+                    result, _, report, _ = self.staged(data, self.first_source(data, change), ref_data=control())
+                    self.assertEqual(report["reason"], "review data unavailable or invalid" if reached
+                                     else "invalid review comment")
                     self.assertOutcome(result, "rest incomplete" if reached else "graphql inconsistent",
                                        "invalid record")
 
