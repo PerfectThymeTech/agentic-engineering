@@ -1,13 +1,13 @@
 ---
 feature: 278-timeline-omission-check
 issue: 278
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 4
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 5
+analyze: passed
+analyze_passes: 6
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -132,3 +132,6 @@ on the human's behalf.
 - 2026-12-23 — plan created or updated: design revision 3 (plan, research R2/R3/R5, data-model, contracts/output.md, contracts/review-checklist.md, quickstart); no code, test, docs or workflow change
 - 2026-12-23 — tasks created or updated: design revision 3 adds Phase 9 (T021, US1), Phase 10 (T022-T023, US2, one offline reader repair) and Phase 11 (T024, Polish); T001-T020 unchanged
 - 2026-12-23 — analyze reset for design revision 3; P278g Q17: A approval of design b8c5c56 superseded
+- 2026-12-23 — analyze pass 6 at 3d275a7 (design revision 3): scan {SIZE}; SIZE story_phases 7 > 4 settled as the verified continuing keep (Q16: B, size.py --compare added []); decisions.py: no ready, blocked or reply issues; every FR-001–FR-018 mapped to tasks (FR-002 → T021, FR-008 → T022, FR-009 → T023, FR-015 → T024); no constitution conflict; no evidence direction in tasks.md; completed T004 wording left as approved, superseded for US1 acceptance 5 by T021
+- 2026-12-23 — analyze passed after 6 pass(es); waiting for approval
+- 2026-12-23 — approval question posted (P278h, round 8, Q18) for design revision 3d275a7; Q17's approval of b8c5c56 doesn't carry over
