@@ -13,8 +13,8 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: in-progress
-converge_passes: 4
-converge_gap_passes: 0
+converge_passes: 5
+converge_gap_passes: 1
 review_rounds: 18
 updated: 2026-12-23
 ---
@@ -124,3 +124,5 @@ on the human's behalf.
 - 2026-12-23 — review round 17: 0 applied, 0 rejected, 1 escalated
 - 2026-12-23 — review round 18: 0 applied, 0 rejected, 1 escalated
 - 2026-12-23 — resumed: final repair batch (comment 8011491450; sole writer at 4ef79b4, main 5b777e9)
+- 2026-12-23 — final repair batch: merged main 5b777e9 (17479e2); triage_report.py keeps the pre-#283 helpers it needs locally (95873b9, test_triage_report 170 OK); finding_state step 3 makes D stale when the latest escalation or the one D answered was edited after D (ed3a245; edited-handoff test passes, untrusted and minimized controls unchanged; FindingStateTest edited-escalation case aligned with contract step 3)
+- 2026-12-23 — converge pass 5 (full, final): head ed3a245, base 5b777e9, approval 54c97a2, tree 36866e5; 61/61 keys checked (FR-001..012, SC-001..005, US1-3 ACs, 6 plan, T001-T014, constitution I-VII, 4 tests); 0 gaps; shellcheck, actionlint, gh aw v1.4.8 compile --validate (lock files unchanged) success locally; unittest 1654 run locally, only test_lint_step_on_fixture_scripts fails (PSScriptAnalyzer 1.24.0 unavailable, PSGallery blocked; dependency review test passes with the pinned action), so full-suite evidence is unavailable; next=collect_evidence (CI on the pushed head, then a fresh final pass)
