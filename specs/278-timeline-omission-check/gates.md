@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: pending
-converge_passes: 1
+converge: converged
+converge_passes: 2
 converge_gap_passes: 0
 review_rounds: 8
 updated: 2026-12-23
@@ -122,3 +122,5 @@ on the human's behalf.
 - 2026-12-23 — T020 evidence at 1ff59ad: git diff --stat origin/main (872994a) -- tooling/ci/triage_sweep.py .github/workflows/sdd-gates.yml .github/workflows/sdd-review-triage.md is empty (FR-015); git diff e6a4d41 -- .github/workflows/ is empty (workflow unchanged); Harness checks Unit tests passed on 1ff59ad (CI run 51373172086 attempt 1, job 158723127222, conclusion success); locally 1563/1565 pass, the 2 test_supply_chain failures need CI-installed tools (dependency review action checkout, PSScriptAnalyzer), as before; 136/136 timeline tests OK; PR #282 description links contracts/review-checklist.md at 1ff59ad, which opens the revised checklist (last changed in c150dc5); no hosted read, dispatch or workflow change
 - 2026-12-23 — implementation complete
 - 2026-12-23 — paused after T020: Phase 8: Polish done; next converge pass 2, held per the human's T020-only scope (PR #282 comment 7999222140)
+- 2026-12-23 — converge pass 2 (full, intermediate without baseline): head 54e65aa, base 872994a, tree 00590c6 (ledger-only local change), approval d3ee1f0 (P278g Q17: A), no drift; 91 keys checked (FR-001–FR-018, SC-001–SC-007, US1/AC1–7, US2/AC1–8, US3/AC1–2, 8 plan, T001–T020, constitution I–VII, 14 test groups), 0 omitted; 0 gaps, 0 open tasks; checks: local unit:timeline_omission 136/136, actionlint v1.7.12, check_action_pins, shellcheck; CI run 51375917134 attempt 1 (Harness checks, Project checks, Dependency review) success; SDD gates excluded as a process gate (fails on converge pending and escalated threads); next=eligible; hosted run stays blocked (FR-010)
+- 2026-12-23 — converged after 2 pass(es); tests green
