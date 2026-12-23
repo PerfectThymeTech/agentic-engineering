@@ -383,6 +383,122 @@ class CompletionTest(unittest.TestCase):
                 self.assertStops("source_unavailable", lambda: tom.check_graphql_pages([page]))
 
 
+class Clock:
+    def __init__(self, now=1000.0):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+class BudgetTest(unittest.TestCase):
+    def setUp(self):
+        self.clock = Clock()
+        self.budget = tom.Budget(self.clock)
+
+    def assertRefuses(self, reason, request):
+        before = (self.budget.history, self.budget.total)
+        with self.assertRaises(tom.Stop) as caught:
+            request()
+        self.assertEqual(caught.exception.reason, reason)
+        self.assertEqual((self.budget.history, self.budget.total), before)
+        with self.assertRaises(tom.Stop) as again:
+            self.budget.request("rest", history=False)
+        self.assertEqual(again.exception.reason, reason)
+
+    def test_limits_are_the_fr009_ceilings(self):
+        self.assertEqual((tom.MAX_PAGES, tom.HISTORY_REQUESTS, tom.TOTAL_REQUESTS),
+                         (10, 40, 60))
+        self.assertEqual((tom.HISTORY_SECONDS, tom.JOB_SECONDS, tom.RESERVE), (180, 300, 0.5))
+
+    def test_pages_per_read(self):
+        self.budget.begin_read()
+        for _ in range(10):
+            self.budget.request("rest", page=True)
+        self.assertRefuses("page_limit", lambda: self.budget.request("rest", page=True))
+
+    def test_a_new_read_starts_a_new_page_count(self):
+        for _ in range(3):
+            self.budget.begin_read()
+            for _ in range(10):
+                self.budget.request("rest", page=True)
+        self.assertEqual(self.budget.history, 30)
+
+    def test_history_requests(self):
+        for read in range(4):
+            self.budget.begin_read()
+            for _ in range(10):
+                self.budget.request("rest", page=True)
+        self.assertEqual(self.budget.history, 40)
+        self.assertRefuses("request_limit", lambda: self.budget.request("rest"))
+
+    def test_total_requests(self):
+        for _ in range(20):
+            self.budget.request("rest", history=False)
+        for _ in range(40):
+            self.budget.request("graphql")
+        self.assertEqual((self.budget.history, self.budget.total), (40, 60))
+        self.assertRefuses("request_limit", lambda: self.budget.request("rest", history=False))
+
+    def test_authorization_requests_are_not_history_requests(self):
+        for _ in range(59):
+            self.budget.request("rest", history=False)
+        self.assertEqual((self.budget.history, self.budget.total), (0, 59))
+        self.budget.request("rest")
+        self.assertRefuses("request_limit", lambda: self.budget.request("rest"))
+
+    def test_history_deadline_starts_with_the_first_history_request(self):
+        self.budget.request("rest", history=False)
+        self.clock.now += 100
+        self.budget.request("rest")
+        self.clock.now += 179
+        self.assertEqual(self.budget.request("rest"), 1)
+        self.clock.now += 1
+        self.assertRefuses("time_limit", lambda: self.budget.request("rest"))
+
+    def test_job_deadline(self):
+        self.clock.now += 299
+        self.assertEqual(self.budget.request("rest", history=False), 1)
+        self.clock.now += 1
+        self.assertRefuses("time_limit", lambda: self.budget.request("rest", history=False))
+
+    def test_timeout_is_the_shorter_remaining_time(self):
+        self.assertEqual(self.budget.request("rest", history=False), 30)
+        self.clock.now += 290
+        self.assertEqual(self.budget.request("rest"), 10)
+
+    def test_reserve_is_checked_before_each_request(self):
+        self.budget.request("rest")
+        self.budget.record("rest", 5000, 5000)
+        self.budget.request("rest")
+        self.budget.record("rest", 2500, 5000)
+        self.budget.request("rest")
+        self.budget.record("rest", 2499, 5000)
+        self.budget.request("graphql")
+        self.budget.record("graphql", 4000, 5000)
+        self.assertRefuses("rate_reserve", lambda: self.budget.request("rest"))
+
+    def test_the_first_report_of_each_api_is_checked_at_once(self):
+        self.budget.request("graphql")
+        with self.assertRaises(tom.Stop) as caught:
+            self.budget.record("graphql", 2499, 5000)
+        self.assertEqual(caught.exception.reason, "rate_reserve")
+
+    def test_invalid_rate_reports(self):
+        for remaining, limit in ((None, 5000), ("2500", "5000"), (1, 0), (-1, 5000), (6000, 5000),
+                                 (True, 5000)):
+            with self.subTest(remaining=remaining, limit=limit):
+                budget = tom.Budget(self.clock)
+                budget.request("rest")
+                with self.assertRaises(tom.Stop) as caught:
+                    budget.record("rest", remaining, limit)
+                self.assertEqual(caught.exception.reason, "source_unavailable")
+
+    def test_unknown_api(self):
+        with self.assertRaises(ValueError):
+            self.budget.request("other")
+
+
 class RenderTest(unittest.TestCase):
     def test_classified_lines(self):
         cases = (

@@ -78,7 +78,7 @@ both sources twice at one head and reports through the vocabulary.
 **Independent test**: simulated runs through a fake transport in
 `tooling/tests/test_timeline_omission.py`. No hosted run.
 
-- [ ] T006 [US2] In `tooling/ci/timeline_omission.py`, add `Budget`
+- [X] T006 [US2] In `tooling/ci/timeline_omission.py`, add `Budget`
   (data-model.md Budget, research R5). Before every request it enforces pages
   per read (10), history requests (40), total requests (60), the 3-minute
   history deadline, the 5-minute job deadline and a 50% reserve for each API.

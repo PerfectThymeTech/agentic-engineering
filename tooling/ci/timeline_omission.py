@@ -19,6 +19,13 @@ WORKFLOW = ".github/workflows/timeline-omission-check.yml"
 
 MAX_PAGES = 10
 PAGE_SIZE = 100
+HISTORY_REQUESTS = 40
+TOTAL_REQUESTS = 60
+HISTORY_SECONDS = 180
+JOB_SECONDS = 300
+RESERVE = 0.5
+REQUEST_SECONDS = 30
+APIS = ("rest", "graphql")
 
 TRUSTED_ACTOR_ID = 41898282
 TRUSTED_ACTOR_TYPE = "Bot"
@@ -332,6 +339,67 @@ def check_graphql_pages(pages: object) -> list:
     if len(nodes) != total:
         raise Stop("incomplete_read")
     return nodes
+
+
+class Budget:
+    """FR-009 limits, checked before every request (research R5). A refusal is final."""
+
+    def __init__(self, clock: Callable[[], float]):
+        self.clock = clock
+        self.started = clock()
+        self.history_started: float | None = None
+        self.history = self.total = self.pages = 0
+        self.reserve: dict[str, tuple[int, int]] = {}
+        self.refused: str | None = None
+
+    def _refuse(self, reason: str) -> None:
+        self.refused = reason
+        raise Stop(reason)
+
+    def begin_read(self) -> None:
+        """Start counting the pages of one read of one source."""
+        self.pages = 0
+
+    def request(self, api: str, history: bool = True, page: bool = False) -> float:
+        """Admit one request or refuse it; returns the request's timeout in seconds."""
+        if api not in APIS:
+            raise ValueError("unknown api")
+        if self.refused:
+            raise Stop(self.refused)
+        if page and self.pages >= MAX_PAGES:
+            self._refuse("page_limit")
+        if (history and self.history >= HISTORY_REQUESTS) or self.total >= TOTAL_REQUESTS:
+            self._refuse("request_limit")
+        now = self.clock()
+        left = JOB_SECONDS - (now - self.started)
+        if history:
+            started = now if self.history_started is None else self.history_started
+            left = min(left, HISTORY_SECONDS - (now - started))
+        elif self.history_started is not None:
+            left = min(left, HISTORY_SECONDS - (now - self.history_started))
+        if left <= 0:
+            self._refuse("time_limit")
+        reported = self.reserve.get(api)
+        if reported and reported[0] < reported[1] * RESERVE:
+            self._refuse("rate_reserve")
+        if history and self.history_started is None:
+            self.history_started = now
+        self.history += history
+        self.total += 1
+        self.pages += page
+        return min(left, REQUEST_SECONDS)
+
+    def record(self, api: str, remaining: object, limit: object) -> None:
+        """Keep an API's reported allowance; the first report is checked at once."""
+        if api not in APIS:
+            raise ValueError("unknown api")
+        if type(remaining) is not int or type(limit) is not int or not 0 <= remaining <= limit \
+                or limit < 1:
+            self._refuse("source_unavailable")
+        first = api not in self.reserve
+        self.reserve[api] = (remaining, limit)
+        if first and remaining < limit * RESERVE:
+            self._refuse("rate_reserve")
 
 
 def render(outcome: Outcome) -> str:
