@@ -1688,7 +1688,7 @@ class OrdinaryResumeTest(unittest.TestCase):
                 (unchanged, dirty, dict(withdrawn, unfinished=True)), (takeover, dirty, dict(withdrawn, unfinished=True)),
                 (failed, installed, withdrawn), (missing, installed, withdrawn), (stale, installed, withdrawn),
                 (unreadable, installed, withdrawn), (contradictory, installed, withdrawn),
-                (absent, installed, withdrawn),
+                (absent, installed, self.tips()),
                 (takeover_and_failed, installed, withdrawn), (takeover_and_contradictory, installed, withdrawn),
                 (rerun_and_failed, installed, withdrawn), (unapproved, installed, self.tips()),
                 (takeover, installed, kept), (rerun, installed, kept), (relays, installed, kept)):
@@ -1740,6 +1740,69 @@ class OrdinaryResumeTest(unittest.TestCase):
                 self.assertEqual(2, len(calls))
                 self.assert_inspection(result)
                 self.assert_facts(result, **dict(self.tips(), **known))
+
+    def test_host_rechecks_introducing_commits_when_the_final_writer_check_stops(self):
+        tips, progress = self.tips(), dict(confirmed=["T001"], unproven=[], pending=[])
+        genuine = self.introducing_reads
+
+        def takeover(last):
+            last[1]["takeovers"] = ["new owner"]
+
+        def unchanged(last):
+            pass
+
+        def rerun(*args, **kwargs):
+            page = genuine(*args, **kwargs)
+            if len(reads) > 0:
+                page["workflow_runs"][0].update(status="in_progress", conclusion=None)
+            reads.append(page)
+            return page
+
+        def stable(*args, **kwargs):
+            reads.append(genuine(*args, **kwargs))
+            return reads[-1]
+
+        # Losing the writer keeps only progress the same final reads re-prove; the writer stop stays the reason.
+        for change, introducing, result_, known in (
+                (unchanged, stable, "consistent", dict(tips, **progress)),
+                (takeover, stable, "stop", dict(tips, **progress)),
+                (takeover, rerun, "stop", dict(tips, pending=[]))):
+            with self.subTest(change=change.__name__, introducing=introducing.__name__):
+                reads = []
+                last = self.host_reads()
+                change(last)
+                with patch.object(self, "introducing_reads", introducing):
+                    result, _ = self.host_resume(self.host_reads(), last)
+                self.assertEqual(result_, result["result"], result)
+                if result_ == "stop":
+                    self.assert_inspection(result)
+                    self.assertEqual("Verify the open PR and resolve holds, triage or takeover requests",
+                                     result["reason"])
+                self.assertEqual(2, len(reads))
+                self.assert_facts(result, **known)
+
+    def test_host_checks_and_passes_only_detached_reads(self):
+        first, last = self.host_reads(), self.host_reads()
+        checked = deepcopy(first[2])
+        trusted, installed, inputs = ordinary_host.trusted_verifier, ordinary_host.installed_resume, []
+
+        def mutating(host, private):
+            # A publisher reusing its records changes those it already returned while the host resolves the verifier.
+            first[1]["pr"]["labels"].append(dict(name="hold"))
+            first[2]["readings"] = dict(context=1, usage=1, observed=1)
+            first[2]["session"]["scope"] = ["T009"]
+            return trusted(host, private)
+
+        def recorded(feature, evidence, *args):
+            inputs.append(json.loads(json.dumps(evidence)))
+            return installed(feature, evidence, *args)
+
+        with patch.object(ordinary_host, "trusted_verifier", mutating), \
+                patch.object(ordinary_host, "installed_resume", recorded):
+            result, _ = self.host_resume(first, last)
+        self.assertEqual([checked], inputs)
+        self.assertEqual(("consistent", "T002", ["T002"]), (result["result"], result["task"], result["scope"]))
+        self.assert_facts(result, **self.tips(), confirmed=["T001"], unproven=[], pending=[])
 
     def test_host_git_reads_ignore_ambient_configuration_and_never_fetch(self):
         traced, fetched = self.work.parent / "traced", self.work.parent / "fetched"

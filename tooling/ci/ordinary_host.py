@@ -556,11 +556,16 @@ def observe_local(report):
         withdraw(report, "pending")
 
 
+def frozen(value):
+    """Detach a host read from the publisher's records, so later host calls can't change what was checked."""
+    return json.loads(json.dumps(value, allow_nan=False))
+
+
 def collect(feature, host, report):
-    assignment = host.assignment() if host is not None else None
+    assignment = frozen(host.assignment()) if host is not None else None
     require(assignment, "Native host binding unavailable; inspect only")
-    github = host.github()
-    evidence = host.observations()
+    github = frozen(host.github())
+    evidence = frozen(host.observations())
     observe_local(report)
     pending = report["pending"]
 
@@ -575,45 +580,49 @@ def collect(feature, host, report):
         if pending == [action["local"]]:
             ordinary.observe(report, "local Git and exact-commit publisher tests", pending=pending)
 
+    def verify_history(earlier, rules):
+        verify_transitions(github, evidence, rules, host)
+        if earlier["confirmed"] is not None and host_progress(feature, evidence) == earlier:
+            ordinary.observe(report, "host-read history and introducing-commit validation", **earlier)
+
     try:
         verify_writer(assignment, github, evidence, report)
     except (Stop, *INCOMPLETE):
-        # Losing the writer doesn't contradict a tested pending commit, but these same final reads still can.
-        claimed = bool(report["pending"])
-        if claimed:
-            withdraw(report, "pending")
+        # Losing the writer doesn't contradict tested progress or pending work, but these same final reads still can.
+        claimed, local = bool(report["pending"]), report["local"]
+        earlier = {key: report[key] for key in PROGRESS}
+        withdraw(report, *PROGRESS, *(["pending"] if claimed else []))
         with contextlib.suppress(Stop, *INCOMPLETE):
             observe_local(report)
+            require(report["local"] == local, "Reconcile local work")
+            verify_approval(feature, github, evidence)
+            rules = frozen(host.validation_policy())
+            if earlier["confirmed"] is not None:
+                verify_history(earlier, rules)
             if claimed:
                 require(pending == [report["local"]] and not report["unfinished"], "Reconcile local work")
-                verify_approval(feature, github, evidence)
-                verify_pending(host.validation_policy())
+                verify_pending(rules)
         raise
     earlier = {key: report[key] for key in PROGRESS}
     withdraw(report, *PROGRESS, *(["pending"] if pending else []))
     verify_approval(feature, github, evidence)
-    rules = host.validation_policy()
-
-    def verify_history():
-        verify_transitions(github, evidence, rules, host)
-        if earlier["confirmed"] is not None and host_progress(feature, evidence) == earlier:
-            ordinary.observe(report, "host-read history and introducing-commit validation", **earlier)
+    rules = frozen(host.validation_policy())
 
     try:
         verify_validation(feature, github, evidence, rules, host)
     except (Stop, *INCOMPLETE):
         # The head's own checks don't contradict earlier tasks or a tested pending commit: keep what still holds.
         with contextlib.suppress(Stop, *INCOMPLETE):
-            verify_history()
+            verify_history(earlier, rules)
             if pending:
                 verify_pending(rules)
         raise
-    verify_history()
+    verify_history(earlier, rules)
     if evidence["action"]["event"] == "save":
         verify_pending(rules)
     verify_relays(feature, assignment, github, evidence["policy"])
     verify_limits(feature, assignment, evidence)
-    # Freeze values before the child runs, even if the transport reuses mutable records.
+    # The child and the final comparison see these detached reads, never records the publisher can still change.
     snapshot = json.dumps([assignment, github, rules, {k: v for k, v in evidence.items() if k != "readings"}],
                           sort_keys=True, allow_nan=False)
     return evidence, snapshot
