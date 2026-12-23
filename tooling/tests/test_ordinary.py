@@ -724,6 +724,164 @@ class OrdinaryResumeTest(unittest.TestCase):
         self.integrate("first.txt", "base result\n", resolve="both results\n")
         check(1, "Await maintainer reconciliation of the conflicted base integration")
 
+    def forge_integration(self, clean, change):
+        """Replace a clean base integration with one carrying an extra change on the same ordered parents."""
+        change()
+        self.git("add", "-A")
+        forged = self.git("commit-tree", self.git("write-tree"), "-p", f"{clean}^1", "-p", f"{clean}^2",
+                          "-m", "integrate main")
+        self.git("reset", "-q", "--hard", forged)
+        self.git("push", "-q", "-f", "origin", "HEAD")
+        self.observe_head(forged)
+        for writer in (self.evidence["session"]["caller"], *self.evidence["session"]["active"]):
+            writer["launch"] = forged
+        return forged
+
+    def rejected_integrations(self):
+        """Rejected base integrations after tested T001, each followed by a tested T002 tick."""
+        def edit(name, old, new):
+            path = self.feature / name
+            return lambda: path.write_text(path.read_text().replace(old, new))
+
+        return dict(
+            spec=(lambda: edit("spec.md", "order.\n", "order.\nAlso deliver more.\n")(),
+                  "Reapprove changed design artifacts"),
+            task_intent=(lambda: edit("tasks.md", "first result", "weaker check")(),
+                         "Reconcile changed task wording or verification lines"),
+            ledger=(lambda: edit("gates.md", "approved_by: reviewer", "approved_by: someone")(),
+                    "Reconcile the approved ledger, round and human decision"),
+            extra=(lambda: (self.work / "unrelated.txt").write_text("never part of either side\n"),
+                   "Reconcile a base integration that differs from its clean merge"),
+            conflict=(None, "Await maintainer reconciliation of the conflicted base integration"))
+
+    def integrate_then_tick(self, change=None):
+        self.prepare("- [ ] T003 Third\n")
+        self.evidence["session"]["scope"] = ["T002", "T003"]
+        if change is None:
+            self.integrate("first.txt", "base result\n", resolve="both results\n")
+        else:
+            clean = self.integrate("later.txt", "later\n")
+            if change:
+                self.forge_integration(clean, change)
+        self.finish_task(2)
+
+    def published_reads(self):
+        """Host reads whose assignment lists every commit published since launch."""
+        reads = self.host_reads()
+        launch = self.evidence["session"]["caller"]["launch"]
+        reads[0]["published"] = self.git("rev-list", "--first-parent", "--reverse",
+                                         f"{launch}..{self.evidence['action']['head']['sha']}").split()
+        return reads
+
+    def test_rejected_base_integration_keeps_only_the_verified_prefix(self):
+        paths = [self.work / CLI] + ([ROOT / CLI] if (ROOT / CLI).exists() else [])
+
+        def check(code, reason, confirmed, unproven, evidence=None):
+            for path in paths:
+                with self.subTest(cli=path):
+                    result = self.resume(evidence or self.evidence, path)
+                    self.assertEqual(code, result.returncode, result.stderr or result.stdout)
+                    report = json.loads(result.stdout)
+                    self.assertEqual((confirmed, unproven), (report["confirmed"], report["unproven"]))
+                    if code:
+                        self.assertEqual(("stop", "maintainer", None, reason),
+                                         (report["result"], report["actor"], report["task"], report["reason"]))
+                    else:
+                        self.assertEqual(("consistent", "T003"), (report["result"], report["task"]))
+
+        # Clean control: a clean integration credits tested ticks on both sides of it.
+        self.integrate_then_tick(False)
+        check(0, None, ["T001", "T002"], [])
+        # Every refusal of the integration keeps tested T001 from before it and never credits T002 after it.
+        for case, (change, reason) in self.rejected_integrations().items():
+            with self.subTest(case=case):
+                self.integrate_then_tick(change)
+                check(1, reason, ["T001"], [])
+                # Unavailable evidence for the earlier tick leaves it unproven; malformed evidence credits nothing.
+                first = self.evidence["checkpoint"]["transitions"][0]
+                for records, confirmed, unproven in ((None, [], ["T001"]),
+                                                     ([dict(self.introduced(first["commit"])[0], run="12")],
+                                                      None, None)):
+                    data = deepcopy(self.evidence)
+                    data["checkpoint"]["transitions"][0]["validation"] = records
+                    check(1, reason, confirmed, unproven, data)
+
+    def test_host_keeps_the_prefix_before_a_rejected_base_integration(self):
+        tips = self.tips
+
+        # Clean control: the host credits tested ticks on both sides of a clean integration.
+        self.integrate_then_tick(False)
+        result, _ = self.host_resume(self.published_reads(), self.published_reads())
+        self.assertEqual(("consistent", "T003"), (result["result"], result["task"]), result)
+        self.assert_facts(result, **tips(), confirmed=["T001", "T002"], unproven=[], pending=[])
+        cases = self.rejected_integrations()
+        for case in ("extra", "conflict"):
+            change, reason = cases[case]
+            with self.subTest(case=case):
+                self.integrate_then_tick(change)
+                result, _ = self.host_resume(self.published_reads(), self.published_reads())
+                self.assert_inspection(result)
+                self.assertEqual(("maintainer", reason), (result["actor"], result["reason"]))
+                # The host's own history agrees on the prefix before the integration, never the later tick.
+                self.assert_facts(result, **tips(), confirmed=["T001"], unproven=[], pending=[])
+                child = json.loads(self.resume(self.evidence).stdout)
+                for claims in (dict(confirmed=["T001", "T002"], unproven=[]), dict(confirmed=[], unproven=["T001"])):
+                    with patch.object(ordinary_host, "installed_resume", return_value=subprocess.CompletedProcess(
+                            [], 1, json.dumps(dict(child, **claims)), "")):
+                        result, _ = self.host_resume(self.published_reads(), self.published_reads())
+                    self.assertEqual(reason, result["reason"])
+                    self.assert_facts(result, **tips(), pending=[])
+                # Without its own verdict on the integration the host credits nothing.
+                with patch.object(ordinary_host.ordinary, "merged_tree", side_effect=subprocess.CalledProcessError(
+                        128, "git")):
+                    result, _ = self.host_resume(self.published_reads(), self.published_reads())
+                self.assertEqual(reason, result["reason"])
+                self.assert_facts(result, **tips(), pending=[])
+
+    def test_git_never_runs_from_the_inspected_checkout(self):
+        forged = self.work.parent / "forged-git-ran"
+        hostile = self.work / ".git" / "bin"
+        hostile.mkdir()
+        (hostile / "git").write_text(f"#!/bin/sh\ntouch '{forged}'\necho {'0' * 40}\n")
+        (hostile / "git").chmod(0o755)
+        outside = self.work.parent / "linked"
+        outside.mkdir()
+        (outside / "git").symlink_to(hostile / "git")
+        path = self.env["PATH"]
+
+        def outcome(result):
+            return {key: value for key, value in result.items() if key not in ("observed", "unavailable")}
+
+        child = outcome(json.loads(self.resume(self.evidence).stdout))
+        first, last = self.host_reads(), self.host_reads()
+        self.assertEqual("consistent", self.host_resume(deepcopy(first), deepcopy(last))[0]["result"])
+        self.assertEqual("consistent", child["result"], child)
+        refused = "Run Git from outside the inspected checkout; inspect only"
+        for case, search in (("relative", f".git/bin{os.pathsep}{path}"), ("empty", f"{os.pathsep}{path}"),
+                             ("inside", f"{hostile}{os.pathsep}{path}"), ("only inside", str(hostile)),
+                             ("linked inside", f"{outside}{os.pathsep}{path}")):
+            with self.subTest(case=case):
+                self.env["PATH"] = search
+                for cli in (self.work / CLI, ROOT / CLI):
+                    result = json.loads(self.resume(self.evidence, cli).stdout)
+                    if case in ("only inside", "linked inside"):
+                        self.assertEqual(("stop", "maintainer", refused), (result["result"], result["actor"],
+                                                                         result["reason"]), result)
+                        self.assertIsNone(result["head"])
+                    else:
+                        self.assertEqual(child, outcome(result))
+                # The host refuses before any read whenever PATH alone would select another Git; an empty
+                # entry without a Git in the checkout root still selects the trusted one.
+                result, reads = self.host_resume(deepcopy(first), deepcopy(last))
+                if case == "empty":
+                    self.assertEqual("consistent", result["result"], result)
+                else:
+                    self.assert_inspection(result)
+                    self.assertEqual(refused, result["reason"])
+                    self.assertEqual(0, reads.assignment.call_count)
+                self.assertFalse(forged.exists())
+                self.env["PATH"] = path
+
     def test_expected_merge_ignores_checkout_configuration_and_writes_nothing(self):
         base = self.evidence["action"]["base"]["sha"]
         ran = self.work.parent / "driver-ran"

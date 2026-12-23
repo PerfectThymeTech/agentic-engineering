@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -63,12 +64,28 @@ def observations():
     return data
 
 
+def trusted_git():
+    """Select Git from absolute PATH entries outside the inspected checkout, so checkout code never runs as Git."""
+    checkout = Path.cwd().resolve()
+
+    def outside(path):
+        return checkout != path and checkout not in path.parents
+
+    search = os.pathsep.join(entry for entry in os.environ.get("PATH", "").split(os.pathsep)
+                             if os.path.isabs(entry) and outside(Path(entry).resolve()))
+    found = shutil.which("git", path=search)
+    require(found is not None and outside(Path(found).resolve()),
+            "Run Git from outside the inspected checkout; inspect only")
+    return found, search
+
+
 def read_git(*args, **env):
-    # Never resolve a supplied endpoint or run a checkout's hooks or filesystem monitor.
+    # Never resolve a supplied endpoint or run a checkout's hooks, filesystem monitor or executables.
+    executable, search = trusted_git()
     result = subprocess.run(
-        ["git", "--no-optional-locks", "--no-replace-objects", "-c", "core.fsmonitor=false",
+        [executable, "--no-optional-locks", "--no-replace-objects", "-c", "core.fsmonitor=false",
          "-c", "core.hooksPath=/dev/null", *args],
-        env={"PATH": os.environ["PATH"], "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+        env={"PATH": search, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
              "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0", **env},
         capture_output=True, check=True, timeout=5)
     return result.stdout
@@ -437,30 +454,33 @@ def history(feature, approval, writer, action, checkpoint, report):
     progress = []
     last_ledger = ""
     for sha, *parents in reversed(commits):
-        require(not git("diff", "--no-ext-diff", "--no-textconv", "--name-only", reviewed, sha, "--",
-                        f"{feature}/spec.md", f"{feature}/plan.md"), "Reapprove changed design artifacts")
-        record = git("show", f"{sha}:{feature}/gates.md")
-        data, approvals = ledger(record)
-        require(data.get("feature") == feature.name and data.get("issue") == str(int(feature.name.split("-")[0]))
-                and data.get("approval") == "approved" and data.get("approved_by", "").lstrip("@") == approval["author"]
-                and len(approvals) == approval["round"] and has_approval_source(approvals[-1], approval["source"]),
-                "Reconcile the approved ledger, round and human decision")
-        text = git("show", f"{sha}:{feature}/tasks.md")
-        added = appended(earlier, text)
-        require(not added or sha != transition, "Reapprove tasks added before approval was recorded")
-        current = tasks(text)
-        require(all(current[key][0] == previous[key][0] for key in previous)
-                and not any(current[key][1] for key in added),
-                "Reconcile changed task wording or verification lines")
-        changed = [key for key in previous if current[key] != previous[key]]
-        reopened = [key for key in changed if not current[key][1]]
-        require(not added or (data.get("converge") == "in-progress" and (reopened or not changed)),
-                "Verify open tasks appended by convergence")
         try:
+            require(not git("diff", "--no-ext-diff", "--no-textconv", "--name-only", reviewed, sha, "--",
+                            f"{feature}/spec.md", f"{feature}/plan.md"), "Reapprove changed design artifacts")
+            record = git("show", f"{sha}:{feature}/gates.md")
+            data, approvals = ledger(record)
+            require(data.get("feature") == feature.name
+                    and data.get("issue") == str(int(feature.name.split("-")[0]))
+                    and data.get("approval") == "approved"
+                    and data.get("approved_by", "").lstrip("@") == approval["author"]
+                    and len(approvals) == approval["round"] and has_approval_source(approvals[-1], approval["source"]),
+                    "Reconcile the approved ledger, round and human decision")
+            text = git("show", f"{sha}:{feature}/tasks.md")
+            added = appended(earlier, text)
+            require(not added or sha != transition, "Reapprove tasks added before approval was recorded")
+            current = tasks(text)
+            require(all(current[key][0] == previous[key][0] for key in previous)
+                    and not any(current[key][1] for key in added),
+                    "Reconcile changed task wording or verification lines")
+            changed = [key for key in previous if current[key] != previous[key]]
+            reopened = [key for key in changed if not current[key][1]]
+            require(not added or (data.get("converge") == "in-progress" and (reopened or not changed)),
+                    "Verify open tasks appended by convergence")
             check_advance(feature, sha, parents, action["base"]["sha"], changed, bool(reopened), bool(added))
-        except Stop:
+        except (Stop, ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
+            # Any refusal of a base integration keeps only the tested prefix before it, never what follows.
             if len(parents) == 2:
-                credit(report, checkpoint, expected, closed, current, action["base"]["sha"], partial=True)
+                credit(report, checkpoint, expected, closed, previous, action["base"]["sha"], partial=True)
             raise
         if reopened:
             old = last_ledger.partition("## History")[2]

@@ -12,6 +12,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -484,18 +485,30 @@ def verify_transitions(github, evidence, rules, host):
         require(records == observed, INTRODUCING)
 
 
-def host_progress(feature, evidence):
+def integrated(feature, sha, parents, base):
+    """Whether a first-parent merge is the exact clean merge of a base commit that leaves the feature unchanged."""
+    return (len(parents) == 2 and git("merge-base", parents[1], base) == parents[1]
+            and not git("diff", "--no-ext-diff", "--no-textconv", "--name-only", parents[0], sha, "--", str(feature))
+            and ordinary.exact_merge(sha, *parents))
+
+
+def host_progress(feature, evidence, prefix=False):
     """Split tasks ticked at the PR head by host-verified validation of the commit that introduced each tick.
 
-    Return None if the host can't establish it, so a caller never falls back to supplied claims.
+    With prefix, stop before the first merge the host itself can't accept as a base integration, so a
+    refused integration keeps only the tasks ticked before it. Return None if the host can't establish
+    either, so a caller never falls back to supplied claims.
     """
     action = evidence["action"]
     try:
         head, transition = action["head"]["sha"], evidence["approval"]["transition"]
-        commits = git("rev-list", "--first-parent", "--reverse", "--max-count=257", f"{transition}..{head}").splitlines()
-        require(len(commits) <= 256, "Reconcile complete approval and launch history")
+        rows = git("rev-list", "--first-parent", "--parents", "--reverse", "--max-count=257",
+                   f"{transition}..{head}").splitlines()
+        require(len(rows) <= 256, "Reconcile complete approval and launch history")
         ticked, introduced = set(), {}
-        for sha in (transition, *commits):
+        for sha, *parents in ([transition], *(row.split() for row in rows)):
+            if prefix and len(parents) > 1 and not integrated(feature, sha, parents, action["base"]["sha"]):
+                break
             states = ordinary.tasks(task_text(sha, feature))
             current = {task for task, (_, done) in states.items() if done}
             if sha != transition:
@@ -768,7 +781,7 @@ def verify(feature, host, event, task):
                   **dict.fromkeys(ordinary.FACTS), observed={})
     try:
         check(feature, host, event, task, report)
-    except Stop as exc:
+    except (Stop, ordinary.Stop) as exc:
         report.update(reason=str(exc), actor=exc.actor)
     except INCOMPLETE:
         report.update(reason="Refresh incomplete host, GitHub or installed observations")
@@ -784,6 +797,10 @@ def check(feature, host, event, task, report):
             and all(not (feature / name).is_symlink() for name in (*sdd_gates.APPROVED_ARTIFACTS, "gates.md")),
             "Use a regular feature directory in the checkout")
     require(host is not None, "Native host binding unavailable; inspect only")
+    # The reused ordinary approval history runs Git from PATH: only the independently trusted Git may answer it.
+    selected, (trusted, _) = shutil.which("git"), ordinary.trusted_git()
+    require(selected is not None and Path(selected).resolve() == Path(trusted).resolve(),
+            "Run Git from outside the inspected checkout; inspect only")
     trusted_dependencies()
     evidence, first = collect(feature, host, report)
     action = evidence["action"]
@@ -791,12 +808,12 @@ def check(feature, host, event, task, report):
             "Match the requested event and task")
     with tempfile.TemporaryDirectory() as private:
         child = installed_resume(feature, evidence, task, trusted_verifier(host, Path(private)))
-    progress = host_progress(feature, evidence)
     if child.returncode != 0:
         stop, claims = refusal(child, event)
         if claims is not None:
-            credit(report, claims, progress)
+            credit(report, claims, host_progress(feature, evidence, prefix=True))
         raise stop
+    progress = host_progress(feature, evidence)
     claims = json.loads(child.stdout)
     current = task_text(action["head"]["sha"], feature)
     confirmed = re.findall(r"^\s*- \[[xX]\] (T[0-9]+)\b", current, re.M)
