@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 21
+converge_passes: 22
 converge_gap_passes: 0
 review_rounds: 18
 updated: 2026-12-23
@@ -326,3 +326,7 @@ on the human's behalf.
 - 2026-12-23 — checks at d3dbb75: module 227 OK; harness 1656 with only the 2 known CI-only supply-chain failures (PSScriptAnalyzer, pinned dependency-review action); action pins OK; node --check pre-check OK; gates check OK; main 872994a already an ancestor; no workflow, permission, reader, GHES or query-scope change; no live call
 - 2026-12-23 — converge pass 21 (full, after review 6485327767 fixes; head d3dbb75, base 872994a): 82 keys (FR-001..015, 13 ACs, SC-001..008, plan R1-R10, 27 tasks, constitution I-VII, 2 test groups), 0 gaps, convergence.py next=eligible, approval 193355f
 - 2026-12-23 — converged after 21 pass(es); tests green
+- 2026-12-23 — review E5037707395 fixed in 7d63559 (FR-006, SC-005, R8, T008; contracts/transport.md Node child deadline): tests first on 0424f28 with a stub child that never reads stdin - a 1 MiB start message and a 1 MiB reply each blocked on the full pipe until the child exited by itself (~5 s), then ended diagnostic error under both the stage and the run cap; now each write waits for the pipe under the host's absolute deadline and raises the earlier cap (stage time cap/stage, run time cap/run) within 4 s, the child is killed (SIGKILL) and reaped, and no request follows (0 after a stalled start, 1 after a stalled reply); control: a reading child receives the 1 MiB start and 1 MiB reply whole; protocol, outcome contract and caps unchanged
+- 2026-12-23 — checks at 7d63559: module 229 OK; harness 1656 OK plus test_supply_chain 6 OK with its 2 CI-only toolchain tests skipped outside GITHUB_ACTIONS (they fail locally only when GITHUB_ACTIONS=true without PSScriptAnalyzer or the pinned dependency-review checkout); action pins OK; node --check pre-check OK; shellcheck OK; gates check OK; main 872994a already an ancestor; no workflow, permission, reader, GHES or query-scope change; no live call; the published SDD gates failure was neither changed nor rerun
+- 2026-12-23 — converge pass 22 (full, after review E5037707395 fix; head 7d63559, base 872994a): 82 keys (FR-001..015, 13 ACs, SC-001..008, plan R1-R10, 27 tasks, constitution I-VII, 2 test groups), 0 gaps, no open tasks, convergence.py next=eligible, approval 193355f (approval_drift none)
+- 2026-12-23 — converged after 22 pass(es); tests green
