@@ -7,7 +7,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
-from contextlib import chdir, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from io import BytesIO, StringIO
 from pathlib import Path
 from textwrap import dedent
@@ -306,6 +306,45 @@ class ApprovalHistoryTest(ApprovalHistory):
                                 event_pages=[self.events])
                 with self.assertRaises(approval.ReviewRequired):
                     approval.collect(FEATURE, self.repository, self.number, self.candidate, snapshot=snapshot)
+
+    def test_intervening_pushes_must_chain_publication_to_recording(self):
+        # setUp supplies an independent coverage guarantee, so only the server's ref transitions decide.
+        self.write("research.md", "Notes.\n")
+        middle = self.revision("notes between the reply and the recording", 2)
+        self.record_approval(minute=4)
+        publication, recording = self.events
+        publication["created_at"] = "2026-01-01T12:01:00Z"
+        recording["payload"]["before"] = middle
+
+        def push(event_id, before, head, time="2026-01-01T12:03:00Z"):
+            return dict(recording, id=event_id, created_at=time,
+                        payload=dict(recording["payload"], push_id=int(event_id) + 10, before=before, head=head))
+
+        link = push("3", self.request, middle)
+        self.assertEqual(self.verify(events=[publication, link, recording]), self.design)
+        for events, reason in (
+                ([publication, recording], "Incomplete push history"),
+                ([publication, push("3", self.design, middle), recording], "Inconsistent push history"),
+                ([publication, link, push("4", middle, self.request), recording],
+                 "Inconsistent push history|does not match the PR transition"),
+                ([publication, link, push("4", self.request, "f" * 40), recording], "Inconsistent push history"),
+                ([publication, link, push("4", self.request, middle), recording], "Inconsistent push history"),
+                ([publication, push("3", self.request, middle, "2026-01-01T12:05:00Z"), recording],
+                 "Incomplete push history")):
+            with self.subTest(events=[e["id"] for e in events], reason=reason), \
+                    self.assertRaisesRegex(approval.ReviewRequired, reason):
+                self.verify(events=events)
+
+    def test_stray_same_ref_push_between_adjacent_boundaries_requires_review(self):
+        self.record_approval()
+        publication, recording = self.events
+        self.assertEqual(self.verify(), self.design)
+        stray = dict(recording, id="3", created_at=recording["created_at"],
+                     payload=dict(recording["payload"], push_id=13, before=self.request, head="e" * 40))
+        other_ref = dict(stray, payload=dict(stray["payload"], ref="refs/heads/other"))
+        self.assertEqual(self.verify(events=[publication, other_ref, recording]), self.design)
+        with self.assertRaisesRegex(approval.ReviewRequired, "Inconsistent push history"):
+            self.verify(events=[publication, stray, recording])
 
     def test_mixed_case_mentions_cannot_hide_a_withdrawal(self):
         self.record_approval()
@@ -821,7 +860,7 @@ class ApprovalIntegrationTest(ApprovalHistory):
                         self.assertEqual((fields["approval"], fields["approved_by"], fields["awaiting"]),
                                          ("approved", "reviewer", "human"))
             snapshot = dict(pr=pr, live=pr, pages=[[self.reply]], event_pages=[self.events],
-                            permissions={"reviewer": self.permission})
+                            permissions={"reviewer": self.permission}, recheck=[[self.reply]])
             for data in (dict(snapshot, pages=[[]]), dict(snapshot, event_pages=[])):
                 with self.subTest(material=material, staged=data), patch.dict(os.environ, PR=str(self.number)), \
                         patch.object(staged_approval, "_api", side_effect=AssertionError):
@@ -1002,7 +1041,7 @@ class ApprovalIntegrationTest(ApprovalHistory):
         (runner / "pr.json").write_text(json.dumps(pr))
         (runner / "paths").write_text(f"{FEATURE}/spec.md\n")
         snapshot = json.dumps(dict(pr=pr, live=pr, pages=[[self.reply]], event_pages=[self.events], coverage=None,
-                                   permissions={"reviewer": self.permission}))
+                                   permissions={"reviewer": self.permission}, recheck=[[self.reply]]))
         review = {"user": {"login": "copilot-pull-request-reviewer[bot]", "type": "Bot"}, "state": "COMMENTED",
                   "body": "", "commit_id": head, "submitted_at": "2026-01-01T12:10:00Z"}
         env = dict(os.environ, PR=str(self.number), RUNNER_TEMP=str(runner), EVENT_BASE_SHA=self.design,
@@ -1117,6 +1156,95 @@ class ApprovalIntegrationTest(ApprovalHistory):
                     else:
                         self.assertNotIn("Approval: retained", run.stdout)
 
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("jq"), "workflow needs bash and jq")
+    def test_staged_steps_hand_failed_reads_to_the_tokenless_evaluator(self):
+        self.record_approval()
+        approved = self.candidate
+        self.git("update-ref", "refs/remotes/origin/main", self.design)
+        workflow = (ROOT / "tooling/tests/fixtures/approval/staged-steps.yml").read_text(encoding="utf-8")
+
+        def step(name):
+            block = workflow.split(f"      - name: {name}\n", 1)[1].split("\n      - name:", 1)[0]
+            return dedent(block.split("        run: |\n", 1)[1])
+
+        runner = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (runner / "paths").write_text(f"{FEATURE}/spec.md\n")
+        fake = r"""timeout() { shift; "$@"; }
+        gh() {
+          case "$*" in
+            *--paginate*--slurp*issues/42/comments*)
+              calls="$(cat "$RUNNER_TEMP/comment-reads" 2>/dev/null || echo 0)"
+              echo "$((calls + 1))" > "$RUNNER_TEMP/comment-reads"
+              if [[ "$calls" == 0 && "$FAIL" == comments ]] || [[ "$calls" == 1 && "$FAIL" == recheck ]]; then
+                return 1
+              fi
+              if [[ "$calls" == 1 && "$FAIL" == edited ]]; then echo "$EDITED"; else echo "$PAGES"; fi ;;
+            *events*) [[ "$FAIL" != events ]] || return 1
+              if [[ "$*" == *page=1 ]]; then echo "$EVENT_PAGE"; else echo '[]'; fi ;;
+            *collaborators/reviewer/permission) echo "$ACCESS" ;;
+            *pulls/42) [[ "$FAIL" != pull ]] || return 1; cat "$RUNNER_TEMP/pr.json" ;;
+            *) exit 1 ;;
+          esac
+        }
+        """
+        env = dict(os.environ, PR="42", RUNNER_TEMP=str(runner), EVENT_BASE_SHA=self.design,
+                   HARNESS=str(ROOT / "tooling/ci"), UNRESOLVED_THREADS="0", ESCALATED_THREADS="0",
+                   GITHUB_STEP_SUMMARY=os.devnull, PAGES=json.dumps([[self.reply]]),
+                   EDITED=json.dumps([[dict(self.reply, updated_at="2026-01-01T12:06:00Z")]]),
+                   EVENT_PAGE=json.dumps(self.events), ACCESS=json.dumps(self.permission))
+        env.pop("GH_TOKEN", None)
+        reasons = {"events": "repository event read failed", "comments": "PR comment read failed",
+                   "pull": "live PR read failed", "recheck": "PR comment read failed",
+                   "edited": "comments changed", None: "complete-coverage"}
+        for material in (False, True):
+            self.git("checkout", "-q", "--detach", "-f", approved)
+            if material:
+                self.write("plan.md", self.plan.replace("30", "90"))
+                self.commit("change retention")
+            head = self.pr["head"]["sha"] = self.git("rev-parse", "HEAD")
+            queue = self.git("commit-tree", "HEAD^{tree}", "-m", "squash")
+            ledger_script = Path(".specify/extensions/agentic/scripts/python/gates.py")
+            pr = dict(self.pr, comments=1, draft=False, labels=[],
+                      base={"ref": "main", "repo": {"full_name": self.repository}})
+            (runner / "pr.json").write_text(json.dumps(pr))
+            (runner / "reviews.jsonl").write_text(json.dumps(
+                {"user": {"login": "copilot-pull-request-reviewer[bot]", "type": "Bot"}, "state": "COMMENTED",
+                 "body": "", "commit_id": head, "submitted_at": "2026-01-01T12:10:00Z"}) + "\n")
+            expected = "Approval: reopened" if material else "Approval: review required"
+            for queued in (False, True):
+                inputs = dict(env, HEAD_SHA=queue if queued else head, APPROVAL_HISTORY=head if queued else "",
+                              CHANGED_FILES=str(runner / "paths") if queued else "")
+                for failure, reason in reasons.items():
+                    with self.subTest(material=material, queued=queued, failure=failure):
+                        self.git("switch", "-q", "--detach", queue if queued else head)
+                        ledger_script.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(GATES, ledger_script)
+                        before = self.ledger.read_bytes()
+                        (runner / "comment-reads").unlink(missing_ok=True)
+                        outputs = runner / "outputs"
+                        outputs.write_text("")
+                        reader = subprocess.run(["bash", "-c", fake + step("Collect approval evidence")],
+                                                env=dict(inputs, GH_TOKEN="fixture", GITHUB_OUTPUT=str(outputs),
+                                                         FAIL=failure or ""), capture_output=True, text=True)
+                        # A failed read is handed to the evaluator, never a skipped or passing step.
+                        self.assertEqual(reader.returncode, 0, reader.stderr)
+                        evidence = Path(outputs.read_text().strip().removeprefix("file="))
+                        if failure in ("events", "comments", "pull", "recheck"):
+                            self.assertEqual(json.loads(evidence.read_text()), {"unavailable": failure})
+                        run = subprocess.run(["bash", "-c", step("Evaluate gates")], capture_output=True, text=True,
+                                             env=dict(inputs, EVIDENCE=str(evidence), GITHUB_OUTPUT=os.devnull))
+                        self.assertEqual(run.returncode, 1, run.stderr + run.stdout)
+                        self.assertFalse(evidence.exists())
+                        self.assertIn(expected, run.stdout)
+                        self.assertIn(reason, run.stdout.lower() if failure is None else run.stdout)
+                        self.assertIn("❌ Failed", run.stdout)
+                        if material:
+                            self.assertIn("Earliest gate: tasks", run.stdout)
+                            self.assertIn(f"30 → 90 · first material at {head}", run.stdout)
+                        # Only the agent's --apply records a reset; the staged steps never write the ledger.
+                        self.assertEqual(before, self.ledger.read_bytes())
+                        Path(ledger_script).unlink()
+
     def installation_fixture(self):
         self.record_approval()
         self.write("gates.md", self.ledger.read_text().replace("awaiting: agent",
@@ -1222,18 +1350,32 @@ class ApprovalIntegrationTest(ApprovalHistory):
         self.record_approval()
         pr = dict(self.pr, comments=1)
         snapshot = dict(pr=pr, live=pr, pages=[[self.reply]], event_pages=[self.events],
-                        permissions={"reviewer": self.permission})
+                        permissions={"reviewer": self.permission}, recheck=[[self.reply]])
         with patch.dict(os.environ, PR="42"), patch.object(staged_approval, "_api", side_effect=AssertionError):
             for data, expected in ((snapshot, "retained"), (None, "review required"),
                                    (dict(snapshot, permissions={}), "review required"),
                                    (dict(snapshot, pages=[[]]), "review required"),
                                    (dict(snapshot, coverage={"source": "forged"}), "review required"),
                                    (dict(snapshot, complete=True), "review required"),
-                                   (dict(snapshot, live=dict(pr, updated_at="changed")), "review required")):
+                                   (dict(snapshot, live=dict(pr, updated_at="changed")), "review required"),
+                                   (dict(snapshot, recheck=[[]]), "review required"),
+                                   ({"unavailable": "events"}, "review required"),
+                                   (dict(snapshot, unavailable="events"), "review required"),
+                                   ({"unavailable": ["events"]}, "review required"),
+                                   ({"unavailable": "forged"}, "review required")):
                 with self.subTest(expected=expected, data=data):
                     evidence = sdd_gates.collect_approval([f"{FEATURE}/spec.md"], self.candidate, data)
                     decision = staged_approval.evaluate(FEATURE, candidate=self.candidate, **evidence)
                     self.assertEqual(decision.decision, expected)
+            # Only the fixed read vocabulary is named; contradictory or unknown handoffs stay invalid.
+            for data, reason in (({"unavailable": "events"}, "repository event read failed"),
+                                 ({"unavailable": "recheck"}, "final PR comment read failed"),
+                                 (dict(snapshot, unavailable="events"), "Invalid approval evidence"),
+                                 ({"unavailable": "forged"}, "Invalid approval evidence")):
+                with self.subTest(reason=reason), redirect_stderr(StringIO()):
+                    evidence = sdd_gates.collect_approval([f"{FEATURE}/spec.md"], self.candidate, data)
+                    self.assertIn(reason, evidence["unavailable"])
+                    self.assertEqual(set(evidence), {"repository", "number", "head", "unavailable"})
 
     def test_fresh_approval_advances_baseline_only_after_new_reply(self):
         self.record_approval()
@@ -1301,7 +1443,8 @@ class ApprovalIntegrationTest(ApprovalHistory):
                 self.oracle("retained", comments=[first_notice, settlement, notice, self.reply])
                 pr = dict(self.pr, comments=4)
                 snapshot = dict(pr=pr, live=pr, pages=[[first_notice, settlement, notice, self.reply]],
-                                event_pages=[self.events], permissions={"reviewer": self.permission})
+                                event_pages=[self.events], permissions={"reviewer": self.permission},
+                                recheck=[[first_notice, settlement, notice, self.reply]])
                 with patch.dict(os.environ, PR=str(self.number)), \
                         patch.object(staged_approval, "_api", side_effect=AssertionError):
                     evidence = sdd_gates.collect_approval([f"{FEATURE}/spec.md"], self.candidate, snapshot)
@@ -1362,7 +1505,8 @@ class ApprovalIntegrationTest(ApprovalHistory):
             for body in ("@copilot continue", "@copilot withdraw", "@Copilot withdraw"):
                 comments = [[self.reply, self.later(2, body, "absent"), reader]]
                 with self.subTest(body=body, missing=missing), patch.object(
-                        approval, "_api", side_effect=[pr, comments, self.events, self.permission, missing, access, pr]):
+                        approval, "_api", side_effect=[pr, comments, self.events, self.permission, missing, access, pr,
+                                                   comments]):
                     result = approval.collect(FEATURE, self.repository, self.number, self.candidate)
                     self.assertIsNone(result["permissions"]["absent"])
                     self.assertEqual(result["permissions"]["reader"], access)
@@ -1373,7 +1517,7 @@ class ApprovalIntegrationTest(ApprovalHistory):
         self.record_approval()
         pr = dict(self.pr, comments=1)
         with patch.object(approval, "_api", side_effect=[pr, [[self.reply]], [*self.events],
-                                                         self.permission, pr]) as api:
+                                                         self.permission, pr, [[self.reply]]]) as api:
             evidence = approval.collect(FEATURE, self.repository, self.number, self.candidate)
             self.assertEqual(approval.verified_design(FEATURE, **evidence), self.design)
             self.assertIn("--paginate", api.call_args_list[1].args)
@@ -1383,13 +1527,77 @@ class ApprovalIntegrationTest(ApprovalHistory):
             with patch.object(approval, "_api", side_effect=responses), self.assertRaises(approval.ReviewRequired):
                 approval.collect(FEATURE, self.repository, self.number, self.candidate)
 
+    def test_collection_rechecks_the_comment_inventory_after_every_other_read(self):
+        self.record_approval()
+        pr = dict(self.pr, comments=1)
+        reads = [pr, [[self.reply]], [*self.events], self.permission, pr, [[self.reply]]]
+        with patch.object(approval, "_api", side_effect=reads) as api:
+            evidence = approval.collect(FEATURE, self.repository, self.number, self.candidate)
+        self.assertEqual(approval.verified_design(FEATURE, **evidence), self.design)
+        self.assertIn("--paginate", api.call_args_list[-1].args)
+        self.assertIn("/comments", api.call_args_list[-1].args[0])
+        # Same count, different records: an edit or a replaced decision is not the inventory that was verified.
+        for recheck, reason in (([[dict(self.reply, updated_at="2026-01-01T12:06:00Z")]], "comments changed"),
+                                ([[dict(self.reply, body="@copilot withdraw")]], "comments changed"),
+                                ([[self.later(6, "@copilot withdraw")]], "comments changed"),
+                                ([[]], "comments changed"),
+                                (approval.ReviewRequired("Authenticated GitHub read failed or timed out"),
+                                 "read failed")):
+            with self.subTest(reason=reason, recheck=recheck), \
+                    patch.object(approval, "_api", side_effect=[*reads[:-1], recheck]), \
+                    self.assertRaisesRegex(approval.ReviewRequired, reason):
+                approval.collect(FEATURE, self.repository, self.number, self.candidate)
+            snapshot = dict(pr=pr, live=pr, pages=[[self.reply]], event_pages=[self.events],
+                            permissions={"reviewer": self.permission}, recheck=recheck)
+            if isinstance(recheck, list):
+                with self.subTest(snapshot=recheck), self.assertRaisesRegex(approval.ReviewRequired, reason):
+                    approval.collect(FEATURE, self.repository, self.number, self.candidate, snapshot=snapshot)
+        snapshot = dict(pr=pr, live=pr, pages=[[self.reply]], event_pages=[self.events],
+                        permissions={"reviewer": self.permission})
+        with self.assertRaisesRegex(approval.ReviewRequired, "Malformed"):
+            approval.collect(FEATURE, self.repository, self.number, self.candidate, snapshot=snapshot)
+
+    def test_changed_comment_inventory_keeps_drift_and_blocks_recording(self):
+        self.record_approval()
+        self.write("plan.md", self.plan.replace("30", "90"))
+        head = self.pr["head"]["sha"] = self.candidate = self.revision("change retention", 5)
+        pr = dict(self.pr, comments=1)
+        edited = [[dict(self.reply, updated_at="2026-01-01T12:06:00Z")]]
+        reads = [pr, [[self.reply]], [*self.events], self.permission, pr, edited]
+        with patch.object(approval, "_api", side_effect=reads), redirect_stdout(StringIO()) as out:
+            self.assertEqual(approval.main(self.args), 1)
+        self.assertIn("Approval: reopened", out.getvalue())
+        self.assertIn("comments changed", out.getvalue())
+        self.assertIn(f"first material at {head}", out.getvalue())
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        with patch.object(approval, "_api", side_effect=reads), redirect_stdout(StringIO()):
+            self.assertEqual(approval.main(self.args + ["--apply"]), 1)
+        fields, _ = approval._parse_record(self.ledger.read_bytes())
+        self.assertEqual((fields["tasks"], fields["approval"], fields["approved_by"]), ("pending", "pending", ""))
+
+    def test_verify_reply_rechecks_comments_before_recording(self):
+        pr = {"number": 42, "body": "Closes #7", "comments": 1, "created_at": "2026-01-01T11:00:00Z",
+              "updated_at": "2026-01-01T12:03:00Z",
+              "head": {"sha": self.request, "ref": "feature",
+                       "repo": {"full_name": self.repository, "id": 123}}}
+        reads = [pr, [[self.reply]], [self.publication_event], self.permission, pr]
+        for recheck in ([[dict(self.reply, updated_at="2026-01-01T12:02:30Z")]],
+                        [[dict(self.reply, body="@copilot withdraw")]],
+                        approval.ReviewRequired("Authenticated GitHub read failed or timed out")):
+            with self.subTest(recheck=recheck), patch.object(approval, "_api", side_effect=[*reads, recheck]), \
+                    redirect_stdout(StringIO()) as out:
+                self.assertEqual(approval.main(self.args + ["--verify-reply", "101"]), 1)
+                self.assertNotIn("Verified reply", out.getvalue())
+                self.assertIn("review required", out.getvalue())
+            self.assertEqual(self.git("status", "--porcelain"), "")
+
     def test_unknown_author_permission_cannot_erase_known_queue_drift(self):
         self.record_approval()
         self.write("plan.md", self.plan.replace("30", "90"))
         head = self.squash_for_queue()
         pr = dict(self.pr, comments=1)
         snapshot = dict(pr=pr, live=pr, pages=[[self.reply]], event_pages=[self.events],
-                        permissions={"reviewer": None})
+                        permissions={"reviewer": None}, recheck=[[self.reply]])
         with patch.dict(os.environ, PR="42"), patch.object(staged_approval, "_api", side_effect=AssertionError):
             evidence = sdd_gates.collect_approval([f"{FEATURE}/plan.md"], head, snapshot)
             result = staged_approval.evaluate(FEATURE, candidate=self.git("rev-parse", "HEAD"), **evidence)
@@ -1402,7 +1610,7 @@ class ApprovalIntegrationTest(ApprovalHistory):
               "head": {"sha": self.request, "ref": "feature",
                        "repo": {"full_name": self.repository, "id": 123}}}
         with patch.object(approval, "_api", side_effect=[pr, [[self.reply]], [self.publication_event],
-                                                         self.permission, pr]), \
+                                                         self.permission, pr, [[self.reply]]]), \
                 redirect_stdout(StringIO()) as out:
             self.assertEqual(approval.main(self.args + ["--verify-reply", "101"]), 0)
         for ref in (self.request, self.design, "reviewer", "101"):

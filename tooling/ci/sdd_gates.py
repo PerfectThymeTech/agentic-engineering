@@ -314,6 +314,10 @@ def approval_drift(feature_dir: str, history: str = "HEAD") -> list[str]:
             "converge the changed design."]
 
 
+APPROVAL_READS = {"comments": "PR comment", "events": "repository event", "pull": "live PR",
+                  "recheck": "final PR comment", "snapshot": "evidence snapshot"}
+
+
 def collect_approval(paths, history, snapshot):
     """Verify the isolated reader's inputs without falling back to authenticated reads."""
     import approval
@@ -332,6 +336,14 @@ def collect_approval(paths, history, snapshot):
         print(f"Approval evidence unavailable: {exc if isinstance(exc, approval.ReviewRequired) else 'invalid input'}",
               file=sys.stderr)
         return {}
+    if "unavailable" in snapshot:
+        # The reader names only which read failed; drift still comes from local PR history.
+        read = snapshot["unavailable"]
+        label = APPROVAL_READS.get(read) if isinstance(read, str) and set(snapshot) == {"unavailable"} else None
+        reason = (f"Authenticated GitHub {label} read failed or timed out" if isinstance(label, str)
+                  else "Invalid approval evidence")
+        print(f"Approval evidence unavailable: {reason}", file=sys.stderr)
+        return dict(repository=repository, number=number, head=history, unavailable=reason)
     try:
         return approval.collect(dirs[0], repository, number, history, snapshot=snapshot)
     except (KeyError, ValueError) as exc:

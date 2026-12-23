@@ -21,6 +21,12 @@
           evidence="$(mktemp "${RUNNER_TEMP}/approval.XXXXXXXX")"
           echo "file=${evidence}" >> "${GITHUB_OUTPUT}"
           echo '{}' > "${evidence}"
+          # A failed read is handed to the tokenless evaluator, which keeps approval unproven
+          # while still reporting drift proven by local PR history.
+          unavailable() {
+            jq -n --arg read "$1" '{unavailable: $read}' > "${evidence}"
+            exit 0
+          }
           jq -e '.head.repo.full_name == .base.repo.full_name and
                  (.comments > 0 and .comments <= 5000) and
                  (all(.labels[]; .name != "sdd:exempt"))' "${pr}" >/dev/null || exit 0
@@ -43,14 +49,19 @@
           access="$(mktemp "${RUNNER_TEMP}/permissions.XXXXXXXX")"
           trap 'rm -f -- "$comments" "$access"' EXIT
           root="repos/${GITHUB_REPOSITORY}"
-          gh api --paginate --slurp "${root}/issues/${PR}/comments?per_page=100" |
-            jq 'map(map({id, created_at, updated_at, issue_url, user: (.user | {id, login, type}),
-                         body: (if .user.login == "github-actions[bot]" or (.body | ascii_downcase | startswith("@copilot"))
-                                then .body else "" end)}))' > "${comments}"
+          inventory() {
+            gh api --paginate --slurp "${root}/issues/${PR}/comments?per_page=100" |
+              jq 'map(map({id, created_at, updated_at, issue_url, user: (.user | {id, login, type}),
+                           body: (if .user.login == "github-actions[bot]" or (.body | ascii_downcase | startswith("@copilot"))
+                                  then .body else "" end)}))' > "$1"
+          }
+          inventory "${comments}" || unavailable comments
           events="$(mktemp "${RUNNER_TEMP}/events.XXXXXXXX")"
-          trap 'rm -f -- "$comments" "$access" "$events"' EXIT
+          live="$(mktemp "${RUNNER_TEMP}/live.XXXXXXXX")"
+          recheck="$(mktemp "${RUNNER_TEMP}/recheck.XXXXXXXX")"
+          trap 'rm -f -- "$comments" "$access" "$events" "$live" "$recheck"' EXIT
           for page in 1 2 3; do
-            gh api "${root}/events?per_page=100&page=${page}" >> "${events}"
+            gh api "${root}/events?per_page=100&page=${page}" >> "${events}" || unavailable events
             printf '\n' >> "${events}"
           done
           jq -r '[.[][] | select(.user.type == "User" and (.body | ascii_downcase | startswith("@copilot"))) |
@@ -66,15 +77,17 @@
                 jq -n --arg key "$login" '{key: $key, value: null}'
               fi
             done > "${access}"
-          gh api "${root}/pulls/${PR}" |
-              jq -e --slurpfile event_pages "${events}" --slurpfile before "${pr}" --slurpfile pages "${comments}" \
-                --slurpfile access "${access}" '
+          gh api "${root}/pulls/${PR}" > "${live}" || unavailable pull
+          # The evaluator compares this final inventory with the one it verifies, never just the count.
+          inventory "${recheck}" || unavailable recheck
+          jq -e --slurpfile event_pages "${events}" --slurpfile before "${pr}" --slurpfile pages "${comments}" \
+                --slurpfile access "${access}" --slurpfile recheck "${recheck}" '
                 def pull: {number, body, comments, created_at, updated_at,
                            head: {sha: .head.sha, ref: .head.ref,
                                   repo: {full_name: .head.repo.full_name, id: .head.repo.id}}};
                 {pr: ($before[0] | pull), pages: $pages[0], event_pages: $event_pages, coverage: null,
-                 permissions: ($access | from_entries), live: pull}
-            ' > "${evidence}"
+                 permissions: ($access | from_entries), live: pull, recheck: $recheck[0]}
+            ' "${live}" > "${evidence}" || unavailable snapshot
 
       - name: Evaluate gates
         id: eval

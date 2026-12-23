@@ -1104,7 +1104,38 @@ def _verified_boundaries(events, request, approval, pr):
     _require(published.event_id != recorded.event_id and published.push_id != recorded.push_id
              and _comment_time({"created_at": published.time}) < _comment_time({"created_at": recorded.time}),
              "Push boundaries are replayed or out of order")
+    _verified_chain(events, request, published, recorded)
     return published, recorded
+
+
+def _verified_chain(events, request, published, recorded):
+    """Every same-ref push between the boundaries must advance the originating history one link at a time."""
+    inconsistent = "Inconsistent push history between publication and recording"
+    revisions = _history_revisions(request.question, recorded.head)
+    position = {sha: index for index, sha in enumerate(revisions)}
+    _require(recorded.before in position, inconsistent)
+    start, end = (_comment_time({"created_at": b.time}) for b in (published, recorded))
+    links = {}
+    for event in events:
+        payload, repo = event.get("payload"), event.get("repo")
+        if (event.get("type") != "PushEvent" or str(event.get("id", "")) in {published.event_id, recorded.event_id}
+                or not isinstance(payload, dict) or not isinstance(repo, dict)
+                or repo.get("id") != recorded.repository_id or payload.get("ref") != recorded.ref):
+            continue
+        time = _comment_time({"created_at": event.get("created_at")})
+        if not start <= time <= end:
+            continue
+        before, head = payload.get("before"), payload.get("head")
+        _require(before in position and head in position and before not in links
+                 and position[before] < position[head] <= position[recorded.before], inconsistent)
+        links[before] = (head, time)
+    current, time = published.head, start
+    while current != recorded.before:
+        _require(current in links, "Incomplete push history between publication and recording")
+        current, later = links.pop(current)
+        _require(time <= later, inconsistent)
+        time = later
+    _require(not links and time <= end, inconsistent)
 
 
 def _verify_coverage(coverage, boundaries):
@@ -1537,6 +1568,14 @@ def _permission(root, name, snapshot):
             "user": {k: user[k] for k in ("id", "login", "type")}}
 
 
+def _project(item):
+    comment = {k: item[k] for k in ("id", "created_at", "updated_at", "issue_url")}
+    comment["user"] = {k: item["user"][k] for k in ("id", "login", "type")}
+    relevant = _MENTION.fullmatch(item["body"]) or comment["user"]["login"] == "github-actions[bot]"
+    comment["body"] = item["body"] if relevant else ""
+    return comment
+
+
 def collect(feature, repository, number, head, reply_id=None, *, snapshot=None):
     """Read GitHub directly for agents or consume only the workflow reader's snapshot in CI."""
     _feature_issue(feature)
@@ -1557,14 +1596,7 @@ def collect(feature, repository, number, head, reply_id=None, *, snapshot=None):
         _require(isinstance(pages, list) and all(isinstance(page, list) for page in pages)
                  and sum(map(len, pages)) == pr["comments"], "Incomplete PR comment history")
         events = _event_pages(repository, snapshot)
-        comments = []
-        for page in pages:
-            for item in page:
-                comment = {k: item[k] for k in ("id", "created_at", "updated_at", "issue_url")}
-                comment["user"] = {k: item["user"][k] for k in ("id", "login", "type")}
-                relevant = _MENTION.fullmatch(item["body"]) or comment["user"]["login"] == "github-actions[bot]"
-                comment["body"] = item["body"] if relevant else ""
-                comments.append(comment)
+        comments = [_project(item) for page in pages for item in page]
         replies = [c for c in comments if c["id"] == reply_id]
         _require(len(replies) == 1, "Missing or duplicate recorded reply")
         login = replies[0]["user"]["login"]
@@ -1579,6 +1611,12 @@ def collect(feature, repository, number, head, reply_id=None, *, snapshot=None):
                  and live["head"]["ref"] == pr["head"]["ref"]
                  and live["head"]["repo"]["id"] == pr["head"]["repo"]["id"],
                  "PR changed during approval verification")
+        # The verified inventory is the one still present after every other read, not one with the same count.
+        recheck = (snapshot["recheck"] if snapshot is not None else
+                   _api(f"{root}/issues/{number}/comments?per_page=100", "--paginate", "--slurp"))
+        _require(isinstance(recheck, list) and all(isinstance(page, list) for page in recheck)
+                 and [_project(item) for page in recheck for item in page] == comments,
+                 "PR comments changed during approval verification")
         if permission is None and ledger_pending:
             raise ReviewRequired("Approval author permission unavailable")
         return dict(repository=repository, number=number, head=head, permission=permission,
