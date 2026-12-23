@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 6
 accepted_risks: 0
@@ -186,3 +186,4 @@ on the human's behalf.
 - 2026-12-23 — converge answer changed scope; design gates reopened. Verified @marvinbuss (repository admin) Q11: A, Q12: A at https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7990002721 on 579cfc78 (live head 579cfc7, sole writer) against converge round 7. Integrated into spec FR-001 (manual/contract without independent binding proof selects at least standard), FR-003 (human diagram choice in the visual decision; missing or unknown requires diagram and index entry), Story 1 scenario 1 and Story 2 scenario 3. Reset clarify through converge with approved_by cleared. Per the maintainer, pass 4 stays failed and converge_passes=4, converge_gap_passes=3, review_rounds=20, the incomplete-history hold and the merge hold are preserved. Merged main 872994a cleanly (e734b40).
 - 2026-12-23 — clarify passed after 1 round(s); fresh scan found no remaining questions. Rescanned all categories on spec d8bb42f after the Q11/Q12 integration: verified the answers against 7990002721 and converge round 7, no [NEEDS CLARIFICATION] markers, 16/16 checklist items, decisions.py returned no ready, blocked or reply issues. The diagram-choice syntax and validator checks are design details for the plan, not human decisions; the agent supplies no visual choice. No earlier answer is superseded except Q1's manual/contract eligibility, now refined by Q11.
 - 2026-12-23 — plan created or updated: Q11 A (manual/contract source is a valid link but selects at least standard; only an approved spec selects lightweight) and Q12 A (one human Diagram decision line in spec.md; only 'not required' omits diagram, otherwise diagram and diagram index due at plan as Diagram:/Diagram index: labels). Updated plan item 5, data model, evidence contract, quickstart cases and research. Track for this feature unchanged (standard: intentChanged, interface, data); no new permission; constitutional compatibility unchanged (conservative checks only).
+- 2026-12-23 — tasks created or updated: Phase 11 adds T020 (Q11 A, E5009727995/E5009728101) and T021 (Q12 A, E5009728137), test-first with installed-copy regeneration in each push; completion paragraph now follows T020–T021 (E4975923745). Existing T001–T019 wording and ticks unchanged.

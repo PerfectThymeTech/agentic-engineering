@@ -121,8 +121,19 @@ rule.
   Test the first implementation-to-convergence transition in `tooling/tests/test_lightweight_sdd.py`, `tooling/tests/test_gates.py` and `tooling/tests/test_convergence.py`. Verify source and installed commands use `check --through implementation` before `implement=done`, without future proof. Retain repair checks and current scope. Only after an eligible full pass records final proof may `check --through completion` authorize `converge=converged`.
   Check: run quickstart case 4 and the fixture, sync and harness checks above. Reject initial, focused, missing or stale proof at final completion and merge, including scoped non-repairs after a code change. Accept fresh full proof for the checked snapshot. Exercise local and PR checks, unrelated queue entries and overlapping changes.
 
-**Completion after all fixes (E4975923745, SC-003):** Reassess the final
-diff, authority, approved design and installed copies. Check implementation
+## Phase 11: Conservative binding proof and diagram choice
+
+After fresh approval, execute T020 → T021 in order. Each changes the shared
+validator; run the fixture, sync and harness checks above for each push and
+regenerate the installed copy through Spec Kit in the same push.
+
+- [ ] T020 [US1] Test then require at least standard for `manual` and `contract` sources in `A/scripts/python/gates.py` with `tooling/tests/test_lightweight_sdd.py` (FR-001, SC-002, Q11 A, E5009727995 and installed duplicate E5009728101). First change `test_binding_versioned_manual_and_contract` to expect standard with a valid requirement link and add an arbitrary self-asserted `notes.md` manual case; both must fail on the current validator. Keep approved-spec lightweight cases unchanged. Align `P/commands/speckit.specify.prepend.md`, `A/commands/speckit.agentic.start.md`, `REVIEW.md`, `.github/workflows/sdd-spec-review.md` (recompile its lock), `docs/process.md` and `CHANGELOG.md`.
+  Check: fixture check shows standard with the binding-proof reason for verified manual and contract citations, no "Unverified requirement source" problem for them, lightweight for a verified approved spec and no lightweight for unverified sources. Source and installed results match; `gh aw compile --validate --no-check-update` yields no drift.
+- [ ] T021 [US2] Test then parse the human `Diagram decision:` line for interaction work in `A/scripts/python/gates.py` with `tooling/tests/test_lightweight_sdd.py` and `tooling/tests/test_gates.py` (FR-003, FR-006–007, SC-002, Q12 A, E5009728137). Add failing cases first for `required`, `not required`, missing, duplicate and unknown values and for a prior grant that required a diagram. Require `diagram` and `diagram index` at plan stage as `Diagram:` and `Diagram index:` plan labels unless the decision is `not required`. Align `P/commands/speckit.clarify.wrap.md`, `P/commands/speckit.plan.wrap.md`, `P/commands/speckit.tasks.wrap.md`, `REVIEW.md`, `.github/workflows/sdd-spec-review.md` (recompile its lock) and `docs/process.md`. Agents never write the decision without the human answer.
+  Check: fixture check omits the diagram only for `not required`; every other case lists both items as required and blocks `check --through plan` until both labels are substantive. Nonvisual work gains no diagram. Source and installed results, status and reviewer guidance agree.
+
+**Completion after all fixes (E4975923745, SC-003):** After T020 and
+T021, reassess the final diff, authority, approved design and installed copies. Check implementation
 readiness, then run `/speckit-converge` on the final inputs. Require the full
 comparison and checks in quickstart case 4. During that pass record fresh
 snapshot evidence with `gates.py log` and verify it through completion before
