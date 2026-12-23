@@ -15,7 +15,7 @@ implement: pending
 converge: pending
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 6
+review_rounds: 8
 updated: 2026-12-23
 ---
 
@@ -117,3 +117,4 @@ on the human's behalf.
 - 2026-12-23 — T018: docs state the FR-010 block (must not be dispatched, no run's result counts until a separate human decision lifts it) before Run it once on GitHub and every authorization step; DocumentationTest pins the order; 135 timeline tests OK; git diff e6a4d41 -- .github/workflows/timeline-omission-check.yml empty; blocked: hosted run entry already in History
 - 2026-12-23 — T019: docs describe GET /rate_limit baselines, head samples head0-head4 around every read (a change and return between samples can go undetected; REST timeline pages carry no revision), repeated page content by SHA-256 of sorted-key JSON within a read, and reserve checks before each request and after each response incl. GraphQL cost; stop-reason rows for repeated_page, head_changed and rate_reserve revised; 136 timeline tests OK; full suite 1563/1565 (2 test_supply_chain need CI-installed tools, as before); workflow diff vs e6a4d41 empty
 - 2026-12-23 — paused after T019: Phase 7 (User Story 3) done; next Phase 8 (T020)
+- 2026-12-23 — review round 8: 0 applied, 0 rejected, 1 escalated
