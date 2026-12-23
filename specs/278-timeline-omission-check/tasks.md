@@ -20,7 +20,7 @@ a hosted read of #185.
 
 ## Phase 1: Foundational (blocks every story)
 
-- [ ] T001 Create `tooling/ci/timeline_omission.py` with the target constants
+- [X] T001 Create `tooling/ci/timeline_omission.py` with the target constants
   (repository, PR 185, lock label `sdd:review-triage`, workflow path), the
   fixed vocabulary and the stop reasons from `contracts/output.md`, an
   `Outcome` type (data-model.md Outcome), a `render(outcome)` that returns
