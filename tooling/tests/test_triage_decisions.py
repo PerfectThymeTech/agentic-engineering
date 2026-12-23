@@ -2469,6 +2469,16 @@ class FindingStateTest(unittest.TestCase):
         self.assertEqual(self.observed([superseded, reopened]),
                          {("E1", "follow", "", self.r(5)), ("E11", "human", "escalated", None)})
 
+    def test_old_receipt_cannot_clear_an_escalation_between_decision_and_receipt(self):
+        inline = finding(1, escalate(2, 2), decide(3, "triage: apply", 3),
+                         escalate(4, 4, "\n" + choices.none_line(1)), outcome(5, f"{FIX}\n{linked(1, 3)}", 5))
+        source = choices.Response(4400, "owner", at(3), "apply", ("E11",), "1a2b3c4d5e6f", "")
+        audit = choices.audit_line(PR_URL, "E11", source)
+        group = finding(11, escalate(12, 2), escalate(14, 4, "\n" + choices.none_line(11)),
+                        outcome(15, f"{FIX}\n{audit}", 5))
+        self.assertEqual(self.observed([inline, group], {"E11": [grouped_decision(4400)]}),
+                         {("E1", "human", "escalated", None), ("E11", "human", "escalated", None)})
+
     def test_thread_resolution_is_never_a_decision_or_a_receipt(self):
         escalated = finding(1, escalate(2, 2), resolved=True)
         reject = finding(11, escalate(12, 2), decide(13, "triage: reject -- not needed", 3), resolved=True)

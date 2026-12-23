@@ -543,9 +543,11 @@ def finding_state(thread: dict, decides: Callable[[str], bool],
             return FindingState(entry, "human", "legacy")
         return FindingState(entry, "follow", decision=decision)
     at, receipt = linking[-1]
-    # 6. A newer escalation is a new occurrence of the finding.
-    if any(i > at for i in escalations):
-        return FindingState(entry, "human", "escalated")
+    # 6. A linked reply cannot clear an occurrence that began after its decision.
+    if escalations:
+        latest = escalations[-1]
+        if latest != at and after(latest, comments[latest]):
+            return FindingState(entry, "human", "escalated")
     # 7. A handoff or escalation waits on a person.
     if ESCALATION.match(receipt["body"]):
         blocked = triage_decisions.handoff(receipt)

@@ -62,8 +62,8 @@ order. The first match wins:
 5. With no L:
    - any later trusted reply is legacy → `human(legacy)`;
    - otherwise → `follow(D)`.
-6. If a trusted escalation was written after L → `human(escalated)`
-   (a new occurrence).
+6. If the latest escalation was written after D and isn't L itself →
+   `human(escalated)` (a new occurrence), even if L came later.
 7. If L is an escalation (with or without a handoff) → `human(handoff)`
    or `human(escalated)`.
 8. If D is `explain` and L answers it: `human(escalated)` if an
