@@ -293,7 +293,8 @@ that confirms invalid input is rejected should itself pass.
 
 For repairs, the first task names the requirement anchor, test ID
 (`path/to/test.py::case`), expected failure and fix task. The fix task
-names the same anchor and reruns the same complete test ID. Run that test
+says `Fix` or `Restore` for the same anchor and `rerun` before the same
+complete test ID; a guide-only task that repeats them doesn't count. Run that test
 before the fix, after it and on the final code. Record `reproduction`
 then `regression` with `gates.py log` in the repair ledger: same requirement,
 test and expected outcome, checked revision, actual result and fail/pass.
@@ -489,11 +490,16 @@ checks the current scope and all due repair evidence. It does not require
 proof from a future pass. On an eligible full pass, record the final
 comparison using `gates.py log` with one argument, `final-reassessment`
 followed by a space and JSON containing `type` (`full`), `changes`
-(the actual comparison and evidence reference) and `assessment` (the
-pass's unchanged `convergence.py` assess output). The logger and later
-checks reject an assessment that isn't an eligible full pass with complete
-coverage, no repairs and every check `success`. The logger binds the proof
-to the active approval, next pass number and checked code snapshot. Run
+(the actual comparison and evidence reference) and `request` (the pass's
+unchanged `convergence.py` assess request). The logger and later checks
+recompute the assessment from it and reject a pass that isn't an eligible
+full pass with complete coverage, no repairs and every check `success`, or
+whose snapshot doesn't match this feature, the active approval, the next
+pass number, the current spec, plan, tasks and constitution, every task
+and defined FR and SC key, and committed code identical to the code checked
+now. Recorded check results remain the agent's observations; hosted runs
+aren't re-queried. The logger binds the proof to the active approval, next
+pass number and checked code snapshot. Run
 `gates.py check --through completion` before declaring convergence.
 Every track needs that proof again at merge. A focused pass, an initial
 scope record or a result for older code cannot substitute. Changes outside

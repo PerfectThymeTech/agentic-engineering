@@ -70,28 +70,71 @@ def standard_design(directory):
         (directory / f"{name}.md").write_text("Count unique items in the report.\n")
 
 
+CONSTITUTION = ".specify/memory/constitution.md"
+
+
+def write_constitution(root):
+    """The project constitution, a final-pass input that lives outside the feature directory."""
+    path = Path(root) / CONSTITUTION
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("# Constitution\n\n### I. Tests first\n", encoding="utf-8")
+    return path
+
+
 def commit_design(directory):
     commit = ("-c", "user.name=Fixture", "-c", "user.email=t@example.com",
               "commit", "--no-gpg-sign", "-qm", "Approve design")
-    for args in (("init", "-q"), ("add", "specs"), commit):
+    write_constitution(directory.parent.parent)
+    for args in (("init", "-q"), ("add", "specs", CONSTITUTION), commit):
         subprocess.run(["git", *args], cwd=directory.parent.parent, check=True, capture_output=True)
 
 
-# convergence.py's assessment of an eligible full pass, as the final proof records it.
-ELIGIBLE_PASS = {"type": "full", "reason": "final comparison", "checked": ["FR-001"], "omitted": [],
-                 "missing": [], "checks": {"unit tests": "success"}, "failed": [],
-                 "repairs": {"action": "none"}, "next": "eligible", "eligible": True}
+def assess_request(directory, ordinal=None):
+    """convergence.py's assess request for an eligible full pass over the fixture's committed code."""
+    directory = Path(directory).resolve()
+    root = directory.parent.parent
+
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+
+    constitution = root / CONSTITUTION
+    data, _ = gates._read(gates._ledger(directory))
+    tasks = [match[2] for line in (directory / "tasks.md").read_text(encoding="utf-8").splitlines()
+             if (match := gates.TASK_RE.match(line))]
+    spec = (directory / "spec.md").read_text(encoding="utf-8")
+    digest = {name: hashlib.sha256((directory / f"{name}.md").read_bytes()).hexdigest()
+              for name in ("spec", "plan", "tasks")}
+    digest["constitution"] = hashlib.sha256(constitution.read_bytes()).hexdigest()
+    head, tree = git("rev-parse", "HEAD"), git("rev-parse", "HEAD^{tree}")
+    snapshot = {"feature": directory.name, "approval": gates._approvals(directory, data)[-1]["revision"],
+                "head": head, "base": head, "tree": tree,
+                "inputs": {**digest, "implementation": tree, "tests": tree, "config": tree}}
+    sources = {"requirements": sorted(set(re.findall(r"\*\*(FR-\d+)\*\*", spec))) or ["FR-001"],
+               "acceptance": ["US1/AC1"], "success": sorted(set(re.findall(r"\*\*(SC-\d+)\*\*", spec))),
+               "plan": ["plan:design"], "tasks": tasks, "constitution": ["constitution:I"], "tests": ["test:unit"]}
+    keys = [key for values in sources.values() for key in values]
+    inventory = {key: {"inputs": ["spec.md"], "dependents": [],
+                       "checks": ["unit tests"] if key.startswith("test:") else []} for key in keys}
+    ordinal = int(data.get("converge_passes", "0")) + 1 if ordinal is None else ordinal
+    selection = {"operation": "select", "purpose": "final", "snapshot": snapshot, "sources": sources,
+                 "inventory": inventory, "checks": ["unit tests"]}
+    local = {"environment": "local", "run": None, "attempt": None}
+    result = {**local, "ordinal": ordinal, "snapshot": snapshot, "scope": "full", "outcome": "success",
+              "reference": "python3 -m unittest"}
+    return {"operation": "assess", "selection": selection, "ordinal": ordinal, "current": snapshot,
+            "checked": keys, "open_tasks": [], "gaps": [], "matches": [], "applicable": {"unit tests": local},
+            "results": {"unit tests": result}}
 
 
-def proof_entry(changes, assessment=ELIGIBLE_PASS, kind="full"):
-    record = {"type": kind, "changes": changes, "assessment": assessment}
-    return "final-reassessment " + json.dumps({key: value for key, value in record.items() if value is not None})
+def proof_entry(directory, changes, request=None, kind="full"):
+    request = assess_request(directory) if request is None else request
+    return "final-reassessment " + json.dumps({"type": kind, "changes": changes, "request": request})
 
 
 def final_proof(directory):
     args = ("--feature-dir", str(directory))
     run("set", *args, "implement=done", "converge=in-progress")
-    run("log", *args, proof_entry("Checked the implemented count and tests."))
+    run("log", *args, proof_entry(directory, "Checked the implemented count and tests."))
     run("set", *args, "converge=converged", "converge_passes=1")
 
 
@@ -513,8 +556,8 @@ class GatesLedgerTest(unittest.TestCase):
         self.assertEqual(run("check", *args)[0], 0)
         self.assertIn("missing evidence: current scope", run("check", *args, "--through", "completion")[1])
         with self.assertRaises(SystemExit):
-            run("log", *args, proof_entry("Checked one item", kind="focused"))
-        run("log", *args, proof_entry("Rechecked all inputs"))
+            run("log", *args, proof_entry(self.dir, "Checked one item", kind="focused"))
+        run("log", *args, proof_entry(self.dir, "Rechecked all inputs"))
         self.assertEqual(run("check", *args, "--through", "completion")[0], 0)
         run("set", *args, "converge=converged", "converge_passes=1")
         self.assertEqual(run("check", *args, "--require", "merge")[0], 0)
@@ -761,6 +804,7 @@ class SddGatesTest(unittest.TestCase):
         git("config", "user.email", "t@example.com")
         git("config", "user.name", "t")
         Path(".gitignore").write_text("/.gitignore\n/out/\n/specs/\n__pycache__/\n", encoding="utf-8")
+        write_constitution(".")
         base = commit("base")
         git("update-ref", "refs/remotes/origin/main", base)
         Path(".gitignore").write_text("/.gitignore\n/out/\n__pycache__/\n", encoding="utf-8")

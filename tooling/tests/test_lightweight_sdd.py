@@ -13,7 +13,8 @@ from contextlib import chdir
 from unittest.mock import patch
 
 from tooling.ci import sdd_gates, status_block
-from tooling.tests.test_gates import ELIGIBLE_PASS, PASSED, copy_gate_extension, gates, proof_entry, run
+from tooling.tests.test_gates import (PASSED, assess_request, copy_gate_extension, gates, proof_entry, run,
+                                      write_constitution)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -38,7 +39,8 @@ class FeatureHistory(unittest.TestCase):
         self.gates_script = copy_gate_extension(self.root, ROOT / "tooling/speckit/extensions/agentic")
         self.enterContext(patch.object(gates, "__file__", str(self.gates_script)))
         self.enterContext(patch.object(status_block, "GATES", self.gates_script))
-        self.git("add", "tooling/speckit/extensions/agentic")
+        write_constitution(self.root)
+        self.git("add", "tooling/speckit/extensions/agentic", ".specify/memory/constitution.md")
         self.git("commit", "-qm", "Fixture checkout")
         self.enterContext(chdir(self.root))
 
@@ -254,7 +256,7 @@ class EvidenceBaselineTest(FeatureHistory):
         self.assertIn("gate `converge` is `pending`", " ".join(pending["messages"]))
         self.command(*command)
         self.gates("set", "converge=in-progress")
-        self.gates("log", proof_entry("Checked restored count and tests."))
+        self.gates("log", proof_entry(self.feature, "Checked restored count and tests."))
         self.gates("check", "--through", "completion")
         self.gates("set", "converge=converged", "converge_passes=1", "awaiting=none")
         head = self.commit("Verify the completed repair")
@@ -1019,12 +1021,17 @@ class StageTest(ScopeHistory):
                     "- [ ] T003 Fix FR-0011; rerun test.py::case.\n",
                     "- [ ] T003 Fix the count; rerun test.py::case.\n",
                     "- [ ] T003 Update the guide.\n- [ ] T004 Fix FR-001; rerun test.py::case.\n",
-                    "- [ ] T003 Update the guide.\n\nFix FR-001; rerun test.py::case.\n"):
+                    "- [ ] T003 Update the guide.\n\nFix FR-001; rerun test.py::case.\n",
+                    "- [ ] T003 Update the guide for FR-001; rerun test.py::case.\n",
+                    "- [ ] T003 Update the guide for FR-001; see fix task T001; rerun test.py::case.\n",
+                    "- [ ] T003 Fix FR-001; run test.py::case.\n",
+                    "- [ ] T003 Fix FR-001 after test.py::case; rerun the suite.\n"):
             with self.subTest(fix=fix):
                 tasks.write_text(first + "- [ ] T002 Add the batch fixture.\n" + fix)
                 self.check("--through", "tasks", missing="reproducer and linked fix")
         for fix in ("- [ ] T003 Fix FR-001; rerun test.py::case.\n",
-                    "- [ ] T003 Deduplicate IDs per batch (FR-001).\n  Check: rerun `test.py::case`; expect one.\n"):
+                    "- [ ] T003 Restore FR-001: count IDs once per batch; re-run `test.py::case`.\n",
+                    "- [ ] T003 Fix FR-001: deduplicate IDs per batch.\n  Check: rerun `test.py::case`; expect one.\n"):
             with self.subTest(fix=fix):
                 tasks.write_text(first + "- [ ] T002 Add the batch fixture.\n" + fix)
                 self.check("--through", "tasks")
@@ -1041,7 +1048,7 @@ class StageTest(ScopeHistory):
         self.commit("Approve scoped design")
         self.check()
         self.check("--through", "completion", missing="current scope")
-        proof = proof_entry("Verified the private count implementation.")
+        proof = proof_entry(self.feature, "Verified the private count implementation.")
         self.gates("log", proof)
         self.check("--through", "completion")
         self.gates("set", "converge=converged", "converge_passes=1")
@@ -1058,7 +1065,10 @@ class StageTest(ScopeHistory):
             self.assertIn("current scope", " ".join(result["messages"]))
         self.gates("set", "converge=in-progress")
         self.check()
-        self.gates("log", proof)
+        # The earlier pass's request names older code and pass 1, so it can't prove pass 2.
+        with self.assertRaises(SystemExit):
+            run("log", "--feature-dir", str(self.feature), proof)
+        self.gates("log", proof_entry(self.feature, "Verified the changed count implementation."))
         self.check("--through", "completion")
         self.gates("set", "converge=converged", "converge_passes=2")
         self.check("--require", "merge")
@@ -1066,7 +1076,8 @@ class StageTest(ScopeHistory):
         self.check(missing="current scope")
 
     def test_final_proof_requires_the_eligible_full_pass_result(self):
-        self.plan(self.classify(self.scope("privacy", repair=False)))
+        self.plan(self.classify(self.scope("privacy", repair=False),
+                                "- **FR-001**: Count privately.\n- **SC-001**: No shared counts.\n"))
         with (self.feature / "plan.md").open("a") as plan:
             plan.write("Impact: Private counts.\nRollout: Pilot.\nSuccess and failure checks: Check rejects.\n"
                        "Recovery: Restore backup.\n")
@@ -1075,41 +1086,90 @@ class StageTest(ScopeHistory):
         (self.feature / "tasks.md").write_text("- [X] T001 Count privately.\n")
         self.gates("set", *PASSED[:-3], "implement=done", "converge=in-progress")
         self.commit("Approve scoped design")
-        ineligible = {
-            "missing assessment": None,
-            "investigate": {**ELIGIBLE_PASS, "next": "investigate", "eligible": False,
-                            "checks": {"unit tests": "success", "sdd-gates": "failure"}, "failed": ["sdd-gates"]},
-            "claimed eligible with a failed check": {**ELIGIBLE_PASS, "checks": {"unit tests": "failure"}},
-            "unavailable check": {**ELIGIBLE_PASS, "checks": {"unit tests": "unavailable"}},
-            "no checks": {**ELIGIBLE_PASS, "checks": {}},
-            "omitted coverage": {**ELIGIBLE_PASS, "omitted": ["SC-001"]},
-            "missing coverage": {**ELIGIBLE_PASS, "missing": ["FR-001"]},
-            "nothing checked": {**ELIGIBLE_PASS, "checked": []},
-            "focused": {**ELIGIBLE_PASS, "type": "focused", "next": "final", "eligible": False},
-            "open repairs": {**ELIGIBLE_PASS, "repairs": {"action": "investigate"}},
-            "unknown field": {**ELIGIBLE_PASS, "approved": True},
+        older = assess_request(self.feature)
+        (self.root / "count.py").write_text("count = 1\n")
+        self.git("add", "count.py")
+        self.commit("Implement the private count")
+        valid = assess_request(self.feature)
+        self.assertNotEqual(older["selection"]["snapshot"]["head"], valid["selection"]["snapshot"]["head"])
+
+        def variant(change):
+            request = json.loads(json.dumps(valid))
+            change(request, request["selection"]["snapshot"])
+            # Keep every copy of the tested snapshot alike, so only the binding can tell.
+            snapshot = request["selection"]["snapshot"]
+            request["current"] = request["results"]["unit tests"]["snapshot"] = snapshot
+            return request
+
+        def keys(category, values):
+            def change(request, _):
+                selection = request["selection"]
+                for key in selection["sources"][category]:
+                    del selection["inventory"][key]
+                selection["sources"][category] = values
+                selection["inventory"].update(
+                    {key: {"inputs": ["spec.md"], "dependents": [], "checks": []} for key in values})
+                request["checked"] = list(selection["inventory"])
+            return change
+
+        def setter(**fields):
+            return lambda request, snapshot: snapshot.update(fields)
+
+        result = valid["results"]["unit tests"]
+        rejected = {
+            "missing request": None,
+            "copied assess output": {"type": "full", "reason": "final comparison", "checked": ["FR-001"],
+                                     "omitted": [], "missing": [], "checks": {"unit tests": "success"},
+                                     "failed": [], "repairs": {"action": "none"}, "next": "eligible",
+                                     "eligible": True},
+            "failed check": {**valid, "results": {"unit tests": {**result, "outcome": "failure"}}},
+            "unavailable check": {**valid, "results": {"unit tests": {**result, "outcome": "unavailable"}}},
+            "no check result": {**valid, "results": {}},
+            "stale check result": {**valid, "results": {"unit tests": {**result, "ordinal": 1, "snapshot":
+                                                                         older["selection"]["snapshot"]}}},
+            "omitted coverage": {**valid, "checked": valid["checked"][1:]},
+            "open task": {**valid, "open_tasks": ["T001"]},
+            "remeasured change": {**valid, "current": older["selection"]["snapshot"]},
+            "next ordinal": {**valid, "ordinal": 2, "results": {"unit tests": {**result, "ordinal": 2}}},
+            "another feature": variant(setter(feature="003-count-twice")),
+            "another approval": variant(setter(approval=valid["selection"]["snapshot"]["head"])),
+            "another spec": variant(lambda _, snapshot: snapshot["inputs"].update(spec="0" * 64)),
+            "another constitution": variant(lambda _, snapshot: snapshot["inputs"].update(constitution="0" * 64)),
+            "another tree": variant(setter(tree=older["selection"]["snapshot"]["tree"])),
+            "unknown head": variant(setter(head="0" * 40)),
+            "superseded code": variant(setter(head=older["selection"]["snapshot"]["head"],
+                                              tree=older["selection"]["snapshot"]["tree"])),
+            "unknown base": variant(setter(base="0" * 40)),
+            "task not compared": variant(keys("tasks", ["T002"])),
+            "requirement not compared": variant(keys("requirements", ["FR-002"])),
+            "success criterion not compared": variant(keys("success", [])),
         }
         history = (self.feature / "gates.md").read_text()
-        for name, assessment in ineligible.items():
+        for name, request in rejected.items():
             with self.subTest(name=name):
-                with self.assertRaises(SystemExit):
-                    run("log", "--feature-dir", str(self.feature), proof_entry("Checked the private count.", assessment))
-                # A hand-written entry on the same snapshot is no proof either.
-                self.gates("log", proof_entry("Checked the private count.", ELIGIBLE_PASS))
-                ledger = (self.feature / "gates.md").read_text()
-                entry = ledger.rsplit("final-reassessment ", 1)[1].rstrip("\n")
-                record = json.loads(entry)
-                if assessment is None:
-                    del record["assessment"]
+                entry = json.loads(proof_entry(self.feature, "Checked the private count.", valid).split(" ", 1)[1])
+                if request is None:
+                    del entry["request"]
                 else:
-                    record["assessment"] = assessment
+                    entry["request"] = request
+                with self.assertRaises(SystemExit):
+                    run("log", "--feature-dir", str(self.feature), "final-reassessment " + json.dumps(entry))
+                # A hand-written entry on the same snapshot is no proof either.
+                self.gates("log", proof_entry(self.feature, "Checked the private count.", valid))
+                ledger = (self.feature / "gates.md").read_text()
+                logged = ledger.rsplit("final-reassessment ", 1)[1].rstrip("\n")
+                record = json.loads(logged)
+                if request is None:
+                    del record["request"]
+                else:
+                    record["request"] = request
                 (self.feature / "gates.md").write_text(
-                    ledger.replace(entry, json.dumps(record, separators=(",", ":"))))
+                    ledger.replace(logged, json.dumps(record, separators=(",", ":"))))
                 self.check("--through", "completion", missing="current scope")
                 self.gates("set", "converge=converged", "converge_passes=1")
                 self.check("--require", "merge", missing="current scope")
                 (self.feature / "gates.md").write_text(history)
-        self.gates("log", proof_entry("Checked the private count.", ELIGIBLE_PASS))
+        self.gates("log", proof_entry(self.feature, "Checked the private count.", valid))
         self.check("--through", "completion")
         self.gates("set", "converge=converged", "converge_passes=1")
         self.check("--require", "merge")
@@ -1145,7 +1205,7 @@ class StageTest(ScopeHistory):
         green = red | {"revision": self.commit("Restore count"), "actual": red["expected"], "result": "pass"}
         self.gates("log", "regression " + json.dumps(green))
         self.gates("set", "converge=in-progress")
-        self.gates("log", proof_entry("Checked both repair results."))
+        self.gates("log", proof_entry(self.feature, "Checked both repair results."))
         self.gates("set", "converge=converged", "converge_passes=1")
         self.check("--require", "merge")
         ledger = self.feature / "gates.md"

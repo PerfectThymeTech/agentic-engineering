@@ -59,6 +59,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 from pathlib import Path
 
 if os.name == "nt":
@@ -168,6 +169,9 @@ TEST_ID_RE = re.compile(
 EXPECTED_FAILURE_RE = re.compile(
     r"\bexpect(?:s|ed(?:\s+(?:failure|mismatch|result))?)?\b\s*:?\s*([^;]*)", re.I)
 FIX_TASK_RE = re.compile(r"\bfix(?:\s+task)?\s+(T\d+)\b", re.I)
+# The linked task itself fixes or restores the behavior (not just a reference to a fix task) and reruns the test.
+FIX_ACTION_RE = re.compile(r"\b(?:fix(?:es)?|restores?)\b(?!\s+(?:task\s+)?T\d+\b)", re.I)
+RERUN_RE = re.compile(r"\bre-?runs?\b", re.I)
 SECTION_RE = re.compile(r"^##\s+(.+?)\s*$")
 HISTORY_ENTRY_RE = re.compile(r"^- \d{4}-\d{2}-\d{2} — (.+)$", re.MULTILINE)
 
@@ -1000,6 +1004,55 @@ def _eligible_pass(result) -> bool:
             and result["repairs"] == {"action": "none"})
 
 
+def _convergence() -> types.ModuleType:
+    """convergence.py from this extension, so proof is recomputed rather than copied (no bytecode cache)."""
+    path = Path(__file__).with_name("convergence.py")
+    module = types.ModuleType("sdd_convergence")
+    module.__file__ = str(path)
+    exec(compile(path.read_bytes(), str(path), "exec"), module.__dict__)
+    return module
+
+
+def _digest(path: Path) -> str:
+    if path.is_symlink() or path.resolve() != path.absolute() or not path.is_file():
+        raise ValueError("unsafe pass input")
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+SPEC_KEYS = {"requirements": re.compile(r"\*\*(FR-\d+)\*\*"), "success": re.compile(r"\*\*(SC-\d+)\*\*")}
+
+
+def _pass_proof(feature: Path, request, ordinal: int, approval: str) -> bool:
+    """Recompute the pass from its assess request and bind it to this feature, approval and code."""
+    root = feature.parent.parent
+    try:
+        if not isinstance(request, dict) or type(request.get("ordinal")) is not int or request["ordinal"] != ordinal:
+            return False
+        if not _eligible_pass(_convergence().assess(request)):
+            return False
+        selection = request["selection"]
+        snapshot, sources = selection["snapshot"], selection["sources"]
+        files = {"spec": feature / "spec.md", "plan": feature / "plan.md", "tasks": feature / "tasks.md",
+                 "constitution": root / ".specify/memory/constitution.md"}
+        if (snapshot["feature"] != feature.name or snapshot["approval"] != approval
+                or any(snapshot["inputs"][key] != _digest(path) for key, path in files.items())):
+            return False
+        # The tested commit is in this history and its code (outside the feature's evidence) is the code checked now.
+        head = snapshot["head"]
+        _local_git(root, "merge-base", "--is-ancestor", head, _history())
+        _local_git(root, "rev-parse", "--verify", "--quiet", snapshot["base"] + "^{commit}")
+        if (_local_git(root, "rev-parse", "--verify", "--quiet", head + "^{tree}").strip() != snapshot["tree"]
+                or _snapshot(feature, head) != _snapshot(feature)):
+            return False
+        spec = _document(feature / "spec.md")
+        tasks = {TASK_RE.match(line)[2] for line in _document(feature / "tasks.md").splitlines()
+                 if TASK_RE.match(line)}
+        return (set(sources["tasks"]) == tasks
+                and all(set(pattern.findall(spec)) <= set(sources[key]) for key, pattern in SPEC_KEYS.items()))
+    except (KeyError, TypeError, AttributeError, IndexError):
+        return False
+
+
 def _final_proof(feature: Path, data: dict, body: str, approval: str) -> bool:
     entries = _entries(body, "final-reassessment")
     if (not entries or not approval or data.get("approval") != "approved"
@@ -1010,10 +1063,10 @@ def _final_proof(feature: Path, data: dict, body: str, approval: str) -> bool:
         # The prospective check runs before the loop commits the new ordinal.
         ordinal = int(data.get("converge_passes", "0")) + (data["converge"] == "in-progress")
         return (isinstance(record, dict) and record.get("type") == "full"
-                and _eligible_pass(record.get("assessment"))
                 and type(record.get("pass")) is int and record["pass"] == ordinal > 0
                 and record.get("approval") == approval and _substantive(record.get("changes"))
-                and record.get("snapshot") == _snapshot(feature))
+                and record.get("snapshot") == _snapshot(feature)
+                and _pass_proof(feature, record.get("request"), ordinal, approval))
     except EVIDENCE_ERRORS:
         return False
 
@@ -1092,7 +1145,9 @@ def evidence(feature: Path, data: dict, body: str, through: str = "") -> dict:
             and any(_substantive(match.strip().rstrip(".").strip())
                     for match in EXPECTED_FAILURE_RE.findall(first))
             and len(fixes) == 1 and fixes <= later
-            and names_anchor.search(fix) and test_id in TEST_ID_RE.findall(fix))
+            and names_anchor.search(fix) and FIX_ACTION_RE.search(fix)
+            and any(test_id in TEST_ID_RE.findall(line[rerun.end():])
+                    for line in fix.splitlines() for rerun in RERUN_RE.finditer(line)))
         # Approved repair obligations persist after a reset to repair=false, so check them whenever due.
         if stage >= 4 and "failed reproduction" in decision["required"] and test_id:
             valid["failed reproduction"], valid["passing regression"] = _observations(feature, body, scope, test_id)
@@ -1506,14 +1561,16 @@ def cmd_log(args: argparse.Namespace) -> int:
         feature = path.absolute().parent
         try:
             record = json.loads(payload, object_pairs_hook=_unique_fields)
-            if (not isinstance(record, dict) or set(record) != {"type", "changes", "assessment"}
+            if (not isinstance(record, dict) or set(record) != {"type", "changes", "request"}
                     or record["type"] != "full" or not _substantive(record["changes"])):
-                raise ValueError("expected a full comparison, its changes and the pass assessment")
-            if not _eligible_pass(record["assessment"]):
-                raise ValueError("the pass assessment is not an eligible full pass with passing checks")
+                raise ValueError("expected a full comparison, its changes and the pass's assess request")
             grant = _approvals(feature, data)[-1]
+            ordinal = int(data.get("converge_passes", "0")) + 1
+            if not _pass_proof(feature, record["request"], ordinal, grant["revision"]):
+                raise ValueError("the assess request is not an eligible full pass of this feature, "
+                                 "approval, ordinal and checked code")
             record.update(approval=grant["revision"], snapshot=_snapshot(feature))
-            record["pass"] = int(data.get("converge_passes", "0")) + 1
+            record["pass"] = ordinal
             message = name + " " + json.dumps(record, separators=(",", ":"))
         except EVIDENCE_ERRORS as exc:
             raise SystemExit(f"error: cannot record final proof: {exc}") from exc

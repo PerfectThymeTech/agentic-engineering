@@ -311,14 +311,16 @@ class ApprovalDriftTest(unittest.TestCase):
         self.assertEqual(sdd_gates.approval_drift("specs/999-missing"), [])
 
     def test_evaluation_checks_the_pr_evidence_even_in_a_squashed_queue(self):
-        from tooling.tests.test_gates import PASSED, final_proof, standard_design
+        from tooling.tests.test_gates import PASSED, final_proof, standard_design, write_constitution
 
         # A new feature, independent of the unscoped login approval.
         directory = Path("specs/008-count")
         directory.mkdir()
         target = Path(".specify/extensions/agentic/scripts/python")
         target.mkdir(parents=True)
-        (target / "gates.py").write_bytes(GATES.read_bytes())
+        for name in ("gates.py", "convergence.py"):
+            (target / name).write_bytes(GATES.with_name(name).read_bytes())
+        write_constitution(".")
         standard_design(directory)
         tasks = directory / "tasks.md"
         tasks.write_text("- [ ] T001 Count\n")
