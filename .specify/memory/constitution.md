@@ -73,6 +73,12 @@ The agent that implements a change never reviews it. Every pull request gets:
 Reviewer findings are fixed, or a human explicitly dismisses them with a
 reason.
 
+One exception: after its single batch of fixes, review triage may record an
+agent reviewer's finding as a follow-up. The pull request must list that
+finding, so the person who merges sees it. The exception never covers a
+person's comment, or a finding that reports a wrong result (including a wrong
+merge or review decision), a security hole, or a broken main flow.
+
 ### VI. Secure by Default
 
 Never commit secrets. Use Agents secrets and variables for agent sessions
@@ -139,4 +145,4 @@ To amend it:
 Reviewers check every pull request for compliance. Any complexity that goes
 against Principle VII must be justified in `plan.md`.
 
-**Version**: 1.1.1 | **Ratified**: 2026-12-03 | **Last Amended**: 2026-12-16
+**Version**: 2.0.0 | **Ratified**: 2026-12-03 | **Last Amended**: 2026-12-24
