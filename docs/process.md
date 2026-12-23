@@ -870,7 +870,8 @@ triage escalates it (needs a human). You reply `triage: apply` in the
 thread (needs follow-through). Triage pushes the fix and replies:
 
 ```text
-Applied in abc1234. Evidence: passed at `abc1234def56`: unit tests
+Applied in `fix(parser): handle null values`.
+Evidence: passed on matching patch: parser unit tests
 Decision E901: [decision](https://github.com/o/r/pull/7#discussion_r905)
 ```
 
