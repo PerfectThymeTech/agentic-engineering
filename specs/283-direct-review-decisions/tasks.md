@@ -137,7 +137,7 @@ accepts only a reply whose link line matches the guarded decision.
   released).
   Check: `python3 -m unittest tooling.tests.test_triage_decisions -v`
   (quickstart §1) passes, and each rejected case records zero writes.
-- [ ] T005 [US1] Replace the JavaScript pre-check in
+- [X] T005 [US1] Replace the JavaScript pre-check in
   `.github/workflows/sdd-review-triage.md` with a Python step that fetches
   the trusted harness at the default-branch revision (or `GITHUB_SHA` for
   a dispatch), as publication already does, and runs

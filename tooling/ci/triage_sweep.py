@@ -1355,6 +1355,34 @@ def review_thread_counts(threads: list[dict], decides: Callable[[str], bool]) ->
     return len(blocking), sorted(t["id"] for t in blocking if waiting_since(t, decides))
 
 
+def triage_precheck(repo: str, number: int, decides: Callable[[str], bool]) -> tuple[bool, str]:
+    """The triage pre-check: (whether to start an agent round, why). A finding needs triage when it has no triage
+    reply yet, or when a decision waits to be carried out (`finding_state` "follow"). An approval only carries the
+    `triage:` replies submitted with it, so then only pending decisions count. An incomplete read raises."""
+    pr = json.loads(gh_text(["api", f"repos/{repo}/pulls/{number}"]))
+    if not isinstance(pr, dict) or pr.get("state") not in ("open", "closed"):
+        raise HistoryIncomplete("review data unavailable or invalid")
+    if pr["state"] != "open" or pr.get("draft"):
+        return False, f"PR #{number} is {'a draft' if pr.get('draft') else pr['state']}."
+    head = ((pr.get("head") or {}).get("repo") or {}).get("full_name")
+    if head != repo:
+        return False, f"PR #{number} comes from a fork; agents don't run on fork pull requests."
+    event = os.environ.get("GITHUB_EVENT_NAME", "")
+    if event == "workflow_dispatch" and re.fullmatch(r"[1-9][0-9]*", os.environ.get("DECISION_ID", "")):
+        return True, "A grouped comment needs validation against the locked snapshot."
+    payload = {}
+    if event == "pull_request_review":
+        try:
+            payload = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+        except (KeyError, OSError, ValueError) as err:
+            raise HistoryIncomplete("review data unavailable or invalid") from err
+    decisions_only = ((payload.get("review") or {}).get("state") or "").lower() == "approved"
+    _, threads = verified_review_history(repo, number, decides, head=(pr.get("head") or {}).get("sha") or "")
+    pending = [state.entry for state in (thread_state(t, decides) for t in threads)
+               if state.state == "follow" and (state.decision or not decisions_only)]
+    return bool(pending), f"{len(pending)} thread(s) on PR #{number} need triage."
+
+
 def gates_stale_since(pr: dict, threads: list[dict], decides: Callable[[str], bool]) -> str:
     """When the latest thread started to wait on a person without `sdd:needs-input`, or empty. Every thread is
     read first, so an incomplete one stops the sweep whatever the labels say."""
@@ -1747,7 +1775,8 @@ def verified_review_history(repo: str, number: int, decides: Callable[[str], boo
                             head: str | None = None) -> tuple[list[dict], list[dict]]:
     """Bind the read to the selected PR head. Gates has no prior selection."""
     reader = ("gates" if "--count-review-threads" in sys.argv else "prepare" if "--prepare-group" in sys.argv
-              else "publish" if "--verify-decisions" in sys.argv else "sweep")
+              else "publish" if "--verify-decisions" in sys.argv else "precheck" if "--precheck" in sys.argv
+              else "sweep")
     report = {"reader": reader, "revision": _reader_revision(reader), "head": "unknown",
               "started": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "timeline": "unknown", "labels": "unknown", "coverage": "incomplete", "reason": ""}
@@ -2090,6 +2119,16 @@ def _main() -> int:
 
     if "--prepare-group" in sys.argv or "--verify-decisions" in sys.argv:
         validate_live_decisions(repo, int(only), has_write)
+        return 0
+
+    if "--precheck" in sys.argv[1:]:
+        if not only:
+            write_output("needs_triage=false")
+            print("No pull request number.")
+            return 0
+        needs, reason = triage_precheck(repo, int(only), has_write)
+        print(reason)
+        write_output(f"needs_triage={str(needs).lower()}")
         return 0
 
     if "--count-review-threads" in sys.argv[1:]:
