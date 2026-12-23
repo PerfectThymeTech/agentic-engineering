@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 18
+converge_passes: 19
 converge_gap_passes: 0
 review_rounds: 18
 updated: 2026-12-23
@@ -309,3 +309,9 @@ on the human's behalf.
 - 2026-12-23 — T028 done at 44649f8: diagnostic module 216 OK; full harness 1645 with only the 2 known local supply-chain failures (dependency review synthetic outcomes, PowerShell lint; CI-only); check_action_pins OK (19 files); node --check on the pre-check OK; main 872994a is an ancestor; diff vs origin/main touches only the new diagnostic workflow/module/tests plus the earlier reviewed ci.yml step; actionlint not rerun (no workflow changed in Phase 10)
 - 2026-12-23 — converge pass 18 (full, final for Phase 10) at cfe9437: 83 keys (FR-001..015, 13 ACs, SC-001..008, plan R1-R10, T001..T028, constitution I-VII, 2 test groups); 0 gaps, no open tasks; convergence.py next=eligible; module 216 OK, harness 1645 (2 CI-only local supply-chain failures), pins OK, node --check OK; approval 193355f (Q78 A on design 8f8a11e); counter set to 18 because focused passes 13-17 were logged without updating it
 - 2026-12-23 — converged after 18 pass(es); tests green
+- 2026-12-23 — resumed (maintainer comment 8002161469, head fedc686, sole writer: fedc686 is this agent's converge pass 18 commit, branch head and origin; main 872994a is an ancestor; spec/plan/tasks/contracts unchanged since 8f8a11e): one bounded offline repair for E5035486191
+- 2026-12-23 — review E5035486191 fixed in c6abd58 (design unchanged, research R4 identity read and contracts/transport.md Pagination: follow rel=next on the same path): demonstrate_identity joined an untrusted next link with urljoin alone, and route admits other allow-listed endpoints while _admit checks only budget, so a foreign or altered link sent another request under the identity purpose; it now uses the existing _continuation check (same scheme, host and path, page + 1, other parameters unchanged), and an invalid link returns identity unknown with no further request
+- 2026-12-23 — regressions: 16 of 17 invalid next links sent a second request or raised on fedc686 (pulls/{pr}, timeline, rate_limit, relative comment path, page 1/3/02/two/duplicated, per_page 50, extra parameter, missing per_page, fragment, trailing slash, other host, http) and the duplicate-URL case was already stopped; after the fix all 17 send nothing more, record one page and leave identity unproven; a valid page 2 followed by a foreign link stops after 2 requests; positive controls: absolute, relative and reordered page-2 links reach page 2 with per_page=100 and prove identity; existing stop-scope and listing tests unchanged
+- 2026-12-23 — checks at c6abd58: module 217 OK; harness 1646 with only the 2 known CI-only local supply-chain failures; check_action_pins OK; node --check on the pre-check OK; gates check OK; no workflow, permission, reader or GHES change
+- 2026-12-23 — converge pass 19 (full, E5035486191) at c6abd58 plus this ledger: 82 keys (FR-001..015, 13 ACs, SC-001..008, plan R1-R10, 27 tasks, constitution I-VII, 2 test groups); diff since pass 18 (cfe9437) touches only demonstrate_identity, its new test and the ledger; spec/plan/tasks/contracts unchanged; 0 gaps, no open tasks; convergence.py next=eligible; module 217 OK, harness 1646 (2 CI-only local supply-chain failures), pins OK, node --check OK, gates check OK; approval 193355f (Q78 A on design 8f8a11e); actionlint not rerun (no workflow changed)
+- 2026-12-23 — converged after 19 pass(es); tests green
