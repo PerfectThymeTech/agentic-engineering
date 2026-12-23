@@ -556,9 +556,12 @@ def collect(feature, host, report):
         withdraw(report, "pending", *PROGRESS)
     ordinary.observe(report, "local Git", local=local,
                      unfinished=bool(git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")))
+    if report["pending"] and report["unfinished"]:
+        withdraw(report, "pending")
     verify_writer(assignment, github, evidence, report)
+    action, pending = evidence["action"], report["pending"]
     earlier = {key: report[key] for key in PROGRESS}
-    withdraw(report, *PROGRESS)
+    withdraw(report, *PROGRESS, *(["pending"] if pending else []))
     verify_approval(feature, github, evidence)
     rules = host.validation_policy()
 
@@ -567,22 +570,28 @@ def collect(feature, host, report):
         if earlier["confirmed"] is not None and host_progress(feature, evidence) == earlier:
             ordinary.observe(report, "host-read history and introducing-commit validation", **earlier)
 
-    try:
-        verify_validation(feature, github, evidence, rules, host)
-    except (Stop, *INCOMPLETE):
-        # The head's own checks don't contradict tasks proven on earlier commits: keep those that still hold.
-        with contextlib.suppress(Stop, *INCOMPLETE):
-            verify_history()
-        raise
-    verify_history()
-    action = evidence["action"]
-    if action["event"] == "save":
+    def verify_pending():
         required = applicable_checks(feature, github["pr"], evidence, rules, "pre-save")
         expected = [dict(workflow=workflow, name=name, task=action["task"], sha=action["local"], result="success")
                     for workflow, name in required]
         checks = host.local_checks()
         require(checks == expected == action["pre_save"] and all(identifiers(c["workflow"]) for c in checks),
                 "Verify all publisher tests on the exact pending commit")
+        if pending:
+            ordinary.observe(report, "local Git and exact-commit publisher tests", pending=pending)
+
+    try:
+        verify_validation(feature, github, evidence, rules, host)
+    except (Stop, *INCOMPLETE):
+        # The head's own checks don't contradict earlier tasks or a tested pending commit: keep what still holds.
+        with contextlib.suppress(Stop, *INCOMPLETE):
+            verify_history()
+            if pending:
+                verify_pending()
+        raise
+    verify_history()
+    if action["event"] == "save":
+        verify_pending()
     verify_relays(feature, assignment, github, evidence["policy"])
     verify_limits(feature, assignment, evidence)
     # Freeze values before the child runs, even if the transport reuses mutable records.

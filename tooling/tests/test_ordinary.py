@@ -661,6 +661,40 @@ class OrdinaryResumeTest(unittest.TestCase):
                 self.assertEqual(self.evidence["checkpoint"]["tip"], self.git("rev-parse", "HEAD"))
                 self.assertEqual("", self.git("status", "--porcelain"))
 
+    def test_current_validation_requires_the_exact_test_merge_content(self):
+        action = self.evidence["action"]
+        base, head = action["base"]["sha"], action["head"]["sha"]
+        (self.work / "extra.txt").write_text("never reviewed\n")
+        self.git("add", "extra.txt")
+        extra = self.git("write-tree")
+        self.git("reset", "-q", "--hard")
+        merges = {name: self.git("commit-tree", tree, "-p", parents[0], "-p", parents[1], "-m", "test merge")
+                  for name, tree, parents in (("exact", f"{head}^{{tree}}", (base, head)),
+                                              ("extra content", extra, (base, head)),
+                                              ("base content", f"{base}^{{tree}}", (base, head)),
+                                              ("reversed", f"{head}^{{tree}}", (head, base)))}
+        paths = [self.work / CLI] + ([ROOT / CLI] if (ROOT / CLI).exists() else [])
+        for name, sha in dict(merges, direct=head).items():
+            for event, args in (("resume", []), ("before", ["--task", "T002"])):
+                for path in paths:
+                    with self.subTest(tested=name, event=event, cli=path):
+                        data = deepcopy(self.evidence)
+                        data["action"]["event"] = event
+                        for check in data["action"]["required"] + data["action"]["validation"]:
+                            check["sha"] = sha
+                        result = subprocess.run([sys.executable, "-B", path, event, "--feature-dir", self.feature,
+                                                 "--format", "json", *args], input=json.dumps(data), cwd=self.work,
+                                                env=self.env, text=True, capture_output=True, timeout=15)
+                        report = json.loads(result.stdout)
+                        self.assertEqual(["T001"], report["confirmed"])
+                        if name in ("exact", "direct"):
+                            self.assertEqual((0, "consistent", "T002"),
+                                             (result.returncode, report["result"], report["task"]), report)
+                        else:
+                            self.assertEqual(1, result.returncode, report)
+                            self.assert_inspection(report)
+                            self.assertEqual("Revalidate the exact head or ordered test merge", report["reason"])
+
     def assert_stop(self, evidence):
         result = self.resume(evidence)
         self.assertEqual(1, result.returncode, result.stderr or result.stdout)
@@ -1589,6 +1623,72 @@ class OrdinaryResumeTest(unittest.TestCase):
             result, _ = self.host_resume(first, deepcopy(first))
         child.assert_not_called()
         self.assert_facts(result, **tips, pending=[])
+
+    def test_host_final_read_withdraws_unsupported_pending_work(self):
+        sha = self.pending_task()
+        first, checks = self.host_reads(), self.evidence["action"]["pre_save"]
+        rules = [dict(workflow=11, name="Harness", gate="published", tasks=[], paths=[]),
+                 dict(workflow=11, name="Unit", gate="pre-save", tasks=["T002"], paths=[])]
+        progress = dict(confirmed=["T001"], unproven=[])
+        installed = ordinary_host.installed_resume
+
+        def dirty(*args):
+            child = installed(*args)
+            (self.work / "second.txt").write_text("edited during the check\n")
+            return child
+
+        def failed(last, latest):
+            latest[0]["result"] = "failure"
+
+        def missing(last, latest):
+            latest.clear()
+
+        def stale(last, latest):
+            latest[0]["sha"] = self.tips()["head"]
+
+        def unreadable(last, latest):
+            latest[0] = None
+
+        def contradictory(last, latest):
+            last[2]["action"]["pre_save"][0]["result"] = "failure"
+
+        def takeover(last, latest):
+            last[1]["takeovers"] = ["new owner"]
+
+        def rerun(last, latest):
+            last[1]["validation"]["runs"][0]["status"] = "in_progress"
+
+        def rerun_and_failed(last, latest):
+            rerun(last, latest)
+            failed(last, latest)
+
+        def relays(last, latest):
+            last[2]["policy"]["relays"] = ["unverified"]
+
+        def unapproved(last, latest):
+            last[1]["access"]["permission"] = "read"
+
+        def unchanged(last, latest):
+            pass
+
+        kept = dict(self.tips(), **progress, pending=[sha])
+        withdrawn = dict(self.tips(), **progress)
+        for change, child, known in (
+                (unchanged, dirty, dict(withdrawn, unfinished=True)), (takeover, dirty, dict(withdrawn, unfinished=True)),
+                (failed, installed, withdrawn), (missing, installed, withdrawn), (stale, installed, withdrawn),
+                (unreadable, installed, withdrawn), (contradictory, installed, withdrawn),
+                (rerun_and_failed, installed, withdrawn), (unapproved, installed, self.tips()),
+                (takeover, installed, kept), (rerun, installed, kept), (relays, installed, kept)):
+            with self.subTest(change=change.__name__, child=child.__name__):
+                last, latest = deepcopy(first), deepcopy(checks)
+                change(last, latest)
+                with patch.object(ordinary_host, "installed_resume", child):
+                    result, _ = self.host_resume(deepcopy(first), last, rules=rules, save="T002",
+                                                 checks=[checks, latest])
+                self.git("checkout", "--", "second.txt")
+                self.assert_inspection(result)
+                self.assertNotIn("commit", result)
+                self.assert_facts(result, **known)
 
     def test_host_git_reads_ignore_ambient_configuration_and_never_fetch(self):
         traced, fetched = self.work.parent / "traced", self.work.parent / "fetched"

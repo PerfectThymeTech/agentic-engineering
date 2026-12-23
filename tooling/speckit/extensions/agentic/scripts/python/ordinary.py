@@ -164,8 +164,7 @@ def check_validation(action):
         seen.add(expected["check"])
         tested = revision(expected["sha"])
         if tested != action["head"]["sha"]:
-            require(git("show", "-s", "--format=%P", tested).split()
-                    == [action["base"]["sha"], action["head"]["sha"]],
+            require(exact_merge(tested, action["base"]["sha"], action["head"]["sha"]),
                     "Revalidate the exact head or ordered test merge")
 
 
