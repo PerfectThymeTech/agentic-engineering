@@ -1154,10 +1154,10 @@ def validate_group(view: triage_decisions.View, timeline: list[dict], decides: C
                 or [c["comment_id"] for c in row["comments"]] != [c["databaseId"] for c in live["comments"]]
                 or any(a["readable"] and a["body"] != b["body"] for a, b in zip(row["comments"], live["comments"]))):
             raise GroupRefusal(stage, "threads_changed")
-        row.update(needs_action=True, explain_only=False, decision=selected.action,
+        audit = triage_decisions.audit_line(view.url, key, selected)
+        row.update(needs_action=True, explain_only=False, decision=selected.action, decision_line=audit,
                    grouped={"entry": key, "author": selected.login, "reason": selected.reason,
-                            "audit": triage_decisions.audit_line(view.url, key, selected),
-                            "url": f"{view.url}#issuecomment-{selected.id}"})
+                            "audit": audit, "url": f"{view.url}#issuecomment-{selected.id}"})
         row["handoff_line"] = triage_decisions.Handoff(key, row["grouped"]["url"], view.branch, view.head).line()
     snapshot["resolved_threads"] = [t for t in snapshot["resolved_threads"] if t["needs_action"]]
     snapshot["explain_only"] = False

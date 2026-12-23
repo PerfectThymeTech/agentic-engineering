@@ -1176,6 +1176,7 @@ class DecisionTest(unittest.TestCase):
         for t in self.threads:
             snapshot["resolved_threads" if t["isResolved"] else "unresolved_threads"].append({
                 "thread_id": t["id"], "reply_to_comment_id": t["comments"][0]["databaseId"],
+                "decision_line": choices.none_line(t["comments"][0]["databaseId"]),
                 "comments": [{"comment_id": c["databaseId"], "body": c["body"], "readable": True}
                              for c in t["comments"]], "needs_action": False})
         with patch.object(sweep, "original_response", return_value=True):
@@ -1188,7 +1189,13 @@ class DecisionTest(unittest.TestCase):
             self.assertTrue(b["grouped"]["url"].endswith("#issuecomment-401"))
             self.assertEqual(len(a["comments"]), 2, "no synthetic inline reply")
             self.assertEqual(a["decision"], "apply")
-            sweep.validate_group(self.view(events), events, self.writer, 401, lock_events=self.locks)
+            view = self.view(events)
+            sweep.validate_group(view, events, self.writer, 401, lock_events=self.locks)
+            items = self.reviewed_outputs()
+            for item, row in zip(items[:2], (a, b)):
+                item["body"] = "\n".join(row["decision_line"] if line.startswith("Decision ") else line
+                                         for line in item["body"].splitlines())
+            choices.check_outputs(view, view.response, items)
             for writer, locator in [(lambda _: False, 401), (self.writer, 402)]:
                 with self.assertRaises(ValueError):
                     sweep.validate_group(self.view(events), events, writer, locator, lock_events=self.locks)
