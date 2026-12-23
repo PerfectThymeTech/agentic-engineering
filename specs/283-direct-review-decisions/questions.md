@@ -2,11 +2,16 @@
 feature: 283-direct-review-decisions
 gate: converge
 round: 3
-status: open
+status: answered
+presentation_id: P283c
 revision: 2769ca2b9b7b05390977b9f0807d7328f4aa7f3b
 ---
 
-# Converge pass 3: grouped follow-through
+# Converge pass 3: grouped follow-through (answered)
+
+**P283c**: [@marvinbuss answered Q13: B](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-8006715757) on 2026-12-23. T014
+carries it out in converge pass 4. The answer decides Q13 only: it isn't
+a new implementation approval, and it doesn't lift the #185 hold.
 
 **P283c**: one question from converge pass 3. T013 carried out the other
 maintainer decisions in
@@ -38,6 +43,11 @@ differently.
 **Recommended:** B. It adds no new authority, replays nothing and
 reuses the existing selection checks. A needs new claim-policy rules
 and tests in selection, recovery and publication.
+
+**Answer:** [B](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-8006715757). Keep claim policy, leave unfinished targets
+pending without replay, and link them for a fresh grouped or inline
+decision. Never expose actionable grouped work without verified grouped
+metadata.
 
 Answer with one pull request comment that starts with `@copilot`, for
 example `@copilot P283c Q13: B`. An answer decides this question only. It

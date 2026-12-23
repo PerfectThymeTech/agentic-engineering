@@ -865,8 +865,9 @@ re-reads the decision and head before it writes: a newer, edited or
 superseded decision stays pending, and a repeated delivery finds the
 decision already linked with its outcome and writes nothing. A linked
 `apply` reply without a verified fix isn't an outcome: the same decision
-stays pending, nobody decides again, and a later round can still publish
-the fix.
+stays pending, and for an inline decision nobody decides again: a later
+round can still publish the fix. A grouped decision needs a fresh claim
+(see below).
 
 **Inline example.** Copilot finds a missing null check in `E901`, and
 triage escalates it (needs a human). You reply `triage: apply` in the
@@ -888,6 +889,16 @@ E901's reply carries fix evidence, so E901 is handled. E902's fix is
 blocked, so its reply escalates with a
 ``Handoff E902: [decision](…) on `feat` at `<sha>` `` receipt, and E902
 needs a human again. The two outcomes don't affect each other.
+
+If the round ends before it replies in E902's thread at all, E902 stays
+pending but triage never replays the grouped response, and only its own
+validated claim shows grouped work to the agent. The **Count review
+threads** summary links E902 and asks for a fresh decision, and the gate
+keeps blocking until one is carried out:
+
+```text
+- [E902](https://github.com/o/r/pull/7#discussion_r902) · needs a fresh decision ([grouped response](https://github.com/o/r/pull/7#issuecomment-4400) unfinished): reply `triage: <decision>` in the thread, or name `E902` in **Review decisions**.
+```
 
 **Escalations, invalidated replies and open threads.** An escalated
 finding with no decision clears only when a later trusted triage reply

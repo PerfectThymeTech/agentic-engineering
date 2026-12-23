@@ -2368,10 +2368,20 @@ class FindingStateTest(unittest.TestCase):
         follow = {key: s.decision for key, s in rule.items() if s.decision}
         self.assertEqual(each(lambda t: (sweep.awaited_decision(t, self.decides) or {}).get("url")),
                          {key: d.url for key, d in follow.items() if d.kind == "inline"})
+        # A grouped decision acts only through its own claim: no reader replays it or starts a round for it,
+        # and SDD gates links it for a fresh decision (P283c Q13).
+        held = {key for key, s in rule.items() if sweep.claim_only(s)}
+        self.assertEqual(held, {key for key, d in follow.items() if d.kind == "grouped"})
         self.assertEqual(each(lambda t: sweep.pending_decision([t], self.decides)[0]),
-                         {key: d.created for key, d in follow.items()})
+                         {key: d.created for key, d in follow.items() if key not in held})
         self.assertEqual(sweep.pending_decision(threads, self.decides)[0],
-                         max((d.created for d in follow.values()), default=""))
+                         max((d.created for key, d in follow.items() if key not in held), default=""))
+        self.assertEqual(each(lambda t: [line for line in sweep.finding_actions([t], self.decides)
+                                         if "needs a fresh decision" in line]),
+                         {key: [f"- [{rule[key].entry}]({t['comments'][0]['url']}) · needs a fresh decision "
+                                f"([grouped response]({rule[key].decision.url}) unfinished): reply `triage: <decision>` "
+                                f"in the thread, or name `{rule[key].entry}` in **Review decisions**."]
+                          for t in threads if (key := t["id"]) in held})
         self.assertEqual(sweep.review_thread_counts(threads, self.decides),
                          (len(open_threads | {key for key, s in rule.items() if s.state != "handled"}), sorted(waiting)))
         self.assertEqual({t["id"] for t in sweep.undecided_resolutions(threads, self.decides)}, waiting - open_threads)
@@ -2713,6 +2723,36 @@ class FindingStateTest(unittest.TestCase):
         with patch.object(sweep, "original_response", return_value=False):
             checked = sweep.with_group_history(REPO, 14, threads, [source], self.decides)
         self.assertEqual(sweep.review_thread_counts(checked, self.decides), (3, ["PRRT_1", "PRRT_11", "PRRT_21"]))
+
+    def test_an_unfinished_grouped_target_waits_for_a_fresh_decision(self):
+        """P283c Q13 (B): a target a grouped response named but no trusted reply in its thread carried out stays
+        pending under the claim policy. No reader replays it: the pre-check and the sweep start no round, the
+        snapshot shows it with `needs_action: false` (test_gates), and SDD gates links it for a fresh grouped or
+        inline decision. An inline decision still to carry out is the positive control."""
+        source = comment("triage: apply E1 E11 @1a2b3c4d5e6f", 4400, 3, "owner", "User")
+        audit = choices.audit_line(PR_URL, "E1", choices.parse(source))
+        threads = [finding(1, escalate(2, 2), outcome(4, f"{FIX}\n{audit}", 4), resolved=True),
+                   finding(11, escalate(12, 2))]
+        with patch.object(sweep, "original_response", return_value=True):
+            held = sweep.with_group_history(REPO, 14, threads, [source], self.decides)[1]
+        state = sweep.thread_state(held, self.decides)
+        self.assertEqual((state.state, state.decision.kind), ("follow", "grouped"))
+        self.assertTrue(sweep.claim_only(state))
+        inline = finding(21, escalate(22, 2), decide(23, "triage: apply", 3))
+        self.assertFalse(sweep.claim_only(sweep.thread_state(inline, self.decides)))
+
+        def dispatch(items):
+            return sweep.plan(PR, [], lambda: items, lambda: [], self.decides)[0]
+
+        self.assertEqual((self.precheck([held]), dispatch([held])), (False, "skip"))
+        self.assertEqual((self.precheck([held, inline]), dispatch([held, inline])), (True, "dispatch"))
+        self.assertEqual(sweep.finding_actions([held, inline], self.decides),
+                         [f"- [E11]({self.r(11)}) · needs a fresh decision ([grouped response]"
+                          f"({PR_URL}#issuecomment-4400) unfinished): reply `triage: <decision>` in the thread, "
+                          "or name `E11` in **Review decisions**."])
+        # It still blocks the gate, and the index keeps it selectable for a fresh grouped decision.
+        self.assertEqual(sweep.review_thread_counts([held], self.decides), (1, []))
+        self.assertIn("E11", sweep.decision_view(REPO, PR, [held], self.decides, []).entries)
 
     def test_an_answered_question_leaves_the_handoff_in_place(self):
         item = finding(11, escalate(12, 2), decide(77, "triage: apply", 3), outcome(14, blocked(11), 4),

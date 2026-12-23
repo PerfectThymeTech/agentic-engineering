@@ -590,6 +590,13 @@ def root_revision(comment: dict) -> str:
     return f"{comment.get('lastEditedAt') or ''}|{hashlib.sha256(body.encode('utf-8')).hexdigest()}"
 
 
+def claim_only(state: FindingState) -> bool:
+    """A grouped decision still to carry out. Only its validated claim shows it to the agent, with the verified
+    `grouped` payload. Nothing replays it outside that claim: it stays pending, and SDD gates links it and asks
+    for a fresh grouped or inline decision (P283c Q13)."""
+    return state.state == "follow" and bool(state.decision) and state.decision.kind == "grouped"
+
+
 def thread_state(thread: dict, decides: Callable[[str], bool]) -> FindingState:
     """`finding_state` with the grouped decisions `with_group_history` verified for this thread."""
     root = (thread.get("comments") or [{}])[0].get("databaseId")
@@ -603,11 +610,12 @@ def awaited_decision(thread: dict, decides: Callable[[str], bool]) -> dict | Non
 
 
 def pending_decision(threads: list[dict], decides: Callable[[str], bool]) -> tuple[str, str]:
-    """The newest decision, inline or grouped, that triage still has to carry out in any thread:
-    (its time, its author), or ("", "")."""
+    """The newest decision that triage still has to carry out in any thread: (its time, its author), or ("", "").
+    A grouped one counts only through its own claim (`claim_only`), never as a reason for another round."""
     found = ("", "")
     for thread in threads:
-        decision = thread_state(thread, decides).decision
+        state = thread_state(thread, decides)
+        decision = None if claim_only(state) else state.decision
         if decision and decision.created > found[0]:
             found = (decision.created, decision.login)
     return found
@@ -1290,9 +1298,14 @@ def finding_actions(threads: list[dict], decides: Callable[[str], bool]) -> list
         lines.append((int(state.entry[1:]), f"- [{state.entry}]({thread['comments'][0]['url']}) · needs a human{why}: "
                       f"reply `triage: <decision>` in the thread, or name `{state.entry}` in **Review decisions**."))
     for thread in threads:
+        state = thread_state(thread, decides)
+        if claim_only(state):
+            # A grouped target its claim didn't finish is never replayed: a person decides it afresh (Q13).
+            lines.append((int(state.entry[1:]), f"- [{state.entry}]({thread['comments'][0]['url']}) · needs a "
+                          f"fresh decision ([grouped response]({state.decision.url}) unfinished): reply "
+                          f"`triage: <decision>` in the thread, or name `{state.entry}` in **Review decisions**."))
         # A verified outcome is posted but its thread is still open: a maintainer resolves it. Triage never
         # repeats the reply and nothing closes it automatically; gates keeps counting it until then.
-        state = thread_state(thread, decides)
         if state.state == "handled" and state.receipt and not thread["isResolved"]:
             lines.append((int(state.entry[1:]), f"- [{state.entry}]({thread['comments'][0]['url']}) · outcome posted "
                           f"([reply]({state.receipt['url']})): resolve the thread; triage won't repeat the reply."))
@@ -1323,7 +1336,7 @@ def triage_precheck(repo: str, number: int, decides: Callable[[str], bool]) -> t
     decisions_only = ((payload.get("review") or {}).get("state") or "").lower() == "approved"
     _, threads = verified_review_history(repo, number, decides, head=(pr.get("head") or {}).get("sha") or "")
     pending = [state.entry for state in (thread_state(t, decides) for t in threads)
-               if state.state == "follow" and (state.decision or not decisions_only)]
+               if state.state == "follow" and not claim_only(state) and (state.decision or not decisions_only)]
     return bool(pending), f"{len(pending)} thread(s) on PR #{number} need triage."
 
 

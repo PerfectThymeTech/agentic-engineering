@@ -75,8 +75,18 @@ order. The first match wins:
    If D's action is `apply` (inline or grouped) and L carries no
    verified fix (for example, only a request, an acknowledgment or a
    `Not applied` line) → `follow(D)`:
-   the same decision stays pending for a later round, and no person
-   decides again (US1 scenario 4). Otherwise → `human(unproven)`.
+   the same decision stays pending (US1 scenario 4). An inline D is
+   carried out by a later round and no person decides again; a grouped
+   D needs a fresh claim (below). Otherwise → `human(unproven)`.
+
+A grouped decision is carried out only through its own validated claim,
+which gives the agent the verified `grouped` payload (author, reason,
+audit). Once a claimed round has published, `follow` with a grouped D
+(a target it didn't reach, or a linked grouped apply without a verified
+fix) stays pending but is never replayed: no reader starts a round for
+it, the snapshot shows it without an action, a decision or a guard, and
+the SDD gates summary links it and asks for a fresh grouped or inline
+decision ([P283c Q13: B](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-8006715757)). The state itself is unchanged.
 
 A request to apply is never proof of a fix. An unproven apply reply
 still counts as L for steps 4–8: an edit to D after it makes the
@@ -98,7 +108,8 @@ marker or an index entry is never a decision or a receipt.
   an outcome (steps 7–9: `handled`, a handoff or an escalation) and
   publishes nothing. A linked apply reply without a verified fix is
   not an outcome: D stays `follow`, its guard stays publishable, and a
-  later reply that links D with a verified fix handles it.
+  later reply that links D with a verified fix handles it. For a grouped
+  D that later reply needs a fresh claim (step 9, Q13).
 
 ## Examples
 
@@ -129,7 +140,10 @@ Index lists E901, E902 at code @1a2b3c4d5e6f
 ```
 
 Each finding is decided by its own reply. E902's handoff doesn't affect
-E901's outcome (grouped partial completion).
+E901's outcome (grouped partial completion). Had the round ended before
+replying in E902's thread, E902 would stay `follow` with the grouped
+decision, never replayed, and the gates summary would link it for a
+fresh grouped or inline decision (Q13).
 
 ### Legacy
 

@@ -58,7 +58,7 @@ Fields: `state` (`human`, `follow` or `handled`), `reason` (only for
 | `state` | Field | Meaning |
 | --- | --- | --- |
 | `human` | `reason` ∈ {`escalated`, `handoff`, `legacy`, `edited`, `stale`, `conflict`, `unproven`} (`unproven` only for `reject`, `resolve`, `instructions` and `explain`; an unproven `apply` stays `follow`) | A person must decide. The finding is linked, with one action: post a fresh `triage:` reply in the thread, or name `E<root>` in the grouped index. |
-| `follow` | `decision` (or none, for an untriaged open thread) | Triage must carry out the decision, or triage the new finding. A linked `apply` reply without a verified fix keeps the same decision here. |
+| `follow` | `decision` (or none, for an untriaged open thread) | Triage must carry out the decision, or triage the new finding. A linked `apply` reply without a verified fix keeps the same decision here. A grouped decision acts only through its own claim; outside it, the finding is linked for a fresh grouped or inline decision and never replayed (P283c Q13). |
 | `handled` | `receipt` (or none) | Nothing is pending. An open thread still counts as unresolved in gates until it's resolved. |
 
 ### Transitions

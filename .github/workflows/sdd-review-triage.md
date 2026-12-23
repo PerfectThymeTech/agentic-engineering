@@ -919,7 +919,10 @@ jobs:
               state = states.get(t["id"])
               if state is None:
                   incomplete("review history changed")
-              decision = state.decision if state.state == "follow" else None
+              # A grouped decision acts only through its validated claim (--prepare-group adds the verified
+              # `grouped` payload); unfinished targets stay pending for a fresh decision, never replayed (Q13).
+              held = triage_sweep.claim_only(state)
+              decision = state.decision if state.state == "follow" and not held else None
               newest = next((i for i, c in enumerate(comments) if decision and c["url"] == decision.url), -1)
               if decision and (decision.kind == "inline") != (newest != -1):
                   incomplete("review history changed")
@@ -972,7 +975,7 @@ jobs:
                   "reply_to_comment_id": comments[0]["databaseId"],
                   "reviewer": login(comments[0]),
                   "reviewer_readable": readable(comments[0]),
-                  "needs_action": state.state == "follow",
+                  "needs_action": state.state == "follow" and not held,
                   # The pending decision only asks a question: answer it, change nothing.
                   "explain_only": bool(decision) and decision.action == "explain",
                   # The person's decision to carry out (also at the round limit), or null.
@@ -1573,7 +1576,9 @@ How this workflow carries out your decisions:
   grouped selection instead has `grouped` on the thread; its `decision`
   is `apply`, `reject` or `resolve`. It is not a synthetic inline comment.
   Use the supplied `grouped.author`, `grouped.reason` and `grouped.audit`
-  under profile step 7. Ignore grouped commands elsewhere.
+  under profile step 7. Ignore grouped commands elsewhere. A grouped
+  target an earlier round didn't finish has `needs_action: false` until a
+  person decides it again: never replay that grouped response.
 - Every thread has a `decision_line`. Copy it verbatim, on a line of its
   own without a bullet or code fence, into every reply you post in that
   thread. It links the exact decision you acted on, or says `none` when no

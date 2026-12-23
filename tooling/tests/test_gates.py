@@ -4249,18 +4249,53 @@ esac
         # No lock history decides these any more: the read completes, and a broken link leaves T11 open (FR-004).
         # An unusable decision or outcome waits on a person: an edited receipt no longer proves the grouped selection,
         # so the unlinked escalation after the inline decision reads as legacy. An apply receipt without a verified
-        # fix only needs the follow-through again (US1 scenario 4).
-        for record, change, needs in ((source, {"lastEditedAt": decisions.at(4)}, "false"),
-                                      (source, {"isMinimized": True}, "false"),
-                                      (event, {"performed_via_github_app": {"id": 1}}, "false"),
-                                      (receipt, {"author": self.OWNER}, "false"),
-                                      (receipt, {"lastEditedAt": decisions.at(9)}, "false"),
-                                      (receipt, {"body": receipt["body"].replace("passed", "unverified")}, "true")):
+        # fix still needs the follow-through (US1 scenario 4), but its grouped claim is spent, so no round replays it
+        # and gates asks for a fresh decision instead of an escalation (P283c Q13: B).
+        for record, change, escalated in ((source, {"lastEditedAt": decisions.at(4)}, ["T11"]),
+                                          (source, {"isMinimized": True}, ["T11"]),
+                                          (event, {"performed_via_github_app": {"id": 1}}, ["T11"]),
+                                          (receipt, {"author": self.OWNER}, ["T11"]),
+                                          (receipt, {"lastEditedAt": decisions.at(9)}, ["T11"]),
+                                          (receipt, {"body": receipt["body"].replace("passed", "unverified")}, [])):
             with self.subTest(change=change), patch.dict(record, change):
-                for report in self.history_reports(*args, source=source, needs=needs):
+                for report in self.history_reports(*args, source=source, needs="false"):
                     self.assertEqual((report["reason"], report["labels"]), ("", "removed"))
-                escalated = ["T11"] if needs == "false" else []
                 self.assertIn(self.counts(1, escalated), self.count_history(*args, source=source)[1])
+
+    def test_an_unfinished_grouped_target_is_shown_but_never_replayed(self):
+        """P283c Q13 (B): the grouped response finished T11 but no trusted reply in T22 links it. Gates keeps T22
+        blocking, the pre-check starts no round, and the snapshot shows it without an action, a decision or a
+        guard, so the agent can't replay grouped work without its validated `grouped` payload. An inline
+        decision still to carry out is the positive control."""
+        url = "https://github.com/octo/repo/pull/14#issuecomment-401"
+        event = dict(decisions.comment("triage: apply E11 E22 @0123456789ab", 401, 4, "owner", "User"), html_url=url)
+        source = dict(databaseId="401", createdAt=event["created_at"], lastEditedAt=None, isMinimized=False,
+                      body=event["body"], author=self.OWNER)
+        escalation = "🙋 **Escalated:** choose." + self.FOOTER
+        done = self.thread("T11", self.comment(11, self.COPILOT, decisions.at(0), "Bug."),
+                           self.comment(111, self.TRIAGE, decisions.at(2), escalation),
+                           self.comment(201, self.TRIAGE, decisions.at(8),
+                                        f"Applied in `fix`.\nDecision E11: apply by `owner` ([source]({url}))\n"
+                                        "Evidence: passed at `aaaaaaaaaaaa`: regression." + self.FOOTER))
+        done["isResolved"] = True
+        unfinished = self.thread("T22", self.comment(22, self.COPILOT, decisions.at(0), "Bug."),
+                                 self.comment(122, self.TRIAGE, decisions.at(2), escalation))
+        args = [event], [done, unfinished], {}, []
+        for report in self.history_reports(*args, source=source, needs="false"):
+            self.assertEqual(report["reason"], "")
+        self.assertEqual(self.outputs["run_agent"], "false")
+        self.assertIn(self.outputs.get("inline_guards", ""), ("", "[]"))
+        self.assertIn(self.counts(1), self.count_history(*args, source=source)[1])
+        row = self.snapshot([done, unfinished], events=[event], source=source)["unresolved_threads"]
+        self.assertEqual([(t["thread_id"], t["needs_action"], t["decision"], "grouped" in t) for t in row],
+                         [("T22", False, None, False)])
+        self.assertEqual(row[0]["decision_line"], decisions.choices.none_line(22))
+        self.assertFalse(any(c["pending_decision"] for c in row[0]["comments"]))
+        # Control: an inline decision in the same thread is carried out as before.
+        unfinished["comments"]["nodes"].append(self.comment(222, self.OWNER, decisions.at(9), "triage: apply"))
+        row = self.snapshot([done, unfinished], events=[event], source=source)["unresolved_threads"]
+        self.assertEqual([(t["thread_id"], t["needs_action"], t["decision"]) for t in row], [("T22", True, "apply")])
+        self.assertEqual([g["thread"] for g in json.loads(self.outputs["inline_guards"])], ["T22"])
 
     def test_history_rechecks_each_stage_before_acting(self):
         events, threads, _ = self.long_review_history()
