@@ -1,60 +1,58 @@
 ---
 feature: 254-review-history-diagnostic
 gate: analyze
-round: 20
-status: answered
-presentation_id: P254q
+round: 21
+status: open
+revision: 8f8a11ea7eb5ad803c387a3b3dc1cb0e64da58e5
 ---
 
-# Open questions: analyze round 20
+# Implementation approval
 
-The agent paused because these decisions need a human. Answer them from any
-device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
+## Q78: Implementation approval
 
-- **On the pull request**, add one comment that starts with `@copilot`, for
-  example: `@copilot P254q Q76: A, Q77: A`. Copy the presentation ID
-  `P254q`.
-- **In a live agent session**, answer in chat when the agent asks.
+**Question:** Do you approve the spec, plan, and tasks for implementation?
 
-Name any or all ready IDs in one reply. Omitted items stay open.
-`Q76: yes` or `Q76: recommended` accepts that recommendation. Short answers
-allow ten words. Write `accept Qn: <reason>` to accept one of these MEDIUM
-findings as a known risk instead.
+Why it matters: implementation of the open Phase 10 tasks (T027, then
+T028) starts automatically once you approve.
 
-**Presentation `P254q`** · design revision `aa36d3e` · gate analyze ·
-ready Q76, Q77 · prior presentations `P254a`–`P254p`.
-
-This pass reviews the design change that follows your decision on review
-E5034153418
-([discussion_r5034728711](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#discussion_r5034728711),
-on the evidence in
-[discussion_r5034580164](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#discussion_r5034580164)):
-when a reader fails closed with an error that names no view and no
-recorded transport fault, and the stage's records leave a possible throw
+Review revision [`8f8a11e`](https://github.com/PerfectThymeTech/agentic-engineering/tree/8f8a11ea7eb5ad803c387a3b3dc1cb0e64da58e5/specs/254-review-history-diagnostic):
+[spec](spec.md), [plan](plan.md), [27 tasks](tasks.md) in 10 phases
+(25 done under the earlier approvals, 2 open in Phase 10). It is the
+E5034153418 design change from your decision in
+[discussion_r5034728711](https://github.com/PerfectThymeTech/agentic-engineering/pull/257#discussion_r5034728711)
+(`aa36d3e`): when a reader fails closed with an error that names no view
+and no recorded transport fault, and the records leave a possible throw
 site in both views, the stage reports `equivalence not established`
 (`fault source unknown`); a possible throw site in only one view keeps
-that view's outcome. Changed: [spec](spec.md) FR-004, FR-005, an edge
-case and a clarification entry; [research](research.md) R5 *Unproven
-fault source* and R6; [data model](data-model.md) state machine;
-[outcome log contract](contracts/outcome-log.md) (one new fixed reason);
-[quickstart](quickstart.md) one row; [plan](plan.md) summary and
-rejected alternatives; [tasks](tasks.md) Phase 10 (T027, T028). No new
-reader, no copy of `groupSource`, no host signal, no transport change.
-Implementation approval is asked separately once these are settled.
+that view's outcome. It applies your `P254q` answers (`8f8a11e`): Q76 A
+places the outcome in place of the two view faults, after `source
+skipped` and `eligibility at later head`, so every proven outcome above
+them still wins; Q77 A reports a matched object node followed by a later
+thread throw as `fault source unknown`, and T027 moves that one existing
+subtest. No new reader, no copy of `groupSource`, no host signal, no
+transport or GHES change. Analysis pass 21 (an independent read-only
+rescan of every artifact at `8f8a11e`) found no unresolved findings and
+no accepted risks. All 16 specification checklist items are complete.
+Size: 27 tasks, 4 story phases, largest phase 6.
 
-### Analysis scan
+| Option | Description |
+| --- | --- |
+| A | Approve: start implementation |
+| B | Request changes (describe them) |
 
-```json
-{"revision": "aa36d3e", "pass": 20, "finding_ids": ["F1", "F2"]}
-```
-
-## Ready
-
-None. Q76 and Q77 are settled below.
-
-## Blocked
-
-None.
+Answer on
+[PR #257](https://github.com/PerfectThymeTech/agentic-engineering/pull/257)
+with `@copilot approve` (or `@copilot Q78: A`), or `@copilot Q78: B`
+followed by the changes, or in a live agent session. The `P254a`–`P254q`
+answers settled design questions only; they don't approve
+implementation, and the Q75 approval at `f1f7fb2` doesn't cover this
+design. Approval doesn't authorize a hosted diagnostic run or dispatch
+(FR-015), a lock or change to #185, the reviewed digest file (its own
+PR), GHES support, settings or permission changes, thread closures or
+dispositions, ready-for-review or merging. Review thread E5034153418
+stays open for verification after implementation; it and the other
+escalated review threads still wait for your decisions in those
+threads, not here.
 
 ## Earlier approval (design `f1f7fb2`, superseded by the E5034153418 design change)
 
