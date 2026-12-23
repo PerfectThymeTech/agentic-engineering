@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 3
 converge_gap_passes: 0
-review_rounds: 10
+review_rounds: 11
 updated: 2026-12-23
 ---
 
@@ -132,3 +132,4 @@ on the human's behalf.
 - 2026-12-23 — converge pass 3 (full, initial after re-approval) at 6c42908 (tree f79003d, base b909f9e, approval 9fd0e58 for design da48b6c): 51/51 keys checked (FR-001–009, US1/AC1–3, US2/AC1–3, SC-001–004, 5 plan incl. publication-race, T001–T005, constitution I–VII, 15 regression tests incl. 7 T005 race tests and test_pr_state publish_handoff), 0 gaps, 0 open tasks; checks (local, same tree): unittest discover 1429 run with only the 2 CI-fixture test_supply_chain tests failing (DEPENDENCY_REVIEW_ACTION and PSScriptAnalyzer exist only in CI; inputs outside this feature), test_readiness 173 OK, test_pr_state 100 OK, check_action_pins OK, git diff --check clean; contract race and neutral texts match ISSUE_RACE and ISSUE_UNCONFIRMED; no .github change. Not counted: CI and SDD gates on the pushed head (required, run after the single push); docs/setup.md intro wording stays with the escalated review thread awaiting a triage: decision; next=eligible
 - 2026-12-23 — converged after 3 pass(es); tests green
 - 2026-12-23 — readiness left to the maintainer: Q16 approval comment 7972428185 asks not to change readiness, reviewer decisions or thread states; 3 review threads from round 10 remain escalated
+- 2026-12-23 — review round 11: 5 applied or verified, 2 rejected, 1 escalated; corrected the cloud readiness introduction, verified the approved plan, both landed T005 fixes and the Analyze status, and left the stale authored PR summary open for the maintainer

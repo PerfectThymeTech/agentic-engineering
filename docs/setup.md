@@ -541,8 +541,8 @@ are simulated. Faster allocation cannot be inferred from fewer jobs.
 
 ### Cloud draft readiness
 
-With `AGENTIC_WORKFLOWS=on`, the default-branch **SDD triage sweep** handles
-cloud SDD features automatically. It does not need automatic continuation
+With `AGENTIC_WORKFLOWS=on`, the default-branch **SDD triage sweep** automatically
+handles cloud SDD features and bug fixes. It does not need automatic continuation
 or CI repair. Workflow and check completions, human PR comments, scheduled
 scans and ordinary manual rechecks share the same per-PR queue. Review waits,
 continuation callbacks and merge queue runs cannot promote drafts.
