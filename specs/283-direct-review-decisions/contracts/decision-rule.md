@@ -61,6 +61,8 @@ order. The first match wins:
    - If D was edited after the first such reply → `human(edited)`.
 5. With no L:
    - any later trusted reply is legacy → `human(legacy)`;
+   - a second escalation that acted on no decision (`none`) reopens the
+     finding → `human(escalated)`, even if D has no outcome yet;
    - otherwise → `follow(D)`.
 6. If the latest escalation was written after D and isn't L itself →
    `human(escalated)` (a new occurrence), even if L came later.

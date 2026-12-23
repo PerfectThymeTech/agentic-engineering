@@ -541,6 +541,11 @@ def finding_state(thread: dict, decides: Callable[[str], bool],
     if not linking:
         if any(found is None for _, _, found in later):
             return FindingState(entry, "human", "legacy")
+        # A first escalation or a reply to a different decision can race with D. A second escalation
+        # that acted on no decision reopens the finding, even when D never got an outcome.
+        if len(escalations) > 1 and any(i == escalations[-1] and found and not found.decisions
+                                        for i, _, found in later):
+            return FindingState(entry, "human", "escalated")
         return FindingState(entry, "follow", decision=decision)
     at, receipt = linking[-1]
     # 6. A linked reply cannot clear an occurrence that began after its decision.

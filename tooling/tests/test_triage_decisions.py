@@ -2491,6 +2491,17 @@ class FindingStateTest(unittest.TestCase):
         self.assertEqual(self.observed([inline, group], {"E11": [grouped_decision(4400)]}),
                          {("E1", "human", "escalated", None), ("E11", "human", "escalated", None)})
 
+    def test_reopened_finding_without_an_outcome_does_not_inherit_the_decision(self):
+        reopened = finding(1, escalate(2, 2), decide(3, "triage: apply", 3),
+                           escalate(4, 4, "\n" + choices.none_line(1)))
+        first_escalation = finding(11, decide(13, "triage: apply", 3),
+                                   escalate(14, 4, "\n" + choices.none_line(11)))
+        newer = finding(21, escalate(22, 2), decide(23, "triage: apply", 3),
+                        decide(24, "triage: reject -- not needed", 4), escalate(25, 5, "\n" + linked(21, 23)))
+        self.assertEqual(self.observed([reopened, first_escalation, newer]),
+                         {("E1", "human", "escalated", None), ("E11", "follow", "", self.r(13)),
+                          ("E21", "follow", "", self.r(24))})
+
     def test_thread_resolution_is_never_a_decision_or_a_receipt(self):
         escalated = finding(1, escalate(2, 2), resolved=True)
         reject = finding(11, escalate(12, 2), decide(13, "triage: reject -- not needed", 3), resolved=True)
