@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 22
+converge_passes: 23
 converge_gap_passes: 0
 review_rounds: 18
 updated: 2026-12-23
@@ -330,3 +330,7 @@ on the human's behalf.
 - 2026-12-23 — checks at 7d63559: module 229 OK; harness 1656 OK plus test_supply_chain 6 OK with its 2 CI-only toolchain tests skipped outside GITHUB_ACTIONS (they fail locally only when GITHUB_ACTIONS=true without PSScriptAnalyzer or the pinned dependency-review checkout); action pins OK; node --check pre-check OK; shellcheck OK; gates check OK; main 872994a already an ancestor; no workflow, permission, reader, GHES or query-scope change; no live call; the published SDD gates failure was neither changed nor rerun
 - 2026-12-23 — converge pass 22 (full, after review E5037707395 fix; head 7d63559, base 872994a): 82 keys (FR-001..015, 13 ACs, SC-001..008, plan R1-R10, 27 tasks, constitution I-VII, 2 test groups), 0 gaps, no open tasks, convergence.py next=eligible, approval 193355f (approval_drift none)
 - 2026-12-23 — converged after 22 pass(es); tests green
+- 2026-12-23 — review E5038142910 fixed in aa790cd (FR-003, FR-005, R8, T002; contracts/transport.md Pagination): tests first on 340adc9 through the real deadline_opener parser from a loopback peer - with rel="next" in an earlier Link field line than an unrelated rel="first", only the last line survived, the REST timeline ended after page 1, and gates, sweep and pre-check each reported agree even when page 2 answered 502; separate next and last=page 2 lines ended partial on page 1; now every Link field line is joined in wire order before pagination: page 2 is read (2 pages, complete) in both field orders, a page-2 fault is rest incomplete/partial page for all three stages and unavailable at the transport, and a split later-page last without next stays partial with nothing more sent; controls: one Link field, next first, separate next and last, and an exhausted page 2 with prev and first in separate lines all read exactly 2 pages; page, budget, deadline and stop rules unchanged; other header fields unchanged
+- 2026-12-23 — checks at aa790cd: module 232 OK; harness 1661 OK (2 CI-only toolchain tests skipped outside GITHUB_ACTIONS); action pins OK; node --check pre-check OK; shellcheck OK; gates check OK; main 872994a already an ancestor; no workflow, permission, reader, GHES or query-scope change; no live call; the published SDD gates failure was neither changed nor rerun
+- 2026-12-23 — converge pass 23 (full, after review E5038142910 fix; head aa790cd, base 872994a): 82 keys (FR-001..015, 13 ACs, SC-001..008, plan R1-R10, 27 tasks, constitution I-VII, 2 test groups), 0 gaps, no open tasks, convergence.py next=eligible, approval 193355f (approval_drift none)
+- 2026-12-23 — converged after 23 pass(es); tests green
