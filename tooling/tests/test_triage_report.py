@@ -3580,6 +3580,72 @@ class TimelineMetadataTest(unittest.TestCase):
                 [reply] = [e for e in found if e.kind == "reply"]
                 self.assertEqual((reply.state, reply.blocking), ("uncertain", True))
 
+    def test_unreadable_comment_that_could_be_an_actions_bot_index_is_a_timeline_gap(self):
+        """E5038451849: only the Actions bot posts indexes, so its unreadable comment can't be skipped as a bot's."""
+        actions = {"login": "github-actions[bot]", "type": "Bot"}
+        authors = {"actions bot": actions, "bot without login": {"type": "Bot"},
+                   "blank login": {"login": "", "type": "Bot"}, "login not text": {"login": 5, "type": "Bot"}}
+        bodies = {"missing": ..., "null": None, "number": 5, "list": ["x"], "object": {}}
+
+        def unreadable(document, author, body, at="2026-12-02T12:00:00Z"):
+            event = index(902, at)
+            event.pop("body") if body is ... else event.update(body=body)
+            event["user"] = author
+            document["history"]["timeline"].append(event)
+            return document
+
+        for author_name, author in authors.items():
+            for body_name, body in bodies.items():
+                with self.subTest(author=author_name, body=body_name):
+                    document = unreadable(six(), author, body)
+                    original = copy.deepcopy(document)
+                    loaded = report.load(document)
+                    result = report.render(loaded)
+                    self.assertTimelineGap(loaded, result)
+                    self.assertEqual([(row["entry"], row["state"], row["reason"])
+                                      for row in result["items"] if row["kind"] == "thread"],
+                                     [(f"E{root}", "incomplete", "history_gap") for root in ROOTS])
+                    self.assertEqual(result["effects"], [])
+                    self.assertEqual(document, original)
+                    code, out, err = RenderTest().run_script(json.dumps(document).encode())
+                    self.assertEqual((code, err, json.loads(out)), (0, "", result))
+        for body_name, body in bodies.items():
+            with self.subTest(index="unreadable", body=body_name):
+                # The only index unread: a missing index still reads unclear_claim beside the gap row.
+                document = six()
+                document["history"]["timeline"][0].pop("body") if body is ... else (
+                    document["history"]["timeline"][0].update(body=body))
+                loaded = report.load(document)
+                result = report.render(loaded)
+                self.assertTimelineGap(loaded, result)
+                self.assertEqual([(row["state"], row["reason"]) for row in result["items"] if row["kind"] == "thread"],
+                                 [("reconfirmation_required", "unclear_claim")] * len(ROOTS))
+            with self.subTest(publication="interrupted", body=body_name):
+                loaded = report.load(unreadable(interrupted(), actions, body, "2026-12-03T00:10:00Z"))
+                result = report.render(loaded)
+                self.assertTimelineGap(loaded, result)
+                self.assertEqual([(e["kind"], e["state"], e["blocking"], e["missing"]) for e in result["effects"]],
+                                 [("reply", "uncertain", True, ["history"]),
+                                  ("resolution", "uncertain", True, ["history"])])
+        # Controls: a readable Actions bot comment, or an unreadable one by a bot that never posts indexes, is no
+        # index and leaves the six proofs complete; a known non-writer's or an older unreadable response, too.
+        proven = [(f"E{root}", "proven_fix", "matching_proof") for root in ROOTS]
+        for name, author, body in (("readable", actions, "Status update"), ("readable empty", actions, ""),
+                                   ("other bot", {"login": "copilot-pull-request-reviewer[bot]", "type": "Bot"}, None),
+                                   ("other bot number", {"login": "dependabot[bot]", "type": "Bot"}, 5),
+                                   ("non-writer", {"login": "reader", "type": "User"}, None),
+                                   ("older response", {"login": "maintainer", "type": "User"}, None)):
+            with self.subTest(control=name):
+                document = unreadable(six(), author, body)
+                if name == "non-writer":
+                    document["history"]["permissions"].append(
+                        {"login": "reader", "permission": "read", "blocked": False})
+                loaded = report.load(document)
+                result = report.render(loaded)
+                self.assertEqual(loaded.coverage["timeline"], "complete")
+                self.assertTrue(result["complete"])
+                self.assertEqual([(row["entry"], row["state"], row["reason"]) for row in result["items"]], proven)
+
     def test_claim_conflicts_are_reported_beside_the_timeline_gap(self):
         command = f"triage: resolve E10 @{CODE}"
         groups = GroupSelectionTest()

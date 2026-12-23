@@ -168,12 +168,22 @@ def _validate_index_metadata(record: dict) -> bool:
     return all(["state" in entry and _validate_thread_metadata(entry["state"]) for entry in entries])
 
 
+def _possible_index_author(user: object) -> bool:
+    """Only the Actions bot posts indexes; a recorded bot whose login can't be read could be it."""
+    if not isinstance(user, dict) or user.get("type") != "Bot":
+        return False  # Not recorded as a bot: grouped selection reads it as a possible response instead.
+    login = _text(user.get("login"))
+    return not login.strip() or login == "github-actions[bot]"
+
+
 def _validate_evidence_metadata(source: str, record: dict) -> bool:
-    """True unless a comment lacks its visibility or edit metadata: that history is then untrusted."""
+    """True unless a comment lacks its visibility or edit metadata, or a comment that could be an index can't
+    be read: that history is then untrusted."""
     if source == "threads":
         return _validate_thread_metadata(record)
     if source == "timeline" and record.get("event") == "commented":
-        return _validate_comment_metadata(record, "minimized", "last_edited_at")
+        recorded = _validate_comment_metadata(record, "minimized", "last_edited_at")
+        return recorded and (isinstance(record.get("body"), str) or not _possible_index_author(record.get("user")))
     if source == "indexes":
         return _validate_index_metadata(record)
     return True
@@ -665,7 +675,9 @@ def grouped(snapshot: Snapshot) -> list[Selection]:
                           display_revision=revision if entry in displayed else None)
                 for entry in named or (None,)]
 
-    indexes = triage_decisions.index_comments(list(snapshot.history["timeline"]))
+    # An unreadable possible index leaves the timeline uncovered (see load); it is never parsed as one.
+    readable = [event for event in snapshot.history["timeline"] if isinstance(event.get("body"), str)]
+    indexes = triage_decisions.index_comments(readable)
     records = snapshot.history["indexes"]
     record = records[0] if len(records) == 1 else {}
     index = indexes[0] if len(indexes) == 1 else {}
