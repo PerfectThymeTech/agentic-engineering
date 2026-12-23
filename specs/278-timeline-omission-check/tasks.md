@@ -104,7 +104,7 @@ both sources twice at one head and reports through the vocabulary.
   authorization, for each broken rule (SC-007), including a declared head that
   differs from the live head, and for hostile comment text. Every failure
   stops before any history request.
-- [ ] T009 [US2] In `tooling/ci/timeline_omission.py`, add `run(env, transport,
+- [X] T009 [US2] In `tooling/ci/timeline_omission.py`, add `run(env, transport,
   clock)` and the CLI. The run checks the default branch and attempt 1, then
   the target repository, then the authorization, then head₀, pass 1, head₁,
   pass 2 and head₂. head₀ must equal the authorized head (`head_changed`).

@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
@@ -756,9 +757,49 @@ def render(outcome: Outcome) -> str:
     raise ValueError("invalid outcome")
 
 
-def run() -> Outcome:
-    """The hosted run; the read path is added by later tasks."""
-    raise Stop("internal_error")
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _default_branch(env: Mapping[str, str]) -> bool:
+    try:
+        with open(env.get("GITHUB_EVENT_PATH", ""), encoding="utf-8") as handle:
+            event = json.load(handle)
+        branch = event["repository"]["default_branch"]
+    except (OSError, ValueError, TypeError, KeyError):
+        return False
+    return type(branch) is str and branch != "" and env.get("GITHUB_REF") == f"refs/heads/{branch}"
+
+
+def _pass(reader: Reader, head: str) -> tuple[tuple[ReviewStart, ...], tuple[ReviewStart, ...]]:
+    return validate(read_timeline(reader)), validate(read_history(reader, head))
+
+
+def run(env: Mapping[str, str] | None = None, transport: Transport | None = None,
+        clock: Callable[[], float] | None = None) -> Outcome:
+    """The hosted run: authorization, then two complete passes at one unchanged head."""
+    env = os.environ if env is None else env
+    if not _default_branch(env):
+        raise Stop("not_default_branch")
+    if env.get("GITHUB_RUN_ATTEMPT") != "1":
+        raise Stop("not_first_attempt")
+    if env.get("GITHUB_REPOSITORY") != REPOSITORY:
+        raise Stop("wrong_repository")
+    budget = Budget(time.monotonic if clock is None else clock)
+    reader = Reader(UrllibTransport(env.get("GH_TOKEN", "")) if transport is None else transport,
+                    budget)
+    authorized = authorize(reader, env, listed_maintainers(env, ROOT))
+    head = read_head(reader)
+    if head != authorized:
+        raise Stop("head_changed")
+    first = _pass(reader, head)
+    if read_head(reader) != head:
+        raise Stop("head_changed")
+    second = _pass(reader, head)
+    if read_head(reader) != head:
+        raise Stop("head_changed")
+    for one, two in zip(first, second):
+        same_passes(one, two)
+    return compare(*first)
 
 
 def _emit(line: str, env: Mapping[str, str]) -> None:

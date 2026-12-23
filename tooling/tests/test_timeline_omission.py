@@ -930,6 +930,150 @@ class AuthorizationTest(unittest.TestCase):
         self.assertStops("source_unavailable", lambda: self.authorize(github))
 
 
+class TickingClock(Clock):
+    """Advances `step` seconds every time it is read."""
+
+    def __init__(self, step):
+        super().__init__()
+        self.step = step
+
+    def __call__(self):
+        self.now += self.step
+        return self.now
+
+
+def is_history(call):
+    method, url, body, _ = call
+    if method == "POST":
+        return "timelineItems" in json.loads(body)["query"]
+    return url.split("?")[0].endswith(("/issues/185/timeline", "/pulls/185"))
+
+
+class RunTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        event = Path(self.tmp.name) / "event.json"
+        event.write_text(json.dumps({"repository": {"default_branch": "main"}}))
+        self.env = dict(ENV, GITHUB_EVENT_PATH=str(event), GITHUB_RUN_ATTEMPT="1",
+                        GITHUB_REPOSITORY=tom.REPOSITORY, SDD_MAINTAINERS="maintainer")
+        self.github = FakeGitHub(timeline_events(12, others=600), history_nodes(19))
+
+    def outcome(self, env=None, clock=None):
+        try:
+            return tom.run(self.env if env is None else env, self.github, clock or Clock())
+        except tom.Stop as stop:
+            return tom.Stopped(stop.reason)
+
+    def history_calls(self):
+        return [call for call in self.github.calls if is_history(call)]
+
+    def assertStopsBeforeHistory(self, reason, env=None):
+        self.assertEqual(self.outcome(env), tom.Stopped(reason))
+        self.assertEqual([c for c in self.github.calls[:-1] if is_history(c)], [])
+        self.assertNotIn("timeline", "".join(url for _, url, _, _ in self.github.calls))
+
+    def test_scenario_1_the_earlier_sizes_classify_within_the_limits(self):
+        self.assertEqual(self.outcome(), tom.Classified("ordered-omission", 12, 19, "end"))
+        # 6 authorization requests, then head0, 7 + 1 pages, head1, 7 + 1 pages, head2.
+        self.assertEqual((len(self.github.calls), len(self.history_calls()) - 1), (25, 19))
+        self.assertEqual(self.github.methods(), {("GET", "GET"), ("POST", tom.GRAPHQL_URL)})
+
+    def test_scenario_1_agreement_and_an_internal_omission(self):
+        self.github.timeline = timeline_events(19)
+        self.assertEqual(self.outcome(), tom.Classified("agreement", 19, 19))
+        self.github = FakeGitHub([e for e in timeline_events(19) if e["node_id"] != "LE_4"],
+                                 history_nodes(19))
+        self.assertEqual(self.outcome(), tom.Classified("ordered-omission", 18, 19, "internal"))
+
+    def test_scenario_2_invalid_authorizations_stop_before_history(self):
+        self.assertStopsBeforeHistory("authorization_missing",
+                                      {k: v for k, v in self.env.items() if k != "AUTHORIZATION"})
+        self.assertEqual(self.github.calls, [])
+        for name, change in broken_authorizations().items():
+            with self.subTest(name=name):
+                self.github = FakeGitHub(timeline_events(12), history_nodes(19))
+                change(self.github)
+                self.assertStopsBeforeHistory("authorization_mismatch")
+        self.github = FakeGitHub(timeline_events(12), history_nodes(19))
+        self.assertStopsBeforeHistory("authorization_mismatch", dict(self.env, SDD_MAINTAINERS="octocat"))
+
+    def test_scenario_3_head_changes(self):
+        for changed_on in (2, 3, 4):  # head0, head1, head2 (the authorization read is 1)
+            with self.subTest(changed_on=changed_on):
+                self.github = FakeGitHub(timeline_events(12), history_nodes(19))
+                reads = []
+
+                def pull(github, url, payload, default, changed_on=changed_on):
+                    reads.append(url)
+                    sha = "e" * 40 if len(reads) >= changed_on else HEAD
+                    return respond({"number": 185, "head": {"sha": sha}})
+
+                self.github.patch["pull"] = pull
+                self.assertEqual(self.outcome(), tom.Stopped("head_changed"))
+        self.github = FakeGitHub(timeline_events(12), history_nodes(19))
+        self.github.patch["labels"] = lambda g, u, p, d: respond({"data": {
+            "rateLimit": GRAPHQL_RATE, "repository": {"pullRequest": {
+                "headRefOid": "e" * 40, "timelineItems": g.history_page(None)}}}})
+        self.assertEqual(self.outcome(), tom.Stopped("head_changed"))
+
+    def test_passes_differ(self):
+        def labels(github, url, payload, default):
+            if len([c for c in github.calls if c[0] == "POST"]) > 2:
+                github.history = history_nodes(18)
+            return default(url, payload)
+
+        self.github.patch["labels"] = labels
+        self.assertEqual(self.outcome(), tom.Stopped("passes_differ"))
+
+    def test_scenario_4_page_limit(self):
+        self.github.timeline = timeline_events(12, others=1000)
+        self.assertEqual(self.outcome(), tom.Stopped("page_limit"))
+        # The first page's Link header already shows 11 pages, so no second page is requested.
+        self.assertEqual(len([c for c in self.github.calls if "timeline" in c[1]]), 1)
+
+    def test_scenario_4_request_limit(self):
+        self.github = FakeGitHub(timeline_events(1000), history_nodes(1000))
+        self.assertEqual(self.outcome(), tom.Stopped("request_limit"))
+        self.assertEqual(len(self.history_calls()), 41)  # the authorization head read and 40
+
+    def test_scenario_4_time_limit(self):
+        self.assertEqual(self.outcome(clock=TickingClock(10)), tom.Stopped("time_limit"))
+
+    def test_scenario_4_rate_reserve(self):
+        low = {"x-ratelimit-remaining": "2499", "x-ratelimit-limit": "5000"}
+        self.github.patch["timeline_page"] = lambda g, u, p, d: replace(d(u, p), headers=dict(d(u, p).headers, **low))
+        self.assertEqual(self.outcome(), tom.Stopped("rate_reserve"))
+
+    def test_scenario_5_a_second_attempt(self):
+        self.assertStopsBeforeHistory("not_first_attempt", dict(self.env, GITHUB_RUN_ATTEMPT="2"))
+        self.assertEqual(self.github.calls, [])
+
+    def test_not_default_branch(self):
+        event = Path(self.tmp.name) / "other.json"
+        for env in (dict(self.env, GITHUB_REF="refs/heads/feature"),
+                    dict(self.env, GITHUB_REF="refs/pull/282/merge"),
+                    {k: v for k, v in self.env.items() if k != "GITHUB_EVENT_PATH"},
+                    dict(self.env, GITHUB_EVENT_PATH=str(event))):
+            with self.subTest(env=env.get("GITHUB_REF")):
+                self.assertStopsBeforeHistory("not_default_branch", env)
+        event.write_text(HOSTILE)
+        self.assertStopsBeforeHistory("not_default_branch", dict(self.env, GITHUB_EVENT_PATH=str(event)))
+        self.assertEqual(self.github.calls, [])
+
+    def test_wrong_repository(self):
+        for value in ("octocat/agentic-engineering", ""):
+            self.assertStopsBeforeHistory("wrong_repository", dict(self.env, GITHUB_REPOSITORY=value))
+        self.assertEqual(self.github.calls, [])
+
+    def test_the_cli_prints_one_line(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = tom.main(runner=lambda: tom.run(self.env, self.github, Clock()), env={})
+        self.assertEqual((code, out.getvalue()),
+                         (0, "classification=ordered-omission timeline=12 history=19 omission=end\n"))
+
+
 class FakeOpener:
     def __init__(self, response=None, error=None):
         self.response, self.error, self.requests = response, error, []
