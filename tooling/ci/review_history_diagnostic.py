@@ -1454,8 +1454,14 @@ def _gates_ran_pr_code(transport: Transport) -> bool:
     if len(files) >= FILES_LIMIT:
         return True
     for entry in files:
-        names = [entry.get(key) for key in ("filename", "previous_filename")] if isinstance(entry, dict) else [None]
-        if not isinstance(names[0], str) or any(isinstance(n, str) and n.startswith("tooling/ci/") for n in names):
+        if not isinstance(entry, dict):
+            return True
+        names = [entry.get("filename")]
+        # GitHub leaves the prior name out unless there is one, so a present unreadable one, or a rename without
+        # one, could hide a path under `tooling/ci/`.
+        if "previous_filename" in entry or entry.get("status") == "renamed":
+            names.append(entry.get("previous_filename"))
+        if any(not isinstance(name, str) or not name or name.startswith("tooling/ci/") for name in names):
             return True
     return False
 

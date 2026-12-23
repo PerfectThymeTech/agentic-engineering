@@ -1569,6 +1569,47 @@ class StageRunnerTest(unittest.TestCase):
         self.assertOutcome(result, "agree", "none")
         self.assertFalse(any(urlsplit(c[1]).path.endswith("/files") for c in calls))
 
+    def test_an_unreadable_file_list_entry_never_lets_gates_read_history(self):
+        def entry(**fields):
+            return {"filename": "docs/a.md", "status": "modified", **fields}
+        unreadable = [entry(previous_filename=value)
+                      for value in ({"path": "tooling/ci/x.py"}, ["tooling/ci/x.py"], 7, 0, True, False, None, "")]
+        unreadable += [entry(status="renamed"), entry(filename=""), entry(filename=None), entry(filename={}),
+                       {"status": "modified"}, None, "tooling/ci/x.py", ["docs/a.md"]]
+        for bad in unreadable:
+            for files in ([bad], [entry(), bad], [bad, entry()]):
+                with self.subTest(files=files):
+                    data = control()
+                    data["files"] = files
+                    result, _, calls = self.run_stage("gates", data)
+                    self.assertOutcome(result, "equivalence not established", "gates ran PR code")
+                    self.assertEqual(result.binding["reader_digest"], "unknown")
+                    self.assertEqual(history_calls(calls), [])
+
+        reads = []
+
+        def later_page(method, path, request):
+            if path.endswith("/files"):
+                reads.append(path)
+                if len(reads) == 2:
+                    return response(200, [entry(previous_filename={})])
+                return response(200, [entry()], link=f'<{API}{path}?per_page=100&page=2>; rel="next"')
+        result, _, calls = self.run_stage("gates", None, later_page)
+        self.assertEqual(len(reads), 2)
+        self.assertOutcome(result, "equivalence not established", "gates ran PR code")
+        self.assertEqual(history_calls(calls), [])
+
+    def test_a_readable_file_list_outside_the_gate_scripts_lets_gates_read(self):
+        for files in ([{"filename": "docs/a.md", "status": status} for status in ("added", "modified", "removed")],
+                      [{"filename": "docs/a.md"}],
+                      [{"filename": "docs/b.md", "status": "renamed", "previous_filename": "docs/a.md"}],
+                      [{"filename": "tooling/cipher.py", "status": "renamed", "previous_filename": "tooling/ci.py"}]):
+            with self.subTest(files=files):
+                data = control()
+                data["files"] = files
+                result, _, _ = self.run_stage("gates", data)
+                self.assertOutcome(result, "agree", "none")
+
     def test_a_derivation_that_differs_from_the_reader_is_reader_decision_differs(self):
         real = diagnostic.derive
 
