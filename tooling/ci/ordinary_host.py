@@ -546,11 +546,7 @@ def verify_limits(feature, assignment, evidence):
             "Preserve the shutdown reserve and session limit", "agent")
 
 
-def collect(feature, host, report):
-    assignment = host.assignment() if host is not None else None
-    require(assignment, "Native host binding unavailable; inspect only")
-    github = host.github()
-    evidence = host.observations()
+def observe_local(report):
     local = git("rev-parse", "HEAD")
     if report["local"] not in (None, local):
         withdraw(report, "pending", *PROGRESS)
@@ -558,8 +554,41 @@ def collect(feature, host, report):
                      unfinished=bool(git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")))
     if report["pending"] and report["unfinished"]:
         withdraw(report, "pending")
-    verify_writer(assignment, github, evidence, report)
-    action, pending = evidence["action"], report["pending"]
+
+
+def collect(feature, host, report):
+    assignment = host.assignment() if host is not None else None
+    require(assignment, "Native host binding unavailable; inspect only")
+    github = host.github()
+    evidence = host.observations()
+    observe_local(report)
+    pending = report["pending"]
+
+    def verify_pending(rules):
+        action = evidence["action"]
+        required = applicable_checks(feature, github["pr"], evidence, rules, "pre-save")
+        expected = [dict(workflow=workflow, name=name, task=action["task"], sha=action["local"], result="success")
+                    for workflow, name in required]
+        checks = host.local_checks()
+        require(checks == expected == action["pre_save"] and all(identifiers(c["workflow"]) for c in checks),
+                "Verify all publisher tests on the exact pending commit")
+        if pending == [action["local"]]:
+            ordinary.observe(report, "local Git and exact-commit publisher tests", pending=pending)
+
+    try:
+        verify_writer(assignment, github, evidence, report)
+    except (Stop, *INCOMPLETE):
+        # Losing the writer doesn't contradict a tested pending commit, but these same final reads still can.
+        claimed = bool(report["pending"])
+        if claimed:
+            withdraw(report, "pending")
+        with contextlib.suppress(Stop, *INCOMPLETE):
+            observe_local(report)
+            if claimed:
+                require(pending == [report["local"]] and not report["unfinished"], "Reconcile local work")
+                verify_approval(feature, github, evidence)
+                verify_pending(host.validation_policy())
+        raise
     earlier = {key: report[key] for key in PROGRESS}
     withdraw(report, *PROGRESS, *(["pending"] if pending else []))
     verify_approval(feature, github, evidence)
@@ -570,16 +599,6 @@ def collect(feature, host, report):
         if earlier["confirmed"] is not None and host_progress(feature, evidence) == earlier:
             ordinary.observe(report, "host-read history and introducing-commit validation", **earlier)
 
-    def verify_pending():
-        required = applicable_checks(feature, github["pr"], evidence, rules, "pre-save")
-        expected = [dict(workflow=workflow, name=name, task=action["task"], sha=action["local"], result="success")
-                    for workflow, name in required]
-        checks = host.local_checks()
-        require(checks == expected == action["pre_save"] and all(identifiers(c["workflow"]) for c in checks),
-                "Verify all publisher tests on the exact pending commit")
-        if pending:
-            ordinary.observe(report, "local Git and exact-commit publisher tests", pending=pending)
-
     try:
         verify_validation(feature, github, evidence, rules, host)
     except (Stop, *INCOMPLETE):
@@ -587,11 +606,11 @@ def collect(feature, host, report):
         with contextlib.suppress(Stop, *INCOMPLETE):
             verify_history()
             if pending:
-                verify_pending()
+                verify_pending(rules)
         raise
     verify_history()
-    if action["event"] == "save":
-        verify_pending()
+    if evidence["action"]["event"] == "save":
+        verify_pending(rules)
     verify_relays(feature, assignment, github, evidence["policy"])
     verify_limits(feature, assignment, evidence)
     # Freeze values before the child runs, even if the transport reuses mutable records.

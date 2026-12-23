@@ -1652,8 +1652,19 @@ class OrdinaryResumeTest(unittest.TestCase):
         def contradictory(last, latest):
             last[2]["action"]["pre_save"][0]["result"] = "failure"
 
+        def absent(last, latest):
+            del last[2]["action"]
+
         def takeover(last, latest):
             last[1]["takeovers"] = ["new owner"]
+
+        def takeover_and_failed(last, latest):
+            takeover(last, latest)
+            failed(last, latest)
+
+        def takeover_and_contradictory(last, latest):
+            takeover(last, latest)
+            contradictory(last, latest)
 
         def rerun(last, latest):
             last[1]["validation"]["runs"][0]["status"] = "in_progress"
@@ -1677,6 +1688,8 @@ class OrdinaryResumeTest(unittest.TestCase):
                 (unchanged, dirty, dict(withdrawn, unfinished=True)), (takeover, dirty, dict(withdrawn, unfinished=True)),
                 (failed, installed, withdrawn), (missing, installed, withdrawn), (stale, installed, withdrawn),
                 (unreadable, installed, withdrawn), (contradictory, installed, withdrawn),
+                (absent, installed, withdrawn),
+                (takeover_and_failed, installed, withdrawn), (takeover_and_contradictory, installed, withdrawn),
                 (rerun_and_failed, installed, withdrawn), (unapproved, installed, self.tips()),
                 (takeover, installed, kept), (rerun, installed, kept), (relays, installed, kept)):
             with self.subTest(change=change.__name__, child=child.__name__):
@@ -1689,6 +1702,44 @@ class OrdinaryResumeTest(unittest.TestCase):
                 self.assert_inspection(result)
                 self.assertNotIn("commit", result)
                 self.assert_facts(result, **known)
+
+    def test_host_refreshes_local_facts_when_the_final_writer_check_stops(self):
+        genuine = ordinary_host.verify_writer
+        resumed = self.host_reads()
+        sha, head = self.pending_task(), self.tips()["head"]
+        saved, checks = self.host_reads(), self.evidence["action"]["pre_save"]
+        rules = [dict(workflow=11, name="Harness", gate="published", tasks=[], paths=[]),
+                 dict(workflow=11, name="Unit", gate="pre-save", tasks=["T002"], paths=[])]
+        progress = dict(confirmed=["T001"], unproven=[])
+        saving = dict(rules=rules, save="T002", checks=[checks, checks])
+
+        def edit():
+            (self.work / "input.txt").write_text("edited during the check\n")
+
+        def move(commit):
+            self.git("reset", "-q", "--hard", commit)
+
+        # An edit or commit during the final writer check is a newer local observation than the one before it.
+        for name, start, first, change, options, known in (
+                ("save edited", sha, saved, edit, saving, dict(progress, local=sha, unfinished=True)),
+                ("save moved", sha, saved, partial(move, head), saving, dict(local=head, unfinished=False)),
+                ("resume edited", head, resumed, edit, {}, dict(progress, local=head, unfinished=True, pending=[])),
+                ("resume moved", head, resumed, partial(move, sha), {}, dict(local=sha, unfinished=False))):
+            with self.subTest(name):
+                move(start)
+                calls = []
+
+                def racing(*args):
+                    calls.append(args)
+                    if len(calls) > 1:
+                        change()
+                    return genuine(*args)
+
+                with patch.object(ordinary_host, "verify_writer", racing):
+                    result, _ = self.host_resume(deepcopy(first), deepcopy(first), **options)
+                self.assertEqual(2, len(calls))
+                self.assert_inspection(result)
+                self.assert_facts(result, **dict(self.tips(), **known))
 
     def test_host_git_reads_ignore_ambient_configuration_and_never_fetch(self):
         traced, fetched = self.work.parent / "traced", self.work.parent / "fetched"
