@@ -322,7 +322,12 @@ def deadline_opener(method: str, url: str, headers: dict, body: bytes | None, ti
 
         response = http.client.HTTPResponse(Source(), method=method)
         response.begin()
-        result = Response(response.status, {k.lower(): v for k, v in response.getheaders()}, response.read())
+        fields: dict = {}
+        for name, value in response.getheaders():
+            name = name.lower()
+            # A `Link` list may span several field lines; keep every one, in wire order (E5038142910).
+            fields[name] = f"{fields[name]}, {value}" if name == "link" and name in fields else value
+        result = Response(response.status, fields, response.read())
         if dog.fired:
             raise TimeoutError
         return result

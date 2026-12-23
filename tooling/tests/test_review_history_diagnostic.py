@@ -685,6 +685,55 @@ class TransportTest(unittest.TestCase):
                     self.assertEqual(sent, [f"{API}/{endpoint}"])
                     self.assertEqual([f["path"] for f in transport.faults if f["kind"] == "partial"], [path])
 
+    def test_every_link_field_on_the_wire_counts_toward_the_continuation(self):
+        # E5038142910: HTTP lets a `Link` list span several field lines; an unrelated relation in a later line can't
+        # hide an earlier `next`, so the listing is read on, and a fault on that page leaves the view incomplete.
+        endpoint = f"repos/{self.REPO}/issues/{self.PR}/timeline?per_page=100"
+        url = f"{API}/{endpoint}"
+        event = {"id": 1, "event": "labeled"}
+        following, first, prev = (f'<{url}&page=2>; rel="next"', f'<{url}&page=1>; rel="first"',
+                                  f'<{url}&page=1>; rel="prev"')
+
+        def served(*pages):
+            sent, fields = [], iter(pages)
+
+            def opener(method, url, headers, body, timeout):
+                sent.append(url)
+                found = next(fields)
+                if found is None:
+                    return wire(502, {"message": "bad gateway"})
+                return wire(200, [dict(event, id=len(sent))], *(("Link", value) for value in found))
+            transport = self.transport(opener)
+            transport.begin_stage("gates")
+            return transport, sent
+        read_on = {"next, then an unrelated field": ((following, first), ()),
+                   "an unrelated field, then next": ((first, following), ()),
+                   "next and last in separate fields": ((following, f'<{url}&page=2>; rel="last"'), ()),
+                   "one field": ((f"{following}, {first}",), ()),
+                   "exhausted across two fields": ((following,), (prev, first))}
+        for name, pages in read_on.items():
+            with self.subTest(name):
+                transport, sent = served(*pages)
+                listed = json.loads(transport.gh_text(["api", "--paginate", "--slurp", endpoint]))
+                view = transport.views["gates", "rest"]
+                self.assertEqual((len(listed), view.pages, view.complete, view.faults), (2, 2, True, set()))
+                self.assertEqual(sent, [url, f"{url}&page=2"])
+        for name, fields in {"next, then an unrelated field": (following, first),
+                             "an unrelated field, then next": (first, following)}.items():
+            with self.subTest(name, page2="fault"):
+                transport, sent = served(fields, None)
+                with self.assertRaises(subprocess.CalledProcessError):
+                    transport.gh_text(["api", "--paginate", "--slurp", endpoint])
+                view = transport.views["gates", "rest"]
+                self.assertFalse(view.complete)
+                self.assertEqual((view.pages, view.faults, sent), (1, {"unavailable"}, [url, f"{url}&page=2"]))
+        with self.subTest("a later page in a separate field without a usable next"):
+            transport, sent = served((first, f'<{url}&page=3>; rel="last"'))
+            with self.assertRaises(subprocess.CalledProcessError):
+                transport.gh_text(["api", "--paginate", "--slurp", endpoint])
+            view = transport.views["gates", "rest"]
+            self.assertEqual((view.complete, view.pages, view.faults, sent), (False, 0, {"partial"}, [url]))
+
     def test_http_errors_reach_the_reader_as_gh_failures_and_are_recorded(self):
         transport = self.transport(lambda *a: response(404, {"message": "Not Found"}))
         transport.begin_stage("gates")
@@ -968,6 +1017,20 @@ def answer(raw):
         conn.sendall(raw)
         conn.shutdown(socket.SHUT_WR)
     return handler
+
+
+def wire(status, data, *fields):
+    """`data` as one HTTP response with its header `fields` in wire order, parsed by the real `deadline_opener`
+    from a loopback peer (E5038142910)."""
+    body = json.dumps(data).encode()
+    head = [f"HTTP/1.1 {status} X", f"Content-Length: {len(body)}", *(f"{name}: {value}" for name, value in fields)]
+    peer = Peer(answer(("\r\n".join(head) + "\r\n\r\n").encode("latin-1") + body))
+    try:
+        return diagnostic.deadline_opener("GET", f"{API}/wire", {}, None, 5, wrap=lambda sock, host: sock,
+                                          resolver=lambda *a: [(socket.AF_INET, socket.SOCK_STREAM, 6, "",
+                                                                ("127.0.0.1", peer.port))])
+    finally:
+        peer.close()
 
 
 def slow_body(conn):
@@ -2563,6 +2626,22 @@ def timeline_links(*links):
     return override
 
 
+def wired_timeline(*fields):
+    """Like `timeline_links`, but page `n` comes through the real response parser with `fields[n]` as its `Link`
+    field lines in wire order, and a page whose fields are None answers 502 (E5038142910)."""
+    served = []
+
+    def override(method, path, request):
+        if path == "/repos/octo/repo/issues/14/timeline":
+            index = len(served) % len(fields)
+            served.append(index)
+            if fields[index] is None:
+                return wire(502, {"message": "bad gateway"})
+            return wire(200, control()["rest_timeline_pages"][index],
+                        ("X-Accepted-GitHub-Permissions", accepted(path)), *(("Link", v) for v in fields[index]))
+    return override
+
+
 def missing_actor(method, path, request):
     """The actor query with no actor for its first label event (E5031496341)."""
     if "nodes(ids:" in request.get("query", ""):
@@ -2675,6 +2754,21 @@ class OutcomePrecedenceTest(unittest.TestCase):
                     f'<{timeline}&page=1>; rel="prev", <{timeline}&page=1>; rel="first", <{timeline}&page=2>; rel="last"'))
                 self.assertEqual((result.outcome, result.reason), ("agree", "none"))
                 self.assertEqual(transport.views[stage, "rest"].pages, 2)
+
+    def test_a_next_link_in_an_earlier_field_is_followed_and_its_fault_never_agrees(self):
+        # E5038142910: every lock start is on the first REST page, so its prefix matches the reviewed set; a `next`
+        # in an earlier `Link` field line than an unrelated relation must still be followed through the real parser.
+        timeline = f"{API}/repos/octo/repo/issues/14/timeline?per_page=100"
+        following, first = f'<{timeline}&page=2>; rel="next"', f'<{timeline}&page=1>; rel="first"'
+        for name, fields in {"next, then an unrelated field": (following, first),
+                             "an unrelated field, then next": (first, following)}.items():
+            with self.subTest(name, page2="fault"):
+                self.assertBoth(("rest incomplete", "partial page"), override=wired_timeline(fields, None))
+            for stage in self.STAGES:
+                with self.subTest(name, stage=stage):
+                    result, transport, _ = self.runner.run_stage(stage, override=wired_timeline(fields, ()))
+                    self.assertEqual((result.outcome, result.reason), ("agree", "none"))
+                    self.assertEqual(transport.views[stage, "rest"].pages, 2)
 
     def test_an_unparseable_timeline_link_is_a_partial_page_never_a_diagnostic_error(self):
         # E5037302323: a `next` or `last` target the URL parser rejects leaves the REST view partial.
