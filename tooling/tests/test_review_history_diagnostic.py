@@ -4597,6 +4597,57 @@ class AccessIdentityTest(unittest.TestCase):
                 found, _, _ = self.identity(pages, status)
                 self.assertFalse(found)
 
+    def test_identity_follows_only_the_next_page_of_its_own_listing(self):
+        """A `next` link must continue the installation listing one page on (E5035486191)."""
+        listing = f"{API}/installation/repositories"
+        miss = {"total_count": 2, "repositories": [{"full_name": "other/a"}]}
+
+        def follow(*links, pages=None):
+            pages, calls = pages or [miss] * len(links), []
+
+            def opener(method, url, headers, body, timeout):
+                calls.append(url)
+                if len(calls) > len(pages):
+                    self.fail(f"identity sent another request: {url}")
+                link = links[len(calls) - 1] if len(calls) <= len(links) else None
+                return response(200, pages[len(calls) - 1], **({"link": link} if link else {}))
+            transport = diagnostic.Transport("octo/repo", 14, opener=opener)
+            return diagnostic.demonstrate_identity(transport), transport, calls
+
+        found, _, calls = self.identity([miss, {"total_count": 2, "repositories": [{"full_name": "octo/repo"}]}])
+        self.assertTrue(found)
+        self.assertEqual(calls[1], ("GET", f"{listing}?per_page=100&page=2"))
+        for link in (f'<{listing}?per_page=100&page=2>; rel="next"',
+                     '</installation/repositories?per_page=100&page=2>; rel="next"',
+                     f'<{listing}?page=2&per_page=100>; rel="next"'):
+            with self.subTest(valid=link):
+                found, _, calls = follow(link, pages=[miss, {"repositories": [{"full_name": "octo/repo"}]}])
+                self.assertTrue(found)
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(urlsplit(calls[1]).path, "/installation/repositories")
+                self.assertEqual(sorted(parse_qsl(urlsplit(calls[1]).query)), [("page", "2"), ("per_page", "100")])
+        for target in (f"{API}/repos/octo/repo/pulls/14",
+                       f"{API}/repos/octo/repo/issues/14/timeline?per_page=100&page=2",
+                       f"{API}/rate_limit", "/repos/octo/repo/issues/comments/1", f"{listing}?per_page=100",
+                       f"{listing}?per_page=100&page=1", f"{listing}?per_page=100&page=3",
+                       f"{listing}?per_page=50&page=2", f"{listing}?per_page=100&page=2&type=all",
+                       f"{listing}?page=2", f"{listing}?per_page=100&page=02",
+                       f"{listing}?per_page=100&page=2&page=2", f"{listing}?per_page=100&page=two",
+                       f"{listing}?per_page=100&page=2#frag", f"{listing}/?per_page=100&page=2",
+                       "https://example.com/installation/repositories?per_page=100&page=2",
+                       f"{API.replace('https:', 'http:')}/installation/repositories?per_page=100&page=2"):
+            with self.subTest(invalid=target):
+                found, transport, calls = follow(f'<{target}>; rel="next"')
+                self.assertFalse(found)
+                self.assertEqual(calls, [f"{listing}?per_page=100"])
+                self.assertEqual(transport.sent, 1)
+                self.assertEqual([r.path for r in transport.records], ["/installation/repositories"])
+        # A valid second page whose own `next` link is foreign proves nothing and sends nothing more.
+        found, _, calls = follow(f'<{listing}?per_page=100&page=2>; rel="next"',
+                                 f'<{API}/repos/octo/repo/pulls/14>; rel="next"')
+        self.assertFalse(found)
+        self.assertEqual(calls, [f"{listing}?per_page=100", f"{listing}?per_page=100&page=2"])
+
     def test_identity_stops_follow_their_scope(self):
         transport = diagnostic.Transport("octo/repo", 14, opener=RefusingOpener(self))
         with patch.object(transport, "send", side_effect=diagnostic.Stop("visibility uncertain")):

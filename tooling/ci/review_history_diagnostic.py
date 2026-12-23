@@ -2642,10 +2642,11 @@ INPUT_ENV = {"pr": "INPUT_PR", "approval": "INPUT_APPROVAL", "reference": "INPUT
 def demonstrate_identity(transport: Transport) -> bool:
     """The token is this repository's installation token: `GET /installation/repositories` lists it (R4, Q29).
 
-    A failed or non-matching listing leaves this stage's identity unknown. Caps and refused requests still stop
-    at their original scope.
+    A failed or non-matching listing, or a `next` link that doesn't continue it, leaves this stage's identity unknown.
+    Caps and refused requests still stop at their original scope.
     """
-    url, seen = f"{transport.api_url}/installation/repositories?per_page=100", set()
+    first = url = f"{transport.api_url}/installation/repositories?per_page=100"
+    seen: set[str] = set()
     try:
         while url and url not in seen and len(seen) < PAGE_CAP:
             seen.add(url)
@@ -2659,7 +2660,10 @@ def demonstrate_identity(transport: Transport) -> bool:
                    and r["full_name"].lower() == transport.repo.lower() for r in repositories):
                 return True
             following = _next_link(response.headers or {})
-            url = urljoin(url, following) if following else None
+            # Only the next page of this listing, with its parameters unchanged, can continue it (E5035486191).
+            url = _continuation(first, len(seen), following) if following else None
+            if following and url is None:
+                return False
     except (HttpError, urllib.error.URLError):
         return False
     except Stop as stop:
