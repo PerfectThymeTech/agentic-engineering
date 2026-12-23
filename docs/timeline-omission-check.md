@@ -142,8 +142,12 @@ either API is charged 1. Before each request, the run refuses to send it unless 
 allowance minus 1 still keeps at least 50% of that API's limit; an unknown
 allowance counts as not keeping it. After each response, an allowance below
 50% of the limit stops the run, the last response included, and so does a
-GraphQL response that reports a cost other than 0 or 1. Another job that
-uses the same allowance during the run shows up in the next response.
+GraphQL response that reports a cost other than 0 or 1. Error responses
+are checked too: a failed REST or GraphQL response that still reports its
+allowance, in its rate headers or in the `rateLimit` returned with GraphQL
+`errors`, stops the run with `rate_reserve` when that allowance is below
+50%, and no further request is sent. Another job that uses the same
+allowance during the run shows up in the next response.
 
 It stops rather than raise any of these limits:
 
@@ -184,7 +188,7 @@ A stop has no classification and no counts:
 | `stopped=wrong_repository` | It isn't running in the target repository. |
 | `stopped=authorization_missing` | No authorization ID, an ID that isn't 1 to 20 digits, or a comment that can't be read. |
 | `stopped=authorization_mismatch` | The authorization breaks a rule, or its head isn't #185's live head. |
-| `stopped=source_unavailable` | A history or head request failed or returned invalid data. |
+| `stopped=source_unavailable` | A history or head request failed or returned invalid data, and its response reported no allowance below 50%. |
 | `stopped=incomplete_read` | A read couldn't prove it reached its last page. |
 | `stopped=repeated_page` | A page's content, a cursor or an event repeated within one read. |
 | `stopped=invalid_event` | A start lacks a required field, or one is malformed. |
@@ -196,7 +200,7 @@ A stop has no classification and no counts:
 | `stopped=page_limit` | A read would need more than 10 pages. |
 | `stopped=request_limit` | The next request would exceed 40 history requests or 60 in total. |
 | `stopped=time_limit` | The history or job deadline was reached. |
-| `stopped=rate_reserve` | A request would leave less than 50% of an API's allowance, the allowance was unknown, a response reported less than 50%, or a GraphQL cost wasn't 0 or 1. |
+| `stopped=rate_reserve` | A request would leave less than 50% of an API's allowance, the allowance was unknown, a response reported less than 50% (a failed response included), or a GraphQL cost wasn't 0 or 1. |
 | `stopped=internal_error` | Anything else went wrong. |
 
 ## What the result doesn't decide

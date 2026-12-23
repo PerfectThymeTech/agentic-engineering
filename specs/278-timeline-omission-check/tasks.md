@@ -271,7 +271,7 @@ read.
   pages without event IDs; valid pages with unrelated ID-less events still
   pass. Update the existing test that expected requests after a repeat, and
   the repeated-page sentence in `docs/timeline-omission-check.md`.
-- [ ] T023 [US2] In `tooling/ci/timeline_omission.py`, keep the headers of an
+- [X] T023 [US2] In `tooling/ci/timeline_omission.py`, keep the headers of an
   HTTP error in the transport, and check the REST rate headers of a non-200
   response and the GraphQL `rateLimit` returned with `errors` against the
   reserve before reporting a source failure (FR-009, plan *Budget*). Below

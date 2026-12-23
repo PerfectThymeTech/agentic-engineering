@@ -828,6 +828,67 @@ class ReaderTest(unittest.TestCase):
                 reader = tom.Reader(github, known_budget())
                 self.assertStops("source_unavailable", lambda: tom.read_history(reader, HEAD))
 
+    def test_an_error_response_below_the_reserve_stops_with_no_later_request(self):
+        low = {"x-ratelimit-remaining": "10", "x-ratelimit-limit": "5000", "x-hostile": HOSTILE}
+        low_rate = {"cost": 1, "remaining": 10, "limit": 5000}
+        cases = (
+            ("rest 403", "pull", lambda r: tom.read_head(r),
+             lambda g, u, p, d: respond({"message": HOSTILE}, status=403, headers=low)),
+            ("rest 502 page", "timeline_page", lambda r: tom.read_timeline(r),
+             lambda g, u, p, d: respond({}, status=502, headers=low)),
+            ("rest invalid json", "pull", lambda r: tom.read_head(r),
+             lambda g, u, p, d: respond(None, raw=HOSTILE.encode(), headers=low)),
+            ("graphql errors", "labels", lambda r: tom.read_history(r, HEAD),
+             lambda g, u, p, d: respond({"errors": [{"message": HOSTILE}],
+                                         "data": {"rateLimit": low_rate, "repository": None}})),
+            ("graphql 502", "labels", lambda r: tom.read_history(r, HEAD),
+             lambda g, u, p, d: respond({}, status=502, headers=low)),
+        )
+        for name, route, read, hook in cases:
+            with self.subTest(name=name):
+                github = FakeGitHub(timeline_events(3), history_nodes(3))
+                github.patch[route] = hook
+                reader = tom.Reader(github, known_budget())
+                self.assertStops("rate_reserve", lambda: read(reader))
+                self.assertEqual(len(github.calls), 1)
+                self.assertStops("rate_reserve", lambda: tom.read_head(reader))
+                self.assertStops("rate_reserve", lambda: tom.read_history(reader, HEAD))
+                self.assertEqual(len(github.calls), 1)
+
+    def test_an_error_response_without_usable_rate_information_is_source_unavailable(self):
+        cases = {
+            "rest no headers": ("pull", lambda r: tom.read_head(r),
+                                lambda g, u, p, d: respond({}, status=403, headers={})),
+            "rest one header": ("pull", lambda r: tom.read_head(r),
+                                lambda g, u, p, d: respond({}, status=403,
+                                                           headers={"x-ratelimit-remaining": "10"})),
+            "rest hostile headers": ("timeline_page", lambda r: tom.read_timeline(r),
+                                     lambda g, u, p, d: respond({}, status=403, headers={
+                                         "x-ratelimit-remaining": HOSTILE, "x-ratelimit-limit": "5000"})),
+            "rest allowance above limit": ("pull", lambda r: tom.read_head(r),
+                                           lambda g, u, p, d: respond({}, status=403, headers={
+                                               "x-ratelimit-remaining": "6000", "x-ratelimit-limit": "5000"})),
+            "rest above the reserve": ("pull", lambda r: tom.read_head(r),
+                                       lambda g, u, p, d: respond({}, status=403)),
+            "graphql errors only": ("labels", lambda r: tom.read_history(r, HEAD),
+                                    lambda g, u, p, d: respond({"errors": [{"message": HOSTILE}], "data": None})),
+            "graphql malformed rate": ("labels", lambda r: tom.read_history(r, HEAD),
+                                       lambda g, u, p, d: respond({"errors": [{}], "data": {
+                                           "rateLimit": {"remaining": "10", "limit": 5000}}})),
+            "graphql above the reserve": ("labels", lambda r: tom.read_history(r, HEAD),
+                                          lambda g, u, p, d: respond({"errors": [{}], "data": {
+                                              "rateLimit": GRAPHQL_RATE}})),
+            "graphql 502 no headers": ("labels", lambda r: tom.read_history(r, HEAD),
+                                       lambda g, u, p, d: respond({}, status=502, headers={})),
+        }
+        for name, (route, read, hook) in cases.items():
+            with self.subTest(name=name):
+                github = FakeGitHub(timeline_events(3), history_nodes(3))
+                github.patch[route] = hook
+                reader = tom.Reader(github, known_budget())
+                self.assertStops("source_unavailable", lambda: read(reader))
+                self.assertEqual(len(github.calls), 1)
+
     def test_low_reserve_on_the_first_response(self):
         self.github.patch["pull"] = lambda g, u, p, d: respond(
             {"head": {"sha": HEAD}}, headers={"x-ratelimit-remaining": "10", "x-ratelimit-limit": "5000"})
@@ -1330,6 +1391,15 @@ class RunTest(unittest.TestCase):
         self.github.patch["timeline_page"] = lambda g, u, p, d: replace(d(u, p), headers=dict(d(u, p).headers, **low))
         self.assertEqual(self.outcome(), tom.Stopped("rate_reserve"))
 
+    def test_an_error_response_below_the_reserve_prints_only_the_fixed_line(self):
+        low = {"x-ratelimit-remaining": "2499", "x-ratelimit-limit": "5000", "x-hostile": HOSTILE}
+        self.github.patch["timeline_page"] = lambda g, u, p, d: respond({"message": HOSTILE}, status=403,
+                                                                         headers=low)
+        outcome = self.outcome()
+        self.assertEqual(tom.render(outcome), "stopped=rate_reserve")
+        self.assertIn("timeline", self.github.calls[-1][1])
+        self.assertEqual(len([c for c in self.github.calls if "timeline" in c[1]]), 1)
+
     def test_a_baseline_without_room_for_a_request_stops_before_any_other_read(self):
         for resource in ("core", "graphql"):
             with self.subTest(resource=resource):
@@ -1495,6 +1565,9 @@ class DocumentationTest(unittest.TestCase):
                        "same content as an earlier page of the same read",
                        "even when its events have no IDs",
                        "before the next page is requested",
+                       "a failed REST or GraphQL response that still reports its allowance",
+                       "its response reported no allowance below 50%",
+                       "a response reported less than 50% (a failed response included)",
                        "Before each request", "After each response",
                        "`GET /rate_limit`"):
             with self.subTest(phrase=phrase):
@@ -1558,6 +1631,17 @@ class UrllibTransportTest(unittest.TestCase):
         transport = tom.UrllibTransport("t", opener=FakeOpener(error=error))
         response = transport.send("GET", "https://api.github.com/repos/x", None, 7)
         self.assertEqual((response.status, response.body), (404, b""))
+
+    def test_http_errors_keep_their_headers(self):
+        headers = {"X-RateLimit-Remaining": "10", "X-RateLimit-Limit": "5000"}
+        for hdrs, expected in ((headers, {"x-ratelimit-remaining": "10", "x-ratelimit-limit": "5000"}),
+                               (None, {})):
+            with self.subTest(hdrs=hdrs):
+                error = tom.urllib.error.HTTPError("https://api.github.com/x", 403, HOSTILE, hdrs,
+                                                   io.BytesIO(HOSTILE.encode()))
+                transport = tom.UrllibTransport("t", opener=FakeOpener(error=error))
+                response = transport.send("GET", "https://api.github.com/repos/x", None, 7)
+                self.assertEqual((response.status, response.headers, response.body), (403, expected, b""))
 
     def test_oversized_bodies(self):
         opener = FakeOpener(FakeHTTPResponse(b" " * (tom.MAX_BODY + 1)))

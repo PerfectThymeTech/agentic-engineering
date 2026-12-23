@@ -549,8 +549,9 @@ class UrllibTransport:
                 status = response.status
                 received = {key.lower(): value for key, value in response.headers.items()}
         except urllib.error.HTTPError as error:
+            received = {key.lower(): value for key, value in (error.headers or {}).items()}
             error.close()
-            return Response(error.code, {}, b"")
+            return Response(error.code, received, b"")
         finally:
             signal.setitimer(signal.ITIMER_REAL, 0)
             signal.signal(signal.SIGALRM, previous)
@@ -604,7 +605,13 @@ class Reader:
         timeout = self.budget.baseline() if baseline else self.budget.request(api, history, page)
         try:
             response = self.transport.send(method, url, body, timeout)
-            if type(response) is not Response or response.status != 200:
+            if type(response) is not Response:
+                raise Stop("source_unavailable")
+            # Rate headers are checked before a failed or unparseable response becomes a source failure.
+            if response.status != 200 or (api == "rest" and not baseline):
+                self.budget.record(api, _header_int(response.headers.get("x-ratelimit-remaining")),
+                                   _header_int(response.headers.get("x-ratelimit-limit")))
+            if response.status != 200:
                 raise Stop("source_unavailable")
             return response, json.loads(response.body)
         except Stop:
@@ -623,17 +630,18 @@ class Reader:
 
     def rest(self, url: str, history: bool = True, page: bool = False) -> tuple[str | None, object]:
         response, data = self._send("rest", "GET", url, None, history, page)
-        self.budget.record("rest", _header_int(response.headers.get("x-ratelimit-remaining")),
-                           _header_int(response.headers.get("x-ratelimit-limit")))
         return response.headers.get("link"), data
 
     def graphql(self, query: str, variables: dict, history: bool = True,
                 page: bool = False) -> dict:
         body = json.dumps({"query": query, "variables": variables}).encode()
         _, data = self._send("graphql", "POST", GRAPHQL_URL, body, history, page)
-        if type(data) is not dict or "errors" in data or type(data.get("data")) is not dict:
+        payload = data.get("data") if type(data) is dict else None
+        rate = payload.get("rateLimit") if type(payload) is dict else None
+        if type(data) is not dict or "errors" in data or type(payload) is not dict:
+            if type(rate) is dict:
+                self.budget.record("graphql", rate.get("remaining"), rate.get("limit"))
             raise Stop("source_unavailable")
-        rate = data["data"].get("rateLimit")
         rate = rate if type(rate) is dict else {}
         self.budget.record("graphql", rate.get("remaining"), rate.get("limit"))
         self.budget.charged("graphql", rate.get("cost"))
