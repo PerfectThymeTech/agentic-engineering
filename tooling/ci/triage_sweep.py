@@ -82,6 +82,7 @@ to list the run.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -191,11 +192,11 @@ THREADS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: Str
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
     headRefOid
     reviewThreads(first: 50, after: $after) { pageInfo { hasNextPage endCursor }
-      nodes { id path isResolved isOutdated resolvedBy { login } comments(first: 100) { pageInfo { hasNextPage endCursor }
-        nodes { databaseId: fullDatabaseId url createdAt lastEditedAt isMinimized body author { login __typename } } } } } } } }"""
+      nodes { id path line originalLine isResolved isOutdated resolvedBy { login } comments(first: 100) { pageInfo { hasNextPage endCursor }
+        nodes { databaseId: fullDatabaseId url createdAt lastEditedAt isMinimized body authorAssociation author { login __typename } } } } } } } }"""
 COMMENTS_QUERY = """query($id: ID!, $after: String) { node(id: $id) {
   ... on PullRequestReviewThread { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
-    nodes { databaseId: fullDatabaseId url createdAt lastEditedAt isMinimized body author { login __typename } } } } } }"""
+    nodes { databaseId: fullDatabaseId url createdAt lastEditedAt isMinimized body authorAssociation author { login __typename } } } } } }"""
 # A grouped claim's own lock history, independent of the REST timeline (lock-sequence contract).
 LOCK_EVENTS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
@@ -579,6 +580,12 @@ def finding_state(thread: dict, decides: Callable[[str], bool],
     if decision.action == "apply":
         return FindingState(entry, "follow", decision=decision)
     return FindingState(entry, "human", "unproven")
+
+
+def root_revision(comment: dict) -> str:
+    """The finding's revision a publication guard binds: its edit time and the hash of its text."""
+    body = comment.get("body") if isinstance(comment.get("body"), str) else ""
+    return f"{comment.get('lastEditedAt') or ''}|{hashlib.sha256(body.encode('utf-8')).hexdigest()}"
 
 
 def thread_state(thread: dict, decides: Callable[[str], bool]) -> FindingState:
@@ -1221,7 +1228,9 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
     for guard in guards:
         thread = by_id.get(guard["thread"])
         if (not thread or thread["comments"][0]["databaseId"] != guard["root"] or thread["isResolved"] != guard["resolved"]
-                or (pr["head"]["sha"], quote(pr["head"]["ref"])) != (guard["head"], guard["branch"])):
+                or (pr["head"]["sha"], quote(pr["head"]["ref"])) != (guard["head"], guard["branch"])
+                or root_revision(thread["comments"][0]) != guard.get("revision")):
+            # The snapshot binds every acting thread to the finding text it showed the agent.
             raise ValueError("The original branch or review thread changed before publication.")
         # Re-read the live decision with the shared rule: no lock time decides which wording governs (FR-006).
         state = thread_state(thread, decides)

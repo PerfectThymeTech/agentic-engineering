@@ -1861,8 +1861,10 @@ class DecisionTest(unittest.TestCase):
         source = dict(reply(77, "triage: apply", 4, {"__typename": "User", "login": "owner"}), url=url)
         self.threads[0]["comments"].append(source)
         locked = dict(PR, state="open", draft=False, labels=[{"name": sweep.LOCK_LABEL}])
+        root = self.threads[0]["comments"][0]
         guard = {"thread": "PRRT_11", "root": 11, "source": url, "branch": "feature",
-                 "head": HEAD, "previous": "", "resolved": False, "action": "apply"}
+                 "head": HEAD, "previous": "", "resolved": False, "action": "apply",
+                 "revision": sweep.root_revision(root)}
         items = [{"type": "reply_to_pull_request_review_comment", "comment_id": 11, "body": blocked()}]
         env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "GITHUB_RUN_ATTEMPT": "1",
                "GH_AW_AGENT_OUTPUT": "detected.json", "INLINE_GUARDS": json.dumps([guard])}
@@ -1884,6 +1886,16 @@ class DecisionTest(unittest.TestCase):
                 sweep.main()
             self.assertNotIsInstance(inline.exception, sweep.GroupRefusal, "inline-only errors are unchanged")
             with patch.dict(source, {"body": "triage: leave this unchanged"}), self.assertRaises(ValueError):
+                sweep.main()
+            # The guard binds the finding the agent saw: an edit to its root after the snapshot, or a guard
+            # without that binding, refuses publication.
+            for changes in ({"lastEditedAt": at(5)}, {"body": root["body"] + " Also rename it."}):
+                with self.subTest(root=changes), patch.dict(root, changes), \
+                        self.assertRaisesRegex(ValueError, "review thread changed"):
+                    sweep.main()
+            unbound = {k: v for k, v in guard.items() if k != "revision"}
+            with patch.dict(os.environ, {"INLINE_GUARDS": json.dumps([unbound])}), \
+                    self.assertRaisesRegex(ValueError, "review thread changed"):
                 sweep.main()
             # The guard records the decision's wording; lock times never decide which one governs (FR-006).
             lock = {"event": "labeled", "label": {"name": sweep.LOCK_LABEL}, "created_at": at(5)}

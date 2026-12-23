@@ -300,3 +300,8 @@ task is marked `[P]`. Run them in order.
 2. **US2** (T007) removes the inference the issue rejects.
 3. **US3** (T008) gives legacy findings one concrete action.
 4. **Polish** (T009, T010) documents and validates the result.
+
+## Phase 7: Convergence
+
+- [X] T011 Build the locked snapshot's rows, wording and publication guards from the shared reader's one validated observation, guard every acting thread (standalone review, reject and explain included), and bind each guard to its root revision and decision edit time, rechecked at publication per FR-003, FR-006, FR-007 and FR-011 (partial)
+- [X] T012 Run the T007 matrix through the pre-check, snapshot, publication, gates, sweep and grouped selection with exact state and URL sets and no lock-history attribution reads for 0, 1,000, missing and reordered lock events per SC-002 (partial)
