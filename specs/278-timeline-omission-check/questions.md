@@ -1,29 +1,30 @@
 ---
 feature: 278-timeline-omission-check
-gate: clarify
-round: 4
-status: answered
-presentation_id: P278d
+gate: analyze
+round: 5
+status: open
+presentation_id: P278e
 ---
 
-# Open questions: clarify round 4
+# Open questions: analyze round 5
 
-**P278d** covers design revision 2 (spec
-[`9ed3403`](https://github.com/PerfectThymeTech/agentic-engineering/blob/9ed3403/specs/278-timeline-omission-check/spec.md)
-and the plan revision after it). It applies the four review decisions on this
-pull request (spec *Clarifications → Design revision 2*). Two choices need a
-person before analyze and a fresh implementation approval.
+**P278e** covers design revision 2 at
+[`c150dc5`](https://github.com/PerfectThymeTech/agentic-engineering/blob/c150dc55c8f8afc11aa1f4d290d9cb1fb04e3429/specs/278-timeline-omission-check/spec.md) (spec, plan and tasks after the P278d answers).
+Analyze pass 3 found two MEDIUM findings and nothing else: no constitution
+conflict, every FR and buildable SC has a task, and no task records evidence
+in `tasks.md`. Both need a person before the implementation approval is asked.
 
 The agent paused because these decisions need a human. Answer them from any
 device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
 
 - **On the pull request**, add one comment that starts with `@copilot`, for
-  example: `@copilot P278d Q12: A, Q13: B`. Copy the presentation ID P278d.
+  example: `@copilot P278e Q14: A, Q15: A`. Copy the presentation ID P278e.
 - **In a live agent session**, answer in chat when the agent asks.
 
 Name either or both ready IDs in one reply. Omitted items stay open.
-`Q12: yes` or `Q12: recommended` accepts the recommendation. Short answers
-allow five words. Write `defer Qn: <reason>` to defer a low-impact question.
+`Q14: yes` or `Q14: recommended` accepts the recommendation.
+`accept Q14: <reason>` accepts a MEDIUM finding as a known risk. Short answers
+allow ten words.
 
 Nothing here authorizes implementation, a workflow change, a dispatch, a
 hosted read, a policy or permission change, or a release of the
@@ -31,15 +32,57 @@ hosted read, a policy or permission change, or a release of the
 
 ## Ready
 
-None. Both questions are answered; the presented list, with its options and
-recommendations, is frozen at
-[`e6a4d41`](https://github.com/PerfectThymeTech/agentic-engineering/blob/e6a4d414096f13340269edbb6d1c309f49bcbb8e/specs/278-timeline-omission-check/questions.md).
+### Q14: Phase 6 structure
+
+**Question:** How should Phase 6 be structured so the review size can be
+measured? (T1, MEDIUM)
+
+Why it matters: Phase 6 has a descriptive title but holds `[US2]` and `[US3]`
+tasks ([tasks.md:162](https://github.com/PerfectThymeTech/agentic-engineering/blob/c150dc55c8f8afc11aa1f4d290d9cb1fb04e3429/specs/278-timeline-omission-check/tasks.md#L162)), so `size.py measure` rejects
+`tasks.md` and the review size can't be checked. One implement session takes
+one phase, so the structure also sets how many sessions Phase 6 needs.
+
+**Recommended:** Option A: each phase then delivers one story's revision, and
+the size check passes without labeling story work as shared.
+
+| Option | Description |
+| --- | --- |
+| A | Split Phase 6 into *Phase 6: User Story 2* (T015–T017), *Phase 7: User Story 3* (T018–T019) and *Phase 8: Polish* (T020). Task IDs, wording and dependencies unchanged; three implement sessions. |
+| B | Retitle it *Phase 6: Cross-cutting design revision 2* and keep all six tasks in it; one implement session. |
+| C | Accept as a known risk |
+| Short | Your own resolution (10 words or fewer) |
+
+### Q15: Hosted-run wording after the FR-010 blocker
+
+**Question:** How should the remaining hosted-run wording reflect the FR-010
+blocker? (I1, MEDIUM)
+
+Why it matters: the Phase 6 goal still lists "the trusted entry point" as work
+([tasks.md:164-166](https://github.com/PerfectThymeTech/agentic-engineering/blob/c150dc55c8f8afc11aa1f4d290d9cb1fb04e3429/specs/278-timeline-omission-check/tasks.md#L164-L166)), the Implementation Strategy says
+the hosted path "only runs later under a separate authorization"
+([tasks.md:230-232](https://github.com/PerfectThymeTech/agentic-engineering/blob/c150dc55c8f8afc11aa1f4d290d9cb1fb04e3429/specs/278-timeline-omission-check/tasks.md#L228-L232)), and the authorization contract
+gives dispatch steps with no mention of the block
+([contracts/authorization.md:1-18](https://github.com/PerfectThymeTech/agentic-engineering/blob/c150dc55c8f8afc11aa1f4d290d9cb1fb04e3429/specs/278-timeline-omission-check/contracts/authorization.md#L1-L18)).
+A reader could take these as permission to run what Q13 blocked.
+
+**Recommended:** Option A: every place that describes a run then states the
+block, matching spec FR-010 and the documentation task T018.
+
+| Option | Description |
+| --- | --- |
+| A | In `tasks.md`, reword the Phase 6 goal to record the blocker instead of the trusted entry point, and the Implementation Strategy to say the hosted run is blocked (FR-010) and to name Phase 6. Add one line atop `contracts/authorization.md`: these steps apply only after a separate human decision lifts the block. |
+| B | Reword `tasks.md` only; leave `contracts/authorization.md` as the procedure for after a lift. |
+| C | Accept as a known risk |
+| Short | Your own resolution (10 words or fewer) |
 
 ## Blocked
 
 None.
 
 ## Settled
+
+- P278d (clarify round 4) is frozen at
+  [`7b11ffe`](https://github.com/PerfectThymeTech/agentic-engineering/blob/7b11ffe7907881935b0835248fca7a245859c129/specs/278-timeline-omission-check/questions.md).
 
 - Q12 (head sample placement): **A**, around every read: REST samples
   before the first read and after each of the four reads (head₀–head₄), 21
