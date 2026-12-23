@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 9
+converge_passes: 10
 converge_gap_passes: 0
 review_rounds: 18
 updated: 2026-12-23
@@ -259,3 +259,8 @@ on the human's behalf.
 - 2026-12-23 — merged main 872994a cleanly (45e5403b); it changes no reader the diagnostic replays, and notify.py only gains a message
 - 2026-12-23 — converge pass 9 (full, initial; approval f1f7fb2) at 45e5403b tree ce1033a base 872994a: 80/80 keys checked (FR-001..015, US1-4 ACs, SC-001..008, plan R1-R10, T001..T026, constitution I-VII, 2 test groups), 0 omitted, 0 gaps, 0 open tasks; local checks success: full harness 1619 OK (2 CI-only skips; Linux, git 2.56.1, Node 24), check_action_pins, node --check, actionlint without ShellCheck; gh aw compile not rerun (no workflow changed since f6fbbf6); next=eligible; CI not yet run on this head
 - 2026-12-23 — converged after 9 pass(es); tests green
+- 2026-12-23 — review E5031496334 confirmed and fixed in c97f5d4 (design unchanged, spec edge case on missing next links, contracts/transport.md): a REST page with no usable next link that still advertises a later page (a next relation in another form, or a last page beyond this one, unreadable or without a target) is now a partial page, so a matching prefix of a longer timeline gives rest incomplete instead of agree in gates, sweep and the real pre-check; a last relation naming this page, or only first and prev, is still exhaustion. Authorization listing and identity reads keep their own fail-closed rules
+- 2026-12-23 — review E5031496338 confirmed and fixed in c97f5d4 (design unchanged, research.md R6): drift after the cut-off is read from the derived records even when the full boundary digests are unknown, so a late start with a malformed comment continuation or auxiliary shape fault gives observation changed (drift) instead of graphql inconsistent; access differs and reader decision differs keep precedence (tested)
+- 2026-12-23 — review E5031496341 confirmed and fixed in c97f5d4 (design unchanged, research.md R5, Q39): the pre-check report's lock counts are compared with lock starts counted before actor enrichment, and its timeline need with the decisive reply times, so a missing actor gives graphql inconsistent (invalid record) in the real pre-check like gates and sweep; a report whose labels or timeline pages, events or locks really differ still gives reader decision differs, with and without the missing actor. Each new regression failed on 8accf03 and passes on c97f5d4
+- 2026-12-23 — converge pass 10 (full, initial; approval f1f7fb2) at c97f5d4 tree 1a64bd0 base 872994a: 80/80 keys checked (FR-001..015, US1-4 ACs, SC-001..008, plan R1-R10, T001..T026, constitution I-VII, 2 test groups), 0 omitted, 0 gaps, 0 open tasks; approval drift none; merge tree equals head tree; local checks success: diagnostic module 198 OK, full harness 1627 OK (2 CI-only skips; Linux, git 2.56.1, Node 24), check_action_pins, node --check, gates check --require merge; actionlint and gh aw compile not rerun (no workflow changed since f6fbbf6); next=eligible; CI not yet run on this head
+- 2026-12-23 — converged after 10 pass(es); tests green
