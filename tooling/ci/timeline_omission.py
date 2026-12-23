@@ -676,8 +676,12 @@ def read_timeline(reader: Reader) -> tuple[tuple[ReviewStart, ...], set[str]]:
     url: str | None = f"{API}{_TIMELINE_PATH}?per_page={PAGE_SIZE}"
     last = None
     pages: list[tuple[object, object]] = []
+    digests: set[str] = set()
     while url is not None:
         link, body = reader.rest(url, page=True)
+        if type(body) is not list:
+            raise Stop("source_unavailable")
+        _digest(digests, body)
         pages.append((link, body))
         if last is None:
             last = rest_last_page(link)
@@ -691,6 +695,7 @@ def read_history(reader: Reader, head: str) -> tuple[tuple[ReviewStart, ...], se
     owner, name = REPOSITORY.split("/")
     cursor: str | None = None
     cursors: set[str] = set()
+    digests: set[str] = set()
     pages: list[object] = []
     while True:
         data = reader.graphql(HISTORY_QUERY, {"owner": owner, "name": name,
@@ -703,7 +708,8 @@ def read_history(reader: Reader, head: str) -> tuple[tuple[ReviewStart, ...], se
             raise Stop("head_changed")
         connection = _get(pull, "timelineItems")
         pages.append(connection)
-        _, more, cursor, _ = _connection(connection)
+        _, more, cursor, nodes = _connection(connection)
+        _digest(digests, nodes)
         if not more:
             break
         if not cursor:

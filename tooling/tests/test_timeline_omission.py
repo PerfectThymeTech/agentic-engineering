@@ -948,6 +948,37 @@ class ReaderTest(unittest.TestCase):
         self.assertStops("repeated_page", lambda: tom.read_history(self.reader, HEAD))
         self.assertEqual(self.budget.history, 2)
 
+    def test_a_repeated_page_stops_before_the_next_page_is_requested(self):
+        rest_pages = {"without ids": [{"event": "commented", "created_at": "2026-01-01T00:00:00Z"}] * 100,
+                      "with ids": [{"event": "commented", "node_id": f"IC_{i}"} for i in range(100)]}
+        for name, page in rest_pages.items():
+            with self.subTest(api="rest", name=name):
+                github = FakeGitHub(page + list(page) + timeline_events(12))
+                reader = tom.Reader(github, known_budget())
+                self.assertStops("repeated_page", lambda: tom.read_timeline(reader))
+                self.assertEqual(len(github.calls), 2)
+        unrelated = {"__typename": "LabeledEvent", "label": {"name": "bug"},
+                     "createdAt": "2026-01-01T00:00:00Z"}
+        graphql_pages = {"without ids": [unrelated] * 100,
+                         "with ids": [dict(unrelated, id=f"LE_bug_{i}") for i in range(100)]}
+        for name, page in graphql_pages.items():
+            with self.subTest(api="graphql", name=name):
+                github = FakeGitHub(history=page + list(page) + history_nodes(19))
+                reader = tom.Reader(github, known_budget())
+                self.assertStops("repeated_page", lambda: tom.read_history(reader, HEAD))
+                self.assertEqual(len(github.calls), 2)
+
+    def test_distinct_pages_without_ids_are_read_in_full(self):
+        when = [f"2025-01-01T00:{i // 60:02d}:{i % 60:02d}Z" for i in range(200)]
+        github = FakeGitHub([{"event": "commented", "created_at": t} for t in when] + timeline_events(12),
+                            [{"__typename": "LabeledEvent", "label": {"name": "bug"}, "createdAt": t}
+                             for t in when] + history_nodes(19))
+        reader = tom.Reader(github, known_budget())
+        timeline, _ = tom.read_timeline(reader)
+        history, _ = tom.read_history(reader, HEAD)
+        self.assertEqual((len(timeline), len(history)), (12, 19))
+        self.assertEqual(len(github.calls), 6)
+
 
 def broken_authorizations():
     """One change per authorization rule (contracts/authorization.md checks 2-8)."""
@@ -1187,7 +1218,7 @@ class RunTest(unittest.TestCase):
         page = [{"event": "commented", "created_at": "2026-01-01T00:00:00Z"}] * 100
         self.github = FakeGitHub(page + list(page) + timeline_events(12), history_nodes(19))
         self.assertEqual(self.outcome(), tom.Stopped("repeated_page"))
-        self.assertEqual(len([c for c in self.github.calls if "timeline" in c[1]]), 3)
+        self.assertEqual(len([c for c in self.github.calls if "timeline" in c[1]]), 2)
 
     def test_distinct_pages_of_unrelated_events_without_ids_classify(self):
         others = [{"event": "commented", "created_at": f"2025-01-01T00:{i // 60:02d}:{i % 60:02d}Z"}
@@ -1463,6 +1494,7 @@ class DocumentationTest(unittest.TestCase):
                        "a REST timeline page carries no revision of its own",
                        "same content as an earlier page of the same read",
                        "even when its events have no IDs",
+                       "before the next page is requested",
                        "Before each request", "After each response",
                        "`GET /rate_limit`"):
             with self.subTest(phrase=phrase):

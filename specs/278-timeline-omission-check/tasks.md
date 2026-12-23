@@ -259,7 +259,7 @@ generic source failure. The workflow isn't changed or dispatched (FR-010).
 `tooling/tests/test_timeline_omission.py`. No hosted run, dispatch or live
 read.
 
-- [ ] T022 [US2] In `tooling/ci/timeline_omission.py`, check each nonempty
+- [X] T022 [US2] In `tooling/ci/timeline_omission.py`, check each nonempty
   page for repeated content against the earlier pages of the same read as
   soon as it is received, before `read_timeline` follows the next REST
   `rel="next"` link and before `read_history` requests the next GraphQL

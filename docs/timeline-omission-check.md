@@ -129,7 +129,9 @@ were read at.
 
 **Repeated pages.** Within one read, a nonempty page with the same content
 as an earlier page of the same read stops the run with `repeated_page`,
-even when its events have no IDs. Pages are compared by a SHA-256 hash of
+even when its events have no IDs. Each page is checked as soon as it
+arrives, before the next page is requested, so a repeat stops the read
+without any later page being fetched. Pages are compared by a SHA-256 hash of
 their JSON with sorted keys. A repeated cursor, a link that goes back, or
 an event ID seen twice in one read stops it too. Unrelated events without
 IDs aren't rejected for that alone. The second pass starts a fresh
