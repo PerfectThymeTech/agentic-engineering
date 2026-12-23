@@ -511,9 +511,15 @@ class TaskPlan:
 
     def compare(self, text):
         """Compare the approved prefix positionally, including every continuation and separator."""
+        changes, sections, _ = self._compare(text)
+        return changes, sections
+
+    def _compare(self, text):
+        """Like compare, plus each appended task's number with its line and whether it is marked complete."""
         _validate_task_ids(text, "candidate")
         lines = text.split("\n")
         changes = []
+        appended = {}
         for i, (old, new) in enumerate(zip_longest(self.lines, lines[:len(self.lines)]), 1):
             if old == new:
                 continue
@@ -525,7 +531,7 @@ class TaskPlan:
                 changes.append(Difference("tasks.md", (i, i), (i, i) if new is not None else None,
                                           "Approved task text, order or structure changed", "material"))
         if len(lines) <= len(self.lines):
-            return changes, ()
+            return changes, (), appended
 
         # The final empty split field of a newline-terminated plan becomes the separator.
         i = len(self.lines) + int(not self.text.endswith("\n"))
@@ -556,6 +562,7 @@ class TaskPlan:
                         rule = "material" if same_obligation else "scope"
                         change = "Altered verification clause" if same_obligation else "Changed follow-up obligation"
                     changes.append(Difference("tasks.md", None, (i + 1, i + 1), change, rule))
+                    appended[number] = (i + 1, task[1] != " ")
                     instructions.append(expected)
                     i += 1
                 _require(instructions and i != end - 1, "Expected a nonempty phase without trailing text")
@@ -564,31 +571,47 @@ class TaskPlan:
         except ReviewRequired as exc:
             line = min(i + 1, len(lines))
             changes.append(Difference("tasks.md", None, (line, line), str(exc), "unsupported"))
-        return changes, tuple(sections)
+        return changes, tuple(sections), appended
 
 
 def _task_changes(approved, new, history):
     try:
         plan = TaskPlan(approved)
-        edits, current = plan.compare(_text(new))
-        yield from edits
-        if not edits and approved["tasks.md"].bytes != new.bytes:
-            yield Difference("tasks.md", _span(new), _span(new), "LF ↔ CRLF", "identical")
-
+        edits, current, appended = plan._compare(_text(new))
+    except (ReviewRequired, UnicodeError):
+        yield Difference("tasks.md", None, _span(new), "Ambiguous task identity or incomplete history", "unsupported")
+        return
+    later = []
+    opened = set()
+    complete = True
+    try:
         # Each previous section must still be an exact prefix, modulo real completion markers.
         previous = ()
         for data in history:
-            earlier, sections = plan.compare(data.decode("utf-8").replace("\r\n", "\n"))
+            earlier, sections, tasks = plan._compare(data.decode("utf-8").replace("\r\n", "\n"))
             problems = [diff for diff in earlier if not diff.allowed]
             if problems:
-                yield from (diff for diff in problems if diff not in edits)
-                return
+                later, complete = [diff for diff in problems if diff not in edits], False
+                break
             if sections[:len(previous)] != previous or current[:len(sections)] != sections:
-                yield Difference("tasks.md", None, _span(new), "Earlier convergence work changed", "material")
-                return
+                later = [Difference("tasks.md", None, _span(new), "Earlier convergence work changed", "material")]
+                complete = False
+                break
+            opened.update(number for number, (_, done) in tasks.items() if not done)
             previous = sections
     except (ReviewRequired, UnicodeError):
-        yield Difference("tasks.md", None, _span(new), "Ambiguous task identity or incomplete history", "unsupported")
+        later = [Difference("tasks.md", None, _span(new), "Ambiguous task identity or incomplete history",
+                            "unsupported")]
+        complete = False
+    # An appended task is new open work: only an earlier revision with it open proves a later tick.
+    claimed = {(line, line) for number, (line, done) in appended.items() if done and number not in opened}
+    for diff in edits:
+        if complete and diff.rule == "convergence" and diff.new_location in claimed:
+            diff = diff._replace(change=f"{diff.change.split(' ', 1)[0]} added already complete", rule="material")
+        yield diff
+    if not edits and approved["tasks.md"].bytes != new.bytes:
+        yield Difference("tasks.md", _span(new), _span(new), "LF ↔ CRLF", "identical")
+    yield from later
 
 
 class Result(NamedTuple):

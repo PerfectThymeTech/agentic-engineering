@@ -100,6 +100,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT_PR: ${{ github.event.pull_request.number || inputs.pr }}
           QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          QUEUE_HEAD: ${{ github.event.merge_group.head_sha }}
         run: |
           set -euo pipefail
           pr="${EVENT_PR}"
@@ -115,12 +117,23 @@ jobs:
           [[ "$pr" =~ ^[1-9][0-9]*$ ]] || exit 1
           # Live state, so a dispatched or queued run sees the labels and body as they are now.
           gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" > "${RUNNER_TEMP}/pr.json"
+          live="$(jq -er '.head.sha' "${RUNNER_TEMP}/pr.json")"
+          checkout="$(git rev-parse HEAD)"
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            live="$(jq -er '.head.sha' "${RUNNER_TEMP}/pr.json")"
-            if [ "${GITHUB_SHA}" != "${live}" ] || [ "$(git rev-parse HEAD)" != "${live}" ]; then
+            if [ "${GITHUB_SHA}" != "${live}" ] || [ "${checkout}" != "${live}" ]; then
               echo "::error::Dispatch revision does not match the live PR head. Rerun on the current PR branch."
               exit 1
             fi
+          elif [ "${GITHUB_EVENT_NAME}" = "merge_group" ]; then
+            # The queue commit is synthetic: check the queued tree here, and use
+            # the live PR head only for the approval history and PR-owned paths.
+            if [ -z "${QUEUE_HEAD}" ] || [ "${checkout}" != "${QUEUE_HEAD}" ]; then
+              echo "::error::Checkout does not match the merge queue commit. Rerun the queue entry."
+              exit 1
+            fi
+          elif [ -z "${EVENT_HEAD}" ] || [ "${EVENT_HEAD}" != "${live}" ] || [ "${checkout}" != "${live}" ]; then
+            echo "::error::Event revision does not match the live PR head. The newer push runs its own check."
+            exit 1
           fi
           echo "number=${pr}" >> "${GITHUB_OUTPUT}"
           gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${pr}/reviews?per_page=100" --jq '.[]' \
@@ -149,6 +162,11 @@ jobs:
               exit 1
             fi
             echo "approval_history=${head}" >> "${GITHUB_OUTPUT}"
+          fi
+          # Reviews, files and history must all come from the head read above.
+          if [ "$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" | jq -er .head.sha)" != "${live}" ]; then
+            echo "::error::The PR head changed while loading it. The newer push runs its own check."
+            exit 1
           fi
 
       - name: Count review threads

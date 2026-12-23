@@ -1595,6 +1595,39 @@ class TaskApprovalTest(ApprovalHistory):
         result = approval.evaluate(FEATURE, candidate=self.git("rev-parse", "HEAD"), **self.evidence())
         self.assertEqual(result.earliest_gate, "analyze")
 
+    def test_appended_tasks_start_open_before_any_completion_tick(self):
+        self.assertEqual(self.compare(self.ticked + self.section).decision, "retained")
+        for mark in ("X", "x"):
+            checked = self.section.replace("[ ]", f"[{mark}]")
+            with self.subTest(mark=mark):
+                result = self.compare(self.ticked + checked)
+                self.assertEqual((result.decision, result.earliest_gate), ("reopened", "analyze"))
+                self.assertEqual(result.differences[-1].change, "T002 added already complete")
+                self.assertEqual(result.differences[-1].new_location, (8, 8))
+        self.write("tasks.md", self.ticked + self.section.replace("[ ]", "[X]"))
+        self.assertEqual(approval.evaluate(FEATURE, **self.evidence()).earliest_gate, "analyze")
+
+        self.push_tasks(self.ticked + self.section, 5)
+        done = (self.ticked + self.section).replace("[ ]", "[X]")
+        self.write("tasks.md", done)
+        result = approval.evaluate(FEATURE, **self.evidence())
+        self.assertEqual((result.decision, result.D), ("retained", self.design))
+        later = self.section.replace("Phase 2", "Phase 3").replace("T002", "T003").replace("[ ]", "[X]")
+        self.write("tasks.md", done + later)
+        result = approval.evaluate(FEATURE, **self.evidence())
+        self.assertEqual((result.decision, result.earliest_gate), ("reopened", "analyze"))
+        self.assertEqual(result.differences[-1].change, "T003 added already complete")
+
+    def test_a_pushed_precompleted_append_cannot_be_ticked_into_retention(self):
+        checked = self.ticked + self.section.replace("[ ]", "[X]")
+        self.push_tasks(checked, 5)
+        for candidate in (None, self.candidate):
+            result = approval.evaluate(FEATURE, candidate=candidate, **self.evidence())
+            self.assertEqual((result.decision, result.earliest_gate), ("reopened", "analyze"))
+        self.squash_for_queue()
+        result = approval.evaluate(FEATURE, candidate=self.git("rev-parse", "HEAD"), **self.evidence())
+        self.assertEqual(result.earliest_gate, "analyze")
+
     def test_replacement_committed_before_head_is_not_a_new_baseline(self):
         self.push_tasks(self.ticked + self.section, 5)
         replacement = self.ticked + self.section.replace("Test", "Correct")

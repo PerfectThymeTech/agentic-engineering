@@ -796,21 +796,47 @@ class GateScriptsSourceTest(unittest.TestCase):
             self.assertNotIn("checkout helper executed", failed.stderr)
 
     @unittest.skipUnless(shutil.which("bash") and shutil.which("jq"), "workflow requires bash and jq")
-    def test_manual_dispatch_requires_live_head_and_checkout_to_match(self):
+    def test_every_event_binds_its_checkout_to_one_live_pr_head(self):
         block = self.WORKFLOW.split("      - name: Load the pull request", 1)[1].split("\n      - name:", 1)[0]
         script = dedent(block.split("        run: |\n", 1)[1])
-        with tempfile.TemporaryDirectory() as tmp:
-            head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-            for live, dispatched, ok in ((head, head, True), ("b" * 40, head, False), ("b" * 40, "b" * 40, False)):
-                env = dict(os.environ, GITHUB_EVENT_NAME="workflow_dispatch", EVENT_PR="42", QUEUE_REF="",
-                           GITHUB_REPOSITORY="o/r", GITHUB_SHA=dispatched, RUNNER_TEMP=tmp, GITHUB_OUTPUT=os.devnull,
-                           RESPONSE=json.dumps({"head": {"sha": live}}))
-                with self.subTest(live=live, dispatched=dispatched):
-                    run = subprocess.run(["bash", "-c", 'gh() { echo "$RESPONSE"; }\n' + script],
-                                         env=env, capture_output=True, text=True)
-                    self.assertEqual(run.returncode == 0, ok, run.stderr)
-                    if not ok:
-                        self.assertIn("::error::", run.stdout)
+        # The first read of the PR returns RESPONSE; later reads of it return LATER.
+        mock = ('gh() { if [ "$2" = repos/o/r/pulls/42 ] && [ -e "$RUNNER_TEMP/read" ]; then echo "$LATER"; '
+                'else [ "$2" = repos/o/r/pulls/42 ] && touch "$RUNNER_TEMP/read"; echo "$RESPONSE"; fi; }\n')
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        parent = subprocess.check_output(["git", "rev-parse", "HEAD~1"], text=True).strip()
+        other = "b" * 40
+        queue = "refs/heads/gh-readonly-queue/main/pr-42-" + "c" * 40
+        cases = (
+            # event, live head, later head, event head, dispatched SHA, queue head, ok
+            ("workflow_dispatch", head, head, "", head, "", True),
+            ("workflow_dispatch", other, other, "", head, "", False),
+            ("workflow_dispatch", other, other, "", other, "", False),
+            ("workflow_dispatch", head, other, "", head, "", False),
+            ("pull_request", head, head, head, other, "", True),
+            ("pull_request", other, other, head, other, "", False),
+            ("pull_request", other, other, other, other, "", False),
+            ("pull_request", head, head, "", other, "", False),
+            ("pull_request", head, other, head, other, "", False),
+            ("pull_request_review", head, head, head, other, "", True),
+            ("pull_request_review", other, other, head, other, "", False),
+            ("merge_group", parent, parent, "", head, head, True),
+            ("merge_group", head, head, "", head, head, True),
+            ("merge_group", parent, parent, "", head, parent, False),
+            ("merge_group", parent, parent, "", head, "", False),
+            ("merge_group", parent, head, "", head, head, False),
+        )
+        for event, live, later, event_head, dispatched, queue_head, ok in cases:
+            with self.subTest(event=event, live=live, later=later, event_head=event_head, queue_head=queue_head), \
+                    tempfile.TemporaryDirectory() as tmp:
+                env = dict(os.environ, GITHUB_EVENT_NAME=event, GITHUB_REPOSITORY="o/r", GITHUB_SHA=dispatched,
+                           EVENT_PR="" if event == "merge_group" else "42",
+                           QUEUE_REF=queue if event == "merge_group" else "", EVENT_HEAD=event_head,
+                           QUEUE_HEAD=queue_head, RUNNER_TEMP=tmp, GITHUB_OUTPUT=os.devnull,
+                           RESPONSE=json.dumps({"head": {"sha": live}}), LATER=json.dumps({"head": {"sha": later}}))
+                run = subprocess.run(["bash", "-c", mock + script], env=env, capture_output=True, text=True)
+                self.assertEqual(run.returncode == 0, ok, run.stdout + run.stderr)
+                if not ok:
+                    self.assertIn("::error::", run.stdout)
 
     def test_every_gate_script_runs_from_the_picked_directory(self):
         calls = re.findall(r"python3 (?:-I )?(\S+)", self.WORKFLOW)
