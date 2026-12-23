@@ -188,7 +188,7 @@ attribution, so missing, reordered or extra lock events change nothing.
 reader returns identical states, and the lock-history request counter for
 attribution stays at zero.
 
-- [ ] T007 [US2] Remove round inference from `tooling/ci/triage_sweep.py`:
+- [X] T007 [US2] Remove round inference from `tooling/ci/triage_sweep.py`:
   delete `lock_times`, `decisive_boundaries`, `LABELS_QUERY` and its read
   in `_read_review_history`, and the attribution use of `_label_locks`.
   `verified_review_history` reads `data-model.md` Read result.timeline as

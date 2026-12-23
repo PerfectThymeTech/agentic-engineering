@@ -686,28 +686,32 @@ class DecisionTest(unittest.TestCase):
                        for i, acquire in enumerate(independent_changes)]
         return [*rest, index, source], independent
 
-    def test_selection_claims_only_when_both_lock_histories_end_alike(self):
-        """Quickstart scenario 7: a disagreement leaves the index and the response untouched."""
-        cases = [("agree", (True, False), (True, False), ""),
-                 ("none", (), (), ""),
-                 ("REST hides the latest round", (True, False), (True, False, True, False), "lock_disagrees"),
-                 ("held", (True,), (True,), "lock_held")]
-        for name, rest_changes, independent_changes, code in cases:
-            events, independent = self.selection(rest_changes, independent_changes)
-            view = self.view(events)
-            with self.subTest(name), patch.object(sweep, "original_response", return_value=True), \
-                    patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
-                    patch.object(sweep, "run_gh") as write:
-                selected = sweep.grouped_decision(view, events, self.writer, False,
-                                                  load_lock_events=lambda: independent)
-                write.assert_not_called()
-                if code:
-                    self.assertIsNone(selected)
-                    self.assertIsNone(view.claim)
-                    self.assertEqual(view.status, sweep.group_status("selection", code))
-                    self.assertEqual(self.choose(*events).id, 401, "the response stays selectable")
-                else:
-                    self.assertEqual((selected.id, view.claim, view.status), (401, 401, ""))
+    def test_selection_reads_only_the_live_lock_label(self):
+        """FR-010 (P283a Q1): lock history, missing, reordered or disagreeing, never decides a selection."""
+        unlocked, held = dict(PR, labels=[]), dict(PR, labels=[{"name": sweep.LOCK_LABEL}])
+        unread = Mock(side_effect=AssertionError("selection reads no lock history"))
+        histories = [("agree", (True, False), (True, False)), ("none", (), ()),
+                     ("REST hides the latest round", (True, False), (True, False, True, False)),
+                     ("REST shows a held lock", (True,), ())]
+        for name, rest_changes, independent_changes in histories:
+            events, _ = self.selection(rest_changes, independent_changes)
+            for pr, code in ((unlocked, ""), (held, "lock_held"), ({k: v for k, v in PR.items() if k != "labels"},
+                                                                    "lock_incomplete")):
+                view = self.view(events, pr)
+                with self.subTest(name, labels=pr.get("labels")), \
+                        patch.object(sweep, "original_response", return_value=True), \
+                        patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
+                        patch.object(sweep, "run_gh") as write:
+                    selected = sweep.grouped_decision(view, events, self.writer, False, load_lock_events=unread)
+                    write.assert_not_called()
+                    if code:
+                        self.assertIsNone(selected)
+                        self.assertIsNone(view.claim)
+                        self.assertEqual(view.status, sweep.group_status("selection", code))
+                        self.assertEqual(self.choose(*events).id, 401, "the response stays selectable")
+                    else:
+                        self.assertEqual((selected.id, view.claim, view.status), (401, 401, ""))
+        unread.assert_not_called()
 
     def test_selection_reports_an_unreadable_original_without_claiming(self):
         """Quickstart scenario 20 (Q20, E8): a failed lookup is not an edited response."""
@@ -757,27 +761,7 @@ class DecisionTest(unittest.TestCase):
         self.assertEqual((view.claim, view.status), (401, sweep.group_status(
             "recovery", "waiting", actor="sweep", action="Recheck after 2026-12-15T04:00:05Z.")))
 
-    def test_unreadable_selection_lock_history_is_incomplete(self):
-        events, independent = self.selection((True, False), (True, False))
-        unnamed = [dict(event, node_id=None) if event["event"] == "unlabeled" else event for event in events]
-        for name, timeline, load in (
-                ("independent read failed", events, sweep.HistoryIncomplete("lock history unavailable")),
-                ("REST identity missing", unnamed, None)):
-            view = self.view(timeline)
-
-            def loader():
-                if load:
-                    raise load
-                return independent
-
-            with self.subTest(name), patch.object(sweep, "original_response", return_value=True), \
-                    patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
-                    patch.object(sweep, "run_gh") as write:
-                self.assertIsNone(sweep.grouped_decision(view, timeline, self.writer, False, load_lock_events=loader))
-                self.assertEqual((view.claim, view.status), (None, sweep.group_status("selection", "lock_incomplete")))
-                write.assert_not_called()
-
-    def test_selection_reads_lock_history_only_for_an_eligible_response(self):
+    def test_selection_without_an_eligible_response_reads_no_lock_history(self):
         index, _ = self.published()
         unread = Mock(side_effect=AssertionError("no response, no lock read"))
         with patch.object(sweep, "run_gh"), patch.object(sweep, "fetch_recent_triage_runs", return_value=[]):
@@ -791,7 +775,7 @@ class DecisionTest(unittest.TestCase):
                                                      load_lock_events=unread))
         unread.assert_not_called()
 
-    def test_sweep_reports_a_selection_lock_status_without_failing(self):
+    def test_sweep_selection_ignores_disagreeing_lock_histories(self):
         events, independent = self.selection((True, False), (True, False, True, False))
         with tempfile.TemporaryDirectory() as tmp:
             summary = Path(tmp) / "summary.md"
@@ -806,15 +790,13 @@ class DecisionTest(unittest.TestCase):
                     patch.object(sweep, "original_response", return_value=True), \
                     patch.object(sweep, "fetch_lock_events", return_value=independent) as read_locks, \
                     patch.object(sweep, "gh_text", return_value="main"), \
-                    patch.object(sweep, "run_gh") as write, redirect_stdout(StringIO()) as out:
+                    patch.object(sweep, "run_gh"), redirect_stdout(StringIO()) as out:
                 self.assertEqual(sweep.main(), 0)
-            line = sweep.group_status("selection", "lock_disagrees")
-            read_locks.assert_called_once_with(REPO, 14, HEAD)
-            write.assert_not_called()
-            self.assertEqual(out.getvalue().count(line), 1)
-            self.assertIn(f"PR #14: {line}", out.getvalue())
+            read_locks.assert_not_called()
+            self.assertNotIn("lock_disagrees", out.getvalue())
             self.assertNotIn("::error::", out.getvalue())
-            self.assertIn(f"| #14 | grouped | {line} |", summary.read_text(encoding="utf-8"))
+            self.assertIn("grouped response 401", out.getvalue())
+
     def test_queued_direct_sweep_never_claims_a_group_on_a_replaced_head(self):
         events = list(self.published())
         moved = dict(PR, head=dict(PR["head"], sha="b" * 40))
@@ -1474,10 +1456,13 @@ class DecisionTest(unittest.TestCase):
         thread["isResolved"] = True
         thread["comments"].insert(1, reply(77, "triage: reject", 1, {"__typename": "User", "login": "owner"}))
         thread["comments"].append(reply(201, self.reviewed_outputs()[0]["body"] + FOOTER, 8))
-        for verified, expected in ((True, set()), (False, {at(2)})):
+        states = {}
+        for verified in (True, False):
             with patch.object(sweep, "original_response", return_value=verified):
                 checked = sweep.with_group_history(REPO, 14, [thread], events, self.writer)
-                self.assertEqual(sweep.decisive_boundaries(checked, self.writer, []), expected)
+                states[verified] = sweep.thread_state(checked[0], self.writer).state
+        self.assertNotEqual(states[True], states[False])
+        self.assertEqual(states[True], "handled")
 
     def test_only_authenticated_completed_associations_clear_resolved_escalations(self):
         events = self.claimed()
@@ -1517,38 +1502,21 @@ class DecisionTest(unittest.TestCase):
         with patch.object(sweep, "original_response", return_value=False):
             self.assertEqual(counts()[0], 3)
 
-    def test_unconfirmed_escalation_blocks_preparation_and_publication(self):
-        locked = dict(PR, labels=[{"name": sweep.LOCK_LABEL}])
-        env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "GITHUB_RUN_ATTEMPT": "1",
-               "DECISION_ID": "401", "THREADS_JSON": "snapshot.json", "GH_AW_AGENT_OUTPUT": "detected.json"}
+    def test_a_missing_round_start_no_longer_blocks_the_shared_read(self):
+        """FR-006: the escalation's missing lock event is not evidence; no label history is read."""
         t = self.threads[0]
         t["isResolved"] = True
         t["comments"].insert(1, reply(77, "triage: reject", 1, {"__typename": "User", "login": "owner"}))
         t["comments"].append(reply(78, "Later reply." + FOOTER, 5))
-        events = [{"event": "labeled", "label": {"name": sweep.LOCK_LABEL}, "created_at": at(i)} for i in (1, 4)]
-        # The later reply has a confirmed lock. Only the escalation's start is missing.
-        labels = [{"id": "L4", "label": {"name": sweep.LOCK_LABEL}, "createdAt": at(4)}]
-        inline = dict(env, DECISION_ID="", INLINE_GUARDS=json.dumps([{"thread": t["id"]}]))
-        for mode, inputs in (("--prepare-group", env), ("--verify-decisions", env), ("--verify-decisions", inline)):
-            with self.subTest(mode=mode, grouped=bool(inputs["DECISION_ID"])), patch.dict(os.environ, inputs, clear=True), \
-                    patch.object(sys, "argv", ["sweep", mode]), patch.object(sweep, "select_prs", return_value=[locked]), \
-                    patch.object(sweep, "fetch_timeline", return_value=events), \
-                    patch.object(sweep, "fetch_threads", return_value=self.threads), \
-                    patch.object(sweep, "_pr_nodes", return_value=iter(labels)), \
-                    patch.object(sweep, "permission_checker", return_value=self.writer), \
-                    patch.object(Path, "read_text") as read, \
-                    patch.object(Path, "write_text") as write, patch.object(sweep, "validate_group") as validate, \
-                    redirect_stdout(StringIO()) as out:
-                self.assertEqual(sweep.main(), 1)
-                self.assertIn("Review history incomplete", out.getvalue())
-                errors = [line for line in out.getvalue().splitlines() if line.startswith("::error::")]
-                self.assertEqual(len(errors), 1)
-                stage = "preparation" if mode == "--prepare-group" else "publication"
-                self.assertEqual(errors[0].startswith(f"::error::Grouped decision {stage}: history_incomplete. "),
-                                 bool(inputs["DECISION_ID"]), "inline rounds keep their existing message")
-                read.assert_not_called()
-                write.assert_not_called()
-                validate.assert_not_called()
+        events = [{"event": "labeled", "label": {"name": sweep.LOCK_LABEL}, "created_at": at(4)}]
+        report = {}
+        with patch.object(sweep, "fetch_timeline", return_value=events), \
+                patch.object(sweep, "fetch_threads", return_value=self.threads), \
+                patch.object(sweep, "_review_head", return_value=HEAD), \
+                patch.object(sweep, "_pr_nodes", side_effect=AssertionError("no label history")):
+            _, threads = sweep.verified_review_history(REPO, 14, self.writer, head=HEAD, reader="publish", report=report)
+        self.assertEqual((report["coverage"], report["labels"]), ("complete", "removed"))
+        self.assertEqual(len(threads), len(self.threads))
 
     def test_grouped_permission_failure_is_one_line_without_the_login(self):
         locked = dict(PR, labels=[{"name": sweep.LOCK_LABEL}])
@@ -2037,7 +2005,6 @@ class LockSequenceTest(unittest.TestCase):
         old = [(True, "2026-12-15T00:10:00Z", 1), (False, "2026-12-15T00:10:30Z", 2)]
         start, release, restart, finish = (True, at(6), 10), (False, at(7), 11), (True, at(8), 12), (False, at(9), 13)
         cases = [
-            ("selection", [], ""), ("selection", old, ""), ("selection", [*old, start], "lock_held"),
             ("preparation", [*old, start], ""), ("publication", [*old, start], ""),
             ("preparation", old, "lock_missing"), ("publication", [*old, start, release], "lock_released"),
             ("preparation", [*old, start, release, restart], "lock_multiple"),
@@ -2048,8 +2015,10 @@ class LockSequenceTest(unittest.TestCase):
         for stage, changes, expected in cases:
             with self.subTest(stage=stage, changes=changes):
                 self.assertEqual(self.check(stage, *self.history(*changes)), expected)
-        with self.assertRaises(ValueError):
-            self.check("review", [], [])
+        for stage in ("review", "selection"):
+            # Selection reads only the live lock label (specs/283-direct-review-decisions FR-010).
+            with self.subTest(stage=stage), self.assertRaises(ValueError):
+                self.check(stage, [], [])
 
     def test_sources_must_agree_since_the_claim_but_not_before_it(self):
         old = [change for minute in range(10)
@@ -2062,8 +2031,7 @@ class LockSequenceTest(unittest.TestCase):
             with self.subTest(stage=stage, older="omitted"):
                 self.assertEqual(self.check(stage, rest, complete), "")
         hidden = self.history(*old, start)
-        for stage, rest_side in (("preparation", hidden[0][:-1]), ("recovery", hidden[0][:-1]),
-                                 ("selection", hidden[0][:-1])):
+        for stage, rest_side in (("preparation", hidden[0][:-1]), ("recovery", hidden[0][:-1])):
             with self.subTest(stage=stage, hidden="post-claim acquisition"):
                 self.assertEqual(self.check(stage, rest_side, hidden[1]), "lock_disagrees")
         moved = [dict(event, createdAt=at(7)) if event["createdAt"] == at(6) else event for event in hidden[1]]
@@ -2103,9 +2071,7 @@ class LockSequenceTest(unittest.TestCase):
         }
         for name, (rest_side, independent_side) in broken.items():
             claimed = "not a time" if name == "invalid claim time" else self.CLAIM
-            for stage in ("selection", "preparation", "recovery"):
-                if stage == "selection" and name == "invalid claim time":
-                    continue
+            for stage in ("preparation", "recovery"):
                 with self.subTest(name=name, stage=stage):
                     self.assertEqual(self.check(stage, rest_side, independent_side, claimed), "lock_incomplete")
 
@@ -2391,6 +2357,40 @@ class FindingStateTest(unittest.TestCase):
 
     def r(self, number):
         return f"{PR_URL}#discussion_r{number}"
+
+    def test_lock_events_never_change_any_readers_states(self):
+        """SC-002: 0 or 1,000 unrelated, missing or reordered lock events give identical per-finding states,
+        and no reader makes a lock-history request to attribute a decision."""
+        threads = [finding(1, escalate(2, 2), decide(3, "triage: apply", 3), outcome(4, f"{FIX}\n{linked(1, 3)}", 5)),
+                   finding(11, escalate(12, 2), decide(13, "triage: reject -- not needed", 4)),
+                   finding(21, escalate(22, 2)),
+                   finding(31, escalate(32, 2), decide(33, "triage: apply", 3), outcome(34, FIX, 5))]
+        locks = [lock_event(i % 2 == 0, f"2026-12-15T{i // 3600 % 24:02d}:{i // 60 % 60:02d}:{i % 60:02d}Z", i)[0]
+                 for i in range(1000)]
+        histories = {"none": [], "1,000 unrelated": locks, "missing": locks[1::2], "reordered": locks[::-1],
+                     "only a release": locks[1:2]}
+        read_locks = Mock(side_effect=AssertionError("no lock-history request"))
+        graphql = Mock(side_effect=AssertionError("no timelineItems request"))
+        observed = {}
+        for name, timeline in histories.items():
+            with self.subTest(name), patch.object(sweep, "_review_head", return_value=HEAD), \
+                    patch.object(sweep, "fetch_timeline", return_value=timeline), \
+                    patch.object(sweep, "fetch_threads", return_value=[dict(t) for t in threads]), \
+                    patch.object(sweep, "fetch_lock_events", read_locks), patch.object(sweep, "_pr_nodes", graphql), \
+                    redirect_stdout(StringIO()) as out:
+                _, read = sweep.verified_review_history(REPO, PR["number"], self.decides, reader="gates")
+                report = json.loads(out.getvalue().removeprefix("Review history: "))
+                self.assertEqual((report["coverage"], report["labels"]), ("complete", "removed"))
+                states = {(s.entry, s.state, s.reason, s.decision.url if s.decision else None)
+                          for s in (sweep.thread_state(t, self.decides) for t in read)}
+                self.check_readers(read, {})
+                observed[name] = (states, sweep.review_thread_counts(read, self.decides))
+        self.assertEqual(observed["none"][0], {("E1", "handled", "", None), ("E11", "follow", "", self.r(13)),
+                                               ("E21", "human", "escalated", None),
+                                               ("E31", "human", "legacy", None)})
+        self.assertEqual(set(map(repr, observed.values())), {repr(observed["none"])})
+        read_locks.assert_not_called()
+        graphql.assert_not_called()
 
     def test_two_decisions_on_different_threads(self):
         threads = [finding(1, escalate(2, 2), decide(3, "triage: apply", 3),

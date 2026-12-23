@@ -768,7 +768,7 @@ jobs:
 
           report = {"reader": "snapshot", "revision": revision(os.environ.get("HARNESS_SHA")),
                     "head": "unknown", "started": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    "timeline": "unknown", "labels": "unknown"}
+                    "timeline": "unknown", "labels": "removed"}
 
           def log_history(reason=""):
               print("Review history: " + json.dumps(dict(report, reason=reason,

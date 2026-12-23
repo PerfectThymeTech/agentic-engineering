@@ -284,6 +284,11 @@ class View:
     def __init__(self, repo: str, pr: dict, timeline: list[dict], entries: list[tuple]):
         self.repo, self.number, self.head = repo, pr["number"], pr["head"]["sha"]
         self.branch = quote(pr["head"].get("ref") or "")
+        # The live labels of this read; None when they weren't read, so selection can't establish the lock.
+        labels = pr.get("labels")
+        self.labels = (frozenset(label["name"] for label in labels)
+                       if isinstance(labels, list) and all(isinstance(label, dict) and isinstance(label.get("name"), str)
+                                                           for label in labels) else None)
         self.url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/pull/{self.number}"
         indexes = index_comments(timeline)
         if len(indexes) > 1:

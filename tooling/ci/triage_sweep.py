@@ -196,11 +196,6 @@ THREADS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: Str
 COMMENTS_QUERY = """query($id: ID!, $after: String) { node(id: $id) {
   ... on PullRequestReviewThread { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
     nodes { databaseId: fullDatabaseId url createdAt lastEditedAt isMinimized body author { login __typename } } } } } }"""
-LABELS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: String) {
-  repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
-    headRefOid
-    timelineItems(itemTypes: [LABELED_EVENT], first: 100, after: $after) { pageInfo { hasNextPage endCursor }
-      nodes { ... on LabeledEvent { id createdAt label { name } } } } } } }"""
 # A grouped claim's own lock history, independent of the REST timeline (lock-sequence contract).
 LOCK_EVENTS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
@@ -210,7 +205,7 @@ LOCK_EVENTS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after:
       nodes { __typename ... on LabeledEvent { id createdAt label { name } }
               ... on UnlabeledEvent { id createdAt label { name } } } } } } }"""
 LOCK_EVENT_PAGES = 10
-LOCK_STAGES = ("selection", "preparation", "publication", "recovery")
+LOCK_STAGES = ("preparation", "publication", "recovery")
 
 
 def _login(user: dict | None) -> str:
@@ -413,100 +408,12 @@ def untriaged_copilot_threads(threads: list[dict]) -> int:
     return count
 
 
-def lock_times(timeline: list[dict]) -> list[str]:
-    return [event.get("created_at") or "" for event in timeline
-            if event.get("event") == "labeled" and (event.get("label") or {}).get("name") == LOCK_LABEL]
-
-
 def _kind(comment: dict) -> str:
     """The kind of a `triage:` reply, as the triage workflow's thread snapshot names it: apply, reject,
     explain, or instructions."""
     found = DECISION.search(comment.get("body") or "")
     word = found.group(1).lower() if found else ""
     return word if word in ("apply", "reject", "explain") else "instructions"
-
-
-def _is_explain(comment: dict) -> bool:
-    return _kind(comment) == "explain"
-
-
-def _answered(comments: list[dict], question: dict) -> bool:
-    """A `triage: explain` question whose answer, a later triage reply, links it."""
-    link = re.compile(rf"discussion_r{question.get('databaseId')}\b")
-    return any((c.get("createdAt") or "") > (question.get("createdAt") or "") and is_triage_reply(c)
-               and link.search(c.get("body") or "") for c in comments)
-
-
-def blocked_fix(thread: dict, escalation: dict, decides: Callable[[str], bool]) -> triage_decisions.Handoff | None:
-    """Only the linked decision is spent, even when it arrived after the round took its lock."""
-    receipt = triage_decisions.handoff(escalation)
-    comments = thread["comments"]
-    if not receipt or receipt.entry != f"E{comments[0].get('databaseId')}":
-        return None
-    if thread.get("grouped_handoff") and thread["grouped_handoff"] == escalation.get("databaseId"):
-        return receipt
-    for c in comments:
-        if (c.get("url") == receipt.source and c["createdAt"] < escalation["createdAt"]
-                and (c.get("author") or {}).get("__typename") == "User" and decides(_login(c["author"]))
-                and DECISION.search(c.get("body") or "") and _kind(c) in ("apply", "instructions")):
-            return receipt
-    return None
-
-
-def verified_recheck(comments: list[dict], decision: dict) -> dict | None:
-    if not decision.get("url") or _kind(decision) not in ("apply", "instructions"):
-        return None
-    root = comments[0].get("databaseId")
-    line = triage_decisions.recheck_line(root, decision["url"])
-    replies = [c for c in comments[1:] if is_triage_reply(c)]
-    prior = next((c for c in reversed(replies) if ESCALATION.match(c.get("body") or "")), None)
-    receipt = triage_decisions.handoff(prior) if prior else None
-    if not receipt or receipt.entry != f"E{root}":
-        return None
-    reply = replies[-1]
-    body = reply.get("body") or ""
-    if (prior["createdAt"] < decision["createdAt"] < reply["createdAt"]
-            and not reply.get("lastEditedAt") and not reply.get("isMinimized")
-            and line in body.splitlines() and triage_decisions.completed(body, "apply")):
-        return reply
-    return None
-
-
-def _newest_decision(comments: list[dict], since: str, decides: Callable[[str], bool]) -> dict | None:
-    # Pages are chronological. Reverse order also prefers the later comment on ties.
-    for comment in reversed(comments):
-        if (comment.get("createdAt") or "") <= since or not DECISION.search(comment.get("body") or ""):
-            continue
-        author = comment.get("author") or {}
-        if not author.get("__typename") or not _login(author):
-            raise HistoryIncomplete("missing decision author")
-        if author["__typename"] == "User" and decides(_login(author)):
-            return comment
-    return None
-
-
-def _round_decision(thread: dict, decides: Callable[[str], bool], locks: list[str]) -> dict | None:
-    """The decision a round start would attribute. Only `decisive_boundaries` uses it, to choose which round
-    starts to corroborate; it never decides a finding's state (finding_state does)."""
-    comments = thread.get("comments") or []
-    # Only replies count as triage output: a reviewer's own comment may quote the footer.
-    last = max((i for i, c in enumerate(comments) if i > 0 and is_triage_reply(c)), default=-1)
-    since = ""
-    if last != -1:
-        replied = comments[last].get("createdAt") or ""
-        since = max((lock for lock in locks if lock <= replied), default=replied)
-    newest = _newest_decision(comments, since, decides)
-    if not newest:
-        return None
-    if last != -1 and (receipt := blocked_fix(thread, comments[last], decides)) and receipt.source == newest.get("url"):
-        return None
-    if verified_recheck(comments, newest):
-        return None
-    if _is_explain(newest) and _answered(comments, newest):
-        return None
-    if thread.get("isResolved") and _kind(newest) == "reject":
-        return None
-    return newest
 
 
 # --- The direct decision rule (specs/283-direct-review-decisions/contracts/decision-rule.md) ---
@@ -955,31 +862,6 @@ def waiting_since(thread: dict, decides: Callable[[str], bool]) -> str:
     return max([c["createdAt"] for c in (comments[0], *replies)] + edited)
 
 
-def _round_escalation(thread: dict, decides: Callable[[str], bool], locks: list[str]) -> dict | None:
-    """The escalation a round start would leave waiting. Only `decisive_boundaries` uses it (_round_decision)."""
-    comments = thread.get("comments") or []
-    # Only replies count: a reviewer's own comment may quote an escalation.
-    escalations = [c for i, c in enumerate(comments)
-                   if i > 0 and is_triage_reply(c) and ESCALATION.match(c.get("body") or "")]
-    if not escalations:
-        return None
-    escalation = escalations[-1]
-    escalated_at = escalation.get("createdAt") or ""
-    since = max((lock for lock in locks if lock <= escalated_at), default=escalated_at)
-    newest = _newest_decision(comments, since, decides)
-    if (thread.get("grouped_completed", "") > escalated_at
-            and (not newest or newest["createdAt"] < thread["grouped_completed"])):
-        return None
-    receipt = blocked_fix(thread, escalation, decides)
-    if receipt and newest and _kind(newest) not in ("reject", "explain"):
-        if newest.get("url") == receipt.source:
-            return escalation
-        # Manual resolution and an unsupported "Applied" reply cannot retire a blocked fix.
-        if not _round_decision(thread, decides, locks) and not verified_recheck(comments, newest):
-            return escalation
-    return escalation if newest is None or _is_explain(newest) else None
-
-
 def with_group_history(repo: str, number: int, threads: list[dict], timeline: list[dict],
                        decides: Callable[[str], bool], *, graphql: Callable[..., dict] | None = None) -> list[dict]:
     """A completed grouped decision needs both the live source and triage's own reply after the escalation.
@@ -1147,11 +1029,8 @@ def grouped_decision(view: triage_decisions.View, timeline: list[dict], decides:
         if any(r.get("status") != "completed" for r in _runs_for(
                 fetch_recent_triage_runs(view.repo, selected.created), view.number)):
             return None
-        # Never claim what preparation could not prove: both lock histories must end alike, unheld.
-        try:
-            code = claim_lock_check("selection", timeline, load_lock_events())
-        except HistoryIncomplete:
-            code = "lock_incomplete"
+        # Selection reads only the live lock label; lock history never decides a finding (FR-010).
+        code = "lock_incomplete" if view.labels is None else "lock_held" if LOCK_LABEL in view.labels else ""
         if code:
             view.status = group_status("selection", code)
             return None
@@ -1620,50 +1499,6 @@ def fetch_threads(repo: str, number: int, *, head: str | None = None) -> list[di
     return threads
 
 
-def decisive_boundaries(threads: list[dict], decides: Callable[[str], bool], locks: list[str]) -> set[str]:
-    """Check decision authority and find sensitive replies before reporting coverage."""
-    boundaries = set()
-    for thread in threads:
-        if not thread["isResolved"]:
-            # Open threads use the observed starts and never need a second history.
-            _round_decision(thread, decides, locks)
-            _round_escalation(thread, decides, locks)
-            continue
-        decision = _round_decision(thread, decides, [""])
-        replies = [c for c in thread["comments"][1:] if is_triage_reply(c)]
-        if not replies:
-            continue
-        # An earliest possible start includes every candidate. Moving it to the
-        # reply excludes the newest one iff it arrived no later than the reply.
-        latest = replies[-1]["createdAt"]
-        if decision and decision["createdAt"] <= latest:
-            boundaries.add(latest)
-        escalation = next((c for c in reversed(replies) if ESCALATION.match(c["body"])), None)
-        if escalation:
-            at = escalation["createdAt"]
-            if _round_escalation(thread, decides, [""]) != _round_escalation(thread, decides, [at]):
-                boundaries.add(at)
-    return boundaries
-
-
-def _label_locks(events: Iterator[dict], time_field: str) -> list[str]:
-    locks = []
-    seen = set()
-    previous = ""
-    for event in events:
-        if time_field == "createdAt":
-            if not isinstance(event["id"], str) or not event["id"] or event["id"] in seen:
-                raise HistoryIncomplete("invalid label event identity")
-            seen.add(event["id"])
-        name = event["label"]["name"]
-        if not isinstance(name, str) or not name:
-            raise HistoryIncomplete("missing label identity")
-        previous = event[time_field] = _ordered_time(event[time_field], previous)
-        if name == LOCK_LABEL:
-            locks.append(previous)
-    return locks
-
-
 def fetch_lock_events(repo: str, number: int, head: str) -> list[dict]:
     """The independent lock history: bounded, bound to `head`, and never a partial read."""
     if not _is_revision(head):
@@ -1724,13 +1559,9 @@ def claim_lock_check(stage: str, timeline: list[dict], lock_events: list[dict], 
         raise ValueError(f"unknown lock stage: {stage}")
     try:
         rest, independent = _lock_sequence(timeline, True), _lock_sequence(lock_events, False)
-        since = _ordered_time(claimed_at, "") if stage != "selection" else ""
+        since = _ordered_time(claimed_at, "")
     except (TypeError, ValueError, OverflowError):
         return "lock_incomplete"
-    if stage == "selection":
-        if rest[-1:] != independent[-1:]:
-            return "lock_disagrees"
-        return "lock_held" if rest and rest[-1][0] == "acquire" else ""
     rest = [event for event in rest if event[2] >= since]
     if rest != [event for event in independent if event[2] >= since]:
         return "lock_disagrees"
@@ -1783,7 +1614,7 @@ def verified_review_history(repo: str, number: int, decides: Callable[[str], boo
     own = report is None
     fresh = {"reader": reader, "revision": _reader_revision(reader), "head": "unknown",
              "started": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-             "timeline": "unknown", "labels": "unknown", "coverage": "incomplete", "reason": ""}
+             "timeline": "unknown", "labels": "removed", "coverage": "incomplete", "reason": ""}
     if own:
         report = fresh
     else:
@@ -1809,30 +1640,17 @@ def verified_review_history(repo: str, number: int, decides: Callable[[str], boo
 
 def _read_review_history(repo: str, number: int, decides: Callable[[str], bool],
                          report: dict) -> tuple[list[dict], list[dict]]:
-    """Read one stable observation. Confirm only starts that could affect resolved work."""
+    """Read one stable observation. Label events never attribute a decision, so no lock history is read."""
     head = report["head"]
     if head == "unknown":
         raise HistoryIncomplete("missing PR head")
     stats = {}
     timeline = fetch_timeline(repo, number, verify=True, stats=stats)
-    locks = _label_locks((e for e in timeline if e["event"] == "labeled"), "created_at")
-    report["timeline"] = dict(stats, locks=len(locks))
+    report["timeline"] = stats
     threads = with_group_history(repo, number, fetch_threads(repo, number, head=head), timeline, decides)
-    boundaries = decisive_boundaries(threads, decides, locks)
-    if boundaries:
-        stats = {}
-        labels = _pr_nodes(repo, number, LABELS_QUERY, "timelineItems", head, stats)
-        independent = _label_locks(labels, "createdAt")
-        report["labels"] = dict(stats, locks=len(independent))
-        for reply in sorted(boundaries):
-            primary = max((t for t in locks if t <= reply), default=None)
-            other = max((t for t in independent if t <= reply), default=None)
-            if not primary or not other:
-                raise HistoryIncomplete("missing round start")
-            if primary != other:
-                raise HistoryIncomplete("round starts disagree")
-    else:
-        report["labels"] = "not required"
+    for thread in threads:
+        # Establish every finding's authority inside the observation, so no reader reports an unread one as clean.
+        thread_state(thread, decides)
     if _review_head(repo, number) != head:
         raise HistoryIncomplete("PR head changed")
     return timeline, threads
