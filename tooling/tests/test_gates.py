@@ -1100,7 +1100,7 @@ class TriageSweepTest(unittest.TestCase):
     def reply(cls, at, body, login="maintainer", kind="User", rid=0):
         rid = rid or next(cls.IDS)
         return {"databaseId": rid, "url": f"{cls.PR_URL}#discussion_r{rid}", "createdAt": at, "body": body,
-                "author": {"login": login, "__typename": kind}}
+                "author": {"login": login, "__typename": kind}, "lastEditedAt": None, "isMinimized": False}
 
     def triaged(self, at, body="Escalated."):
         return self.reply(at, f"{body}\n\n{self.FOOTER}", "github-actions", "Bot")
@@ -2389,7 +2389,7 @@ class TriageWorkflowTest(unittest.TestCase):
 
     def comment(self, n, author, at, body):
         return {"databaseId": n, "url": f"https://github.com/octo/repo/pull/14#discussion_r{n}",
-                "createdAt": at, "body": body,
+                "createdAt": at, "body": body, "lastEditedAt": None, "isMinimized": False,
                 "authorAssociation": "OWNER" if author is self.OWNER else "NONE", "author": author}
 
     def thread(self, tid, *comments):
@@ -4905,7 +4905,8 @@ esac
         approved = {"pull_request": {"number": 14}, "review": {"id": 8, "state": "approved", "user": {"type": "User"}}}
         copilot = {"body": "Bug.", "createdAt": "2026-12-08T00:50:00Z", "author": {"__typename": "Bot", "login": "copilot"}}
         escalation = {"body": "🙋 **Escalated:** pick one." + self.FOOTER, "createdAt": "2026-12-08T01:05:00Z",
-                      "author": {"__typename": "Bot", "login": "github-actions"}}
+                      "author": {"__typename": "Bot", "login": "github-actions"}, "lastEditedAt": None,
+                      "isMinimized": False}
         applied = dict(escalation, body="Applied in fix: x." + self.FOOTER, createdAt="2026-12-08T01:20:00Z")
 
         def thread(resolved, *replies, tid="A"):

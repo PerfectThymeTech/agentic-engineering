@@ -395,7 +395,18 @@ def is_triage_reply(comment: dict) -> bool:
 
 
 def _unmodified_reply(comment: dict) -> bool:
-    return not comment.get("lastEditedAt") and not comment.get("isMinimized")
+    edited = comment.get("lastEditedAt")
+    minimized = comment.get("isMinimized")
+    if "lastEditedAt" not in comment or type(minimized) is not bool:
+        raise HistoryIncomplete("missing or invalid triage reply metadata")
+    if edited is not None:
+        if not isinstance(edited, str):
+            raise HistoryIncomplete("invalid triage reply metadata")
+        try:
+            _ordered_time(edited, "")
+        except ValueError:
+            raise HistoryIncomplete("invalid triage reply metadata") from None
+    return edited is None and not minimized
 
 
 def _trusted_escalation(comment: dict) -> bool:

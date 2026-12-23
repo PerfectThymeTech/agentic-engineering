@@ -255,9 +255,10 @@ class SnapshotTest(unittest.TestCase):
         self.threads = [{"id": "t", "isResolved": True, "comments": connection([
             {"databaseId": 11, "url": url + "11", "createdAt": "2026-12-10T09:00:00Z", "body": "review"},
             {"databaseId": 12, "url": url + "12", "author": bot, "createdAt": "2026-12-10T09:30:00Z",
-             "body": "🙋 **Escalated:** Choose." + footer},
+             "body": "🙋 **Escalated:** Choose." + footer, "lastEditedAt": None, "isMinimized": False},
             {"databaseId": 13, "url": url + "13", "author": bot, "createdAt": LATER,
-             "body": f"Applied in `fix(ci): test`.\n\n{audit}\n\nEvidence: passed at `{HEAD[:12]}`: test." + footer},
+             "body": f"Applied in `fix(ci): test`.\n\n{audit}\n\nEvidence: passed at `{HEAD[:12]}`: test." + footer,
+             "lastEditedAt": None, "isMinimized": False},
         ])}]
         with patch.object(triage_sweep, "gh_text", side_effect=AssertionError("unbounded transport")):
             self.assertEqual(self.api.snapshot(7).agent_id, 55)

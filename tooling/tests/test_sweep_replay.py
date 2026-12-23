@@ -198,7 +198,8 @@ def review_wait(event):
 
 def review_comment(number, comment_id, login, kind, body, at):
     return {"databaseId": comment_id, "url": f"https://github.com/{REPO}/pull/{number}#discussion_r{comment_id}",
-            "author": {"login": login, "__typename": kind}, "body": body, "createdAt": at}
+            "author": {"login": login, "__typename": kind}, "body": body, "createdAt": at,
+            "lastEditedAt": None, "isMinimized": False}
 
 
 def copilot_thread(number):

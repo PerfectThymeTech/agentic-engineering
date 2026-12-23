@@ -2536,6 +2536,21 @@ class FindingStateTest(unittest.TestCase):
             with self.subTest(url=url), self.assertRaisesRegex(sweep.HistoryIncomplete, "invalid review comment"):
                 sweep.finding_state(finding(1, dict(decision, url=url)), self.decides)
 
+    def test_receipt_requires_complete_edit_and_minimization_metadata(self):
+        receipt = outcome(4, f"{FIX}\n{linked(1, 3)}", 4)
+        decision = decide(3, "triage: apply", 3)
+        invalid = (("lastEditedAt", False), ("isMinimized", None), ("lastEditedAt", "not a timestamp"))
+        for key, value in invalid:
+            with self.subTest(key=key, value=value), self.assertRaisesRegex(sweep.HistoryIncomplete, "reply metadata"):
+                sweep.finding_state(finding(1, decision, dict(receipt, **{key: value})), self.decides)
+        for key in ("lastEditedAt", "isMinimized"):
+            with self.subTest(missing=key), self.assertRaisesRegex(sweep.HistoryIncomplete, "reply metadata"):
+                sweep.finding_state(finding(1, decision, {k: v for k, v in receipt.items() if k != key}), self.decides)
+        for changes in ({}, {"lastEditedAt": at(5)}, {"isMinimized": True}):
+            with self.subTest(changes=changes):
+                state = sweep.finding_state(finding(1, decision, dict(receipt, **changes)), self.decides)
+                self.assertEqual(state.state, "follow" if changes else "handled")
+
     def test_a_link_to_another_pr_is_never_evidence(self):
         other = "https://github.com/octo/repo/pull/15#discussion_r3"
         wrong_link = finding(1, escalate(2, 2), decide(3, "triage: apply", 3),
