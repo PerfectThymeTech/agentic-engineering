@@ -254,3 +254,32 @@ The decision contract and the docs list these removals:
   running the new step with a stubbed `gh`.
 - **Rationale**: Comparing IDs and actions across every reader is what
   SC-001 requires. It also catches drift.
+
+## Implementation notes — T003 (observed 2026-12-23)
+
+A first T003 attempt re-expressed the readers on `finding_state` and was reverted before push, because
+the test migration it triggers is larger than one session's remaining budget. Observed facts for the
+next attempt:
+
+- **Reader mapping.** A `thread_state(thread, decides)` wrapper passes
+  `{E<root>: thread["grouped_decisions"]}` to `finding_state`. `with_group_history` attaches
+  `grouped_decisions` built from verified grouped sources that a trusted reply links (handoff source or
+  audit line). On top of it: `pending_decision` = newest `follow` decision; `review_thread_counts` =
+  open threads plus resolved ones not `handled`, escalated = `human`; `undecided_resolutions` = resolved
+  and `human`; `gates_stale_since` = newest trusted reply of a `human` thread unless `sdd:needs-input`;
+  `pending_escalation` and `awaited_decision` read the state; `decision_view` maps `human/handoff`,
+  `human`, `follow` and unresolved `handled` with a receipt to the existing `View` kinds. All lock-time
+  parameters disappear; `ci_recovery_github.py` and `main` drop `lock_times(timeline)`.
+- **Fixture impact.** `finding_state` requires a root `databaseId`, a pull request `url` and `createdAt`
+  on every comment (SC-003). `TriageSweepTest.thread`/`reply` and `TriageWorkflowTest.comment`
+  (`url: u<n>`) lack them; adding them clears the `HistoryIncomplete` errors.
+- **Semantic impact.** About 60 existing tests fail after the switch: the history-diagnostics,
+  offline-replay #185, `count_*` boundary and label-traversal tests (`test_gates.py`) assert the removed
+  round inference and belong with T007's removals; reader tests whose triage replies carry no link line
+  now see `human(legacy)` and need link lines (`recheck_line`, `audit_line`) or new expectations, in
+  `test_gates.py`, `test_triage_decisions.py`, `test_sweep_replay.py` and `test_ci_recovery_github.py`.
+  Plan a full session for T003 alone.
+- **Expectations to settle against the spec first.** In `TriageSweepTest`, a resolved escalation followed
+  by `triage: explain why` is `follow` under `finding_state` (the old reader flagged it as undecided), and
+  a resolved escalation whose triage reply has no link line now blocks as `human(legacy)`. Check each such
+  test against FR-002/FR-007 and the contract's reader table before changing an expectation.

@@ -63,3 +63,7 @@ on the human's behalf.
 - 2026-12-23 — T001 done: linked_decisions and none_line added; test_triage_decisions passes (5 new LinkLineTest cases)
 - 2026-12-23 — T002 done: finding_state and FindingState added to triage_sweep.py; FindingStateTest matrix (18 cases) passes; full suite green apart from 2 environment-only test_supply_chain failures that also fail on the base
 - 2026-12-23 — paused after T002: Phase 2: Foundational done
+- 2026-12-23 — resumed: T003
+- 2026-12-23 — implement session: T003–T006 (Phase 3: User Story 1)
+- 2026-12-23 — T003 partial: reader rewrite drafted and reverted unpushed; ~60 legacy reader tests need migration (research.md, T003 notes)
+- 2026-12-23 — paused after T003 attempt: T003 needs a full session for the test migration (research.md, T003 notes)
