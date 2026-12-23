@@ -2,7 +2,7 @@
 feature: 173-lightweight-sdd
 gate: analyze
 round: 9
-status: open
+status: answered
 revision: 5ef875af3784e2c4233abbecbd02f8516b7e0424
 ---
 
@@ -38,8 +38,8 @@ history and merge holds stay in place. All 16 checklist items are complete.
 | A | Approve: start implementation |
 | B | Request changes (describe them) |
 
-Reply in one pull request comment, for example `@copilot Q15: A` or
-`@copilot approve`.
+**Answer:** [@marvinbuss selected Q15: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7992626758)
+for the design above, published at `9b61bc583597c8cf7fa8dc492e501d66395337f9`.
 
 ---
 
