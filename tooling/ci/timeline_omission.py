@@ -840,12 +840,11 @@ def run(env: Mapping[str, str] | None = None, transport: Transport | None = None
     return outcome
 
 
-def _emit(line: str, env: Mapping[str, str]) -> None:
+def _write_summary(line: str, env: Mapping[str, str]) -> None:
     summary = env.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as handle:
             handle.write(line + "\n")
-    print(line)
 
 
 def main(runner: Callable[[], Outcome] | None = None,
@@ -857,12 +856,15 @@ def main(runner: Callable[[], Outcome] | None = None,
             outcome = (runner or run)()
         except Stop as stop:
             outcome = Stopped(stop.reason)
-        line = render(outcome)
-        _emit(line, env)
-        return 0 if type(outcome) is Classified else 1
+        line, status = render(outcome), 0 if type(outcome) is Classified else 1
     except BaseException:  # noqa: BLE001 - nothing but the fixed line may leave the process
-        print(render(Stopped("internal_error")))
-        return 1
+        line, status = "stopped=internal_error", 1
+    try:
+        _write_summary(line, env)
+    except OSError:
+        line, status = "stopped=internal_error", 1
+    print(line)
+    return status
 
 
 if __name__ == "__main__":

@@ -1418,9 +1418,11 @@ class MainTest(unittest.TestCase):
             raise RuntimeError(HOSTILE)
 
         for runner in (boom, lambda: HOSTILE, lambda: None, lambda: 1 / 0):
-            with self.subTest(runner=runner):
-                code, out, err = self.run_main(runner)
+            with self.subTest(runner=runner), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "summary.md"
+                code, out, err = self.run_main(runner, str(path))
                 self.assertEqual((code, out, err), (1, "stopped=internal_error\n", ""))
+                self.assertEqual(path.read_text(), out)
                 for part in HOSTILE.split():
                     self.assertNotIn(part, out + err)
                 self.assertNotIn("Traceback", out + err)
