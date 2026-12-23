@@ -6,6 +6,7 @@ contracts/output.md). Nothing read from GitHub is ever printed.
 
 import hashlib
 import json
+import math
 import os
 import re
 import signal
@@ -36,10 +37,12 @@ JOB_SECONDS = 300
 RESERVE = 0.5
 REQUEST_SECONDS = 30
 APIS = ("rest", "graphql")
+CHARGE = {"rest": 1, "graphql": 1}
 API = "https://api.github.com"
 _TIMELINE_PATH = f"/repos/{REPOSITORY}/issues/{PULL_REQUEST}/timeline"
 _TIMELINE_ID_PATH = f"/repositories/{REPOSITORY_ID}/issues/{PULL_REQUEST}/timeline"
 GRAPHQL_URL = f"{API}/graphql"
+RATE_LIMIT_URL = f"{API}/rate_limit"
 MAX_BODY = 10 * 1024 * 1024
 
 TRUSTED_ACTOR_ID = 41898282
@@ -411,6 +414,7 @@ class Budget:
         self.history = self.total = self.pages = 0
         self.reserve: dict[str, tuple[int, int]] = {}
         self.refused: str | None = None
+        self.baselined = False
 
     def _refuse(self, reason: str) -> None:
         self.refused = reason
@@ -430,6 +434,19 @@ class Budget:
             self._refuse("time_limit")
         return left
 
+    def baseline(self) -> float:
+        """Admit the one uncharged `GET /rate_limit`; it counts toward the total only."""
+        if self.baselined or self.reserve:
+            raise ValueError("baseline already read")
+        if self.refused:
+            raise Stop(self.refused)
+        if self.total >= TOTAL_REQUESTS:
+            self._refuse("request_limit")
+        left = self.time_left()
+        self.baselined = True
+        self.total += 1
+        return min(left, REQUEST_SECONDS)
+
     def request(self, api: str, history: bool = True, page: bool = False) -> float:
         """Admit one request or refuse it; returns the request's timeout in seconds."""
         if api not in APIS:
@@ -443,7 +460,7 @@ class Budget:
         now = self.clock()
         left = self.time_left(now)
         reported = self.reserve.get(api)
-        if reported and reported[0] < reported[1] * RESERVE:
+        if reported is None or reported[0] - CHARGE[api] < math.ceil(reported[1] * RESERVE):
             self._refuse("rate_reserve")
         if history and self.history_started is None:
             self.history_started = now
@@ -462,6 +479,13 @@ class Budget:
             self._refuse("source_unavailable")
         self.reserve[api] = (remaining, limit)
         if remaining < limit * RESERVE:
+            self._refuse("rate_reserve")
+
+    def charged(self, api: str, cost: object) -> None:
+        """Stop when a response reports a cost above the request's declared charge."""
+        if api not in APIS:
+            raise ValueError("unknown api")
+        if type(cost) is not int or not 0 <= cost <= CHARGE[api]:
             self._refuse("rate_reserve")
 
 
@@ -536,7 +560,7 @@ class UrllibTransport:
 
 
 HISTORY_QUERY = """query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
-  rateLimit { remaining limit }
+  rateLimit { cost remaining limit }
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       headRefOid
@@ -558,7 +582,7 @@ HISTORY_QUERY = """query($owner: String!, $name: String!, $number: Int!, $cursor
 }"""
 
 EDITS_QUERY = """query($id: ID!) {
-  rateLimit { remaining limit }
+  rateLimit { cost remaining limit }
   node(id: $id) { __typename ... on IssueComment { lastEditedAt includesCreatedEdit } }
 }"""
 
@@ -576,8 +600,8 @@ class Reader:
         self.transport, self.budget = transport, budget
 
     def _send(self, api: str, method: str, url: str, body: bytes | None, history: bool,
-              page: bool) -> tuple[Response, object]:
-        timeout = self.budget.request(api, history, page)
+              page: bool, baseline: bool = False) -> tuple[Response, object]:
+        timeout = self.budget.baseline() if baseline else self.budget.request(api, history, page)
         try:
             response = self.transport.send(method, url, body, timeout)
             if type(response) is not Response or response.status != 200:
@@ -589,6 +613,13 @@ class Reader:
             raise Stop("source_unavailable") from None
         finally:
             self.budget.time_left()
+
+    def baselines(self) -> None:
+        """Set both reserve baselines from one `GET /rate_limit` (uncharged by GitHub)."""
+        _, data = self._send("rest", "GET", RATE_LIMIT_URL, None, False, False, baseline=True)
+        for api, resource in (("rest", "core"), ("graphql", "graphql")):
+            self.budget.record(api, _get(data, "resources", resource, "remaining"),
+                               _get(data, "resources", resource, "limit"))
 
     def rest(self, url: str, history: bool = True, page: bool = False) -> tuple[str | None, object]:
         response, data = self._send("rest", "GET", url, None, history, page)
@@ -605,6 +636,7 @@ class Reader:
         rate = data["data"].get("rateLimit")
         rate = rate if type(rate) is dict else {}
         self.budget.record("graphql", rate.get("remaining"), rate.get("limit"))
+        self.budget.charged("graphql", rate.get("cost"))
         return data["data"]
 
 
@@ -859,6 +891,7 @@ def run(env: Mapping[str, str] | None = None, transport: Transport | None = None
     budget = Budget(time.monotonic if clock is None else clock)
     reader = Reader(UrllibTransport(env.get("GH_TOKEN", "")) if transport is None else transport,
                     budget)
+    reader.baselines()
     authorized = authorize(reader, env, listed_maintainers(env, ROOT))
     head = read_head(reader)
     if head != authorized:

@@ -175,7 +175,7 @@ run offline with the fake transport. No hosted run, dispatch or live read.
   whose events have no IDs stops with `repeated_page` and no classification
   even when both passes see the same repetition; distinct pages with valid
   unrelated ID-less events still classify; a repeated GraphQL page stops.
-- [ ] T016 [US2] In `tooling/ci/timeline_omission.py`, check the reserve
+- [X] T016 [US2] In `tooling/ci/timeline_omission.py`, check the reserve
   before and after every request for both APIs (FR-009, plan *Budget*,
   research R5): one `GET /rate_limit` for the baselines, refusal unless
   `remaining − charge ≥ ⌈limit × 50%⌉`, refusal with an unknown allowance, a

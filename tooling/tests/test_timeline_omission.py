@@ -430,10 +430,18 @@ class Clock:
         return self.now
 
 
+def known_budget(clock=None, remaining=4990, limit=5000):
+    """A budget after the `GET /rate_limit` baselines reported both APIs."""
+    budget = tom.Budget(clock or Clock())
+    for api in tom.APIS:
+        budget.record(api, remaining, limit)
+    return budget
+
+
 class BudgetTest(unittest.TestCase):
     def setUp(self):
         self.clock = Clock()
-        self.budget = tom.Budget(self.clock)
+        self.budget = known_budget(self.clock, remaining=5000)
 
     def assertRefuses(self, reason, request):
         before = (self.budget.history, self.budget.total)
@@ -508,12 +516,48 @@ class BudgetTest(unittest.TestCase):
 
     def test_a_later_low_report_refuses_immediately_for_both_apis(self):
         self.budget.request("rest")
-        self.budget.record("rest", 5000, 5000)
-        self.budget.request("rest")
-        self.budget.record("rest", 2500, 5000)
+        self.budget.record("rest", 2501, 5000)
         self.budget.request("rest")
         self.assertRefuses("rate_reserve", lambda: self.budget.record("rest", 2499, 5000))
         self.assertRefuses("rate_reserve", lambda: self.budget.request("graphql"))
+
+    def test_a_request_that_would_spend_the_reserve_is_refused_for_each_api(self):
+        for api in tom.APIS:
+            for limit, keeps, spends in ((5000, 2501, 2500), (4999, 2501, 2500)):
+                with self.subTest(api=api, limit=limit):
+                    self.budget = known_budget(self.clock, remaining=keeps, limit=limit)
+                    self.budget.request(api)
+                    self.budget.record(api, spends, limit)
+                    self.assertRefuses("rate_reserve", lambda: self.budget.request(api))
+
+    def test_an_unknown_allowance_is_refused(self):
+        for api in tom.APIS:
+            with self.subTest(api=api):
+                self.budget = tom.Budget(self.clock)
+                self.assertRefuses("rate_reserve", lambda: self.budget.request(api, history=False))
+        self.budget = tom.Budget(self.clock)
+        self.budget.record("rest", 5000, 5000)
+        self.assertRefuses("rate_reserve", lambda: self.budget.request("graphql"))
+
+    def test_the_baseline_read_counts_toward_the_total_only(self):
+        budget = tom.Budget(self.clock)
+        budget.baseline()
+        self.assertEqual((budget.history, budget.total), (0, 1))
+        with self.assertRaises(ValueError):
+            budget.baseline()
+
+    def test_a_graphql_cost_above_the_declared_charge_stops(self):
+        self.budget.request("graphql")
+        self.budget.record("graphql", 4999, 5000)
+        self.budget.charged("graphql", 1)
+        for cost in (2, None, "1", True, -1):
+            with self.subTest(cost=cost):
+                budget = known_budget(self.clock)
+                budget.request("graphql")
+                budget.record("graphql", 4989, 5000)
+                with self.assertRaises(tom.Stop) as caught:
+                    budget.charged("graphql", cost)
+                self.assertEqual(caught.exception.reason, "rate_reserve")
 
     def test_the_first_report_of_each_api_is_checked_at_once(self):
         self.budget.request("graphql")
@@ -525,7 +569,7 @@ class BudgetTest(unittest.TestCase):
         for remaining, limit in ((None, 5000), ("2500", "5000"), (1, 0), (-1, 5000), (6000, 5000),
                                  (True, 5000)):
             with self.subTest(remaining=remaining, limit=limit):
-                budget = tom.Budget(self.clock)
+                budget = known_budget(self.clock)
                 budget.request("rest")
                 with self.assertRaises(tom.Stop) as caught:
                     budget.record("rest", remaining, limit)
@@ -538,7 +582,8 @@ class BudgetTest(unittest.TestCase):
 
 HEAD = "a" * 40
 REST_RATE = {"x-ratelimit-remaining": "4990", "x-ratelimit-limit": "5000"}
-GRAPHQL_RATE = {"remaining": 4990, "limit": 5000}
+GRAPHQL_RATE = {"cost": 1, "remaining": 4990, "limit": 5000}
+RATE_LIMIT_URL = "https://api.github.com/rate_limit"
 REPO_PATH = f"/repos/{tom.REPOSITORY}"
 
 
@@ -605,6 +650,8 @@ class FakeGitHub:
                                            "user": dict(MAINTAINER)}}
         self.edited = {"IC_auth": {"__typename": "IssueComment", "lastEditedAt": None,
                                    "includesCreatedEdit": False}}
+        self.rates = {"core": {"remaining": 4990, "limit": 5000},
+                      "graphql": {"remaining": 4990, "limit": 5000}}
 
     def send(self, method, url, body, timeout):
         self.calls.append((method, url, body, timeout))
@@ -621,6 +668,8 @@ class FakeGitHub:
         return hook(self, url, payload, default) if hook else default(url, payload)
 
     def route(self, path):
+        if path == "/rate_limit":
+            return "rate_limit"
         if path == f"{REPO_PATH}/pulls/185":
             return "pull"
         if path in (f"{REPO_PATH}/issues/185/timeline", TIMELINE_ID_PATH):
@@ -631,6 +680,9 @@ class FakeGitHub:
             if path.startswith(prefix):
                 return route
         raise AssertionError(f"unexpected GET {path}")
+
+    def rate_limit(self, url, payload):
+        return respond({"resources": self.rates})
 
     def pull(self, url, payload):
         return respond({"number": 185, "head": {"sha": self.head}})
@@ -681,7 +733,7 @@ class FakeGitHub:
 class ReaderTest(unittest.TestCase):
     def setUp(self):
         self.github = FakeGitHub(timeline_events(12, others=600), history_nodes(19))
-        self.budget = tom.Budget(Clock())
+        self.budget = known_budget()
         self.reader = tom.Reader(self.github, self.budget)
 
     def assertStops(self, reason, make):
@@ -724,7 +776,7 @@ class ReaderTest(unittest.TestCase):
                 self.assertTrue(query.lstrip().startswith("query"))
                 self.assertNotIn("mutation", query)
         for text in (tom.HISTORY_QUERY, tom.EDITS_QUERY):
-            self.assertIn("rateLimit { remaining limit }", text)
+            self.assertIn("rateLimit { cost remaining limit }", text)
             self.assertNotIn("mutation", text)
         for field in ("totalCount", "pageInfo", "headRefOid",
                       "actor { __typename ... on Bot { databaseId } }"):
@@ -758,7 +810,7 @@ class ReaderTest(unittest.TestCase):
                 with self.subTest(name=name, route=route):
                     github = FakeGitHub(timeline_events(3), history_nodes(3))
                     github.patch[route] = hook
-                    reader = tom.Reader(github, tom.Budget(Clock()))
+                    reader = tom.Reader(github, known_budget())
                     self.assertStops("source_unavailable", lambda: read(reader))
 
     def test_graphql_failures_are_source_unavailable(self):
@@ -773,7 +825,7 @@ class ReaderTest(unittest.TestCase):
             with self.subTest(body=body):
                 github = FakeGitHub(history=history_nodes(3))
                 github.patch["labels"] = lambda g, u, p, d, body=body: respond(body)
-                reader = tom.Reader(github, tom.Budget(Clock()))
+                reader = tom.Reader(github, known_budget())
                 self.assertStops("source_unavailable", lambda: tom.read_history(reader, HEAD))
 
     def test_low_reserve_on_the_first_response(self):
@@ -782,6 +834,40 @@ class ReaderTest(unittest.TestCase):
         self.assertStops("rate_reserve", lambda: tom.read_head(self.reader))
         self.assertStops("rate_reserve", lambda: tom.read_timeline(self.reader))
         self.assertEqual(len(self.github.calls), 1)
+
+    def test_a_request_that_would_spend_the_reserve_is_never_sent(self):
+        for api, read in (("rest", lambda r: tom.read_head(r)),
+                          ("graphql", lambda r: tom.read_history(r, HEAD))):
+            with self.subTest(api=api):
+                self.github.calls.clear()
+                reader = tom.Reader(self.github, known_budget(remaining=2500))
+                self.assertStops("rate_reserve", lambda: read(reader))
+                self.assertEqual(self.github.calls, [])
+
+    def test_a_graphql_cost_above_the_declared_charge_stops(self):
+        for cost in (2, None):
+            with self.subTest(cost=cost):
+                self.github.calls.clear()
+                self.github.patch["labels"] = lambda g, u, p, d: respond(dict(
+                    json.loads(d(u, p).body), data=dict(
+                        json.loads(d(u, p).body)["data"], rateLimit=dict(GRAPHQL_RATE, cost=cost))))
+                reader = tom.Reader(self.github, known_budget())
+                self.assertStops("rate_reserve", lambda: tom.read_history(reader, HEAD))
+                self.assertEqual(len(self.github.calls), 1)
+
+    def test_the_baselines_come_from_one_rate_limit_read(self):
+        budget = tom.Budget(Clock())
+        tom.Reader(self.github, budget).baselines()
+        self.assertEqual([url for _, url, _, _ in self.github.calls], [tom.RATE_LIMIT_URL])
+        self.assertEqual(budget.reserve, {"rest": (4990, 5000), "graphql": (4990, 5000)})
+        self.assertEqual((budget.history, budget.total), (0, 1))
+        for name, rates in (("missing", {"core": {"remaining": 4990, "limit": 5000}}),
+                            ("not a number", {"core": {"remaining": "4990", "limit": 5000},
+                                              "graphql": {"remaining": 4990, "limit": 5000}})):
+            with self.subTest(name=name):
+                self.github.rates = rates
+                reader = tom.Reader(self.github, tom.Budget(Clock()))
+                self.assertStops("source_unavailable", reader.baselines)
 
     def test_too_many_pages_stops_after_the_first(self):
         self.github.timeline = timeline_events(5, others=1100)
@@ -800,7 +886,7 @@ class ReaderTest(unittest.TestCase):
                     github.patch["timeline_page"] = lambda g, u, p, d: respond(
                         g.timeline[:100], headers=dict(REST_RATE, link=header),
                     )
-                    reader = tom.Reader(github, tom.Budget(Clock()))
+                    reader = tom.Reader(github, known_budget())
                     self.assertStops("incomplete_read", lambda: tom.read_timeline(reader))
                     self.assertEqual(len(github.calls), 1)
 
@@ -824,7 +910,7 @@ class ReaderTest(unittest.TestCase):
                 github.patch["timeline_page"] = lambda g, u, p, d: respond(
                     g.timeline[:100], headers=dict(REST_RATE, link=header),
                 )
-                reader = tom.Reader(github, tom.Budget(Clock()))
+                reader = tom.Reader(github, known_budget())
                 self.assertStops("incomplete_read", lambda: tom.read_timeline(reader))
                 self.assertEqual(len(github.calls), 1)
 
@@ -847,7 +933,7 @@ class ReaderTest(unittest.TestCase):
             with self.subTest(reason=reason):
                 github = FakeGitHub(self.github.timeline)
                 github.patch["timeline_page"] = hook
-                reader = tom.Reader(github, tom.Budget(Clock()))
+                reader = tom.Reader(github, known_budget())
                 self.assertStops(reason, lambda: tom.read_timeline(reader))
                 self.assertEqual(len(github.calls), calls)
 
@@ -930,7 +1016,7 @@ def broken_authorizations():
 
 class AuthorizationTest(unittest.TestCase):
     def authorize(self, github, env=ENV, maintainers=("maintainer",)):
-        budget = tom.Budget(Clock())
+        budget = known_budget()
         reader = tom.Reader(github, budget)
         try:
             return tom.authorize(reader, env, list(maintainers))
@@ -1054,8 +1140,10 @@ class RunTest(unittest.TestCase):
 
     def test_scenario_1_the_earlier_sizes_classify_within_the_limits(self):
         self.assertEqual(self.outcome(), tom.Classified("ordered-omission", 12, 19, "end"))
-        # 6 authorization requests, then head0, 7 + 1 pages, head1, 7 + 1 pages, head2.
-        self.assertEqual((len(self.github.calls), len(self.history_calls()) - 1), (25, 19))
+        # The rate baselines, 6 authorization requests, then head0, 7 + 1 pages, head1,
+        # 7 + 1 pages, head2.
+        self.assertEqual((len(self.github.calls), len(self.history_calls()) - 1), (26, 19))
+        self.assertEqual(self.github.calls[0][1], tom.RATE_LIMIT_URL)
         self.assertEqual(self.github.methods(), {("GET", "GET"), ("POST", tom.GRAPHQL_URL)})
 
     def test_scenario_1_agreement_and_an_internal_omission(self):
@@ -1110,7 +1198,7 @@ class RunTest(unittest.TestCase):
     def test_scenario_2_invalid_authorizations_stop_before_history(self):
         self.assertStopsBeforeHistory("authorization_missing",
                                       {k: v for k, v in self.env.items() if k != "AUTHORIZATION"})
-        self.assertEqual(self.github.calls, [])
+        self.assertEqual([url for _, url, _, _ in self.github.calls], [tom.RATE_LIMIT_URL])
         for name, change in broken_authorizations().items():
             with self.subTest(name=name):
                 self.github = FakeGitHub(timeline_events(12), history_nodes(19))
@@ -1165,40 +1253,50 @@ class RunTest(unittest.TestCase):
         clock = Clock()
 
         def finish_late(github, url, payload, default):
-            if len(github.calls) == 25:  # final head check in the seven-page fixture
+            if len(github.calls) == 26:  # final head check in the seven-page fixture
                 clock.now += 181
             return default(url, payload)
 
         self.github.patch["pull"] = finish_late
         self.assertEqual(self.outcome(clock=clock), tom.Stopped("time_limit"))
-        self.assertEqual(len(self.github.calls), 25)
+        self.assertEqual(len(self.github.calls), 26)
 
     def test_scenario_4_rate_reserve(self):
         low = {"x-ratelimit-remaining": "2499", "x-ratelimit-limit": "5000"}
         self.github.patch["timeline_page"] = lambda g, u, p, d: replace(d(u, p), headers=dict(d(u, p).headers, **low))
         self.assertEqual(self.outcome(), tom.Stopped("rate_reserve"))
 
+    def test_a_baseline_without_room_for_a_request_stops_before_any_other_read(self):
+        for resource in ("core", "graphql"):
+            with self.subTest(resource=resource):
+                self.github = FakeGitHub(timeline_events(12), history_nodes(19))
+                self.github.rates[resource] = {"remaining": 2500, "limit": 5000}
+                self.assertEqual(self.outcome(), tom.Stopped("rate_reserve"))
+                calls = [url for _, url, _, _ in self.github.calls]
+                self.assertEqual(calls[0], tom.RATE_LIMIT_URL)
+                self.assertEqual([c for c in self.github.calls if is_history(c)], [])
+
     def test_final_rest_response_below_reserve_stops(self):
         def low_on_final_head(github, url, payload, default):
             response = default(url, payload)
-            if len(github.calls) == 25:
+            if len(github.calls) == 26:
                 return replace(response, headers=dict(REST_RATE, **{"x-ratelimit-remaining": "2499"}))
             return response
 
         self.github.patch["pull"] = low_on_final_head
         self.assertEqual(self.outcome(), tom.Stopped("rate_reserve"))
-        self.assertEqual(len(self.github.calls), 25)
+        self.assertEqual(len(self.github.calls), 26)
 
     def test_final_graphql_page_below_reserve_stops_before_final_head_check(self):
         def low_on_final_page(github, url, payload, default):
             data = json.loads(default(url, payload).body)
-            if len(github.calls) == 24:
+            if len(github.calls) == 25:
                 data["data"]["rateLimit"] = dict(GRAPHQL_RATE, remaining=2499)
             return respond(data)
 
         self.github.patch["labels"] = low_on_final_page
         self.assertEqual(self.outcome(), tom.Stopped("rate_reserve"))
-        self.assertEqual(len(self.github.calls), 24)
+        self.assertEqual(len(self.github.calls), 25)
 
     def test_scenario_5_a_second_attempt(self):
         self.assertStopsBeforeHistory("not_first_attempt", dict(self.env, GITHUB_RUN_ATTEMPT="2"))
