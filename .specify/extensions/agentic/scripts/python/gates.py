@@ -164,6 +164,10 @@ TEST_ID_RE = re.compile(
     r"\w[\w-]*(?:(?:\.|::)\w[\w-]*)*(?:\[[^\]\s`]+\])?)"
     r"(?=[\s`,;)]|[.:](?:\s|$)|$)"
 )
+# The first repair task states its expected failure and names exactly one later fix task.
+EXPECTED_FAILURE_RE = re.compile(
+    r"\bexpect(?:s|ed(?:\s+(?:failure|mismatch|result))?)?\b\s*:?\s*([^;]*)", re.I)
+FIX_TASK_RE = re.compile(r"\bfix(?:\s+task)?\s+(T\d+)\b", re.I)
 SECTION_RE = re.compile(r"^##\s+(.+?)\s*$")
 HISTORY_ENTRY_RE = re.compile(r"^- \d{4}-\d{2}-\d{2} — (.+)$", re.MULTILINE)
 
@@ -787,8 +791,23 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
             if not outstanding:
                 invalid_metadata = ""
         previous, resets = design, grant["resets"]
-        if re.search(r"(?m)^[ \t]*(`{3,}|~{3,})[ \t]*sdd-scope\b", design["spec"]):
-            original = _parse_scope(design["spec"])
+        has_scope = re.search(r"(?m)^[ \t]*(`{3,}|~{3,})[ \t]*sdd-scope\b", design["spec"])
+        original = None
+        if has_scope:
+            try:
+                original = _parse_scope(design["spec"])
+            except (ValueError, RecursionError):
+                pass
+        if has_scope and original is None:
+            # An invalid approved record keeps every plausible obligation and replay
+            # continues; only a complete reset and fresh valid approval clear it.
+            full = repair = True
+            impacts.update(IMPACTS[1:])
+            diagram |= bool(_declared_floor(design["plan"]) & {"diagram", "diagram index"})
+            outstanding = "clarify"
+            invalid_metadata = f"sdd-scope at {revision}"
+            scopes = []
+        elif has_scope:
             # Judge each grant by its own revision; the current scope is checked against today below.
             approved = _classify(feature, original, prior=full, approved_impacts=impacts,
                                  approved_repair=repair, at=revision, approved_diagram=diagram)
@@ -798,7 +817,7 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
                 # Keep the obligations derived from the actual approved scope.
                 # A later full reset can repair the metadata, not erase that scope.
                 outstanding = "clarify"
-                invalid_metadata = revision
+                invalid_metadata = f"Evidence: at {revision}"
                 declared = _declared_floor(design["plan"])
                 full |= bool(declared & {"standard", "research", "data model", "quickstart"})
                 repair |= bool(declared & {"requirement link", "reproducer and linked fix",
@@ -818,7 +837,7 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
             full = True
             if not design["plan"].strip():
                 outstanding = "clarify"
-                invalid_metadata = revision
+                invalid_metadata = f"Evidence: at {revision}"
             scopes, prior = _prior_scopes(feature, grant, body, not resets and data.get("approval") == "approved")
             if not scopes:
                 impacts.update(IMPACTS[1:])
@@ -841,7 +860,7 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
         decision["problems"].append(f"Unverified historical scope for {revision}")
     if outstanding:
         if invalid_metadata:
-            decision["problems"].append(f"Unverified approval history: invalid Evidence: at {invalid_metadata}")
+            decision["problems"].append(f"Unverified approval history: invalid {invalid_metadata}")
         keys = RESET_STAGES[RESET_STAGES.index(outstanding):]
         reset = " ".join(f"{key}=pending" for key in keys) + " approved_by="
         decision["reopen"] = reset
@@ -1028,10 +1047,14 @@ def evidence(feature: Path, data: dict, body: str, through: str = "") -> dict:
         anchor = source["reference"].split("#")[1]
         test_ids = set(TEST_ID_RE.findall(first))
         test_id = test_ids.pop() if len(test_ids) == 1 else ""
+        fixes = set(FIX_TASK_RE.findall(first))
+        later = {TASK_RE.match(line)[2] for line in tasks[1:]}
         valid["reproducer and linked fix"] = bool(
             test_id and re.search(r"\b(reproduce|reproducer|failing test)\b", first, re.I)
             and re.search(rf"(?<!\w){re.escape(anchor)}(?!\w)", first, re.I)
-            and any(re.search(rf"\b{TASK_RE.match(line)[2]}\b", first) for line in tasks[1:]))
+            and any(_substantive(match.strip().rstrip(".").strip())
+                    for match in EXPECTED_FAILURE_RE.findall(first))
+            and len(fixes) == 1 and fixes <= later)
         # Approved repair obligations persist after a reset to repair=false, so check them whenever due.
         if stage >= 4 and "failed reproduction" in decision["required"] and test_id:
             valid["failed reproduction"], valid["passing regression"] = _observations(feature, body, scope, test_id)

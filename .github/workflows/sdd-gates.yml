@@ -160,25 +160,29 @@ jobs:
             > "${RUNNER_TEMP}/reviews.jsonl"
           jq -r '"same_repo=\(.head.repo.full_name == .base.repo.full_name)"' "${RUNNER_TEMP}/pr.json" >> "${GITHUB_OUTPUT}"
           if [ -n "${QUEUE_REF}" ]; then
-            # Read the ordered queue independently of the branch name. A missing
-            # target (including a truncated prefix) cannot prove membership.
-            gh api graphql -F owner='{owner}' -F name='{repo}' -F pr="${pr}" -F query=@- \
-              --jq '.data.repository.pullRequest.mergeQueueEntry.mergeQueue.entries.nodes' \
-              > "${RUNNER_TEMP}/queue-entries.json" <<'GRAPHQL'
-              query($owner:String!, $name:String!, $pr:Int!) {
+            # Read the whole ordered queue independently of the branch name; a
+            # queue can hold more than one page. A missing target cannot prove membership.
+            gh api graphql --paginate -F owner='{owner}' -F name='{repo}' -F pr="${pr}" -F query=@- \
+              --jq '(.data.repository.pullRequest.mergeQueueEntry.mergeQueue.entries.nodes // [])[]' \
+              > "${RUNNER_TEMP}/queue-entries.jsonl" <<'GRAPHQL'
+              query($owner:String!, $name:String!, $pr:Int!, $endCursor:String) {
                 repository(owner:$owner, name:$name) {
                   pullRequest(number:$pr) {
-                    mergeQueueEntry { mergeQueue { entries(first:100) { nodes {
-                      position headCommit { oid }
-                      pullRequest {
-                        number headRefOid baseRefOid baseRefName
-                        labels(first:100) { nodes { name } }
+                    mergeQueueEntry { mergeQueue { entries(first:100, after:$endCursor) {
+                      pageInfo { hasNextPage endCursor }
+                      nodes {
+                        position headCommit { oid }
+                        pullRequest {
+                          number headRefOid baseRefOid baseRefName
+                          labels(first:100) { nodes { name } }
+                        }
                       }
-                    } } } }
+                    } } }
                   }
                 }
               }
           GRAPHQL
+            jq -s . "${RUNNER_TEMP}/queue-entries.jsonl" > "${RUNNER_TEMP}/queue-entries.json"
             echo "queue_entries=${RUNNER_TEMP}/queue-entries.json" >> "${GITHUB_OUTPUT}"
             # Earlier members can come from forks too. Fetch only missing
             # histories through the target and never persist the job token.

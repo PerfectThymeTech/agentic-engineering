@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import subprocess
 import sys
 import tempfile
@@ -237,6 +238,72 @@ class ApprovalDriftTest(unittest.TestCase):
         head = self.squash_for_queue()
         result = sdd_gates.evaluate(paths, draft=True, exempt=False, approval_history=head)
         self.assertTrue(result["ok"], result["messages"])
+
+    def test_malformed_historical_scope_keeps_its_floor_and_allows_recovery(self):
+        from tooling.tests.test_gates import PASSED, standard_design
+
+        target = Path(sdd_gates.GATES)
+        target.parent.mkdir(parents=True)
+        target.write_bytes(GATES.read_bytes())
+
+        for number, corrupt in ((8, lambda text: text.replace('"repair": false', '"repair": false, "repair": false')),
+                                (9, lambda text: text.replace("}\n```", "\n```", 1))):
+            with self.subTest(corrupt=number):
+                directory = Path(f"specs/00{number}-count")
+                directory.mkdir()
+                standard_design(directory)
+                (directory / "tasks.md").write_text("- [ ] T001 Count\n")
+                spec = directory / "spec.md"
+                good = spec.read_text()
+                spec.write_text(corrupt(good))
+                self.assertNotEqual(spec.read_text(), good)
+
+                def gate(*args):
+                    subprocess.run([sys.executable, str(GATES), *args, "--feature-dir", str(directory)],
+                                   capture_output=True, check=True)
+
+                gate("init")
+                gate("set", *PASSED[:-3])
+                self.commit("Approve a malformed scope record")
+                paths = [spec.as_posix()]
+                spec.write_text(good)
+                messages = " ".join(sdd_gates.evaluate(paths, draft=True, exempt=False)["messages"])
+                self.assertIn("invalid sdd-scope at", messages)
+                gate("set", "tasks=pending", "analyze=pending", "approval=pending", "approved_by=")
+                self.commit("Partial reset and corrected scope")
+                gate("set", *PASSED[:-3])
+                self.commit("Reapproval without a complete reset")
+                messages = " ".join(sdd_gates.evaluate(paths, draft=True, exempt=False)["messages"])
+                self.assertIn("Stale approval history", messages)
+                gate("set", "clarify=pending", "plan=pending", "tasks=pending", "analyze=pending",
+                     "approval=pending", "approved_by=")
+                # The plan wrapper copies the decision, which now carries the retained floor.
+                status = subprocess.run([sys.executable, str(GATES), "status", "--format", "json",
+                                         "--feature-dir", str(directory)],
+                                        capture_output=True, check=True, text=True).stdout
+                decision = json.loads(status)["evidence"]
+                self.assertEqual(decision["track"], "high-risk")
+                self.assertIn("requirement link", decision["required"])
+                inputs = {key: decision[key] for key in ("track", "reason", "required")}
+                plan = directory / "plan.md"
+                plan.write_text(plan.read_text().split("Evidence:")[0] + "Evidence: " + json.dumps(inputs) + "\n")
+                self.commit("Complete reset and replan for the retained floor")
+                gate("set", *PASSED[:-3])
+                self.commit("Reapprove the floor with a valid record")
+                branch = self.git("rev-parse", "--abbrev-ref", "HEAD")
+                for queued in (False, True):
+                    history = self.squash_for_queue() if queued else "HEAD"
+                    result = sdd_gates.evaluate(paths, draft=True, exempt=False, approval_history=history)
+                    messages = " ".join(result["messages"])
+                    self.assertFalse(result["ok"], messages)
+                    # Replay continues past the invalid record: only its conservative floor remains due.
+                    self.assertNotIn("Unverified approval history", messages)
+                    self.assertNotIn("Stale approval history", messages)
+                    for floor in ("requirement link", "rollout"):
+                        self.assertIn(floor, messages)
+                    if queued:
+                        self.git("checkout", "-q", branch)
+                        self.git("branch", "-q", "-D", "queue")
 
     def test_approved_ledger_without_history_blocks_advancement(self):
         self.git("checkout", "-q", "--orphan", "fresh")

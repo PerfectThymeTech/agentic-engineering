@@ -85,7 +85,10 @@ parallel, because the GitHub issue number becomes the feature number.
      interfaces and changes to access, security or privacy boundaries.
      Record uncertainty rather than guessing. No track field.
 
-   Initialize the ledger as below and run `gates.py status --format json
+   Before reading status, ensure the gate ledger exists; `status` needs it
+   (idempotent; step 7 repeats it as a check):
+   `python3 .specify/extensions/agentic/scripts/python/gates.py init --feature-dir specs/<FEATURE_ID> --issue <ISSUE_NUMBER>`
+   (`--issue none` without an issue). Then run `gates.py status --format json
    --feature-dir specs/<FEATURE_ID>` using the installed agentic script.
    Follow `evidence.required` and `evidence.omitted` over generic template
    instructions. For `lightweight`, keep a short spec: exact restored
