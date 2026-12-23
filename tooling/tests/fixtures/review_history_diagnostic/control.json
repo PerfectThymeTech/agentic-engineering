@@ -12,6 +12,7 @@
   "number": 14,
   "state": "open",
   "draft": false,
+  "changed_files": 1,
   "head": {
    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
    "ref": "feature",

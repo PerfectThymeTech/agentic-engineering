@@ -1735,15 +1735,21 @@ def _live_pull(transport: Transport) -> dict:
     return pull
 
 
-def _gates_ran_pr_code(transport: Transport) -> bool:
-    """Gates loads the PR's scripts when its three-dot diff touches `tooling/ci` (R1, Q30)."""
+def _gates_ran_pr_code(transport: Transport, pull: dict) -> bool:
+    """Gates loads the PR's scripts when its three-dot diff touches `tooling/ci` (R1, Q30).
+
+    Only a listing that holds exactly the bound PR's `changed_files` shows the whole diff.
+    """
+    total = pull.get("changed_files")
+    if type(total) is not int or total < 0:
+        return True
     try:
         pages = transport.rest_pages(f"repos/{transport.repo}/pulls/{transport.pr}/files?per_page=100",
                                      purpose="diagnostic")
     except (HttpError, ReadUnavailable):
         return True
     files = [entry for page in pages for entry in page]
-    if len(files) >= FILES_LIMIT:
+    if len(files) >= FILES_LIMIT or len(files) != total:
         return True
     for entry in files:
         if not isinstance(entry, dict):
@@ -1958,7 +1964,7 @@ def _python_stage(transport, stage, reader, digests, binding, result, *, approve
     binding["revision"] = revision
     if not pinned_digest or _file_digest(Path(reader.__file__)) != pinned_digest:
         return result("equivalence not established", "reader digest mismatch")
-    if stage == "gates" and _gates_ran_pr_code(transport):
+    if stage == "gates" and _gates_ran_pr_code(transport, pull):
         return result("equivalence not established", "gates ran PR code")
     binding["reader_digest"] = "demonstrated"
     if identify(transport) is not True:

@@ -1842,10 +1842,12 @@ class StageRunnerTest(unittest.TestCase):
         self.assertOutcome(result, "equivalence not established", "reader digest mismatch")
         changed = control()
         changed["files"] = [{"filename": "docs/a.md"}, {"filename": "tooling/ci/triage_sweep.py"}]
+        changed["pull"]["changed_files"] = 2
         renamed = control()
         renamed["files"] = [{"filename": "tooling/x.py", "previous_filename": "tooling/ci/x.py"}]
         truncated = control()
         truncated["files"] = [{"filename": f"docs/{n}.md"} for n in range(100)]
+        truncated["pull"]["changed_files"] = diagnostic.FILES_LIMIT
 
         def unreadable(method, path, request):
             if path.endswith("/files"):
@@ -1878,6 +1880,7 @@ class StageRunnerTest(unittest.TestCase):
                 with self.subTest(files=files):
                     data = control()
                     data["files"] = files
+                    data["pull"]["changed_files"] = len(files)
                     result, _, calls = self.run_stage("gates", data)
                     self.assertOutcome(result, "equivalence not established", "gates ran PR code")
                     self.assertEqual(result.binding["reader_digest"], "unknown")
@@ -1891,10 +1894,54 @@ class StageRunnerTest(unittest.TestCase):
                 if len(reads) == 2:
                     return response(200, [entry(previous_filename={})])
                 return response(200, [entry()], link=f'<{API}{path}?per_page=100&page=2>; rel="next"')
-        result, _, calls = self.run_stage("gates", None, later_page)
+        data = control()
+        data["pull"]["changed_files"] = 2
+        result, _, calls = self.run_stage("gates", data, later_page)
         self.assertEqual(len(reads), 2)
         self.assertOutcome(result, "equivalence not established", "gates ran PR code")
         self.assertEqual(history_calls(calls), [])
+
+    def test_gates_needs_a_file_list_that_matches_the_pr_total(self):
+        # aw_gatefiles: a short or long listing, or a bound `pulls/{pr}` without a readable `changed_files`, never
+        # shows which code gates ran, so it fails closed before any history read (FR-002, research.md R1).
+        listed = [{"filename": "docs/a.md"}]
+        totals = {"missing": None, "null": "null", "string": "1", "float": 1.0, "boolean": True, "negative": -1,
+                  "zero": 0, "one more": 2, "a full page more": 101, "short of the limit": diagnostic.FILES_LIMIT - 1}
+        for name, total in totals.items():
+            with self.subTest(name):
+                data = control()
+                data["files"] = listed
+                if total is None:
+                    del data["pull"]["changed_files"]
+                else:
+                    data["pull"]["changed_files"] = None if total == "null" else total
+                result, _, calls = self.run_stage("gates", data)
+                self.assertOutcome(result, "equivalence not established", "gates ran PR code")
+                self.assertEqual(result.binding["reader_digest"], "unknown")
+                self.assertEqual(history_calls(calls), [])
+                result, _, _ = self.run_stage("sweep", data)
+                self.assertOutcome(result, "agree", "none")
+
+        files = [{"filename": f"docs/{n}.md"} for n in range(150)]
+        for total, served in ((150, files), (150, files[:130]), (130, files)):
+            reads = []
+
+            def paged(method, path, request, served=served):
+                if path.endswith("/files"):
+                    reads.append(path)
+                    if len(reads) == 1:
+                        return response(200, served[:100], link=f'<{API}{path}?per_page=100&page=2>; rel="next"')
+                    return response(200, served[100:])
+            with self.subTest(total=total, listed=len(served)):
+                data = control()
+                data["pull"]["changed_files"] = total
+                result, _, calls = self.run_stage("gates", data, paged)
+                self.assertEqual(len(reads), 2)
+                if total == len(served):
+                    self.assertOutcome(result, "agree", "none")
+                else:
+                    self.assertOutcome(result, "equivalence not established", "gates ran PR code")
+                    self.assertEqual(history_calls(calls), [])
 
     def test_a_readable_file_list_outside_the_gate_scripts_lets_gates_read(self):
         for files in ([{"filename": "docs/a.md", "status": status} for status in ("added", "modified", "removed")],
@@ -1904,6 +1951,7 @@ class StageRunnerTest(unittest.TestCase):
             with self.subTest(files=files):
                 data = control()
                 data["files"] = files
+                data["pull"]["changed_files"] = len(files)
                 result, _, _ = self.run_stage("gates", data)
                 self.assertOutcome(result, "agree", "none")
 
