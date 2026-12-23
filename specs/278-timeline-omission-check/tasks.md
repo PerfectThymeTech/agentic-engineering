@@ -159,11 +159,64 @@ can say what each outcome leaves undecided (SC-006).
   pull request description for the FR-018 review. Check: the pull request
   description contains the link, and it opens the checklist.
 
+## Phase 6: Design revision 2 (review decisions)
+
+**Goal**: Apply the four maintainer decisions from review (spec
+*Design revision 2*): sampled head stability, repeated page content, reserve
+checks before and after every request, and the trusted entry point.
+**Independent test**: the new tests in `tooling/tests/test_timeline_omission.py`
+run offline with the fake transport. No hosted run, dispatch or live read.
+
+- [ ] T015 [US2] In `tooling/ci/timeline_omission.py`, detect repeated page
+  content within each read (FR-008, plan *Repeated pages*): hash each nonempty
+  page's canonical content and stop with `repeated_page` on a digest seen
+  earlier in the same read; start a new set for each read. Write tests first
+  in `tooling/tests/test_timeline_omission.py`: a repeated nonempty REST page
+  whose events have no IDs stops with `repeated_page` and no classification
+  even when both passes see the same repetition; distinct pages with valid
+  unrelated ID-less events still classify; a repeated GraphQL page stops.
+- [ ] T016 [US2] In `tooling/ci/timeline_omission.py`, check the reserve
+  before and after every request for both APIs (FR-009, plan *Budget*,
+  research R5): one `GET /rate_limit` for the baselines, refusal unless
+  `remaining − charge ≥ ⌈limit × 50%⌉`, refusal with an unknown allowance, a
+  stop on any response below 50% (the last included) and on a GraphQL cost
+  above the declared charge. Write tests first in
+  `tooling/tests/test_timeline_omission.py`: for REST and for GraphQL, a
+  request at the boundary is refused and the fake transport records that it
+  was never sent; a last response below the reserve stops; the baseline read
+  counts toward the total limit only, and a run without a valid
+  authorization still makes zero history requests (SC-003).
+- [ ] T017 [US2] In `tooling/ci/timeline_omission.py`, sample #185's head as
+  plan *Reads* specifies (placement per Q12) and compare every sample, GraphQL
+  `headRefOid` included, with the head named in the authorization (FR-007).
+  Write tests first in `tooling/tests/test_timeline_omission.py`: a differing
+  sample at each sample point stops with `head_changed`; a failed sample stops
+  with `source_unavailable`; a test pins the order of samples and history
+  requests, and the earlier sizes (7 REST pages, 1 GraphQL page) stay within
+  the limits.
+- [ ] T018 [US2] Apply the Q13 outcome described in `contracts/workflow.md`
+  *Trusted entry point* and research R9 (FR-010). Write tests first in
+  `tooling/tests/test_timeline_omission.py` for whatever the contract then
+  requires of the workflow text or the documentation. Check: the test command
+  above, `python3 tooling/ci/check_action_pins.py` and CI's *Lint workflows*
+  (actionlint) if the workflow changes.
+- [ ] T019 [US3] Update `docs/timeline-omission-check.md` (FR-016): head
+  stability is sampled and a change and return between samples can go
+  undetected (FR-007); repeated page content (FR-008); the reserve checks
+  before and after each request (FR-009); and the trusted entry point per
+  T018. Keep the test that every stop reason appears in the page.
+- [ ] T020 Rerun T013's checks on the revised code, and keep the FR-018
+  checklist link in the pull request description, pointing at the revised
+  `contracts/review-checklist.md`. Check: T013's commands pass, and the link
+  opens the revised checklist.
+
 ## Dependencies
 
 T001 → T002 → T003 → T004. T005 needs only T001. T006 needs T001. T007 needs
 T005 and T006. T008 needs T007. T009 needs T004 and T008. T010 needs T009.
-T011 needs T009. T012 and T013 come last, then T014. All tasks share
+T011 needs T009. T012 and T013 come last, then T014. In Phase 6, T015, T016 and T017
+follow T014 in any order, T018 needs Q13, T019 needs T015–T018, and T020
+comes last. All tasks share
 `tooling/ci/timeline_omission.py` and its test file, so none are `[P]`.
 
 ## Implementation Strategy

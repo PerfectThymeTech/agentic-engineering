@@ -20,7 +20,10 @@ Expected results:
 | Same event, other actor (US1-6) | `stopped=untrusted_actor` |
 | Same second, incomplete paging, changed pass (US1-7) | `stopped=ambiguous_order`, `stopped=incomplete_read`, `stopped=passes_differ` |
 | Each authorization rule broken (US2-2, SC-007) | `stopped=authorization_missing` or `authorization_mismatch`, with zero history requests |
-| Head changes (US2-3) | `stopped=head_changed` |
+| Head sample differs from the authorized head (US2-3) | `stopped=head_changed` |
+| Repeated nonempty page without event IDs, in both passes (US2-6) | `stopped=repeated_page` |
+| Request would spend the reserve, REST and GraphQL (US2-4) | `stopped=rate_reserve`, and the fake transport never saw that request |
+| Last response below the reserve (US2-7) | `stopped=rate_reserve` |
 | Each limit reached (US2-4) | `stopped=page_limit`, `request_limit`, `time_limit` or `rate_reserve` |
 | Attempt 2 (US2-5) | `stopped=not_first_attempt`, with zero history requests |
 
@@ -32,4 +35,5 @@ output (SC-004), and that the fake transport saw no write method (SC-005).
 Not part of validation and not authorized by merging. The documentation page
 `docs/timeline-omission-check.md` covers the steps: the maintainer amends the
 #185 hold, posts the [authorization](contracts/authorization.md) and
-dispatches the workflow once from the default branch.
+dispatches the workflow once from the default branch. Whether a result
+counts also depends on the trusted entry point (FR-010, open as Q13).

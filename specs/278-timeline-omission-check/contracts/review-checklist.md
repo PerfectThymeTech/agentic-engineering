@@ -19,11 +19,23 @@ items. The author of the check doesn't tick them.
 - [ ] No pull request code or input is executed. The input goes through `env`
   and must be digits.
 - [ ] No existing reader, gate, triage or sweep file changed (FR-015).
+- [ ] The trusted entry point matches the Q13 answer: either the documented
+  run-record check binds the definition and the script to the reviewed
+  default-branch revision, or the feature is blocked. No claim rests only on
+  the job condition, the script's own checks or a checkout pin.
+- [ ] Head stability is described as sampled. Every head sample is compared
+  with the authorized head, and the documentation names the gap between
+  samples.
 
 ## Budgets
 
 - [ ] Each limit in FR-009 is checked before every request, and tests reach
   each one.
+- [ ] The reserve is checked before sending, with the request's charge, and
+  after every response, the last included. Tests show that a refused request
+  is never sent, for REST and for GraphQL.
+- [ ] A repeated nonempty page stops the read even when its events have no
+  IDs, and valid pages with unrelated ID-less events still pass.
 - [ ] Nothing retries, and no limit can be raised at run time.
 
 ## Sanitized output

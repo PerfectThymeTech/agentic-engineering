@@ -78,15 +78,35 @@ and from how this repository already uses those APIs.
   - a 5-minute deadline that starts when the job's script starts. The
     workflow also sets `timeout-minutes: 5`.
 
-  Before each request it checks the last reported reserve for that API. REST
-  uses `X-RateLimit-Remaining` and `X-RateLimit-Limit`. GraphQL uses
-  `rateLimit { remaining limit }` in every query. If remaining is below 50% of
-  the limit, the next request isn't sent. The first request to each API checks
-  the reserve right after it returns.
+  The reserve is checked before and after every request (design revision 2,
+  [decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#discussion_r5033021100)):
+  - REST reports `X-RateLimit-Remaining` and `X-RateLimit-Limit`; each
+    request is charged 1.
+  - GraphQL reports `rateLimit { cost remaining limit }` in every query.
+    Both fixed queries (the authorization edit check and the label-history
+    page) ask for at most one connection of at most 100 nodes, which GitHub
+    prices at 1 point. The declared charge is 1, and a response reporting a
+    higher `cost` stops the run.
+  - Before sending: refuse unless `remaining − charge ≥ ⌈limit × 50%⌉` with the
+    last reported values. With an unknown allowance the request isn't sent.
+  - After every response, the last included: below 50% stops the run.
+  - The baselines come from one `GET /rate_limit` before the authorization.
+    It reports `resources.core` and `resources.graphql`, and GitHub doesn't
+    charge it against the REST allowance. It counts toward the 60 requests in
+    total, not toward the history requests, so SC-003's zero history requests
+    still hold.
+  - Other jobs share the allowance, so a value can drop between two requests.
+    The check after each response catches that; the check before sending
+    stops a request that would spend the reserve on what is known.
 - **Rationale**: FR-009 and SC-003. A limit check that happens before sending
   means a limit is never exceeded, only reached.
-- **Alternatives**: Calling `/rate_limit` before each request. Rejected: it
-  doubles the request count.
+- **Alternatives**:
+  - Calling `/rate_limit` before each request. Rejected: it doubles the
+    request count.
+  - Checking only after each response (design `0a034d8`). Rejected by the
+    decision: a request at exactly 50% would spend the reserve.
+  - Assuming the first request of each API fits. Rejected: the allowance is
+    unknown then.
 
 ## R6. Listed maintainers
 
@@ -120,3 +140,37 @@ and from how this repository already uses those APIs.
   through `${{ }}` in a script. Concurrency has one group and doesn't cancel.
 - **Rationale**: FR-010 and FR-011, the workflow instructions file, and the
   existing pinned checkout in `sdd-conflicts.yml`.
+
+## R9. Trusted entry point
+
+- **Question**: can the workflow definition and the script both be bound to
+  reviewed default-branch code before the job token is used, within FR-011
+  (job token with read access only, no personal token, no new credential or
+  infrastructure)? Open as Q13 ([decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#discussion_r5033021150)).
+- **Facts** (GitHub Actions documentation):
+  - A manual dispatch runs the workflow definition from the ref the
+    dispatcher selects, and `GITHUB_SHA` is that ref's last commit
+    ([events: `workflow_dispatch`](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch)).
+  - GitHub creates a job token at the start of every job
+    ([automatic token authentication](https://docs.github.com/en/actions/concepts/security/github_token)).
+    Anyone who can push a branch can add a workflow that runs with one.
+  - The workflow's `if:` and the script's own branch check are part of the
+    selected ref's code, so a changed copy can drop them. A checkout pin is
+    part of the same definition.
+  - GitHub records each run's workflow path, event, branch, head SHA and
+    attempt, and shows them on the run page and in
+    `GET /repos/{owner}/{repo}/actions/runs/{run_id}`. The executed code
+    can't change that record.
+- **Finding**: no workflow design within FR-011 can stop code from another
+  ref from running with a job token. What can be bound is whether a result
+  *counts*: only a run whose GitHub record shows this workflow's path,
+  `workflow_dispatch`, the default branch, the reviewed revision named in the
+  authorization and attempt 1 ran the reviewed definition and script. The
+  reviewed definition also skips its job before the script starts on any
+  other ref or attempt.
+- **Options** (Q13): bind the result through GitHub's run record and document
+  the remaining gap, or block the feature as the decision directs when the
+  boundary can't be established. A repository environment limited to the
+  default branch was considered: it needs a settings change and a changed
+  definition can leave it out, so it doesn't close the gap either.
+

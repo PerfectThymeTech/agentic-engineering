@@ -31,17 +31,17 @@ stopped=<reason>
 | `authorization_mismatch` | The comment breaks any rule in [authorization.md](authorization.md) |
 | `source_unavailable` | A history or head request fails or returns invalid JSON |
 | `incomplete_read` | Completion isn't proven (R2) |
-| `repeated_page` | A page, cursor or event repeats |
+| `repeated_page` | A page, cursor or event repeats, including a nonempty page whose content equals an earlier page of the same read, with or without event IDs |
 | `invalid_event` | A start is missing, or has a malformed, required field |
 | `untrusted_actor` | A start isn't by the trusted actor (FR-004) |
 | `no_starts` | A source has no review starts |
 | `ambiguous_order` | Starts share a second or go backwards |
-| `head_changed` | head₀ differs from the authorized head, or a later head check or GraphQL `headRefOid` differs from head₀ |
+| `head_changed` | Any head sample (a REST head read or a GraphQL page's `headRefOid`) differs from the head named in the authorization |
 | `passes_differ` | The two passes of one source aren't identical |
 | `page_limit` | A read would need more than 10 pages |
 | `request_limit` | The next request would exceed 40 history requests or 60 in total |
 | `time_limit` | A deadline from FR-009 is reached |
-| `rate_reserve` | An API's remaining allowance is below 50% |
+| `rate_reserve` | The next request's charge would take its API below 50% of its limit, the allowance is unknown, any response reports less than 50%, or a GraphQL response reports a cost above the declared charge |
 | `internal_error` | Any other exception |
 
 A stop never includes a classification or counts (FR-008).

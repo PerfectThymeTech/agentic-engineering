@@ -27,6 +27,8 @@ head. Validation:
 
 - not empty (`no_starts`);
 - no repeated event identity (`repeated_page`);
+- no nonempty page whose canonical content equals an earlier page of the
+  same read (`repeated_page`), whether or not its events have IDs;
 - every actor trusted (`untrusted_actor`);
 - times strictly increasing (`ambiguous_order`).
 
@@ -41,8 +43,13 @@ path, the revision SHA, the run number and the hold-amendment URL.
 
 ## Budget
 
-Counters and deadlines from FR-009. States:
-`open → refused(<limit>)`. A refusal is final for the run.
+Counters and deadlines from FR-009, and for each API the last reported
+remaining allowance and limit (unknown until `GET /rate_limit` reports it)
+and the declared charge per request (REST 1, GraphQL 1). Before a request:
+refuse unless `remaining − charge ≥ ⌈limit × 50%⌉`. After a response: refuse
+when the reported allowance is below 50% or a GraphQL cost exceeds the
+declared charge. States: `open → refused(<limit>)`. A refusal is final for
+the run.
 
 ## Outcome
 
@@ -54,9 +61,10 @@ One of:
 - `Stopped(reason)`, where `reason` comes from the [fixed list](contracts/output.md).
 
 ```text
-authorize (checks 1–7, then the authorization head read) ─fail→ Stopped
+rate baselines → authorize (checks 1–7, then the authorization head read) ─fail→ Stopped
     │ok
-head₀ (must equal the authorized head) → pass1(REST, GraphQL) → head₁ → pass2(REST, GraphQL) → head₂ ─any change/limit/invalid→ Stopped
+pass1(REST, GraphQL) → pass2(REST, GraphQL), with head samples placed per Q12,
+every sample equal to the authorized head ─any change/limit/invalid→ Stopped
     │all equal
 compare(pass1.REST, pass1.GraphQL) → Classified
 ```

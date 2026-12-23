@@ -19,6 +19,9 @@ The workflow is then dispatched with input `authorization=<comment ID>`.
 
 ## Checks (in order, before any history request)
 
+Before check 1, one `GET /rate_limit` sets the reserve baselines for both
+APIs (plan *Budget*). It counts toward the 60 requests in total only.
+
 1. The input is 1–20 digits, and the comment can be read
    (`authorization_missing` otherwise).
 2. The comment belongs to #185 in the target repository.
@@ -38,7 +41,7 @@ The workflow is then dispatched with input `authorization=<comment ID>`.
    `source_unavailable`.
 
 Checks 2 to 8 stop with `authorization_mismatch`, except a failed read in
-check 8. The first history head check (head₀) must then equal the authorized
-head, or the run stops with `head_changed`. The authorization is
+check 8. Every later head sample (plan *Reads*, placement open as Q12) must
+equal the authorized head, or the run stops with `head_changed`. The authorization is
 single-use: it names one run number, and only attempt 1 runs. A stopped run
 uses it up.

@@ -6,6 +6,15 @@
 merging it doesn't amend the [#185 hold](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7838024897)
 or start the run. FR-017 makes the hosted run a later maintainer action.
 
+**Design revision 2** (2026-12-23) follows the maintainer's review decisions
+recorded in the [spec](spec.md#design-revision-2-review-decisions-2026-12-23):
+sampled head stability (FR-007), repeated page content (FR-008), reserve
+checks before and after every request (FR-009) and a trusted entry point
+(FR-010). Two choices are open: where the head is sampled (Q12) and whether
+the entry point can be established at all (Q13). Sections that depend on them
+say so. The implementation from design `0a034d8` stays on the branch, but no
+code changes until the revised design is approved again.
+
 ## Summary
 
 Add one standard-library Python module that answers one question: are
@@ -18,8 +27,9 @@ three parts:
    ambiguous, and classifies the result. It runs entirely in offline tests
    (User Story 1).
 2. **A bounded reader.** It verifies the written authorization, then reads
-   each source twice at one unchanged head. A budget object refuses any request
-   that would break a limit from FR-009 (User Story 2).
+   each source twice, sampling #185's head along the way. A budget object
+   refuses any request that would break a limit from FR-009, the reserve
+   included, before it is sent (User Story 2).
 3. **A sanitized reporter** that prints exactly one line from a
    [fixed vocabulary](contracts/output.md) and nothing else (FR-013).
 
@@ -64,7 +74,7 @@ and 1 GraphQL page.
 | III. Test first | Each task writes failing offline tests before the code. Every stop reason and classification has a test (SC-001). |
 | IV. Isolation | The changes are this feature's directory, one new module, one test file, one workflow and one docs page. Existing readers (`triage_sweep.py`, `sdd-gates.yml`, triage) are not changed (FR-015). |
 | V. Separation of duties | The usual review agents and the merging maintainer review the change, using the [review checklist](contracts/review-checklist.md) (FR-018). |
-| VI. Secure by default | Read-only permissions, actions pinned to SHAs, `persist-credentials: false`, no secrets beyond the job token, the dispatch input validated as digits, and output limited to a fixed vocabulary. Tests use hostile inputs. |
+| VI. Secure by default | The trusted entry point is open (Q13); until it is settled, the design doesn't claim one. Read-only permissions, actions pinned to SHAs, `persist-credentials: false`, no secrets beyond the job token, the dispatch input validated as digits, and output limited to a fixed vocabulary. Tests use hostile inputs. |
 | VII. Simplicity | One module, no new dependencies, and no shared state. Rejected alternatives are listed below. |
 
 ## Project Structure
@@ -118,19 +128,59 @@ the live readers can't be affected (FR-015).
   ordered omission*. A missing history start before the last match is
   *internal*; one after it is *at the end*.
 - **Reads**: in this order:
-  1. Verify the authorization ([contract](contracts/authorization.md)).
-  2. Check the head.
-  3. Read the REST timeline, then the GraphQL history (pass 1).
-  4. Check the head.
-  5. Read both again (pass 2).
-  6. Check the head.
+  1. Read `GET /rate_limit` once for the REST and GraphQL baselines (see
+     *Budget*).
+  2. Verify the authorization ([contract](contracts/authorization.md)).
+  3. Pass 1: the REST timeline, then the GraphQL history.
+  4. Pass 2: the same again.
 
-  Each read must prove completion ([R2](research.md#r2-proven-completion)).
+  Head samples are REST reads of #185's head, plus the `headRefOid` that every
+  GraphQL page reports. Every sample must equal the head named in the
+  authorization; a differing, missing or unreadable sample stops with
+  `head_changed` or `source_unavailable`. Where the REST samples go is open
+  (**Q12**):
+
+  | Option | REST head samples | Samples with the earlier sizes | History requests with the earlier sizes |
+  | --- | --- | --- | --- |
+  | Around every read (recommended) | before and after each of the four reads: head₀ … head₄ | 5 REST + 2 GraphQL | 21 of 40 |
+  | Before every REST page | before each REST page and after each read | 18 REST + 2 GraphQL | 34 of 40 |
+  | Pass boundaries (design `0a034d8`) | before pass 1, after pass 1, after pass 2: head₀ … head₂ | 3 REST + 2 GraphQL | 19 of 40 |
+
+  A REST timeline page carries no revision, so in every option a head change
+  and return between two samples can go undetected (FR-007). More samples
+  narrow that gap and use more of the 40 history requests; none of them
+  closes it. Each read must prove completion ([R2](research.md#r2-proven-completion)).
   Then both passes must give identical observations.
+- **Repeated pages** ([R2](research.md#r2-proven-completion)): within one read,
+  each nonempty page's parsed content is serialized canonically (sorted keys,
+  no whitespace) and hashed with SHA-256. A digest seen earlier in the same
+  read stops with `repeated_page`, whether or not the page's events have IDs.
+  Pass 2 starts a new set, because it re-reads the same pages on purpose. The
+  existing checks on links, cursors and event IDs stay.
 - **Budget** ([R5](research.md#r5-budget)): one `Budget` object checks each
   request before it is sent: pages per read, history and total counts, both
-  deadlines, and the API's last reported reserve. Requests have timeouts no
-  longer than the remaining time.
+  deadlines, and the reserve. Requests have timeouts no longer than the
+  remaining time. The reserve is checked twice for each request:
+  - **Before sending**: the request is refused with `rate_reserve` unless
+    `remaining − charge ≥ ⌈limit × 50%⌉` for its API, using the last
+    reported values. The charge is 1 for a REST request and the declared cost
+    of the fixed query for GraphQL (1 point for each of the two queries,
+    [R5](research.md#r5-budget)). The baselines come from one
+    `GET /rate_limit` at the start, which reports both APIs and isn't charged
+    against the REST allowance; it counts toward the 60 requests in total
+    only. An unknown allowance refuses the request.
+  - **After the response**: every response's reported allowance is checked,
+    the last included, and below 50% stops with `rate_reserve`. A GraphQL
+    response must also report `rateLimit.cost` no higher than the declared
+    charge, or the run stops with `rate_reserve`.
+- **Trusted entry point** (FR-010, open as **Q13**): the job token is
+  issued to every job GitHub starts, and a manual dispatch runs the workflow
+  definition and checkout of the selected ref. Within FR-011 (read-only job
+  token, no new credential or infrastructure) no workflow can stop a
+  definition from another ref from running with a job token. What can be
+  bound is the result: see [research R9](research.md#r9-trusted-entry-point)
+  and [contracts/workflow.md](contracts/workflow.md). The design for this
+  part waits for Q13.
 - **Output**: `main()` catches every exception and prints one line from the
   vocabulary. It never prints tracebacks, response bodies, identifiers or
   logins. A classification exits with 0 and a stop exits with 1.
