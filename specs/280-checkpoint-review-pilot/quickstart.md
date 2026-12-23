@@ -30,7 +30,12 @@ and exits nonzero if any check fails.
     printf 'FR-002: expected the stated total to match %s table rows\n' "$count" >&2
     failed=1
   fi
-  if ! sed -n '3p' "$catalog" | grep -qF 'synthetic test data'; then
+  paragraph=$(sed -En '1 { /^# /d; }; /[^[:space:]]/,/^[[:space:]]*$/ {
+    /^[[:space:]]*$/q
+    s/^[[:blank:]]+|[[:blank:]]+$//g
+    p
+  }' "$catalog") || exit 1
+  if [[ ${paragraph//$'\n'/ } != *'synthetic test data'* ]]; then
     printf 'FR-003: missing the synthetic-data notice in the first paragraph\n' >&2
     failed=1
   fi
