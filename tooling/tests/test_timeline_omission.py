@@ -559,6 +559,17 @@ class BudgetTest(unittest.TestCase):
                     budget.charged("graphql", cost)
                 self.assertEqual(caught.exception.reason, "rate_reserve")
 
+    def test_only_a_usable_cost_above_the_charge_is_overcharged(self):
+        for cost in (None, "2", True, 2.5, -1, 0, 1):
+            with self.subTest(cost=cost):
+                self.budget.overcharged("graphql", cost)
+                self.assertIsNone(self.budget.refused)
+        with self.assertRaises(tom.Stop) as caught:
+            self.budget.overcharged("graphql", 2)
+        self.assertEqual((caught.exception.reason, self.budget.refused), ("rate_reserve", "rate_reserve"))
+        with self.assertRaises(ValueError):
+            tom.Budget(self.clock).overcharged("search", 2)
+
     def test_the_first_report_of_each_api_is_checked_at_once(self):
         self.budget.request("graphql")
         with self.assertRaises(tom.Stop) as caught:
@@ -1050,6 +1061,88 @@ class ReaderTest(unittest.TestCase):
                 self.assertStops("rate_reserve", lambda: tom.read_history(reader, HEAD))
                 self.assertEqual(len(self.github.calls), 1)
 
+    def history_body(self, rate, errors=False):
+        data = {"rateLimit": rate, "repository": {"pullRequest": {"headRefOid": HEAD, "timelineItems": {
+            "totalCount": 0, "nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": None}}}}}
+        return dict({"data": data}, **({"errors": [{"message": HOSTILE}]} if errors else {}))
+
+    def test_every_reported_cost_above_the_charge_stops_with_no_later_request(self):
+        cost_2 = dict(GRAPHQL_RATE, cost=2)
+        cases = {
+            "200 errors, allowance above": (self.history_body(cost_2, errors=True), 200, None),
+            "502 readable body, allowance above": (self.history_body(cost_2), 502, None),
+            "200 errors, no usable allowance": (self.history_body({"cost": 2}, errors=True), 200, {}),
+            "502 readable body, no usable allowance": ({"errors": [{}], "data": {"rateLimit": {"cost": 2}}},
+                                                       502, {}),
+            "200 without errors, no usable allowance": (self.history_body({"cost": 2}), 200, {}),
+            "200 without errors, unusable allowance": (self.history_body(
+                {"cost": 2, "remaining": 6000, "limit": 5000}), 200, {"x-ratelimit-remaining": "1"}),
+        }
+        for name, (body, status, headers) in cases.items():
+            with self.subTest(name=name):
+                github = FakeGitHub(timeline_events(3), history_nodes(3))
+                github.patch["labels"] = lambda g, u, p, d, b=body, s=status, h=headers: respond(
+                    b, status=s, headers=h)
+                reader = tom.Reader(github, known_budget())
+                self.assertStops("rate_reserve", lambda: tom.read_history(reader, HEAD))
+                self.assertEqual(len(github.calls), 1)
+                self.assertStops("rate_reserve", lambda: tom.read_head(reader))
+                self.assertStops("rate_reserve", lambda: tom.read_history(reader, HEAD))
+                self.assertEqual(len(github.calls), 1)
+
+    def test_a_failed_response_with_cost_2_and_a_low_allowance_stops_with_rate_reserve(self):
+        low = {"x-ratelimit-remaining": "10", "x-ratelimit-limit": "5000"}
+        for status, headers, rate in ((200, low, {"cost": 2}), (502, None, {"cost": 2, "remaining": 10,
+                                                                             "limit": 5000})):
+            with self.subTest(status=status):
+                github = FakeGitHub(history=history_nodes(3))
+                github.patch["labels"] = lambda g, u, p, d, s=status, h=headers, r=rate: respond(
+                    self.history_body(r, errors=True), status=s, headers=h)
+                reader = tom.Reader(github, known_budget())
+                self.assertStops("rate_reserve", lambda: tom.read_history(reader, HEAD))
+                self.assertEqual(len(github.calls), 1)
+
+    def test_responses_without_a_usable_cost_above_the_charge_keep_their_stop(self):
+        unusable = {"missing": None, "string": "2", "boolean": True, "fraction": 2.5,
+                    "negative": -1, "zero": 0, "one": 1}
+        cases = {}
+        for name, cost in unusable.items():
+            bare = {} if cost is None else {"cost": cost}
+            rate = dict({"remaining": 4990, "limit": 5000}, **bare)
+            cases[f"200 errors, allowance above, cost {name}"] = (
+                lambda g, u, p, d, r=rate: respond(self.history_body(r, errors=True)))
+            cases[f"502 readable body, allowance above, cost {name}"] = (
+                lambda g, u, p, d, r=rate: respond(self.history_body(r), status=502))
+            if cost in (None, 1):
+                cases[f"200 errors, no usable allowance, cost {name}"] = (
+                    lambda g, u, p, d, r=bare: respond(self.history_body(r, errors=True), headers={}))
+                cases[f"502, no usable allowance, cost {name}"] = (
+                    lambda g, u, p, d, r=bare: respond(self.history_body(r), status=502, headers={}))
+                cases[f"200 without errors, no usable allowance, cost {name}"] = (
+                    lambda g, u, p, d, r=bare: respond(self.history_body(r), headers={}))
+        cases["502 too large, allowance above, cost 2"] = lambda g, u, p, d: pad(respond(
+            self.history_body(dict(GRAPHQL_RATE, cost=2), errors=True), status=502))
+        cases["200 too large, allowance above, cost 2"] = lambda g, u, p, d: pad(respond(
+            self.history_body(dict(GRAPHQL_RATE, cost=2))))
+        cases["502 not JSON, allowance above"] = lambda g, u, p, d: respond(
+            None, raw=b'{"data": {"rateLimit": {"cost": 2}}' + HOSTILE.encode(), status=502)
+        for name, hook in cases.items():
+            with self.subTest(name=name):
+                github = FakeGitHub(history=history_nodes(3))
+                github.patch["labels"] = hook
+                reader = tom.Reader(github, known_budget())
+                self.assertStops("source_unavailable", lambda: tom.read_history(reader, HEAD))
+                self.assertEqual(len(github.calls), 1)
+
+    def test_a_successful_cost_within_the_charge_continues(self):
+        for cost in (0, 1):
+            with self.subTest(cost=cost):
+                github = FakeGitHub(history=history_nodes(3))
+                github.patch["labels"] = lambda g, u, p, d, c=cost: respond(self.history_body(
+                    dict(GRAPHQL_RATE, cost=c)))
+                history, _ = tom.read_history(tom.Reader(github, known_budget()), HEAD)
+                self.assertEqual(history, ())
+
     def test_the_baselines_come_from_one_rate_limit_read(self):
         budget = tom.Budget(Clock())
         tom.Reader(self.github, budget).baselines()
@@ -1538,6 +1631,16 @@ class RunTest(unittest.TestCase):
         low = {"x-ratelimit-remaining": "2499", "x-ratelimit-limit": "5000", "x-hostile": HOSTILE}
         self.github.patch["labels"] = lambda g, u, p, d: respond(
             {"errors": [{"message": HOSTILE}], "data": None}, headers=low)
+        outcome = self.outcome()
+        self.assertEqual(tom.render(outcome), "stopped=rate_reserve")
+        self.assertEqual(self.github.calls[-1][1], tom.GRAPHQL_URL)
+        self.assertEqual(len([c for c in self.github.calls if c[1] == tom.GRAPHQL_URL and
+                              "timelineItems" in json.loads(c[2])["query"]]), 1)
+
+    def test_a_failed_graphql_cost_above_the_charge_prints_only_the_fixed_line(self):
+        self.github.patch["labels"] = lambda g, u, p, d: respond(
+            {"errors": [{"message": HOSTILE}], "data": {"rateLimit": {"cost": 2}}}, status=502,
+            headers={"x-hostile": HOSTILE})
         outcome = self.outcome()
         self.assertEqual(tom.render(outcome), "stopped=rate_reserve")
         self.assertEqual(self.github.calls[-1][1], tom.GRAPHQL_URL)

@@ -503,6 +503,13 @@ class Budget:
         if any(remaining < limit * RESERVE for remaining, limit in cautious.values()):
             self._refuse("rate_reserve")
 
+    def overcharged(self, api: str, cost: object) -> None:
+        """Stop when any response, failed or not, reports an integer cost above the declared charge."""
+        if api not in APIS:
+            raise ValueError("unknown api")
+        if type(cost) is int and cost > CHARGE[api]:
+            self._refuse("rate_reserve")
+
     def charged(self, api: str, cost: object) -> None:
         """Stop when a response reports a cost above the request's declared charge."""
         if api not in APIS:
@@ -655,14 +662,17 @@ class Reader:
             headers = (_header_int(response.headers.get("x-ratelimit-remaining")),
                        _header_int(response.headers.get("x-ratelimit-limit")))
             reports = [(api, *headers)]
+            rate = _part(data, "data", "rateLimit") if api == "graphql" else None
             if api == "graphql":
-                rate = _part(data, "data", "rateLimit")
                 reports.append(("graphql", _part(rate, "remaining"), _part(rate, "limit")))
             if baseline:
                 for name, resource in (("rest", "core"), ("graphql", "graphql")):
                     found = _part(data, "resources", resource)
                     reports.append((name, _part(found, "remaining"), _part(found, "limit")))
             self.budget.observe(reports)
+            # A usable GraphQL cost above the charge stops before any failure or missing allowance.
+            if api == "graphql":
+                self.budget.overcharged("graphql", _part(rate, "cost"))
             if response.status != 200 or data is _UNREADABLE:
                 raise Stop("source_unavailable")
             if api == "rest" and not baseline:

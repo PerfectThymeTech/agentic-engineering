@@ -339,7 +339,7 @@ The workflow isn't changed or dispatched (FR-010).
 `tooling/tests/test_timeline_omission.py`. No hosted run, dispatch or live
 read.
 
-- [ ] T026 [US2] In `tooling/ci/timeline_omission.py`, make `Reader` read a
+- [X] T026 [US2] In `tooling/ci/timeline_omission.py`, make `Reader` read a
   GraphQL `data.rateLimit.cost` from any body within `MAX_BODY` that parses
   as JSON, whatever the status and with or without `errors`, after it
   checks the reported allowances and before it maps a non-200 status,
