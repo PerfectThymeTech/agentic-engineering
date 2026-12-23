@@ -1901,13 +1901,18 @@ class DecisionTest(unittest.TestCase):
                 sweep.main()
             self.assertEqual(sweep.thread_state(self.threads[0], self.writer).decision.url, newer["url"])
             self.threads[0]["comments"].remove(newer)
-            # A repeat delivery finds the decision already linked and publishes nothing.
             done = reply(400, f"Applied in fix.\nEvidence: passed at `{HEAD[:12]}`: test.\n"
                               f"{choices.recheck_line(11, url)}" + FOOTER, 8)
             self.threads[0]["comments"].append(done)
             with self.assertRaises(ValueError) as repeat:
                 sweep.main()
             self.assertIn("nothing to publish", str(repeat.exception))
+            for changes in ({"lastEditedAt": at(9)}, {"isMinimized": True}):
+                with self.subTest(changes=changes), patch.dict(done, changes):
+                    self.assertEqual(sweep.main(), 0)
+            with patch.dict(done, {"body": f"{done['body']}\n{choices.recheck_line(11, newer['url'])}"}), \
+                    self.assertRaisesRegex(ValueError, "decision changed"):
+                sweep.main()
             self.threads[0]["comments"].remove(done)
             # An incomplete re-read stops visibly before any write (SC-003).
             with patch.object(sweep, "fetch_threads", side_effect=sweep.HistoryIncomplete("partial page")):

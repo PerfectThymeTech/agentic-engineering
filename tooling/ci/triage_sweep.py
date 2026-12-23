@@ -1200,9 +1200,8 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
                 raise ValueError("A new decision or triage reply superseded this review.")
             continue
         source = guard.get("source") or ""
-        if source and any(is_triage_reply(c) and (found := triage_decisions.linked_decisions(
-                c["body"], source.split("#", 1)[0])) and source in found.decisions for c in thread["comments"][1:]):
-            # A repeat delivery: the decision already has its reply, so nothing more is published.
+        if (source and state.receipt and (found := triage_decisions.linked_decisions(
+                state.receipt["body"], source.split("#", 1)[0])) and found.decisions == {source}):
             raise ValueError(f"E{guard['root']} already carried out its decision; nothing to publish.")
         decision = state.decision
         if (state.state != "follow" or not decision or decision.url != source
