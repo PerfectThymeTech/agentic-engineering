@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 5
+converge_passes: 6
 converge_gap_passes: 3
 review_rounds: 24
 updated: 2026-12-23
@@ -166,3 +166,5 @@ on the human's behalf.
 - 2026-12-23 — review round 22: 0 applied, 0 rejected, 2 escalated
 - 2026-12-23 — review round 23: 0 applied, 0 rejected, 1 escalated
 - 2026-12-23 — review round 24: 0 applied, 0 rejected, 1 escalated
+- 2026-12-23 — review fixes E5025864858, E5025906854, E5025906921, E5025974434, E5026058943 (cb2f89b, sync dad6ec6): host returns every contract result field from its own reads, keeps supported facts on refusal and withdraws contradicted ones; a tested merge needs the exact clean-merge tree, not just ordered parents, in host and installed check; host git() and task_text() share the installed isolated reader; no design change, gates unchanged
+- 2026-12-23 — converge recheck: Converged after 6 pass(es), 3 nonconverging; full pass on dad6ec6 (tree df75f18, base 872994a, approval 5afe136), 52/52 keys, 13/13 tasks, no gaps, next=eligible; local CI-equivalent suite 1489 OK, 0 skipped, merge preview with main 872994a 1507 OK; pins, ShellCheck, actionlint, PSScriptAnalyzer, gh aw compile and sync parity clean
