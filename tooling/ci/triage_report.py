@@ -263,6 +263,11 @@ def trusted_reply(comment: dict) -> bool | None:
     footers = _FOOTER.findall(_text(comment.get("body")))
     if not footers or not _TRIAGE_FOOTER.search(footers[-1] + " "):
         return False
+    return _triage_author(comment)
+
+
+def _triage_author(comment: dict) -> bool | None:
+    """The Actions bot, or None if the author can't be read."""
     author = comment.get("author") if isinstance(comment.get("author"), dict) else {}
     kind, login = _text(author.get("__typename")), _text(author.get("login"))
     if not kind.strip() or not login.strip():
@@ -308,10 +313,17 @@ def revision_at(snapshot: Snapshot, moment: str) -> str | None:
     return next(iter(heads)) if len(heads) == 1 else None
 
 
-def _escalations(comments: list) -> Iterator[tuple[dict, str]]:
-    """Keep unreadable or changed escalations as unknown boundaries."""
+def _escalations(comments: list, *, replies: bool = False) -> Iterator[tuple[dict, str]]:
+    """Escalations (or, with `replies`, every triage reply), newest first. Keep unreadable or changed ones
+    as unknown boundaries, including a comment by a possible triage author whose text can't be read."""
     for comment in reversed(comments[1:]):
-        if isinstance(comment, dict) and _ESCALATION.match(_text(comment.get("body"))):
+        if not isinstance(comment, dict):
+            continue
+        if not isinstance(comment.get("body"), str):
+            if _triage_author(comment) is not False:
+                yield comment, ""
+            continue
+        if replies or _ESCALATION.match(comment["body"]):
             trusted = trusted_reply(comment)
             if trusted is not False:
                 unchanged = not comment.get("lastEditedAt") and not comment.get("isMinimized")
@@ -332,25 +344,27 @@ def _revision(snapshot: Snapshot, entry: str | None, instruction: Instruction) -
     return Selection(entry, instruction)
 
 
-def inline(snapshot: Snapshot, thread: dict) -> Selection | None:
+def inline(snapshot: Snapshot, thread: dict, *, current: bool = True) -> Selection | None:
     """Select the newest eligible inline decision, including one before the first triage reply.
 
-    After escalation, use the round's lock time (or the escalation time if no lock was recorded).
-    Unlike grouped selection, inline selection needs no escalation; proof is checked separately.
+    After a triage reply, use the lock time of the round that wrote the last one (or that reply's time if
+    no lock was recorded), as the sweep does. A historical lookup (`current=False`) keeps the escalation
+    boundary for its truncated thread. Unlike grouped selection, inline selection needs no escalation;
+    proof is checked separately.
     """
     comments = thread.get("comments") if isinstance(thread.get("comments"), list) else []
     root = _number(comments[0].get("databaseId")) if comments and isinstance(comments[0], dict) else None
     if not root:
         return Selection(None, state=INCOMPLETE, reason=GAP)
     entry = f"E{root}"
-    escalations = [created for _, created in _escalations(comments)]
-    escalated_at = escalations[0] if escalations else ""
-    unknown_boundary = "" in escalations
+    boundaries = [created for _, created in _escalations(comments, replies=current)]
+    replied_at = boundaries[0] if boundaries else ""
+    unknown_boundary = "" in boundaries
     locks = [_time(event.get("created_at")) for event in snapshot.history["timeline"]
              if event.get("event") == "labeled" and isinstance(event.get("label"), dict)
-             and event["label"].get("name") == "sdd:review-triage"] if escalated_at else []
-    missing_lock = bool(escalated_at and (not snapshot.covered("timeline") or "" in locks))
-    since = max((lock for lock in locks if "" < lock <= escalated_at), default=escalated_at)
+             and event["label"].get("name") == "sdd:review-triage"] if replied_at else []
+    missing_lock = bool(replied_at and (not snapshot.covered("timeline") or "" in locks))
+    since = max((lock for lock in locks if "" < lock <= replied_at), default=replied_at)
     for comment in reversed(comments[1:]):
         if not isinstance(comment, dict):
             return Selection(entry, state=INCOMPLETE, reason=GAP)
@@ -839,9 +853,11 @@ def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | N
         return None
     comments = thread["comments"]
     escalations = [created for _, created in _escalations(comments)]
-    # A verdict whose triage author can't be read is unknown, never skipped to revive an older one.
+    # A verdict whose triage author can't be read is unknown, never skipped to revive an older one. Any
+    # leading whitespace or case still makes a candidate, so a malformed newer verdict blocks older proof.
     timed_verdicts = [(c, _time(c.get("createdAt"))) for c in comments[1:] if isinstance(c, dict)
-                      and trusted_reply(c) is not False and _text(c.get("body")).startswith("Applied in ")]
+                      and trusted_reply(c) is not False
+                      and _text(c.get("body")).lstrip().lower().startswith("applied in")]
     if "" in escalations or any(not created for _, created in timed_verdicts):
         return None
     since = next((created for created in escalations if created < instruction.created), "")
@@ -1186,7 +1202,7 @@ def _historical_inline(snapshot: Snapshot, source: int, thread: dict | None) -> 
     if len(positions) != 1:
         return None
     # Reconstruct intent at the original comment, not at the current decision or escalation.
-    result = inline(snapshot, dict(thread, comments=comments[:positions[0] + 1]))
+    result = inline(snapshot, dict(thread, comments=comments[:positions[0] + 1]), current=False)
     instruction = result.instruction if result else None
     if instruction and instruction.source == source:
         return instruction
@@ -1338,10 +1354,10 @@ def effects(snapshot: Snapshot) -> list[Effect]:
         if observation is not None:
             instruction, context_missing = observation
         else:
-            selected = [instructions[key] for key in ((source, entry, False), (source, entry, True))
-                        if key in instructions]
-            matching = [instruction for instruction in selected if instruction.revision == revision]
-            instruction = (matching or selected or [None])[0] \
+            # A selection at another revision never hides the original source of an answered decision.
+            matching = [instructions[key] for key in ((source, entry, False), (source, entry, True))
+                        if key in instructions and instructions[key].revision == revision]
+            instruction = (matching or [None])[0] \
                 or _historical_inline(snapshot, source, _thread(snapshot, entry))
             context_missing = False
             if not instruction:  # A receipt or transition alone still finds its original response.

@@ -600,8 +600,11 @@ class InlineSelectionTest(unittest.TestCase):
                         "event": "labeled", "label": {"name": "sdd:review-triage"}, "created_at": "invalid",
                     })
                 self.assertEqual(classified(document), [("E10", "incomplete", "history_gap")])
-                document["history"]["threads"][0]["comments"].pop(1)  # No escalation means no lock is needed.
-                self.assertEqual(classified(document), [("E10", "proven_fix", "matching_proof")])
+                # E5037395732: the verdict is a triage reply too, so it also needs reliable lock history.
+                del document["history"]["threads"][0]["comments"][1]
+                self.assertEqual(classified(document), [("E10", "incomplete", "history_gap")])
+                del document["history"]["threads"][0]["comments"][1]  # No triage reply means no lock is needed.
+                self.assertEqual(classified(document), [("E10", "outstanding", "edit")])
 
     def test_malformed_escalation_cannot_establish_an_inline_window(self):
         t = thread(10, person(20, "triage: reject -- duplicate", "2026-12-03T00:00:00Z"))
@@ -631,6 +634,91 @@ class InlineSelectionTest(unittest.TestCase):
                 self.assertEqual(report.effects(report.load(document)), [])
         comments[3:] = [dict(later, author={"__typename": "Bot", "login": "another-bot"})]
         self.assertEqual(classified(document), [("E10", "proven_fix", "matching_proof")])
+
+    def test_unreadable_comment_by_a_possible_triage_author_does_not_revive_older_intent(self):
+        """E5037338197: a newer comment that may be triage's escalation, but can't be read, is an unknown boundary."""
+        document = acknowledged((10,), grouped=False)
+        comments = document["history"]["threads"][0]["comments"]
+        self.assertEqual(classified(document), [("E10", "proven_fix", "matching_proof")])
+        later = triage(19, "", "2026-12-03T01:00:00Z")
+        authors = (BOT, {"__typename": "Bot", "login": "github-actions[bot]"}, {}, {"__typename": "Bot", "login": ""})
+        for author in authors:
+            for body in (None, [], 7):
+                with self.subTest(author=author, body=body):
+                    comments[4:] = [dict(later, author=author, body=body)]
+                    self.assertEqual(classified(document), [("E10", "incomplete", "history_gap")])
+                    self.assertEqual(report.effects(report.load(document)), [])
+        # Controls: an unreadable comment that is definitely not triage's leaves the older decision current.
+        for author in ({"__typename": "Bot", "login": "another-bot"}, {"__typename": "User", "login": "reader"}):
+            with self.subTest(control=author):
+                comments[4:] = [dict(later, author=author, body=None)]
+                self.assertEqual(classified(document), [("E10", "proven_fix", "matching_proof")])
+
+    def test_later_regular_triage_reply_bounds_current_inline_intent(self):
+        """E5037395732: the round that wrote the last triage reply, not only the last escalation, bounds intent."""
+        lock = {"event": "labeled", "label": {"name": "sdd:review-triage"}, "created_at": "2026-12-02T12:00:00Z"}
+        reply = triage(30, "Not applied: covered by an earlier change", "2026-12-02T13:00:00Z")
+        dismissal = [("E10", "reasoned_dismissal", "explicit_reason")]
+
+        def document(at, events=(lock,), later=reply):
+            decision = person(20, "triage: reject -- already covered", at)
+            replies = sorted([decision, *([later] if later else [])], key=lambda c: c["createdAt"])
+            return history([thread(10, *replies)], list(events))
+
+        before, between, after = "2026-12-02T11:00:00Z", "2026-12-02T12:30:00Z", "2026-12-02T14:00:00Z"
+        self.assertEqual(classified(document(before)), [])  # That round already read it.
+        self.assertEqual(classified(document(between)), dismissal)
+        self.assertEqual(classified(document(after)), dismissal)
+        self.assertEqual(classified(document(between, events=())), [])  # No lock: the reply time is the cutoff.
+        self.assertEqual(classified(document(after, events=())), dismissal)
+        self.assertEqual(classified(document(before, later=None)), dismissal)  # Control: the escalation alone.
+        self.assertEqual(classified(document(before, later=dict(reply, author={"__typename": "Bot",
+                                                                                "login": "another-bot"}))),
+                         dismissal)  # Control: not triage's reply.
+        # Missing evidence: unreliable lock history or a changed or unreadable reply blocks either side.
+        for at in (before, after):
+            cases = {
+                "incomplete timeline": (lambda d: d["coverage"].update(timeline="missing_page"), reply),
+                "invalid lock time": (lambda d: d["history"]["timeline"].append(dict(lock, created_at="invalid")),
+                                      reply),
+                "edited reply": (None, dict(reply, lastEditedAt="2026-12-02T15:00:00Z")),
+                "minimized reply": (None, dict(reply, isMinimized=True)),
+                "unreadable author": (None, dict(reply, author={"__typename": "Bot", "login": ""})),
+                "invalid reply time": (None, dict(reply, createdAt="2026-12-02T99:00:00Z")),
+            }
+            for name, (change, later) in cases.items():
+                with self.subTest(at=at, case=name):
+                    found = document(at, later=later)
+                    if change:
+                        change(found)
+                    self.assertEqual(classified(found), [("E10", "incomplete", "history_gap")])
+
+    def test_triage_reply_boundary_keeps_the_historical_effect_source(self):
+        """E5037395732: a published reply ends current intent but still finds its original instruction."""
+        source = person(13, "triage: reject -- already covered", "2026-12-03T00:00:00Z")
+        posted = triage(15, "Not applied: already covered\n"
+                        "Decision E10: [decision](https://github.com/octo/repo/pull/14#discussion_r13)",
+                        "2026-12-03T00:05:00Z", footer=footer())
+        document = history([thread(10, source, posted)],
+                           runs=[{"id": RUN, "attempt": 1, "head_sha": HEAD, "ref": "refs/heads/feature",
+                                  "path": TRIAGE_PATH}],
+                           publications=[receipt("reply", source=13, action="reject", reason="already covered",
+                                                 reply=15)])
+        result = report.render(report.load(document))
+        self.assertEqual(result["items"], [])
+        reply = next(e for e in result["effects"] if e["kind"] == "reply")
+        self.assertEqual((reply["state"], reply["current"]), ("confirmed", True))
+        self.assertNotIn("item", reply)
+        self.assertTrue(reply["links"]["instruction"].endswith("#discussion_r13"))
+        self.assertTrue(reply["links"]["reply"].endswith("#discussion_r15"))
+        # A decision after that round is current again; the earlier effect keeps its own source.
+        document["history"]["threads"][0]["comments"].append(
+            person(17, "triage: reject -- another reason", "2026-12-04T00:00:00Z"))
+        result = report.render(report.load(document))
+        self.assertEqual([(i["state"], i["links"]["instruction"][-15:]) for i in result["items"]],
+                         [("reasoned_dismissal", "#discussion_r17")])
+        self.assertIn(("confirmed", "#discussion_r13"), [(e["state"], e["links"]["instruction"][-15:])
+                                                          for e in result["effects"] if e["kind"] == "reply"])
 
     def test_instruction_revision_comes_from_head_history(self):
         t = thread(10, person(20, "triage: apply", "2026-12-01T06:00:00Z"))
@@ -1021,12 +1109,14 @@ class ProofTest(unittest.TestCase):
     def test_malformed_later_verdict_blocks_older_proof(self):
         document = acknowledged((10,), grouped=False)
         document["history"]["threads"][0]["comments"].insert(3, verdict(15, at="2026-12-01T99:00:00Z"))
-        self.assertEqual(classified(document), [("E10", "outstanding", "edit")])
+        # Its invalid time is also an unknown triage-reply boundary (E5037395732).
+        self.assertEqual(classified(document), [("E10", "incomplete", "history_gap")])
 
     def test_newer_verdict_with_unreadable_author_blocks_older_proof(self):
-        """E5021107158: an unknown triage author is a boundary; a reply that is definitely not triage's is not."""
-        cases = {"no author": ({}, "outstanding"), "blank login": ({"__typename": "Bot", "login": ""}, "outstanding"),
-                 "edited triage reply": (None, "outstanding"), "wrong bot": ({"__typename": "Bot", "login": "evil[bot]"}, "proven_fix"),
+        """E5021107158: an unknown triage author is a boundary; a reply that is definitely not triage's is not.
+        Since E5037395732 such a reply is also an unknown triage-reply boundary for the inline decision."""
+        cases = {"no author": ({}, "incomplete"), "blank login": ({"__typename": "Bot", "login": ""}, "incomplete"),
+                 "edited triage reply": (None, "incomplete"), "wrong bot": ({"__typename": "Bot", "login": "evil[bot]"}, "proven_fix"),
                  "person": ({"__typename": "User", "login": "maintainer"}, "proven_fix")}
         for name, (author, state) in cases.items():
             with self.subTest(name):
@@ -1161,6 +1251,75 @@ class ProofTest(unittest.TestCase):
                 document["history"]["threads"][0]["comments"][1].update(change)
                 self.assertEqual(effects(document)[0], ("E10", "reply", "uncertain", ("observation",)))
 
+    @staticmethod
+    def with_reply(document, grouped, *extra):
+        """Add thread replies before the decision, reissue the index for them, and optionally publish."""
+        history = document["history"]
+        comments = history["threads"][0]["comments"]
+        comments[3:3] = extra
+        if grouped:
+            history["indexes"] = [record(history["threads"])]
+            history["timeline"] = [index(body=history["indexes"][0]["rendered"]),
+                                   comment(901, f"triage: resolve E10 @{history['indexes'][0]['code']}",
+                                           "2026-12-03T00:00:00Z")]
+        return document
+
+    def published_with(self, *extra):
+        """interrupted(), with extra replies recorded before the grouped decision."""
+        document = self.with_reply(acknowledged((10,)), True, *extra)
+        published_reply = interrupted()
+        document["history"]["threads"][0]["comments"].append(published(15))
+        document["history"]["runs"] = published_reply["history"]["runs"]
+        document["history"]["publications"] = published_reply["history"]["publications"]
+        return document
+
+    def test_whitespace_prefixed_newer_verdict_blocks_older_proof(self):
+        """E5037338286: a newer verdict with leading whitespace is malformed: it blocks, and never proves itself."""
+        later = verdict(16, at="2026-12-01T14:00:00Z")
+        self.assertEqual(effects(self.published_with()), effects(interrupted()))
+        for prefix in (" ", "\n", "\t", " \n ", "\r\n"):
+            prefixed = dict(later, body=prefix + later["body"])
+            for grouped in (False, True):
+                with self.subTest(prefix=prefix, grouped=grouped):
+                    lost = [("E10", "outstanding", "missing_proof" if grouped else "edit")]
+                    document = self.with_reply(acknowledged((10,), grouped), grouped, prefixed)
+                    self.assertEqual(classified(document), lost)
+                    document = acknowledged((10,), grouped)
+                    del document["history"]["threads"][0]["comments"][2]
+                    self.assertEqual(classified(self.with_reply(document, grouped, prefixed)), lost)  # Alone too.
+            with self.subTest(prefix=prefix, historical=True):
+                self.assertEqual(effects(self.published_with(prefixed))[0],
+                                 ("E10", "reply", "uncertain", ("observation",)))
+        # Controls: the same verdict without the prefix proves, current and historical.
+        for grouped in (False, True):
+            with self.subTest(control=grouped):
+                self.assertEqual(classified(self.with_reply(acknowledged((10,), grouped), grouped, later)),
+                                 [("E10", "proven_fix", "matching_proof")])
+        self.assertEqual(effects(self.published_with(later))[0], ("E10", "reply", "confirmed", ()))
+
+    def test_unreadable_comment_by_a_possible_triage_author_blocks_proof(self):
+        """E5037338197: a possible triage comment that can't be read never lets an older verdict prove a fix."""
+        unreadable = triage(14, "", "2026-12-01T14:00:00Z")
+        for author in (BOT, {"__typename": "Bot", "login": "github-actions[bot]"}, {},
+                       {"__typename": "Bot", "login": ""}):
+            with self.subTest(author=author):
+                # Between the verdict and the decision, so the decision itself is newer than the comment.
+                document = self.with_reply(acknowledged((10,), grouped=False), False,
+                                           dict(unreadable, author=author, body=None))
+                self.assertEqual(classified(document), [("E10", "incomplete", "history_gap")])
+                document = interrupted()  # Historical reading: already uncertain with an unreadable reply.
+                document["history"]["threads"][0]["comments"].insert(3, dict(unreadable, author=author, body=None))
+                self.assertEqual(effects(document)[0], ("E10", "reply", "uncertain", ("observation",)))
+        # Controls: an unreadable comment that is definitely not triage's, or a readable triage comment that is
+        # neither an escalation nor a verdict, leaves the older proof in place.
+        for author in ({"__typename": "Bot", "login": "another-bot"}, {"__typename": "User", "login": "reader"}):
+            with self.subTest(control=author):
+                document = self.with_reply(acknowledged((10,), grouped=False), False,
+                                           dict(unreadable, author=author, body=None))
+                self.assertEqual(classified(document), [("E10", "proven_fix", "matching_proof")])
+        working = dict(unreadable, body="Working on it" + FOOTER)
+        self.assertEqual(effects(self.published_with(working))[0], ("E10", "reply", "confirmed", ()))
+
     def test_fixture_matches_the_builder(self):
         self.assertEqual(json.loads((FIXTURES / "six.json").read_text(encoding="utf-8")), six())
 
@@ -1219,7 +1378,10 @@ class ProofTest(unittest.TestCase):
                     self.assertEqual(proven, [])  # One shared run: no thread keeps credit.
                 else:
                     self.assertEqual(len(proven), 5)
-                self.assertIn(("E70", "outstanding", "edit"), results)
+                # E5037395732: an edited triage reply is an unknown boundary, and a later one answers the decision.
+                expected = {"edited reply": [("E70", "incomplete", "history_gap")], "after the instruction": []}
+                self.assertEqual([r for r in results if r[0] == "E70"],
+                                 expected.get(name, [("E70", "outstanding", "edit")]))
 
     def test_run_head_does_not_prove_what_its_successful_jobs_tested(self):
         cases = ({"checkout": "merge", "tested": OLD}, {"checkout": "head", "tested": OLD},
@@ -2217,9 +2379,11 @@ class EffectTest(unittest.TestCase):
             "resolve by `maintainer` ([source](https://github.com/octo/repo/pull/14#issuecomment-901))",
             "[decision](https://github.com/octo/repo/pull/14#discussion_r13)")
         comments.append(posted)
-        self.assertEqual(classified(document), [("E10", "outstanding", "edit")])
+        # E5037395732: the reply answers the decision, which keeps its effect through the original source.
+        self.assertEqual(classified(document), [])
         result = report.render(report.load(document))
         reply = next(e for e in result["effects"] if e["kind"] == "reply")
+        self.assertNotIn("item", reply)
         self.assertEqual((reply["state"], reply["blocking"], reply["missing"]), ("uncertain", True, ["observation"]))
         self.assertTrue(reply["links"]["instruction"].endswith("#discussion_r13"))
 
@@ -2484,22 +2648,30 @@ class EffectTest(unittest.TestCase):
                         self.resolve(document)
                     self.assertEqual(self.readings(document), expected)
                     items = [row.get("item") for row in report.render(report.load(document))["effects"]]
-                    self.assertTrue(items[0] == items[1] != items[2] == items[3] and None not in items)
+                    if replies:  # E5037395732: a later triage reply answers the inline decision; no current item.
+                        self.assertTrue(items[0] is None is items[1] and items[2] == items[3] is not None)
+                    else:
+                        self.assertTrue(items[0] == items[1] != items[2] == items[3] and None not in items)
 
     def test_one_numeric_id_at_another_revision_keeps_each_source_reading(self):
-        """E5036220704 control: an inline source at another revision never replaces the grouped source."""
+        """E5036220704 control: an inline source at another revision never replaces the grouped source.
+        E5037395732: the later triage replies answer the inline decision, so only its own receipt keeps it as a
+        target, and its original source still identifies it."""
         pr = "https://github.com/octo/repo/pull/14"
         document = interrupted()
         self.comments(document).insert(3, person(901, "triage: apply", "2026-12-01T11:00:00Z"))
         grouped = self.readings(interrupted())
         self.assertEqual(grouped[0][:4] + grouped[1][:4],
                          ("reply", "confirmed", False, ()) + ("resolution", "absent", False, ()))
+        self.assertEqual(self.readings(document), grouped)
+        document["history"]["publications"].append(
+            receipt("resolution", revision=FIX, action="apply", outcome="failure", readback="absent"))
         self.assertEqual(self.readings(document),
-                         [("reply", "absent", False, (), {"receipts": 0, "readbacks": 0}, f"{pr}#discussion_r901", None),
-                          ("resolution", "absent", False, (), {"receipts": 0, "readbacks": 0},
-                           f"{pr}#discussion_r901", None),
-                          *grouped])
-        self.assertEqual([e.revision for e in report.effects(report.load(document))], [FIX, FIX, HEAD, HEAD])
+                         [*grouped,
+                          ("reply", "absent", False, (), {"receipts": 0, "readbacks": 0}, f"{pr}#discussion_r901", None),
+                          ("resolution", "uncertain", True, ("receipt",), {"receipts": 1, "readbacks": None},
+                           f"{pr}#discussion_r901", None)])
+        self.assertEqual([e.revision for e in report.effects(report.load(document))], [HEAD, HEAD, FIX, FIX])
 
     def test_confirmed_resolution_does_not_depend_on_reply_readback(self):
         for reply_id in (None, 15):
