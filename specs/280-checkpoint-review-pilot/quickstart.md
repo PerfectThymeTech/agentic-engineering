@@ -1,15 +1,44 @@
 # Quickstart: check the synthetic sample catalog
 
-Run these checks from the repository root in Bash. They only read the file.
+Run this block from the repository root in Bash. It only reads the catalog
+and exits nonzero if any check fails.
 
 ```bash
-catalog=specs/280-checkpoint-review-pilot/sample-catalog.md
+(
+  set -o pipefail
+  catalog=specs/280-checkpoint-review-pilot/sample-catalog.md
+  rows=$(sed -n '/^| ID | Name |$/,/^[[:space:]]*$/p' "$catalog" |
+    sed '1,2d; /^[[:space:]]*$/d') || exit 1
+
+  count=0
+  if [[ -n $rows ]]; then
+    count=$(grep -c '^' <<< "$rows") || exit 1
+  fi
+
+  failed=0
+  if (( count != 3 )); then
+    printf 'FR-001: expected 3 records, found %s\n' "$count" >&2
+    failed=1
+  fi
+  for id in SYN-001 SYN-002 SYN-003; do
+    if ! grep -Eq "^\|[[:blank:]]*${id}[[:blank:]]*\|[[:blank:]]*[^[:space:]|][^|]*\|[[:blank:]]*$" <<< "$rows"; then
+      printf 'FR-001: missing record %s with a nonblank name\n' "$id" >&2
+      failed=1
+    fi
+  done
+  if [[ $(grep '^Total records:' "$catalog") != "Total records: $count" ]]; then
+    printf 'FR-002: expected the stated total to match %s table rows\n' "$count" >&2
+    failed=1
+  fi
+  if ! sed -n '3p' "$catalog" | grep -qF 'synthetic test data'; then
+    printf 'FR-003: missing the synthetic-data notice in the first paragraph\n' >&2
+    failed=1
+  fi
+  if (( failed )); then exit 1; fi
+  printf 'Catalog checks passed (FR-001, FR-002, FR-003).\n'
+)
 ```
 
-| Requirement | Check | Expected output |
-| --- | --- | --- |
-| FR-001 | `grep -oE '^\| SYN-[0-9]{3} \| [^\|]+' "$catalog"` | Exactly three lines: SYN-001, SYN-002 and SYN-003, each with a name |
-| FR-002 | `grep '^Total records:' "$catalog"` | `Total records: 3`, the same number as the lines from FR-001 |
-| FR-003 | `sed -n 3p "$catalog"` | A first paragraph that contains `synthetic test data` |
-
-Before T001 adds the catalog, every check fails because the file doesn't exist.
+Before T001 adds the catalog, the block fails because the file doesn't exist.
+An extra row with an unexpected ID fails FR-001; if the stated total stays
+at 3, it also fails FR-002.
