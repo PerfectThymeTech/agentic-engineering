@@ -1456,6 +1456,20 @@ class DocumentationTest(unittest.TestCase):
             with self.subTest(step=step):
                 self.assertLess(blocker, self.text.index(step))
 
+    def test_the_revised_reader_guarantees(self):
+        text = " ".join(self.text.split())
+        for phrase in ("head₀", "head₁", "head₂", "head₃", "head₄",
+                       "a change and return between two samples can go undetected",
+                       "a REST timeline page carries no revision of its own",
+                       "same content as an earlier page of the same read",
+                       "even when its events have no IDs",
+                       "Before each request", "After each response",
+                       "`GET /rate_limit`"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, text)
+        self.assertLess(self.text.index("**Status: the hosted run is blocked (FR-010).**"),
+                        self.text.index("head₀"))
+
 
 class FakeOpener:
     def __init__(self, response=None, error=None):

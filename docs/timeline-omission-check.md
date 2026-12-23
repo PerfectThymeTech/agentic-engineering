@@ -105,12 +105,43 @@ requests, and it writes nothing: no comments, labels, artifacts or caches.
 The run:
 
 1. Checks the branch, the attempt and the repository.
-2. Verifies the authorization, before it reads any history.
-3. Reads #185's head, which must equal the authorized head.
-4. Reads the REST timeline and the GraphQL label history completely, twice,
-   checking the head before, between and after the two passes.
-5. Requires both passes of each source to be identical, then compares the
+2. Reads both APIs' remaining allowances with one `GET /rate_limit`. It
+   counts toward the 60 requests in total but isn't a history request.
+3. Verifies the authorization, before it reads any history.
+4. Reads #185's head, which must equal the authorized head.
+5. Reads the REST timeline and the GraphQL label history completely, twice,
+   in this order, sampling #185's head over REST around every read:
+
+   ```text
+   head₀ → timeline → head₁ → label history → head₂ → timeline → head₃ → label history → head₄
+   ```
+
+6. Requires both passes of each source to be identical, then compares the
    sources.
+
+**Head stability is sampled, not continuous.** Every sample, head₀ to
+head₄, must equal the authorized head, and so must the head each GraphQL
+page reports. A sample that differs, is missing or can't be read stops the
+run with `head_changed` or `source_unavailable`. But a change and return
+between two samples can go undetected, and a REST timeline page carries no
+revision of its own, so the timeline's pages can't show which head they
+were read at.
+
+**Repeated pages.** Within one read, a nonempty page with the same content
+as an earlier page of the same read stops the run with `repeated_page`,
+even when its events have no IDs. Pages are compared by a SHA-256 hash of
+their JSON with sorted keys. A repeated cursor, a link that goes back, or
+an event ID seen twice in one read stops it too. Unrelated events without
+IDs aren't rejected for that alone. The second pass starts a fresh
+comparison, because it re-reads the same pages on purpose.
+
+**Reserve checks.** After the `GET /rate_limit` read, each request to
+either API is charged 1. Before each request, the run refuses to send it unless the last reported remaining
+allowance minus 1 still keeps at least 50% of that API's limit; an unknown
+allowance counts as not keeping it. After each response, an allowance below
+50% of the limit stops the run, the last response included, and so does a
+GraphQL response that reports a cost other than 0 or 1. Another job that
+uses the same allowance during the run shows up in the next response.
 
 It stops rather than raise any of these limits:
 
@@ -153,17 +184,17 @@ A stop has no classification and no counts:
 | `stopped=authorization_mismatch` | The authorization breaks a rule, or its head isn't #185's live head. |
 | `stopped=source_unavailable` | A history or head request failed or returned invalid data. |
 | `stopped=incomplete_read` | A read couldn't prove it reached its last page. |
-| `stopped=repeated_page` | A page, cursor or event repeated. |
+| `stopped=repeated_page` | A page's content, a cursor or an event repeated within one read. |
 | `stopped=invalid_event` | A start lacks a required field, or one is malformed. |
 | `stopped=untrusted_actor` | A start wasn't made by GitHub Actions' bot. |
 | `stopped=no_starts` | A source has no review starts. |
 | `stopped=ambiguous_order` | Starts in one source share a second or go backwards. |
-| `stopped=head_changed` | #185's head changed, or differs from the authorized head. |
+| `stopped=head_changed` | A head sample or a GraphQL page's head differs from the authorized head. |
 | `stopped=passes_differ` | The two passes of one source weren't identical. |
 | `stopped=page_limit` | A read would need more than 10 pages. |
 | `stopped=request_limit` | The next request would exceed 40 history requests or 60 in total. |
 | `stopped=time_limit` | The history or job deadline was reached. |
-| `stopped=rate_reserve` | An API's remaining allowance fell below 50%. |
+| `stopped=rate_reserve` | A request would leave less than 50% of an API's allowance, the allowance was unknown, a response reported less than 50%, or a GraphQL cost wasn't 0 or 1. |
 | `stopped=internal_error` | Anything else went wrong. |
 
 ## What the result doesn't decide

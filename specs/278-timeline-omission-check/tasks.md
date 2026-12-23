@@ -216,7 +216,7 @@ live read.
   Check: the test command above; `git diff e6a4d41 -- .github/workflows/timeline-omission-check.yml`
   is empty; and the History in `specs/278-timeline-omission-check/gates.md`
   has the `blocked: hosted run` entry.
-- [ ] T019 [US3] Update `docs/timeline-omission-check.md` (FR-016): head
+- [X] T019 [US3] Update `docs/timeline-omission-check.md` (FR-016): head
   stability is sampled at head₀ to head₄ and a change and return between
   samples can go undetected (FR-007); repeated page content (FR-008); and the
   reserve checks before and after each request (FR-009). Keep T018's blocker
