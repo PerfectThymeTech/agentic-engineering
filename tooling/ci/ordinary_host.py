@@ -1,8 +1,10 @@
 """Read-only checks for the trusted publisher, not a CLI or a source of writer authority.
 
-Load this module from a trusted distribution outside the inspected checkout. The installed
-companion runs only from a private copy of digest-verified bytes. Run from the inspected checkout. No native assignment provider is verified
-yet: do not substitute environment variables, branch data or a run lookup.
+Load this module from a trusted distribution outside the inspected checkout, in a process the trusted
+publisher launches that runs no checkout code before this module loads. Module paths are the modules' own
+claims: the host's path checks catch a mismatched load but never prove origin, so without that launch inspect only.
+The installed companion runs only from a private copy of digest-verified bytes. Run from the inspected checkout.
+No native assignment provider is verified yet: do not substitute environment variables, branch data or a run lookup.
 """
 
 import contextlib
@@ -808,7 +810,10 @@ def contains(outer, inner):
 
 
 def trusted_dependencies():
-    """Every host verifier module must come from the host's own distribution, outside the checkout."""
+    """Every host verifier module must name a file in the host's own distribution, outside the checkout.
+
+    Those paths are the modules' own claims: this catches a mismatched load, while origin rests on the trusted launch.
+    """
     checkout = Path(git("rev-parse", "--show-toplevel")).resolve()
     distribution = Path(__file__).resolve().parents[2]
     required = (sys.modules[__name__], auto_continue, sdd_gates, gates, ordinary)
