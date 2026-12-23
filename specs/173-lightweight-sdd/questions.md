@@ -2,7 +2,7 @@
 feature: 173-lightweight-sdd
 gate: converge
 round: 7
-status: open
+status: answered
 revision: 5f9b43c2c09bc219522b0746f2773c84a402054a
 ---
 
@@ -39,6 +39,10 @@ as valid sources. Any fix changes approved behavior and its tests.
 **Recommended:** A. It fails safe under FR-001 ("Without such proof, retain
 the full path") and FR-004 until B is designed separately.
 
+**Answer:** [@marvinbuss selected Q11: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7990002721) at `579cfc78`:
+require at least standard for manual or contract evidence without
+independent binding proof. Integrated into FR-001; design gates reopened.
+
 ## Q12: Persisting the human visual decision (E5009728137)
 
 **Question:** Where should the human visual decision record whether a
@@ -58,6 +62,11 @@ diagram can therefore pass `check --through plan` and completion without it
 
 **Recommended:** A. It keeps the human's choice and fails closed when it is
 missing.
+
+**Answer:** [@marvinbuss selected Q12: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7990002721) at `579cfc78`:
+record the human diagram choice in the spec; missing or unknown requires
+the diagram and its index entry. The agent does not choose it. Integrated
+into FR-003; design gates reopened.
 
 ## Not reproduced (no change)
 

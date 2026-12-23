@@ -1,18 +1,18 @@
 ---
 feature: 173-lightweight-sdd
 issue: 173
-awaiting: human
-clarify: passed
+awaiting: agent
+clarify: pending
 clarify_rounds: 1
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 6
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: in-progress
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 4
 converge_gap_passes: 3
 review_rounds: 20
@@ -183,3 +183,4 @@ on the human's behalf.
 - 2026-12-21 — Local-only T015 corrections prepared; returned to awaiting human. Both E4995618883 subtests failed on 9e58383e; the full normalized instruction now precedes Apply repairs in source and installed prompts. Ten targeted tests passed, plus ten in-memory positive and negative controls. E4995618912: Spec Kit 1.4.7 regenerated the same skill and composed prompt; only the converge digest changed, all 11 manifest entries match the incident Git blobs. Independent validation and publication remain on hold for the coordinator. Preserve pass 4, all counters, all outstanding review decisions and the hosted incomplete-history block. No final proof or convergence claim.
 - 2026-12-22 — Publication direction verified: @marvinbuss (repository admin) at https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7929507959 on 9e58383e follows up 7897590738 and supersedes the no-push instruction only to integrate main and publish the E4995618883 and E4995618912 T015 corrections with bookkeeping. Rechecked live head 9e58383e, sole local writer, approval approved with unchanged spec, plan and task wording. Commits e924ce5 (test) and 6cd19c4 (manifest) match the preserved local diff byte for byte. Merged main 8e65ebe: kept both CHANGELOG entries and recompiled sdd-spec-review.lock.yml with gh-aw v1.4.8; it differs from main only by this branch's body hash, and all five locks compile without drift. Hosted CI 50694560971 on 9e58383e failed only the two E4995618883 subtests; both fail on the old test and pass now. Spec Kit 1.4.7 regeneration of the merged tree changed only installed_at metadata, and all 24 manifest digests match committed bytes. Linux focused modules on the merged tree show the same environment-only failures as 9e58383e minus the two repaired subtests; hosted CI remains the authority. Pass 4 stays failed; counters, outstanding review decisions and the incomplete-history hold are unchanged. No reassessment, convergence claim, rerun, triage or thread action.
 - 2026-12-23 — Limited repair batch at 5f9b43c2c09bc219522b0746f2773c84a402054a per @marvinbuss (repository admin) https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7989759373: live head 5f9b43c, sole writer, approval approved (Q10 A), spec/plan/task wording unchanged and source/installed gates.py identical. Reproduced E5009727995/E5009728101 (an arbitrary self-asserted manual selects lightweight) and E5009728137 (diagram neither required nor omitted for interaction work, no human visual decision record). Both fixes change approved behavior, so Q11 and Q12 are open for a human decision. Not reproduced: E5009728059 (headCommit is the group commit), E5025624126 (gh -F expanded {owner}/{repo} to PerfectThymeTech/agentic-engineering), E5025624186 (staged reproduction passes check before commit and pairs after the task commit). E4975923745 is blocked on Q11/Q12. No code change. Pass 4 stays failed; counters, review decisions and the history and merge holds are unchanged.
+- 2026-12-23 — converge answer changed scope; design gates reopened. Verified @marvinbuss (repository admin) Q11: A, Q12: A at https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7990002721 on 579cfc78 (live head 579cfc7, sole writer) against converge round 7. Integrated into spec FR-001 (manual/contract without independent binding proof selects at least standard), FR-003 (human diagram choice in the visual decision; missing or unknown requires diagram and index entry), Story 1 scenario 1 and Story 2 scenario 3. Reset clarify through converge with approved_by cleared. Per the maintainer, pass 4 stays failed and converge_passes=4, converge_gap_passes=3, review_rounds=20, the incomplete-history hold and the merge hold are preserved. Merged main 872994a cleanly (e734b40).

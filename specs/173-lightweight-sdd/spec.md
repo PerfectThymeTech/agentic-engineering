@@ -33,6 +33,15 @@ Maintainer decisions on review (not implementation approval):
 - [P173c Q7 A](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7840321081): bind completion proof to the checked snapshot and require fresh proof on every track.
 - [Resume direction](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7840541261): reject structural-only or placeholder evidence, pin the reproducer's whole file, allow malformed historical approval metadata to be repaired only after a complete reset and fresh valid approval, and retain all prior obligations conservatively.
 
+### Session 2026-12-23
+
+[@marvinbuss answered converge round 7](https://github.com/PerfectThymeTech/agentic-engineering/pull/237#issuecomment-7990002721)
+for [Q11 and Q12](https://github.com/PerfectThymeTech/agentic-engineering/blob/579cfc78/specs/173-lightweight-sdd/questions.md) at `579cfc78`. These refine Q1 and FR-003 and
+reopen clarification and every later gate.
+
+- Q11 (FR-001): How is a cited manual or contract shown to be binding? → A: It still counts as a requirement link, but without independent binding proof it selects at least standard. Only an approved spec can select lightweight until a binding record is designed.
+- Q12 (FR-003, FR-007): Where is the human diagram choice recorded? → A: In the clarified visual decision in `spec.md`, as `required` or `not required`. Missing or unknown keeps the diagram and its index entry required. Agents never supply the choice.
+
 ```sdd-scope
 {"repair":false,"expected":"Scale evidence with risk without bypassing gates","source":null,"impact":{
   "internalOnly":{"value":"no","fact":"Maintainer workflow"},
@@ -65,10 +74,11 @@ without choosing a track by hand. Compare it with the same full-flow repair.
 
 **Acceptance Scenarios**:
 
-1. **Given** the requirement in an approved spec or binding versioned
-   manual or contract and bounded internal scope, **when** work
-   starts, **then** the maintainer sees the lightweight track, its reason
-   and a short spec with the expected count, not requests for unrelated designs.
+1. **Given** the requirement in an approved spec and bounded internal
+   scope, **when** work starts, **then** the maintainer sees the lightweight
+   track, its reason and a short spec with the expected count, not requests
+   for unrelated designs. The same requirement cited only from a versioned
+   manual or contract, without independent binding proof, selects standard.
 2. **Given** approval, **when** the first task demonstrates two instead of
    one and the fix makes the same test pass, **then** a reviewer can trace
    both results to the requirement without editing the original feature.
@@ -90,6 +100,10 @@ without the required designs.
 1. **Given** changed keyboard navigation, **when** classified, **then**
    the full path requires interaction and accessibility evidence, including
    a human decision on layout and reading order.
+3. **Given** interaction work, **when** the human visual decision says a
+   diagram is not required, **then** the diagram is a justified omission.
+   When it says required, or the choice is missing or unknown, the diagram
+   and its index entry are due with the design and block their stage.
 2. **Given** a compatible, reversible addition to a shared result format,
    **when** the contract is missing, **then** the summary names the standard
    track, the interface change and the missing contract. Review flags it
@@ -153,7 +167,10 @@ restart and once just before completion without restarting.
   a bounded internal repair and no standard or high-risk trigger. Neither
   labels nor change size qualify it. The link must identify the exact
   behavior in an approved spec or a binding, versioned project contract
-  or manual. Without such proof, retain the full path.
+  or manual. Without such proof, retain the full path. A self-asserted
+  authority is not proof: until a verifiable binding record is designed,
+  a manual or contract citation counts as the requirement link but selects
+  at least standard. Only an approved spec can select lightweight.
 - **FR-002**: Keep the repair's expected and observed behavior, requirement
   link, plan, tasks, decisions and gate ledger in its own feature directory.
   The first task must reproduce the failure with a test and identify the
@@ -169,7 +186,10 @@ restart and once just before completion without restarting.
   compatibility; data change → model, integrity and transition; changed
   intent → revised requirements and acceptance scenarios. Preserve applicable
   visual clarification, accessibility and indexing rules. Nonvisual work
-  gains no diagram requirement.
+  gains no diagram requirement. For interaction work the clarified human
+  visual decision records whether a diagram is `required` or `not required`;
+  only `not required` omits it. A missing or unknown choice keeps the
+  diagram and its index entry required. Agents never supply that choice.
 - **FR-004**: Classify changes to access, security or privacy boundaries,
   breaking contracts, destructive data changes and changes that cannot be
   safely reversed as high risk. Require the full path plus impact, rollout, checks
