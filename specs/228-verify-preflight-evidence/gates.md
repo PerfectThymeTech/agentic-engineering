@@ -1,7 +1,7 @@
 ---
 feature: 228-verify-preflight-evidence
 issue: 228
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 4
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 7
@@ -181,3 +181,4 @@ on the human's behalf.
 - 2026-12-23 — tasks updated on 48ff83d: Phase 8 adds open T014 (clean, extra-change and conflicted base integrations); T001-T013 unchanged
 - 2026-12-23 — analyze passed after 4 pass(es); waiting for approval (pass 4 on 48ff83d: no findings; T014 covers FR-005, US2 scenario 4 and the D1 edge case)
 - 2026-12-23 — awaiting human: implementation approval P228e Q8 for design 48ff83d
+- 2026-12-23 — approved for implementation by @marvinbuss (https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7994903135) for design revision 48ff83d (Q8, P228e); covers T014 only, no provider, live probe, activation or merge
