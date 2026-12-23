@@ -206,16 +206,17 @@ jobs:
 
       - name: Count review threads
         id: threads
-        # Escalated threads wait on a person: since the round that wrote the
-        # thread's latest escalation started, no person with write access
-        # replied with a `triage:` decision (a question doesn't decide). A plain
+        # Escalated threads wait on a person: after the thread's latest
+        # escalation, no person with write access replied with a `triage:`
+        # decision (a question doesn't decide). A plain
         # reply leaves the thread escalated, and so does resolving it without a
         # decision (Copilot code review resolves its own outdated threads): such
         # a thread still counts, as unresolved and escalated, because the
         # workflows' token can't unresolve it. A resolved thread whose
-        # `triage:` decision (other than a reject) no triage reply followed
-        # counts as unresolved until triage carries it out
-        # (tooling/ci/triage_sweep.py --count-review-threads).
+        # `triage:` decision no triage reply links with its outcome counts as
+        # unresolved until triage carries it out; a legacy decision no reply
+        # links waits on a person (finding_state, no lock history read;
+        # tooling/ci/triage_sweep.py --count-review-threads).
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ steps.pr.outputs.number }}

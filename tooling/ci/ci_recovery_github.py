@@ -187,7 +187,17 @@ class GitHub:
                     return thread["comments"]
                 return self.graphql(self.sweep.COMMENTS_QUERY, id=thread["id"], **cursor)["node"]["comments"]
 
-            threads.append(dict(thread, comments=list(self.connection(replies))))
+            comments = []
+            for comment in self.connection(replies):
+                # GitHub serializes fullDatabaseId (BigInt) as a decimal string.
+                cid = comment.get("databaseId")
+                if isinstance(cid, str) and re.fullmatch(r"[1-9][0-9]*", cid):
+                    try:
+                        cid = int(cid)
+                    except ValueError:
+                        raise Unavailable("Invalid GitHub identifier") from None
+                comments.append(dict(comment, databaseId=_id(cid)))
+            threads.append(dict(thread, comments=comments))
         return threads
 
     def feature(self, pr: dict) -> tuple[str, int, str, bool]:
@@ -262,9 +272,11 @@ class GitHub:
                 raise Pending("Repair has not re-converged", "repair")
             if code_review.pending(pr, timeline):
                 raise Pending("Pending Copilot review", "review")
-            threads = self.sweep.with_group_history(self.repo, number, self.threads(number), timeline, can_write,
+            threads = self.threads(number)
+            self.sweep.verify_review_roots(self.repo, number, threads)
+            threads = self.sweep.with_group_history(self.repo, number, threads, timeline, can_write,
                                                     graphql=self.graphql)
-            if self.sweep.review_thread_counts(threads, can_write, self.sweep.lock_times(timeline))[0]:
+            if self.sweep.review_thread_counts(threads, can_write)[0]:
                 raise Ineligible("Unresolved review or pending triage decision")
             path = f"actions/workflows/{self.sweep.TRIAGE_WORKFLOW}/runs"
             triage = self.pages(f"{path}?created=%3E%3D{quote(pr['created_at'])}", "workflow_runs")
@@ -277,6 +289,8 @@ class GitHub:
                     raise Ineligible("Queued, active or ambiguous review triage")
             return recovery.Snapshot(head["repo"]["id"], number, head["ref"], head["sha"], base["sha"],
                                      base["ref"], issue, feature, agent, approver)
+        except self.sweep.HistoryIncomplete as error:
+            raise Unavailable(f"Review history incomplete: {error}") from None
         except (KeyError, TypeError, AttributeError, IndexError):
             raise Unavailable("Malformed GitHub evidence") from None
 
