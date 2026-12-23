@@ -613,13 +613,14 @@ def _span(artifact):
     return (1, max(1, len(artifact.bytes.splitlines()))) if artifact else None
 
 
-def _file_changes(path, approved, new, task_history, *, historical=False):
+def _file_changes(path, approved, new, task_history):
     old = approved.get(path)
     if isinstance(new, _Unreadable):
         yield Difference(path, _span(old), None, "Unreadable design file", "unsupported")
         return
     if old is None or new is None:
-        if path in REQUIRED and old is not None and new is None and historical:
+        # Inventories raise on failed reads, so an absent entry beside a file present at D is a proven deletion.
+        if path in REQUIRED and old is not None and new is None:
             rule, change = "material", "Required design file removed"
         elif path in REQUIRED:
             rule, change = "missing", "Missing required design file"
@@ -636,13 +637,12 @@ def _file_changes(path, approved, new, task_history, *, historical=False):
         yield from compare_prose(old, new)
 
 
-def compare_design(design, approved, candidate, *, task_history=(), historical=False):
+def compare_design(design, approved, candidate, *, task_history=()):
     """Compose every file decision in stable order, even when one comparison is uncertain."""
     _revision(design)
     paths = (*REQUIRED, *sorted((approved.keys() | candidate.keys()) - set(REQUIRED)))
     differences = tuple(diff for path in paths
-                        for diff in _file_changes(path, approved, candidate.get(path), task_history,
-                                                  historical=historical))
+                        for diff in _file_changes(path, approved, candidate.get(path), task_history))
     return _decision(design, differences)
 
 
@@ -891,7 +891,7 @@ def _design_history(feature, design, revisions):
             uncertain.append((revision, Difference(feature, None, None,
                                                    f"History unavailable at {revision}: {exc}", "unsupported")))
             continue
-        result = compare_design(design, approved, snapshot, task_history=task_versions, historical=True)
+        result = compare_design(design, approved, snapshot, task_history=task_versions)
         for difference in result.differences:
             if difference.allowed:
                 continue
@@ -1313,7 +1313,21 @@ def original_ledger(feature, candidate):
     return snapshot
 
 
-def evaluate(feature, *, candidate=None, **evidence):
+def _check_withdrawal(feature, current, head):
+    """A pending ledger after an approval must come from a reset that reopened or repeated analysis."""
+    path = f"{feature}/gates.md"
+    for revision in _git("log", "--first-parent", "--format=%H", _commit(head), "--", path).decode().split():
+        if not _git("ls-tree", "-z", revision, "--", path):
+            continue  # A deleted ledger proves nothing; keep looking for the last recorded approval.
+        earlier, _ = _record(revision, path)
+        if earlier.get("approval") == "approved":
+            _require(current.get("analyze") != "passed"
+                     or current.get("analyze_passes") != earlier.get("analyze_passes"),
+                     "Approval removed without reopening analysis")
+            return
+
+
+def evaluate(feature, *, candidate=None, approval_history=None, **evidence):
     """Read only. Use PR history for evidence, never the candidate tree as the baseline."""
     design = None
     history = None
@@ -1322,6 +1336,11 @@ def evaluate(feature, *, candidate=None, **evidence):
         path = f"{feature}/gates.md"
         current = _working_ledger(feature) if candidate is None else _record(_revision(candidate), path)[0]
         if current.get("approval") == "pending":
+            # The originating PR history, not the candidate's own ledger, shows whether approval was active.
+            head = evidence.get("head") or approval_history or candidate or "HEAD"
+            if head == "HEAD":
+                head = _git("rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+            _check_withdrawal(feature, current, _revision(head))
             return Result("not approved", None, "Request approval through analysis.", None, (),
                           "No current approval")
         _require(current.get("approval") == "approved", "Unknown approval state")
@@ -1338,7 +1357,7 @@ def evaluate(feature, *, candidate=None, **evidence):
                 "approved_by", "approval_request", "approval_reply")
         _require(all(current.get(key) == recorded[key] for key in keys), "Candidate approval record changed")
         result = compare_design(design, inventory(feature, design), _snapshot(feature, candidate),
-                                task_history=history.task_versions, historical=candidate is not None)
+                                task_history=history.task_versions)
         result = _apply_history(result, history)
         if not missing_proof:
             return result

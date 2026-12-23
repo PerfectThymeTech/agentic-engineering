@@ -529,7 +529,8 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
         if kind == "feature":
             original = approval.original_ledger(feature, candidate)
             claim = approval._parse_record(original.data)[0]
-            decision = approval.evaluate(feature, candidate=candidate, **(evidence or {}))
+            decision = approval.evaluate(feature, candidate=candidate, approval_history=approval_history,
+                                         **(evidence or {}))
             result["approval"] = decision
             if decision.decision not in ("retained", "not approved") or (
                     decision.decision == "not approved" and claim.get("approval") == "approved"):

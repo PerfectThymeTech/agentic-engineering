@@ -681,6 +681,39 @@ class ApprovalIntegrationTest(ApprovalHistory):
             self.assertFalse(result["ok"])
             self.assertIn("unresolved", " ".join(result["messages"]))
 
+    def test_committed_withdrawal_is_checked_against_the_original_approval(self):
+        self.record_approval()
+        approved = self.ledger.read_text()
+        withdrawn = approved.replace("approval: approved", "approval: pending")
+        reopened = withdrawn.replace("analyze: passed", "analyze: pending")
+        for ledger, decision in ((withdrawn, "review required"), (reopened, "not approved")):
+            self.write("gates.md", ledger)
+            head = self.revision("withdraw approval", 6)
+            queue = self.git("commit-tree", "HEAD^{tree}", "-m", "squash")
+            for revision in (head, queue):
+                with self.subTest(ledger=decision, queue=revision == queue):
+                    # Pending candidates arrive without approval evidence; history comes from the PR head.
+                    result = sdd_gates.evaluate([f"{FEATURE}/spec.md"], draft=True, exempt=False,
+                                                candidate=revision, evidence={})
+                    self.assertEqual(result["approval"].decision, decision)
+                    self.assertEqual(result["ok"], decision == "not approved", result["messages"])
+            self.git("reset", "-q", "--hard", "HEAD~1")
+
+    def test_exempt_pull_requests_skip_staged_approval_but_ordinary_ones_do_not(self):
+        self.record_approval()
+        head = self.git("rev-parse", "HEAD")
+        paths = [f"{FEATURE}/spec.md", "tooling/ci/approval.py"]
+        with patch.object(staged_approval, "evaluate", side_effect=AssertionError("staged evaluation ran")):
+            for draft in (True, False):
+                result = sdd_gates.evaluate(paths, draft=draft, exempt=True, candidate=head, evidence=None,
+                                            checkout_head=head)
+                self.assertTrue(result["ok"], result["messages"])
+                self.assertNotIn("approval", result)
+        ordinary = sdd_gates.evaluate(paths, draft=True, exempt=False, candidate=head, evidence=None,
+                                      checkout_head=head)
+        self.assertFalse(ordinary["ok"])
+        self.assertEqual(ordinary["approval"].decision, "review required")
+
     def test_original_claim_precedes_every_helper_and_survives_no_mutation(self):
         self.record_approval()
         original = self.ledger.read_bytes()
@@ -1234,12 +1267,12 @@ class ApprovalDecisionTest(ApprovalHistory):
 
     def test_review_log_names_the_blocking_difference_not_an_earlier_wrap(self):
         self.write("plan.md", self.plan.replace("records for", "records\nfor"))
-        Path(FEATURE, "data-model.md").unlink()
+        Path(FEATURE, "contracts/bad.md").write_bytes(b"\xff")
         result = self.evaluate()
         approval.apply_reset(FEATURE, result)
         entry = self.ledger.read_text().splitlines()[-1]
-        self.assertIn("data-model.md", entry)
-        self.assertIn("missing", entry)
+        self.assertIn("contracts/bad.md", entry)
+        self.assertIn("unsupported", entry)
         self.assertNotIn("soft-wrap", entry)
 
     def test_reset_refuses_a_replaced_approval_or_redirected_ledger(self):
@@ -1258,7 +1291,8 @@ class ApprovalDecisionTest(ApprovalHistory):
     def test_missing_file_and_changed_ledger_never_retain(self):
         Path(FEATURE, "data-model.md").unlink()
         result = self.evaluate()
-        self.assertEqual((result.decision, result.D), ("review required", self.design))
+        self.assertEqual((result.decision, result.earliest_gate, result.D), ("reopened", "tasks", self.design))
+        self.assertEqual([(d.path, d.rule) for d in result.differences], [("data-model.md", "material")])
         self.assertIn("data-model.md", approval.render_report(result, repository=self.repository))
         self.write("plan.md", self.plan.replace("30", "90"))
         self.assertEqual(self.evaluate().earliest_gate, "tasks")
@@ -1267,11 +1301,53 @@ class ApprovalDecisionTest(ApprovalHistory):
         self.gates("set", "approval_reply=102")
         self.assertEqual(self.evaluate().decision, "review required")
         self.gates("set", "approval=pending")
+        self.assertEqual(self.evaluate().decision, "review required")
+        self.gates("set", "analyze=pending", "approved_by=", "approval_request=", "approval_reply=")
         pending = self.evaluate()
         before = self.ledger.read_bytes()
         self.assertEqual(pending.decision, "not approved")
         approval.apply_reset(FEATURE, pending)
         self.assertEqual(self.ledger.read_bytes(), before)
+
+    def test_working_tree_deletion_of_an_approved_required_file_is_material(self):
+        Path(FEATURE, "spec.md").unlink()
+        result = approval.evaluate(FEATURE, **self.evidence())
+        self.assertEqual((result.decision, result.earliest_gate, result.D), ("reopened", "clarify", self.design))
+        self.assertEqual([(d.path, d.rule, d.change, d.new_location) for d in result.differences],
+                         [("spec.md", "material", "Required design file removed", None)])
+        approval.apply_reset(FEATURE, result)
+        state = self.gates("get")
+        for gate in ("clarify", "plan", "tasks", "analyze", "approval"):
+            self.assertEqual(state[gate], "pending", gate)
+        self.assertEqual((state["approved_by"], state["approval_request"], state["approval_reply"]), ("", "", ""))
+        self.assertEqual(self.evaluate().decision, "not approved")
+
+    def test_a_required_file_absent_from_the_baseline_is_not_a_proven_deletion(self):
+        base = approval.inventory(FEATURE, self.design)
+        absent = {path: artifact for path, artifact in base.items() if path != "data-model.md"}
+        for candidate in (absent, base):
+            with self.subTest(candidate_has_file=candidate is base):
+                result = approval.compare_design(self.design, absent, candidate)
+                self.assertEqual((result.decision, result.earliest_gate), ("review required", None))
+                self.assertEqual([(d.path, d.rule) for d in result.differences], [("data-model.md", "missing")])
+        for path, gate in (("spec.md", "clarify"), ("plan.md", "tasks"), ("tasks.md", "analyze"),
+                           ("data-model.md", "tasks")):
+            with self.subTest(removed=path):
+                removed = approval.compare_design(self.design, base, {k: v for k, v in base.items() if k != path})
+                self.assertEqual((removed.decision, removed.earliest_gate), ("reopened", gate))
+
+    def test_pending_ledger_must_show_how_an_existing_approval_was_withdrawn(self):
+        self.gates("set", "approval=pending")
+        for result in (self.evaluate(), approval.evaluate(FEATURE)):
+            self.assertEqual((result.decision, result.unavailable_reason),
+                             ("review required", "Approval removed without reopening analysis"))
+        # Before the approval was recorded, the same ledger is an ordinary pending state.
+        self.assertEqual(approval.evaluate(FEATURE, approval_history=self.request).decision, "not approved")
+        self.gates("set", "analyze=pending", "approved_by=", "approval_request=", "approval_reply=")
+        for result in (self.evaluate(), approval.evaluate(FEATURE)):
+            self.assertEqual(result.decision, "not approved")
+        self.gates("set", "analyze=passed", "analyze_passes=2")
+        self.assertEqual(self.evaluate().decision, "not approved")
 
 
 class TaskApprovalTest(ApprovalHistory):
