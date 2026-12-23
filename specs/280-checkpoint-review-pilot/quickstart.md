@@ -7,8 +7,8 @@ and exits nonzero if any check fails.
 (
   set -o pipefail
   catalog=specs/280-checkpoint-review-pilot/sample-catalog.md
-  rows=$(sed -n '/^| ID | Name |$/,/^[[:space:]]*$/p' "$catalog" |
-    sed '1,2d; /^[[:space:]]*$/d') || exit 1
+  rows=$(sed -En '/^\| ID \| Name \|$/,/^([[:space:]]*$|Total records:)/p' "$catalog" |
+    sed -E '1,2d; /^([[:space:]]*$|Total records:)/d') || exit 1
 
   count=0
   if [[ -n $rows ]]; then
