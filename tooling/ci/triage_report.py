@@ -1106,6 +1106,13 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
             return effect(UNCERTAIN, "transition", seen=count)
         elif transitions - {(r["run"], r["attempt"]) for r in claimed}:
             return effect(UNCERTAIN, "receipt", seen=count)  # Each observed transition needs its own success.
+        elif instruction.action == "reject" and not instruction.reason.strip():
+            return effect(UNCERTAIN, "reason", seen=count)
+        elif instruction.action != "reject" and not all(snapshot.covered(s) for s in _PROOF_SOURCES):
+            return effect(UNCERTAIN, "history", seen=count)
+        elif instruction.action != "reject" and (instruction.action not in ("apply", "resolve")
+                                                 or not proof(snapshot, entry, instruction)):
+            return effect(UNCERTAIN, "proof", seen=count)  # A transition never stands in for exact-head proof.
         return effect(CONFIRMED, seen=count)
     if kind == "resolution" and count:
         return effect(UNCERTAIN, "transition", seen=count)
@@ -1223,7 +1230,6 @@ def effects(snapshot: Snapshot) -> list[Effect]:
     for (source, entry, revision), (instruction, _) in observed.items():
         if instruction is not None and revision is not None:
             targets.setdefault((source, entry, revision), None)
-    transition_targets = set()
     for event in snapshot.history["timeline"]:
         if event.get("event") != "review_thread_resolution":
             continue
@@ -1232,7 +1238,6 @@ def effects(snapshot: Snapshot) -> list[Effect]:
         revision = _text(event.get("revision"))
         if source and root and _HEAD.fullmatch(revision):
             target = (source, f"E{root}", revision)
-            transition_targets.add(target)
             targets.setdefault(target, None)
     results = []
     for target in dict.fromkeys((*targets, *observed)):
@@ -1245,7 +1250,7 @@ def effects(snapshot: Snapshot) -> list[Effect]:
             instruction = (instructions.get((source, entry))
                            or _historical_inline(snapshot, source, _thread(snapshot, entry)))
             context_missing = False
-            if not instruction and target in transition_targets:
+            if not instruction:  # A receipt or transition alone still finds its original response.
                 instruction = _historical_grouped(snapshot, source, entry)
                 context_missing = bool(instruction)
         if instruction and instruction.revision != revision:

@@ -1745,6 +1745,52 @@ class EffectTest(unittest.TestCase):
                 self.assertEqual((resolution.state, resolution.blocking, resolution.missing),
                                  ("uncertain", True, ("transition",)))
 
+    def test_resolution_needs_the_instructions_proof_without_reply_readback(self):
+        """E5032509262: a matched success receipt and transition confirm nothing without exact-head proof."""
+        def unreplied():
+            document = interrupted()
+            self.resolve(document)
+            self.comments(document).pop()  # No reply readback: the resolution stands on its own evidence.
+            document["history"]["publications"].pop(0)
+            return document
+        self.assertEqual(effects(unreplied()), [("E10", "reply", "absent", ()), ("E10", "resolution", "confirmed", ())])
+        for name, change, missing in (
+            ("no verdict", lambda h: h["threads"][0]["comments"].pop(2), "proof"),
+            ("edited verdict", lambda h: h["threads"][0]["comments"][2].update(lastEditedAt="2026-12-02T00:00:00Z"),
+             "proof"),
+            ("failed run", lambda h: h["runs"][0].update(conclusion="failure"), "proof"),
+            ("failed job", lambda h: h["jobs"][0].update(conclusion="failure"), "proof"),
+            ("unlanded commit", lambda h: h["threads"][0]["comments"][2].update(
+                body=h["threads"][0]["comments"][2]["body"].replace(FIX, "d" * 40)), "proof"),
+        ):
+            with self.subTest(name=name):
+                document = unreplied()
+                change(document["history"])
+                self.assertEqual(effects(document)[1], ("E10", "resolution", "uncertain", (missing,)))
+        document = unreplied()
+        document["coverage"]["jobs"] = "timeout"  # Proof history the effect sources don't cover.
+        self.assertEqual(effects(document)[1], ("E10", "resolution", "uncertain", ("history",)))
+
+    def test_rejected_resolution_needs_the_recorded_reason(self):
+        """E5032509262: a reject confirms its resolution only with an explicit reason."""
+        def rejected(reason):
+            recorded = thread(10, person(13, "triage: reject" + (f" -- {reason}" if reason else ""),
+                                         "2026-12-03T00:00:00Z"))
+            recorded.update(isResolved=True, resolvedBy=dict(BOT))
+            publication = receipt("resolution", source=13, action="reject")
+            if reason:
+                publication["reason"] = reason
+            return history([recorded], runs=[{"id": RUN, "attempt": 1, "head_sha": HEAD,
+                                              "ref": "refs/heads/feature", "path": TRIAGE_PATH}],
+                           timeline=[{"event": "review_thread_resolution", "source": 13, "root": 10,
+                                      "thread": "PRRT_10", "revision": HEAD, "run": RUN, "attempt": 1,
+                                      "before": False, "after": True}],
+                           publications=[publication])
+        self.assertEqual(effects(rejected("already covered"))[1], ("E10", "resolution", "confirmed", ()))
+        missing = rejected("")
+        self.assertEqual(classified(missing), [("E10", "outstanding", "missing_reason")])
+        self.assertEqual(effects(missing)[1], ("E10", "resolution", "uncertain", ("reason",)))
+
     def test_published_fix_and_checks_must_match_the_prior_verdict(self):
         for original, replacement in ((FIX, OLD), ("/runs/7/attempts/1", "/runs/8/attempts/2")):
             with self.subTest(original=original):
@@ -2050,6 +2096,35 @@ class EffectReportTest(unittest.TestCase):
                 self.assertEqual(resolution["links"].get("instruction"), expected_link)
                 if node != "PRRT_10":
                     self.assertEqual(resolution["missing"], ["history" if grouped else "transition"])
+
+    def test_superseded_group_keeps_receipt_only_instruction_link(self):
+        """E5032509274: a receipt alone still finds its original response, never its issued context."""
+        for response in ("public", "minimized", "duplicated", "missing"):
+            for kind in report.KINDS:
+                with self.subTest(response=response, kind=kind):
+                    document = interrupted()
+                    recorded = document["history"]
+                    self.assertEqual(recorded["timeline"][1]["id"], 901)
+                    recorded["threads"][0]["comments"].pop()  # No reply.
+                    recorded["timeline"].append(comment(902, "triage: explain why", "2026-12-03T01:00:00Z"))
+                    recorded["publications"] = [receipt(kind, outcome="failure", readback="absent")]
+                    if response == "minimized":
+                        recorded["timeline"][1]["minimized"] = True
+                    elif response == "duplicated":
+                        recorded["timeline"].append(dict(recorded["timeline"][1]))
+                    elif response == "missing":
+                        del recorded["timeline"][1]
+                    result = self.moved(document)
+                    self.assertEqual(len(result["effects"]), 2)
+                    known = response == "public"  # A minimized response identifies no instruction.
+                    for effect in result["effects"]:
+                        self.assertEqual((effect["state"], effect["blocking"], effect["current"], effect["revision"],
+                                          effect["missing"]),
+                                         ("uncertain", True, False, HEAD, ["history" if known else "receipt"]))
+                        self.assertNotIn("item", effect)
+                        self.assertEqual(effect["links"].get("instruction"),
+                                         "https://github.com/octo/repo/pull/14#issuecomment-901"
+                                         if response == "public" else None)
 
     def test_gaps_or_untrusted_history_block_with_the_missing_observation(self):
         for source in ("threads", "publications", "runs"):
