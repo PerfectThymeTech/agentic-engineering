@@ -6,8 +6,8 @@ clarify: passed
 clarify_rounds: 4
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 2
+analyze: in-progress
+analyze_passes: 3
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -96,3 +96,4 @@ on the human's behalf.
 - 2026-12-23 — clarify passed after 4 round(s); fresh scan found no remaining questions
 - 2026-12-23 — plan created or updated: design revision 2 with P278d answers (head₀–head₄ around every read; trusted entry point blocked, workflow unchanged); research R9, data model, contracts, quickstart and review checklist revised
 - 2026-12-23 — tasks created or updated: T017 (head₀–head₄), T018 (record the FR-010 blocker in the docs; no workflow change) and T019 reworded for P278d; dependency T018 needs Q13 removed
+- 2026-12-23 — analyze reset for design revision 2 (P278d); Q11's approval of 0a034d8 superseded
