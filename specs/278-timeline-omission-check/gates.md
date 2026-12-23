@@ -4,8 +4,8 @@ issue: 278
 awaiting: agent
 clarify: pending
 clarify_rounds: 1
-plan: done
-tasks: done
+plan: pending
+tasks: pending
 analyze: pending
 analyze_passes: 2
 accepted_risks: 0
