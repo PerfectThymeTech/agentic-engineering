@@ -514,11 +514,11 @@ person, once no triage run for the pull request is still going. While the
 sweep waits for that run, it doesn't start another one for a newer Copilot review.
 Add `sdd:re-triage` to start triage right away. A deterministic pre-check runs first
 and starts the agent only when an unresolved thread has no triage reply yet,
-or a writer's `triage: ...` instruction still needs action (also in a
-resolved thread, unless the answer is a reject). Only a later triage reply
-that [links that exact decision](#how-a-decision-reaches-its-finding)
-acknowledges it; when a round started doesn't matter. The pre-check runs
-`triage_sweep.py --precheck` from the default branch, and the same check
+or a writer's `triage: ...` instruction still needs action, including a
+reject in a resolved thread. Only a later triage reply that
+[links that exact decision](#how-a-decision-reaches-its-finding) and
+records its outcome carries it out; when a round started doesn't matter.
+The pre-check runs `triage_sweep.py --precheck` from the default branch, and the same check
 runs again after the workflow takes the lock. If no work
 remains, the round ends without running the agent. Triage takes each
 unresolved thread and decides, using the
