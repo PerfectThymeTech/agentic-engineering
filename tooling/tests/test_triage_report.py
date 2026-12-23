@@ -2274,6 +2274,61 @@ class EffectTest(unittest.TestCase):
                 self.assertEqual(self.changed(unreceipted(change)),
                                  [("E10", "reply", "absent", ()), ("E10", "resolution", "absent", ())])
 
+    def test_footer_needs_exactly_one_run_declaration(self):
+        """E5036905250: the final footer declares exactly one run, as this repository's run URL."""
+        url = f"https://github.com/octo/repo/actions/runs/{RUN}"
+        declared = f"run: {url} -->"
+
+        def declare(text, after=""):
+            def change(document):
+                body = self.comments(document)[-1]["body"]
+                self.assertIn(declared, body)
+                self.comments(document)[-1]["body"] = body.replace(declared, text + " -->") + after
+            return change
+
+        def rows(document):
+            return [(e["kind"], e["state"], e["revision"], "reply" in e["links"])
+                    for e in report.render(report.load(document))["effects"]]
+        ambiguous = {
+            "bare after": f"run: {url}, run: 41", "bare before": f"run: 41, run: {url}",
+            "malformed after": f"run: {url}, run: runs/41", "malformed before": f"run: x41, run: {url}",
+            "empty after": f"run: {url}, run:", "empty before": f"run:, run: {url}",
+            "repeated": f"run: {url}, run: {url}",
+            "other repository": f"run: https://github.com/other/repo/actions/runs/41, run: {url}",
+            "attempt URL": f"run: {url}/attempts/1", "bare only": f"run: {RUN}",
+        }
+        for name, text in ambiguous.items():
+            for receipts in (True, False):
+                for recorded in (False, True):
+                    with self.subTest(name, receipts=receipts, recorded=recorded):
+                        document = interrupted()
+                        declare(text)(document)
+                        if not receipts:
+                            document["history"]["publications"].clear()
+                        if recorded:  # The other declared run is on record at an earlier revision.
+                            document["history"]["runs"].append(
+                                {"id": 41, "attempt": 1, "head_sha": OLD, "ref": "refs/heads/feature",
+                                 "path": TRIAGE_PATH, "status": "completed", "conclusion": "success"})
+                        found = effects(document)
+                        self.assertEqual(found[0], ("E10", "reply", "uncertain", ("observation",)))
+                        if not receipts:  # Never evidence of absence either.
+                            self.assertEqual(found, [("E10", "reply", "uncertain", ("observation",)),
+                                                     ("E10", "resolution", "absent", ())])
+                        # Neither the observed reply nor its history earns credit or a reply link.
+                        self.assertFalse(any(state == "confirmed" or link for _, state, _, link in rows(document)))
+        # Valid controls: one declaration in the final footer; text outside it is not part of it.
+        controls = {
+            "unchanged": declare(declared[:-4]),
+            "text after footer": declare(declared[:-4], after=f"\n\nrun: 41, run: {url}"),
+            "text before footer": lambda d: self.comments(d)[-1].update(body=self.comments(d)[-1]["body"].replace(
+                "\n\n<!-- gh-aw", "\n\nSee run: 41 and run: x.\n\n<!-- gh-aw")),
+            "earlier footer": lambda d: self.comments(d)[-1].update(body=self.comments(d)[-1]["body"].replace(
+                "\n\n<!-- gh-aw", "\n\n<!-- gh-aw-agentic-workflow: other, run: 41 -->\n\n<!-- gh-aw")),
+        }
+        for name, change in controls.items():
+            with self.subTest(name):
+                self.assertEqual(self.changed(change)[0], self.CONFIRMED)
+
     def test_attributed_reply_tied_with_instruction_is_uncertain(self):
         document = interrupted()
         self.comments(document)[-1]["createdAt"] = document["history"]["timeline"][1]["created_at"]

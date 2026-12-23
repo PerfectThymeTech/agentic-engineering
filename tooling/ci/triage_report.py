@@ -983,10 +983,13 @@ def _attribution(snapshot: Snapshot, entry: str) -> re.Pattern[str]:
 
 
 def _reply_run(snapshot: Snapshot, body: str) -> int | None:
+    """The run of the final footer's only `run:` declaration, which must be this repository's run URL.
+    Any other declaration, bare, malformed, empty or repeated, makes the footer ambiguous."""
     footer = _FOOTER.findall(body)[-1]
+    declarations = re.findall(r"\brun:\s*([^\s,]*)", footer, re.I)
     server = re.escape(f"https://github.com/{snapshot.pr.repository}/actions/runs/")
-    runs = re.findall(rf"\brun:\s*{server}([1-9][0-9]*)(?=[\s,]|$)", footer)
-    return int(runs[0]) if len(runs) == 1 else None
+    run = re.fullmatch(rf"{server}([1-9][0-9]*)", declarations[0]) if len(declarations) == 1 else None
+    return int(run.group(1)) if run else None
 
 
 def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruction,
