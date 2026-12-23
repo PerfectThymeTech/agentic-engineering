@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -75,3 +75,4 @@ on the human's behalf.
 - 2026-12-23 — resumed: T013 (Phase 5: Polish)
 - 2026-12-23 — implement session: T013–T014 (Phase 5: Polish)
 - 2026-12-23 — T013 evidence: git diff --stat origin/main for triage_sweep.py, sdd-gates.yml and sdd-review-triage.md is empty (FR-015); Harness checks Unit tests passed on 6d1e48a (CI run 51322922864, job 158550451824); locally 1535/1537 pass, the 2 test_supply_chain failures need CI-installed tools
+- 2026-12-23 — implementation complete
