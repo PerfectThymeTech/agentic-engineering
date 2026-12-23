@@ -58,7 +58,11 @@ declared charge. Every usable allowance a response reports (its
 with or without `errors`, the baseline's `resources`) is checked the same
 way, whatever the status and even when the body is unreadable or too large,
 before a failure is reported; of several for one API, the most cautious
-becomes the last known allowance (design revision 4). States: `open → refused(<limit>)`. A refusal is final for
+becomes the last known allowance (design revision 4). A usable (integer)
+GraphQL `data.rateLimit.cost` above the declared charge in a readable body
+refuses with `rate_reserve` whatever the status, with or without `errors`,
+before a failure is reported; a missing or unusable cost on a failed
+response leaves it `source_unavailable` (design revision 5). States: `open → refused(<limit>)`. A refusal is final for
 the run.
 
 ## Outcome

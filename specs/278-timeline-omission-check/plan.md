@@ -38,6 +38,17 @@ implementation from design `3d275a7` stays on the branch; the reader repair
 is one offline change, made only after this design is approved again. The
 FR-010 block and the workflow are unchanged.
 
+**Design revision 5** (2026-12-23) follows the answer to P278k
+([Q21: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8009013042)):
+a usable integer GraphQL cost above the declared charge stops with
+`rate_reserve` whatever the response's status, before GraphQL `errors` or a
+non-200 status is mapped to `source_unavailable` (*Budget* below,
+[contracts/output.md](contracts/output.md) `rate_reserve` row). A missing or
+unusable cost keeps its specified result. The spec is unchanged: FR-009
+doesn't mention the cost. The implementation from design `7f75f56` stays on
+the branch; the reader repair is one offline change, made only after this
+design is approved again. The FR-010 block and the workflow are unchanged.
+
 ## Summary
 
 Add one standard-library Python module that answers one question: are
@@ -201,7 +212,8 @@ the live readers can't be affected (FR-015).
   - **After the response**: every response's reported allowance is checked,
     the last included, and below 50% stops with `rate_reserve`. A GraphQL
     response must also report `rateLimit.cost` no higher than the declared
-    charge, or the run stops with `rate_reserve`.
+    charge, or the run stops with `rate_reserve` (for a failed response, see
+    *Every reported cost*).
   - **Every reported allowance** (design revision 4, replacing the
     error-response rule of design revision 3): the transport returns the
     status, headers and body of every response, an HTTP error included, and
@@ -219,15 +231,28 @@ the live readers can't be affected (FR-015).
     ignored. Every usable allowance is checked, and any one below 50% stops
     with `rate_reserve` and no further request. Of several for one API, the
     most cautious (the least `remaining − ⌈limit × 50%⌉`) becomes the last
-    known allowance for the next check before sending. Only then is a
-    failed response mapped: a non-200 status, a body over `MAX_BODY`,
-    invalid JSON or GraphQL `errors` or missing `data` stop with
-    `source_unavailable`. A response that succeeds still needs its required
-    source: REST headers for a REST read, `rateLimit` (with its `cost`) for
-    GraphQL, and both `resources` for the baseline; a missing or unusable
-    required source stops with `source_unavailable`, as before. A transport
-    failure without a response reports no allowance and stops with
-    `source_unavailable`. Nothing retries.
+    known allowance for the next check before sending. Then the GraphQL
+    cost is checked (*Every reported cost*), and only then is a failed
+    response mapped: a non-200 status, a body over `MAX_BODY`, invalid JSON
+    or GraphQL `errors` or missing `data` stop with `source_unavailable`. A
+    response that succeeds still needs its required source: REST headers for
+    a REST read, the `rateLimit` allowance for GraphQL (its cost follows the
+    rule *After the response*), and both `resources` for the baseline; a
+    missing or unusable required source stops with `source_unavailable`, as
+    before. A transport failure without a response reports no allowance and
+    stops with `source_unavailable`. Nothing retries.
+  - **Every reported cost** (design revision 5, P278k Q21: A): after the
+    allowances and before a failed GraphQL response is mapped, the reader
+    reads `data.rateLimit.cost` from a body within `MAX_BODY` that parses as
+    JSON, whatever the status and with or without `errors`. A cost is usable
+    when it is an integer (a JSON boolean isn't). A usable cost above the
+    declared charge stops with `rate_reserve` and no further request. A
+    missing or unusable cost, or a usable one no higher than the charge,
+    changes nothing here, so a failed response still stops with
+    `source_unavailable` (unless an allowance already stopped it), and a
+    successful one keeps the rule above: a cost that isn't an integer from 0
+    to the declared charge stops with `rate_reserve`. REST and baseline
+    responses report no cost.
 - **Trusted entry point** (FR-010, **Q13: B**): the job token is issued to
   every job GitHub starts, and a manual dispatch runs the workflow definition
   and checkout of the selected ref. Within FR-011 (read-only job token, no

@@ -115,6 +115,16 @@ and from how this repository already uses those APIs.
     `rate_reserve`; the most cautious becomes the last known allowance. A
     failure without any usable reported allowance stops with
     `source_unavailable`.
+  - Every reported cost (design revision 5,
+    [P278k Q21: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8009013042)):
+    a readable GraphQL body can report `data.rateLimit.cost` with `errors`
+    or a non-200 status too. A usable (integer) cost above the declared
+    charge stops with `rate_reserve` before the failure is mapped, as the
+    `rate_reserve` row of [contracts/output.md](contracts/output.md) says
+    without exception. A missing or unusable cost on a failed response
+    leaves it `source_unavailable`; on a successful response a cost that
+    isn't an integer from 0 to the declared charge still stops with
+    `rate_reserve`.
   - The baselines come from one `GET /rate_limit` before the authorization.
     It reports `resources.core` and `resources.graphql`, and GitHub doesn't
     charge it against the REST allowance. It counts toward the 60 requests in
@@ -137,6 +147,11 @@ and from how this repository already uses those APIs.
     REST body that is too large, a baseline with an invalid body, and a
     GraphQL response with `errors` or an unreadable body could report an
     allowance below the reserve and still stop with `source_unavailable`.
+  - Checking the cost only on a successful GraphQL response (design
+    revisions 2 to 4, option B of P278k). Rejected by Q21: A: a failed
+    response that reports a usable cost above the declared charge would stop
+    with `source_unavailable`, against the contract's `rate_reserve` row,
+    and `rate_reserve` is the more cautious result.
   - Keeping only the last of several reports for one API. Rejected: when
     the headers and the body disagree, the higher one could let the next
     request spend the reserve; the most cautious one can't.

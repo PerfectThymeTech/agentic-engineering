@@ -2,11 +2,11 @@
 feature: 278-timeline-omission-check
 gate: implement
 round: 11
-status: open
+status: answered
 presentation_id: P278k
 ---
 
-# Open question: implement round 11
+# Open question: implement round 11 (answered)
 
 **P278k**: while running T024 (offline validation only) on `2357107`, I
 checked the review observation in
@@ -104,3 +104,13 @@ Scope, premises and consequences:
   and a docs-only task aligns them before T024.
 - Either way, nothing is retried, every usable allowance is still checked
   first (Q19: B), and no request follows the stop.
+
+**Answer:** A — by [@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8009013042)
+on 2026-12-23 (P278k): enforce any usable reported integer cost above the
+declared charge as `rate_reserve` before GraphQL `errors` or a non-200
+status is mapped to `source_unavailable`, and keep the specified missing or
+unusable cost behavior. Revise the plan, tasks and analysis offline and ask
+for fresh approval before implementation. This answer doesn't approve
+implementation, change the workflow, dispatch it, authorize a hosted read,
+use a hosted result, activate anything or amend the #185 hold. Q13: B, the
+FR-010 block and the #185 hold are unchanged.

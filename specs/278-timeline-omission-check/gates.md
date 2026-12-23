@@ -1,16 +1,16 @@
 ---
 feature: 278-timeline-omission-check
 issue: 278
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 4
 plan: done
-tasks: done
-analyze: passed
+tasks: pending
+analyze: pending
 analyze_passes: 7
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
+approval: pending
+approved_by:
 implement: pending
 converge: pending
 converge_passes: 2
@@ -170,3 +170,7 @@ on the human's behalf.
 - 2026-12-23 — T024 cost probe (review 6486458244) at 2357107 fails against contracts/output.md: offline FakeGitHub GraphQL 200 with errors and rateLimit cost 2, 4990 of 5000 stops source_unavailable after 1 request, while the rate_reserve row names any GraphQL cost above the declared charge; ordinary cost control (200 without errors, cost 2) stops rate_reserve; 502 with a readable cost-2 body also stops source_unavailable; plan Budget ties the cost to a successful response's required source; no design, code, test, docs or workflow change; completion not granted
 - 2026-12-23 — implement question posted (P278k, round 11, Q21): cost above the declared charge on a GraphQL response with errors; T024 waits for the answer
 - 2026-12-23 — review round 14: 0 applied, 0 rejected, 1 escalated
+- 2026-12-23 — resumed: design revision 5 at b32edf1 for @marvinbuss (PR #282 comment 8009013042); sole writer rechecked (only this Copilot run 51439239042 in progress on the branch; SDD gates run 51436113030 attempt 3 is a check, not a writer), PR head b32edf1, base main 872994a already merged; spec.md and plan.md unchanged since 7f75f56, tasks.md differs only by the T025 tick
+- 2026-12-23 — implement round 11 reply: P278k Q21: A by @marvinbuss (https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8009013042), presented at 8407d7e: any usable reported integer GraphQL cost above the declared charge stops with rate_reserve before errors or a non-200 status is mapped to source_unavailable; the specified missing or unusable cost behavior stays; revise plan, tasks and analysis offline and ask for fresh approval; no implementation under this answer
+- 2026-12-23 — gates reopened for design revision 5 (P278k Q21: A): plan Budget cost rule changes (spec unchanged: FR-009 doesn't mention the cost, so clarify stays passed); tasks, analyze and approval pending; implementation approval P278j Q20: A (design 7f75f56) no longer covers the design; T024 stays open; FR-010 block, Q13: B decision and #185 hold unchanged
+- 2026-12-23 — plan created or updated: design revision 5 (P278k Q21: A): plan Budget 'Every reported cost' checks a usable integer GraphQL data.rateLimit.cost above the declared charge after the allowances and before a failed response is mapped; required-source wording no longer implies a missing cost is source_unavailable on success; research R5, data-model, contracts/output.md (rate_reserve and source_unavailable rows), contracts/review-checklist.md and quickstart revised; spec, code, tests, docs and workflow unchanged

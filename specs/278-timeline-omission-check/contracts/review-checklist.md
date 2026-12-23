@@ -25,7 +25,7 @@ items. The author of the check doesn't tick them.
 - [ ] The hosted run is recorded as blocked (FR-010, Q13: B): the ledger and
   the documentation say the workflow must not be dispatched and no run's
   result counts, and the workflow file is unchanged by design revisions 2
-  and 3. No
+  to 5. No
   claim of a trusted entry point rests on the job condition, the script's
   own checks or a checkout pin.
 - [ ] Head stability is described as sampled. head₀ to head₄ bracket every
@@ -46,6 +46,12 @@ items. The author of the check doesn't tick them.
   reserve stops with `rate_reserve` and no further request, and the most
   cautious report becomes the last known allowance; without any usable
   reported allowance the stop is `source_unavailable`.
+- [ ] A usable (integer) GraphQL cost above the declared charge stops with
+  `rate_reserve` and no further request, whatever the status and with or
+  without `errors`, before a source failure. A missing or unusable cost
+  leaves a failed response `source_unavailable`, and a successful response
+  whose cost isn't an integer from 0 to the declared charge stops with
+  `rate_reserve`.
 - [ ] A repeated nonempty page stops the read even when its events have no
   IDs, and valid pages with unrelated ID-less events still pass. The check
   runs before the next REST link or GraphQL cursor is followed, and tests
