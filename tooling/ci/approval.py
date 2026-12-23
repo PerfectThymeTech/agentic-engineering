@@ -554,8 +554,12 @@ class TaskPlan:
                     request = _FOLLOWUP.fullmatch(task[3])
                     if not request:
                         # A recognized next task without the fixed wording is a proven unsupported addition.
+                        # Its words are never interpreted, so whether it expands scope is a human decision.
                         changes.append(Difference("tasks.md", None, (i + 1, i + 1),
                                                   f"T{task[2]} added without a fixed follow-up", "material"))
+                        changes.append(Difference("tasks.md", None, (i + 1, i + 1),
+                                                  f"Scope of T{task[2]} needs a human decision; reopen "
+                                                  "clarification if it expands the approved scope", "ambiguous"))
                         appended[number] = (i + 1, task[1] != " ")
                         instructions.append(lines[i].replace(f"[{task[1]}]", "[ ]", 1))
                         i += 1
@@ -678,7 +682,7 @@ def compare_design(design, approved, candidate, *, task_history=()):
 
 def _decision(design, differences):
     resets = set()
-    uncertain = False
+    uncertain = None
     for diff in differences:
         if diff.allowed:
             continue
@@ -687,13 +691,25 @@ def _decision(design, differences):
         elif diff.rule in ("material", "structure", "protected"):
             resets.add({"spec.md": "clarify", "tasks.md": "analyze"}.get(diff.path, "tasks"))
         else:
-            uncertain = True
+            uncertain = uncertain or diff
     if resets:
         first = next(gate for gate in _GATES if gate in resets)
+        if uncertain:
+            # Keep the earliest proven reset and still stop for the uncertain change.
+            reason = f"{uncertain.path} — {uncertain.change}"
+            return Result("reopened", design, f"{_ACTIONS[first]} Review required: {reason}.", first,
+                          differences, reason)
         return Result("reopened", design, _ACTIONS[first], first, differences)
     if uncertain:
         return Result("review required", design, _REVIEW, None, differences)
     return Result("retained", design, "No new approval needed. Continue normal checks.", None, differences)
+
+
+def _with_review(result, reason):
+    """Keep the reset and name the missing proof first, ahead of any uncertain comparison."""
+    action = _ACTIONS[result.earliest_gate]
+    return result._replace(next_action=f"{action} Review required: {reason}.{result.next_action.removeprefix(action)}",
+                           unavailable_reason=reason)
 
 
 def _same_evidence(current, historical):
@@ -1409,8 +1425,7 @@ def evaluate(feature, *, candidate=None, approval_history=None, **evidence):
         if not missing_proof:
             return result
         if result.earliest_gate:
-            return result._replace(next_action=f"{result.next_action} Review required: {missing_proof}.",
-                                   unavailable_reason=missing_proof)
+            return _with_review(result, missing_proof)
         return Result("review required", design, f"{missing_proof}. {_REVIEW}", None,
                       result.differences, missing_proof)
     except ReviewRequired as exc:
@@ -1424,8 +1439,7 @@ def evaluate(feature, *, candidate=None, approval_history=None, **evidence):
     if history is not None:
         combined = _apply_history(result, history)
         if combined.earliest_gate:
-            return combined._replace(next_action=f"{combined.next_action} Review required: {reason}.",
-                                     unavailable_reason=reason)
+            return _with_review(combined, reason)
         result = result._replace(differences=combined.differences)
     return result
 

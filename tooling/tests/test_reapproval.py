@@ -4,10 +4,11 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from contextlib import chdir, redirect_stdout
-from io import StringIO
+from io import BytesIO, StringIO
 from pathlib import Path
 from textwrap import dedent
 from unittest.mock import patch
@@ -22,6 +23,9 @@ staged_approval = importlib.import_module("approval")
 GATES = ROOT / "tooling/speckit/extensions/agentic/scripts/python/gates.py"
 FEATURE = "specs/007-login"
 VERIFY_COVERAGE = approval._verify_coverage
+# main before the staged verifier was installed (#178); tests skip when a shallow checkout lacks it.
+PRE_INSTALLATION = "872994ab74490fcf23f7c2ce30baaf40d9c452bd"
+LEDGER_HELPER = ".specify/extensions/agentic/scripts/python/gates.py"
 
 
 class ApprovalRepository(unittest.TestCase):
@@ -667,11 +671,15 @@ class ApprovalIntegrationTest(ApprovalHistory):
             ("tasks.md", self.tasks + section, "retained", None, "convergence"),
             ("tasks.md", self.tasks + section.replace("expect 30", "expect 90"), "reopened", "analyze", "material"),
             ("tasks.md", self.tasks + section.replace("for 30", "for 90"), "reopened", "clarify", "scope"),
+            # US3.2: a fixed follow-up that adds export to the cited retention obligation proves expanded scope.
+            ("tasks.md", self.tasks + section.replace("Keep records", "Keep and export records"),
+             "reopened", "clarify", "scope"),
             ("tasks.md", self.tasks + section.replace("FR-001", "FR-999"), "review required", None, "unsupported"),
+            # Free-form additions are proven task changes; whether they expand scope is a human decision.
             ("tasks.md", self.tasks + section.replace(TaskApprovalTest.followup, "- [ ] T002 Export all records"),
-             "reopened", "analyze", "material"),
+             "reopened", "analyze", "ambiguous"),
             ("tasks.md", self.tasks + section.replace("Test FR-001", "Implement FR-001"),
-             "reopened", "analyze", "material"),
+             "reopened", "analyze", "ambiguous"),
             ("tasks.md", self.tasks + "  Observed results.\n", "reopened", "analyze", "material"),
             ("tasks.md", self.tasks.split("  Check:")[0], "reopened", "analyze", "material"),
             ("tasks.md", self.tasks + "- [ ] T001 Duplicate\n", "review required", None, "unsupported"),
@@ -731,6 +739,21 @@ class ApprovalIntegrationTest(ApprovalHistory):
                     self.assertEqual(result["approval"].decision, decision)
                     self.assertEqual(result["ok"], decision == "not approved", result["messages"])
             self.git("reset", "-q", "--hard", "HEAD~1")
+
+    def test_queue_only_ledger_downgrade_cannot_pass_a_ready_queue(self):
+        self.record_approval()
+        head = self.git("rev-parse", "HEAD")
+        reopened = self.ledger.read_text().replace("approval: approved", "approval: pending")
+        self.write("gates.md", reopened.replace("analyze: passed", "analyze: pending"))
+        self.git("add", "-A")
+        queue = self.git("commit-tree", self.git("write-tree"), "-p", head, "-m", "squash")
+        self.git("switch", "-q", "--detach", queue)
+        # A queue entry comes from a ready PR, so a queue-only withdrawal still fails the mandatory check.
+        result = sdd_gates.evaluate([f"{FEATURE}/spec.md"], draft=False, exempt=False, candidate=queue,
+                                    approval_history=head, evidence=self.evidence())
+        self.assertEqual(result["approval"].decision, "not approved")
+        self.assertFalse(result["ok"])
+        self.assertIn("approval", " ".join(result["messages"]))
 
     def test_exempt_pull_requests_skip_staged_approval_but_ordinary_ones_do_not(self):
         self.record_approval()
@@ -926,16 +949,143 @@ class ApprovalIntegrationTest(ApprovalHistory):
                         self.assertNotIn(loaded, run.stdout)
 
     @unittest.skipUnless(shutil.which("bash") and shutil.which("jq"), "workflow needs bash and jq")
-    def test_installation_keeps_mandatory_checks_without_importing_the_verifier(self):
+    def test_staged_steps_retain_only_with_both_boundaries_and_a_coverage_guarantee(self):
+        self.record_approval()
+        self.write("gates.md", self.ledger.read_text().replace("awaiting: agent",
+                                                             "awaiting: none\nimplement: done\nconverge: converged"))
+        self.pr["head"]["sha"] = self.candidate = head = self.revision("ready", 5)
+        self.git("update-ref", "refs/remotes/origin/main", self.design)
+        queue = self.git("commit-tree", "HEAD^{tree}", "-m", "squash")
+        workflow = (ROOT / "tooling/tests/fixtures/approval/staged-steps.yml").read_text(encoding="utf-8")
+
+        def step(name):
+            block = workflow.split(f"      - name: {name}\n", 1)[1].split("\n      - name:", 1)[0]
+            return dedent(block.split("        run: |\n", 1)[1])
+
+        runner = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        # Trusted test-only coverage source: a disposable harness copy; production coverage still fails closed.
+        guaranteed = runner / "guaranteed/tooling/ci"
+        guaranteed.mkdir(parents=True)
+        for module in (ROOT / "tooling/ci").glob("*.py"):
+            shutil.copyfile(module, guaranteed / module.name)
+        with (guaranteed / "approval.py").open("a", encoding="utf-8") as source:
+            source.write("\n\ndef _verify_coverage(*args, **kwargs):\n    return None\n")
+        helper = runner / "guaranteed/.specify/extensions/agentic/scripts/python/gates.py"
+        helper.parent.mkdir(parents=True)
+        shutil.copyfile(GATES, helper)
+        ledger_script = Path(".specify/extensions/agentic/scripts/python/gates.py")
+        ledger_script.parent.mkdir(parents=True)
+        shutil.copyfile(GATES, ledger_script)
+        pr = dict(self.pr, comments=1, draft=False, labels=[],
+                  base={"ref": "main", "repo": {"full_name": self.repository}})
+        (runner / "pr.json").write_text(json.dumps(pr))
+        (runner / "paths").write_text(f"{FEATURE}/spec.md\n")
+        (runner / "reviews.jsonl").write_text(json.dumps(
+            {"user": {"login": "copilot-pull-request-reviewer[bot]", "type": "Bot"}, "state": "COMMENTED",
+             "body": "", "commit_id": head, "submitted_at": "2026-01-01T12:10:00Z"}) + "\n")
+        fake = r"""timeout() { shift; "$@"; }
+        gh() {
+          case "$*" in
+            *--paginate*--slurp*issues/42/comments*) echo "$PAGES" ;;
+            *events*) if [[ "$*" == *page=1 ]]; then echo "$EVENT_PAGE"; else echo '[]'; fi ;;
+            *collaborators/reviewer/permission) echo "$ACCESS" ;;
+            *pulls/42) cat "$RUNNER_TEMP/pr.json" ;;
+            *) exit 1 ;;
+          esac
+        }
+        """
+        env = dict(os.environ, PR="42", RUNNER_TEMP=str(runner), EVENT_BASE_SHA=self.design,
+                   UNRESOLVED_THREADS="0", ESCALATED_THREADS="0", GITHUB_STEP_SUMMARY=os.devnull,
+                   PAGES=json.dumps([[self.reply]]), ACCESS=json.dumps(self.permission))
+        env.pop("GH_TOKEN", None)
+        publication, recording = self.events
+        for queued in (False, True):
+            inputs = dict(env, HEAD_SHA=queue if queued else head, APPROVAL_HISTORY=head if queued else "",
+                          CHANGED_FILES=str(runner / "paths") if queued else "")
+            for harness, events, decision in ((guaranteed, self.events, "retained"),
+                                              (guaranteed, [recording], "review required"),
+                                              (guaranteed, [publication], "review required"),
+                                              (ROOT / "tooling/ci", self.events, "review required")):
+                with self.subTest(queued=queued, harness=harness.parent.parent.name, events=len(events),
+                                  decision=decision):
+                    self.git("switch", "-q", "--detach", queue if queued else head)
+                    outputs = runner / "outputs"
+                    outputs.write_text("")
+                    subprocess.run(["bash", "-c", fake + step("Collect approval evidence")], check=True,
+                                   env=dict(inputs, GH_TOKEN="fixture", GITHUB_OUTPUT=str(outputs),
+                                            EVENT_PAGE=json.dumps(events)))
+                    evidence = Path(outputs.read_text().strip().removeprefix("file="))
+                    self.assertIsNone(json.loads(evidence.read_text())["coverage"])
+                    run = subprocess.run(["bash", "-c", step("Evaluate gates")], capture_output=True, text=True,
+                                         env=dict(inputs, EVIDENCE=str(evidence), HARNESS=str(harness),
+                                                  GITHUB_OUTPUT=os.devnull))
+                    self.assertFalse(evidence.exists())
+                    self.assertIn(f"Approval: {decision}", run.stdout)
+                    self.assertEqual(run.returncode, int(decision != "retained"), run.stderr + run.stdout)
+                    if decision == "retained":
+                        self.assertIn("✅ Passed", run.stdout)
+                        self.assertIn(self.design, run.stdout)
+                    elif harness != guaranteed:
+                        self.assertIn("complete-coverage", run.stdout.lower())
+                    else:
+                        self.assertNotIn("Approval: retained", run.stdout)
+
+    def installation_fixture(self):
         self.record_approval()
         self.write("gates.md", self.ledger.read_text().replace("awaiting: agent",
                                                              "awaiting: none\nimplement: done\nconverge: converged"))
         head = self.revision("ready", 5)
         queue = self.git("commit-tree", "HEAD^{tree}", "-m", "squash")
-        workflow = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
-        step = workflow.split("      - name: Evaluate gates\n", 1)[1].split("\n      - name:", 1)[0]
-        script = dedent(step.split("        run: |\n", 1)[1])
         runner = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (runner / "paths").write_text(f"{FEATURE}/plan.md\n")
+        (runner / "pr.json").write_text(json.dumps(dict(self.pr, draft=False, labels=[], base={"ref": "main"})))
+        self.git("update-ref", "refs/remotes/origin/main", self.design)
+        (runner / "reviews.jsonl").write_text(json.dumps(
+            {"user": {"login": "copilot-pull-request-reviewer[bot]", "type": "Bot"}, "state": "COMMENTED",
+             "body": "", "commit_id": head, "submitted_at": "2026-01-01T12:10:00Z"}) + "\n")
+        env = dict(os.environ, RUNNER_TEMP=str(runner), EVENT_BASE_SHA=self.design,
+                   HEAD_SHA=head, APPROVAL_HISTORY="", CHANGED_FILES="", GITHUB_OUTPUT=os.devnull,
+                   GITHUB_STEP_SUMMARY=os.devnull, PR=str(self.number), UNRESOLVED_THREADS="0", ESCALATED_THREADS="0")
+        return head, queue, runner, env
+
+    @staticmethod
+    def evaluate_step(workflow):
+        step = workflow.split("      - name: Evaluate gates\n", 1)[1].split("\n      - name:", 1)[0]
+        return dedent(step.split("        run: |\n", 1)[1])
+
+    def installation_cases(self, script, harness, head, queue, runner, env):
+        """The same PR and queue pass and failure cases through one workflow invocation and trusted harness."""
+        env = dict(env, HARNESS=str(harness))
+
+        def check(inputs, expected, message):
+            run = subprocess.run(["bash", "-c", script], env=inputs, capture_output=True, text=True)
+            self.assertEqual(run.returncode, expected, run.stderr + run.stdout)
+            self.assertIn(message, run.stdout)
+            self.assertNotIn("Approval: retained", run.stdout)
+
+        for queued in (False, True):
+            with self.subTest(harness=str(harness), queued=queued):
+                self.git("switch", "-q", "--detach", queue if queued else head)
+                inputs = env if not queued else dict(env, CHANGED_FILES=str(runner / "paths"),
+                                                     APPROVAL_HISTORY=head, HEAD_SHA=queue)
+                check(inputs, 0, "Passed")
+                for name, changed in (("plan.md", self.plan.replace("30", "90")),
+                                      ("tasks.md", self.tasks.replace("Set retention", "Relax retention"))):
+                    path = Path(FEATURE, name)
+                    original = path.read_bytes()
+                    self.write(name, changed)
+                    check(inputs, 1, "changed after the implementation was approved")
+                    path.write_bytes(original)
+                check(dict(inputs, UNRESOLVED_THREADS="1"), 1, "unresolved review")
+                ledger = self.ledger.read_bytes()
+                self.ledger.write_bytes(ledger.replace(b"implement: done", b"implement: pending"))
+                check(inputs, 1, "implement")
+                self.ledger.write_bytes(ledger)
+
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("jq"), "workflow needs bash and jq")
+    def test_installation_keeps_mandatory_checks_without_importing_the_verifier(self):
+        head, queue, runner, env = self.installation_fixture()
+        script = self.evaluate_step((ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8"))
         harness = runner / "trusted/tooling/ci"
         harness.mkdir(parents=True)
         for module in (ROOT / "tooling/ci").glob("*.py"):
@@ -944,49 +1094,42 @@ class ApprovalIntegrationTest(ApprovalHistory):
         helper = runner / "trusted/.specify/extensions/agentic/scripts/python/gates.py"
         helper.parent.mkdir(parents=True)
         shutil.copyfile(GATES, helper)
-        (runner / "paths").write_text(f"{FEATURE}/plan.md\n")
-        (runner / "pr.json").write_text(json.dumps(dict(self.pr, draft=False, labels=[], base={"ref": "main"})))
-        self.git("update-ref", "refs/remotes/origin/main", self.design)
-        (runner / "reviews.jsonl").write_text(json.dumps(
-            {"user": {"login": "copilot-pull-request-reviewer[bot]", "type": "Bot"}, "state": "COMMENTED",
-             "body": "", "commit_id": head, "submitted_at": "2026-01-01T12:10:00Z"}) + "\n")
-        env = dict(os.environ, RUNNER_TEMP=str(runner), HARNESS=str(harness), EVENT_BASE_SHA=self.design,
-                   HEAD_SHA=head, APPROVAL_HISTORY="", CHANGED_FILES="", GITHUB_OUTPUT=os.devnull,
-                   GITHUB_STEP_SUMMARY=os.devnull, PR=str(self.number), UNRESOLVED_THREADS="0", ESCALATED_THREADS="0")
-
-        def check(inputs, expected, message):
-            run = subprocess.run(["bash", "-c", script], env=inputs, capture_output=True, text=True)
-            self.assertEqual(run.returncode, expected, run.stderr + run.stdout)
-            self.assertIn(message, run.stdout)
-            self.assertNotIn("Approval: retained", run.stdout)
-
-        for installed in ("absent", "installed", "import trap"):
+        for installed in ("absent", "installed"):
             if installed == "installed":
                 shutil.copyfile(ROOT / "tooling/ci/approval.py", harness / "approval.py")
-            elif installed == "import trap":
-                (harness / "approval.py").write_text("raise AssertionError('staged verifier imported')\n")
-            for queued in (False, True):
-                with self.subTest(installed=installed, queued=queued):
-                    self.git("switch", "-q", "--detach", queue if queued else head)
-                    inputs = env if not queued else dict(env, CHANGED_FILES=str(runner / "paths"),
-                                                         APPROVAL_HISTORY=head, HEAD_SHA=queue)
-                    check(inputs, 0, "Passed")
-                    for name, changed in (("plan.md", self.plan.replace("30", "90")),
-                                          ("tasks.md", self.tasks.replace("Set retention", "Relax retention"))):
-                        path = Path(FEATURE, name)
-                        original = path.read_bytes()
-                        self.write(name, changed)
-                        check(inputs, 1, "changed after the implementation was approved")
-                        path.write_bytes(original)
-                    check(dict(inputs, UNRESOLVED_THREADS="1"), 1, "unresolved review")
-                    ledger = self.ledger.read_bytes()
-                    self.ledger.write_bytes(ledger.replace(b"implement: done", b"implement: pending"))
-                    check(inputs, 1, "implement")
-                    self.ledger.write_bytes(ledger)
+            self.installation_cases(script, harness, head, queue, runner, env)
+        # Kept separate: the mandatory invocation never imports the staged verifier, even when installed.
+        (harness / "approval.py").write_text("raise AssertionError('staged verifier imported')\n")
+        self.installation_cases(script, harness, head, queue, runner, env)
         invalid = subprocess.run([sys.executable, "-I", str(harness / "sdd_gates.py"), "--unknown"],
                                  env=env, capture_output=True, text=True)
         self.assertNotEqual(invalid.returncode, 0)
         self.assertIn("usage", invalid.stderr.lower())
+
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("jq"), "workflow needs bash and jq")
+    def test_pinned_pre_installation_harness_keeps_the_same_results(self):
+        # main before installation: its own gate scripts, ledger helper and live Evaluate invocation.
+        def pinned(*args):
+            return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True)
+
+        if pinned("cat-file", "-e", f"{PRE_INSTALLATION}^{{commit}}").returncode:
+            self.skipTest(f"pinned pre-installation commit {PRE_INSTALLATION[:7]} is not in this checkout")
+        head, queue, runner, env = self.installation_fixture()
+        archive = pinned("archive", PRE_INSTALLATION, "tooling/ci", LEDGER_HELPER)
+        self.assertEqual(archive.returncode, 0, archive.stderr)
+        trusted = runner / "pre-installation"
+        with tarfile.open(fileobj=BytesIO(archive.stdout)) as tree:
+            tree.extractall(trusted, filter="data")
+        harness = trusted / "tooling/ci"
+        self.assertFalse((harness / "approval.py").exists())
+        # That harness runs the ledger helper from the checkout; supply the pinned one there, outside history.
+        Path(LEDGER_HELPER).parent.mkdir(parents=True)
+        shutil.copyfile(trusted / LEDGER_HELPER, LEDGER_HELPER)
+        live = pinned("show", f"{PRE_INSTALLATION}:.github/workflows/sdd-gates.yml")
+        self.assertEqual(live.returncode, 0, live.stderr)
+        for workflow in (live.stdout.decode("utf-8"),
+                         (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")):
+            self.installation_cases(self.evaluate_step(workflow), harness, head, queue, runner, env)
 
     def test_offline_reader_never_retries_missing_or_stale_evidence_with_github(self):
         self.record_approval()
@@ -1701,8 +1844,23 @@ class TaskApprovalTest(ApprovalHistory):
             with self.subTest(section=section):
                 result = self.compare(self.ticked + section)
                 self.assertEqual((result.decision, result.earliest_gate), ("reopened", "analyze"))
-                self.assertEqual((result.differences[-1].rule, result.differences[-1].new_location),
-                                 ("material", (8, 8)))
+                # The words are never interpreted: keep the analysis reset and ask a human about scope.
+                self.assertEqual([(d.rule, d.new_location) for d in result.differences[-2:]],
+                                 [("material", (8, 8)), ("ambiguous", (8, 8))])
+                self.assertTrue(result.next_action.startswith(approval._ACTIONS["analyze"]))
+                self.assertIn("Review required: tasks.md — Scope of T002 needs a human decision",
+                              result.next_action)
+                self.assertIn("reopen clarification if it expands the approved scope", result.unavailable_reason)
+        # Proven task-only change: the same obligation with an altered check reopens analysis without a scope question.
+        task_only = self.compare(self.ticked + self.section.replace("expect 30", "expect 90"))
+        self.assertEqual((task_only.decision, task_only.earliest_gate, task_only.next_action),
+                         ("reopened", "analyze", approval._ACTIONS["analyze"]))
+        self.assertNotIn("ambiguous", [d.rule for d in task_only.differences])
+        # Proven scope expansion (US3.2): a valid retention reference cannot authorize export.
+        expanded = self.compare(self.ticked + self.section.replace("Keep records", "Keep and export records"))
+        self.assertEqual((expanded.decision, expanded.earliest_gate, expanded.next_action),
+                         ("reopened", "clarify", approval._ACTIONS["clarify"]))
+        self.assertEqual(expanded.differences[-1].rule, "scope")
         # A missing or ambiguous approved link is uncertain evidence, not a proven addition.
         unknown = self.followup.replace("FR-001", "FR-999")
         result = self.compare(self.ticked + self.section.replace(self.followup, unknown))
@@ -1710,7 +1868,7 @@ class TaskApprovalTest(ApprovalHistory):
         # The earliest proven reset still applies alongside uncertainty.
         result = self.compare(self.ticked + freeform + unknown.replace("T002", "T003") + "\n")
         self.assertEqual((result.decision, result.earliest_gate), ("reopened", "analyze"))
-        self.assertEqual([d.rule for d in result.differences][-2:], ["material", "unsupported"])
+        self.assertEqual([d.rule for d in result.differences][-3:], ["material", "ambiguous", "unsupported"])
         # Replacing the unsupported addition with a valid follow-up later keeps the first reset and its SHA.
         self.push_tasks(self.ticked + freeform, 5)
         first = self.candidate
