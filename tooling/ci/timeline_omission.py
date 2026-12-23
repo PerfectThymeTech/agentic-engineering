@@ -250,12 +250,25 @@ def rest_links(header: object) -> dict[str, str]:
     return links
 
 
-def _timeline_link(url: str) -> bool:
+def _timeline_page_number(url: str) -> int:
     if not url.startswith(f"{API}/"):
-        return False
+        raise Stop("incomplete_read")
     parts = urlsplit(url)
     # GitHub can emit Link headers using the numeric repository route.
-    return parts.path in (_TIMELINE_PATH, _TIMELINE_ID_PATH) and not parts.fragment
+    if parts.path not in (_TIMELINE_PATH, _TIMELINE_ID_PATH) or parts.fragment:
+        raise Stop("incomplete_read")
+    query = parse_qs(parts.query, keep_blank_values=True)
+    pages = query.get("page", [])
+    if (query.keys() != {"page", "per_page"} or query["per_page"] != [str(PAGE_SIZE)]
+            or len(pages) != 1 or not (pages[0].isascii() and pages[0].isdecimal())):
+        raise Stop("incomplete_read")
+    try:
+        number = int(pages[0])
+    except ValueError:
+        raise Stop("incomplete_read") from None
+    if number < 1:
+        raise Stop("incomplete_read")
+    return number
 
 
 def rest_last_page(header: object) -> int:
@@ -263,18 +276,29 @@ def rest_last_page(header: object) -> int:
     links = rest_links(header)
     if not links:
         return 1
-    url = links.get("last", "")
-    if not _timeline_link(url):
-        raise Stop("incomplete_read")
-    pages = parse_qs(urlsplit(url).query).get("page", [])
-    if len(pages) != 1 or not (pages[0].isascii() and pages[0].isdecimal()):
-        raise Stop("incomplete_read")
-    last = int(pages[0])
-    if last < 1:
-        raise Stop("incomplete_read")
+    last = _timeline_page_number(links.get("last", ""))
     if last > MAX_PAGES:
         raise Stop("page_limit")
     return last
+
+
+def _rest_next_page(header: object, number: int, last: int) -> str | None:
+    links = rest_links(header)
+    if "last" in links and _timeline_page_number(links["last"]) != last:
+        raise Stop("incomplete_read")
+    following = links.get("next")
+    if following is None:
+        if number != last:
+            raise Stop("incomplete_read")
+        return None
+    if number == MAX_PAGES:
+        raise Stop("page_limit")
+    next_number = _timeline_page_number(following)
+    if next_number <= number:
+        raise Stop("repeated_page")
+    if next_number != number + 1 or next_number > last:
+        raise Stop("incomplete_read")
+    return following
 
 
 def _seen(seen: set[str], item: object, key: str) -> None:
@@ -298,25 +322,16 @@ def check_rest_pages(pages: object) -> list:
     if len(pages) > MAX_PAGES:
         raise Stop("page_limit")
     events: list = []
-    next_urls: set[str] = set()
     ids: set[str] = set()
     for number, (header, body) in enumerate(pages, 1):
         if type(body) is not list:
             raise Stop("source_unavailable")
-        following = rest_links(header).get("next")
-        if number < len(pages):
-            if following is None or not body:
-                raise Stop("incomplete_read")
-            if following in next_urls:
-                raise Stop("repeated_page")
-            next_urls.add(following)
-        elif following is not None:
-            raise Stop("page_limit" if len(pages) == MAX_PAGES else "incomplete_read")
+        following = _rest_next_page(header, number, last)
+        if (following is not None) != (number < len(pages)) or (following is not None and not body):
+            raise Stop("incomplete_read")
         for event in body:
             _seen(ids, event, "node_id")
         events.extend(body)
-    if len(pages) != last:
-        raise Stop("incomplete_read")
     return events
 
 
@@ -578,19 +593,14 @@ def read_timeline(reader: Reader) -> tuple[ReviewStart, ...]:
     """One complete read of the REST timeline, as review starts in list order."""
     reader.budget.begin_read()
     url: str | None = f"{API}{_TIMELINE_PATH}?per_page={PAGE_SIZE}"
-    requested: set[str] = set()
+    last = None
     pages: list[tuple[object, object]] = []
     while url is not None:
-        requested.add(url)
         link, body = reader.rest(url, page=True)
         pages.append((link, body))
-        if len(pages) == 1:
-            rest_last_page(link)
-        url = rest_links(link).get("next")
-        if url is not None and not _timeline_link(url):
-            raise Stop("incomplete_read")
-        if url in requested:
-            raise Stop("repeated_page")
+        if last is None:
+            last = rest_last_page(link)
+        url = _rest_next_page(link, len(pages), last)
     starts = (rest_start(event) for event in check_rest_pages(pages))
     return tuple(start for start in starts if start is not None)
 

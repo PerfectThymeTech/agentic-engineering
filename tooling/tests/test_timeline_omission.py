@@ -317,6 +317,14 @@ class CompletionTest(unittest.TestCase):
             with self.subTest(pages=pages):
                 self.assertStops("incomplete_read", lambda: tom.check_rest_pages(pages))
 
+    def test_rest_page_count_cannot_hide_a_skipped_page_or_changed_last(self):
+        skipped = rest_pages(100, 5)
+        skipped[0] = (link(next=3, last=2), skipped[0][1])
+        contradicted = rest_pages(100, 100, 5)
+        contradicted[1] = (link(next=3, last=4), contradicted[1][1])
+        for pages in (skipped, contradicted):
+            self.assertStops("incomplete_read", lambda: tom.check_rest_pages(pages))
+
     def test_rest_page_limit(self):
         self.assertStops("page_limit", lambda: tom.check_rest_pages(rest_pages(*[100] * 11)))
         self.assertStops("page_limit", lambda: tom.check_rest_pages(rest_pages(100, 5, last=11)))
@@ -778,6 +786,19 @@ class ReaderTest(unittest.TestCase):
         self.github.patch["timeline_page"] = named
         self.assertEqual(len(tom.read_timeline(self.reader)), 12)
         self.assertEqual(len(self.github.calls), 7)
+
+    def test_noncontiguous_or_repaginated_next_link_stops_before_request(self):
+        for next_query in ("per_page=100&page=3", "per_page=50&page=2", "per_page=100&page=2&page="):
+            with self.subTest(next_query=next_query):
+                github = FakeGitHub(timeline_events(5, others=100))
+                next_url = f"https://api.github.com{TIMELINE_ID_PATH}?{next_query}"
+                header = f'<{next_url}>; rel="next", <{TIMELINE}2>; rel="last"'
+                github.patch["timeline_page"] = lambda g, u, p, d: respond(
+                    g.timeline[:100], headers=dict(REST_RATE, link=header),
+                )
+                reader = tom.Reader(github, tom.Budget(Clock()))
+                self.assertStops("incomplete_read", lambda: tom.read_timeline(reader))
+                self.assertEqual(len(github.calls), 1)
 
     def test_next_links_stay_on_the_api_and_never_repeat(self):
         self.github.timeline = timeline_events(5, others=300)
