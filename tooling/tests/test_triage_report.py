@@ -1716,6 +1716,35 @@ class EffectTest(unittest.TestCase):
         second.update(outcome="failure", readback="absent")
         self.assertEqual(effects(document), [self.CONFIRMED, ("E10", "resolution", "confirmed", ())])
 
+        # E5031481947: an attempt whose own receipt reports no write contradicts its observed transition,
+        # even beside another attempt's matched success.
+        history["timeline"].append(dict(history["timeline"][-1], run=41))
+        for outcome, readback in (("failure", "absent"), ("lost", "absent"), ("failure", "lost")):
+            with self.subTest(outcome=outcome, readback=readback):
+                second.update(outcome=outcome, readback=readback)
+                resolution = report.effects(report.load(document))[1]
+                self.assertEqual((resolution.kind, resolution.state, resolution.blocking, resolution.missing),
+                                 ("resolution", "uncertain", True, ("readback",) if readback == "lost"
+                                  else ("transition",)))
+        second.update(outcome="success", readback="confirmed")
+        self.assertEqual(effects(document), [self.CONFIRMED, ("E10", "resolution", "confirmed", ())])
+
+        # The other direction: a transition from an attempt without its own receipt is unattributed.
+        history["publications"].remove(second)
+        self.assertEqual(effects(document), [self.CONFIRMED, ("E10", "resolution", "uncertain", ("receipt",))])
+
+    def test_a_failed_attempt_with_its_own_transition_never_confirms(self):
+        """E5031481947: with no other attempt, a failure receipt and its observed transition stay uncertain."""
+        document = interrupted()
+        self.resolve(document)
+        history = document["history"]
+        for outcome, readback in (("failure", "absent"), ("lost", "absent")):
+            with self.subTest(outcome=outcome):
+                history["publications"][1].update(outcome=outcome, readback=readback)
+                resolution = report.effects(report.load(document))[1]
+                self.assertEqual((resolution.state, resolution.blocking, resolution.missing),
+                                 ("uncertain", True, ("transition",)))
+
     def test_published_fix_and_checks_must_match_the_prior_verdict(self):
         for original, replacement in ((FIX, OLD), ("/runs/7/attempts/1", "/runs/8/attempts/2")):
             with self.subTest(original=original):
@@ -1994,7 +2023,10 @@ class EffectReportTest(unittest.TestCase):
 
     def test_superseded_instruction_keeps_transition_without_reply_or_receipt(self):
         cases = ((False, 13, "discussion_r", "PRRT_10"), (True, 901, "issuecomment-", "PRRT_10"),
-                 (False, 99, None, "PRRT_10"), (False, 13, "discussion_r", "PRRT_30"))
+                 (False, 99, None, "PRRT_10"), (False, 13, "discussion_r", "PRRT_30"),
+                 # E5031481961: a missing or malformed node still identifies the candidate, never credit.
+                 (False, 13, "discussion_r", "omitted"), (True, 901, "issuecomment-", "omitted"),
+                 (False, 13, "discussion_r", None), (False, 13, "discussion_r", 10), (False, 13, "discussion_r", ""))
         for grouped, source, anchor, node in cases:
             with self.subTest(grouped=grouped, source=source, node=node):
                 document = acknowledged((10,), grouped=grouped)
@@ -2007,6 +2039,8 @@ class EffectReportTest(unittest.TestCase):
                 history["timeline"].append({"event": "review_thread_resolution", "source": source, "root": 10,
                                             "thread": node, "revision": HEAD, "run": RUN, "attempt": 1,
                                             "before": False, "after": True})
+                if node == "omitted":
+                    del history["timeline"][-1]["thread"]
                 result = self.moved(document)
                 [resolution] = [e for e in result["effects"] if e["kind"] == "resolution" and e["revision"] == HEAD]
                 self.assertEqual((resolution["state"], resolution["blocking"], resolution["current"]),
@@ -2014,6 +2048,8 @@ class EffectReportTest(unittest.TestCase):
                 self.assertNotIn("item", resolution)
                 expected_link = f"https://github.com/octo/repo/pull/14#{anchor}{source}" if anchor else None
                 self.assertEqual(resolution["links"].get("instruction"), expected_link)
+                if node != "PRRT_10":
+                    self.assertEqual(resolution["missing"], ["history" if grouped else "transition"])
 
     def test_gaps_or_untrusted_history_block_with_the_missing_observation(self):
         for source in ("threads", "publications", "runs"):

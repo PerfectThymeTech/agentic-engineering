@@ -1081,6 +1081,9 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
     if (any(r["readback"] == "lost" or (r["outcome"] == "success" and r["readback"] == ABSENT) for r in receipts)
             or any(len(states) > 1 for states in receipt_states.values())):
         return effect(UNCERTAIN, "readback", seen=count)
+    if kind == "resolution" and any(r["outcome"] != "success" and (r["run"], r["attempt"]) in transitions
+                                    for r in receipts):
+        return effect(UNCERTAIN, "transition", seen=count)  # An attempt's receipt contradicts its own transition.
     if doubtful:
         return effect(UNCERTAIN, "observation", seen=count)
     claimed = [r for r in receipts if r["outcome"] == "success" or r["readback"] == CONFIRMED]
@@ -1101,6 +1104,8 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
             links = {**links, "reply": f"{pr}#discussion_r{seen[0][0]}"}
         elif any(r["outcome"] != "success" or (r["run"], r["attempt"]) not in transitions for r in claimed):
             return effect(UNCERTAIN, "transition", seen=count)
+        elif transitions - {(r["run"], r["attempt"]) for r in claimed}:
+            return effect(UNCERTAIN, "receipt", seen=count)  # Each observed transition needs its own success.
         return effect(CONFIRMED, seen=count)
     if kind == "resolution" and count:
         return effect(UNCERTAIN, "transition", seen=count)
@@ -1222,9 +1227,10 @@ def effects(snapshot: Snapshot) -> list[Effect]:
     for event in snapshot.history["timeline"]:
         if event.get("event") != "review_thread_resolution":
             continue
+        # Source, root and revision identify the candidate; read() validates the thread node without credit.
         source, root = _number(event.get("source")), _number(event.get("root"))
-        node, revision = _text(event.get("thread")), _text(event.get("revision"))
-        if source and root and node and _HEAD.fullmatch(revision):
+        revision = _text(event.get("revision"))
+        if source and root and _HEAD.fullmatch(revision):
             target = (source, f"E{root}", revision)
             transition_targets.add(target)
             targets.setdefault(target, None)
