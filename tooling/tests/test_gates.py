@@ -802,8 +802,22 @@ class GateScriptsSourceTest(unittest.TestCase):
         # The first read of the PR returns RESPONSE; later reads of it return LATER.
         mock = ('gh() { if [ "$2" = repos/o/r/pulls/42 ] && [ -e "$RUNNER_TEMP/read" ]; then echo "$LATER"; '
                 'else [ "$2" = repos/o/r/pulls/42 ] && touch "$RUNNER_TEMP/read"; echo "$RESPONSE"; fi; }\n')
-        head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-        parent = subprocess.check_output(["git", "rev-parse", "HEAD~1"], text=True).strip()
+        # A repository of its own: CI's shallow checkout has no HEAD~1.
+        repo = tempfile.TemporaryDirectory()
+        self.addCleanup(repo.cleanup)
+
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=repo.name, text=True).strip()
+
+        git("init", "-q", "-b", "main")
+        git("config", "user.email", "test@example.com")
+        git("config", "user.name", "Test")
+        git("config", "commit.gpgsign", "false")
+        git("commit", "-q", "--allow-empty", "-m", "base")
+        parent = git("rev-parse", "HEAD")
+        git("commit", "-q", "--allow-empty", "-m", "head")
+        head = git("rev-parse", "HEAD")
+        self.assertNotEqual(parent, head)
         other = "b" * 40
         queue = "refs/heads/gh-readonly-queue/main/pr-42-" + "c" * 40
         cases = (
@@ -833,10 +847,82 @@ class GateScriptsSourceTest(unittest.TestCase):
                            QUEUE_REF=queue if event == "merge_group" else "", EVENT_HEAD=event_head,
                            QUEUE_HEAD=queue_head, RUNNER_TEMP=tmp, GITHUB_OUTPUT=os.devnull,
                            RESPONSE=json.dumps({"head": {"sha": live}}), LATER=json.dumps({"head": {"sha": later}}))
-                run = subprocess.run(["bash", "-c", mock + script], env=env, capture_output=True, text=True)
+                run = subprocess.run(["bash", "-c", mock + script], cwd=repo.name, env=env, capture_output=True,
+                                     text=True)
                 self.assertEqual(run.returncode == 0, ok, run.stdout + run.stderr)
                 if not ok:
                     self.assertIn("::error::", run.stdout)
+
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("tar"), "workflow requires bash and tar")
+    def test_randomized_harness_uses_its_extracted_helper_and_never_the_checkout(self):
+        """The current workflow's harness.XXXXXXXX layout carries the ledger helper; the legacy guard is not used."""
+        script = self.WORKFLOW.split("      - name: Pick the gate scripts\n", 1)[1].split("        run: |\n", 1)[1]
+        script = "\n".join(line[10:] for line in script.split("\n\n      - name:", 1)[0].splitlines())
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout, runner = root / "checkout", root / "runner"
+            runner.mkdir()
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=checkout, text=True).strip()
+
+            shutil.copytree(ROOT / "tooling/ci", checkout / "tooling/ci", ignore=shutil.ignore_patterns("__pycache__"))
+            git("init", "-q", "-b", "main")
+            git("config", "user.email", "test@example.com")
+            git("config", "user.name", "Test")
+            git("config", "commit.gpgsign", "false")
+            helper = checkout / ".specify/extensions/agentic/scripts/python/gates.py"
+            helper.parent.mkdir(parents=True)
+            helper.write_text("print('trusted')\n")
+            git("add", ".")
+            git("commit", "-qm", "trusted harness")
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+            helper.write_text("raise AssertionError('checkout helper executed')\n")
+            # Relative paths: Git Bash's tar on Windows reads `C:` as a remote host.
+            picked = subprocess.run(["bash", "-c", script], cwd=checkout, capture_output=True, text=True,
+                                    env=dict(os.environ, DEFAULT_BRANCH="main", RUNNER_TEMP="../runner",
+                                             GITHUB_OUTPUT="../out.txt"))
+            self.assertEqual(picked.returncode, 0, picked.stdout + picked.stderr)
+            outputs = dict(line.split("=", 1) for line in (root / "out.txt").read_text().splitlines())
+            self.assertRegex(outputs["dir"], r"^\.\./runner/harness\.[A-Za-z0-9]{8}/tooling/ci$")
+            extracted = (checkout / outputs["dir"]).resolve()
+            self.assertNotEqual(extracted, runner.resolve() / "harness/tooling/ci")
+            self.assertEqual(helper.read_text(), "print('trusted')\n")  # the step pins the checkout's copy too
+            # Even if the checkout's helper were the candidate's, the extracted one must be the one that runs.
+            helper.write_text("raise AssertionError('checkout helper executed')\n")
+            event = root / "event.json"
+            event.write_text(json.dumps({"repository": {"default_branch": "main"}}))
+            env = dict(os.environ, GITHUB_EVENT_PATH=str(event), RUNNER_TEMP=str(runner))
+            code = ("import sys; sys.path.insert(0, sys.argv[1]); "
+                    "import sdd_gates, status_block, notify, triage_sweep; "
+                    "assert not sdd_gates.legacy_harness(); "
+                    "assert sdd_gates.run_gates('check') == (0, 'trusted'); "
+                    "assert status_block.gate_status(status_block.Path('specs/007-login')).strip() == 'trusted'; "
+                    "assert notify.merge_ready('specs/007-login')")
+            run = subprocess.run([sys.executable, "-I", "-c", code, str(extracted)], cwd=checkout, env=env,
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            entry = subprocess.run([sys.executable, "-I", str(extracted / "sdd_gates.py")], cwd=checkout, env=env,
+                                   capture_output=True, text=True)
+            self.assertIn("KeyError: 'BASE_SHA'", entry.stderr)
+            self.assertNotIn("Missing trusted ledger helper", entry.stderr)
+            # Without the extracted helper every route refuses instead of falling back to the checkout's.
+            (extracted.parents[1] / ".specify/extensions/agentic/scripts/python/gates.py").unlink()
+            entry = subprocess.run([sys.executable, "-I", str(extracted / "sdd_gates.py")], cwd=checkout, env=env,
+                                   capture_output=True, text=True)
+            self.assertNotEqual(entry.returncode, 0)
+            self.assertIn("Missing trusted ledger helper", entry.stderr)
+            for call in ("sdd_gates.run_gates('check')",
+                         "status_block.gate_status(status_block.Path('specs/007-login'))",
+                         "notify.merge_ready('specs/007-login')"):
+                with self.subTest(refused=call):
+                    refused = subprocess.run(
+                        [sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); "
+                         f"import sdd_gates, status_block, notify; {call}", str(extracted)],
+                        cwd=checkout, env=env, capture_output=True, text=True)
+                    self.assertNotEqual(refused.returncode, 0)
+                    self.assertIn("RuntimeError: Missing trusted ledger helper", refused.stderr)
+                    self.assertNotIn("checkout helper executed", refused.stderr)
 
     def test_every_gate_script_runs_from_the_picked_directory(self):
         calls = re.findall(r"python3 (?:-I )?(\S+)", self.WORKFLOW)
