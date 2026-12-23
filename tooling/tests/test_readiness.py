@@ -109,7 +109,7 @@ class DraftFixture(unittest.TestCase):
     def setUp(self):
         repo = {"id": 18, "full_name": REPO}
         self.pr = {
-            "number": 7, "node_id": "PR_7", "state": "open", "draft": True,
+            "number": 7, "node_id": "PR_7", "state": "open", "draft": True, "title": "feat(example): Example",
             "created_at": "2026-12-10T09:00:00Z", "body": "Closes #42", "labels": [],
             "user": {"type": "User", "login": "author", "id": 33}, "changed_files": 2,
             "head": {"repo": repo.copy(), "ref": BRANCH, "sha": HEAD},
@@ -191,6 +191,18 @@ class DraftFixture(unittest.TestCase):
     def read(self):
         return readiness_github.candidate(self.api, 7)
 
+    def unreadable_labels(self, failure):
+        request = self.api.gh
+
+        def read(args, *, timeout):
+            if args[-1].split("?")[0] == f"repos/{REPO}/issues/42/labels":
+                if isinstance(failure, Exception):
+                    raise failure
+                return failure
+            return request(args, timeout=timeout)
+
+        return patch.object(self.api, "gh", read)
+
 
 class CandidateTest(DraftFixture):
     def test_both_authors_and_session_before_final_push(self):
@@ -202,15 +214,39 @@ class CandidateTest(DraftFixture):
         self.pr["user"]["login"] = "copilot-swe-agent[bot]"
         self.assertEqual(self.read().author_id, 198982749)
 
-    def test_feature_issue_and_unique_directory_required(self):
-        for labels in ([], [{"name": "bug"}], [{"name": "sdd:feature"}, {"name": "assess:idea"}]):
+    def test_eligible_request_accepts_features_and_bugs_but_not_ideas(self):
+        for labels in (["sdd:feature"], ["bug"], ["bug", "sdd:triage"], ["sdd:feature", "bug"],
+                       ["bug", "sdd:implement", "sdd:hold-ready"]):
+            with self.subTest(labels=labels):
+                self.assertTrue(readiness.eligible_request(labels))
+        for labels in ([], ["sdd:triage"], ["enhancement"], ["assess:idea"], ["sdd:feature", "assess:idea"],
+                       ["bug", "assess:idea"]):
+            with self.subTest(labels=labels):
+                self.assertFalse(readiness.eligible_request(labels))
+
+    def test_feature_or_bug_issue_and_unique_directory_required(self):
+        for labels in ([{"name": "bug"}], [{"name": "bug"}, {"name": "sdd:triage"}],
+                       [{"name": "sdd:feature"}, {"name": "bug"}]):
             self.issue_labels = labels
-            with self.subTest(labels=labels), self.assertRaises(recovery.Ineligible):
+            with self.subTest(labels=labels):
+                self.assertEqual(self.read().issue, 42)
+        for labels in ([], [{"name": "sdd:triage"}], [{"name": "sdd:feature"}, {"name": "assess:idea"}],
+                       [{"name": "bug"}, {"name": "sdd:triage"}, {"name": "assess:idea"}]):
+            self.issue_labels = labels
+            with self.subTest(labels=labels), self.assertRaisesRegex(recovery.Ineligible, "eligible SDD request"):
                 self.read()
         self.issue_labels = [{"name": "sdd:feature"}]
         self.files[1]["previous_filename"] = "specs/001-other/tasks.md"
         with self.assertRaises(recovery.Ineligible):
             self.read()
+
+    def test_failed_or_incomplete_issue_label_read_is_not_an_eligibility_decision(self):
+        self.issue_labels = [{"name": "bug"}]
+        for failure in (subprocess.CalledProcessError(1, "gh"), "[]", '[[{"name": "bug"}]'):
+            with self.subTest(failure=failure), self.unreadable_labels(failure), \
+                    self.assertRaises(recovery.Ineligible) as caught:
+                self.read()
+            self.assertNotIn("eligible SDD request", str(caught.exception))
 
     def test_only_current_same_repository_feature_draft(self):
         for obj, changes in (
@@ -1919,6 +1955,396 @@ class SweepTest(SweepFixture):
                 self.assertIn(part, text)
         self.assertFalse(self.summary.getvalue())
 
+    def test_converged_bug_draft_is_promoted_like_a_feature(self):
+        self.issue_labels = [{"name": "bug"}, {"name": "sdd:triage"}]
+        self.sweep()
+        self.assertFalse(self.pr["draft"])
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(len(self.comments), 1)
+        for text in (self.pr["body"], self.comments[0]["body"]):
+            for part in ("**Ready**", HEAD[:12], "Code review", "Spec review", "Full validation"):
+                self.assertIn(part, text)
+
+    def outcome(self, labels, scenario):
+        case = type(self)(self._testMethodName)
+        case.setUp()
+        try:
+            case.issue_labels = labels
+            scenario(case)
+            case.sweep()
+            return {"draft": case.pr["draft"], "body": case.pr["body"], "summary": case.summary.getvalue(),
+                    "writes": len(case.writes), "comments": [row["body"] for row in case.comments],
+                    "validation": [call.kwargs for call in case.ci.call_args_list],
+                    "checks": case.check_reader.call_count, "watches": case.watches}
+        finally:
+            case.doCleanups()
+
+    def test_bug_draft_gets_the_feature_outcome_in_every_readiness_state(self):
+        def returned(case):
+            case.sweep()
+            case.event("converted_to_draft")
+
+        def failing(case):
+            case.check_reader.side_effect = recovery.Ineligible("Mandatory check failed")
+
+        def revoked(case):
+            case.artifacts["gates"]["text"] = GATES.replace("approval: approved", "approval: pending")
+
+        def active(case):
+            case.agents[0]["status"] = "in_progress"
+
+        scenarios = {
+            "hold": lambda case: case.event("labeled"),
+            "returned": returned,
+            "failing checks": failing,
+            "open question": lambda case: case.artifacts["questions"].update(text="---\nstatus: open\n---"),
+            "revoked approval": revoked,
+            "author activity": active,
+            "already ready": lambda case: case.ready(),
+        }
+        bugs = ([{"name": "bug"}], [{"name": "bug"}, {"name": "sdd:triage"}],
+                [{"name": "sdd:feature"}, {"name": "bug"}])
+        for name, scenario in scenarios.items():
+            feature = self.outcome([{"name": "sdd:feature"}], scenario)
+            self.assertTrue(feature["summary"] or feature["body"] != self.pr["body"] or feature["validation"], name)
+            for labels in bugs:
+                with self.subTest(scenario=name, labels=labels):
+                    self.assertEqual(self.outcome(labels, scenario), feature)
+
+    def test_ineligible_converged_draft_names_the_reason_and_the_maintainer(self):
+        for labels in ([], [{"name": "sdd:triage"}], [{"name": "enhancement"}], [{"name": "assess:idea"}],
+                       [{"name": "sdd:feature"}, {"name": "assess:idea"}], [{"name": "bug"}, {"name": "assess:idea"}]):
+            with self.subTest(labels=labels):
+                result = self.outcome(labels, lambda case: None)
+                self.assertTrue(result["draft"])
+                self.assertFalse(result["writes"] or result["validation"] or result["checks"])
+                self.assertEqual(len(result["comments"]), 1)
+                for text in (result["summary"], result["body"], result["comments"][0]):
+                    for part in ("**Manual action required**", HEAD[:12], "Maintainer:", "**Ready for review**",
+                                 "isn't an eligible SDD request type", "`sdd:feature` or `bug`"):
+                        self.assertIn(part, text)
+
+    def test_ineligible_draft_keeps_hold_and_dispute_and_ready_pr_stays_silent(self):
+        held = self.outcome([], lambda case: case.event("labeled"))
+        self.assertIn("**Held**", held["body"])
+        self.assertIn("**Held**", held["summary"])
+        self.assertNotIn("eligible SDD request", held["body"] + held["summary"])
+        self.assertFalse(held["writes"] or held["checks"])
+
+        def disputed(case):
+            state = case.store.open()
+            round_id = readiness_github.read_holds(case.api, case.pr).round_id
+            ready = readiness.Reservation(round_id, HEAD, "ready", 50, 1, writer=81, history="f" * 64)
+            case.store.update(state, state.reserve(ready).finish(ready, "disputed"))
+
+        result = self.outcome([], disputed)
+        self.assertIn("racing change", result["body"])
+        self.assertIn("racing change", result["summary"])
+        self.assertNotIn("eligible SDD request", result["body"] + result["summary"])
+        self.assertFalse(result["writes"] or result["checks"])
+
+        ready = self.outcome([{"name": "sdd:triage"}], lambda case: case.ready())
+        self.assertFalse(ready["summary"] or ready["comments"] or ready["writes"] or ready["validation"])
+        self.assertNotIn("sdd-handoff", ready["body"])
+
+    def test_ineligible_draft_made_ready_during_sweep_stays_silent(self):
+        def transition_during_hold_read(case):
+            if returned:
+                case.event("ready_for_review")
+                case.event("convert_to_draft")
+            read_holds = readiness_github.read_holds
+
+            def mark_ready(api, pr):
+                holds = read_holds(api, pr)
+                if reader.call_count == hold_read:
+                    case.ready()
+                return holds
+
+            reader = case.enterContext(patch.object(readiness_github, "read_holds", side_effect=mark_ready))
+
+        stages = ((1, "before sweep guard"), (2, "before publication"), (3, "before status write"))
+        for returned in (False, True):
+            for hold_read, stage in stages:
+                with self.subTest(stage=stage, returned=returned):
+                    result = self.outcome([{"name": "sdd:triage"}], transition_during_hold_read)
+                    self.assertFalse(result["draft"])
+                    self.assertEqual(result["body"], self.pr["body"])
+                    self.assertEqual(result["summary"], "")
+                    self.assertFalse(result["comments"] or result["writes"] or result["validation"])
+
+    RACE_LINE = (f"**Manual action required** · `{HEAD[:12]}` · Maintainer: this pull request became ready while the "
+                 "sweep published the draft-only notice about its ineligible closing issue (shown as **Manual action "
+                 "required** or **Held**), so that notice no longer applies. Remove it from the pull request status; "
+                 "the sweep doesn't remove it.\n")
+    NEUTRAL_LINE = (f"**Manual action required** · `{HEAD[:12]}` · Maintainer: the sweep tried to publish the draft-only "
+                    "notice about this pull request's ineligible closing issue (shown as **Manual action required** or "
+                    "**Held**) but couldn't confirm the result. If the pull request is ready, remove that notice from "
+                    "its status if it's there; if it's still a draft, a later sweep rechecks it while it stays in "
+                    "scope.\n")
+
+    def publication(self, during_patch=None, *, setup=None, readback=None, tracked=False, labels=None):
+        """Sweep an ineligible draft, logging every body PATCH and the tracking writes made after fixture setup."""
+        case = type(self)(self._testMethodName)
+        case.setUp()
+        try:
+            case.issue_labels = [{"name": "sdd:triage"}] if labels is None else labels
+            if setup:
+                setup(case)
+            if tracked:
+                case.store.open()
+            calls, comments = len(case.calls), [row.copy() for row in case.comments]
+            patches, after_write = [], []
+            request = case.api.gh
+
+            def gh(args, *, timeout):
+                if args[1:4] == ["--method", "PATCH", f"repos/{REPO}/pulls/7"]:
+                    patches.append(args[-1].removeprefix("body="))
+                    write = lambda: request(args, timeout=timeout)  # noqa: E731
+                    try:
+                        return during_patch(case, write) if during_patch else write()
+                    finally:
+                        after_write.append(True)
+                if after_write == [True] and readback and args[-1] == f"repos/{REPO}/pulls/7":
+                    after_write.append(False)
+                    return readback(case, lambda: request(args, timeout=timeout))
+                return request(args, timeout=timeout)
+
+            with patch.object(case.api, "gh", gh):
+                case.sweep()
+            return {"draft": case.pr["draft"], "body": case.pr["body"], "summary": case.summary.getvalue(),
+                    "patches": patches, "writes": len(case.writes), "tracking": case.calls[calls:],
+                    "comments": [row["body"] for row in case.comments], "before": [row["body"] for row in comments],
+                    "validation": case.ci.call_count, "tracked": tracked}
+        finally:
+            case.doCleanups()
+
+    def assert_race_report(self, result, line, *, patches=1):
+        self.assertEqual(len(result["patches"]), patches)
+        self.assertEqual(result["summary"], line)
+        self.assertEqual(result["tracking"], [])
+        self.assertEqual(result["comments"], result["before"])
+        self.assertFalse(result["writes"] or result["validation"])
+
+    @staticmethod
+    def made_ready(case, write, *, edit=None):
+        response = write()
+        case.event("ready_for_review")
+        case.pr["body"] += "\n\nAuthor edit after the write."
+        if edit:
+            edit(case)
+        return response
+
+    def test_draft_made_ready_at_the_issue_write_gets_only_the_race_line(self):
+        for tracked in (False, True):
+            with self.subTest(tracked=tracked):
+                result = self.publication(self.made_ready, tracked=tracked)
+                self.assert_race_report(result, self.RACE_LINE)
+                self.assertFalse(result["draft"])
+                self.assertEqual(result["body"], result["patches"][0] + "\n\nAuthor edit after the write.")
+                self.assertIn("isn't an eligible SDD request type", status_block.handoff_slice(result["body"]))
+
+    def test_race_line_covers_hold_return_and_crlf_renderings(self):
+        def returned(case):
+            case.event("ready_for_review")
+            case.event("convert_to_draft")
+
+        def crlf(case):
+            case.pr["body"] = case.pr["body"].replace("\n", "\r\n")
+
+        renderings = {"hold": (lambda case: case.event("labeled"), "sdd:hold-ready"),
+                      "return": (returned, "returned to draft"),
+                      "crlf": (crlf, "\r\n<!-- sdd-handoff:end -->\r\n\r\n")}
+        for name, (setup, written) in renderings.items():
+            for tracked in (False, True):
+                with self.subTest(rendering=name, tracked=tracked):
+                    result = self.publication(self.made_ready, setup=setup, tracked=tracked)
+                    self.assert_race_report(result, self.RACE_LINE)
+                    self.assertIn(written, result["patches"][0])
+
+    def test_each_race_guard_alone_gets_the_neutral_line(self):
+        def retarget_ref(case):
+            case.pr["base"]["ref"] = "release"
+
+        def retarget_sha(case):
+            case.pr["base"]["sha"] = "d" * 40
+
+        def exempt(case):
+            case.pr["labels"].append({"name": "sdd:exempt"})
+
+        def edited(case):
+            case.pr["body"] = case.pr["body"].replace("isn't an eligible SDD request type", "isn't eligible")
+
+        def moved(case):
+            region = status_block.handoff_slice(case.pr["body"])
+            body = case.pr["body"].replace(region, "")
+            case.pr["body"] = body.replace("Gate details\n", "Gate details\n" + region)
+
+        for name, edit in (("base ref", retarget_ref), ("base sha", retarget_sha), ("exempt", exempt),
+                           ("edited region", edited), ("moved region", moved)):
+            for tracked in (False, True):
+                with self.subTest(guard=name, tracked=tracked):
+                    result = self.publication(lambda case, write: self.made_ready(case, write, edit=edit),
+                                              tracked=tracked)
+                    self.assert_race_report(result, self.NEUTRAL_LINE)
+
+    def test_unconfirmed_issue_write_gets_the_neutral_line(self):
+        def failed(case, read):
+            raise subprocess.CalledProcessError(1, "gh")
+
+        def without(*path):
+            def read(case, original):
+                live = json.loads(original())
+                parent = live
+                for key in path[:-1]:
+                    parent = parent[key]
+                del parent[path[-1]]
+                return json.dumps(live)
+            return read
+
+        def replaced(**changes):
+            return lambda case, original: json.dumps({**json.loads(original()), **changes})
+
+        def raised(case, write):
+            raise subprocess.CalledProcessError(1, "gh")
+
+        def applied_then_raised(case, write):
+            write()
+            raise subprocess.CalledProcessError(1, "gh")
+
+        readbacks = {"failed read": failed, "list": lambda case, original: "[]",
+                     "not json": lambda case, original: "{", "no draft": without("draft"),
+                     "draft not bool": replaced(draft="true"), "closed": replaced(state="closed"),
+                     "no head sha": without("head", "sha"), "no body": without("body"),
+                     "body not str": replaced(body=None), "no title": without("title"),
+                     "no labels": without("labels"), "no base ref": without("base", "ref")}
+        for name, readback in readbacks.items():
+            for tracked in (False, True):
+                with self.subTest(readback=name, tracked=tracked):
+                    result = self.publication(readback=readback, tracked=tracked)
+                    self.assert_race_report(result, self.NEUTRAL_LINE)
+                    self.assertTrue(result["draft"])
+        for name, during in (("raised", raised), ("applied then raised", applied_then_raised)):
+            for tracked in (False, True):
+                with self.subTest(patch=name, tracked=tracked):
+                    result = self.publication(during, tracked=tracked)
+                    self.assert_race_report(result, self.NEUTRAL_LINE)
+                    self.assertEqual(result["body"] == result["patches"][0], name == "applied then raised")
+
+    def test_return_to_draft_during_the_write_keeps_the_draft_fallback(self):
+        def bounce(case, write):
+            response = write()
+            case.event("ready_for_review")
+            case.event("convert_to_draft")
+            return response
+
+        issue = self.publication()["summary"]
+        self.assertIn("isn't an eligible SDD request type", issue)
+        for tracked in (False, True):
+            with self.subTest(tracked=tracked):
+                result = self.publication(bounce, tracked=tracked)
+                self.assert_race_report(result, issue)
+                self.assertTrue(result["draft"])
+
+    def test_race_report_controls(self):
+        first = self.publication()
+        self.assertEqual(len(first["patches"]), 1)
+        self.assertEqual(len(first["comments"]), 1)
+        self.assertIn("isn't an eligible SDD request type", first["summary"])
+
+        def published(case):
+            case.sweep()
+            case.summary = StringIO()
+
+        again = self.publication(setup=published)
+        self.assertEqual(again["patches"], [])
+        self.assertEqual(again["summary"], first["summary"])
+        self.assertEqual(again["comments"], first["comments"])
+
+        def ready_before_write(case):
+            read_holds = readiness_github.read_holds
+
+            def mark_ready(api, pr):
+                holds = read_holds(api, pr)
+                if reader.call_count == 3:
+                    case.event("ready_for_review")
+                return holds
+
+            reader = case.enterContext(patch.object(readiness_github, "read_holds", side_effect=mark_ready))
+
+        for tracked in (False, True):
+            with self.subTest(tracked=tracked):
+                ready = self.publication(setup=ready_before_write, tracked=tracked)
+                self.assert_race_report(ready, "", patches=0)
+
+    def test_disputed_and_uncertain_handoffs_keep_their_race_behavior(self):
+        def disputed(case):
+            state = case.store.open()
+            round_id = readiness_github.read_holds(case.api, case.pr).round_id
+            ready = readiness.Reservation(round_id, HEAD, "ready", 50, 1, writer=81, history="f" * 64)
+            case.store.update(state, state.reserve(ready).finish(ready, "disputed"))
+
+        def uncertain(case):
+            case.issue_labels = [{"name": "bug"}]
+            case.during_write = lambda: "{}"
+            case.sweep()
+            case.issue_labels = [{"name": "sdd:triage"}]
+            case.summary = StringIO()
+            case.pr["body"] = status_block.with_handoff(case.pr["body"], None)
+
+        for name, setup, text in (("disputed", disputed, "racing change"),
+                                  ("uncertain", uncertain, "do not repeat the operation")):
+            with self.subTest(kind=name):
+                quiet = self.publication(setup=setup)
+                raced = self.publication(self.made_ready, setup=setup)
+                self.assertIn(text, raced["summary"])
+                self.assertNotIn("couldn't confirm", raced["summary"])
+                self.assertNotIn("became ready while", raced["summary"])
+                self.assertEqual(raced["summary"], quiet["summary"])
+                self.assertEqual(raced["patches"], quiet["patches"])
+                self.assertEqual(raced["tracking"], [])
+                self.assertEqual(raced["comments"], raced["before"])
+                self.assertEqual(status_block.handoff_slice(raced["body"]), status_block.handoff_slice(quiet["body"]))
+                self.assertEqual(len(raced["patches"]), 1)
+
+    def test_corrected_issue_label_promotes_and_replaces_the_notice(self):
+        self.issue_labels = [{"name": "sdd:triage"}]
+        self.sweep()
+        self.assertIn("eligible SDD request", self.pr["body"])
+        self.assertTrue(self.pr["draft"])
+        self.issue_labels = [{"name": "bug"}, {"name": "sdd:triage"}]
+        self.sweep()
+        self.assertFalse(self.pr["draft"])
+        self.assertEqual(len(self.writes), 1)
+        self.assertIn("**Ready**", self.pr["body"])
+        self.assertNotIn("eligible SDD request", self.pr["body"])
+        self.assertNotIn("eligible SDD request", self.comments[-1]["body"])
+
+    def test_unconverged_or_ledgerless_ineligible_drafts_behave_as_before(self):
+        def paused(case):
+            case.artifacts["tasks"]["text"] = "- [ ] T001 example\n"
+
+        def ledgerless(case):
+            case.files[:] = [{"filename": "README.md"}, {"filename": "docs/setup.md"}]
+
+        for name, scenario in (("paused", paused), ("ledgerless", ledgerless)):
+            with self.subTest(name):
+                result = self.outcome([{"name": "sdd:triage"}], scenario)
+                self.assertEqual(result, self.outcome([{"name": "sdd:feature"}], scenario))
+                self.assertNotIn("eligible SDD request", result["body"] + result["summary"])
+                self.assertFalse(result["comments"] or result["writes"])
+
+    def test_failed_or_incomplete_issue_label_read_promotes_and_publishes_nothing(self):
+        self.issue_labels = [{"name": "bug"}]
+        body = self.pr["body"]
+        for failure in (subprocess.CalledProcessError(1, "gh"), "[]", '[[{"name": "bug"}]'):
+            with self.subTest(failure=failure), self.unreadable_labels(failure), \
+                    self.assertRaises(recovery.Ineligible):
+                self.sweep()
+        self.assertTrue(self.pr["draft"])
+        self.assertEqual(self.pr["body"], body)
+        self.assertFalse(self.writes or self.comments or self.summary.getvalue())
+        self.ci.assert_not_called()
+
     def test_pending_final_check_allows_fresh_sweep_after_completion(self):
         self.check_reader.side_effect = [self.checks, recovery.Pending("rerun"), self.checks, self.checks]
         self.sweep()
@@ -1964,6 +2390,23 @@ class SweepTest(SweepFixture):
         self.sweep()
         self.ci.assert_not_called()
         self.assertEqual(self.store.existing().attempts[0].result, "uncertain")
+
+    def test_uncertain_notice_survives_issue_becoming_ineligible(self):
+        self.issue_labels = [{"name": "bug"}]
+        self.uncertain()
+        self.issue_labels = [{"name": "sdd:triage"}]
+        self.summary = StringIO()
+        self.sweep()
+
+        self.assertTrue(self.pr["draft"])
+        self.assertEqual(len(self.writes), 1)
+        self.ci.assert_not_called()
+        for text in (self.pr["body"], self.summary.getvalue()):
+            self.assertIn("do not repeat the operation", text)
+            self.assertNotIn("**Ready for review**", text)
+        with patch.object(triage_sweep, "gh_text", self.request):
+            item = status_block.tracked_notice(REPO, self.pr)
+        self.assertEqual((item.kind, item.head), ("uncertain", HEAD))
 
     def test_late_confirmation_requires_persisted_original_writer_and_history(self):
         self.event("labeled")
@@ -2235,9 +2678,12 @@ class SweepTest(SweepFixture):
                         {"labels": [{"name": "sdd:exempt"}]}):
             with patch.dict(self.pr, changes):
                 self.sweep()
+        self.assertFalse(self.writes or self.calls or self.summary.getvalue())
         self.issue_labels = [{"name": "assess:idea"}]
         self.sweep()
-        self.assertFalse(self.writes or self.calls or self.summary.getvalue())
+        self.assertFalse(self.writes)
+        self.assertIn("isn't an eligible SDD request type", self.summary.getvalue())
+        self.assertIn("isn't an eligible SDD request type", self.pr["body"])
 
     def test_environment_rejects_nondefault_wait_callback_and_noncanonical_targets(self):
         env = {"AGENTIC_WORKFLOWS": "on", "GITHUB_REF": "refs/heads/main", "DEFAULT_BRANCH": "main",
