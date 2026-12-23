@@ -11,6 +11,25 @@ sys.path.insert(0, str(ROOT / "tooling/ci"))
 import timeline_omission as tom  # noqa: E402
 
 HOSTILE = "ghp_SECRET octocat MDQ6VXNlcjE= https://example.test/x\nclassification=agreement"
+BOT = {"login": "github-actions[bot]", "id": 41898282, "type": "Bot"}
+
+
+def rest_event(node="LE_a", when="2026-01-01T00:00:01Z", label="sdd:review-triage", actor=BOT,
+               event="labeled"):
+    return {"node_id": node, "event": event, "actor": actor, "label": {"name": label},
+            "created_at": when}
+
+
+def graphql_node(node="LE_a", when="2026-01-01T00:00:01Z", label="sdd:review-triage",
+                 actor=None, typename="LabeledEvent"):
+    actor = {"__typename": "Bot", "databaseId": 41898282} if actor is None else actor
+    return {"__typename": typename, "id": node, "actor": actor, "label": {"name": label},
+            "createdAt": when}
+
+
+def start(node="LE_a", when="2026-01-01T00:00:01Z", actor_id=41898282, actor_type="Bot"):
+    return tom.ReviewStart(tom.REPOSITORY, tom.PULL_REQUEST, node, actor_id, actor_type,
+                           "labeled", tom.LOCK_LABEL, when)
 
 
 class ConstantsTest(unittest.TestCase):
@@ -32,6 +51,83 @@ class ConstantsTest(unittest.TestCase):
         for reason in tom.STOP_REASONS:
             with self.subTest(reason=reason):
                 self.assertIn(f"| `{reason}` |", contract)
+
+
+class NormalizeTest(unittest.TestCase):
+    def assertStops(self, reason, make):
+        with self.assertRaises(tom.Stop) as caught:
+            make()
+        self.assertEqual(caught.exception.reason, reason)
+
+    def test_trusted_actor_constants(self):
+        self.assertEqual((tom.TRUSTED_ACTOR_ID, tom.TRUSTED_ACTOR_TYPE), (41898282, "Bot"))
+
+    def test_rest_and_graphql_starts_normalize_to_the_same_value(self):
+        self.assertEqual(tom.rest_start(rest_event()), start())
+        self.assertEqual(tom.graphql_start(graphql_node()), start())
+
+    def test_other_events_and_labels_are_skipped(self):
+        for event in (rest_event(event="unlabeled"), rest_event(event="commented"),
+                      rest_event(label="sdd:feature"), rest_event(label=HOSTILE),
+                      {"event": "cross-referenced", "actor": BOT}):
+            with self.subTest(event=event):
+                self.assertIsNone(tom.rest_start(event))
+        for node in (graphql_node(typename="UnlabeledEvent"), graphql_node(label="bug"),
+                     graphql_node(label=HOSTILE)):
+            with self.subTest(node=node):
+                self.assertIsNone(tom.graphql_start(node))
+
+    def test_missing_or_malformed_rest_fields_stop(self):
+        bad = [None, [], HOSTILE, {"event": None}, {"event": 7}]
+        for key in ("node_id", "label", "created_at"):
+            event = rest_event()
+            del event[key]
+            bad.append(event)
+        for key, values in (("node_id", (None, "", 7, HOSTILE, "a" * 200)),
+                            ("label", (None, "x", {}, {"name": None}, {"name": 7})),
+                            ("created_at", (None, 7, "", HOSTILE, "2026-01-01 00:00:01",
+                                            "2026-01-01T00:00:01.5Z", "2026-01-01T00:00:01+00:00",
+                                            "2026-02-30T00:00:01Z")),
+                            ("actor", ("x", 7, {"id": "41898282", "type": "Bot"},
+                                       {"id": True, "type": "Bot"}, {"id": 41898282, "type": 7},
+                                       {"type": "Bot"}, {"id": 41898282}))):
+            for value in values:
+                bad.append(dict(rest_event(), **{key: value}))
+        for event in bad:
+            with self.subTest(event=event):
+                self.assertStops("invalid_event", lambda: tom.rest_start(event))
+
+    def test_missing_or_malformed_graphql_fields_stop(self):
+        bad = [None, [], HOSTILE, {"__typename": None}, {"__typename": 7}]
+        for key in ("id", "label", "createdAt"):
+            node = graphql_node()
+            del node[key]
+            bad.append(node)
+        for key, values in (("id", (None, "", 7, HOSTILE)),
+                            ("label", (None, "x", {}, {"name": None})),
+                            ("createdAt", (None, 7, HOSTILE, "2026-01-01T00:00:01.000Z")),
+                            ("actor", ("x", {}, {"__typename": 7},
+                                       {"__typename": "Bot"}, {"__typename": "Bot", "databaseId": "1"},
+                                       {"__typename": "Bot", "databaseId": False}))):
+            for value in values:
+                bad.append(dict(graphql_node(), **{key: value}))
+        for node in bad:
+            with self.subTest(node=node):
+                self.assertStops("invalid_event", lambda: tom.graphql_start(node))
+
+    def test_missing_or_other_actors_are_kept_for_validation(self):
+        self.assertEqual(tom.rest_start(rest_event(actor=None)), start(actor_id=None, actor_type=None))
+        user = {"login": "github-actions[bot]", "id": 1, "type": "User"}
+        self.assertEqual(tom.rest_start(rest_event(actor=user)), start(actor_id=1, actor_type="User"))
+        self.assertEqual(tom.graphql_start(graphql_node(actor={"__typename": "User"})),
+                         start(actor_id=None, actor_type="User"))
+        event = rest_event()
+        del event["actor"]
+        self.assertEqual(tom.rest_start(event), start(actor_id=None, actor_type=None))
+
+    def test_a_start_from_another_target_stops(self):
+        self.assertStops("invalid_event", lambda: tom.rest_start(rest_event(), repository="o/r"))
+        self.assertStops("invalid_event", lambda: tom.graphql_start(graphql_node(), pull_request=186))
 
 
 class RenderTest(unittest.TestCase):

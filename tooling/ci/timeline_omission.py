@@ -5,14 +5,20 @@ contracts/output.md). Nothing read from GitHub is ever printed.
 """
 
 import os
+import re
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 
 REPOSITORY = "PerfectThymeTech/agentic-engineering"
 PULL_REQUEST = 185
 LOCK_LABEL = "sdd:review-triage"
 WORKFLOW = ".github/workflows/timeline-omission-check.yml"
+
+TRUSTED_ACTOR_ID = 41898282
+TRUSTED_ACTOR_TYPE = "Bot"
+ACTION = "labeled"
 
 ORDERED_OMISSION = "ordered-omission"
 AGREEMENT = "agreement"
@@ -72,6 +78,88 @@ class Stop(Exception):
         Stopped(reason)
         super().__init__(reason)
         self.reason = reason
+
+
+_NODE_ID = re.compile(r"[A-Za-z0-9_=+/-]{1,128}")
+_UTC_SECOND = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+
+
+@dataclass(frozen=True)
+class ReviewStart:
+    """One addition of the lock label, as compared between the two sources."""
+
+    repository: str
+    pull_request: int
+    event_id: str
+    actor_id: int | None
+    actor_type: str | None
+    action: str
+    label: str
+    time: str
+
+
+def _field(value: object, kind: type) -> object:
+    if type(value) is not kind:
+        raise Stop("invalid_event")
+    return value
+
+
+def _event_id(value: object) -> str:
+    if type(value) is not str or not _NODE_ID.fullmatch(value):
+        raise Stop("invalid_event")
+    return value
+
+
+def _utc_second(value: object) -> str:
+    if type(value) is not str or not _UTC_SECOND.fullmatch(value):
+        raise Stop("invalid_event")
+    try:
+        datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        raise Stop("invalid_event") from None
+    return value
+
+
+def _label(value: object) -> str:
+    return _field(_field(value, dict).get("name"), str)
+
+
+def _start(repository: str, pull_request: int, event_id: object, actor_id: int | None,
+           actor_type: str | None, time: object) -> ReviewStart:
+    if repository != REPOSITORY or pull_request != PULL_REQUEST:
+        raise Stop("invalid_event")
+    return ReviewStart(repository, pull_request, _event_id(event_id), actor_id, actor_type,
+                       ACTION, LOCK_LABEL, _utc_second(time))
+
+
+def rest_start(event: object, repository: str = REPOSITORY,
+               pull_request: int = PULL_REQUEST) -> ReviewStart | None:
+    """Normalize one REST timeline event; None when it isn't a review start."""
+    event = _field(event, dict)
+    if _field(event.get("event"), str) != ACTION or _label(event.get("label")) != LOCK_LABEL:
+        return None
+    actor_id = actor_type = None
+    if event.get("actor") is not None:
+        actor = _field(event["actor"], dict)
+        actor_id, actor_type = _field(actor.get("id"), int), _field(actor.get("type"), str)
+    return _start(repository, pull_request, event.get("node_id"), actor_id, actor_type,
+                  event.get("created_at"))
+
+
+def graphql_start(node: object, repository: str = REPOSITORY,
+                  pull_request: int = PULL_REQUEST) -> ReviewStart | None:
+    """Normalize one GraphQL timeline node; None when it isn't a review start."""
+    node = _field(node, dict)
+    if _field(node.get("__typename"), str) != "LabeledEvent" or _label(node.get("label")) != LOCK_LABEL:
+        return None
+    actor_id = actor_type = None
+    if node.get("actor") is not None:
+        actor = _field(node["actor"], dict)
+        actor_type = _field(actor.get("__typename"), str)
+        if actor_type == TRUSTED_ACTOR_TYPE:
+            actor_id = _field(actor.get("databaseId"), int)
+    return _start(repository, pull_request, node.get("id"), actor_id, actor_type,
+                  node.get("createdAt"))
 
 
 def render(outcome: Outcome) -> str:

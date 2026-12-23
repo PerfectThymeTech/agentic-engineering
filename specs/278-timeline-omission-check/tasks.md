@@ -37,7 +37,7 @@ everything else, and stops on incomplete or ambiguous evidence.
 **Independent test**: the US1 tests in `tooling/tests/test_timeline_omission.py`
 run without network access or credentials.
 
-- [ ] T002 [US1] In `tooling/ci/timeline_omission.py`, add the normalizers
+- [X] T002 [US1] In `tooling/ci/timeline_omission.py`, add the normalizers
   from REST timeline events and GraphQL `LabeledEvent` nodes to
   `ReviewStart`. They follow data-model.md ReviewStart.repository,
   ReviewStart.pull request, ReviewStart.event identity,
