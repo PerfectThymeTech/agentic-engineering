@@ -154,7 +154,7 @@ can say what each outcome leaves undecided (SC-006).
   whole suite. Check: `git diff --stat origin/main -- tooling/ci/triage_sweep.py .github/workflows/sdd-gates.yml .github/workflows/sdd-review-triage.md`
   is empty, and `python3 -m unittest discover -s tooling/tests -v` (Harness
   checks, *Unit tests*) passes. Record the result in the pull request.
-- [ ] T014 Before the pull request is marked ready for review, link
+- [X] T014 Before the pull request is marked ready for review, link
   `specs/278-timeline-omission-check/contracts/review-checklist.md` from the
   pull request description for the FR-018 review. Check: the pull request
   description contains the link, and it opens the checklist.
