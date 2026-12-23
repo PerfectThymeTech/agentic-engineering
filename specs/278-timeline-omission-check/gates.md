@@ -1,13 +1,13 @@
 ---
 feature: 278-timeline-omission-check
 issue: 278
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 4
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 4
+analyze: passed
+analyze_passes: 5
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -104,3 +104,6 @@ on the human's behalf.
 - 2026-12-23 — analyze pass 4: 1 finding(s) posted as questions (P278f, round 6: Q16 SIZE, story_phases 5 > 4 after the Q14 split; split proposal S1-S3 validated, sequential) at design 799b3ae
 - 2026-12-23 — analyze round 6 reply: P278f Q16: B by @marvinbuss (https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7996228544), presented at 799b3ae (https://github.com/PerfectThymeTech/agentic-engineering/blob/64d1e674a5e8ddf1cb4789f9bab4fec4db2f2f89/specs/278-timeline-omission-check/questions.md); decisions.py: settled, no reply issues; scan pass 4 (SIZE) fully dispositioned
 - 2026-12-23 — SIZE keep: one PR with #176 checkpoints (bounded sessions, one tasks.md phase per implement session, one commit and push per task); not a size reduction, a risk acceptance or implementation approval
+- 2026-12-23 — analyze pass 5 at b8c5c56 (spec, plan and tasks unchanged since 799b3ae): scan {SIZE}; SIZE story_phases 5 > 4 settled as the verified continuing keep (Q16: B, size.py --compare added []); decisions.py: no ready, blocked or reply issues; every FR-001–FR-018 mapped to tasks; no constitution conflict; no evidence direction in tasks.md
+- 2026-12-23 — analyze passed after 5 pass(es); waiting for approval
+- 2026-12-23 — approval question posted (P278g, round 7, Q17) for design revision b8c5c56; Q11's approval of 0a034d8 doesn't carry over
