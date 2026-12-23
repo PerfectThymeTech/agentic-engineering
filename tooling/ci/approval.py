@@ -1187,6 +1187,12 @@ def _verify_comments(request, ledger, published, recorded, comments, permission,
         if recorded_time is None or created <= recorded_time:
             decision = _DECISION.fullmatch(text)
             answer = decision and decision[1] != "Q1: B" and decision[2] in (None, request.question)
+            # An unedited standalone decision naming a proven earlier competing request settles only that request.
+            if (decision and decision[2] and decision[2] != request.question
+                    and comment["created_at"] == comment["updated_at"]
+                    and any(other is not None and other.question == decision[2] and time < created
+                            for time, other in others)):
+                continue
             dispute = not answer and re.match(r"(?:approve|Q1: B|reject|withdraw|revoke|request changes)\b", text, re.I)
         else:
             # A later timestamp alone does not bind a generic answer to a different question.

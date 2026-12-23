@@ -97,7 +97,9 @@
           EXEMPT="$(jq -r '[.labels[].name] | index("sdd:exempt") != null' "${pr}")"
           TRIAGE_RUNNING="$(jq -r '[.labels[].name] | index("sdd:review-triage") != null' "${pr}")"
           PR_BODY="$(jq -r '.body // ""' "${pr}")"
-          export BASE_SHA IS_DRAFT EXEMPT TRIAGE_RUNNING PR_BODY
+          BASE_REF="$(jq -r .base.ref "${pr}")"
+          COPILOT_REVIEWS="${RUNNER_TEMP}/reviews.jsonl"
+          export BASE_SHA BASE_REF IS_DRAFT EXEMPT TRIAGE_RUNNING PR_BODY COPILOT_REVIEWS
           if [ ! -f "${HARNESS}/approval.py" ]; then
             echo "::error::Approval: review required. The trusted default branch has no approval verifier."
             exit 1

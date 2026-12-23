@@ -871,6 +871,57 @@ class ApprovalIntegrationTest(ApprovalHistory):
                 self.assertNotIn(self.reply["body"], summary)
 
     @unittest.skipUnless(shutil.which("bash") and shutil.which("jq"), "workflow needs bash and jq")
+    def test_staged_steps_check_copilot_review_like_the_mandatory_evaluator(self):
+        self.record_approval()
+        self.write("plan.md", self.plan.replace("30", "90"))
+        head = self.squash_for_queue()
+        queue = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/main", self.design)
+        workflow = (ROOT / "tooling/tests/fixtures/approval/staged-steps.yml").read_text(encoding="utf-8")
+        script = dedent(workflow.split("      - name: Evaluate gates\n", 1)[1].split("        run: |\n", 1)[1])
+        runner = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        ledger_script = Path(".specify/extensions/agentic/scripts/python/gates.py")
+        ledger_script.parent.mkdir(parents=True)
+        shutil.copyfile(GATES, ledger_script)
+        pr = dict(self.pr, comments=1, draft=False, labels=[],
+                  base={"ref": "main", "repo": {"full_name": self.repository}})
+        (runner / "pr.json").write_text(json.dumps(pr))
+        (runner / "paths").write_text(f"{FEATURE}/spec.md\n")
+        snapshot = json.dumps(dict(pr=pr, live=pr, pages=[[self.reply]], event_pages=[self.events], coverage=None,
+                                   permissions={"reviewer": self.permission}))
+        review = {"user": {"login": "copilot-pull-request-reviewer[bot]", "type": "Bot"}, "state": "COMMENTED",
+                  "body": "", "commit_id": head, "submitted_at": "2026-01-01T12:10:00Z"}
+        env = dict(os.environ, PR=str(self.number), RUNNER_TEMP=str(runner), EVENT_BASE_SHA=self.design,
+                   HARNESS=str(ROOT / "tooling/ci"), GITHUB_OUTPUT=os.devnull, GITHUB_STEP_SUMMARY=os.devnull,
+                   UNRESOLVED_THREADS="0", ESCALATED_THREADS="0")
+        env.pop("GH_TOKEN", None)
+        loaded = sdd_gates.REVIEWS_NOT_LOADED
+        for queued, candidate, decision in ((False, head, "review required"), (True, queue, "reopened")):
+            inputs = dict(env, HEAD_SHA=candidate, APPROVAL_HISTORY=head if queued else "",
+                          CHANGED_FILES=str(runner / "paths") if queued else "")
+            for reviews, missing in (([review], ""), ([], "no completed Copilot review"),
+                                     ([dict(review, commit_id=self.design)], "changed since"), (None, loaded)):
+                with self.subTest(queued=queued, missing=missing):
+                    self.git("switch", "-q", "--detach", candidate)
+                    stored = runner / "reviews.jsonl"
+                    stored.unlink(missing_ok=True)
+                    if reviews is not None:
+                        stored.write_text("".join(json.dumps(r) + "\n" for r in reviews))
+                    evidence = runner / "evidence.json"
+                    evidence.write_text(snapshot)
+                    run = subprocess.run(["bash", "-c", script], env=dict(inputs, EVIDENCE=str(evidence)),
+                                         capture_output=True, text=True)
+                    self.assertEqual(run.returncode, 1, run.stderr)
+                    self.assertIn(f"Approval: {decision}", run.stdout)
+                    if missing:
+                        self.assertIn("Copilot code review required", run.stdout)
+                        self.assertIn(missing, run.stdout)
+                    else:
+                        self.assertNotIn("Copilot code review required", run.stdout)
+                    if reviews is not None:
+                        self.assertNotIn(loaded, run.stdout)
+
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("jq"), "workflow needs bash and jq")
     def test_installation_keeps_mandatory_checks_without_importing_the_verifier(self):
         self.record_approval()
         self.write("gates.md", self.ledger.read_text().replace("awaiting: agent",
@@ -981,6 +1032,67 @@ class ApprovalIntegrationTest(ApprovalHistory):
             with self.subTest(prior=prior["id"], settlement=settlement["body"]), \
                     self.assertRaises(approval.ReviewRequired):
                 self.verify(comments=[prior, settlement, notice, short])
+
+    def test_in_window_settlement_of_a_proven_request_settles_only_that_notice(self):
+        self.record_approval()
+        first_notice = self.notice()
+        old_request = self.request
+        self.write("plan.md", self.plan.replace("30", "90"))
+        self.write("gates.md", self.analyzed.replace("analyze: passed", "analyze: in-progress")
+                   + "approval: pending\nawaiting: agent\n---\n")
+        old_design = self.design
+        self.design = self.revision("reopen approval", 5)
+        self.analyzed = self.analyzed.replace("passes: 1", "passes: 2")
+        self.question = self.question.replace("round: 1", "round: 2").replace("pass 1", "pass 2")
+        self.question = self.question.replace(old_design, self.design)
+        self.write("questions.md", self.question)
+        self.write("gates.md", self.analyzed + "approval: pending\nawaiting: human\n---\n")
+        self.request = self.revision("second request", 6)
+        self.reply = dict(self.reply, id=102, body="@copilot approve",
+                          created_at="2026-01-01T12:07:00Z", updated_at="2026-01-01T12:07:00Z")
+        self.record_approval(tick=False, minute=8)
+        notice = dict(self.notice(), id=100, body=self.notice()["body"].replace("pass 1", "pass 2"),
+                      created_at="2026-01-01T12:06:30Z", updated_at="2026-01-01T12:06:30Z")
+
+        def command(body, second=45, login="reviewer", edited=None):
+            time = f"2026-01-01T12:{6 + second // 60:02d}:{second % 60:02d}Z"
+            user = dict(self.reply["user"], login=login, id=17 if login == "reviewer" else 31)
+            return dict(self.reply, id=150 + second, user=user, body=body, created_at=time,
+                        updated_at=edited or time)
+
+        settle = command(f"@copilot approve {old_request}")
+        for settlement in (settle, command(f"@copilot Q1: B {old_request}")):
+            with self.subTest(settlement=settlement["body"]):
+                self.assertEqual(self.verify(comments=[first_notice, settlement, notice, self.reply]), self.design)
+                self.oracle("retained", comments=[first_notice, settlement, notice, self.reply])
+                pr = dict(self.pr, comments=4)
+                snapshot = dict(pr=pr, live=pr, pages=[[first_notice, settlement, notice, self.reply]],
+                                event_pages=[self.events], permissions={"reviewer": self.permission})
+                with patch.dict(os.environ, PR=str(self.number)), \
+                        patch.object(staged_approval, "_api", side_effect=AssertionError):
+                    evidence = sdd_gates.collect_approval([f"{FEATURE}/spec.md"], self.candidate, snapshot)
+                    self.assertEqual(staged_approval.evaluate(FEATURE, candidate=self.candidate,
+                                                              **evidence).decision, "retained")
+        reader = dict(self.permission, permission="read", role_name="read",
+                      user=dict(self.reply["user"], login="reader", id=31))
+        open_request = "Short reply could answer another approval request"
+        for blocked, permissions, reason in (
+                (command(f"@copilot approve {old_request}", edited="2026-01-01T12:06:50Z"), None, "Disputed"),
+                (command(f"@copilot approve {old_request} only if scope shrinks"), None, "Disputed"),
+                (command(f"@copilot approve {'e' * 40}"), None, "Disputed"),
+                (command(f"@copilot Q1: B {self.request}"), None, "Disputed"),
+                (command("@copilot Q1: B"), None, "Disputed"),
+                (command("@copilot withdraw"), None, "Disputed"),
+                (command(f"@copilot approve {old_request}", second=75), None, open_request),
+                (command(f"@copilot approve {old_request}", login="reader"),
+                 {"reviewer": self.permission, "reader": reader}, open_request)):
+            with self.subTest(blocked=blocked["body"], at=blocked["created_at"], login=blocked["user"]["login"]), \
+                    self.assertRaisesRegex(approval.ReviewRequired, reason):
+                self.verify(comments=[first_notice, blocked, notice, self.reply],
+                            **({"permissions": permissions} if permissions else {}))
+        stale = dict(first_notice, body=first_notice["body"].replace(old_design, self.design))
+        with self.assertRaisesRegex(approval.ReviewRequired, "Disputed"):
+            self.verify(comments=[stale, settle, notice, self.reply])
 
     def test_repeat_wrap_and_quoted_ledger_do_not_move_baseline(self):
         self.record_approval()
