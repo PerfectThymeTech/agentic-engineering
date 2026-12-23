@@ -2024,6 +2024,18 @@ def late_start(data):
     return data
 
 
+def late_label(data, views=("rest", "graphql"), at="2000-01-05T00:00:00Z"):
+    """`data` with one ordinary (non-lock) label event at `at` on the last fetched page of each named view."""
+    if "rest" in views:
+        data["rest_timeline_pages"][-1].append({"id": 6998, "node_id": "LE_L98", "event": "labeled", "created_at": at,
+                                                "actor": dict(lock_events(data)[0]["actor"]),
+                                                "label": {"name": "sdd:implement", "color": "ededed"}})
+    if "graphql" in views:
+        data["graphql_label_pages"][-1]["nodes"].append({"id": "LE_L98", "createdAt": at,
+                                                         "label": {"name": "sdd:implement"}})
+    return data
+
+
 def timeline_links(*links):
     """An override serving the control's REST timeline pages in turn, page `n` with `links[n]` as `Link`; each
     stage reads the listing from its first page again."""
@@ -2173,6 +2185,41 @@ class OutcomePrecedenceTest(unittest.TestCase):
         with self.subTest("null node", precedence="access differs"):
             self.assertBoth(("equivalence not established", "access differs"), data=late_start(data),
                             override=override)
+
+    def test_a_later_ordinary_label_is_drift_on_the_pages_read(self):
+        # E5032502038: a valid label event after the cut-off that starts no lock leaves the incident digests and the
+        # readers' decisions unchanged, yet it is drift on whichever fetched page holds it.
+        self.assertEqual(control_reference(late_label(control())), control_reference())
+        for views in (("rest",), ("graphql",), ("rest", "graphql")):
+            with self.subTest(views=views):
+                self.assertBoth(("observation changed", "drift"), data=late_label(control(), views))
+                self.assertBoth(("observation changed", "drift"), data=late_label(control(), views),
+                                ref=flipped_reference())
+        with self.subTest(precedence="reader decision differs"), \
+                patch.object(diagnostic, "decision_agrees", return_value=False), \
+                patch.object(diagnostic, "precheck_decision", return_value=("", False)), \
+                patch.object(triage_sweep, "decisive_boundaries", return_value=set()):
+            self.assertBoth(("equivalence not established", "reader decision differs"), data=late_label(control()))
+        for stage in self.STAGES:
+            with self.subTest("at the cut-off", stage=stage):
+                result, _, _ = self.runner.run_stage(stage, late_label(control(), at=CUTOFF))
+                self.assertEqual((result.outcome, result.reason), ("agree", "none"))
+        # The source the reader skipped is never read to find drift; the source it read still shows it.
+        quiet = control()
+        for thread in quiet["review_threads"]:
+            thread["isResolved"] = False
+        ref = control_reference(quiet)
+        for stage in self.STAGES:
+            _, transport, _ = self.runner.run_stage(stage, copy.deepcopy(quiet), ref=ref)
+            read = [source for source in ("rest", "graphql") if transport.views[stage, source].read]
+            self.assertEqual(len(read), 1, stage)
+            for source in ("rest", "graphql"):
+                with self.subTest("skipped source", stage=stage, source=source):
+                    result, transport, _ = self.runner.run_stage(stage, late_label(copy.deepcopy(quiet), (source,)),
+                                                                 ref=ref)
+                    self.assertEqual((result.outcome, result.reason), ("observation changed", "drift")
+                                     if source in read else ("source skipped", "not read"))
+                    self.assertEqual(transport.views[stage, source].read, source in read)
 
     def test_a_missing_actor_is_a_graphql_fault_not_a_decision_difference(self):
         # E5031496341: the readers count lock starts without actors; the dropped starts keep `invalid record`.
@@ -3387,12 +3434,31 @@ class AuthorizationTest(unittest.TestCase):
             "more than 20 pages": dict(pages=listing_pages([current] + listed_runs(2000))),
             "empty last page after a full page": dict(pages=listing_pages(full) + [{"total_count": 100, "workflow_runs": []}]),
             "last page over 100 runs": dict(pages=[{"total_count": 101, "workflow_runs": full + listed_runs(1, first=900)}]),
+            # E5032502044: totals that reconcile don't show exhaustion while the response still advertises a later
+            # page without a usable `next` (R7, R8).
+            "last page advertised later": dict(pages=listing_pages(full), links={
+                1: f'<{LISTING}?per_page=100&page=2>; rel="last", <{LISTING}?per_page=100&page=1>; rel="first"'}),
+            "unreadable last page": dict(pages=listing_pages(full), links={1: f'<{LISTING}?per_page=100&page=two>; rel="last"'}),
+            "unquoted next": dict(pages=listing_pages(full), links={1: f'<{LISTING}?per_page=100&page=2>; rel=next'}),
+            "next among other relations": dict(pages=listing_pages(full),
+                                               links={1: f'<{LISTING}?per_page=100&page=2>; rel="next last"'}),
         }
         for name, kwargs in cases.items():
             with self.subTest(name):
                 self.refused("approval reused", opener=AuthOpener(**kwargs))
         with self.subTest("run request cap reached during the listing"), patch.object(diagnostic, "RUN_REQUESTS", 8):
             self.refused("approval reused", opener=AuthOpener(pages=listing_pages([current] + listed_runs(299))))
+        # Explicit exhaustion: no `next` in any form and no `last` page beyond this one.
+        two = listing_pages(full + listed_runs(1, first=900))
+        for name, kwargs in {
+                "last page naming itself": dict(pages=listing_pages(full),
+                                                links={1: f'<{LISTING}?per_page=100&page=1>; rel="last"'}),
+                "first and prev only": dict(pages=two, links={
+                    2: f'<{LISTING}?per_page=100&page=1>; rel="prev", <{LISTING}?per_page=100&page=1>; rel="first", '
+                       f'<{LISTING}?per_page=100&page=2>; rel="last"'})}.items():
+            with self.subTest(name):
+                found, _ = self.authorize(opener=AuthOpener(**kwargs))
+                self.assertIsInstance(found, diagnostic.Authorization)
 
     def test_a_complete_twenty_page_listing_counts_toward_the_run_request_cap(self):
         # Q61: the listing shares the run cap with the stages; reaching it later stops the run, not the check.

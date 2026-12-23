@@ -100,6 +100,9 @@ class View:
     cursors: set = field(default_factory=set, repr=False)
     # Lock starts counted before actor enrichment, as the pre-check counts them without reading actors (Q39).
     locks: int = 0
+    # The UTC second of every valid label event on the recorded pages, lock start or not: a later one is drift
+    # (E5032502038).
+    labels: list = field(default_factory=list)
 
 
 @dataclass
@@ -1175,6 +1178,7 @@ def _starts(view: str, records: list[Record], actors: dict | None, state: View) 
             if stamp < previous:
                 state.faults.add("ambiguous")
             previous = stamp
+            state.labels.append(stamp)
             if label["name"] != LOCK_LABEL:
                 continue
             event = _id(event_id)
@@ -1563,6 +1567,13 @@ def _starts_differ(view: View, digests: dict) -> bool:
     return (seen["starts"], seen["start_digest"]) != (reviewed["starts"], reviewed["start_digest"])
 
 
+def _drift(view: View, cutoff: str) -> bool:
+    """A record after the cut-off on the pages the reader fetched: a derived start or boundary, or any valid label
+    event, lock start or not, outside the digests (E5031496338, E5032502038)."""
+    return bool(view.pages) and (digest_view(view.starts, view.boundaries, cutoff)["drift"]
+                                 or any(stamp > cutoff for stamp in view.labels))
+
+
 def classify(transport: Transport, stage: str, reader, derivation: Derivation, digests: dict, *, category: str,
              reader_times: set | None, live_head: str, head_changed: bool, binding: dict,
              input_changed: bool = False, decided: bool | None = None,
@@ -1596,8 +1607,7 @@ def classify(transport: Transport, stage: str, reader, derivation: Derivation, d
     if input_changed:
         return "observation changed", "input changed"
     # Drift rests on the records already derived, whether or not the full boundary digests could be (E5031496338).
-    if any(derivation.views[s].pages and digest_view(derivation.views[s].starts, derivation.views[s].boundaries,
-                                                     digests["cutoff"])["drift"] for s in VIEWS):
+    if any(_drift(derivation.views[s], digests["cutoff"]) for s in VIEWS):
         return "observation changed", "drift"
     if not category and any(not derivation.views[s].read and not reasons[s] for s in VIEWS):
         return "source skipped", "not read"
@@ -2122,8 +2132,10 @@ def _run_listing(transport: Transport) -> list[dict]:
         following = _next_link(response.headers or {})
         batch = page.get("workflow_runs") if isinstance(page, dict) else None
         count = page.get("total_count") if isinstance(page, dict) else None
+        # Reconciling totals aren't exhaustion while the page still advertises a later one (E5032502044).
         if (type(count) is not int or not isinstance(batch, list) or total not in (None, count)
-                or not (len(batch) == 100 if following else 1 <= len(batch) <= 100)):
+                or not (len(batch) == 100 if following else 1 <= len(batch) <= 100)
+                or (not following and _later_page(response.headers or {}, start, number))):
             raise AuthorizationRefused("approval reused")
         total = count
         for other in batch:
