@@ -77,3 +77,4 @@ on the human's behalf.
 - 2026-12-23 — paused after T005: T006 (snapshot rewrite, about 540 inline lines and 41 tests) needs a full session; notes in research.md
 - 2026-12-23 — resumed: T006
 - 2026-12-23 — T006 done: snapshot uses shared finding_state and decision_line; lock job gains contents: read
+- 2026-12-23 — paused after T006: phase complete (Phase 3); next T007
