@@ -37,7 +37,7 @@ GitHub Mobile.
 | 1 | Capture | Requester | Issue (Feature request form) | Maintainer adds `sdd:ready` |
 | 2 | Specify | Agent | `specs/<NNN>-<slug>/spec.md`, draft PR, `gates.md` | Spec written |
 | 3 | Clarify loop | Human ↔ agent | Answers recorded in `spec.md` | A fresh scan finds **no** questions (`clarify: passed`) |
-| 4 | Plan and tasks | Agent | `plan.md`, `research.md`, `data-model.md`, `contracts/`, `tasks.md` | Both written |
+| 4 | Plan and tasks | Agent | `plan.md`, `tasks.md` and [applicable evidence](#evidence-by-scope) | Both written; required designs present |
 | 5 | Analyze loop | Human ↔ agent | Fixes applied in the spec, plan, or tasks | A fresh pass finds **no** findings, and a human approves (`analyze: passed`, `approval: approved`) |
 | 6 | Implement and converge | Agent | Code and tests; every task checked | `/speckit-converge` reports `Converged`; tests pass |
 | 7 | Review and triage | Separate agents, triage, CI; human for escalations | PR reviews, triage decisions, checks | Every review thread resolved (applied, rejected, or decided by a human); checks green |
@@ -116,9 +116,13 @@ is `<NNN>-<slug>`; cloud agent sessions keep their `copilot/*` branch.
 The author writes a short **Summary** of what the change is for, not a
 snapshot of the stage. `/speckit-agentic-pr` and the `SDD gates` workflow
 maintain the `sdd-status` block. On mobile, start with the **Field** and
-**Status** table. Its four rows show **Stage** (including the round or
-pass), **Tasks** (progress), **Next** (who acts and what to do) and
-**Changes** (scope).
+**Status** table. It shows **Stage** (including the round or pass), **Tasks**
+(progress), **Next** (who acts and what to do), **Changes** (scope) and
+**Evidence** (track, reason and missing items). For example, `standard —
+interface; missing: contract, compatibility` points to a missing design.
+`none due` means nothing is missing **at this stage**, not that checks
+passed or anyone approved the change. Gate details link to supporting
+documents at the checked revision.
 
 Directly below the summary, **Gate details** is expanded by default.
 The **Gate**, **State** and **Notes** table shows each gate's status and loop counts.
@@ -214,6 +218,59 @@ When clarify passes, the agent runs `/speckit-plan` using the issue's
 *Technical direction*, the constitution, and the conventions already in the
 code. Then it runs `/speckit-tasks`.
 
+### Evidence by scope
+
+Describe the behavior and what it affects, not a preferred track. The
+agent records the expected outcome, source and impact facts in one
+`sdd-scope` JSON block in `spec.md`. Before writing the plan it checks
+the lightest track those facts justify. Neither a bug label nor a small
+diff proves low risk.
+
+- **Lightweight** restores one documented requirement internally, with
+  unchanged intent and no other impact. For example, a counter returns
+  two for the same ID twice in one batch instead of one. Cite the exact
+  approved spec requirement (such as `specs/001-count/spec.md#FR-001`),
+  its full commit SHA and why it applies. A versioned manual or contract
+  is a valid requirement link too, but its authority is self-asserted, so
+  without independent binding proof it selects at least standard. Keep
+  the short spec, justified plan (technology, rejected
+  alternatives and checks), tasks and ledger, plus applicable checklists
+  and questions. Don't create research, a model, quickstart, contracts
+  or diagrams, or ask questions just to fill them.
+- **Standard** keeps `research.md`, `data-model.md` and `quickstart.md`.
+  Add **all** applicable evidence. Keyboard navigation needs a human visual
+  decision, flow, layout, reading order and accessible use. Its diagram
+  and index entry stay required unless the human's recorded
+  `Diagram decision:` in the spec is `not required`. An optional
+  field in a shared result still needs a populated contract in `contracts/`
+  and caller compatibility. Data changes need integrity and transition
+  rules. Changed intent needs revised requirements and acceptance scenarios.
+- **High-risk** adds impact, rollout, success and failure checks, and
+  rollback or recovery to the standard plan for access, security or privacy
+  boundary changes, breaking contracts, destructive writes or irreversible
+  changes. Overwriting stored counts irreversibly needs both the data
+  design and a recovery plan, even if it began as the internal repair.
+
+To inspect the decision locally, substitute your feature directory:
+
+```sh
+g=.specify/extensions/agentic/scripts/python/gates.py
+d=specs/042-photo-albums
+python3 "$g" status --feature-dir "$d" --format json
+python3 "$g" check --feature-dir "$d" --require any
+```
+
+Use `evidence.required` and `evidence.omitted` to plan, not just `missing`.
+The plan records the track, reason and required items. `check --require any`
+checks claimed stages; `--through plan` also checks what's needed to finish
+planning. These checks validate structure and history, not the meaning of
+a test or the authority of a citation. Agents and reviewers compare the
+source and actual diff. Unknown impacts retain all plausible obligations;
+clarify disputed intent. No track waives human decisions, CI, convergence,
+independent reviews, queue checks or human merge.
+
+### Verifiable tasks
+
 Each task describes one push. The agent reads the project's checks and
 the rules they enforce without running them. If a validator requires every
 diagram to be indexed, the task adds both the diagram and its index entry.
@@ -234,17 +291,52 @@ own only if the project or feature explicitly requires that separate step.
 Name the expected failure and the task that makes the check pass. A test
 that confirms invalid input is rejected should itself pass.
 
-If the plan or tasks change after you
-approved them, the ledger resets the analyze gate and the approval, so you
-always approve what actually gets built. `SDD gates` enforces this: while the
-ledger says `approved`, it fails when `spec.md` or `plan.md` changed (or was
-added or deleted), or a task was removed or reworded (including the indented
-lines under it), since the commit that recorded your approval. It
-compares against the history of `gates.md`; adding or removing quotes around
-`approved` does not change which commit recorded the approval. Ticking tasks
-off and adding new tasks (which converge does) don't count. The agent then
-reopens analyze, approval, implement, and converge, asks you to approve
-again, and implements and converges the changed design.
+For repairs, the first task names the requirement anchor, test ID
+(`path/to/test.py::case`), expected failure and fix task. The fix task
+says `Fix` or `Restore` for the same anchor and `rerun` before the same
+complete test ID; a guide-only task that repeats them doesn't count. Run that test
+before the fix, after it and on the final code. Record `reproduction`
+then `regression` with `gates.py log` in the repair ledger: same requirement,
+test and expected outcome, checked revision, actual result and fail/pass.
+An unrelated failure or a stale pass doesn't count. The whole reproducer
+file is pinned, not just the named case. Even adding an unrelated test to
+that file invalidates the earlier failure. Isolate the reproducer in a
+stable file from the start, or rerun the changed module against the
+original behavior, record a fresh failure, then verify the matching pass.
+Both the working copy and staged file must match the checked module.
+
+### When scope changes
+
+On resume, before adding or starting follow-ups and before completion,
+the agent compares the issue, authority and approved design with the full
+diff, including uncommitted work. It logs the comparison and why any gates
+reopen. `SDD gates` uses the PR's approval history even in the merge queue.
+The queue checks each member's proof against its own head and validates
+the combined checkout separately. It compares the live queue prefix with
+the event base and the exact file changes, including both names of a move.
+Unrelated entries preserve proof. An overlap, unexplained tree change or
+missing member blocks the check: refresh the branch and its evidence on
+the updated base rather than treating a queue squash as the approved head.
+An approval predating scope records needs a verified ledger reassessment,
+not edits to an unchanged design. It keeps at least standard evidence.
+If it was reset before reassessment, retain every plausible obligation
+(including repair, interface and high-risk evidence) until its original
+scope is verified. Compare that grant's design and the actual changes and
+commit a `reassessment` for its approval SHA with the checked snapshot.
+Reapproval alone cannot supply the missing facts or erase earlier impacts.
+Missing history or a deleted scope record is not permission to downgrade.
+
+Changed or unverifiable scope reopens clarification and all later gates.
+A changed plan or loss of an approved list-wide constraint reopens tasks
+onward. Removing or rewording an individual approved task (including its
+indented lines) reopens analysis onward. Check every transition and the
+working design. Keep the strongest outstanding reset: for example, a task
+edit followed by a spec change still needs clarification, even if analysis
+was reopened. Record the reset with or after the relevant edit. Each reset
+clears approval and invalidates affected implementation and convergence.
+Get fresh human approval before resuming work. Retain every prior evidence
+obligation even if the diff shrinks. Ticks and genuinely in-scope additions
+alone don't reopen gates or repeat settled questions.
 
 After generating or regenerating tasks, the agent measures the whole plan
 without asking a question. `[P]` means tasks can run in parallel, not that
@@ -392,6 +484,27 @@ approval and checks the time budget before each pass.
   whole feature on unchanged final inputs, all tasks are complete, no gaps
   remain and every applicable test and linter passes. Missing evidence
   keeps verification open. Local checks don't replace required CI.
+
+Before marking implementation done, `gates.py check --through implementation`
+checks the current scope and all due repair evidence. It does not require
+proof from a future pass. On an eligible full pass, record the final
+comparison using `gates.py log` with one argument, `final-reassessment`
+followed by a space and JSON containing `type` (`full`), `changes`
+(the actual comparison and evidence reference) and `request` (the pass's
+unchanged `convergence.py` assess request). The logger and later checks
+recompute the assessment from it and reject a pass that isn't an eligible
+full pass with complete coverage, no repairs and every check `success`, or
+whose snapshot doesn't match this feature, the active approval, the next
+pass number, the current spec, plan, tasks and constitution, every task
+and defined FR and SC key, and committed code identical to the code checked
+now. Recorded check results remain the agent's observations; hosted runs
+aren't re-queried. The logger binds the proof to the active approval, next
+pass number and checked code snapshot. Run
+`gates.py check --through completion` before declaring convergence.
+Every track needs that proof again at merge. A focused pass, an initial
+scope record or a result for older code cannot substitute. Changes outside
+the feature directory require fresh proof; the feature's own documents
+are checked separately to avoid a self-referential ledger commit.
 
 The report starts with the pass type and reason, compared revisions and
 inputs, what was rechecked or omitted, resolved and open gaps with task IDs,

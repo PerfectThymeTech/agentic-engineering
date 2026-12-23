@@ -12,8 +12,8 @@ Rules:
     passed (``gates.py check --require merge``).
   * A feature whose ledger says ``approval: approved`` fails when spec.md or
     plan.md changed, or a task in tasks.md was removed or reworded, since the
-    commit that recorded the approval (git history of gates.md). Such changes
-    reopen analyze and approval; ticking or adding tasks doesn't count.
+    commit that recorded the approval (git history of gates.md). Missing
+    approval history blocks advancement. Ticking or adding tasks isn't drift.
   * Ready pull requests (exempt ones included) need every review thread
     resolved and no review triage in progress. The SDD review triage resolves
     the threads it applies or rejects; escalated threads wait for a human.
@@ -28,12 +28,12 @@ Rules:
 
 Environment: BASE_SHA, HEAD_SHA, IS_DRAFT ("true"/"false"), EXEMPT
 ("true"/"false"), PR_BODY, UNRESOLVED_THREADS, ESCALATED_THREADS,
-TRIAGE_RUNNING ("true"/"false"), optional CHANGED_FILES (a file listing the
-pull request's own changed paths, one per line, used instead of
-``git diff BASE_SHA...HEAD_SHA``; the merge queue sets it), APPROVAL_HISTORY
-(the pull request's own head, set only in the merge queue), COPILOT_REVIEWS (a
-JSON Lines file with all reviews of the pull request) and BASE_REF (its base
-branch), optional GITHUB_STEP_SUMMARY and GITHUB_OUTPUT.
+TRIAGE_RUNNING ("true"/"false"), optional CHANGED_FILES (legacy path list).
+Merge groups also require QUEUE_ENTRIES, QUEUE_BASE_REF, QUEUE_PR and
+APPROVAL_HISTORY (the pull request's own head, set only in the merge queue)
+from the live queue and event. COPILOT_REVIEWS (a JSON Lines file with all
+reviews of the pull request) and BASE_REF (its base branch), optional
+GITHUB_STEP_SUMMARY and GITHUB_OUTPUT.
 """
 
 from __future__ import annotations
@@ -104,6 +104,54 @@ def listed_files(path: str) -> list[str]:
     return [line.strip() for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+def _changes(base: str, head: str) -> dict[str, str]:
+    # Compare both modes and blob IDs. No rename detection: a move touches both paths.
+    raw = subprocess.check_output(["git", "diff", "--raw", "-z", "--no-renames", "--no-abbrev",
+                                   "--no-ext-diff", base, head, "--"]).decode("utf-8")
+    fields = raw.split("\0")[:-1]
+    return dict(zip(fields[1::2], fields[::2], strict=True))
+
+
+def queue_members(entries: list, base: str, group: str, branch: str, number: int,
+                  head: str) -> dict[str, list[str]]:
+    """Bind the checked tree to the live queue prefix ending at this PR."""
+    def sha(value: str) -> bool:
+        return isinstance(value, str) and bool(re.fullmatch("[0-9a-f]{40}", value))
+
+    if (not all(map(sha, (base, group, head))) or not branch or not isinstance(entries, list)
+            or _git("rev-parse", "HEAD") != group + "\n"
+            or _git("merge-base", base, group) != base + "\n"
+            or _git("status", "--porcelain", "--untracked-files=all") != ""):
+        raise ValueError("unverified merge-group base, revision or checkout")
+    members = {}
+    numbers = set()
+    combined = {}
+    for position, entry in enumerate(entries, 1):
+        pr = entry["pullRequest"]
+        revision, owner = pr["headRefOid"], pr["number"]
+        if (entry["position"] != position or pr["baseRefName"] != branch or pr["baseRefOid"] != base
+                or not sha(revision) or revision in members or type(owner) is not int or owner in numbers):
+            raise ValueError("ambiguous queue membership")
+        numbers.add(owner)
+        fork = (_git("merge-base", "--all", base, revision) or "").strip()
+        if not sha(fork):
+            raise ValueError("missing or ambiguous merge base")
+        changes = _changes(fork, revision)
+        if changes.keys() & combined.keys():
+            raise ValueError("queue changes overlap; refresh affected proof on the updated base")
+        combined.update(changes)
+        members[revision] = list(changes)
+        if owner == number:
+            if revision != head or entry["headCommit"]["oid"] != group:
+                raise ValueError("stale queue entry or PR head")
+            break
+    else:
+        raise ValueError("missing queue entry")
+    if combined != _changes(base, group):
+        raise ValueError("combined tree does not match the verified member changes")
+    return members
+
+
 def closing_issues(body: str) -> set[int]:
     return {int(n) for n in CLOSING_RE.findall(body or "")}
 
@@ -120,9 +168,10 @@ def existed_at(base: str) -> Callable[[str], bool]:
     return check
 
 
-def run_gates(*args: str) -> tuple[int, str]:
+def run_gates(*args: str, history: str = "HEAD", queue_head: str = "") -> tuple[int, str]:
     proc = subprocess.run([sys.executable, str(GATES), *args], capture_output=True, text=True,
-                          encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+                          encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8",
+                                                 "APPROVAL_HISTORY": history, "SDD_QUEUE_HEAD": queue_head})
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 
@@ -192,7 +241,7 @@ def _task_blocks(text: str) -> tuple[dict[str, list[str]], list[str]]:
     return blocks, other
 
 
-def approval_drift(feature_dir: str, history: str = "HEAD") -> list[str]:
+def approval_drift(feature_dir: str, history: str = "HEAD", *, gate_output: str = "") -> list[str]:
     """The approved artifacts in the working tree that changed since approval
     while the ledger still says `approved`. `history` is the commit whose history
     records the approval: the pull request's head in the merge queue, where a
@@ -200,12 +249,23 @@ def approval_drift(feature_dir: str, history: str = "HEAD") -> list[str]:
     approval (docs/process.md), so an agent can't skip re-approval. Ticking a
     task and adding a task (converge does both) don't count."""
     ledger = Path(feature_dir) / "gates.md"
+    # The CI harness may come from a different revision than the installed
+    # validator. Check the checkout boundary before reading its approval data.
+    for name in ("gates.md", *APPROVED_ARTIFACTS):
+        path = Path(feature_dir) / name
+        try:
+            if (not path.absolute().is_relative_to(Path.cwd()) or path.absolute() != path.resolve()
+                    or path.is_symlink() or (path.exists() and not path.is_file())):
+                return [f"`{path}` must be a regular repository file without symlinks."]
+        except (OSError, RuntimeError):
+            return [f"Cannot verify `{path}` as a regular repository file."]
     if not ledger.exists() or _approval(ledger.read_text(encoding="utf-8")) != "approved":
         return []
     sha = approved_commit(feature_dir, history)
     if not sha:
-        return []
+        return ["Cannot verify approval history. Restore the pull request history before advancing."]
     changed = []
+    lost_constraint = False
     for name in APPROVED_ARTIFACTS:
         then = _git("show", f"{sha}:{feature_dir}/{name}")
         path = Path(feature_dir) / name
@@ -217,18 +277,24 @@ def approval_drift(feature_dir: str, history: str = "HEAD") -> list[str]:
             continue
         if name == "tasks.md":
             (then_tasks, then_other), (now_tasks, now_other) = _task_blocks(then), _task_blocks(now)
-            if (any(now_tasks.get(task) != block for task, block in then_tasks.items())
-                    or any(line not in now_other for line in then_other)):
+            lost_constraint = any(line not in now_other for line in then_other)
+            if lost_constraint or any(now_tasks.get(task) != block for task, block in then_tasks.items()):
                 changed.append(name)
         elif _lines(then) != _lines(now):
             changed.append(name)
     if not changed:
         return []
     shown = ", ".join(f"`{name}`" for name in changed)
-    return [f"{shown} changed after the implementation was approved (`{sha[:7]}`). Requirement, plan, or task "
-            "changes reopen analyze and approval: set `analyze=in-progress approval=pending implement=pending "
-            "converge=pending` in the ledger, run `/speckit-analyze`, ask for approval again, then implement and "
-            "converge the changed design."]
+    reset = "analyze=pending approval=pending approved_by= implement=pending converge=pending"
+    # Replay may require an earlier reset than the current diff alone. Only
+    # strengthen the advice; the independent drift check still fails.
+    replay = re.search(r"(?m)^  - Stale approval history; reopen (clarify|tasks)=pending\b", gate_output)
+    if "spec.md" in changed or (replay and replay[1] == "clarify"):
+        reset = "clarify=pending plan=pending tasks=pending " + reset
+    elif "plan.md" in changed or lost_constraint or replay:
+        reset = "tasks=pending " + reset
+    return [f"{shown} changed after the implementation was approved (`{sha[:7]}`). Set `{reset}` in the ledger, "
+            "log the change and resume the affected gates before implementing under fresh approval."]
 
 
 def waiting_round(ledger_dir: Path, label: str, ledger: dict[str, str]) -> str:
@@ -295,7 +361,7 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
              closes: Optional[set[int]] = None,
              existed_before: Optional[Callable[[str], bool]] = None,
              unresolved: int = 0, escalated: int = 0, triage_running: bool = False,
-             references: Optional[set[int]] = None, approval_history: str = "HEAD",
+             references: Optional[set[int]] = None, approval_history: str = "HEAD", queue_head: str = "",
              uncovered: Callable[[], str] = lambda: REVIEWS_NOT_LOADED) -> dict:
     result = {"ok": True, "messages": [], "features": [], "assessments": [], "phase": "", "label": "",
               "phase_labels": [], "needs_input": escalated > 0, "awaiting_human": False, "waiting_round": "",
@@ -351,16 +417,22 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
 
     require = "any" if draft else "merge"
     for d in ledgers:
-        code, output = run_gates("check", "--feature-dir", d, "--require", require)
+        code, output = run_gates("check", "--feature-dir", d, "--require", require,
+                                 history=approval_history, queue_head=queue_head)
         result["messages"].append(f"```text\n{output}\n```")
         if code != 0:
             result["ok"] = False
+            if kind == "feature" and "missing evidence: current scope" in output:
+                result["messages"].append(
+                    "Reassess the current change against its approval. Before completion, rerun full "
+                    "convergence and verify the final snapshot with `gates.py check --through completion`."
+                )
         if kind == "feature":
-            for problem in approval_drift(d, approval_history):
+            for problem in approval_drift(d, approval_history, gate_output=output):
                 fail(problem)
         if (Path(d) / "gates.md").exists():
             result["ledger_dir"] = result["ledger_dir"] or d
-            _, status_md = run_gates("status", "--feature-dir", d)
+            _, status_md = run_gates("status", "--feature-dir", d, history=approval_history, queue_head=queue_head)
             result["status_md"] += status_md + "\n"
             code, fields = run_gates("get", "--feature-dir", d)
             if code != 0:
@@ -404,14 +476,40 @@ def main() -> int:
     exempt = os.environ.get("EXEMPT", "false").lower() == "true"
     closes = closing_issues(os.environ.get("PR_BODY", ""))
     listed = os.environ.get("CHANGED_FILES", "")
-    paths = listed_files(listed) if listed else changed_files(base, head)
     own_head = os.environ.get("APPROVAL_HISTORY")
+    history = own_head or "HEAD"
+    queue_head = ""
+    if os.environ.get("GITHUB_EVENT_NAME") == "merge_group" or history != "HEAD":
+        try:
+            entries = json.loads(Path(os.environ["QUEUE_ENTRIES"]).read_text(encoding="utf-8"))
+            members = queue_members(entries, base, head, os.environ["QUEUE_BASE_REF"],
+                                    int(os.environ["QUEUE_PR"]), history)
+        except (KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as exc:
+            print(f"Cannot verify merge-group attribution: {exc}", file=sys.stderr)
+            return 1
+        queue_head = head
+        paths = members.pop(history)
+        for entry, (revision, earlier) in zip(entries, members.items()):
+            # Each member has its own ownership/review run. Recheck its evidence
+            # here against the combined documents, without borrowing the last PR's history.
+            labels = entry["pullRequest"].get("labels") or {}
+            if any(label["name"] == "sdd:exempt" for label in labels.get("nodes", [])):
+                continue
+            for directory in feature_dirs(earlier):
+                code, output = run_gates("check", "--feature-dir", directory, "--require", "merge",
+                                         history=revision, queue_head=head)
+                drift = approval_drift(directory, revision, gate_output=output)
+                if code or drift:
+                    print(output, *drift, sep="\n", file=sys.stderr)
+                    return 1
+    else:
+        paths = listed_files(listed) if listed else changed_files(base, head)
     result = evaluate(paths, draft, exempt, closes, existed_at(base),
                       unresolved=int(os.environ.get("UNRESOLVED_THREADS") or 0),
                       escalated=int(os.environ.get("ESCALATED_THREADS") or 0),
                       triage_running=os.environ.get("TRIAGE_RUNNING", "false").lower() == "true",
                       references=referenced_issues(os.environ.get("PR_BODY", "")),
-                      approval_history=own_head or "HEAD",
+                      approval_history=history, queue_head=queue_head,
                       uncovered=lambda: review_required(os.environ.get("COPILOT_REVIEWS", ""),
                                                         os.environ.get("BASE_REF", ""), own_head or head))
 

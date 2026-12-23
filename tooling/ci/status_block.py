@@ -208,6 +208,10 @@ def feature_summary(ledger_dir: Path, snapshot: dict, paths: list[str] | None, n
         action = "Agent continues the current stage"
 
     rows = [("Stage", stage), ("Tasks", progress), ("Next", action), ("Changes", change_scope(ledger_dir, paths))]
+    if decision := snapshot.get("evidence"):
+        gaps = "missing: " + ", ".join(decision["missing"]) if decision["missing"] else "none due"
+        summary = f"{decision['track']} — {decision['reason']}; {gaps}"
+        rows.append(("Evidence", html.escape(summary, quote=False).translate(QUESTION_ESCAPES)))
     lines = ["| Field | Status |", "| --- | --- |"]
     for label, value in rows:
         # Keep literal separators in the cell without escaping links or inline commands.
@@ -267,13 +271,14 @@ def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict |
            legacy: bool = False, handoff: notify.Handoff | None = None) -> str:
     """The whole block, markers included. Links are absolute: relative links in a
     pull request description resolve against the pull request's page."""
+    feature = snapshot is not None and snapshot["kind"] == "sdd"
     files = ASSESSMENT_FILES if (ledger_dir / "intake.md").exists() else FEATURE_FILES
-    base = f"{blob_base}/{quote(ledger_dir.as_posix(), safe='/:')}"
+    directory = f"specs/{ledger_dir.name}" if feature else ledger_dir.as_posix()
+    base = f"{blob_base}/{quote(directory, safe='/:')}"
     links = [f"[{name[:-3]}]({base}/{name})"
              for name in files if (ledger_dir / name).exists()]
     metadata, questions = open_questions(ledger_dir)
     lines = [START, "<!-- SDD gates rewrites this block from the ledger on every run. -->", "### SDD status", ""]
-    feature = snapshot is not None and snapshot["kind"] == "sdd"
     gate = metadata.get("gate")
     approval_ids = metadata.get("approval", "").split()
     approval = (feature and snapshot["phase"] == "approval" and not metadata.get("blocked") and len(questions) == 1
@@ -289,7 +294,21 @@ def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict |
                 status_md = status_md.replace(notice[0], "")
         lines.append(feature_summary(ledger_dir, snapshot, paths, note, pr_url,
                                      metadata=metadata, question_count=count))
-        lines += ["", "<details open>", "<summary>Gate details</summary>", "", status_md.strip(), "", "</details>"]
+        supporting = []
+        if decision := snapshot.get("evidence"):
+            # The local gate row is already shown in the mobile summary.
+            status_md = re.sub(r"^\| \*\*Evidence\*\* \| .*\n?", "", status_md, count=1, flags=re.M)
+            for link in decision.get("links", []):
+                name = link.removeprefix(directory + "/")
+                if not re.fullmatch(r"research\.md|data-model\.md|quickstart\.md|contracts/[\w.-]+\.md", name):
+                    continue
+                path = ledger_dir / name
+                if path.is_file() and path.resolve() == path.absolute():
+                    supporting.append(f"[{name[:-3]}]({base}/{quote(name)})")
+        lines += ["", "<details open>", "<summary>Gate details</summary>", "", status_md.strip()]
+        if supporting:
+            lines += ["", "Supporting evidence: " + " · ".join(supporting)]
+        lines += ["", "</details>"]
         if evidence:
             lines += ["", evidence]
     else:

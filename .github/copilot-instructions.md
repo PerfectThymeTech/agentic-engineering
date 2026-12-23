@@ -162,10 +162,19 @@ approve, merge or enqueue the PR as part of a repair.
 
 #### Non-negotiables
 
-- This repository explicitly requests every Spec Kit artifact, by path, in
-  every SDD session: create and update `specs/<NNN>-<slug>/spec.md`,
-  `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, `contracts/`,
-  `tasks.md`, `questions.md`, `checklists/`, and `gates.md` without asking.
+- This repository explicitly requests the applicable artifacts in every
+  SDD session: `specs/<NNN>-<slug>/spec.md`, `plan.md`, `tasks.md` and `gates.md`,
+  plus `questions.md` and `checklists/` as the decision and quality rules
+  require. Create and update them without asking. Derive scope from facts;
+  consult `gates.py status --format json --feature-dir <dir>` before generating
+  supporting documents. Never choose by label, diff size or preference.
+  For a proven lightweight repair, keep the exact requirement link, expected
+  outcome, justified plan and checks, first failing test, linked fix and
+  regression evidence in the ledger; no placeholder designs. For standard
+  and high-risk work include `research.md`, `data-model.md` and `quickstart.md`,
+  `contracts/` for interfaces and all applicable visual, accessibility,
+  index, compatibility, transition, rollout and recovery evidence.
+  Unknowns retain plausible obligations. No track waives a gate.
   They're the feature's deliverables, not notes. Only the human gates wait
   for a person: clarify questions, analyze findings, approval to implement,
   and an open converge question (a budget or phase pause isn't a gate; the
@@ -176,17 +185,30 @@ approve, merge or enqueue the PR as part of a repair.
   closes only with human answers.
 - Implement only after the ledger shows `approval: approved`. Converge until
   the result is `Converged`.
+- On every resume, direct entry to implement or converge, before adding
+  or starting follow-ups and before declaring either stage complete, compare
+  the issue, linked authority and approved design in PR history with current
+  artifacts and the full diff including uncommitted changes. Retain every
+  approved obligation plus all new impacts. Record the comparison and any
+  escalation reason with `gates.py log` per `/speckit-agentic-start` step 3.
+  Stop for changed or unverifiable scope: reopen `clarify=pending` and all
+  later gates. Recheck affected decisions and require fresh human approval.
 - Changing an approved design reopens its gates. Use
   `gates.py set --feature-dir <dir> ...` and log the reason with
   `gates.py log`:
   - A `spec.md` change sets `clarify=pending` and every later gate to
     `pending` (with `approved_by=`).
   - A `plan.md` change sets `tasks`, `analyze`, and `approval` to `pending`
+    and clears `approved_by`. Losing an approved list-wide constraint in
+    `tasks.md` requires the same reset.
+  - Removing or rewording a task sets `analyze` and `approval` to `pending`
     and clears `approved_by`.
-  - Removing or rewording a task sets `analyze` and `approval` to `pending`.
   - After implementation started, also set
     `implement=pending converge=pending`.
-  - Ticking off or adding tasks reopens nothing. `SDD gates` fails otherwise.
+  - Check every transition and the working design. Keep the strongest
+    outstanding reset. Record the reset with or after the relevant edit.
+  - With unchanged scope, ticks and in-scope additions alone reopen nothing
+    and do not repeat decisions. `SDD gates` fails otherwise.
 - Never put implementation evidence in `tasks.md`, even if an approved task
   asks for notes beside or under it. Do the work and record observed results,
   allocations and other evidence in ledger history (`gates.py log`), the

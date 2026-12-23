@@ -34,6 +34,25 @@ ledger history (`gates.py log`), the feature's `research.md` or the pull request
 Never direct evidence anywhere in `tasks.md`, including beside or under a task.
 Adding a note to an approved task reopens approval.
 
+**Reassess scope** on direct entry, before every pass and before appending
+or reopening work. Compare the issue, linked authority, approved design in
+PR history, observations and actual diff including uncommitted changes.
+Include proposed follow-ups and retain all prior and newly applicable
+evidence. Record the comparison with `gates.py log` (for pre-scope approvals
+use the implementation command's staged `reassessment`). If scope changed
+or cannot be verified, stop, log why and reopen the affected gates per
+`/speckit-agentic-start` step 3. Never rely on approval of the
+original tasks alone.
+
+Read `gates.py status --format json` and check `evidence.required`.
+Never append tasks solely for `evidence.omitted`.
+Verify the repair's first failing test and linked fix, including matching
+failure then pass in ledger history.
+Apply project validators to each appended task independently: keep required
+companions (a diagram and its index entry, citation and registration, setting
+and revalidation row) in the same push. Include the supported check and
+expected outcome. Do not invent a command or waive other checks.
+
 0. **Ingest pending answers.** If `<FEATURE_DIR>/questions.md` has
    `gate: converge` and `status: open`, read the human's direction from the
    user input or the triggering pull request comment. For example: `Q1: A`
@@ -64,9 +83,11 @@ Adding a note to an approved task reopens approval.
    Task ticks and genuinely new in-scope additions alone do not change intent.
    For drift, stop repairs, apply the earliest affected reset below, log why
    with `gates.py log`, push and return to `/speckit-agentic-start`
-   for the human gates. Never reset counters for ordinary drift.
+   for the human gates. Check every transition and the working design.
+   Keep the strongest outstanding reset. Record the reset with or after
+   the relevant edit. Never reset counters for ordinary drift.
    - Spec or scope: `gates.py set clarify=pending plan=pending tasks=pending analyze=pending approval=pending approved_by= implement=pending converge=pending awaiting=agent`
-   - Plan: `gates.py set tasks=pending analyze=pending approval=pending approved_by= implement=pending converge=pending awaiting=agent`
+   - Plan or loss of an approved list-wide constraint: `gates.py set tasks=pending analyze=pending approval=pending approved_by= implement=pending converge=pending awaiting=agent`
    - Removed or reworded task (including indented checks): `gates.py set analyze=pending approval=pending approved_by= implement=pending converge=pending awaiting=agent`
 2. **Start each pass, including final.** Run `gates.py converge-limit` first.
    Exit 1 goes directly to step 5, any other error stops. For open tasks or
@@ -75,6 +96,12 @@ Adding a note to an approved task reopens approval.
    `gates.py set converge=in-progress awaiting=agent`, then `gates.py budget`.
    On non-zero exit pause (step 6). A skipped pass changes neither counter.
    Use `gates.py get converge_passes` plus one as lifetime ordinal `<n>`.
+
+   **For review-driven repairs after convergence**, when the ledger says
+   `converge=converged`, start a fresh convergence pass and set
+   `converge=in-progress` before checking tasks or applying any repair. Never
+   repair first while the ledger still claims convergence is complete and its
+   final proof remains due.
 
    Run core prerequisites and steps 1–3. For each operation below send one
    JSON object on stdin to `python3 .specify/extensions/agentic/scripts/python/convergence.py`
@@ -161,6 +188,22 @@ Adding a note to an approved task reopens approval.
 
    - Only `next=eligible` with `eligible=true`, full current coverage, no
      gaps or open tasks and every applicable check passing can finish.
+     Reassess scope against the final diff as above, even without a restart.
+     For every track use `gates.py log` with one argument: `final-reassessment`
+     followed by a space and JSON `{"type":"full","changes":"<actual comparison and evidence reference>","request":<this pass's assess request>}`.
+     Copy `request` unchanged: the exact `operation: assess` input sent to
+     `convergence.py`. Commit the code first so the snapshot's `tree` is
+     `head`'s tree. The logger and later checks recompute the assessment and
+     reject it unless it is an eligible full pass with complete coverage, no
+     repairs and every check `success`, for this feature, the active
+     approval, the next pass number, the current spec, plan, tasks and
+     constitution digests, every task and every defined FR and SC key, and a
+     `head` in this history whose code is the code checked now. The logger
+     then binds the approval, pass and checked code snapshot. Never record
+     this for a focused or incomplete pass. Then run
+     `gates.py check --through completion`. Missing, stale or
+     mismatched evidence blocks convergence; route it to `collect_evidence`.
+     If all checks pass, proceed:
      Run `gates.py set converge=converged implement=done awaiting=agent converge_passes=<n>`
      and `gates.py log "converged after <n> pass(es); tests green"`. Push,
      report `Converged` and run the post-execution hooks. This never replaces
@@ -191,7 +234,10 @@ Adding a note to an approved task reopens approval.
    lines and order. Apply `repairs.append` once for genuinely new in-scope
    outcomes only, following core step 7's format, severity order and IDs above
    the existing maximum. Never create an empty phase. For `implement` resume
-   existing open tasks. Run `gates.py set implement=in-progress`, then
+   existing open tasks. Before handoff, reassess the actual task changes
+   and run `gates.py check --through tasks`. Stop for missing evidence or
+   a scope change. Only in-scope repairs retain approval.
+   Run `gates.py set implement=in-progress`, then
    `gates.py progress` to locate the first open phase, including reopened
    work. Push the task changes and ledger together. If this session already
    implemented tasks, pause (step 6). Otherwise run `/speckit-implement`
