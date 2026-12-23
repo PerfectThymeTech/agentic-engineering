@@ -310,10 +310,11 @@ dispatch or live read.
   `tooling/tests/test_timeline_omission.py`; before the repair they fail
   with `source_unavailable` where `rate_reserve` is expected: a REST 200
   whose body is too large with low headers, a baseline 200 with an invalid
-  body and low headers, a GraphQL 200 with `errors` and no usable
-  `rateLimit` or an unreadable body and low headers, a GraphQL response
-  with a `rateLimit` above and headers below the reserve, and a GraphQL
-  non-200 whose readable body reports a low `rateLimit`; each stops with
+  body and low headers, a baseline 200 with a valid body above and headers
+  below the reserve, a GraphQL 200 with `errors` and no usable `rateLimit`
+  or an unreadable body and low headers, a GraphQL 200 with or without
+  `errors` whose `rateLimit` is above and headers below the reserve, and a
+  GraphQL non-200 whose readable body reports a low `rateLimit`; each stops with
   `rate_reserve` after 1 request and the fake transport records no later
   request. Positive controls: usable reports above the reserve continue
   as before; a failure without any usable reported allowance (missing,

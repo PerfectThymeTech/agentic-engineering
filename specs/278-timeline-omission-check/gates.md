@@ -157,3 +157,4 @@ on the human's behalf.
 - 2026-12-23 — plan created or updated: design revision 4 (P278i Q19: B): plan Budget 'Every reported allowance' replaces the design revision 3 error-response rule; research R5, data-model, contracts/output.md, contracts/review-checklist.md and quickstart revised; no code, test, docs or workflow change
 - 2026-12-23 — tasks created or updated: design revision 4 adds Phase 11 (T025, US2, one offline transport and reader repair, tests first); the Polish phase becomes Phase 12 and T024 is reworded to cover Phases 9 to 11; T001-T023 unchanged
 - 2026-12-23 — analyze reset for design revision 4; P278h Q18: A approval of design 3d275a7 superseded
+- 2026-12-23 — tasks refined before analyze pass 7: T025's failing-test list names the baseline and GraphQL 200 cases where a body report is above and a header report below the reserve (plan Budget, FR-009 as revised by P278i Q19: B); tasks=done stays
