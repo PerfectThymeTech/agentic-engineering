@@ -104,8 +104,9 @@ the live readers can't be affected (FR-015).
   `sdd:review-triage` each become a `ReviewStart`
   ([data model](data-model.md)). Event identity is the global node ID: REST
   `node_id` and GraphQL `id`, the same pairing `triage_sweep` already uses.
-  Actor identity is the numeric account ID together with the account node ID
-  (REST `actor.id` and `actor.node_id`; GraphQL `actor { ... on Bot { databaseId id } }`).
+  Actor identity is the numeric account ID with the Bot account type (REST
+  `actor.id` and `actor.type`; GraphQL `actor { __typename ... on Bot { databaseId } }`).
+  The actor node ID isn't used, because its format can differ between the APIs.
 - **Order and checks** ([R3](research.md#r3-ordering), [R4](research.md#r4-trusted-actor)):
   each source's own order, which must be strictly increasing in UTC seconds.
   Any tie, missing field, repeated event, untrusted actor or empty source stops

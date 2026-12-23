@@ -41,16 +41,17 @@ run without network access or credentials.
   from REST timeline events and GraphQL `LabeledEvent` nodes to
   `ReviewStart`. They follow data-model.md ReviewStart.repository,
   ReviewStart.pull request, ReviewStart.event identity,
-  ReviewStart.actor account ID, ReviewStart.actor node ID, ReviewStart.action,
+  ReviewStart.actor account ID, ReviewStart.actor type, ReviewStart.action,
   ReviewStart.label and ReviewStart.UTC time. Other events are skipped, and a
   start with a missing or malformed field stops with `invalid_event`. Add the
   trusted-actor constants (research R4) and tests that pin them. Write tests
   first in `tooling/tests/test_timeline_omission.py`, covering each field
   missing, of the wrong type or holding hostile text.
 - [ ] T003 [US1] In `tooling/ci/timeline_omission.py`, add observation
-  validation (data-model.md Observation) for `no_starts`, `repeated_event`
-  (reported as `repeated_page`), `untrusted_actor` (another account ID, a
-  matching login with another ID, or a missing actor) and `ambiguous_order`
+  validation (data-model.md Observation) for `no_starts`, `repeated_page` (a
+  repeated event identity), `untrusted_actor` (another account ID, a type
+  other than Bot, a matching login with another ID, or a missing actor) and
+  `ambiguous_order`
   (a same-second tie or times going backwards, research R3). Write tests
   first in `tooling/tests/test_timeline_omission.py`.
 - [ ] T004 [US1] In `tooling/ci/timeline_omission.py`, add
@@ -89,7 +90,7 @@ both sources twice at one head and reports through the vocabulary.
   interface, a `urllib` implementation (research R1), and the REST timeline,
   GraphQL label-history and head-check readers. The GraphQL query includes
   `totalCount`, `pageInfo`, `headRefOid`, `rateLimit` and
-  `actor { __typename ... on Bot { databaseId id } }`. Every request goes
+  `actor { __typename ... on Bot { databaseId } }`. Every request goes
   through `Budget`, and HTTP or JSON failures map to `source_unavailable`.
   Write tests first with a fake transport. They cover recorded-style pages,
   failures, a head that changes on a GraphQL page (`head_changed`), and a
@@ -98,16 +99,19 @@ both sources twice at one head and reports through the vocabulary.
 - [ ] T008 [US2] In `tooling/ci/timeline_omission.py`, add authorization
   parsing and verification following `contracts/authorization.md` (data-model.md
   Authorization) and research R6–R7. It reuses `notify.maintainers()` and binds
-  the author by account ID. Write tests first for a valid authorization, for
-  each broken rule (SC-007) and for hostile comment text. Every failure stops
-  before any history request.
+  the author by account ID. Check 8 is the one authorization head read, which
+  counts toward the total limit only. Write tests first for a valid
+  authorization, for each broken rule (SC-007), including a declared head that
+  differs from the live head, and for hostile comment text. Every failure
+  stops before any history request.
 - [ ] T009 [US2] In `tooling/ci/timeline_omission.py`, add `run(env, transport,
   clock)` and the CLI. The run checks the default branch and attempt 1, then
   the target repository, then the authorization, then head₀, pass 1, head₁,
-  pass 2 and head₂. Then come `same_passes` and `classify`. Exit 0 when
-  classified, 1 when stopped. Write tests first for each User Story 2 scenario
-  (1–5), including the earlier sizes (7 REST pages and 1 GraphQL page) within
-  the limits.
+  pass 2 and head₂. head₀ must equal the authorized head (`head_changed`).
+  Then come `same_passes` and `classify`. Exit 0 when classified, 1 when
+  stopped. Write tests first for each User Story 2 scenario (1–5), including
+  the earlier sizes (7 REST pages and 1 GraphQL page) within the limits, and
+  for the `not_default_branch` and `wrong_repository` stops.
 - [ ] T010 [US2] Add `.github/workflows/timeline-omission-check.yml` per
   `contracts/workflow.md`. Pin checkout to the SHA and `# v7.0.1` comment
   already used in `.github/workflows/sdd-conflicts.yml`. In
@@ -150,12 +154,16 @@ can say what each outcome leaves undecided (SC-006).
   whole suite. Check: `git diff --stat origin/main -- tooling/ci/triage_sweep.py .github/workflows/sdd-gates.yml .github/workflows/sdd-review-triage.md`
   is empty, and `python3 -m unittest discover -s tooling/tests -v` (Harness
   checks, *Unit tests*) passes. Record the result in the pull request.
+- [ ] T014 Before the pull request is marked ready for review, link
+  `specs/278-timeline-omission-check/contracts/review-checklist.md` from the
+  pull request description for the FR-018 review. Check: the pull request
+  description contains the link, and it opens the checklist.
 
 ## Dependencies
 
 T001 → T002 → T003 → T004. T005 needs only T001. T006 needs T001. T007 needs
 T005 and T006. T008 needs T007. T009 needs T004 and T008. T010 needs T009.
-T011 needs T009. T012 and T013 come last. All tasks share
+T011 needs T009. T012 and T013 come last, then T014. All tasks share
 `tooling/ci/timeline_omission.py` and its test file, so none are `[P]`.
 
 ## Implementation Strategy

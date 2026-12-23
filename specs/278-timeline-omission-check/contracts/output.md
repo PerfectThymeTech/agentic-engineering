@@ -36,7 +36,7 @@ stopped=<reason>
 | `untrusted_actor` | A start isn't by the trusted actor (FR-004) |
 | `no_starts` | A source has no review starts |
 | `ambiguous_order` | Starts share a second or go backwards |
-| `head_changed` | Any head check, or a GraphQL `headRefOid`, differs from the first |
+| `head_changed` | head₀ differs from the authorized head, or a later head check or GraphQL `headRefOid` differs from head₀ |
 | `passes_differ` | The two passes of one source aren't identical |
 | `page_limit` | A read would need more than 10 pages |
 | `request_limit` | The next request would exceed 40 history requests or 60 in total |

@@ -1,12 +1,12 @@
 ---
 feature: 278-timeline-omission-check
 issue: 278
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: in-progress
+analyze: pending
 analyze_passes: 1
 accepted_risks: 0
 approval: pending
@@ -51,3 +51,6 @@ on the human's behalf.
 - 2026-12-23 — tasks created or updated
 - 2026-12-23 — analyze started: first pass on the new plan and tasks
 - 2026-12-23 — analyze pass 1: 5 finding(s) posted as questions (P278b, round 2)
+- 2026-12-23 — analyze P278b answered by @marvinbuss (Q6–Q10: A): https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7989758788; presented at https://github.com/PerfectThymeTech/agentic-engineering/blob/c5f191987129c4afbb61d5752e8ce775677e09da/specs/278-timeline-omission-check/questions.md
+- 2026-12-23 — plan updated for P278b (actor binding by account ID and Bot type; authorization head read)
+- 2026-12-23 — tasks updated for P278b (T002, T003, T007, T008, T009 reworded; T014 added)

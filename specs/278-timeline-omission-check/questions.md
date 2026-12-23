@@ -2,11 +2,11 @@
 feature: 278-timeline-omission-check
 gate: analyze
 round: 2
-status: open
+status: answered
 presentation_id: P278b
 ---
 
-# Analyze round 2 (open)
+# Analyze round 2 (answered)
 
 **P278b** — five findings from analyze pass 1 on [revision `545ceaf`](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/spec.md) (spec, plan and tasks).
 
@@ -31,13 +31,19 @@ or authorizes a hosted read.
 Earlier decisions: [clarify round 1, P278a](https://github.com/PerfectThymeTech/agentic-engineering/blob/5d57bc04c4eb5bf10ee8084b69e62e355230e770/specs/278-timeline-omission-check/questions.md)
 (answered by @marvinbuss; recorded in the [spec Clarifications](spec.md#session-2026-12-23)).
 
+**Answered:** [@marvinbuss answered Q6: A, Q7: A, Q8: A, Q9: A, Q10: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7989758788)
+on 2026-12-23. The fixes are in research.md (R4, R5), data-model.md, plan.md,
+contracts/authorization.md, contracts/output.md, contracts/review-checklist.md
+and tasks.md (T002, T003, T007, T008, T009 and new T014). None of these answers
+approves implementation, amends the #185 hold or authorizes a hosted read.
+
 ### Analysis scan
 
 ```json
 {"revision": "545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77", "pass": 1, "finding_ids": ["I1", "I2", "T1", "C1", "C2"]}
 ```
 
-## Ready
+## Ready (answered)
 
 ## Q6: Actor identity binding
 
@@ -55,6 +61,8 @@ Why it matters: If the formats differ, every valid start stops the run as untrus
 | B | Keep the node ID too, and request the same format from both APIs with GitHub's next-ID header. Pin both constants. |
 | C | Keep the current design. |
 | Short | Provide a different short answer (<=10 words). |
+
+**Answer:** A — match the actor by numeric account ID and Bot type; the node ID is dropped. ([@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7989758788))
 
 Depends on: none. Covers: [spec.md#L186](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/spec.md#L186), [spec.md#L200](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/spec.md#L200), [research.md#L50-L63](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/research.md#L50-L63); I1 (HIGH).
 Scope, premises and consequences: How the trusted actor is matched in both sources (FR-001, FR-004). Numeric account IDs (REST actor.id, GraphQL databaseId) are immutable and the same in both APIs. Node ID formats can differ between the APIs for the same account. With A, a valid bot start can't fail because of an ID format, and a login is still never used. With B, the check depends on a format header and pins two constants. With C, a format difference stops every run.
@@ -76,6 +84,8 @@ Why it matters: As written, a run with a bad authorization still makes one histo
 | C | Bind the head only after pass 1. |
 | Short | Provide a different short answer (<=10 words). |
 
+**Answer:** A — one authorization head read, counted only in the total limit; head₀ must equal it. ([@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7989758788))
+
 Depends on: none. Covers: [spec.md#L221-L232](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/spec.md#L221-L232), [spec.md#L299-L300](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/spec.md#L299-L300), [contracts/authorization.md#L20-L30](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/contracts/authorization.md#L20-L30); I2 (HIGH).
 Scope, premises and consequences: The order of requests before the first history read (FR-012, SC-003). FR-009 counts head checks as history requests. SC-003 requires zero history requests for a run without a valid authorization. With A, an authorization with a wrong head costs one request towards the total limit and none towards history. With B, SC-003 is weakened. With C, the head isn't bound before reading.
 
@@ -95,6 +105,8 @@ Why it matters: An unlisted stop reason would break the fixed output contract or
 | B | Add repeated_event to contracts/output.md and keep both reasons. |
 | C | Accept as a known risk. |
 | Short | Provide a different short answer (<=10 words). |
+
+**Answer:** A — `repeated_page` everywhere. ([@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7989758788))
 
 Depends on: none. Covers: [data-model.md#L29](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/data-model.md#L29), [contracts/output.md#L34](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/contracts/output.md#L34); T1 (MEDIUM).
 Scope, premises and consequences: The fixed stop-reason list (FR-008, FR-013). contracts/output.md is the fixed list; data-model.md uses another name. With A, the list stays as it is. With B, the list gains a more specific reason.
@@ -116,6 +128,8 @@ Why it matters: FR-018's review may happen without the four topics in front of t
 | C | Accept as a known risk. |
 | Short | Provide a different short answer (<=10 words). |
 
+**Answer:** A — new task T014 links the review checklist from the PR description. ([@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7989758788))
+
 Depends on: none. Covers: [spec.md#L276-L279](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/spec.md#L276-L279), [contracts/review-checklist.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/contracts/review-checklist.md); C1 (MEDIUM).
 Scope, premises and consequences: Where reviewers find the four review topics (FR-018). The checklist is in contracts/review-checklist.md. Reviewers read the pull request and the documentation. With A, reviewers see it on the PR they review. With B, it stays with the documentation after merge too.
 
@@ -135,6 +149,8 @@ Why it matters: SC-001 needs one offline example for every stop reason; two woul
 | B | Add a separate task for these tests. |
 | C | Accept as a known risk. |
 | Short | Provide a different short answer (<=10 words). |
+
+**Answer:** A — T009's tests name `not_default_branch` and `wrong_repository`. ([@marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7989758788))
 
 Depends on: none. Covers: [spec.md#L295-L296](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/spec.md#L295-L296), [tasks.md#L104-L109](https://github.com/PerfectThymeTech/agentic-engineering/blob/545ceaf9bd1ccbc201b71e5b24d85c2e736b7a77/specs/278-timeline-omission-check/tasks.md#L104-L109); C2 (LOW).
 Scope, premises and consequences: Offline tests for SC-001. SC-001 needs one example for each stop reason. With A, every stop reason is reached through run(). With B, some are only rendered.

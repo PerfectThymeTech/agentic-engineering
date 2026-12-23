@@ -10,7 +10,7 @@ All of these exist only in memory, and nothing is stored.
 | pull request | the target constant | the target constant | must equal 185 |
 | event identity | `node_id` | `id` | non-empty string, unique within a source |
 | actor account ID | `actor.id` | `actor.databaseId` (Bot) | must equal the trusted bot's ID |
-| actor node ID | `actor.node_id` | `actor.id` (Bot) | must equal the trusted bot's node ID |
+| actor type | `actor.type` | `actor.__typename` | must equal `Bot` |
 | action | `event == "labeled"` | `__typename == "LabeledEvent"` | normalized to `labeled` |
 | label | `label.name` | `label.name` | `sdd:review-triage` |
 | UTC time | `created_at` | `createdAt` | `YYYY-MM-DDTHH:MM:SSZ` |
@@ -26,7 +26,7 @@ The ordered tuple of `ReviewStart`s from one complete read of one source at one
 head. Validation:
 
 - not empty (`no_starts`);
-- no repeated event identity (`repeated_event`);
+- no repeated event identity (`repeated_page`);
 - every actor trusted (`untrusted_actor`);
 - times strictly increasing (`ambiguous_order`).
 
@@ -54,9 +54,9 @@ One of:
 - `Stopped(reason)`, where `reason` comes from the [fixed list](contracts/output.md).
 
 ```text
-authorize ─fail→ Stopped
+authorize (checks 1–7, then the authorization head read) ─fail→ Stopped
     │ok
-head₀ → pass1(REST, GraphQL) → head₁ → pass2(REST, GraphQL) → head₂ ─any change/limit/invalid→ Stopped
+head₀ (must equal the authorized head) → pass1(REST, GraphQL) → head₁ → pass2(REST, GraphQL) → head₂ ─any change/limit/invalid→ Stopped
     │all equal
 compare(pass1.REST, pass1.GraphQL) → Classified
 ```

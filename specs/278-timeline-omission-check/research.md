@@ -48,19 +48,21 @@ and from how this repository already uses those APIs.
 
 ## R4. Trusted actor
 
-- **Decision**: The trusted actor is GitHub Actions' bot, identified by both
-  account ID `41898282` and the bot's account node ID. The REST timeline gives
-  `actor.id` and `actor.node_id`. The GraphQL query adds
-  `actor { __typename ... on Bot { databaseId id } }`. Every start in either
-  source must match both values. Otherwise the check stops with
-  `untrusted_actor`.
-- **Rationale**: Q1 (spec Clarifications). The triage workflow adds the lock
-  with its own job token (`.github/workflows/sdd-review-triage.md`), and that
-  token acts as this bot. The login is never used for identity (FR-001).
-- **Open check for implementation**: the bot's node ID constant has to be
-  taken from GitHub's public user API for `github-actions[bot]`. That is a
-  public read, not a #185 read. A test pins it, and the reviewers confirm it
-  (review checklist, identity binding).
+- **Decision**: The trusted actor is GitHub Actions' bot, identified by the
+  numeric account ID `41898282` and the Bot account type. The REST timeline
+  gives `actor.id` and `actor.type` (`Bot`). The GraphQL query adds
+  `actor { __typename ... on Bot { databaseId } }` (`__typename` `Bot`). Every
+  start in either source must match both values. Otherwise the check stops
+  with `untrusted_actor`. The actor's node ID isn't used, because REST and
+  GraphQL can return different node ID formats for the same account.
+- **Rationale**: Q1 (spec Clarifications), and analyze Q6 (P278b, answered A by
+  @marvinbuss). The triage workflow adds the lock with its own job token
+  (`.github/workflows/sdd-review-triage.md`), and that token acts as this bot.
+  The numeric account ID is immutable and the same in both APIs. The login is
+  never used for identity (FR-001).
+- **Alternatives**: Also matching the actor node ID, with a header asking both
+  APIs for the same format. Rejected (Q6): it depends on a format header and
+  pins a second constant without binding identity any better.
 
 ## R5. Budget
 
@@ -68,7 +70,10 @@ and from how this repository already uses those APIs.
   - pages per read (≤ 10);
   - history requests, meaning timeline pages, GraphQL pages and head checks
     (≤ 40);
-  - all requests, history and authorization alike (≤ 60);
+  - all requests, history and authorization alike (≤ 60). The one
+    authorization head read (authorization check 8) counts here only, not as a
+    history request, so a run without a valid authorization makes zero history
+    requests (SC-003; analyze Q7, P278b, answered A by @marvinbuss);
   - a 3-minute deadline that starts with the first history request;
   - a 5-minute deadline that starts when the job's script starts. The
     workflow also sets `timeout-minutes: 5`.

@@ -26,13 +26,19 @@ The workflow is then dispatched with input `authorization=<comment ID>`.
    (GraphQL `lastEditedAt` is null).
 4. It contains exactly one block, with exactly these seven keys, once each.
 5. `repository`, `pull_request` and `workflow` equal the constants. `revision`
-   equals `GITHUB_SHA`. `run_number` equals `GITHUB_RUN_NUMBER`. `head` equals
-   #185's live head (the first head check).
+   equals `GITHUB_SHA`. `run_number` equals `GITHUB_RUN_NUMBER`.
 6. `hold_amendment` is a comment URL on #185 that can be read and was created
    before the authorization. Its wording isn't judged (Q3).
 7. The author's login is a listed maintainer (R6), and the permission lookup
    returns the same account ID with `admin`, `maintain` or `write`.
+8. Only after checks 1 to 7 pass, one authorization head read: `head` equals
+   #185's live head. This read counts toward the 60 requests in total but not
+   toward the 40 history requests, so a run without a valid authorization
+   makes zero history requests (SC-003). Its failure stops with
+   `source_unavailable`.
 
-Checks 2 to 7 stop with `authorization_mismatch`. The authorization is
+Checks 2 to 8 stop with `authorization_mismatch`, except a failed read in
+check 8. The first history head check (head₀) must then equal the authorized
+head, or the run stops with `head_changed`. The authorization is
 single-use: it names one run number, and only attempt 1 runs. A stopped run
 uses it up.

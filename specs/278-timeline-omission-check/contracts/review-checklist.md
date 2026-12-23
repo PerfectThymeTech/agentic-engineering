@@ -5,8 +5,8 @@ items. The author of the check doesn't tick them.
 
 ## Identity binding
 
-- [ ] Starts are matched by event node ID, actor account ID and actor node ID,
-  never by login, count or time alone.
+- [ ] Starts are matched by event node ID, actor account ID and the Bot actor
+  type, never by login, count or time alone.
 - [ ] The trusted actor constants are GitHub Actions' bot, and the tests pin
   them.
 - [ ] The authorization author is bound by account ID across the comment and
