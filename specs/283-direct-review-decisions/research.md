@@ -280,3 +280,22 @@ session then finished T003. What the code does now:
 - **Left for later tasks.** `decisive_boundaries` keeps the old round logic in two private helpers until
   T007. The pre-check (T005), the snapshot (T006) and the publication guard's lock stamp (T004) are
   unchanged, so on this branch they can still differ from the sweep and gates.
+
+## Implementation notes — T005 and T006 (observed 2026-12-23)
+
+- **T005 (done).** The pre-check step runs `triage_sweep.py --precheck` from the default branch
+  (`triage_precheck`): closed, draft and fork PRs skip; a numeric `DECISION_ID` dispatch runs; otherwise
+  it counts `follow` findings, and an approval counts only those with a decision. An incomplete read fails
+  the step with no `needs_triage` output. Until T007 the shared reader still reads label history when
+  `decisive_boundaries` are present, so the #185 replay checks the pre-check only on complete history.
+  The step's `grep -q -- '--precheck'` guard fails closed until this branch is merged, because the harness
+  comes from the default branch.
+- **T006 scope.** The snapshot step ("Write the review threads for the agent") is about 540 lines of inline
+  Python, and 41 tests call `self.snapshot(...)`. Parts to replace: `locks_q`, `starts`, `round_start`,
+  the per-thread `since`/`check_since` cutoffs, and the corroboration block that compares
+  REST and GraphQL starts (`start != corroborated`). Parts to keep: the thread and comment validation,
+  `group_source`, the readable/writer checks, `priority`, `route` and the outputs (`run_agent`, `tier`,
+  `model`, `route`, `inline_guards`). Each thread's `pending_decision` and the new `decision_line` should
+  come from `thread_state` (`FindingState.decision`, rendered with `triage_decisions.audit_line`,
+  `recheck_line` or `none_line`). The tests that expect old round attribution in `check_review_readers` and the #185 replay
+  (`stages` there) move to the shared rule's `follow` list, as the pre-check's did in T005.
