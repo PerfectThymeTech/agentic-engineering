@@ -1,10 +1,12 @@
 import io
+import json
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tooling/ci"))
@@ -497,6 +499,307 @@ class BudgetTest(unittest.TestCase):
     def test_unknown_api(self):
         with self.assertRaises(ValueError):
             self.budget.request("other")
+
+
+HEAD = "a" * 40
+REST_RATE = {"x-ratelimit-remaining": "4990", "x-ratelimit-limit": "5000"}
+GRAPHQL_RATE = {"remaining": 4990, "limit": 5000}
+REPO_PATH = f"/repos/{tom.REPOSITORY}"
+
+
+def respond(data, status=200, headers=None, raw=None):
+    body = raw if raw is not None else json.dumps(data).encode()
+    return tom.Response(status, dict(REST_RATE if headers is None else headers), body)
+
+
+def timeline_events(starts, others=0):
+    """`starts` REST lock starts, one second apart, after `others` unrelated events."""
+    events = [{"event": "commented", "node_id": f"IC_{i}"} for i in range(others)]
+    return events + [rest_event(node=f"LE_{i}", when=f"2026-01-01T00:{i // 60:02d}:{i % 60:02d}Z")
+                     for i in range(1, starts + 1)]
+
+
+def history_nodes(starts):
+    return [graphql_node(node=f"LE_{i}", when=f"2026-01-01T00:{i // 60:02d}:{i % 60:02d}Z")
+            for i in range(1, starts + 1)]
+
+
+class FakeGitHub:
+    """An in-memory GitHub: REST GETs and GraphQL queries only, every call recorded."""
+
+    def __init__(self, timeline=(), history=(), head=HEAD):
+        self.timeline, self.history, self.head = list(timeline), list(history), head
+        self.calls = []
+        self.patch = {}
+        self.records = {}
+
+    def send(self, method, url, body, timeout):
+        self.calls.append((method, url, body, timeout))
+        if method == "POST" and url == tom.GRAPHQL_URL:
+            payload = json.loads(body)
+            route = "labels" if "timelineItems" in payload["query"] else "edits"
+        elif method == "GET":
+            payload = None
+            route = self.route(urlsplit(url).path)
+        else:
+            raise AssertionError(f"unexpected {method} {url}")
+        default = getattr(self, route)
+        hook = self.patch.get(route)
+        return hook(self, url, payload, default) if hook else default(url, payload)
+
+    def route(self, path):
+        if path == f"{REPO_PATH}/pulls/185":
+            return "pull"
+        if path.endswith("/issues/185/timeline"):
+            return "timeline_page"
+        for prefix, route in ((f"{REPO_PATH}/issues/comments/", "comment"),
+                              (f"{REPO_PATH}/actions/runs/", "run"),
+                              (f"{REPO_PATH}/collaborators/", "permission")):
+            if path.startswith(prefix):
+                return route
+        raise AssertionError(f"unexpected GET {path}")
+
+    def pull(self, url, payload):
+        return respond({"number": 185, "head": {"sha": self.head}})
+
+    def timeline_page(self, url, payload):
+        page = int(parse_qs(urlsplit(url).query).get("page", ["1"])[0])
+        count = max(1, -(-len(self.timeline) // 100))
+        link = f"https://api.github.com/repositories/1/issues/185/timeline?per_page=100&page="
+        rels = []
+        if page < count:
+            rels += [f'<{link}{page + 1}>; rel="next"', f'<{link}{count}>; rel="last"']
+        if page > 1:
+            rels += [f'<{link}{page - 1}>; rel="prev"', f'<{link}1>; rel="first"']
+        headers = dict(REST_RATE, **({"link": ", ".join(rels)} if rels else {}))
+        return respond(self.timeline[(page - 1) * 100:page * 100], headers=headers)
+
+    def history_page(self, cursor):
+        start = int(cursor[1:]) if cursor else 0
+        nodes = self.history[start:start + 100]
+        more = start + 100 < len(self.history)
+        return {"totalCount": len(self.history), "nodes": nodes,
+                "pageInfo": {"hasNextPage": more, "endCursor": f"c{start + 100}" if more else None}}
+
+    def labels(self, url, payload):
+        connection = self.history_page(payload["variables"]["cursor"])
+        return respond({"data": {"rateLimit": GRAPHQL_RATE, "repository": {"pullRequest": {
+            "headRefOid": self.head, "timelineItems": connection}}}})
+
+    def methods(self):
+        return {(method, url if method == "POST" else "GET") for method, url, _, _ in self.calls}
+
+
+class ReaderTest(unittest.TestCase):
+    def setUp(self):
+        self.github = FakeGitHub(timeline_events(12, others=600), history_nodes(19))
+        self.budget = tom.Budget(Clock())
+        self.reader = tom.Reader(self.github, self.budget)
+
+    def assertStops(self, reason, make):
+        with self.assertRaises(tom.Stop) as caught:
+            make()
+        self.assertEqual(caught.exception.reason, reason)
+
+    def test_reads_the_earlier_sizes(self):
+        timeline = tom.read_timeline(self.reader)
+        history = tom.read_history(self.reader, HEAD)
+        self.assertEqual((len(timeline), len(history)), (12, 19))
+        self.assertEqual(timeline[0], start(node="LE_1"))
+        self.assertEqual(history[0], start(node="LE_1"))
+        self.assertEqual((self.budget.history, self.budget.total), (8, 8))
+
+    def test_history_paging(self):
+        self.github.history = history_nodes(119)
+        self.assertEqual(len(tom.read_history(self.reader, HEAD)), 119)
+        self.assertEqual(self.budget.history, 2)
+
+    def test_head(self):
+        self.assertEqual(tom.read_head(self.reader), HEAD)
+        self.assertEqual(tom.read_head(self.reader, history=False), HEAD)
+        self.assertEqual((self.budget.history, self.budget.total), (1, 2))
+        for head in (None, "A" * 40, "a" * 39, HOSTILE):
+            with self.subTest(head=head):
+                self.github.head = head
+                self.assertStops("source_unavailable", lambda: tom.read_head(self.reader))
+
+    def test_only_get_and_the_graphql_query_endpoint(self):
+        tom.read_head(self.reader)
+        tom.read_timeline(self.reader)
+        tom.read_history(self.reader, HEAD)
+        self.assertEqual(self.github.methods(), {("GET", "GET"), ("POST", tom.GRAPHQL_URL)})
+        for method, url, body, _ in self.github.calls:
+            self.assertTrue(url.startswith("https://api.github.com/"))
+            if method == "POST":
+                query = json.loads(body)["query"]
+                self.assertTrue(query.lstrip().startswith("query"))
+                self.assertNotIn("mutation", query)
+        for text in (tom.HISTORY_QUERY, tom.EDITS_QUERY):
+            self.assertIn("rateLimit { remaining limit }", text)
+            self.assertNotIn("mutation", text)
+        for field in ("totalCount", "pageInfo", "headRefOid",
+                      "actor { __typename ... on Bot { databaseId } }"):
+            self.assertIn(field, tom.HISTORY_QUERY)
+
+    def test_head_changes_on_a_graphql_page(self):
+        self.github.history = history_nodes(150)
+
+        def move(github, url, payload, default):
+            response = default(url, payload)
+            github.head = "b" * 40
+            return response
+
+        self.github.patch["labels"] = move
+        self.assertStops("head_changed", lambda: tom.read_history(self.reader, HEAD))
+        self.assertEqual(self.budget.history, 2)
+
+    def test_failures_are_source_unavailable(self):
+        failures = {
+            "status": lambda g, u, p, d: respond({}, status=502),
+            "redirect": lambda g, u, p, d: respond({}, status=301),
+            "json": lambda g, u, p, d: respond(None, raw=b"<html>" + HOSTILE.encode()),
+            "bytes": lambda g, u, p, d: respond(None, raw=b"\xff\xfe"),
+            "error": lambda g, u, p, d: (_ for _ in ()).throw(OSError(HOSTILE)),
+            "not a response": lambda g, u, p, d: {"status": 200},
+            "rate headers": lambda g, u, p, d: respond({}, headers={}),
+        }
+        for name, hook in failures.items():
+            for route, read in (("timeline_page", lambda r: tom.read_timeline(r)),
+                                ("pull", lambda r: tom.read_head(r))):
+                with self.subTest(name=name, route=route):
+                    github = FakeGitHub(timeline_events(3), history_nodes(3))
+                    github.patch[route] = hook
+                    reader = tom.Reader(github, tom.Budget(Clock()))
+                    self.assertStops("source_unavailable", lambda: read(reader))
+
+    def test_graphql_failures_are_source_unavailable(self):
+        bodies = [{"errors": [{"message": HOSTILE}]}, {"data": None}, [],
+                  {"data": {"rateLimit": GRAPHQL_RATE, "repository": None}},
+                  {"data": {"rateLimit": GRAPHQL_RATE,
+                            "repository": {"pullRequest": {"headRefOid": HEAD}}}},
+                  {"data": {"repository": {"pullRequest": {"headRefOid": HEAD}}}},
+                  {"data": {"rateLimit": {"remaining": "1"},
+                            "repository": {"pullRequest": {"headRefOid": HEAD}}}}]
+        for body in bodies:
+            with self.subTest(body=body):
+                github = FakeGitHub(history=history_nodes(3))
+                github.patch["labels"] = lambda g, u, p, d, body=body: respond(body)
+                reader = tom.Reader(github, tom.Budget(Clock()))
+                self.assertStops("source_unavailable", lambda: tom.read_history(reader, HEAD))
+
+    def test_low_reserve_on_the_first_response(self):
+        self.github.patch["pull"] = lambda g, u, p, d: respond(
+            {"head": {"sha": HEAD}}, headers={"x-ratelimit-remaining": "10", "x-ratelimit-limit": "5000"})
+        self.assertStops("rate_reserve", lambda: tom.read_head(self.reader))
+        self.assertStops("rate_reserve", lambda: tom.read_timeline(self.reader))
+        self.assertEqual(len(self.github.calls), 1)
+
+    def test_too_many_pages_stops_after_the_first(self):
+        self.github.timeline = timeline_events(5, others=1100)
+        self.assertStops("page_limit", lambda: tom.read_timeline(self.reader))
+        self.assertEqual(len(self.github.calls), 1)
+
+    def test_next_links_stay_on_the_api_and_never_repeat(self):
+        self.github.timeline = timeline_events(5, others=300)
+
+        def elsewhere(github, url, payload, default):
+            response = default(url, payload)
+            link = response.headers["link"].replace("https://api.github.com/", "https://example.test/")
+            return tom.Response(200, dict(response.headers, link=link), response.body)
+
+        def same(github, url, payload, default):
+            response = default(url, payload)
+            if "page=2" in url:
+                link = response.headers["link"].replace("page=3>", "page=2>")
+                return tom.Response(200, dict(response.headers, link=link), response.body)
+            return response
+
+        for hook, reason, calls in ((elsewhere, "incomplete_read", 1), (same, "repeated_page", 2)):
+            with self.subTest(reason=reason):
+                github = FakeGitHub(self.github.timeline)
+                github.patch["timeline_page"] = hook
+                reader = tom.Reader(github, tom.Budget(Clock()))
+                self.assertStops(reason, lambda: tom.read_timeline(reader))
+                self.assertEqual(len(github.calls), calls)
+
+    def test_repeated_graphql_cursor(self):
+        self.github.history = history_nodes(250)
+
+        def stuck(github, url, payload, default):
+            payload["variables"]["cursor"] = None
+            return default(url, payload)
+
+        self.github.patch["labels"] = stuck
+        self.assertStops("repeated_page", lambda: tom.read_history(self.reader, HEAD))
+        self.assertEqual(self.budget.history, 2)
+
+
+class FakeOpener:
+    def __init__(self, response=None, error=None):
+        self.response, self.error, self.requests = response, error, []
+
+    def open(self, request, timeout):
+        self.requests.append((request, timeout))
+        if self.error:
+            raise self.error
+        return self.response
+
+
+class FakeHTTPResponse(io.BytesIO):
+    status = 200
+    headers = {"X-RateLimit-Remaining": "4990", "Link": "<x>"}
+
+
+class UrllibTransportTest(unittest.TestCase):
+    def test_get_and_graphql_post(self):
+        opener = FakeOpener(FakeHTTPResponse(b"{}"))
+        transport = tom.UrllibTransport("token-value", opener=opener)
+        response = transport.send("GET", "https://api.github.com/repos/x", None, 7)
+        self.assertEqual((response.status, response.body), (200, b"{}"))
+        self.assertEqual(response.headers, {"x-ratelimit-remaining": "4990", "link": "<x>"})
+        request, timeout = opener.requests[0]
+        self.assertEqual((request.get_method(), timeout), ("GET", 7))
+        self.assertEqual(request.get_header("Authorization"), "Bearer " + "token-value")
+        opener.response = FakeHTTPResponse(b"{}")
+        body = json.dumps({"query": tom.HISTORY_QUERY, "variables": {}}).encode()
+        transport.send("POST", tom.GRAPHQL_URL, body, 7)
+        self.assertEqual(opener.requests[1][0].get_method(), "POST")
+
+    def test_refuses_anything_else_before_sending(self):
+        opener = FakeOpener(FakeHTTPResponse(b"{}"))
+        transport = tom.UrllibTransport("token-value", opener=opener)
+        mutation = json.dumps({"query": "mutation { x }"}).encode()
+        for method, url, body in (("DELETE", "https://api.github.com/repos/x", None),
+                                  ("PATCH", "https://api.github.com/repos/x", b"{}"),
+                                  ("POST", "https://api.github.com/repos/x", b"{}"),
+                                  ("GET", "https://example.test/repos/x", None),
+                                  ("GET", "http://api.github.com/repos/x", None),
+                                  ("GET", "https://api.github.com.example.test/x", None),
+                                  ("GET", "https://api.github.com/repos/x", b"{}"),
+                                  ("POST", tom.GRAPHQL_URL, mutation),
+                                  ("POST", tom.GRAPHQL_URL, b"not json")):
+            with self.subTest(method=method, url=url, body=body):
+                with self.assertRaises(tom.Stop) as caught:
+                    transport.send(method, url, body, 7)
+                self.assertEqual(caught.exception.reason, "source_unavailable")
+        self.assertEqual(opener.requests, [])
+
+    def test_http_errors_become_responses_without_bodies(self):
+        error = tom.urllib.error.HTTPError("https://api.github.com/x", 404, HOSTILE, {}, io.BytesIO(b"x"))
+        transport = tom.UrllibTransport("t", opener=FakeOpener(error=error))
+        response = transport.send("GET", "https://api.github.com/repos/x", None, 7)
+        self.assertEqual((response.status, response.body), (404, b""))
+
+    def test_oversized_bodies(self):
+        opener = FakeOpener(FakeHTTPResponse(b" " * (tom.MAX_BODY + 1)))
+        transport = tom.UrllibTransport("t", opener=opener)
+        with self.assertRaises(tom.Stop) as caught:
+            transport.send("GET", "https://api.github.com/repos/x", None, 7)
+        self.assertEqual(caught.exception.reason, "source_unavailable")
+
+    def test_redirects_are_not_followed(self):
+        handler = tom._NoRedirect()
+        self.assertIsNone(handler.redirect_request(None, None, 302, "Found", {}, "https://example.test/"))
 
 
 class RenderTest(unittest.TestCase):

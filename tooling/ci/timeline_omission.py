@@ -4,10 +4,14 @@ The only output is one line from a fixed vocabulary (specs/278-timeline-omission
 contracts/output.md). Nothing read from GitHub is ever printed.
 """
 
+import json
 import os
 import re
 import sys
+import urllib.error
+import urllib.request
 from collections.abc import Callable, Mapping
+from typing import Protocol
 from dataclasses import dataclass
 from datetime import datetime
 from urllib.parse import parse_qs, urlsplit
@@ -26,6 +30,9 @@ JOB_SECONDS = 300
 RESERVE = 0.5
 REQUEST_SECONDS = 30
 APIS = ("rest", "graphql")
+API = "https://api.github.com"
+GRAPHQL_URL = f"{API}/graphql"
+MAX_BODY = 10 * 1024 * 1024
 
 TRUSTED_ACTOR_ID = 41898282
 TRUSTED_ACTOR_TYPE = "Bot"
@@ -400,6 +407,210 @@ class Budget:
         self.reserve[api] = (remaining, limit)
         if first and remaining < limit * RESERVE:
             self._refuse("rate_reserve")
+
+
+@dataclass(frozen=True)
+class Response:
+    status: int
+    headers: Mapping[str, str]
+    body: bytes
+
+
+class Transport(Protocol):
+    def send(self, method: str, url: str, body: bytes | None, timeout: float) -> Response: ...
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect, so the token goes only to the API host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _read_only(method: str, url: str, body: bytes | None) -> bool:
+    if not url.startswith(f"{API}/"):
+        return False
+    if method == "GET":
+        return body is None
+    if method != "POST" or url != GRAPHQL_URL:
+        return False
+    try:
+        query = json.loads(body)["query"]
+    except (TypeError, ValueError, KeyError):
+        return False
+    return type(query) is str and query.lstrip().startswith("query") and "mutation" not in query
+
+
+class UrllibTransport:
+    """REST GETs and GraphQL queries over urllib with the job token (research R1)."""
+
+    def __init__(self, token: str, opener=None):
+        self._token = token
+        self._opener = opener or urllib.request.build_opener(_NoRedirect)
+
+    def send(self, method: str, url: str, body: bytes | None, timeout: float) -> Response:
+        if not _read_only(method, url, body):
+            raise Stop("source_unavailable")
+        headers = {"Authorization": "Bearer " + self._token, "Accept": "application/vnd.github+json",
+                   "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "timeline-omission-check"}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        request = urllib.request.Request(url, data=body, headers=headers, method=method)
+        try:
+            with self._opener.open(request, timeout=timeout) as response:
+                data = response.read(MAX_BODY + 1)
+                status = response.status
+                received = {key.lower(): value for key, value in response.headers.items()}
+        except urllib.error.HTTPError as error:
+            error.close()
+            return Response(error.code, {}, b"")
+        if len(data) > MAX_BODY:
+            raise Stop("source_unavailable")
+        return Response(status, received, data)
+
+
+HISTORY_QUERY = """query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+  rateLimit { remaining limit }
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      headRefOid
+      timelineItems(itemTypes: [LABELED_EVENT], first: 100, after: $cursor) {
+        totalCount
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          __typename
+          ... on LabeledEvent {
+            id
+            createdAt
+            label { name }
+            actor { __typename ... on Bot { databaseId } }
+          }
+        }
+      }
+    }
+  }
+}"""
+
+EDITS_QUERY = """query($id: ID!) {
+  rateLimit { remaining limit }
+  node(id: $id) { __typename ... on IssueComment { lastEditedAt includesCreatedEdit } }
+}"""
+
+_SHA = re.compile(r"[0-9a-f]{40}")
+
+
+def _header_int(value: object) -> int | None:
+    return int(value) if type(value) is str and value.isascii() and value.isdecimal() else None
+
+
+class Reader:
+    """Sends every request through the budget; any transport or JSON failure stops the run."""
+
+    def __init__(self, transport: Transport, budget: Budget):
+        self.transport, self.budget = transport, budget
+
+    def _send(self, api: str, method: str, url: str, body: bytes | None, history: bool,
+              page: bool) -> tuple[Response, object]:
+        timeout = self.budget.request(api, history, page)
+        try:
+            response = self.transport.send(method, url, body, timeout)
+            if type(response) is not Response or response.status != 200:
+                raise Stop("source_unavailable")
+            return response, json.loads(response.body)
+        except Stop:
+            raise
+        except Exception:
+            raise Stop("source_unavailable") from None
+
+    def rest(self, url: str, history: bool = True, page: bool = False) -> tuple[str | None, object]:
+        response, data = self._send("rest", "GET", url, None, history, page)
+        self.budget.record("rest", _header_int(response.headers.get("x-ratelimit-remaining")),
+                           _header_int(response.headers.get("x-ratelimit-limit")))
+        return response.headers.get("link"), data
+
+    def graphql(self, query: str, variables: dict, history: bool = True,
+                page: bool = False) -> dict:
+        body = json.dumps({"query": query, "variables": variables}).encode()
+        _, data = self._send("graphql", "POST", GRAPHQL_URL, body, history, page)
+        if type(data) is not dict or "errors" in data or type(data.get("data")) is not dict:
+            raise Stop("source_unavailable")
+        rate = data["data"].get("rateLimit")
+        rate = rate if type(rate) is dict else {}
+        self.budget.record("graphql", rate.get("remaining"), rate.get("limit"))
+        return data["data"]
+
+
+def _get(value: object, *keys: str) -> object:
+    for key in keys:
+        if type(value) is not dict:
+            raise Stop("source_unavailable")
+        value = value.get(key)
+    return value
+
+
+def read_head(reader: Reader, history: bool = True) -> str:
+    """#185's live head SHA."""
+    _, pull = reader.rest(f"{API}/repos/{REPOSITORY}/pulls/{PULL_REQUEST}", history=history)
+    sha = _get(pull, "head", "sha")
+    if type(sha) is not str or not _SHA.fullmatch(sha):
+        raise Stop("source_unavailable")
+    return sha
+
+
+def _timeline_link(url: str) -> bool:
+    parts = urlsplit(url)
+    return url.startswith(f"{API}/") and parts.path.endswith(f"/issues/{PULL_REQUEST}/timeline")
+
+
+def read_timeline(reader: Reader) -> tuple[ReviewStart, ...]:
+    """One complete read of the REST timeline, as review starts in list order."""
+    reader.budget.begin_read()
+    url: str | None = f"{API}/repos/{REPOSITORY}/issues/{PULL_REQUEST}/timeline?per_page={PAGE_SIZE}"
+    requested: set[str] = set()
+    pages: list[tuple[object, object]] = []
+    while url is not None:
+        requested.add(url)
+        link, body = reader.rest(url, page=True)
+        pages.append((link, body))
+        if len(pages) == 1:
+            rest_last_page(link)
+        url = rest_links(link).get("next")
+        if url is not None and not _timeline_link(url):
+            raise Stop("incomplete_read")
+        if url in requested:
+            raise Stop("repeated_page")
+    starts = (rest_start(event) for event in check_rest_pages(pages))
+    return tuple(start for start in starts if start is not None)
+
+
+def read_history(reader: Reader, head: str) -> tuple[ReviewStart, ...]:
+    """One complete read of the GraphQL label history at `head`, as review starts."""
+    reader.budget.begin_read()
+    owner, name = REPOSITORY.split("/")
+    cursor: str | None = None
+    cursors: set[str] = set()
+    pages: list[object] = []
+    while True:
+        data = reader.graphql(HISTORY_QUERY, {"owner": owner, "name": name,
+                                              "number": PULL_REQUEST, "cursor": cursor}, page=True)
+        pull = _get(data, "repository", "pullRequest")
+        live = _get(pull, "headRefOid")
+        if type(live) is not str or not _SHA.fullmatch(live):
+            raise Stop("source_unavailable")
+        if live != head:
+            raise Stop("head_changed")
+        connection = _get(pull, "timelineItems")
+        pages.append(connection)
+        _, more, cursor, _ = _connection(connection)
+        if not more:
+            break
+        if not cursor:
+            raise Stop("incomplete_read")
+        if cursor in cursors:
+            raise Stop("repeated_page")
+        cursors.add(cursor)
+    starts = (graphql_start(node) for node in check_graphql_pages(pages))
+    return tuple(start for start in starts if start is not None)
 
 
 def render(outcome: Outcome) -> str:

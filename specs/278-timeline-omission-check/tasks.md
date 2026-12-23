@@ -86,7 +86,7 @@ both sources twice at one head and reports through the vocabulary.
   and never raises a limit. Write tests first, with an injected clock and
   recorded rate headers, that reach each limit exactly once with no request
   beyond it (SC-003).
-- [ ] T007 [US2] In `tooling/ci/timeline_omission.py`, add a `Transport`
+- [X] T007 [US2] In `tooling/ci/timeline_omission.py`, add a `Transport`
   interface, a `urllib` implementation (research R1), and the REST timeline,
   GraphQL label-history and head-check readers. The GraphQL query includes
   `totalCount`, `pageInfo`, `headRefOid`, `rateLimit` and
