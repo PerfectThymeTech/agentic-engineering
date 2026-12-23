@@ -18,10 +18,12 @@ from urllib.parse import quote
 
 import auto_continue
 import ci_recovery as recovery
+import code_review
 import notify
 from ci_recovery import Ineligible, Pending, Stop, Unavailable
 
 POLICY_PATH = Path(".github/sdd-ci-recovery.json")
+GATES_CHECK = "SDD gates"
 TRUSTED_EVENTS = {"workflow_run", "check_run", "issue_comment", "schedule", "workflow_dispatch"}
 
 FEATURE_QUERY = """query($owner:String!, $name:String!, $pr:Int!, $gates:String!, $tasks:String!, $questions:String!) {
@@ -258,8 +260,7 @@ class GitHub:
                 raise Pending("Pending Copilot work", "repair", running=True)
             if paused:
                 raise Pending("Repair has not re-converged", "repair")
-            if (self.sweep.review_pending(timeline)
-                    or any(r["login"] in self.sweep.COPILOT_REVIEWERS for r in pr["requested_reviewers"])):
+            if code_review.pending(pr, timeline):
                 raise Pending("Pending Copilot review", "review")
             threads = self.sweep.with_group_history(self.repo, number, self.threads(number), timeline, can_write,
                                                     graphql=self.graphql)
@@ -494,28 +495,52 @@ class GitHub:
             commit = self.request([f"repos/{self.repo}/git/commits/{merge}"])
             if commit["sha"] != merge or [p["sha"] for p in commit["parents"]] != [snapshot.base, snapshot.head]:
                 raise Ineligible("Required checks are not for the current test merge")
-            effective = recovery.effective_checks(expected, self._checks(snapshot.number, snapshot.head),
-                                                  self._checks(snapshot.number, merge))
-            recovery.require_passing_checks(effective)
-            self.check_spec_activity(snapshot.number)
             reviews = self.pages(f"pulls/{snapshot.number}/reviews")
-            return recovery.missing_review(snapshot.head, reviews, self.sweep.GH_AW_FOOTER)
+            covered = code_review.coverage(reviews, code_review.base_ref(snapshot.base_ref), snapshot.head).covered
+            checks = [self._checks(snapshot.number, sha) for sha in (snapshot.head, merge)]
+            if not covered:
+                # SDD gates fails until this review covers the head. Waiting for it here would never end.
+                expected.pop(GATES_CHECK, None)
+                checks = [[check for check in found if check.get("name") != GATES_CHECK] for found in checks]
+            recovery.require_passing_checks(recovery.effective_checks(expected, *checks))
+            self.check_spec_activity(snapshot.number)
+            return recovery.missing_review(snapshot.head, reviews, self.sweep.GH_AW_FOOTER, covered)
         except (KeyError, TypeError, AttributeError):
             raise Ineligible("Missing independent review evidence") from None
 
-    def request_review(self, number: int, kind: recovery.Reviewer) -> None:
+    def code_review_exhausted(self, number: int, head: str) -> bool:
+        """Whether only a person can request the next Copilot review of `head`. The notice tells the maintainers."""
+        try:
+            outcome, pr, timeline = code_review.evaluate(self, number, verified=head)
+            if outcome == "moved":
+                raise Ineligible("The head moved after CI recovery verified it")
+            if outcome == "pending":
+                raise Pending("Pending Copilot review", "review")
+            if outcome == "attempted":
+                # The review's deadline tells the maintainers if nobody requests another one.
+                raise Pending("The automatic Copilot review failed", "review")
+            return outcome == "exhausted" and code_review.exhausted(self, pr, timeline)
+        except (KeyError, TypeError, AttributeError):
+            raise Ineligible("Missing Copilot review requests") from None
+
+    def request_review(self, number: int, kind: recovery.Reviewer, head: str) -> bool:
+        """Whether a review is on its way or landed. False if Copilot's own change request or a failed review of
+        this head blocks another one."""
         if kind == "code":
-            response = self._command(["pr", "edit", str(number), "--repo", self.repo,
-                                      "--add-reviewer", "@copilot"], use_relay=True)
-            if response.strip() != f"https://github.com/{self.repo}/pull/{number}":
-                raise Ineligible("Copilot review request not confirmed")
-        elif kind == "spec":
+            try:
+                outcome = code_review.request(self, number, verified=head)
+            except (KeyError, TypeError, AttributeError):
+                raise Ineligible("Copilot review request not confirmed") from None
+            if outcome not in ("requested", "pending", "covered", "blocked", "attempted"):
+                raise Ineligible(f"No Copilot review requested: {outcome}")
+            return outcome not in ("blocked", "attempted")
+        if kind == "spec":
             labels = self.request(["--method", "POST", f"repos/{self.repo}/issues/{number}/labels",
                                    "-f", "labels[]=sdd:re-review"], use_relay=True)
             if not any(label.get("name") == "sdd:re-review" for label in _rows(labels)):
                 raise Ineligible("Spec review request not confirmed")
-        else:
-            raise Ineligible("Unknown independent reviewer")
+            return True
+        raise Ineligible("Unknown independent reviewer")
 
 
 EDIT_QUERY = """query($id:ID!, $after:String) {
@@ -666,7 +691,8 @@ class RecoveryStore(BotCommentStore):
             raise Ineligible("Reservation no longer matches the observed revision or agent")
         return self._reserve(expected, expected.reserve(action, settings), f"CI recovery: {action.kind} reserved")
 
-    def review(self, state: recovery.State, kind: recovery.Reviewer, now: str) -> None:
+    def review(self, state: recovery.State, kind: recovery.Reviewer, now: str) -> bool:
+        """Reserve and request one review. If nobody was asked, release the reservation and start no clock."""
         request = recovery.ReviewRequest(self.snapshot.head, kind, now)
         if any(r.head == request.head and r.kind == kind for r in state.reviews):
             raise Ineligible("Review already reserved for this revision")
@@ -675,12 +701,18 @@ class RecoveryStore(BotCommentStore):
         self._reserve(state, reserved, f"CI recovery: {kind} review reserved")
         if self.api.relay_actor() != actor:
             raise Ineligible("Relay identity changed before review request")
-        self.api.request_review(self.snapshot.number, kind)
+        requested = self.api.request_review(self.snapshot.number, kind, self.snapshot.head)
         self._compare(reserved)
+        if not requested:
+            self._persist(replace(state, edits=reserved.edits + 1, deadline=None),
+                          f"CI recovery: no {kind} review requested. An outstanding change request needs a repair "
+                          "or a person; a failed review needs a person's request.")
+            return False
         confirmed = replace(reserved, edits=reserved.edits + 1,
                             reviews=(*state.reviews, replace(request, confirmed=True)),
                             deadline=recovery.Deadline(request.head, "review", now))
         self._persist(confirmed, f"CI recovery: waiting for {kind} review on `{request.head[:12]}`")
+        return True
 
     def verified(self, state: recovery.State, passed: tuple[recovery.Evidence, ...]) -> None:
         status = "CI recovery: verified by CI and independent reviews. Maintainer decides on merge."
@@ -944,10 +976,20 @@ def reconcile_ci(api: GitHub, snapshot: recovery.Snapshot, policy: dict[str, rec
     if needed is None:
         store.verified(state, observed)
         return RetryResult("verified")
+    if needed == "code":
+        store._recheck()
+        if api.code_review_exhausted(snapshot.number, snapshot.head):
+            # A person decides, without a deadline: the budget notice already mentions the maintainers.
+            if state.deadline:
+                store._compare(state)
+                store._persist(replace(state, edits=state.edits + 1, deadline=None),
+                               "CI recovery: waiting for a person to request a Copilot review.")
+            return RetryResult("waiting", waiting_for="person")
     if any(review.head == snapshot.head and review.kind == needed for review in state.reviews):
         return RetryResult("waiting", waiting_for="review")
-    store.review(state, needed, now)
-    return RetryResult("review_requested")
+    if store.review(state, needed, now):
+        return RetryResult("review_requested")
+    return RetryResult("waiting", waiting_for="person")
 
 
 def _tracked_target(api: GitHub, number: int) -> recovery.Target | None:
@@ -1053,7 +1095,7 @@ def monitor(api: GitHub, number: int, policy: dict[str, recovery.Workflow], defa
             result = reconcile_ci(api, snapshot, policy, default_sha, settings, key, enabled, now)
         except Ineligible as problem:
             return _report(store, problem, now, people)
-        if result.outcome == "waiting":
+        if result.outcome == "waiting" and result.waiting_for != "person":
             return _report(store, Pending("Awaiting requested work", result.waiting_for), now, people)
         return result
     except Ineligible as error:

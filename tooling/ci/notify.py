@@ -496,6 +496,8 @@ MANUAL_REASONS = {
     "evidence": "The mandatory checks or workflow sources need manual verification.",
     "scripts": "Gate scripts differ from the trusted default branch.",
     "status": "The status block is missing or ambiguous.",
+    "issue": "The closing issue isn't an eligible SDD request type. Give it the `sdd:feature` or `bug` label "
+             "without `assess:idea` so the next sweep rechecks.",
 }
 HANDOFF_GUIDANCE = {
     "hold": ("Held", "Maintainer: leave the draft in place until the `sdd:hold-ready` hold is released."),

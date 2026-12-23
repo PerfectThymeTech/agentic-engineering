@@ -141,8 +141,8 @@ def candidate(api: GitHub, number: int) -> Candidate:
         if paused:
             raise Pending("Implementation has not converged")
         issue_labels = {item["name"] for item in api.pages(f"issues/{_id(issue)}/labels")}
-        if "sdd:feature" not in issue_labels or "assess:idea" in issue_labels:
-            raise Ineligible("Expected a cloud SDD feature issue")
+        if not readiness.eligible_request(issue_labels):
+            raise Ineligible("Expected an eligible SDD request issue")
         if not api.can_write(approver):
             raise Ineligible("Cannot verify implementation approver", Stop.ACCESS)
         try:
@@ -1109,7 +1109,8 @@ def sweep(api: GitHub, number: int, *, root: Path, branch: str, checkout_sha: st
     if paused:
         return
     labels = {row["name"] for row in api.pages(f"issues/{_id(issue)}/labels")}
-    if "sdd:feature" not in labels or "assess:idea" in labels:
+    eligible = readiness.eligible_request(labels)
+    if not eligible and not pr["draft"]:
         return
     holds = read_holds(api, pr)
     item = notify.Handoff(head["sha"], holds.round_id, "record", actual)
@@ -1146,6 +1147,8 @@ def sweep(api: GitHub, number: int, *, root: Path, branch: str, checkout_sha: st
                        and (a.round_id == holds.round_id or a.result == "disputed"))), None)
     if prior and prior.result in ("reserved", "disputed"):
         kind = "disputed" if prior.result == "disputed" else "uncertain"
+    elif not eligible:
+        kind = "uncertain" if prior and prior.result == "uncertain" else "issue"
     elif prior and prior.result == "uncertain" and not pr["draft"]:
         try:
             ready_handoff(store, reconcile_uncertain=True)
@@ -1168,7 +1171,7 @@ def sweep(api: GitHub, number: int, *, root: Path, branch: str, checkout_sha: st
         kind = "confirmed"
 
     live = read_pr()
-    if live["state"] != "open":
+    if live["state"] != "open" or (kind == "issue" and not live["draft"]):
         return
     if kind != "disputed" and live["head"]["sha"] != head["sha"]:
         raise Ineligible("Head changed during handoff")
@@ -1192,11 +1195,16 @@ def sweep(api: GitHub, number: int, *, root: Path, branch: str, checkout_sha: st
                 return
         except Ineligible:
             return
+    def notice(round_id: str, text: str) -> None:
+        store.notice(round_id, text)
+        if not eligible:
+            print(text, file=summary)
+
     published = status_block.publish_handoff(
         item, repo=api.repo, issue=str(issue), pr=read_pr(), read_pr=read_pr,
         read_holds=lambda current: read_holds(api, current),
         patch_body=lambda body: api.request(["--method", "PATCH", path, "-f", f"body={body}"]),
-        notice=store.notice, summary=summary)
+        notice=notice, summary=summary)
     if published and author and not readiness_key and live["draft"]:
         try:
             _arm_watch(store, head["sha"], holds, author, branch, checkout_sha)

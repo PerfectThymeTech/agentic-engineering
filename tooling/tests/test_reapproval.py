@@ -802,12 +802,18 @@ class ApprovalIntegrationTest(ApprovalHistory):
         runner = Path(self.enterContext(tempfile.TemporaryDirectory()))
         harness = runner / "trusted/tooling/ci"
         harness.mkdir(parents=True)
-        shutil.copyfile(ROOT / "tooling/ci/sdd_gates.py", harness / "sdd_gates.py")
+        for module in (ROOT / "tooling/ci").glob("*.py"):
+            if module.name != "approval.py":
+                shutil.copyfile(module, harness / module.name)
         helper = runner / "trusted/.specify/extensions/agentic/scripts/python/gates.py"
         helper.parent.mkdir(parents=True)
         shutil.copyfile(GATES, helper)
         (runner / "paths").write_text(f"{FEATURE}/plan.md\n")
-        (runner / "pr.json").write_text(json.dumps(dict(self.pr, draft=False, labels=[])))
+        (runner / "pr.json").write_text(json.dumps(dict(self.pr, draft=False, labels=[], base={"ref": "main"})))
+        self.git("update-ref", "refs/remotes/origin/main", self.design)
+        (runner / "reviews.jsonl").write_text(json.dumps(
+            {"user": {"login": "copilot-pull-request-reviewer[bot]", "type": "Bot"}, "state": "COMMENTED",
+             "body": "", "commit_id": head, "submitted_at": "2026-01-01T12:10:00Z"}) + "\n")
         env = dict(os.environ, RUNNER_TEMP=str(runner), HARNESS=str(harness), EVENT_BASE_SHA=self.design,
                    HEAD_SHA=head, APPROVAL_HISTORY="", CHANGED_FILES="", GITHUB_OUTPUT=os.devnull,
                    GITHUB_STEP_SUMMARY=os.devnull, PR=str(self.number), UNRESOLVED_THREADS="0", ESCALATED_THREADS="0")
