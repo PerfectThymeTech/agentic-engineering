@@ -2529,6 +2529,13 @@ class FindingStateTest(unittest.TestCase):
                          {("E1", "human", "escalated", None), ("E11", "human", "escalated", None),
                           ("E21", "human", "escalated", None)})
 
+    def test_inline_decision_permalink_must_name_its_own_comment_on_this_pr(self):
+        decision = decide(3, "triage: apply", 3)
+        self.assertEqual(sweep.finding_state(finding(1, decision), self.decides).decision.url, self.r(3))
+        for url in (self.r(4), self.r(3) + "x", self.r(3).replace("/pull/14", "/pull/15")):
+            with self.subTest(url=url), self.assertRaisesRegex(sweep.HistoryIncomplete, "invalid review comment"):
+                sweep.finding_state(finding(1, dict(decision, url=url)), self.decides)
+
     def test_a_link_to_another_pr_is_never_evidence(self):
         other = "https://github.com/octo/repo/pull/15#discussion_r3"
         wrong_link = finding(1, escalate(2, 2), decide(3, "triage: apply", 3),

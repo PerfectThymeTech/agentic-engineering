@@ -507,7 +507,8 @@ def finding_state(thread: dict, decides: Callable[[str], bool],
         # A superseded decision's access is never looked up: a former collaborator can't stop the read.
         if newest_inline or author["__typename"] != "User" or not decides(_login(author)):
             continue
-        if not isinstance(c.get("url"), str) or not c["url"].startswith(pr_url + "#discussion_r"):
+        cid = c.get("databaseId")
+        if type(cid) is not int or cid <= 0 or c.get("url") != f"{pr_url}#discussion_r{cid}":
             raise HistoryIncomplete("invalid review comment")
         newest_inline = i, Decision("inline", c["url"], _kind(c), _login(author), c["createdAt"],
                                     c.get("lastEditedAt") or "")
