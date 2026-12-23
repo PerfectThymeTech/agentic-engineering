@@ -678,7 +678,8 @@ class GateScriptsSourceTest(unittest.TestCase):
             git("config", "user.email", "test@example.com")
             git("config", "user.name", "Test")
             git("config", "commit.gpgsign", "false")
-            for name in ("sdd_gates.py", "status_block.py", "notify.py", "auto_continue.py", "triage_sweep.py"):
+            for name in ("sdd_gates.py", "status_block.py", "notify.py", "auto_continue.py", "triage_sweep.py",
+                         "continuation_wait.py", "triage_decisions.py"):
                 shutil.copyfile(ROOT / "tooling/ci" / name, extracted / name)
             shutil.copytree(extracted, checkout / "tooling/ci")
             helper = checkout / ".specify/extensions/agentic/scripts/python/gates.py"
@@ -691,7 +692,7 @@ class GateScriptsSourceTest(unittest.TestCase):
             event = root / "event.json"
             event.write_text(json.dumps({"repository": {"default_branch": "main"}}))
             env = dict(os.environ, GITHUB_EVENT_PATH=str(event), RUNNER_TEMP=str(root / "runner"))
-            code = ("import sys; sys.path.insert(0, sys.argv[1]); import sdd_gates, status_block, notify; "
+            code = ("import sys; sys.path.insert(0, sys.argv[1]); import sdd_gates, status_block, notify, triage_sweep; "
                     "assert sdd_gates.run_gates('check') == (0, 'trusted'); "
                     "assert status_block.gate_status(status_block.Path('specs/007-login')).strip() == 'trusted'; "
                     "assert notify.merge_ready('specs/007-login')")
@@ -729,6 +730,28 @@ class GateScriptsSourceTest(unittest.TestCase):
                     sweep.write_bytes(original)
                     for extra in ("code_review.py", "linked.py", "__pycache__/planted.txt"):
                         (extracted / extra).unlink(missing_ok=True)
+            # Each entry point checks the extracted tree before it loads a sibling module (#178).
+            sibling = extracted / "auto_continue.py"
+            kept = sibling.read_bytes()
+            sibling.write_bytes(b"raise SystemExit('sibling executed')\n" + kept)
+            for script, args in (("status_block.py", ["--number", "1", "--ledger-dir", "specs/007-login"]),
+                                 ("triage_sweep.py", ["--count-review-threads"]),
+                                 ("notify.py", ["ready", "--number", "1"])):
+                with self.subTest(entry=script):
+                    entry = subprocess.run([sys.executable, "-I", str(extracted / script), *args], cwd=checkout,
+                                           env=env, capture_output=True, text=True)
+                    self.assertNotEqual(entry.returncode, 0)
+                    self.assertNotIn("sibling executed", entry.stdout + entry.stderr)
+                    self.assertIn("do not match the trusted default branch", entry.stderr)
+            sibling.write_bytes(kept)
+            # Outside an old workflow's extracted harness, sparse checkouts without the ledger CLI still load.
+            sparse = root / "sparse/tooling/ci"
+            shutil.copytree(extracted, sparse, ignore=shutil.ignore_patterns("__pycache__"))
+            loaded = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); "
+                                     "import status_block, triage_sweep, notify; "
+                                     "assert not status_block.sdd_gates.legacy_harness()",
+                                     str(sparse)], cwd=checkout, env=env, capture_output=True, text=True)
+            self.assertEqual(loaded.returncode, 0, loaded.stderr)
             # A pull request that changes tooling/ci made old workflows extract the event commit instead.
             (checkout / "tooling/ci/triage_sweep.py").write_bytes(original + b"\nUNRESOLVED = 0\n")
             git("commit", "-qam", "candidate harness")
@@ -4857,8 +4880,33 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
 class NotifyTest(unittest.TestCase):
     BOT = {"login": "github-actions[bot]"}
 
+    def test_live_approval_wait_keeps_the_existing_notice_without_the_staged_verifier(self):
+        from tooling.tests.test_reapproval import ApprovalHistory, FEATURE, staged_approval
+
+        history = ApprovalHistory()
+        history.setUp()
+        self.addCleanup(history.doCleanups)
+        repo = history.repository
+        args = ["waiting", "--number", "42", "--label", "sdd:needs-input", "--phase", "sdd:approval",
+                "--awaiting-human", "--round", "round1", "--requester", "alice"]
+        expected = notify.waiting_body(["alice"], notify.waiting_reasons("sdd:approval", True, 0, False,
+                                                                         notify.docs_base(repo)),
+                                       "sdd:needs-input", "round1")
+        with patch.dict(os.environ, GITHUB_REPOSITORY=repo, LEDGER_DIR=FEATURE, HEAD_SHA=history.request,
+                        SDD_MAINTAINERS=""), \
+                patch.dict(sys.modules, {"approval": None}), \
+                patch.object(staged_approval, "pending_request", side_effect=AssertionError("staged verifier used")), \
+                patch.object(notify, "load_maintainers", return_value=[]), \
+                patch.object(notify, "gh_list", return_value=[]), \
+                patch.object(notify, "gh_json", side_effect=AssertionError("no approval head check")), \
+                patch.object(notify, "post") as post, redirect_stdout(StringIO()):
+            self.assertEqual(notify.main(args), 0)
+        self.assertEqual(post.call_args.args[2], expected)
+        self.assertIn("`@copilot approve`", expected)
+        self.assertNotIn(history.request, expected)
+
     def test_approval_notice_pins_one_request_across_pushes_and_escalations(self):
-        from tooling.tests.test_reapproval import ApprovalHistory, FEATURE
+        from tooling.tests.test_reapproval import ApprovalHistory, FEATURE, staged_approval
 
         history = ApprovalHistory()
         history.setUp()
@@ -4868,7 +4916,12 @@ class NotifyTest(unittest.TestCase):
         args = ["waiting", "--number", "42", "--label", "sdd:needs-input", "--phase", "sdd:approval",
                 "--awaiting-human", "--round", "round1", "--requester", "alice"]
         comments = []
+        main = notify.main
+
+        def staged(argv):
+            return main(argv, verifier=staged_approval)
         with patch.dict(os.environ, GITHUB_REPOSITORY=repo, LEDGER_DIR=FEATURE, HEAD_SHA=history.request), \
+                patch.object(notify, "main", staged), \
                 patch.object(notify, "gh_list", side_effect=lambda url: comments if "comments" in url else []), \
                 patch.object(notify, "gh_json", return_value=pr), patch.object(notify, "post") as post, \
                 patch.object(decisions.sweep, "fetch_threads", side_effect=ValueError), redirect_stdout(StringIO()):

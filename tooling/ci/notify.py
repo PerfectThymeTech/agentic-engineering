@@ -702,23 +702,21 @@ def requester_of(repo: str, args: argparse.Namespace | ConflictState, *, timeout
 
 # --- Commands -----------------------------------------------------------------
 
-def approval_question(directory: Path, repo: str, number: str, head: str):
-    """Resolve a display link only. This is not an approval or a retention decision."""
-    try:
-        import approval
-    except ModuleNotFoundError as exc:
-        if exc.name != "approval":
-            raise
-        print("Approval question links are unavailable in this harness.", file=sys.stderr)
+def approval_question(verifier, directory: Path, repo: str, number: str, head: str):
+    """Resolve a display link only. This is not an approval or a retention decision.
+
+    `verifier` is the staged approval module, passed in only by isolated fixtures. The mandatory route
+    never imports or probes it, so installing it can't change live notifications or status blocks."""
+    if verifier is None:
         return None
     try:
-        return approval.pending_request(approval.feature_id(directory), repo, int(number), head)
+        return verifier.pending_request(verifier.feature_id(directory), repo, int(number), head)
     except (KeyError, ValueError):
         print("Could not verify the pending approval question.", file=sys.stderr)
         return None
 
 
-def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
+def cmd_waiting(repo: str, args: argparse.Namespace, verifier=None) -> int:
     threads = [t for t in (args.threads or "").split(",") if t]
     escalated = len(threads) or args.escalated
     if not (args.awaiting_human or escalated or args.needs_info or args.assign):
@@ -729,18 +727,17 @@ def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
     since = latest(events, label_removed(args.label, args.round_label))
     prior = earlier(comments, f"waiting:{args.label}", since)
     awaiting = args.awaiting_human
-    approval_due = awaiting and args.phase == "sdd:approval"
+    # Without the injected staged verifier (the mandatory route), approval waits notify as before.
+    approval_due = verifier is not None and awaiting and args.phase == "sdd:approval"
     round_key = args.round
     request = None
     if approval_due:
         head = os.environ.get("HEAD_SHA", "")
-        request = approval_question(Path(os.environ.get("LEDGER_DIR", "")), repo, args.number, head)
+        request = approval_question(verifier, Path(os.environ.get("LEDGER_DIR", "")), repo, args.number, head)
         if request:
-            import approval
-
             matching = [c for c in comments if (c.get("user") or {}).get("login") == NOTIFIER
                         and request.notice() in (c.get("body") or "")]
-            if any(approval.intact_notice(c, request) for c in matching):
+            if any(verifier.intact_notice(c, request) for c in matching):
                 request = None
                 awaiting = False
                 if not (escalated or args.needs_info or args.assign):
@@ -1510,7 +1507,15 @@ def cmd_denied(repo: str, args: argparse.Namespace) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, verifier=None) -> int:
+    """`verifier` is for isolated staged fixtures only; no argument, label or file selects it."""
+    runner = os.environ.get("RUNNER_TEMP")
+    here = Path(__file__).resolve().parent
+    if runner and here == Path(runner).resolve() / "harness/tooling/ci":
+        sys.path.insert(0, str(here))
+        import sdd_gates  # only an old workflow's extracted harness: check it before loading other siblings
+
+        sdd_gates.verify_harness()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     waiting = sub.add_parser("waiting")
@@ -1559,6 +1564,8 @@ def main(argv: list[str] | None = None) -> int:
     commands = {"waiting": cmd_waiting, "ready": cmd_ready, "harness": cmd_harness,
                 "held": cmd_held, "diverted": cmd_diverted, "denied": cmd_denied,
                 "continue-stopped": cmd_continue_stopped}
+    if args.command == "waiting":
+        return cmd_waiting(repo, args, verifier)
     return commands[args.command](repo, args)
 
 

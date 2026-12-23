@@ -96,6 +96,11 @@ from typing import Callable, Iterator
 from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+if (os.environ.get("RUNNER_TEMP") and Path(__file__).resolve().parent
+        == Path(os.environ["RUNNER_TEMP"]).resolve() / "harness/tooling/ci"):
+    import sdd_gates  # only an old workflow's extracted harness: check it before loading other siblings
+
+    sdd_gates.verify_harness()
 import auto_continue  # noqa: E402  (tooling/ci, next to this script)
 import continuation_wait  # noqa: E402
 import triage_decisions  # noqa: E402

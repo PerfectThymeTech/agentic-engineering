@@ -26,9 +26,11 @@ from typing import TYPE_CHECKING, Callable, TextIO
 from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import auto_continue  # noqa: E402  (tooling/ci, next to this script)
+import sdd_gates  # noqa: E402  (tooling/ci, next to this script; imports only the standard library)
+
+sdd_gates.verify_harness()  # before any other sibling module loads from an old workflow's extracted harness
+import auto_continue  # noqa: E402
 import notify  # noqa: E402
-import sdd_gates  # noqa: E402
 
 if TYPE_CHECKING:
     from readiness import Holds, ReadyHandoff, Start
@@ -104,7 +106,8 @@ def open_questions(ledger_dir: Path) -> tuple[dict[str, str], list[tuple[str, st
 
 
 def decision_list(questions: list[tuple[str, str]], gate: str, url: str, approval: bool,
-                  presentation_id: str = "", request_sha: str = "") -> list[str]:
+                  presentation_id: str = "", request_sha: str | None = None) -> list[str]:
+    """`request_sha` is None on the mandatory route, "" for an unverified staged request, else its commit."""
     lines = []
     size = 5 if gate == "clarify" else 10
     for index, (number, summary) in enumerate(questions):
@@ -114,8 +117,11 @@ def decision_list(questions: list[tuple[str, str]], gate: str, url: str, approva
             lines += ["", f"**Ready {label}**", ""]
         lines.append(f"- **{number}**: {summary}")
     if len("\n".join(lines)) > MAX_QUESTION_CHARS:
-        lines = [] if approval else ["The questions are too long to display here. See the complete record below."]
+        lines = ([f"[Full approval question]({url})"] if request_sha is None else []) if approval else \
+            ["The questions are too long to display here. See the complete record below."]
     if approval:
+        if request_sha is None:
+            return lines + ["", "Comment `@copilot approve` to start implementation or describe the requested changes."]
         if not request_sha:
             return lines + ["", "The approval question could not be verified. Ask a maintainer to check the request."]
         return lines + ["", f"Review the [exact approval question]({url}). "
@@ -266,7 +272,8 @@ def check_evidence(server: str, repo: str, head: str, *, offline: bool = False) 
 
 def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict | None = None,
            paths: list[str] | None = None, note: str = "", pr_url: str = "", evidence: str = "",
-           legacy: bool = False, handoff: notify.Handoff | None = None, request_sha: str = "") -> str:
+           legacy: bool = False, handoff: notify.Handoff | None = None,
+           request_sha: str | None = None) -> str:
     """The whole block, markers included. Links are absolute: relative links in a
     pull request description resolve against the pull request's page."""
     files = ASSESSMENT_FILES if (ledger_dir / "intake.md").exists() else FEATURE_FILES
@@ -279,7 +286,7 @@ def render(status_md: str, ledger_dir: Path, blob_base: str, *, snapshot: dict |
     approval = (feature and snapshot["phase"] == "approval" and not metadata.get("blocked") and len(questions) == 1
                 and approval_ids == [questions[0][0]])
     links = [f"[{name[:-3]}]({base}/{name})" for name in files
-             if (ledger_dir / name).exists() and not (approval and name == "questions.md")]
+             if (ledger_dir / name).exists() and not (approval and request_sha is not None and name == "questions.md")]
     question_base = base
     if approval and request_sha:
         question_base = f"{blob_base.rsplit('/', 1)[0]}/{request_sha}/{quote(ledger_dir.as_posix(), safe='/:')}"
@@ -617,19 +624,20 @@ def move_footer(body: str, issue: str) -> str:
 
 def build_block(ledger_dir: Path, snapshot: dict, repo: str, head_sha: str, base_sha: str, *,
                 number: str = "", legacy: bool = False, offline: bool = False,
-                handoff: notify.Handoff | None = None) -> str:
+                handoff: notify.Handoff | None = None, verifier=None) -> str:
+    """`verifier` is the staged approval module, injected only by isolated fixtures: the mandatory
+    route never imports or probes it."""
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
     note = continuation_note(repo, number, ledger_dir, head_sha) if number else ""
     status_md = auto_continue.apply_note(gate_status(ledger_dir), note)
     paths, evidence = None, ""
-    request_sha = ""
+    request_sha = None
     if snapshot["kind"] == "sdd":
         paths = changed_paths(base_sha, head_sha)
         evidence = check_evidence(server, repo, head_sha, offline=offline)
-        if number and snapshot["phase"] == "approval":
-            request = notify.approval_question(ledger_dir, repo, number, head_sha)
-            if request:
-                request_sha = request.question
+        if verifier is not None and number and snapshot["phase"] == "approval":
+            request = notify.approval_question(verifier, ledger_dir, repo, number, head_sha)
+            request_sha = request.question if request else ""
     block = render(status_md, ledger_dir, f"{server}/{repo}/blob/{head_sha}", snapshot=snapshot,
                    paths=paths, note=note, pr_url=f"{server}/{repo}/pull/{number}" if number else "",
                    evidence=evidence, legacy=legacy, handoff=handoff, request_sha=request_sha)

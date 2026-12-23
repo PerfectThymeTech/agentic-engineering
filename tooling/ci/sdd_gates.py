@@ -175,6 +175,19 @@ def _archived_helper() -> bytes:
     return git("cat-file", "blob", f"{revision}:{LEDGER_CLI}")
 
 
+def legacy_harness() -> bool:
+    """Whether an old workflow runs this tooling/ci extracted alone, without the ledger helper."""
+    runner = os.environ.get("RUNNER_TEMP")
+    return (bool(runner) and not GATES.is_file()
+            and Path(__file__).resolve().parent == Path(runner).resolve() / "harness/tooling/ci")
+
+
+def verify_harness() -> None:
+    """Entry points call this before importing any other sibling module from an extracted harness."""
+    if legacy_harness():
+        _archived_helper()
+
+
 @contextmanager
 def ledger_script(path: Path):
     if path.is_file():

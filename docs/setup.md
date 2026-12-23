@@ -2004,10 +2004,13 @@ overwrites them.
 
 The no-argument `sdd_gates.py` command is the mandatory installation
 path. It checks approval drift without importing the staged verifier.
-CI exercises the proposed reader and `--approval-stdin` evaluator only
-in isolated tests under `tooling/tests/fixtures/approval/`. No setting,
-file detection or merge activates those steps. A missing mandatory
-harness fails the check; there is no candidate fallback.
+The mandatory status block and approval notification keep their existing
+prompts and never import it either; tests pass the verifier explicitly to
+exercise the exact-question links. CI exercises the proposed reader and
+`--approval-stdin` evaluator only in isolated tests under
+`tooling/tests/fixtures/approval/`. No setting, file detection or merge
+activates those steps. A missing mandatory harness fails the check;
+there is no candidate fallback.
 
 Activation requires a **separate reviewed change** after the complete
 verifier and evaluator are on trusted `main`. Independently verify the
